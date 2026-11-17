@@ -9,16 +9,16 @@ function agentSession(){const state=agentState();return state.sessions.find(s=>s
 
 function agentPanel(){
  const state=agentState(),chat=agentSession();
+ const starting=!chat.archived&&!chat.messages.length;
+ const composer=chat.archived?'':agentComposer(chat,state);
  return `<aside class="agent-panel" aria-label="Agent 对话面板">
   <div class="sidebar-brand-row"><div class="sidebar-brand" aria-label="GameSparker">${brandMark()}<span>GameSparker</span></div><button class="icon-only sidebar-collapse" aria-label="收起 Agent 面板" title="折叠侧栏" onclick="agentToggle()">${sidebarCollapseIcon()}</button></div>
   <header class="agent-panel-head">
    ${icon('chat')}<h2 title="${esc(chat.title)}">${esc(chat.title)}</h2>${chat.archived?'<span class="badge">已归档</span>':''}
-   <button class="icon-only" aria-label="会话历史" aria-expanded="${state.historyOpen}" title="会话历史" onclick="agentToggleHistory()">${icon('history')}</button>
-   <button class="icon-only" aria-label="新建会话" title="新建会话" onclick="agentNewSession()">${icon('plus')}</button>
   </header>
   ${state.historyOpen?agentHistoryPanel(chat,state.sessions):''}
-  <div class="agent-messages" role="log" aria-label="会话内容">${chat.messages.length?chat.messages.map(m=>m.kind==='user'?`<div class="agent-message user" aria-label="你"><p>${esc(m.text)}</p></div>`:agentTaskCard(m)).join(''):agentEmptyState(chat)}</div>
-  ${chat.archived?`<div class="agent-archived-footer"><span>${icon('folder')} 已归档 · 只读</span><button class="outline" onclick="agentRestoreCurrent()">恢复会话</button></div>`:agentComposer(chat,state)}
+  <div class="agent-messages" ${starting?'':'role="log" aria-label="会话内容"'}>${chat.messages.length?chat.messages.map(m=>m.kind==='user'?`<div class="agent-message user" aria-label="你"><p>${esc(m.text)}</p></div>`:agentTaskCard(m)).join(''):agentEmptyState(chat)}${starting?composer:''}</div>
+  ${chat.archived?`<div class="agent-archived-footer"><span>${icon('folder')} 已归档 · 只读</span><button class="outline" onclick="agentRestoreCurrent()">恢复会话</button></div>`:starting?'':composer}
  </aside>`;
 }
 
@@ -111,7 +111,7 @@ function bindAgentPanel(){const state=agentState(),el=document.querySelector('.a
 
 function agentToggleHistory(){agentState().historyOpen=!agentState().historyOpen;shell();}
 
-function agentNewSession(){const state=agentState(),id='chat-'+(++state.counter);state.sessions.push({id,title:'新会话',archived:false,draft:'',contexts:[],messages:[],error:'',updated:Date.now()});state.current=id;state.historyOpen=false;state.focusPrompt=true;shell();}
+function agentNewSession(){const state=agentState(),id='chat-'+(++state.counter);state.sessions.push({id,title:'新会话',archived:false,draft:'',contexts:[],messages:[],error:'',updated:Date.now()});state.current=id;state.historyOpen=false;state.focusPrompt=true;showAgentPanel();shell();}
 
 function agentSelectSession(id){const state=agentState();if(!state.sessions.some(s=>s.id===id))return;state.current=id;state.historyOpen=false;state.scrollToEnd=true;shell();}
 

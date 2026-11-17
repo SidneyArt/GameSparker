@@ -31,15 +31,6 @@
   font-size: 14px;
   font-weight: 600;
 }
-.agent-panel-head .icon-only {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
-  border-radius: 8px;
-  color: var(--chat-muted);
-}
-.agent-panel-head [aria-expanded="true"] { background: #ffffff0b; color: var(--chat-text); }
 .agent-panel-head .badge { border-radius: 5px; }
 
 .agent-messages {
@@ -174,6 +165,7 @@
 .agent-panel .agent-error { margin: 5px 0 8px; color: #edc393; font-size: 12px; line-height: 1.6; }
 
 .agent-composer { flex: none; padding: 8px 13px 8px; }
+.agent-messages > .agent-composer { padding: 16px 0 0; }
 .agent-input-surface {
   display: flex;
   flex-direction: column;
