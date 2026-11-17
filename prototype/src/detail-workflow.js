@@ -39,6 +39,8 @@ function preview(){
  const marks=(seed?annotationPin(1)+annotationPin(2,null,'second'):'')+S.annotations.map((rect,i)=>annotationPin(seed+i+1,rect)).join('');
  const review=teamPreviewRow();
  const marking=S.annotationTool==='rect';
+ const file=a.localFile;
+ const aspect=file?.height?(file.previewWidth||file.width)/(file.previewHeight||file.height):null;
  return previewHeading(a,review)+
  `<div class="preview-toolbar">
   <div class="preview-view-tools" role="group" aria-label="画布视图">
@@ -52,7 +54,7 @@ function preview(){
    ${review?'':`<button class="preview-context-action" onclick="openVersions();showDetailTab('versions')">${icon('history')}历史版本</button>`}
   </div>
  </div>
- <div class="preview-stage ${S.background?'checker':''} ${S.annotationTool?'marking':''}" id="preview-stage"><div class="preview-art" id="preview-art" style="${a.localFile?'--asset-aspect:'+(a.localFile.width/a.localFile.height)+';':''}transform:translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)">${versionArtwork(a,S.selected[0],currentVersion())}${marks}${draft?`<div class="annotation region-draft" style="${regionStyle(draft.rect)}"></div>`:''}</div>${draft?regionEditor(draft):''}</div><div class="preview-bottom"><span>${esc(a.dim)}</span><span>${S.annotationTool?'在素材上拖出要批注的区域':'滚轮缩放 · 拖动平移'}</span></div>`;
+ <div class="preview-stage ${S.background?'checker':''} ${S.annotationTool?'marking':''}" id="preview-stage"><div class="preview-art" id="preview-art" style="${aspect?'--asset-aspect:'+aspect+';':''}transform:translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)">${versionArtwork(a,S.selected[0],currentVersion())}${marks}${draft?`<div class="annotation region-draft" style="${regionStyle(draft.rect)}"></div>`:''}</div>${draft?regionEditor(draft):''}</div><div class="preview-bottom"><span>${esc(a.dim)}</span><span>${S.annotationTool?'在素材上拖出要批注的区域':'滚轮缩放 · 拖动平移'}</span></div>`;
 }
 
 function regionStyle(rect){
