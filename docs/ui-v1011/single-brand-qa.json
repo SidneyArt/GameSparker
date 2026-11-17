@@ -1,0 +1,54 @@
+{
+  "passed": 6,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "The session header and centered empty state have separate roles",
+      "status": "passed"
+    },
+    {
+      "name": "Collapsed rail shows one logo, history restores panel and draft, motion stays active",
+      "status": "passed"
+    },
+    {
+      "name": "Relocated search, edition selector and project settings remain usable",
+      "status": "passed"
+    },
+    {
+      "name": "Sidebar resize and memory survive the new header layout",
+      "status": "passed"
+    },
+    {
+      "name": "Desktop and narrow layouts show branding only in the appropriate locations",
+      "status": "passed"
+    },
+    {
+      "name": "No browser errors or external requests",
+      "status": "passed"
+    }
+  ],
+  "layouts": [
+    {
+      "width": 1600,
+      "workspaceTop": 0,
+      "overflow": false
+    },
+    {
+      "width": 1280,
+      "workspaceTop": 0,
+      "overflow": false
+    },
+    {
+      "width": 980,
+      "workspaceTop": 0,
+      "overflow": false
+    },
+    {
+      "width": 560,
+      "workspaceTop": 0,
+      "overflow": false
+    }
+  ],
+  "errors": [],
+  "networkRequests": []
+}
