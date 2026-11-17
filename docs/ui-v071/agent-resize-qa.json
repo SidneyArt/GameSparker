@@ -1,0 +1,183 @@
+{
+  "source": "C:\\Users\\74441\\Documents\\Codex\\2026-11-16\\gamesparker\\work\\limited-prototype\\GameSparker-ui.html",
+  "passed": 6,
+  "failed": 0,
+  "defaultWidth": 340,
+  "minWidth": 280,
+  "maxWidth": 640,
+  "results": [
+    {
+      "name": "Mouse drag changes Agent width and reflows docked resource details",
+      "status": "passed"
+    },
+    {
+      "name": "Mouse drag clamps to both documented resize bounds",
+      "status": "passed"
+    },
+    {
+      "name": "Chosen width survives page switches, rerenders, and refresh",
+      "status": "passed"
+    },
+    {
+      "name": "Double click restores and persists the default Agent width",
+      "status": "passed"
+    },
+    {
+      "name": "Keyboard arrows resize a focused separator and maintain layout",
+      "status": "passed"
+    },
+    {
+      "name": "Collapsed and narrow Agent panels hide their resize handle",
+      "status": "passed"
+    }
+  ],
+  "layouts": [
+    {
+      "label": "drag-wider",
+      "width": 1600,
+      "agent": {
+        "left": 0,
+        "right": 465,
+        "width": 465,
+        "display": "flex"
+      },
+      "workspace": {
+        "left": 465,
+        "right": 1600,
+        "width": 1135,
+        "display": "grid"
+      },
+      "main": {
+        "left": 661,
+        "right": 1280,
+        "width": 619,
+        "display": "flex"
+      },
+      "inspector": {
+        "left": 1280,
+        "right": 1600,
+        "width": 320,
+        "display": "flex"
+      },
+      "overflow": false
+    },
+    {
+      "label": "minimum",
+      "width": 1600,
+      "agent": {
+        "left": 0,
+        "right": 280,
+        "width": 280,
+        "display": "flex"
+      },
+      "workspace": {
+        "left": 280,
+        "right": 1600,
+        "width": 1320,
+        "display": "grid"
+      },
+      "main": {
+        "left": 476,
+        "right": 1280,
+        "width": 804,
+        "display": "flex"
+      },
+      "inspector": {
+        "left": 1280,
+        "right": 1600,
+        "width": 320,
+        "display": "flex"
+      },
+      "overflow": false
+    },
+    {
+      "label": "maximum",
+      "width": 1600,
+      "agent": {
+        "left": 0,
+        "right": 640,
+        "width": 640,
+        "display": "flex"
+      },
+      "workspace": {
+        "left": 640,
+        "right": 1600,
+        "width": 960,
+        "display": "grid"
+      },
+      "main": {
+        "left": 836,
+        "right": 1280,
+        "width": 444,
+        "display": "flex"
+      },
+      "inspector": {
+        "left": 1280,
+        "right": 1600,
+        "width": 320,
+        "display": "flex"
+      },
+      "overflow": false
+    },
+    {
+      "label": "persisted-after-reload",
+      "width": 1600,
+      "agent": {
+        "left": 0,
+        "right": 425,
+        "width": 425,
+        "display": "flex"
+      },
+      "workspace": {
+        "left": 425,
+        "right": 1600,
+        "width": 1175,
+        "display": "grid"
+      },
+      "main": {
+        "left": 621,
+        "right": 1280,
+        "width": 659,
+        "display": "flex"
+      },
+      "inspector": {
+        "left": 1280,
+        "right": 1600,
+        "width": 320,
+        "display": "flex"
+      },
+      "overflow": false
+    },
+    {
+      "label": "keyboard",
+      "width": 1600,
+      "agent": {
+        "left": 0,
+        "right": 340,
+        "width": 340,
+        "display": "flex"
+      },
+      "workspace": {
+        "left": 340,
+        "right": 1600,
+        "width": 1260,
+        "display": "grid"
+      },
+      "main": {
+        "left": 536,
+        "right": 1280,
+        "width": 744,
+        "display": "flex"
+      },
+      "inspector": {
+        "left": 1280,
+        "right": 1600,
+        "width": 320,
+        "display": "flex"
+      },
+      "overflow": false
+    }
+  ],
+  "errors": [],
+  "network": []
+}
