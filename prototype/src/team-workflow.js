@@ -7,7 +7,7 @@ function teamState(){
 function teamKey(index,version){return assets[index].id+'@'+version;}
 
 function teamRecord(index,version){
- const state=teamState(),seed=teamRows.find(r=>r[7]===index),key=teamKey(index,version);
+ const state=teamState(),seed=teamRows.find(r=>r[7]===index&&r[2]===version),key=teamKey(index,version);
  const stored=assets[index].projectVersions?.find(v=>v.id===version);
  if(!state.reviews[key])state.reviews[key]={key,index,version,status:stored?.status||(version===seed?.[2]?seed[3]:'草稿'),reviewer:'林青',note:'',events:[]};
  return state.reviews[key];
@@ -70,7 +70,7 @@ function team(){
  const tableRow=r=>`<tr data-team-index="${r.index}" data-team-version="${esc(r.version)}" class="${current?.review.key===r.review.key?'selected':''}" tabindex="0" role="button" aria-label="查看${esc(r.name)}${esc(r.version)}评审" onclick="${openRow}" onkeydown="if(event.key==='Enter')${openRow}">
  <td><div class="row"><span class="row-thumb">${artwork(assets[r.index],r.index)}</span><div class="team-resource"><strong>${esc(r.name)}</strong><span>${esc(r.version)} · ${esc(r.type)}</span></div></div></td>
  <td>${statusBadge(r.status)}</td><td>${esc(r.owner)}</td><td>${r.status==='待评审'?esc(r.review.reviewer):'—'}</td></tr>`;
- return toolbar('团队评审',`<span class="team-toolbar-count">${rows.length} 个版本</span><button class="primary" ${teamCanSubmit(current)?'':'disabled title="请选择草稿、制作中或待修改的版本"'} onclick="teamReviewDialog()">发起评审</button>`) +
+ return toolbar('评审',`<span class="team-toolbar-count">${rows.length} 个版本</span><button class="primary" ${teamCanSubmit(current)?'':'disabled title="请选择草稿、制作中或待修改的版本"'} onclick="teamReviewDialog()">发起评审</button>`) +
  `<div class="team-controls"><label>状态<select aria-label="协作状态筛选" onchange="teamSetFilter('status',this.value)">${options(['草稿','制作中','待评审','待修改','已通过'],f.status)}</select></label>
  <label>负责人<select aria-label="协作负责人筛选" onchange="teamSetFilter('owner',this.value)">${options([...new Set(items.map(r=>r.owner))],f.owner)}</select></label>
  <label class="team-my-review"><input type="checkbox" aria-label="只看待我评审" ${f.reviewer?'checked':''} onchange="teamSetFilter('reviewer',this.checked?'林青':'')">待我评审</label>${Object.values(f).some(Boolean)?'<button class="team-clear" onclick="teamResetFilters()">清除筛选</button>':''}</div>
@@ -81,7 +81,8 @@ function teamInspector(){
  const r=teamSelected();
  if(!r)return `<aside class="inspector"><header class="info-head">评审详情</header><div class="inspector-empty">${icon('chat')}<h3>选择一个资源版本</h3></div></aside>`;
  const rev=r.review,history=rev.events.slice().reverse();
- const actions=r.status==='待评审'?`<footer class="info-actions"><button class="outline" onclick="teamDecisionDialog('return')">退回修改</button><button class="primary" onclick="teamDecisionDialog('approve')">通过评审</button></footer>`:'';
+ const actions=r.status==='待评审'?`<footer class="info-actions"><button class="outline" onclick="teamDecisionDialog('return')">退回修改</button><button class="primary" onclick="teamDecisionDialog('approve')">通过评审</button></footer>`:
+  r.status==='已通过'?`<footer class="info-actions"><button class="primary" onclick="openProjectDelivery(${r.index},'${esc(r.version)}')">准备交付此版本</button></footer>`:'';
  return `<aside class="inspector" tabindex="-1"><header class="info-head"><span>版本评审</span>${statusBadge(r.status)}</header>
  <div class="info-scroll"><div class="team-detail-art">${artwork(assets[r.index],r.index,Number(r.version.slice(1)))}</div><div class="info-name">${esc(r.name)}</div>
  <div class="info-meta">${esc(r.version)} · ${esc(r.type)}</div><button class="small-link" onclick="teamOpenAsset(${r.index})">查看资源与版本 ↗</button>

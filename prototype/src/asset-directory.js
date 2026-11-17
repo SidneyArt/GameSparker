@@ -49,7 +49,7 @@ function directoryToggle(path){if(!directoryTree().includes(path))return;const e
 
 function directorySetScope(path){
  if(!directoryTree().includes(path)){toast('目录不存在');return false;}
- S.scope=path;S.view='library';S.preview=false;S.compare=false;S.returnContext=null;
+ S.directoryMode='library';S.scope=path;S.view='library';S.preview=false;S.compare=false;S.returnContext=null;
  const parts=path.split('/');for(let i=1;i<parts.length;i++){S.directoryExpanded??={};S.directoryExpanded[parts.slice(0,i).join('/')]=true;}
  if(typeof uiPanels!=='undefined'){uiPanels.navigation=false;if(innerWidth<=1399)uiPanels.details=false;}
  closePop();shell();return true;
@@ -64,9 +64,11 @@ function directoryNode(path,depth=0){
 }
 
 function assetDirectoryContent(){
- return '<div class="nav-top project-directory-title" title="Sylva / GameProject">'+icon('folder')+'<span>Sylva / GameProject</span></div><div class="nav-upload"><button class="primary" onclick="experienceImport()">'+icon('upload')+'导入素材</button></div>'+
+ const heading='<div class="nav-top project-directory-title" title="Sylva / GameProject">'+icon('folder')+'<span>Sylva / GameProject</span></div>';
+ if(S.directoryMode==='linked')return heading+directoryModeControl()+linkedDirectoryContent();
+ return heading+'<div class="nav-upload"><button class="primary" onclick="experienceImport()">'+icon('upload')+'导入素材</button></div>'+
  [['全部资源','grid',assets.length],['我的收藏','bookmark',assets.filter(a=>a.mark).length],['最近添加','clock',Math.max(0,assets.length-22)]].map(([label,ic,count])=>navlink(label,ic,count,"setScope('"+label+"')",false,S.scope===label&&S.view==='library')).join('')+
- '<div class="nav-section">项目目录</div><div class="asset-directory" aria-label="项目目录">'+directoryNode(DIRECTORY_ROOT)+'</div>'+
+ directoryModeControl()+'<div class="asset-directory" aria-label="资产库目录">'+directoryNode(DIRECTORY_ROOT)+'</div>'+
  '<details class="nav-group"><summary>标签与整理</summary>'+navlink('标签管理','tag',undefined,"setView('tags')",false,S.view==='tags')+
  ['未分类','未标记'].map(label=>navlink(label,'folder',undefined,"setScope('"+label+"')",false,S.scope===label)).join('')+'</details>';
 }

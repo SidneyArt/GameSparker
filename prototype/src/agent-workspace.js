@@ -1,6 +1,6 @@
 function shell(){
  const previousLayout=capturePanelLayout();
- if(!S.detailDockInitialized){uiPanels.details=innerWidth>760;S.detailDockInitialized=true;}
+ if(!S.detailDockInitialized){uiPanels.details=innerWidth>760&&S.view!=='delivery';S.detailDockInitialized=true;}
  const scroll=document.querySelector('.workspace-body')?.scrollTop||0;
  const agentScroll=document.querySelector('.agent-messages');if(agentScroll&&S.agentWorkspace)S.agentWorkspace.scrollTop=agentScroll.scrollTop;
  const focused=document.activeElement, focusId=focused?.id, caret=focused?.selectionStart;
@@ -8,7 +8,7 @@ function shell(){
  const showNav=['library','tags'].includes(S.view)&&!S.preview;
  const app=document.getElementById('app');app.className=[S.agentCollapsed?'agent-collapsed':'',S.agentOverlay?'agent-overlay-open':''].filter(Boolean).join(' ');
  const wc=['studio-workspace',showNav?'with-directory':'without-directory',uiPanels.details?'details-open':'',uiPanels.navigation?'directory-open':'',S.preview?'asset-preview':''].filter(Boolean).join(' ');
- app.innerHTML=agentRail()+agentPanel()+`<section class="${wc}" aria-label="资产工作区">${workspaceTabs()}${navigator()}<main class="main" id="main">${main()}</main>${inspector()}<button class="workspace-backdrop" aria-label="关闭工作区侧栏" onclick="closePanels()"></button></section><button class="agent-backdrop" aria-label="关闭 Agent 面板" onclick="agentToggle()"></button>${workspaceStatus()}`;
+ app.innerHTML=utilityRail()+agentRail()+agentPanel()+`<section class="${wc}" aria-label="资产工作区">${workspaceTabs()}${navigator()}<main class="main" id="main">${main()}</main>${S.view==='delivery'?'':inspector()}<button class="workspace-backdrop" aria-label="关闭工作区侧栏" onclick="closePanels()"></button></section><button class="agent-backdrop" aria-label="关闭 Agent 面板" onclick="agentToggle()"></button>${workspaceStatus()}`;
  const next=document.querySelector('.workspace-body');if(next)next.scrollTop=scroll;
  document.querySelector('.nav-top')?.insertAdjacentHTML('beforeend','<button class="nav-dismiss icon-only" aria-label="关闭目录" onclick="closePanels()">×</button>');
  bindPreview();bindAgentPanel();bindAgentResize();
@@ -19,7 +19,7 @@ function shell(){
 
 function sidebarCollapseIcon(){return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m7-12-4 4 4 4"/></svg>';}
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.9.1</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select><button class="icon-only" aria-label="项目设置" title="项目设置" onclick="warehouse()">${icon('settings')}</button></footer>`;}
+function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
 
 
 function agentRail(){return `<aside class="agent-rail" aria-label="Agent 折叠栏"><button class="agent-rail-logo" aria-label="展开 Agent 面板" title="展开 Agent" onclick="agentOpenFromRail()">${brandMark()}</button><button class="icon-only" aria-label="展开 Agent 历史会话" title="历史会话" onclick="agentOpenFromRail(true)">${icon('history')}</button></aside>`;}
@@ -43,18 +43,56 @@ function animatePanelLayout(previous){
 
 function workspaceTabs(){
  const open=S.openToolTabs||[],tools=[...new Set([...open,...(['godot','models'].includes(S.view)?[S.view]:[])])];
- return `<nav class="workspace-tabs" aria-label="工作区页面"><div class="workspace-tabstrip"><button class="${['library','tags'].includes(S.view)?'active':''}" aria-current="${['library','tags'].includes(S.view)?'page':'false'}" onclick="setView('library')">${icon('image')}资产</button><button class="${S.view==='team'?'active':''}" aria-current="${S.view==='team'?'page':'false'}" onclick="setView('team')">${icon('team')}团队评审</button>${tools.map(v=>`<div class="workspace-tab ${S.view===v?'active':''}"><button onclick="setView('${v}')">${icon(v==='godot'?'box':'cpu')}${v==='godot'?'Godot':'模型中心'}</button><button class="tab-close" aria-label="关闭${v==='godot'?'Godot':'模型中心'}页签" onclick="closeWorkspaceTab('${v}')">×</button></div>`).join('')}</div>${workspaceSearch()}<div class="workspace-utilities"><button aria-label="交付菜单" title="交付" onclick="deliveryMenu(this)">${icon('download')}<span class="utility-label">交付</span>${icon('down')}</button><button aria-label="运行配置" title="运行配置" onclick="runtimeMenu(this)">${icon('settings')}<span class="utility-label">运行配置</span>${icon('down')}</button><button class="workspace-directory-toggle icon-only" aria-label="打开目录" title="项目目录" onclick="toggleNavigation()">${icon('folder')}</button><button class="icon-only ${uiPanels.details?'active':''}" data-action="details" aria-label="切换详情面板" title="资源与任务详情" onclick="toggleDetails()">${icon('split')}</button></div></nav>`;
+ const tabs=[['library','image','资产'],['team','team','评审'],['delivery','upload','交付']];
+ const primary=tabs.map(([view,glyph,label])=>{
+  const active=S.view===view||(view==='library'&&S.view==='tags');
+  const action=view==='delivery'?'openProjectDelivery()':view==='library'?"S.directoryMode='library';setView('library')":"setView('team')";
+  return `<button class="${active?'active':''}" aria-label="${label}" aria-current="${active?'page':'false'}" title="${label}" onclick="${action}">${icon(glyph)}<span>${label}</span></button>`;
+ }).join('');
+ const extra=tools.map(view=>{
+  const label=view==='godot'?'Godot':'模型中心';
+  return `<div class="workspace-tab ${S.view===view?'active':''}"><button onclick="setView('${view}')">${icon(view==='godot'?'box':'cpu')}${label}</button><button class="tab-close" aria-label="关闭${label}页签" onclick="closeWorkspaceTab('${view}')">×</button></div>`;
+ }).join('');
+ const linked=S.view==='library'&&S.directoryMode==='linked'&&!S.preview;
+ return `<nav class="workspace-tabs" aria-label="工作区页面"><div class="workspace-tabstrip">${primary}${extra}</div>${linked?'':workspaceSearch()}<div class="workspace-utilities"><button class="workspace-directory-toggle icon-only" aria-label="打开目录" title="资产库与已链接项目目录" onclick="toggleNavigation()">${icon('folder')}</button>${S.view==='delivery'||linked?'':`<button class="icon-only ${uiPanels.details?'active':''}" data-action="details" aria-label="切换详情面板" title="资源与任务详情" onclick="toggleDetails()">${icon('split')}</button>`}</div></nav>`;
 }
 
-function deliveryMenu(anchor){S.pop={mode:'delivery',anchor};mountPop(anchor,`<div class="popover-head">项目交付<button class="icon-only" aria-label="关闭交付菜单" onclick="closePop()">×</button></div><button class="option" aria-label="Godot 桥接" onclick="closePop();setView('godot')">${icon('box')}Godot 桥接<span class="spacer"></span>›</button><button class="option" ${!S.selected.length?'disabled':''} onclick="closePop();packageDialog()">${icon('download')}资源交付包</button>`,300);}
+function utilityRail(){
+ return `<aside class="utility-rail" aria-label="设置与账户">
+ <button class="icon-only" aria-label="运行配置" title="运行配置" onclick="runtimeMenu(this)">${icon('settings')}</button>
+ <button class="account-avatar" aria-label="林青的账户" title="林青" onclick="accountMenu(this)">林</button>
+ </aside>`;
+}
 
-function runtimeMenu(anchor){S.pop={mode:'runtime',anchor};mountPop(anchor,`<div class="popover-head">运行配置<button class="icon-only" aria-label="关闭运行配置" onclick="closePop()">×</button></div><button class="option" aria-label="模型中心" onclick="closePop();setView('models')">${icon('cpu')}模型中心<span class="spacer"></span>›</button><button class="option" onclick="closePop();featureDetail('acp')">${icon('spark')}Agent 接入<span class="spacer"></span><span class="muted tiny">${isStudio()?'需私有部署':'未连接'}</span></button>`,320);}
+function railPopover(anchor,mode,html){
+ if(S.pop?.mode===mode){closePop();return;}
+ S.pop={mode,anchor};
+ mountPop(anchor,html,290);
+ const panel=document.querySelector('#pop .popover');
+ const rect=anchor.getBoundingClientRect();
+ panel.style.position='fixed';
+ panel.style.left=Math.min(rect.right+12,innerWidth-panel.offsetWidth-12)+'px';
+ panel.style.top='auto';
+ panel.style.bottom=Math.max(12,innerHeight-rect.bottom)+'px';
+}
+
+function runtimeMenu(anchor){
+ railPopover(anchor,'runtime',`<div class="popover-head">运行配置<button class="icon-only" aria-label="关闭运行配置" onclick="closePop()">×</button></div>
+ <button class="option" aria-label="模型中心" onclick="closePop();setView('models')">${icon('cpu')}模型中心</button>
+ <button class="option" onclick="closePop();featureDetail('acp')">${icon('spark')}Agent 接入</button>
+ <button class="option" onclick="closePop();warehouse()">${icon('settings')}项目设置</button>`);
+}
+
+function accountMenu(anchor){
+ railPopover(anchor,'account',`<div class="popover-head">林青<button class="icon-only" aria-label="关闭账户菜单" onclick="closePop()">×</button></div><p class="account-context">${isStudio()?'创空间 · 限额体验':'DGX · 私有工作区'}</p>`);
+}
 
 function closeWorkspaceTab(v){S.openToolTabs=(S.openToolTabs||[]).filter(x=>x!==v);if(S.view===v)setView('library');else shell();}
 
 function navigator(){return `<aside class="navigator"><div class="nav-scroll">${assetDirectoryContent()}</div></aside>`;}
 
 function library(){
+ if(S.directoryMode==='linked')return linkedDirectoryOverview();
  const scopeName=directoryScopeActive()?S.scope.split('/').at(-1):S.scope;
  return `<header class="library-toolbar library-browser-tools">
   <div class="crumb" title="${esc(S.scope)}"><strong>${esc(scopeName)}</strong><span class="library-count" id="result-count">${results().length}</span></div>
@@ -77,7 +115,7 @@ function closePanels(render=true){uiPanels.details=false;uiPanels.navigation=fal
 
 function agentToggle(){if(innerWidth<=1100){S.agentOverlay=!S.agentOverlay;S.agentCollapsed=false;}else{S.agentCollapsed=!S.agentCollapsed;S.agentOverlay=false;}shell();}
 
-function setScope(t){S.scope=t;S.view='library';S.preview=false;S.returnContext=null;if(innerWidth<=1399)uiPanels.details=false;uiPanels.navigation=false;closePop();shell();}
+function setScope(t){S.directoryMode='library';S.scope=t;S.view='library';S.preview=false;S.returnContext=null;if(innerWidth<=1399)uiPanels.details=false;uiPanels.navigation=false;closePop();shell();}
 
 function showDetailTab(tab){S.insTab=tab;uiPanels.hidden=false;uiPanels.details=true;shell();}
 
@@ -110,13 +148,13 @@ function panelDocked(name){
  return innerWidth>720&&workspace?.classList.contains('with-directory')&&!(uiPanels.details&&innerWidth<=1399);
 }
 function panelWidthLayout(){
- const clamp=(n,min,max)=>Math.round(Math.max(min,Math.min(max,n))),agent=clamp(preferredPanelWidths.agent??panelWidthSpecs.agent.default(),280,Math.max(280,Math.min(640,innerWidth-780)));
- const width=document.getElementById('app')?.clientWidth||innerWidth,workspace=width-(panelDocked('agent')?agent:52),budget=workspace-320;
+ const clamp=(n,min,max)=>Math.round(Math.max(min,Math.min(max,n))),agent=clamp(preferredPanelWidths.agent??panelWidthSpecs.agent.default(),280,Math.max(280,Math.min(640,innerWidth-832)));
+ const width=document.getElementById('app')?.clientWidth||innerWidth,workspace=width-52-(panelDocked('agent')?agent:52),budget=workspace-320;
  const desired={directory:preferredPanelWidths.directory??panelWidthSpecs.directory.default(),detail:preferredPanelWidths.detail??panelWidthSpecs.detail.default()};
  const present=['directory','detail'].filter(panelDocked),total=present.reduce((sum,n)=>sum+desired[n],0),minimum=present.reduce((sum,n)=>sum+panelWidthSpecs[n].min,0);
  if(total>budget){const order=[panelFitPriority,...present.filter(n=>n!==panelFitPriority)].filter(n=>present.includes(n));let remaining=budget;for(let i=0;i<order.length;i++){const name=order[i],reserve=order.slice(i+1).reduce((sum,n)=>sum+panelWidthSpecs[n].min,0);desired[name]=Math.max(panelWidthSpecs[name].min,Math.min(desired[name],remaining-reserve));remaining-=desired[name];}}
  const widths={agent,directory:Math.round(desired.directory),detail:Math.round(desired.detail)};
- const bounds={agent:{min:280,max:Math.max(280,Math.min(640,innerWidth-780))}};
+ const bounds={agent:{min:280,max:Math.max(280,Math.min(640,innerWidth-832))}};
  for(const name of ['directory','detail']){const spec=panelWidthSpecs[name],other=name==='directory'?'detail':'directory';bounds[name]={min:spec.min,max:Math.max(spec.min,Math.min(spec.max,budget-(panelDocked(other)?widths[other]:0)))};}
  return {widths,bounds};
 }

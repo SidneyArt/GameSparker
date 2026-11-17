@@ -33,7 +33,7 @@ async function main(){
    await page.locator('.info-tabs').getByRole('button',{name:'版本',exact:true}).click();await click('与当前版对比');await click('叠加');await page.getByLabel('右侧透明度').fill('30');ok(await page.locator('.overlay-right').evaluate(e=>getComputedStyle(e).opacity)==='0.3','Comparison overlay broken');
   });
   await test('Team list supports submit, return, resubmit and approve against one concrete version',async()=>{
-   await click('团队评审');ok(await page.getByRole('button',{name:'协作看板',exact:true}).count()===0&&await page.getByLabel('协作类型筛选').count()===0,'Removed team controls remain');
+   await click('评审');ok(await page.getByRole('button',{name:'协作看板',exact:true}).count()===0&&await page.getByLabel('协作类型筛选').count()===0,'Removed team controls remain');
    const index=await page.evaluate(()=>teamItems().find(x=>teamCanSubmit(x)&&x.check==='清单齐全'&&assets[x.index].status!=='已发布').index);
    await page.locator('[data-team-index="'+index+'"]').click();await page.locator('.main').getByRole('button',{name:'发起评审',exact:true}).click();await page.getByLabel('评审提交说明').fill('检查精简列表中的版本评审');await click('提交评审示例');
    await click('退回修改');await page.getByLabel('评审意见').fill('请调整边缘留白后再提交');await click('确认退回');ok(await page.locator('.inspector').innerText().then(t=>t.includes('待修改')),'Return decision missing');
@@ -41,7 +41,7 @@ async function main(){
    ok(await page.evaluate(()=>teamSelected().status==='已通过'&&teamSelected().review.events.length===4),'Review sequence was not retained');
   });
   await test('Godot fixed-version plan can be checked, confirmed and downloaded',async()=>{
-   await click('交付菜单');await click('Godot 桥接');await click('检查所选资源');await click('确认交付方案');await click('确认方案（原型）');const data=await downloadFrom(()=>click('下载方案 JSON'));
+   await click('交付');await click('Godot 桥接');await click('检查所选资源');await click('确认交付方案');await click('确认方案（原型）');const data=await downloadFrom(()=>click('下载方案 JSON'));
    ok(data.schema==='gamesparker.godot.plan.v1'&&data.execution==='not-executed'&&data.assets.length===1&&!!data.assets[0].sourceVersion,'Godot plan lost version or execution status');
   });
   await test('Local and SSH model plans preserve budget validation and interruption retry',async()=>{

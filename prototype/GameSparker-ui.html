@@ -1371,6 +1371,122 @@ button.active { color: #b9d1f5; }
 .local-import-over {outline:2px dashed #99b8e2;outline-offset:-4px;}
 .preview-stage:has(.imported-artwork) {container-type:size;}
 .preview-art:has(>.imported-artwork) {width:min(84cqw,calc(84cqh * var(--asset-aspect)));aspect-ratio:var(--asset-aspect);}
+
+:root { --collapsed-rail-width: 52px; }
+#app, #app.inspector-hidden {
+  grid-template-columns: var(--collapsed-rail-width) var(--agent-width) minmax(0, 1fr);
+}
+#app.agent-collapsed {
+  grid-template-columns: var(--collapsed-rail-width) var(--collapsed-rail-width) minmax(0, 1fr);
+}
+#app > .utility-rail {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 10px 0;
+  border-right: 1px solid var(--studio-edge);
+  background: #1d1e21;
+  z-index: 86;
+}
+#app > .agent-panel, #app > .agent-rail { grid-column: 2; }
+#app > .studio-workspace { grid-column: 3; }
+.utility-rail .icon-only {
+  width: 36px; height: 36px; min-height: 36px;
+  border-radius: 8px; color: #b5bac5;
+}
+.utility-rail .account-avatar {
+  width: 31px; height: 31px; min-height: 31px;
+  padding: 0; border: 1px solid #64748b;
+  border-radius: 50%; color: #dbe7f8; background: #37465a;
+}
+.utility-rail .account-avatar:hover { background: #4a5b73; }
+.account-context { margin: 0; padding: 8px 2px 4px; color: var(--muted); }
+
+.directory-mode {
+  display: grid;
+  grid-template-columns: 25px minmax(0, 1fr) 25px;
+  align-items: center;
+  gap: 4px;
+  margin: 12px 8px 5px;
+  border-radius: 6px;
+  background: #ffffff06;
+}
+.directory-mode > strong {
+  text-align: center;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--studio-ink);
+}
+.directory-mode .icon-only {
+  width: 25px; height: 32px; min-height: 32px;
+  padding: 0; border-radius: 6px; font-size: 21px;
+}
+.linked-project-picker { display: block; margin: 12px; font-size: 12px; color: var(--studio-muted); }
+.linked-project-picker select { width: 100%; margin-top: 5px; }
+.linked-directory-tree { display: grid; gap: 2px; padding: 0 8px; }
+.linked-directory-row { width: 100%; justify-content: flex-start; gap: 8px; }
+.linked-directory-row > span { min-width: 0; flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.linked-directory-row > .icon:last-child { flex: none; color: var(--studio-muted); }
+.linked-directory-row.active { background: var(--studio-highlight); }
+.linked-add { margin: 8px; }
+.linked-content { padding: 16px var(--studio-gutter) 22px; }
+.linked-summary, .linked-map, .delivery-row {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.linked-summary { justify-content: space-between; padding-bottom: 10px; }
+.linked-summary > .muted { font-size: 12px; }
+.linked-map, .delivery-row {
+  padding: 12px;
+  border-bottom: 1px solid var(--studio-edge);
+  background: #ffffff03;
+}
+.linked-map-copy {
+  min-width: min(220px, 100%); flex: 1;
+  display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere;
+}
+.linked-map-copy > span, .delivery-version small { font-size: 12px; color: var(--studio-muted); }
+.linked-engine-note { margin: 4px 0 14px; color: var(--studio-muted); line-height: 1.65; }
+.linked-map-list + .linked-engine-note { margin-top: 14px; }
+.project-map-fields { display: grid; gap: 12px; }
+.project-map-fields select, .project-map-fields input { display: block; width: 100%; margin-top: 5px; }
+.project-delivery-bar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 3px var(--studio-gutter) 9px;
+  border-bottom: 1px solid var(--studio-edge);
+}
+.project-delivery-bar > button { border-radius: 8px; }
+.project-delivery-bar .active { background: var(--studio-highlight); }
+.project-delivery-bar select { width: min(255px, 100%); }
+.delivery-row { justify-content: space-between; }
+.delivery-version { display: flex; align-items: center; column-gap: 10px; cursor: pointer; }
+.delivery-version > span { display: flex; min-width: 0; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+.delivery-destination { max-width: 100%; overflow-wrap: anywhere; font-size: 13px; }
+.delivery-pass { margin-bottom: 10px; color: #a7c4ec; }
+.delivery-secondary { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; }
+
+@media (min-width: 1750px) {
+  .studio-workspace .grid { column-gap: 12px; }
+}
+@media (max-width: 1100px) {
+  #app, #app.inspector-hidden, #app.agent-collapsed {
+    grid-template-columns: var(--collapsed-rail-width) var(--collapsed-rail-width) minmax(0, 1fr);
+  }
+  #app > .agent-panel, #app.agent-collapsed > .agent-panel {
+    left: var(--collapsed-rail-width);
+    max-width: calc(100vw - 76px);
+  }
+  #app.agent-overlay-open > .agent-backdrop { left: var(--collapsed-rail-width); }
+}
+@media (max-width: 520px) {
+  .workspace-tabstrip > button { padding-inline: 7px; }
+  .workspace-tabstrip > button > span { display: none; }
+  .workspace-tabs .workspace-search { min-width: 64px; }
+  .project-delivery-bar > .spacer { display: none; }
+}
 </style></head><body><div id="app"></div><div id="pop"></div><div id="modal"></div><div id="toast" class="toast hidden" role="status"></div><script>/*
 Copyright (c) 2014-2025 Chen, Yi-Cyuan
 
@@ -2042,7 +2158,7 @@ else{inner=`<div class="nav-top">${icon('folder')}森屿计划<span class="space
 return `<aside class="navigator"><div class="nav-scroll">${inner}</div><div class="nav-footer"><button onclick="localFeatures()">${icon('box')}私有部署功能</button><button onclick="warehouse()">${icon('settings')}仓库与成员</button><div style="margin-top:5px">${isStudio()?'独立演示空间':'本地团队空间'} · 4 名成员</div></div></aside>`;}
 function nodeEntry(id,ic,name,desc){return `<div role="button" tabindex="0" class="node-entry ${S.target===id?'active':''}" onclick="setTarget('${id}')"><div class="row">${icon(ic)}<strong>${name}</strong><span class="spacer"></span><i class="status-dot"></i></div><p>${desc}</p></div>`;}
 function toolbar(title,actions=''){return `<div class="content-toolbar"><div class="crumb">森屿计划 <span class="sep">/</span><span>${title}</span></div><span class="spacer"></span>${actions}</div>`;}
-function main(){return S.view==='library'?(S.preview?preview():library()):S.view==='tags'?tagManager():S.view==='team'?team():S.view==='godot'?godot():models();}
+function main(){return S.view==='library'?(S.preview?preview():library()):S.view==='tags'?tagManager():S.view==='team'?team():S.view==='delivery'?projectDelivery():S.view==='godot'?godot():models();}
 function assetHasOpenNotes(asset){
  const prefix=asset.id+':';
  return (asset.id==='AST-0241'&&!S.resolvedVersions?.[prefix+'V4'])||[S.reviewNotes,S.annotationSets].some(store=>Object.entries(store||{}).some(([key,notes])=>key.startsWith(prefix)&&notes.some(note=>!note.resolved)));
@@ -2069,7 +2185,7 @@ function tagManager(){
 
 function tagInspector(){return `<aside class="inspector"><header class="info-head">项目标签</header><div class="info-scroll"><div class="info-row"><span>标签数量</span><span>${allTags().length}</span></div><p class="tiny muted" style="line-height:1.9">点击标签查找资源。选中素材后，在详情中编辑标签；多选可批量添加或移除。</p></div></aside>`;}
 
-const teamRows=[['角色信息面板','UI 资源','V3','待评审','陆川','清单齐全','—',1],['守林者 · 面甲','3D 角色资源','V3','待评审','周野','清单齐全','—',2],['璃光 · 守林者','2D 角色原画','V5','制作中','夏禾','清单齐全','夏禾',0],['森屿 · 技能图标','UI 资源','V2','待修改','陆川','清单齐全','—',4],['璃光 · 角色设计','策划设计','V7','已通过','林青','清单齐全','—',5],['苔原地形 · Tileset','Tilemap','V4','制作中','周野','缺少配置','周野',3],['森林守卫 · 设定','2D 角色原画','V2','待评审','夏禾','清单齐全','—',10],['任务面板 · 组件','UI 资源','V1','待评审','陆川','清单齐全','—',26]];
+const teamRows=[['角色信息面板','UI 资源','V3','待评审','陆川','清单齐全','—',1],['守林者 · 面甲','3D 角色资源','V3','待评审','周野','清单齐全','—',2],['璃光 · 守林者','2D 角色原画','V5','制作中','夏禾','清单齐全','夏禾',0],['森屿 · 技能图标','UI 资源','V2','待修改','陆川','清单齐全','—',4],['璃光 · 角色设计','策划设计','V7','已通过','林青','清单齐全','—',5],['苔原地形 · Tileset','Tilemap','V4','制作中','周野','缺少配置','周野',3],['森林守卫 · 设定','2D 角色原画','V2','待评审','夏禾','清单齐全','—',10],['任务面板 · 组件','UI 资源','V1','待评审','陆川','清单齐全','—',26],['璃光 · 头像裁切','UI 资源','V4','已通过','夏禾','清单齐全','—',18],['守林者 · 面甲','3D 角色资源','V2','已通过','周野','清单齐全','—',2]];
 function legacy_app_team(){let rows=teamRows.filter(r=>!S.teamFilter||r[3]===S.teamFilter);return toolbar('团队协作',`<button class="${S.teamLayout==='list'?'active':''}" onclick="S.teamLayout='list';shell()">${icon('list')}资源列表</button><button class="${S.teamLayout==='board'?'active':''}" onclick="S.teamLayout='board';shell()">${icon('grid')}状态看板</button><button onclick="warehouse()">${icon('settings')}仓库设置</button><button class="primary" onclick="dialog('发起评审','选择已提交并通过检查的具体版本，指派评审人。','选择版本')">发起评审</button>`)+`<div class="filterbar"><button onclick="filterTeam('')">状态：${S.teamFilter||'全部'} ${icon('down')}</button><button onclick="toast('负责人筛选入口')">负责人：全部 ${icon('down')}</button><button onclick="toast('按游戏资产类型筛选')">全部类型 ${icon('down')}</button><span class="spacer"></span><span class="tiny muted">待我评审 4</span></div><div class="workspace-body">${S.teamLayout==='list'?`<table class="list-table"><thead><tr><th style="width:30%">资源</th><th style="width:7%">版本</th><th style="width:11%">制作状态</th><th style="width:10%">负责人</th><th style="width:14%">交付检查</th><th style="width:11%">锁定者</th><th>批注</th></tr></thead><tbody>${rows.map((r,i)=>`<tr class="${S.selected[0]===r[7]?'selected':''}" onclick="S.selected=[${r[7]}];shell()"><td><div class="row"><span class="row-thumb">${artwork(assets[r[7]],r[7])}</span><div class="table-name">${r[0]}<div class="tiny muted">${r[1]}</div></div></div></td><td>${r[2]}</td><td>${statusBadge(r[3])}</td><td>${r[4]}</td><td><span class="badge ${r[5]==='清单齐全'?'ok':'warn'}">${r[5]}</span></td><td class="muted">${r[6]!=='—'?'🔒 ':''}${r[6]}</td><td class="muted">${i===3?'2 待处理':'—'}</td></tr>`).join('')}</tbody></table>`:`<div class="compact-board">${['制作中','待评审','待修改','已通过'].map(st=>`<section class="board-column"><header>${st}<span class="muted">${teamRows.filter(r=>r[3]===st).length}</span></header>${teamRows.filter(r=>r[3]===st).map(r=>`<div class="board-card" onclick="S.selected=[${r[7]}];setTab('comments')"><div class="mini">${artwork(assets[r[7]],r[7])}</div>${r[0]} ${r[2]}<p>${r[4]} · ${r[5]}</p></div>`).join('')}</section>`).join('')}</div>`}</div><div class="main-foot">${rows.length} 项协作资源<span class="spacer"></span>交付检查、制作状态和发布分别记录</div>`;}
 const bindings=[['璃光 · 守林者','AST-0241','V3','V4','portrait.png',0],['苔原地形 · Tileset','AST-0188','V3','V3','tileset.png',3],['守林者 · 面甲','AST-0242','V2','V2','mask.glb',2],['角色信息面板','AST-0206','V2','V2','character_panel.png',1]];
 function legacy_app_godot(){return toolbar(isStudio()?'Godot / 云端示例工程':'Godot / 私有工程',`<span class="badge">${isStudio()?'独立示例工程':'私有插件 · 示例'}</span><button onclick="toast('已读取示例工程资源映射')">${icon('refresh')}刷新</button><button class="primary" onclick="confirmGodot()">${isStudio()?'检查示例更新':'确认更新'}</button>`)+`<div class="filterbar"><button class="active">资源映射</button><button onclick="toast('显示引擎导入任务日志')">导入记录</button><span class="spacer"></span><span class="tiny muted">Godot 4.x · ${isStudio()?'STUDIO-SY':'LOCAL-SY'}</span></div><div class="summary-line"><i class="status-dot ok"></i>1 项有可用更新<span class="muted">V3 → V4 · 草稿 V5 已排除</span><span class="spacer"></span><button class="small-link" onclick="engineExport()">${isStudio()?'下载工程包 ↗':'打开 Godot ↗'}</button></div><div class="workspace-body"><table class="list-table"><thead><tr><th style="width:30%">平台资产</th><th style="width:10%">引擎采用</th><th style="width:10%">已发布</th><th style="width:39%">资源路径</th><th>状态</th></tr></thead><tbody>${bindings.map((r,i)=>`<tr class="${i===0?'selected':''}"><td><div class="row"><span class="row-thumb">${artwork(assets[r[5]],r[5])}</span><div class="table-name">${r[0]}<br><button class="small-link" onclick="bindingSource(${i})">${r[1]} ↗</button></div></div></td><td><span class="badge ${i===0?'blue':''}">${r[2]}</span></td><td><span class="badge ${i===0?'ok':''}">${r[3]}</span></td><td class="table-path">res://GameSparker/${r[1]}/${r[4]}</td><td class="tiny muted">${i===0?'可更新':'一致'}</td></tr>`).join('')}</tbody></table><div class="main-section-title">检查记录</div><div style="padding:0 12px"><div class="log-row"><span class="time">10:41:08</span>${isStudio()?'已读取云端示例工程引用':'已读取私有工程引用'}与当前版本</div><div class="log-row"><span class="time">10:41:09</span>交付物、哈希与导入配置检查通过</div><div class="log-row"><span class="time">10:41:10</span>等待确认更新，尚未写入工程</div></div></div><div class="main-foot"><span>${isStudio()?'仅处理本实例示例工程':'仅处理私有工程'} · PNG / GLB</span><span class="spacer"></span><span>Unity、UE 可选接入</span></div>`;}
@@ -2081,7 +2197,7 @@ function setScope(t){S.scope=t;S.view='library';S.preview=false;closePop();shell
 function setLayout(v){S.layout=v;closePop();shell();}
 function setFilter(k,v){S.filters[k]=v;S.view='library';S.preview=false;closePop();shell();}
 function quickTag(t){if(S.view==='tags'){S.scope='全部资源';S.query='';S.filters=structuredClone(editionSeed.state.filters);}S.filters.tags=[t];S.filters.logic='all';S.view='library';S.preview=false;S.compare=false;S.returnContext=null;if(innerWidth<=760)uiPanels.details=false;closePop();shell();}
-function setQuery(q){const input=document.querySelector('.app-search input'),focused=document.activeElement===input,caret=input?.selectionStart;S.query=q;S.view='library';S.preview=false;S.compare=false;closePop();const visible=new Set(results().map(r=>r.i));S.selected=S.selected.filter(i=>visible.has(i));shell();if(focused){const next=document.querySelector('.app-search input');next?.focus();if(next&&caret!==null&&caret!==undefined)next.setSelectionRange(caret,caret);}}
+function setQuery(q){const input=document.querySelector('.app-search input'),focused=document.activeElement===input,caret=input?.selectionStart;S.query=q;S.directoryMode='library';S.view='library';S.preview=false;S.compare=false;closePop();const visible=new Set(results().map(r=>r.i));S.selected=S.selected.filter(i=>visible.has(i));shell();if(focused){const next=document.querySelector('.app-search input');next?.focus();if(next&&caret!==null&&caret!==undefined)next.setSelectionRange(caret,caret);}}
 function clearFilter(k){if(k==='query'){S.query='';}else S.filters[k]=Array.isArray(S.filters[k])?[]:typeof S.filters[k]==='number'?0:'';closePop();shell();}
 function clearFilters(){S.query='';S.filters={tags:[],logic:'all',exclude:[],type:'',status:'',format:'',rating:0,color:'',size:'',comment:'',date:''};S.view='library';S.preview=false;S.compare=false;closePop();shell();}
 function selectAsset(i,e={}){if(!assets[i])return;if(e.shiftKey){const list=results().map(r=>r.i),q=list.indexOf(i),p=list.indexOf(S.selectionAnchor??S.selected[0]);S.selected=p<0?[i]:list.slice(Math.min(p,q),Math.max(p,q)+1);}else if(e.ctrlKey||e.metaKey){S.selected=S.selected.includes(i)?S.selected.filter(n=>n!==i):[...S.selected,i];S.selectionAnchor=i;}else{S.selected=[i];S.selectionAnchor=i;}S.insTab='info';shell();if(e.type==='keydown')document.querySelector('[data-asset-index="'+i+'"]')?.focus();}
@@ -2441,7 +2557,7 @@ function teamState(){
 function teamKey(index,version){return assets[index].id+'@'+version;}
 
 function teamRecord(index,version){
- const state=teamState(),seed=teamRows.find(r=>r[7]===index),key=teamKey(index,version);
+ const state=teamState(),seed=teamRows.find(r=>r[7]===index&&r[2]===version),key=teamKey(index,version);
  const stored=assets[index].projectVersions?.find(v=>v.id===version);
  if(!state.reviews[key])state.reviews[key]={key,index,version,status:stored?.status||(version===seed?.[2]?seed[3]:'草稿'),reviewer:'林青',note:'',events:[]};
  return state.reviews[key];
@@ -2504,7 +2620,7 @@ function team(){
  const tableRow=r=>`<tr data-team-index="${r.index}" data-team-version="${esc(r.version)}" class="${current?.review.key===r.review.key?'selected':''}" tabindex="0" role="button" aria-label="查看${esc(r.name)}${esc(r.version)}评审" onclick="${openRow}" onkeydown="if(event.key==='Enter')${openRow}">
  <td><div class="row"><span class="row-thumb">${artwork(assets[r.index],r.index)}</span><div class="team-resource"><strong>${esc(r.name)}</strong><span>${esc(r.version)} · ${esc(r.type)}</span></div></div></td>
  <td>${statusBadge(r.status)}</td><td>${esc(r.owner)}</td><td>${r.status==='待评审'?esc(r.review.reviewer):'—'}</td></tr>`;
- return toolbar('团队评审',`<span class="team-toolbar-count">${rows.length} 个版本</span><button class="primary" ${teamCanSubmit(current)?'':'disabled title="请选择草稿、制作中或待修改的版本"'} onclick="teamReviewDialog()">发起评审</button>`) +
+ return toolbar('评审',`<span class="team-toolbar-count">${rows.length} 个版本</span><button class="primary" ${teamCanSubmit(current)?'':'disabled title="请选择草稿、制作中或待修改的版本"'} onclick="teamReviewDialog()">发起评审</button>`) +
  `<div class="team-controls"><label>状态<select aria-label="协作状态筛选" onchange="teamSetFilter('status',this.value)">${options(['草稿','制作中','待评审','待修改','已通过'],f.status)}</select></label>
  <label>负责人<select aria-label="协作负责人筛选" onchange="teamSetFilter('owner',this.value)">${options([...new Set(items.map(r=>r.owner))],f.owner)}</select></label>
  <label class="team-my-review"><input type="checkbox" aria-label="只看待我评审" ${f.reviewer?'checked':''} onchange="teamSetFilter('reviewer',this.checked?'林青':'')">待我评审</label>${Object.values(f).some(Boolean)?'<button class="team-clear" onclick="teamResetFilters()">清除筛选</button>':''}</div>
@@ -2515,7 +2631,8 @@ function teamInspector(){
  const r=teamSelected();
  if(!r)return `<aside class="inspector"><header class="info-head">评审详情</header><div class="inspector-empty">${icon('chat')}<h3>选择一个资源版本</h3></div></aside>`;
  const rev=r.review,history=rev.events.slice().reverse();
- const actions=r.status==='待评审'?`<footer class="info-actions"><button class="outline" onclick="teamDecisionDialog('return')">退回修改</button><button class="primary" onclick="teamDecisionDialog('approve')">通过评审</button></footer>`:'';
+ const actions=r.status==='待评审'?`<footer class="info-actions"><button class="outline" onclick="teamDecisionDialog('return')">退回修改</button><button class="primary" onclick="teamDecisionDialog('approve')">通过评审</button></footer>`:
+  r.status==='已通过'?`<footer class="info-actions"><button class="primary" onclick="openProjectDelivery(${r.index},'${esc(r.version)}')">准备交付此版本</button></footer>`:'';
  return `<aside class="inspector" tabindex="-1"><header class="info-head"><span>版本评审</span>${statusBadge(r.status)}</header>
  <div class="info-scroll"><div class="team-detail-art">${artwork(assets[r.index],r.index,Number(r.version.slice(1)))}</div><div class="info-name">${esc(r.name)}</div>
  <div class="info-meta">${esc(r.version)} · ${esc(r.type)}</div><button class="small-link" onclick="teamOpenAsset(${r.index})">查看资源与版本 ↗</button>
@@ -3096,7 +3213,7 @@ function directoryToggle(path){if(!directoryTree().includes(path))return;const e
 
 function directorySetScope(path){
  if(!directoryTree().includes(path)){toast('目录不存在');return false;}
- S.scope=path;S.view='library';S.preview=false;S.compare=false;S.returnContext=null;
+ S.directoryMode='library';S.scope=path;S.view='library';S.preview=false;S.compare=false;S.returnContext=null;
  const parts=path.split('/');for(let i=1;i<parts.length;i++){S.directoryExpanded??={};S.directoryExpanded[parts.slice(0,i).join('/')]=true;}
  if(typeof uiPanels!=='undefined'){uiPanels.navigation=false;if(innerWidth<=1399)uiPanels.details=false;}
  closePop();shell();return true;
@@ -3111,9 +3228,11 @@ function directoryNode(path,depth=0){
 }
 
 function assetDirectoryContent(){
- return '<div class="nav-top project-directory-title" title="Sylva / GameProject">'+icon('folder')+'<span>Sylva / GameProject</span></div><div class="nav-upload"><button class="primary" onclick="experienceImport()">'+icon('upload')+'导入素材</button></div>'+
+ const heading='<div class="nav-top project-directory-title" title="Sylva / GameProject">'+icon('folder')+'<span>Sylva / GameProject</span></div>';
+ if(S.directoryMode==='linked')return heading+directoryModeControl()+linkedDirectoryContent();
+ return heading+'<div class="nav-upload"><button class="primary" onclick="experienceImport()">'+icon('upload')+'导入素材</button></div>'+
  [['全部资源','grid',assets.length],['我的收藏','bookmark',assets.filter(a=>a.mark).length],['最近添加','clock',Math.max(0,assets.length-22)]].map(([label,ic,count])=>navlink(label,ic,count,"setScope('"+label+"')",false,S.scope===label&&S.view==='library')).join('')+
- '<div class="nav-section">项目目录</div><div class="asset-directory" aria-label="项目目录">'+directoryNode(DIRECTORY_ROOT)+'</div>'+
+ directoryModeControl()+'<div class="asset-directory" aria-label="资产库目录">'+directoryNode(DIRECTORY_ROOT)+'</div>'+
  '<details class="nav-group"><summary>标签与整理</summary>'+navlink('标签管理','tag',undefined,"setView('tags')",false,S.view==='tags')+
  ['未分类','未标记'].map(label=>navlink(label,'folder',undefined,"setScope('"+label+"')",false,S.scope===label)).join('')+'</details>';
 }
@@ -3123,6 +3242,293 @@ function directoryEmptyState(){
  const isExport=S.scope===DIRECTORY_ROOT+'/exports'||S.scope.startsWith(DIRECTORY_ROOT+'/exports/');
  return '<div class="empty"><h2>'+(isExport?'暂无交付产物':'此目录暂无匹配资源')+'</h2><p>'+(isExport?'exports 用于归档各引擎的交付文件；当前原型仅提供交付计划。':'当前标签、搜索和类型筛选仍然生效。')+'</p>'+
  (isExport?'<button class="outline" onclick="setView(\'godot\')">打开 Godot 交付</button>':'<button class="outline" onclick="clearFilters()">清除搜索与筛选</button>')+'</div>';
+}
+
+const engineDeliveryProfiles = {
+ godot: {
+  name:'Godot', root:'res://', managedRoot:'res://GameSparker', formats:['PNG','GLB'],
+  importHint:'由 Godot 导入纹理或场景，提交源文件与适用的导入配置，排除 .godot 缓存。',
+ },
+ unity: {
+  name:'Unity', root:'Assets/', managedRoot:'Assets/GameSparker', formats:['PNG','FBX'],
+  importHint:'由 Unity 导入为 Sprite、纹理或模型，提交资源和对应 .meta，保留已有 GUID。',
+ },
+ unreal: {
+  name:'Unreal Engine', root:'Content/', managedRoot:'Content/GameSparker', formats:['PNG','FBX'],
+  importHint:'在 Unreal Editor 中导入并保存资产包，提交生成的 .uasset 及其依赖。',
+ },
+};
+
+function linkedProjectState() {
+ if(!S.linkedProjects){
+  S.linkedProjects={
+   engine:'godot', mapping:null, selection:[], checked:null, records:[], tab:'plan',
+   projects:Object.keys(engineDeliveryProfiles).map(engine=>{
+    const profile=engineDeliveryProfiles[engine];
+    return {
+     engine, name:'Sylva · '+profile.name,
+     repositoryPath:'trunk/'+engine,
+     mappings:[
+      {id:'ui',source:DIRECTORY_ROOT+'/source/ui',target:profile.managedRoot+'/ui'},
+      {id:'characters',source:DIRECTORY_ROOT+'/source/characters',target:profile.managedRoot+'/characters'},
+      {id:'tilemaps',source:DIRECTORY_ROOT+'/source/tilemaps',target:profile.managedRoot+'/tilemaps'},
+     ],
+    };
+   }),
+  };
+ }
+ return S.linkedProjects;
+}
+
+function linkedProject() {
+ const state=linkedProjectState();
+ return state.projects.find(project=>project.engine===state.engine);
+}
+
+function linkedProjectOptions() {
+ const state=linkedProjectState();
+ return state.projects.map(project=>`<option value="${project.engine}" ${project.engine===state.engine?'selected':''}>${esc(project.name)}</option>`).join('');
+}
+
+function selectLinkedProject(engine) {
+ const state=linkedProjectState();
+ if(!state.projects.some(project=>project.engine===engine)||state.engine===engine)return;
+ Object.assign(state,{engine,mapping:null,selection:[],checked:null,tab:'plan'});
+ shell();
+}
+
+function switchDirectoryMode(mode) {
+ if(!['library','linked'].includes(mode))return;
+ S.directoryMode=mode;
+ if(S.view!=='library')setView('library');
+ else {
+  if(mode==='linked')uiPanels.details=false;
+  shell();
+ }
+ document.getElementById('directory-mode-title')?.focus({preventScroll:true});
+}
+
+function directoryModeControl() {
+ const linked=S.directoryMode==='linked';
+ return `<div class="directory-mode">
+  <button class="icon-only" aria-label="切换到资产库目录" title="资产库目录" ${linked?'':'disabled'} onclick="switchDirectoryMode('library')">‹</button>
+  <strong id="directory-mode-title" tabindex="-1" onkeydown="if(event.key==='ArrowLeft')switchDirectoryMode('library');if(event.key==='ArrowRight')switchDirectoryMode('linked')">${linked?'已链接项目目录':'资产库目录'}</strong>
+  <button class="icon-only" aria-label="切换到已链接项目目录" title="已链接项目目录" ${linked?'disabled':''} onclick="switchDirectoryMode('linked')">›</button>
+ </div>`;
+}
+
+function linkedDirectoryContent() {
+ const project=linkedProject(),state=linkedProjectState();
+ return `<label class="linked-project-picker">链接项目<select aria-label="链接项目" onchange="selectLinkedProject(this.value)">${linkedProjectOptions()}</select></label>
+ <div class="linked-directory-tree">${project.mappings.map(mapping=>`<button class="linked-directory-row ${state.mapping===mapping.id?'active':''}" data-id="${esc(mapping.id)}" aria-pressed="${state.mapping===mapping.id}" title="${esc(mapping.target)}" onclick="selectProjectMapping(this.dataset.id)">
+  ${icon('folder')}<span>${esc(mapping.target.split('/').at(-1))}</span>${icon('link')}
+ </button>`).join('')}</div>
+ <button class="linked-add small-link" onclick="projectMappingDialog()">${icon('plus')}添加目录映射</button>`;
+}
+
+function selectProjectMapping(id) {
+ const state=linkedProjectState();
+ state.mapping=state.mapping===id?null:id;
+ uiPanels.navigation=false;
+ shell();
+}
+
+function linkedDirectoryOverview() {
+ const project=linkedProject(),state=linkedProjectState(),profile=engineDeliveryProfiles[project.engine];
+ const mappings=project.mappings.filter(mapping=>!state.mapping||state.mapping===mapping.id);
+ return toolbar(esc(project.name),'<button onclick="openProjectDelivery()">'+icon('upload')+'准备交付</button>')+
+ `<div class="workspace-body linked-content">
+ <div class="linked-summary"><strong>目录映射</strong><span class="muted">SVN 示例 · ${esc(project.repositoryPath)}</span></div>
+ <div class="linked-map-list">${mappings.map(mapping=>`<article class="linked-map">
+  <div class="linked-map-copy"><strong>${esc(mapping.target)}</strong><span>${esc(mapping.source)}</span></div>
+  <span class="tiny muted">${directoryCount(mapping.source)} 项库内素材</span>
+  <button class="outline" data-source="${esc(mapping.source)}" onclick="S.directoryMode='library';directorySetScope(this.dataset.source)">打开源目录</button>
+  <button class="icon-only" aria-label="编辑 ${esc(mapping.target)} 的映射" data-id="${esc(mapping.id)}" onclick="projectMappingDialog(this.dataset.id)">${icon('settings')}</button>
+ </article>`).join('')}</div>
+ <p class="linked-engine-note">${esc(profile.importHint)}</p>
+ </div>`;
+}
+
+function projectMappingDialog(id) {
+ const project=linkedProject(),mapping=project.mappings.find(item=>item.id===id),profile=engineDeliveryProfiles[project.engine];
+ const options=directoryTree().filter(path=>path!==DIRECTORY_ROOT&&path!==DIRECTORY_ROOT+'/exports'&&!path.startsWith(DIRECTORY_ROOT+'/exports/'));
+ openExperienceDialog(mapping?'编辑目录映射':'添加目录映射',`
+  <div class="project-map-fields">
+   <label>资产库目录<select id="mapping-source" aria-label="资产库目录">${options.map(path=>`<option ${(mapping?.source||S.scope)===path?'selected':''}>${esc(path)}</option>`).join('')}</select></label>
+   <label>引擎目标目录<input id="mapping-target" value="${esc(mapping?.target||profile.managedRoot+'/')}" spellcheck="false"></label>
+   <p class="form-error" id="mapping-error" role="alert"></p>
+  </div>`,`<button class="primary" data-id="${esc(id||'')}" onclick="saveProjectMapping(this.dataset.id)">保存映射</button>`);
+}
+
+function saveProjectMapping(id) {
+ if(!allowProjectWrite())return;
+ const project=linkedProject(),profile=engineDeliveryProfiles[project.engine],error=document.getElementById('mapping-error');
+ const source=document.getElementById('mapping-source').value;
+ const target=document.getElementById('mapping-target').value.trim().replace(/\/+$/,'');
+ const relative=target.slice(profile.root.length);
+ if(!target.startsWith(profile.root)||!relative.split('/').every(part=>/^[a-z0-9][a-z0-9_-]*$/i.test(part))){
+  error.textContent='目标目录须以 '+profile.root+' 开头，各级使用字母、数字、下划线或连字符。';return;
+ }
+ if(!directoryTree().includes(source)||source===DIRECTORY_ROOT||source===DIRECTORY_ROOT+'/exports'||source.startsWith(DIRECTORY_ROOT+'/exports/')){
+  error.textContent='请选择可映射的资产库目录。';return;
+ }
+ if(project.mappings.some(mapping=>mapping.id!==id&&(mapping.source===source||mapping.target.toLowerCase()===target.toLowerCase()))){
+  error.textContent='该来源或目标已存在映射，请编辑现有映射。';return;
+ }
+ const mapping=project.mappings.find(item=>item.id===id);
+ if(mapping)Object.assign(mapping,{source,target});
+ else project.mappings.push({id:prototypeUuid(),source,target});
+ linkedProjectState().checked=null;
+ closeDialog();shell();
+}
+
+function approvedDeliveryVersions() {
+ return teamItems().filter(row=>row.status==='已通过').map(row=>{
+  const asset=assets[row.index];
+  return {key:row.review.key,index:row.index,asset,version:row.version,source:assetDirectoryPath(asset)};
+ });
+}
+
+function deliveryRows() {
+ const project=linkedProject(),profile=engineDeliveryProfiles[project.engine];
+ return approvedDeliveryVersions().map(row=>{
+  const mapping=project.mappings.filter(item=>directoryContains(item.source,row.asset)).sort((a,b)=>b.source.length-a.source.length)[0];
+  const format=row.asset.format.toUpperCase();
+  const filename=row.asset.id.toLowerCase().replaceAll('-','_')+'.'+(project.engine==='unreal'?'uasset':format.toLowerCase());
+  const subfolder=mapping?row.source.slice(mapping.source.length):'';
+  const target=mapping?mapping.target+subfolder+'/'+filename:'';
+  const issue=!profile.formats.includes(format)?'需要 '+profile.formats.join(' 或 ')+' 交付版本':!mapping?'缺少目录映射':'';
+  return {...row,mapping,format,target,issue};
+ });
+}
+
+function openProjectDelivery(index,version) {
+ const state=linkedProjectState();
+ if(index!==undefined){
+  const key=teamKey(index,version);
+  const row=deliveryRows().find(row=>row.key===key);
+  if(!row)return;
+  state.selection=row.issue?[]:[key];
+  state.checked=null;
+ }
+ state.tab='plan';
+ S.agentOverlay=false;
+ setView('delivery');
+}
+
+function toggleDeliveryVersion(key,selected) {
+ const state=linkedProjectState();
+ const row=deliveryRows().find(item=>item.key===key);
+ if(!row||row.issue)return;
+ const otherVersions=new Set(deliveryRows().filter(item=>item.asset.id===row.asset.id).map(item=>item.key));
+ state.selection=state.selection.filter(item=>!otherVersions.has(item));
+ if(selected)state.selection.push(key);
+ state.checked=null;
+ shell();
+}
+
+function deliverySelection() {
+ const state=linkedProjectState(),rows=deliveryRows().filter(row=>state.selection.includes(row.key));
+ const targets=rows.map(row=>row.target.toLowerCase());
+ const issue=rows.length!==state.selection.length?'所选版本已失去评审资格。':
+  rows.find(row=>row.issue)?.issue||(new Set(targets).size!==targets.length?'多个资源指向同一目标文件。':'');
+ return {rows,issue};
+}
+
+function deliveryFiles(rows) {
+ return rows.map(row=>({
+  assetId:row.asset.id,version:row.version,reviewKey:row.key,format:row.format,
+  sourceDirectory:row.source,target:row.target,mappingId:row.mapping.id,
+ }));
+}
+
+function checkProjectDelivery() {
+ const state=linkedProjectState(),{rows,issue}=deliverySelection();
+ if(!rows.length||issue){state.checked=null;toast(issue||'请先选择交付版本');return;}
+ state.checked=JSON.stringify(deliveryFiles(rows));
+ shell();
+}
+
+function saveProjectDelivery() {
+ if(!allowProjectWrite())return;
+ const state=linkedProjectState(),project=linkedProject(),{rows,issue}=deliverySelection();
+ if(!state.checked||issue||!rows.length||JSON.stringify(deliveryFiles(rows))!==state.checked){
+  state.checked=null;shell();toast('素材或映射有变动，请重新检查');return;
+ }
+ const files=deliveryFiles(rows);
+ const existing=state.records.find(record=>record.engine===project.engine&&JSON.stringify(record.assets)===state.checked);
+ if(!existing)state.records.unshift({
+  id:'SVN-PLAN-'+String(state.records.length+1).padStart(3,'0'),
+  engine:project.engine, project:project.name, repositoryPath:project.repositoryPath,
+  assets:files, createdAt:new Date().toISOString(), status:'待执行', svnRevision:null,
+ });
+ state.selection=[];state.checked=null;state.tab='records';shell();
+}
+
+async function downloadProjectDelivery(id) {
+ const record=linkedProjectState().records.find(item=>item.id===id);
+ if(!record)return;
+ const manifest={schema:'gamesparker.svn.delivery-plan.v1',...record,prototype:true,containsSourceFiles:false,execution:'not-executed'};
+ manifest.manifestSha256=await recordHash(manifest);
+ downloadText('GameSparker-'+record.id+'.json',JSON.stringify(manifest,null,2),'application/json');
+}
+
+function viewProjectDelivery(id) {
+ const record=linkedProjectState().records.find(item=>item.id===id);
+ if(!record)return;
+ openExperienceDialog(record.id,`<p>${esc(record.project)} · ${esc(record.repositoryPath)} · 待执行</p>
+ <div class="linked-map-list">${record.assets.map(asset=>`<div class="linked-map-copy linked-map"><strong>${esc(asset.target)}</strong><span>${esc(asset.assetId)} · ${esc(asset.version)}</span></div>`).join('')}</div>`,
+ `<button class="primary" data-id="${record.id}" onclick="downloadProjectDelivery(this.dataset.id)">下载方案 JSON</button>`);
+}
+
+function projectDelivery() {
+ const state=linkedProjectState(),project=linkedProject(),profile=engineDeliveryProfiles[project.engine];
+ const rows=deliveryRows(),picked=deliverySelection(),ready=state.checked&&!picked.issue;
+ const primary=ready?'<button class="primary" onclick="saveProjectDelivery()">保存 SVN 提交方案</button>':
+  `<button class="primary" ${state.selection.length?'':'disabled'} onclick="checkProjectDelivery()">检查交付</button>`;
+ const header=toolbar('交付',state.tab==='plan'?primary:'');
+ const tabs=`<div class="project-delivery-bar">
+  <button class="${state.tab==='plan'?'active':''}" onclick="linkedProjectState().tab='plan';shell()">待交付</button>
+  <button class="${state.tab==='records'?'active':''}" onclick="linkedProjectState().tab='records';shell()">提交方案</button>
+  <span class="spacer"></span><select aria-label="交付目标项目" onchange="selectLinkedProject(this.value)">${linkedProjectOptions()}</select>
+ </div>`;
+ const records=state.records.filter(record=>record.engine===project.engine);
+ const content=state.tab==='records'?projectDeliveryRecords(records):projectDeliveryTable(rows,state.selection);
+ return header+tabs+`<div class="workspace-body linked-content">
+  <div class="linked-summary"><strong>${esc(profile.name)} · SVN 示例</strong><span class="muted">${esc(project.repositoryPath)}</span></div>
+  <p class="linked-engine-note">${esc(profile.importHint)}</p>
+  ${ready&&state.tab==='plan'?'<p class="delivery-pass" role="status">评审状态、格式和映射路径检查通过，可以保存提交方案。</p>':''}
+  ${content}
+  <div class="delivery-secondary"><button class="small-link" onclick="showLinkedProjectDirectory()">${icon('link')}管理目录映射</button>
+ ${project.engine==='godot'?'<button class="small-link" aria-label="Godot 桥接" onclick="setView(\'godot\')">Godot 导入示例</button>':''}
+   <button class="small-link" onclick="packageDialog()">跨实例交付清单</button>
+  </div>
+ </div>`;
+}
+
+function projectDeliveryTable(rows,selected) {
+ if(!rows.length)return '<div class="empty"><h3>暂无通过评审的版本</h3><button class="outline" onclick="setView(\'team\')">前往评审</button></div>';
+ return `<div class="delivery-list">${rows.map(row=>`<article class="delivery-row">
+  <label class="delivery-version">
+   <input type="checkbox" aria-label="选择交付 ${esc(row.asset.name)} ${esc(row.version)}" ${selected.includes(row.key)?'checked':''} ${row.issue?'disabled':''} data-key="${esc(row.key)}" onchange="toggleDeliveryVersion(this.dataset.key,this.checked)">
+   <span><strong>${esc(row.asset.name)}</strong><small>${esc(row.version)} · ${esc(row.format)}</small></span>
+  </label>
+  <span class="delivery-destination ${row.issue?'muted':''}" title="${esc(row.target)}">${esc(row.issue||row.target)}</span>
+ </article>`).join('')}</div>`;
+}
+
+function projectDeliveryRecords(records) {
+ if(!records.length)return '<div class="empty"><h3>暂无提交方案</h3><p>检查待交付版本后即可保存方案。</p></div>';
+ return `<div class="delivery-list">${records.map(record=>`<article class="delivery-row">
+  <div><strong>${record.id}</strong><div class="tiny muted">${record.assets.length} 个固定版本 · 待执行</div></div>
+  <span class="spacer"></span>
+  <button data-id="${record.id}" onclick="viewProjectDelivery(this.dataset.id)">查看方案</button>
+  <button class="outline" data-id="${record.id}" onclick="downloadProjectDelivery(this.dataset.id)">下载方案 JSON</button>
+ </article>`).join('')}</div>`;
+}
+
+function showLinkedProjectDirectory() {
+ S.directoryMode='linked';linkedProjectState().mapping=null;setView('library');
 }
 
 function agentState(){
@@ -3340,7 +3746,7 @@ function agentConfirmMetadata(task){
 
 function shell(){
  const previousLayout=capturePanelLayout();
- if(!S.detailDockInitialized){uiPanels.details=innerWidth>760;S.detailDockInitialized=true;}
+ if(!S.detailDockInitialized){uiPanels.details=innerWidth>760&&S.view!=='delivery';S.detailDockInitialized=true;}
  const scroll=document.querySelector('.workspace-body')?.scrollTop||0;
  const agentScroll=document.querySelector('.agent-messages');if(agentScroll&&S.agentWorkspace)S.agentWorkspace.scrollTop=agentScroll.scrollTop;
  const focused=document.activeElement, focusId=focused?.id, caret=focused?.selectionStart;
@@ -3348,7 +3754,7 @@ function shell(){
  const showNav=['library','tags'].includes(S.view)&&!S.preview;
  const app=document.getElementById('app');app.className=[S.agentCollapsed?'agent-collapsed':'',S.agentOverlay?'agent-overlay-open':''].filter(Boolean).join(' ');
  const wc=['studio-workspace',showNav?'with-directory':'without-directory',uiPanels.details?'details-open':'',uiPanels.navigation?'directory-open':'',S.preview?'asset-preview':''].filter(Boolean).join(' ');
- app.innerHTML=agentRail()+agentPanel()+`<section class="${wc}" aria-label="资产工作区">${workspaceTabs()}${navigator()}<main class="main" id="main">${main()}</main>${inspector()}<button class="workspace-backdrop" aria-label="关闭工作区侧栏" onclick="closePanels()"></button></section><button class="agent-backdrop" aria-label="关闭 Agent 面板" onclick="agentToggle()"></button>${workspaceStatus()}`;
+ app.innerHTML=utilityRail()+agentRail()+agentPanel()+`<section class="${wc}" aria-label="资产工作区">${workspaceTabs()}${navigator()}<main class="main" id="main">${main()}</main>${S.view==='delivery'?'':inspector()}<button class="workspace-backdrop" aria-label="关闭工作区侧栏" onclick="closePanels()"></button></section><button class="agent-backdrop" aria-label="关闭 Agent 面板" onclick="agentToggle()"></button>${workspaceStatus()}`;
  const next=document.querySelector('.workspace-body');if(next)next.scrollTop=scroll;
  document.querySelector('.nav-top')?.insertAdjacentHTML('beforeend','<button class="nav-dismiss icon-only" aria-label="关闭目录" onclick="closePanels()">×</button>');
  bindPreview();bindAgentPanel();bindAgentResize();
@@ -3359,7 +3765,7 @@ function shell(){
 
 function sidebarCollapseIcon(){return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m7-12-4 4 4 4"/></svg>';}
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.9.1</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select><button class="icon-only" aria-label="项目设置" title="项目设置" onclick="warehouse()">${icon('settings')}</button></footer>`;}
+function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
 
 
 function agentRail(){return `<aside class="agent-rail" aria-label="Agent 折叠栏"><button class="agent-rail-logo" aria-label="展开 Agent 面板" title="展开 Agent" onclick="agentOpenFromRail()">${brandMark()}</button><button class="icon-only" aria-label="展开 Agent 历史会话" title="历史会话" onclick="agentOpenFromRail(true)">${icon('history')}</button></aside>`;}
@@ -3383,18 +3789,56 @@ function animatePanelLayout(previous){
 
 function workspaceTabs(){
  const open=S.openToolTabs||[],tools=[...new Set([...open,...(['godot','models'].includes(S.view)?[S.view]:[])])];
- return `<nav class="workspace-tabs" aria-label="工作区页面"><div class="workspace-tabstrip"><button class="${['library','tags'].includes(S.view)?'active':''}" aria-current="${['library','tags'].includes(S.view)?'page':'false'}" onclick="setView('library')">${icon('image')}资产</button><button class="${S.view==='team'?'active':''}" aria-current="${S.view==='team'?'page':'false'}" onclick="setView('team')">${icon('team')}团队评审</button>${tools.map(v=>`<div class="workspace-tab ${S.view===v?'active':''}"><button onclick="setView('${v}')">${icon(v==='godot'?'box':'cpu')}${v==='godot'?'Godot':'模型中心'}</button><button class="tab-close" aria-label="关闭${v==='godot'?'Godot':'模型中心'}页签" onclick="closeWorkspaceTab('${v}')">×</button></div>`).join('')}</div>${workspaceSearch()}<div class="workspace-utilities"><button aria-label="交付菜单" title="交付" onclick="deliveryMenu(this)">${icon('download')}<span class="utility-label">交付</span>${icon('down')}</button><button aria-label="运行配置" title="运行配置" onclick="runtimeMenu(this)">${icon('settings')}<span class="utility-label">运行配置</span>${icon('down')}</button><button class="workspace-directory-toggle icon-only" aria-label="打开目录" title="项目目录" onclick="toggleNavigation()">${icon('folder')}</button><button class="icon-only ${uiPanels.details?'active':''}" data-action="details" aria-label="切换详情面板" title="资源与任务详情" onclick="toggleDetails()">${icon('split')}</button></div></nav>`;
+ const tabs=[['library','image','资产'],['team','team','评审'],['delivery','upload','交付']];
+ const primary=tabs.map(([view,glyph,label])=>{
+  const active=S.view===view||(view==='library'&&S.view==='tags');
+  const action=view==='delivery'?'openProjectDelivery()':view==='library'?"S.directoryMode='library';setView('library')":"setView('team')";
+  return `<button class="${active?'active':''}" aria-label="${label}" aria-current="${active?'page':'false'}" title="${label}" onclick="${action}">${icon(glyph)}<span>${label}</span></button>`;
+ }).join('');
+ const extra=tools.map(view=>{
+  const label=view==='godot'?'Godot':'模型中心';
+  return `<div class="workspace-tab ${S.view===view?'active':''}"><button onclick="setView('${view}')">${icon(view==='godot'?'box':'cpu')}${label}</button><button class="tab-close" aria-label="关闭${label}页签" onclick="closeWorkspaceTab('${view}')">×</button></div>`;
+ }).join('');
+ const linked=S.view==='library'&&S.directoryMode==='linked'&&!S.preview;
+ return `<nav class="workspace-tabs" aria-label="工作区页面"><div class="workspace-tabstrip">${primary}${extra}</div>${linked?'':workspaceSearch()}<div class="workspace-utilities"><button class="workspace-directory-toggle icon-only" aria-label="打开目录" title="资产库与已链接项目目录" onclick="toggleNavigation()">${icon('folder')}</button>${S.view==='delivery'||linked?'':`<button class="icon-only ${uiPanels.details?'active':''}" data-action="details" aria-label="切换详情面板" title="资源与任务详情" onclick="toggleDetails()">${icon('split')}</button>`}</div></nav>`;
 }
 
-function deliveryMenu(anchor){S.pop={mode:'delivery',anchor};mountPop(anchor,`<div class="popover-head">项目交付<button class="icon-only" aria-label="关闭交付菜单" onclick="closePop()">×</button></div><button class="option" aria-label="Godot 桥接" onclick="closePop();setView('godot')">${icon('box')}Godot 桥接<span class="spacer"></span>›</button><button class="option" ${!S.selected.length?'disabled':''} onclick="closePop();packageDialog()">${icon('download')}资源交付包</button>`,300);}
+function utilityRail(){
+ return `<aside class="utility-rail" aria-label="设置与账户">
+ <button class="icon-only" aria-label="运行配置" title="运行配置" onclick="runtimeMenu(this)">${icon('settings')}</button>
+ <button class="account-avatar" aria-label="林青的账户" title="林青" onclick="accountMenu(this)">林</button>
+ </aside>`;
+}
 
-function runtimeMenu(anchor){S.pop={mode:'runtime',anchor};mountPop(anchor,`<div class="popover-head">运行配置<button class="icon-only" aria-label="关闭运行配置" onclick="closePop()">×</button></div><button class="option" aria-label="模型中心" onclick="closePop();setView('models')">${icon('cpu')}模型中心<span class="spacer"></span>›</button><button class="option" onclick="closePop();featureDetail('acp')">${icon('spark')}Agent 接入<span class="spacer"></span><span class="muted tiny">${isStudio()?'需私有部署':'未连接'}</span></button>`,320);}
+function railPopover(anchor,mode,html){
+ if(S.pop?.mode===mode){closePop();return;}
+ S.pop={mode,anchor};
+ mountPop(anchor,html,290);
+ const panel=document.querySelector('#pop .popover');
+ const rect=anchor.getBoundingClientRect();
+ panel.style.position='fixed';
+ panel.style.left=Math.min(rect.right+12,innerWidth-panel.offsetWidth-12)+'px';
+ panel.style.top='auto';
+ panel.style.bottom=Math.max(12,innerHeight-rect.bottom)+'px';
+}
+
+function runtimeMenu(anchor){
+ railPopover(anchor,'runtime',`<div class="popover-head">运行配置<button class="icon-only" aria-label="关闭运行配置" onclick="closePop()">×</button></div>
+ <button class="option" aria-label="模型中心" onclick="closePop();setView('models')">${icon('cpu')}模型中心</button>
+ <button class="option" onclick="closePop();featureDetail('acp')">${icon('spark')}Agent 接入</button>
+ <button class="option" onclick="closePop();warehouse()">${icon('settings')}项目设置</button>`);
+}
+
+function accountMenu(anchor){
+ railPopover(anchor,'account',`<div class="popover-head">林青<button class="icon-only" aria-label="关闭账户菜单" onclick="closePop()">×</button></div><p class="account-context">${isStudio()?'创空间 · 限额体验':'DGX · 私有工作区'}</p>`);
+}
 
 function closeWorkspaceTab(v){S.openToolTabs=(S.openToolTabs||[]).filter(x=>x!==v);if(S.view===v)setView('library');else shell();}
 
 function navigator(){return `<aside class="navigator"><div class="nav-scroll">${assetDirectoryContent()}</div></aside>`;}
 
 function library(){
+ if(S.directoryMode==='linked')return linkedDirectoryOverview();
  const scopeName=directoryScopeActive()?S.scope.split('/').at(-1):S.scope;
  return `<header class="library-toolbar library-browser-tools">
   <div class="crumb" title="${esc(S.scope)}"><strong>${esc(scopeName)}</strong><span class="library-count" id="result-count">${results().length}</span></div>
@@ -3417,7 +3861,7 @@ function closePanels(render=true){uiPanels.details=false;uiPanels.navigation=fal
 
 function agentToggle(){if(innerWidth<=1100){S.agentOverlay=!S.agentOverlay;S.agentCollapsed=false;}else{S.agentCollapsed=!S.agentCollapsed;S.agentOverlay=false;}shell();}
 
-function setScope(t){S.scope=t;S.view='library';S.preview=false;S.returnContext=null;if(innerWidth<=1399)uiPanels.details=false;uiPanels.navigation=false;closePop();shell();}
+function setScope(t){S.directoryMode='library';S.scope=t;S.view='library';S.preview=false;S.returnContext=null;if(innerWidth<=1399)uiPanels.details=false;uiPanels.navigation=false;closePop();shell();}
 
 function showDetailTab(tab){S.insTab=tab;uiPanels.hidden=false;uiPanels.details=true;shell();}
 
@@ -3450,13 +3894,13 @@ function panelDocked(name){
  return innerWidth>720&&workspace?.classList.contains('with-directory')&&!(uiPanels.details&&innerWidth<=1399);
 }
 function panelWidthLayout(){
- const clamp=(n,min,max)=>Math.round(Math.max(min,Math.min(max,n))),agent=clamp(preferredPanelWidths.agent??panelWidthSpecs.agent.default(),280,Math.max(280,Math.min(640,innerWidth-780)));
- const width=document.getElementById('app')?.clientWidth||innerWidth,workspace=width-(panelDocked('agent')?agent:52),budget=workspace-320;
+ const clamp=(n,min,max)=>Math.round(Math.max(min,Math.min(max,n))),agent=clamp(preferredPanelWidths.agent??panelWidthSpecs.agent.default(),280,Math.max(280,Math.min(640,innerWidth-832)));
+ const width=document.getElementById('app')?.clientWidth||innerWidth,workspace=width-52-(panelDocked('agent')?agent:52),budget=workspace-320;
  const desired={directory:preferredPanelWidths.directory??panelWidthSpecs.directory.default(),detail:preferredPanelWidths.detail??panelWidthSpecs.detail.default()};
  const present=['directory','detail'].filter(panelDocked),total=present.reduce((sum,n)=>sum+desired[n],0),minimum=present.reduce((sum,n)=>sum+panelWidthSpecs[n].min,0);
  if(total>budget){const order=[panelFitPriority,...present.filter(n=>n!==panelFitPriority)].filter(n=>present.includes(n));let remaining=budget;for(let i=0;i<order.length;i++){const name=order[i],reserve=order.slice(i+1).reduce((sum,n)=>sum+panelWidthSpecs[n].min,0);desired[name]=Math.max(panelWidthSpecs[name].min,Math.min(desired[name],remaining-reserve));remaining-=desired[name];}}
  const widths={agent,directory:Math.round(desired.directory),detail:Math.round(desired.detail)};
- const bounds={agent:{min:280,max:Math.max(280,Math.min(640,innerWidth-780))}};
+ const bounds={agent:{min:280,max:Math.max(280,Math.min(640,innerWidth-832))}};
  for(const name of ['directory','detail']){const spec=panelWidthSpecs[name],other=name==='directory'?'detail':'directory';bounds[name]={min:spec.min,max:Math.max(spec.min,Math.min(spec.max,budget-(panelDocked(other)?widths[other]:0)))};}
  return {widths,bounds};
 }

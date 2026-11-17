@@ -2,7 +2,7 @@ async function render(){
 const {chromium}=require(process.env.GAMESPARKER_PLAYWRIGHT||'playwright'),fs=require('fs'),path=require('path'),{pathToFileURL}=require('url'),out=path.resolve(__dirname,'.qa');fs.mkdirSync(out,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true});try{
 const page=await browser.newPage({viewport:{width:1600,height:960},deviceScaleFactor:1});const errors=[],network=[],checks=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:|^wss?:/.test(r.url()))network.push(r.url());});await page.goto(pathToFileURL(path.resolve(__dirname,'GameSparker-ui.html')).href);
-const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v091-'+name+'.png')});shots.push(name);}
+const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v10-'+name+'.png')});shots.push(name);}
 async function eq(pass,name){if(!pass)throw Error(name);checks.push(name);}
 await eq(await page.locator('.rail').count()===0,'旧左侧功能轨已移除');await eq(await page.locator('.agent-panel').isVisible(),'左侧 Agent 可见');
 const radius=selector=>page.locator(selector).first().evaluate(el=>getComputedStyle(el).borderTopLeftRadius);
@@ -35,7 +35,7 @@ await page.locator('.agent-resizer').press('Shift+ArrowRight');
 await page.getByLabel('Agent 需求',{exact:true}).focus();
 await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));
 const resultShot='24-agent-conversation';
-await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v091-'+resultShot+'.png')});
+await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v10-'+resultShot+'.png')});
 shots.push(resultShot);
 await page.getByRole('button',{name:'查看候选',exact:true}).click();
 await eq(await page.evaluate(()=>S.preview&&active()._project&&active().version==='V1'),'从对话直接打开刚保存的候选版本');
@@ -43,6 +43,33 @@ await page.getByRole('button',{name:'返回资产库',exact:true}).click();
 await click('送审');
 await page.getByLabel('评审提交说明').fill('请核对头像缩小后的轮廓。');
 await click('提交评审示例');await eq(await page.evaluate(()=>teamSelected().version==='V1'&&teamSelected().status==='待评审'),'从候选将固定版本送至团队评审');
+const pendingKey=await page.evaluate(()=>teamSelected().review.key);
+await eq(await page.evaluate(key=>!deliveryRows().some(row=>row.key===key),pendingKey),'待评审版本不能进入交付');
+await click('通过评审');await page.getByLabel('评审意见').fill('头像规格已核对，可交付。');await click('确认通过');
+await click('准备交付此版本');
+await eq(await page.evaluate(key=>linkedProjectState().selection[0]===key,pendingKey),'从评审跳转并锁定通过的版本');
+await shot('27-delivery');
+await click('检查交付');await click('保存 SVN 提交方案');
+const [planDownload]=await Promise.all([page.waitForEvent('download'),click('下载方案 JSON')]);
+const plan=JSON.parse(fs.readFileSync(await planDownload.path(),'utf8'));
+await eq(plan.assets[0].reviewKey===pendingKey&&plan.repositoryPath==='trunk/godot'&&plan.svnRevision===null&&plan.execution==='not-executed','交付清单固定评审版本和 SVN 目标，保留待执行状态');
+await page.getByLabel('交付目标项目').selectOption('unity');
+await eq(await page.locator('.delivery-row').filter({hasText:'守林者 · 面甲'}).getByRole('checkbox').isDisabled(),'Unity 配置阻止 GLB 直接交付');
+await page.getByLabel('交付目标项目').selectOption('unreal');
+await eq(await page.locator('.delivery-row').filter({hasText:'璃光 · 头像裁切'}).innerText().then(t=>t.includes('Content/GameSparker/')&&t.includes('.uasset')),'Unreal 使用编辑器资产包目标');
+await page.getByLabel('交付目标项目').selectOption('godot');
+await click('资产');await click('切换到已链接项目目录');await shot('26-linked-directories');
+await click('添加目录映射');
+await page.getByLabel('资产库目录',{exact:true}).selectOption('game_project/source/environments');
+await page.getByLabel('引擎目标目录').fill('res://../bad');await click('保存映射');
+await eq(await page.locator('#mapping-error').innerText()!=='','目录映射拒绝越界路径');
+await page.getByLabel('引擎目标目录').fill('res://GameSparker/environments');await click('保存映射');
+await eq(await page.locator('.linked-map').filter({hasText:'res://GameSparker/environments'}).count()===1,'可添加映射');
+await click('切换到资产库目录');
+await eq(await page.evaluate(()=>{const rail=document.querySelector('.utility-rail'),settings=rail.firstElementChild,avatar=rail.lastElementChild;return rail.getBoundingClientRect().x===0&&rail.getBoundingClientRect().width===52&&settings.getBoundingClientRect().bottom<avatar.getBoundingClientRect().top;}),'52 px 左栏和设置头像顺序');
+await click('运行配置');await eq(await page.getByRole('button',{name:'模型中心',exact:true}).isVisible(),'最左栏可打开运行配置');await shot('28-runtime');
+await click('关闭运行配置');
+await click('林青的账户');await eq(await page.getByRole('button',{name:'关闭账户菜单'}).isVisible(),'头像打开当前账户');await click('关闭账户菜单');
 await click('资产');
 await page.setViewportSize({width:1600,height:960});
 await page.locator('.agent-resizer').dblclick();
@@ -53,8 +80,8 @@ await page.getByLabel('新增批注',{exact:true}).fill('测试版本批注隔�
 await page.evaluate(()=>{openVersions();showDetailTab('versions')});await shot('04-history');await page.getByRole('button',{name:'与当前版对比',exact:true}).click();await shot('05-compare');await page.getByRole('button',{name:'叠加',exact:true}).click();await page.getByLabel('右侧透明度').fill('25');await eq(await page.locator('.overlay-right').evaluate(n=>getComputedStyle(n).opacity)==='0.25','叠加透明度');await shot('05b-overlay');
 await page.evaluate(()=>{S.compare=false;chooseVersion('V3');showDetailTab('comments')});await eq(await page.locator('.comment').filter({hasText:'测试版本批注隔离'}).count()===0,'批注按版本隔离');
 await page.evaluate(()=>setView('tags'));await shot('06-tags');
-await page.getByRole('button',{name:'团队评审',exact:true}).click();await shot('07-team');await page.evaluate(()=>teamOpenAsset(0));await page.getByRole('button',{name:'返回团队协作',exact:true}).click();await eq(await page.evaluate(()=>S.view==='team'),'评审资源返回原页面');
-await page.getByRole('button',{name:'交付菜单',exact:true}).click();await page.getByRole('button',{name:'Godot 桥接',exact:true}).click();await shot('08-godot');await page.evaluate(()=>bridgeOpenSource(0));await page.getByRole('button',{name:'返回 Godot 桥接',exact:true}).click();await eq(await page.evaluate(()=>S.view==='godot'),'Godot 来源返回');
+await page.getByRole('button',{name:'评审',exact:true}).click();await shot('07-team');await page.evaluate(()=>teamOpenAsset(0));await page.getByRole('button',{name:'返回团队协作',exact:true}).click();await eq(await page.evaluate(()=>S.view==='team'),'评审资源返回原页面');
+await page.getByRole('button',{name:'交付',exact:true}).click();await page.getByRole('button',{name:'Godot 桥接',exact:true}).click();await shot('08-godot');await page.evaluate(()=>bridgeOpenSource(0));await page.getByRole('button',{name:'返回 Godot 桥接',exact:true}).click();await eq(await page.evaluate(()=>S.view==='godot'),'Godot 来源返回');
 await page.getByRole('button',{name:'运行配置',exact:true}).click();await page.getByRole('button',{name:'模型中心',exact:true}).last().click();await shot('09-models-cloud');
 await page.evaluate(()=>{setView('library');packageDialog()});await shot('10-package');await page.evaluate(()=>closeDialog());
 await page.getByLabel('版本预览').selectOption('local');await page.evaluate(()=>setView('library'));await shot('11-library-local');await eq(await page.evaluate(()=>!agentSession().messages.length),'Agent 环境隔离');
