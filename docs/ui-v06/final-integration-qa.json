@@ -1,0 +1,159 @@
+{
+  "passed": 21,
+  "checks": [
+    "1440 library renders",
+    "1440 team renders",
+    "1440 godot renders",
+    "1440 models renders",
+    "1280 library renders",
+    "1280 team renders",
+    "1280 godot renders",
+    "1280 models renders",
+    "980 library renders",
+    "980 team renders",
+    "980 godot renders",
+    "980 models renders",
+    "560 library renders",
+    "560 team renders",
+    "560 godot renders",
+    "560 models renders",
+    "integrated model edit pins selected version",
+    "integrated model install flow advances",
+    "560 model drawer primary action remains visible",
+    "560 directory opens without hiding model work area permanently",
+    "integrated version comparison renders"
+  ],
+  "layouts": [
+    {
+      "width": 1440,
+      "view": "library",
+      "bodyOverflow": false,
+      "mainWidth": 852,
+      "contentHeight": 698,
+      "clippedControls": []
+    },
+    {
+      "width": 1440,
+      "view": "team",
+      "bodyOverflow": false,
+      "mainWidth": 852,
+      "contentHeight": 678,
+      "clippedControls": []
+    },
+    {
+      "width": 1440,
+      "view": "godot",
+      "bodyOverflow": false,
+      "mainWidth": 852,
+      "contentHeight": 692,
+      "clippedControls": []
+    },
+    {
+      "width": 1440,
+      "view": "models",
+      "bodyOverflow": false,
+      "mainWidth": 852,
+      "contentHeight": 691,
+      "clippedControls": []
+    },
+    {
+      "width": 1280,
+      "view": "library",
+      "bodyOverflow": false,
+      "mainWidth": 692,
+      "contentHeight": 698,
+      "clippedControls": []
+    },
+    {
+      "width": 1280,
+      "view": "team",
+      "bodyOverflow": false,
+      "mainWidth": 692,
+      "contentHeight": 653.859375,
+      "clippedControls": []
+    },
+    {
+      "width": 1280,
+      "view": "godot",
+      "bodyOverflow": false,
+      "mainWidth": 692,
+      "contentHeight": 692,
+      "clippedControls": []
+    },
+    {
+      "width": 1280,
+      "view": "models",
+      "bodyOverflow": false,
+      "mainWidth": 692,
+      "contentHeight": 691,
+      "clippedControls": []
+    },
+    {
+      "width": 980,
+      "view": "library",
+      "bodyOverflow": false,
+      "mainWidth": 712,
+      "contentHeight": 698,
+      "clippedControls": []
+    },
+    {
+      "width": 980,
+      "view": "team",
+      "bodyOverflow": false,
+      "mainWidth": 712,
+      "contentHeight": 653.859375,
+      "clippedControls": []
+    },
+    {
+      "width": 980,
+      "view": "godot",
+      "bodyOverflow": false,
+      "mainWidth": 712,
+      "contentHeight": 692,
+      "clippedControls": []
+    },
+    {
+      "width": 980,
+      "view": "models",
+      "bodyOverflow": false,
+      "mainWidth": 712,
+      "contentHeight": 691,
+      "clippedControls": []
+    },
+    {
+      "width": 560,
+      "view": "library",
+      "bodyOverflow": false,
+      "mainWidth": 504,
+      "contentHeight": 622.8125,
+      "clippedControls": []
+    },
+    {
+      "width": 560,
+      "view": "team",
+      "bodyOverflow": false,
+      "mainWidth": 504,
+      "contentHeight": 568.859375,
+      "clippedControls": []
+    },
+    {
+      "width": 560,
+      "view": "godot",
+      "bodyOverflow": false,
+      "mainWidth": 504,
+      "contentHeight": 644,
+      "clippedControls": []
+    },
+    {
+      "width": 560,
+      "view": "models",
+      "bodyOverflow": false,
+      "mainWidth": 504,
+      "contentHeight": 643,
+      "clippedControls": []
+    }
+  ],
+  "failures": [],
+  "errors": [],
+  "network": []
+}

@@ -1,0 +1,19 @@
+{
+  "passed": 12,
+  "checks": [
+    "default mapping and fixed version",
+    "default check reaches confirmation",
+    "confirmation stores plan and does not update engine adoption",
+    "download has fixed versions and truthful execution state",
+    "configuration and modification conflicts block confirm",
+    "configuration resolves only selected issue",
+    "conflict resolved by new destination",
+    "pin edits invalidate previous check",
+    "editions do not share flow state",
+    "expired project cannot confirm plan",
+    "narrow detail follows clicked row",
+    "no browser errors or network calls"
+  ],
+  "errors": [],
+  "network": []
+}

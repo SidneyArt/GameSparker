@@ -1,0 +1,30 @@
+{
+  "screens": [
+    "01-library",
+    "02-tag-filter",
+    "03-preview",
+    "04-history",
+    "05-compare",
+    "05b-overlay",
+    "06-tags",
+    "07-team",
+    "08-godot",
+    "09-models-cloud",
+    "10-package",
+    "11-library-local",
+    "12-godot-local",
+    "13-models-local",
+    "14-models-ssh",
+    "15-quota",
+    "16-local-features",
+    "17-narrow-detail",
+    "18-small-library"
+  ],
+  "errors": [],
+  "checks": [
+    "comment saved",
+    "version isolation",
+    "opacity slider",
+    "all page render"
+  ]
+}
