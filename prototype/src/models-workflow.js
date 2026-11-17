@@ -11,9 +11,9 @@ function modelTargetName(){return S.target==='ssh'?modelFlow().ssh.name:'deploym
 
 function modelSelectTarget(target){if(isStudio())return false;if(!['local','ssh'].includes(target))return false;S.target=target;closePop();shell();return true;}
 
-function modelSelect(index){const m=modelCurrent();m.model=index;if(m.phase==='plan'||m.phase==='cancelled'||m.phase==='complete'){m.phase='plan';m.budget=MODEL_CATALOG[index].reserve;}if(innerWidth<=1180)uiPanels.details=true;shell();}
+function modelSelect(index){const m=modelCurrent();m.model=index;if(m.phase==='plan'||m.phase==='cancelled'||m.phase==='complete'){m.phase='plan';m.budget=MODEL_CATALOG[index].reserve;}uiPanels.details=true;shell();}
 
-function modelSelectCapability(index){if(!isStudio())return;S.cloudCapability=index;modelFlow().cloud.capability=index;if(innerWidth<=1180)uiPanels.details=true;shell();}
+function modelSelectCapability(index){if(!isStudio())return;S.cloudCapability=index;modelFlow().cloud.capability=index;uiPanels.details=true;shell();}
 
 function modelNavigator(){
  const f=modelFlow();
@@ -32,13 +32,13 @@ function modelPhaseLabel(phase){return ({plan:'待核对',steps:'步骤演示',f
 
 function modelInspector(){
  const f=modelFlow();
- if(isStudio()){const c=MODEL_CAPABILITIES[f.cloud.capability];return `<aside class="inspector" tabindex="-1"><header class="info-head"><span>任务配置</span><span class="badge">原型演示</span></header><div class="info-scroll"><span class="eyebrow">所选能力</span><h2>${c.name}</h2><p class="model-help">${c.description}</p><label class="model-field">输入资源<select aria-label="模型任务输入资源" onchange="modelFlow().cloud.input=Number(this.value);shell()">${assets.map((a,i)=>`<option value="${i}" ${f.cloud.input===i?'selected':''}>${esc(a.name)} · ${a.version}</option>`).join('')}</select></label><div class="model-plan-grid"><span>输出</span><strong>${c.output}</strong><span>记录位置</span><strong>当前体验项目</strong><span>任务预算</span><strong>${f.cloud.capability===2?'仅变更预览':'一次示例任务 · 2 MiB'}</strong><span>实现状态</span><strong>未运行真实 AI</strong></div><div class="model-mini-steps">${c.steps.map((s,i)=>`<div><span>${i+1}</span>${s}</div>`).join('')}</div><p class="model-help">本地与 SSH 安装可从页面下方查看方案，在线体验不登记私人节点。</p></div><footer class="info-actions"><button class="primary" onclick="modelCloudTask()">预览任务</button></footer></aside>`;}
+ if(isStudio()){const c=MODEL_CAPABILITIES[f.cloud.capability];return `<aside class="inspector" tabindex="-1"><header class="info-head"><span>任务配置</span><span class="badge">原型演示</span></header><div class="info-scroll"><span class="eyebrow">所选能力</span><h2>${c.name}</h2><p class="model-help">${c.description}</p><label class="model-field">输入资源<select aria-label="模型任务输入资源" onchange="modelFlow().cloud.input=Number(this.value);shell()">${assets.map((a,i)=>`<option value="${i}" ${f.cloud.input===i?'selected':''}>${esc(a.name)} · ${a.version}</option>`).join('')}</select></label><div class="model-plan-grid"><span>输出</span><strong>${c.output}</strong><span>记录位置</span><strong>当前体验项目</strong><span>任务预算</span><strong>${f.cloud.capability===2?'仅变更预览':'一次示例任务 · 2 MiB'}</strong><span>实现状态</span><strong>未运行真实 AI</strong></div><div class="model-mini-steps">${c.steps.map((s,i)=>`<div><span>${i+1}</span>${s}</div>`).join('')}</div><p class="model-help">从顶部“私有模型部署”查看本机与 SSH 方案；在线体验不登记私人节点。</p></div><footer class="info-actions"><button class="primary" onclick="modelCloudTask()">预览任务</button></footer></aside>`;}
  const m=modelCurrent(),catalog=MODEL_CATALOG[m.model],ssh=S.target==='ssh';
  const content=m.phase==='steps'||m.phase==='failed'||m.phase==='complete'?modelStepContent():`<label class="model-field">模型<select aria-label="安装模型" onchange="modelSelect(Number(this.value))">${MODEL_CATALOG.map((c,i)=>`<option value="${i}" ${i===m.model?'selected':''}>${c.name}</option>`).join('')}</select></label><div class="model-plan-grid"><span>下载预算示例</span><strong>${catalog.download} GiB</strong><span>目录</span><strong>${esc(ssh?f.ssh.directory:'/home/operator/GameSparker/models')}</strong><span>运行环境</span><strong>ARM64 · 待实测</strong></div><label class="model-field">预留磁盘（GiB，演示）<input type="number" min="1" max="10000" aria-label="预留磁盘" value="${m.budget}" onchange="modelSetBudget('budget',this.value)"></label><label class="model-field">可用磁盘（GiB，演示）<input type="number" min="0" max="10000" aria-label="可用磁盘" value="${m.free}" onchange="modelSetBudget('free',this.value)"></label><label class="model-field">演示场景<select aria-label="安装演示场景" onchange="modelCurrent().scenario=this.value"><option value="success" ${m.scenario==='success'?'selected':''}>完整走通</option><option value="network" ${m.scenario==='network'?'selected':''}>下载中断后重试</option></select></label><p class="model-help">这里只检查示例磁盘预算；能通过预算检查不表示该模型已适配 DGX。真实下载量须从固定权重清单计算。</p>${m.phase==='cancelled'?'<div class="model-message">上一轮演示已取消，可修改计划后重新开始。</div>':''}`;
  return `<aside class="inspector" tabindex="-1"><header class="info-head"><span>安装计划</span><span class="badge">${modelPhaseLabel(m.phase)}</span></header><div class="info-scroll"><span class="eyebrow">${esc(modelTargetName())}</span><h2>${catalog.name}</h2>${content}</div><footer class="info-actions">${modelPlanActions()}</footer></aside>`;
 }
 
-function modelShowPlan(){if(isStudio()){featureDetail('models');return false;}uiPanels.hidden=false;if(innerWidth<=1180)uiPanels.details=true;shell();document.querySelector('.inspector')?.focus();return true;}
+function modelShowPlan(){if(isStudio()){featureDetail('models');return false;}uiPanels.hidden=false;uiPanels.details=true;shell();document.querySelector('.inspector')?.focus();return true;}
 
 function modelSetBudget(key,value){const n=Number(value);modelCurrent()[key]=Number.isFinite(n)?n:0;}
 
@@ -60,7 +60,7 @@ function modelConfirmPlan(){
 
 function modelStart(target){
  if(isStudio()||!['local','ssh'].includes(target))return false;
- const m=modelFlow().targets[target];m.phase='steps';m.step=0;m.failedOnce=false;m.logs=['已确认安装计划（示例）'];m.plan={model:m.model,budget:m.budget,free:m.free,scenario:m.scenario,target};S.target=target;S.installations[target].model=MODEL_CATALOG[m.model].name;S.installations[target].running=true;closeDialog();uiPanels.hidden=false;if(innerWidth<=1180)uiPanels.details=true;shell();return true;
+ const m=modelFlow().targets[target];m.phase='steps';m.step=0;m.failedOnce=false;m.logs=['已确认安装计划（示例）'];m.plan={model:m.model,budget:m.budget,free:m.free,scenario:m.scenario,target};S.target=target;S.installations[target].model=MODEL_CATALOG[m.model].name;S.installations[target].running=true;closeDialog();uiPanels.hidden=false;uiPanels.details=true;shell();return true;
 }
 
 function modelStepContent(){

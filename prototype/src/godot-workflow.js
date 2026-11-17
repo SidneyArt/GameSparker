@@ -11,7 +11,7 @@ function bridgeScope(){return isStudio()?'创空间示例工程':'私有工程�
 
 function bridgeInvalidate(){const f=bridgeState();f.checks=null;f.step=0;}
 
-function selectBridgeRow(i){bridgeState().active=i;if(innerWidth<=1180)uiPanels.details=true;shell();}
+function selectBridgeRow(i){bridgeState().active=i;uiPanels.details=true;shell();}
 
 function toggleBridgeRow(i){const f=bridgeState();f.selected=f.selected.includes(i)?f.selected.filter(n=>n!==i):[...f.selected,i];f.active=i;bridgeInvalidate();shell();}
 
