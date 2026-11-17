@@ -2,7 +2,7 @@ async function render(){
 const {chromium}=require(process.env.GAMESPARKER_PLAYWRIGHT||'playwright'),fs=require('fs'),path=require('path'),{pathToFileURL}=require('url'),out=path.resolve(__dirname,'.qa');fs.mkdirSync(out,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true});try{
 const page=await browser.newPage({viewport:{width:1600,height:960},deviceScaleFactor:1});const errors=[],network=[],checks=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:|^wss?:/.test(r.url()))network.push(r.url());});await page.goto(pathToFileURL(path.resolve(__dirname,'GameSparker-ui.html')).href);
-const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v1010-'+name+'.png')});shots.push(name);}
+const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v1011-'+name+'.png')});shots.push(name);}
 async function eq(pass,name){if(!pass)throw Error(name);checks.push(name);}
 async function sharedRail(){
  return page.evaluate(()=>{
@@ -22,6 +22,7 @@ await shot('01-library');
 const start=page.locator('.agent-empty'),head=page.locator('.agent-panel-head');
 const dockedComposer=page.locator('#agent-panel .agent-composer');
 const welcome=page.locator('#agent-panel .agent-welcome');
+await eq(await welcome.locator('.brand-mark').evaluate(node=>node.getBoundingClientRect().width)===88&&await welcome.getByText('GameSparker',{exact:true}).evaluate(node=>parseFloat(getComputedStyle(node).fontSize))>=35,'空会话放大品牌标识与标题');
 await eq(await welcome.getByText('GameSparker',{exact:true}).isVisible()&&await welcome.locator('.brand-mark').isVisible()&&!(await head.innerText()).includes('GameSparker'),'空会话中央显示品牌，顶部显示会话名');
 await eq(await welcome.evaluate(area=>{const a=area.getBoundingClientRect(),b=area.firstElementChild.getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)<2&&Math.abs(a.y+a.height/2-b.y-b.height/2)<2;}),'品牌在会话留白内水平、垂直居中');
 const initialInput=await page.locator('#agent-prompt').boundingBox();
@@ -36,7 +37,7 @@ for(let i=0;i<5;i++)await agentHandle.press('Shift+ArrowRight');
 const agent=await page.locator('#app>.agent-panel').boundingBox();
 const startShot='30-agent-start';
 await page.evaluate(()=>document.activeElement?.blur());
-await page.screenshot({path:path.join(out,'GameSparker-UI-v1010-'+startShot+'.png'),clip:{x:0,y:agent.y,width:agent.x+agent.width,height:agent.height}});
+await page.screenshot({path:path.join(out,'GameSparker-UI-v1011-'+startShot+'.png'),clip:{x:0,y:agent.y,width:agent.x+agent.width,height:agent.height}});
 shots.push(startShot);await agentHandle.dblclick();
 await page.getByRole('button',{name:'移除上下文 璃光 · 守林者',exact:true}).click();
 await eq(await dockedComposer.locator('.agent-context-chip').count()===0,'可从输入区移除引用');
@@ -131,8 +132,30 @@ await page.getByRole('button',{name:'显示设置',exact:true}).click();
 await page.getByRole('button',{name:'网格视图',exact:true}).click();
 await page.evaluate(()=>setScope('全部资源'));
 const click=label=>page.getByRole('button',{name:label,exact:true}).click();
+await click('发送 Agent 需求');
+await eq(await dockedComposer.locator('#agent-input-error').isVisible()&&await welcome.isVisible(),'发送校验未通过时仍保留空会话');
 await click('制作头像候选');await eq(await page.getByLabel('Agent 需求',{exact:true}).inputValue()!=='','快捷建议填入草稿');
-await click('发送 Agent 需求');await eq(await welcome.count()===0&&await head.getByRole('heading').innerText()!=='新会话','首条消息替换空会话品牌并更新标题');await click('演示检查');
+const firstReply=await page.evaluate(()=>{
+ const surface=()=>document.querySelector('#agent-panel .agent-input-surface').getBoundingClientRect().top;
+ const prompt=()=>document.getElementById('agent-prompt').getBoundingClientRect().top;
+ const before=[surface(),prompt()];
+ const logo=document.querySelector('.agent-welcome').firstElementChild.getBoundingClientRect();
+ document.querySelector('.agent-send').click();
+ const leaving=document.querySelector('.agent-welcome-leaving'),fade=leaving?.getAnimations()[0],incoming=document.querySelector('.agent-messages')?.getAnimations()[0];
+ if(!fade||!incoming)return false;
+ fade.pause();incoming.pause();
+ fade.currentTime=105;incoming.currentTime=145;
+ const opacity=parseFloat(getComputedStyle(leaving).opacity);
+ const visibleReply=parseFloat(getComputedStyle(document.querySelector('.agent-messages')).opacity);
+ const after=leaving.firstElementChild.getBoundingClientRect();
+ const still=Math.abs(before[0]-surface())<1&&Math.abs(before[1]-prompt())<1;
+ fade.finish();incoming.finish();
+ return opacity>0&&opacity<1&&visibleReply>0&&visibleReply<1&&Math.abs(logo.y-after.y)<1&&still;
+});
+await eq(firstReply,'首条消息交叉淡入淡出且输入框位置固定');
+await welcome.waitFor({state:'detached'});
+await eq(await head.getByRole('heading').innerText()!=='新会话','首条消息更新会话标题');
+await click('演示检查');
 await eq(await start.count()===0&&await dockedComposer.locator('.agent-contexts').isVisible()&&await page.locator('.agent-quick-actions').count()===0,'发送后展示对话并保留引用标签');
 const replyInput=await page.locator('#agent-prompt').boundingBox();
 await eq(Math.abs(replyInput.y-initialInput.y)<2,'首条消息发送前后文本输入位置一致');
@@ -147,7 +170,7 @@ await page.locator('.agent-resizer').press('Shift+ArrowRight');
 await page.getByLabel('Agent 需求',{exact:true}).focus();
 await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));
 const resultShot='24-agent-conversation';
-await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v1010-'+resultShot+'.png')});
+await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v1011-'+resultShot+'.png')});
 shots.push(resultShot);
 await page.getByRole('button',{name:'查看候选',exact:true}).click();
 await eq(await page.evaluate(()=>S.preview&&active()._project&&active().version==='V1'),'从对话直接打开刚保存的候选版本');
@@ -282,6 +305,16 @@ await click('发送 Agent 需求');
 await eq(await dockedComposer.locator('.agent-error').isVisible(),'未引用素材时在输入框内提示');
 await click('会话历史');
 await eq(await page.locator('.agent-history').isVisible(),'窄屏从固定快捷栏查看历史');
+const reduced=await browser.newPage({viewport:{width:1600,height:960},reducedMotion:'reduce'});
+await reduced.goto(pathToFileURL(path.resolve(__dirname,'GameSparker-ui.html')).href);
+await reduced.getByLabel('Agent 需求',{exact:true}).fill('检查减少动态效果');
+const skipped=await reduced.evaluate(()=>{
+ const y=document.getElementById('agent-prompt').getBoundingClientRect().top;
+ document.querySelector('.agent-send').click();
+ return !!document.querySelector('.agent-message.user')&&!document.querySelector('.agent-welcome')&&
+  document.querySelector('.agent-messages').getAnimations().length===0&&Math.abs(y-document.getElementById('agent-prompt').getBoundingClientRect().top)<1;
+});
+await reduced.close();await eq(skipped,'减少动态效果时直接切换并保留输入框位置');
 await eq(errors.length===0,'无页面异常');await eq(network.length===0,'无外部网络请求');fs.writeFileSync(path.join(out,'qa.json'),JSON.stringify({passed:checks.length,failed:0,checks,layouts,screens:shots,errors,network},null,2));console.log({passed:checks.length,screens:shots.length,errors});
 }finally{await browser.close()}}
 render().catch(e=>{console.error(e);process.exitCode=1});

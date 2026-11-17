@@ -61,10 +61,10 @@ function agentComposer(chat,state){
   <button onclick="agentSuggest('制作一个 256 × 256 的透明头像，保留角色特征。')">${icon('image')}制作头像候选</button>
   <button onclick="agentSuggest('整理所选资源的标签和描述，先给出建议，确认后再应用。')">${icon('tag')}整理资源标签</button>
  </div>`}
+ ${chat.error?`<p class="agent-error" id="agent-input-error" role="alert">${esc(chat.error)}</p>`:''}
  <div class="agent-input-surface">
  ${chat.contexts.length?`<div class="agent-contexts" aria-label="引用素材">${chat.contexts.map(agentContextChip).join('')}</div>`:''}
- <textarea id="agent-prompt" aria-label="Agent 需求" placeholder="${chat.contexts.length?'描述想做的修改…':'引用资源，写下你的需求…'}" oninput="agentSession().draft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();agentSend()}">${esc(chat.draft)}</textarea>
- ${chat.error?`<p class="agent-error" role="alert">${esc(chat.error)}</p>`:''}
+ <textarea id="agent-prompt" aria-label="Agent 需求" ${chat.error?'aria-describedby="agent-input-error"':''} placeholder="${chat.contexts.length?'描述想做的修改…':'引用资源，写下你的需求…'}" oninput="agentSession().draft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();agentSend()}">${esc(chat.draft)}</textarea>
  ${blocked?`<div class="agent-connection-note"><span>${state.provider!=='builtin'?'外部 Agent 尚未连接':'SSH 节点尚未连接'}</span><button onclick="agentConfigure()">配置</button></div>`:''}
  <div class="agent-compose-actions">
   <button class="agent-attach" aria-label="引用选中资源" title="引用右侧选中的资源" onclick="agentAttachSelection()">${icon('plus')}</button>
@@ -138,6 +138,22 @@ function agentSetTaskDisclosure(id,key,open){if(!['logOpen','suggestionsOpen'].i
 
 function agentCheckWritable(chat=agentSession()){try{assertProjectWrite(2*1024*1024,true);return true;}catch(e){chat.error=e.message;shell();return false;}}
 
+function animateAgentFirstReply(welcome,top,height){
+ const panel=document.querySelector('#agent-panel .agent-panel-body');
+ const messages=panel?.querySelector('.agent-messages');
+ if(!messages)return;
+ welcome.classList.add('agent-welcome-leaving');
+ welcome.setAttribute('aria-hidden','true');
+ welcome.inert=true;
+ welcome.style.top=top+'px';
+ welcome.style.height=height+'px';
+ panel.append(welcome);
+ const fade=welcome.animate([{opacity:1},{opacity:0}],{duration:210,easing:'ease-out'});
+ fade.finished.then(()=>welcome.remove(),()=>welcome.remove());
+ messages.animate([{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],
+  {duration:230,delay:55,easing:'ease-out',fill:'backwards'});
+}
+
 function agentSend(){
  const state=agentState(),chat=agentSession();if(chat.archived)return false;
  const prompt=(document.getElementById('agent-prompt')?.value??chat.draft).trim();
@@ -149,9 +165,14 @@ function agentSend(){
  if(chat.messages.some(m=>m.kind==='task'&&['planned','ready','needsFix','blocked'].includes(m.phase))){chat.error='请先确认或取消当前方案，再发送新需求。';shell();return false;}
  const action=/整理|标签|归类|命名/.test(prompt)?'organize':'image';let suggestions=[];if(action==='organize'){try{suggestions=agentBuildSuggestions(chat.contexts);}catch(e){chat.error=e.message;shell();return false;}}
  const bytes=action==='organize'?new TextEncoder().encode(JSON.stringify(suggestions)).byteLength:2*1024*1024;try{assertProjectWrite(bytes,true);}catch(e){chat.error=e.message;shell();return false;}
+ const welcome=!chat.messages.length&&!prefersReducedMotion()?document.querySelector('#agent-panel .agent-welcome'):null;
+ const welcomeTop=welcome?.offsetTop,welcomeHeight=welcome?.offsetHeight;
  chat.messages.push({kind:'user',text:prompt});
  chat.messages.push({kind:'task',id:'task-'+prototypeUuid().slice(0,8),phase:'planned',prompt,action,suggestions,bytes,contexts:structuredClone(chat.contexts),baseVersion:input.version,provider:state.provider,target:state.target,error:'',outputSpec:action==='image'?{dim:input.dim,format:input.format}:undefined});
- if(chat.title==='新会话')chat.title=prompt.slice(0,22);chat.draft='';chat.error='';chat.updated=Date.now();state.scrollToEnd=true;shell();return true;
+ if(chat.title==='新会话')chat.title=prompt.slice(0,22);
+ chat.draft='';chat.error='';chat.updated=Date.now();state.scrollToEnd=true;shell();
+ if(welcomeHeight)animateAgentFirstReply(welcome,welcomeTop,welcomeHeight);
+ return true;
 }
 
 function agentValidateTask(task){

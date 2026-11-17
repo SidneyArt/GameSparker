@@ -14,6 +14,7 @@
 }
 .agent-panel-body {
   container: agent / inline-size;
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -67,12 +68,13 @@
 .agent-welcome > div {
   display: grid;
   justify-items: center;
-  gap: 8px;
+  gap: 12px;
   color: var(--chat-text);
   text-align: center;
 }
-.agent-welcome .brand-mark { width: 56px; height: 56px; }
-.agent-welcome span { font-size: 25px; line-height: 1.2; font-weight: 650; letter-spacing: -.5px; }
+.agent-welcome .brand-mark { width: 88px; height: 88px; }
+.agent-welcome span { font-size: clamp(26px, 11cqw, 36px); line-height: 1.15; font-weight: 650; letter-spacing: -.7px; }
+.agent-welcome-leaving { position: absolute; inset-inline: 0; z-index: 1; pointer-events: none; }
 
 .agent-messages {
   flex: 1;
@@ -253,8 +255,8 @@
   .agent-compose-actions:has(.agent-settings select + select) select { max-width: none; }
 }
 @media (max-height: 650px) {
-  .agent-welcome .brand-mark { width: 40px; height: 40px; }
-  .agent-welcome span { font-size: 21px; }
+  .agent-welcome .brand-mark { width: 62px; height: 62px; }
+  .agent-welcome span { font-size: 27px; }
   .agent-empty { padding-bottom: 8px; }
   .agent-composer textarea { height: 49px; min-height: 42px; }
 }

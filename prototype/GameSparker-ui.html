@@ -782,6 +782,7 @@ button.active { color: #b9d1f5; }
 }
 .agent-panel-body {
   container: agent / inline-size;
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -835,12 +836,13 @@ button.active { color: #b9d1f5; }
 .agent-welcome > div {
   display: grid;
   justify-items: center;
-  gap: 8px;
+  gap: 12px;
   color: var(--chat-text);
   text-align: center;
 }
-.agent-welcome .brand-mark { width: 56px; height: 56px; }
-.agent-welcome span { font-size: 25px; line-height: 1.2; font-weight: 650; letter-spacing: -.5px; }
+.agent-welcome .brand-mark { width: 88px; height: 88px; }
+.agent-welcome span { font-size: clamp(26px, 11cqw, 36px); line-height: 1.15; font-weight: 650; letter-spacing: -.7px; }
+.agent-welcome-leaving { position: absolute; inset-inline: 0; z-index: 1; pointer-events: none; }
 
 .agent-messages {
   flex: 1;
@@ -1021,8 +1023,8 @@ button.active { color: #b9d1f5; }
   .agent-compose-actions:has(.agent-settings select + select) select { max-width: none; }
 }
 @media (max-height: 650px) {
-  .agent-welcome .brand-mark { width: 40px; height: 40px; }
-  .agent-welcome span { font-size: 21px; }
+  .agent-welcome .brand-mark { width: 62px; height: 62px; }
+  .agent-welcome span { font-size: 27px; }
   .agent-empty { padding-bottom: 8px; }
   .agent-composer textarea { height: 49px; min-height: 42px; }
 }
@@ -3872,10 +3874,10 @@ function agentComposer(chat,state){
   <button onclick="agentSuggest('制作一个 256 × 256 的透明头像，保留角色特征。')">${icon('image')}制作头像候选</button>
   <button onclick="agentSuggest('整理所选资源的标签和描述，先给出建议，确认后再应用。')">${icon('tag')}整理资源标签</button>
  </div>`}
+ ${chat.error?`<p class="agent-error" id="agent-input-error" role="alert">${esc(chat.error)}</p>`:''}
  <div class="agent-input-surface">
  ${chat.contexts.length?`<div class="agent-contexts" aria-label="引用素材">${chat.contexts.map(agentContextChip).join('')}</div>`:''}
- <textarea id="agent-prompt" aria-label="Agent 需求" placeholder="${chat.contexts.length?'描述想做的修改…':'引用资源，写下你的需求…'}" oninput="agentSession().draft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();agentSend()}">${esc(chat.draft)}</textarea>
- ${chat.error?`<p class="agent-error" role="alert">${esc(chat.error)}</p>`:''}
+ <textarea id="agent-prompt" aria-label="Agent 需求" ${chat.error?'aria-describedby="agent-input-error"':''} placeholder="${chat.contexts.length?'描述想做的修改…':'引用资源，写下你的需求…'}" oninput="agentSession().draft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();agentSend()}">${esc(chat.draft)}</textarea>
  ${blocked?`<div class="agent-connection-note"><span>${state.provider!=='builtin'?'外部 Agent 尚未连接':'SSH 节点尚未连接'}</span><button onclick="agentConfigure()">配置</button></div>`:''}
  <div class="agent-compose-actions">
   <button class="agent-attach" aria-label="引用选中资源" title="引用右侧选中的资源" onclick="agentAttachSelection()">${icon('plus')}</button>
@@ -3949,6 +3951,22 @@ function agentSetTaskDisclosure(id,key,open){if(!['logOpen','suggestionsOpen'].i
 
 function agentCheckWritable(chat=agentSession()){try{assertProjectWrite(2*1024*1024,true);return true;}catch(e){chat.error=e.message;shell();return false;}}
 
+function animateAgentFirstReply(welcome,top,height){
+ const panel=document.querySelector('#agent-panel .agent-panel-body');
+ const messages=panel?.querySelector('.agent-messages');
+ if(!messages)return;
+ welcome.classList.add('agent-welcome-leaving');
+ welcome.setAttribute('aria-hidden','true');
+ welcome.inert=true;
+ welcome.style.top=top+'px';
+ welcome.style.height=height+'px';
+ panel.append(welcome);
+ const fade=welcome.animate([{opacity:1},{opacity:0}],{duration:210,easing:'ease-out'});
+ fade.finished.then(()=>welcome.remove(),()=>welcome.remove());
+ messages.animate([{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],
+  {duration:230,delay:55,easing:'ease-out',fill:'backwards'});
+}
+
 function agentSend(){
  const state=agentState(),chat=agentSession();if(chat.archived)return false;
  const prompt=(document.getElementById('agent-prompt')?.value??chat.draft).trim();
@@ -3960,9 +3978,14 @@ function agentSend(){
  if(chat.messages.some(m=>m.kind==='task'&&['planned','ready','needsFix','blocked'].includes(m.phase))){chat.error='请先确认或取消当前方案，再发送新需求。';shell();return false;}
  const action=/整理|标签|归类|命名/.test(prompt)?'organize':'image';let suggestions=[];if(action==='organize'){try{suggestions=agentBuildSuggestions(chat.contexts);}catch(e){chat.error=e.message;shell();return false;}}
  const bytes=action==='organize'?new TextEncoder().encode(JSON.stringify(suggestions)).byteLength:2*1024*1024;try{assertProjectWrite(bytes,true);}catch(e){chat.error=e.message;shell();return false;}
+ const welcome=!chat.messages.length&&!prefersReducedMotion()?document.querySelector('#agent-panel .agent-welcome'):null;
+ const welcomeTop=welcome?.offsetTop,welcomeHeight=welcome?.offsetHeight;
  chat.messages.push({kind:'user',text:prompt});
  chat.messages.push({kind:'task',id:'task-'+prototypeUuid().slice(0,8),phase:'planned',prompt,action,suggestions,bytes,contexts:structuredClone(chat.contexts),baseVersion:input.version,provider:state.provider,target:state.target,error:'',outputSpec:action==='image'?{dim:input.dim,format:input.format}:undefined});
- if(chat.title==='新会话')chat.title=prompt.slice(0,22);chat.draft='';chat.error='';chat.updated=Date.now();state.scrollToEnd=true;shell();return true;
+ if(chat.title==='新会话')chat.title=prompt.slice(0,22);
+ chat.draft='';chat.error='';chat.updated=Date.now();state.scrollToEnd=true;shell();
+ if(welcomeHeight)animateAgentFirstReply(welcome,welcomeTop,welcomeHeight);
+ return true;
 }
 
 function agentValidateTask(task){
@@ -4067,7 +4090,7 @@ function shell(){
 }
 
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.10</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
+function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.11</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
 
 
 function agentRailControls(){
