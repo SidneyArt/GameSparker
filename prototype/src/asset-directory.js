@@ -39,11 +39,12 @@ function directoryTree(){
  return [...paths].sort((a,b)=>{const parentA=a.slice(0,a.lastIndexOf('/')),parentB=b.slice(0,b.lastIndexOf('/'));if(parentA===parentB){const x=a.split('/').at(-1),y=b.split('/').at(-1);return (rank[x]??10)-(rank[y]??10)||x.localeCompare(y);}return a.localeCompare(b);});
 }
 
-function directoryChildren(path){return directoryTree().filter(p=>p!==path&&p.slice(0,p.lastIndexOf('/'))===path);}
+function directoryParent(path){return path.substring(0,path.lastIndexOf('/'));}
+function directoryChildren(path){return directoryTree().filter(p=>p!==path&&directoryParent(p)===path);}
 function directoryContains(path,a){const p=assetDirectoryPath(a);return p===path||p.startsWith(path+'/');}
 function directoryCount(path){return assets.filter(a=>directoryContains(path,a)).length;}
 function directoryScopeActive(){return S.scope===DIRECTORY_ROOT||S.scope.startsWith(DIRECTORY_ROOT+'/');}
-function directoryResults(rows){return directoryScopeActive()?rows.filter(({a})=>directoryContains(S.scope,a)):rows;}
+function directoryResults(rows){return directoryScopeActive()?rows.filter(({a})=>assetDirectoryPath(a)===S.scope):rows;}
 function directoryExpanded(path){S.directoryExpanded??={[DIRECTORY_ROOT]:true,[DIRECTORY_ROOT+'/design']:true,[DIRECTORY_ROOT+'/source']:true};return !!S.directoryExpanded[path];}
 function directoryToggle(path){if(!directoryTree().includes(path))return;const expanded=directoryExpanded(path);S.directoryExpanded[path]=!expanded;shell();}
 
@@ -52,14 +53,16 @@ function directorySetScope(path){
  S.directoryMode='library';S.scope=path;S.view='library';S.preview=false;S.compare=false;S.returnContext=null;
  const parts=path.split('/');for(let i=1;i<parts.length;i++){S.directoryExpanded??={};S.directoryExpanded[parts.slice(0,i).join('/')]=true;}
  if(typeof uiPanels!=='undefined'){uiPanels.navigation=false;if(innerWidth<=1399)uiPanels.details=false;}
- closePop();shell();return true;
+ closePop();shell();
+ document.getElementById('library-scroll').scrollTop=0;
+ return true;
 }
 
 function directoryNode(path,depth=0){
  const children=directoryChildren(path),expanded=directoryExpanded(path),selected=S.scope===path&&S.view==='library',name=path.split('/').at(-1),count=directoryCount(path);
  return '<div class="directory-item"><div class="directory-row '+(selected?'active':'')+'" style="--directory-depth:'+depth+'">'+
  (children.length?'<button class="directory-chevron" aria-label="'+(expanded?'收起':'展开')+' '+path+'" aria-expanded="'+expanded+'" onclick="directoryToggle(\''+path+'\')">'+(expanded?'▾':'▸')+'</button>':'<span class="directory-chevron-placeholder"></span>')+
- '<button class="directory-select" aria-label="打开目录 '+path+'" aria-current="'+(selected?'page':'false')+'" title="'+path+'" onclick="directorySetScope(\''+path+'\')">'+icon('folder')+'<span>'+name+'</span><span class="directory-count">'+count+'</span></button></div>'+
+ '<button class="directory-select" aria-label="打开目录 '+path+'" aria-current="'+(selected?'page':'false')+'" title="'+path+'" onclick="directorySetScope(\''+path+'\')">'+icon('folder')+'<span>'+name+'</span><span class="directory-count" title="包含下级的资源数">'+count+'</span></button></div>'+
  (children.length&&expanded?'<div class="directory-children">'+children.map(p=>directoryNode(p,depth+1)).join('')+'</div>':'')+'</div>';
 }
 
@@ -73,9 +76,18 @@ function assetDirectoryContent(){
  ['未分类','未标记'].map(label=>navlink(label,'folder',undefined,"setScope('"+label+"')",false,S.scope===label)).join('')+'</details>';
 }
 
+function directoryEntry(path,layout){
+ const name=esc(path.split('/').at(-1));
+ const attrs=`type="button" data-folder-path="${esc(path)}" aria-label="打开文件夹 ${name}" title="双击打开 ${name}"
+  onclick="if(!event.detail||event.pointerType==='touch')directorySetScope(this.dataset.folderPath)"
+  ondblclick="directorySetScope(this.dataset.folderPath)"`;
+ if(layout==='list')return `<tr class="library-folder-row"><td><button class="library-folder-name" ${attrs}>${icon('folder')}<strong>${name}</strong></button></td><td>文件夹</td><td colspan="3"></td></tr>`;
+ return `<button class="asset library-folder-card" ${attrs}><span class="thumb library-folder-art">${icon('folder')}</span><span class="asset-caption"><strong class="asset-name">${name}</strong><span class="asset-dim">文件夹</span></span></button>`;
+}
+
 function directoryEmptyState(){
- if(!directoryScopeActive())return '';
- const isExport=S.scope===DIRECTORY_ROOT+'/exports'||S.scope.startsWith(DIRECTORY_ROOT+'/exports/');
- return '<div class="empty"><h2>'+(isExport?'暂无交付产物':'此目录暂无匹配资源')+'</h2><p>'+(isExport?'exports 用于归档各引擎的交付文件；当前原型仅提供交付计划。':'当前标签、搜索和类型筛选仍然生效。')+'</p>'+
- (isExport?'<button class="outline" onclick="setView(\'godot\')">打开 Godot 交付</button>':'<button class="outline" onclick="clearFilters()">清除搜索与筛选</button>')+'</div>';
+ if(assets.some(asset=>assetDirectoryPath(asset)===S.scope)){
+  return '<div class="empty"><h2>此目录暂无匹配资源</h2><button class="outline" onclick="clearFilters()">清除搜索与筛选</button></div>';
+ }
+ return '<div class="empty"><h2>此文件夹为空</h2></div>';
 }
