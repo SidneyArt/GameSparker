@@ -44,7 +44,21 @@ function directoryChildren(path){return directoryTree().filter(p=>p!==path&&dire
 function directoryContains(path,a){const p=assetDirectoryPath(a);return p===path||p.startsWith(path+'/');}
 function directoryCount(path){return assets.filter(a=>directoryContains(path,a)).length;}
 function directoryScopeActive(){return S.scope===DIRECTORY_ROOT||S.scope.startsWith(DIRECTORY_ROOT+'/');}
-function directoryResults(rows){return directoryScopeActive()?rows.filter(({a})=>assetDirectoryPath(a)===S.scope):rows;}
+function assetFilteringActive(){
+ return Boolean(S.query.trim()||Object.entries(S.filters).some(([key,value])=>
+  key!=='logic'&&(Array.isArray(value)?value.length:value)));
+}
+
+function directoryBrowseEntries(){
+ return directoryScopeActive()&&!assetFilteringActive()?directoryChildren(S.scope):[];
+}
+
+function directoryResults(rows){
+ if(!directoryScopeActive())return rows;
+ const scope=S.scope;
+ if(assetFilteringActive())return rows.filter(({a})=>directoryContains(scope,a));
+ return rows.filter(({a})=>assetDirectoryPath(a)===scope);
+}
 function directoryExpanded(path){S.directoryExpanded??={[DIRECTORY_ROOT]:true,[DIRECTORY_ROOT+'/design']:true,[DIRECTORY_ROOT+'/source']:true};return !!S.directoryExpanded[path];}
 function directorySetScope(path,keepNavigation=false){
  if(!directoryTree().includes(path)){toast('目录不存在');return false;}
@@ -97,8 +111,8 @@ function directoryEntry(path,layout){
 }
 
 function directoryEmptyState(){
- if(assets.some(asset=>assetDirectoryPath(asset)===S.scope)){
-  return '<div class="empty"><h2>此目录暂无匹配资源</h2><button class="outline" onclick="clearFilters()">清除搜索与筛选</button></div>';
+ if(assetFilteringActive()){
+  return '<div class="empty"><h2>此目录及其子目录暂无匹配资源</h2><button class="outline" onclick="clearFilters()">清除搜索与筛选</button></div>';
  }
  return '<div class="empty"><h2>此文件夹为空</h2></div>';
 }
