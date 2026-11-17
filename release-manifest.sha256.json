@@ -2,7 +2,7 @@
   "designVersion": "v0.15.11",
   "prototypeVersion": "v0.10.11",
   "builtAt": "2026-11-18",
-  "previousCommit": "6c24d6ad5b631c40b95b28605547219e6a697d0d",
+  "previousCommit": "ab884c8ef894b2426afae3b736977e3aedbecd91",
   "files": [
     {
       "path": ".gitignore",
@@ -3821,8 +3821,8 @@
     },
     {
       "path": "prototype/GameSparker-ui.html",
-      "bytes": 435426,
-      "sha256": "8cd13cd5a697083ec4c89a90ca33d058303c0d2520b0c7986281727d201c232c"
+      "bytes": 435493,
+      "sha256": "4103d57dc64022645f49ab71e38a077828ad0946135bf208619d546e95df10c9"
     },
     {
       "path": "prototype/qa.cjs",
@@ -3896,8 +3896,8 @@
     },
     {
       "path": "prototype/src/compact-layout.js",
-      "bytes": 6489,
-      "sha256": "1c2693c40744c90e9474c0ccae21842aef16034654202b7a8d2e3ddf16c46f59"
+      "bytes": 6556,
+      "sha256": "f3ce8fd291fa90b7edf331793cd0e7032718c78d3133a9d33289a8074e6cfbd1"
     },
     {
       "path": "prototype/src/detail-workflow.js",
