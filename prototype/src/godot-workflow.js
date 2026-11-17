@@ -1,10 +1,10 @@
 function bridgeState(){
- if(!S.bridgeFlow)S.bridgeFlow={selected:[0],active:0,step:0,checks:null,resolved:{},pins:{},paths:{},history:[],tab:'mapping'};
+ if(!S.bridgeFlow)S.bridgeFlow={selected:bindings.length?[0]:[],active:0,step:0,checks:null,resolved:{},pins:{},paths:{},history:[],tab:'mapping'};
  return S.bridgeFlow;
 }
 
 function bridgeRows(){
- return bindings.map((r,i)=>({key:i,name:r[0],assetId:r[1],adopted:r[2],released:r[3],file:r[4],assetIndex:r[5],target:bridgeState().pins[i]||r[3],path:bridgeState().paths[i]||'res://GameSparker/'+r[1]+'/'+r[4],preset:assets[r[5]].format==='GLB'?'静态 GLB':prototypeFixture?'Godot · 像素纹理':'Godot · UI 纹理'}));
+ return bindings.map((r,i)=>({key:i,name:r[0],assetId:r[1],adopted:r[2],released:r[3],file:r[4],assetIndex:r[5],target:bridgeState().pins[i]||r[3],path:bridgeState().paths[i]||'res://GameSparker/'+r[1]+'/'+r[4],preset:assets[r[5]].format==='GLB'?'静态 GLB':currentAssetLibrary().id==='tiny_swords'?'Godot · 像素纹理':'Godot · UI 纹理'}));
 }
 
 function bridgeScope(){return isStudio()?'创空间示例工程':'私有工程配置预览';}
@@ -87,6 +87,7 @@ function godot(){
  const tabs=`<div class="bridge-tabs"><button class="${mapping?'active':''}" onclick="bridgeState().tab='mapping';shell()">资源映射</button><button class="${mapping?'':'active'}" onclick="bridgeShowLogs()">交付记录${f.history.length?' · '+f.history.length:''}</button><span class="spacer"></span>${mapping?`<span class="muted tiny">已选 ${f.selected.length} 项</span>`:''}</div>`;
  const header=toolbar(isStudio()?'Godot / 森屿示例':'Godot / 私有配置',`<button onclick="featureDetail('godot')">${icon('link')}${isStudio()?'插件方案':'插件未连接'}</button>${mapping?primary:''}`);
  if(!mapping)return header+tabs+`<div class="workspace-body bridge-body">${bridgeHistory()}</div>`;
+ if(!rows.length)return header+tabs+'<div class="workspace-body"><div class="empty"><h3>暂无 Godot 绑定</h3><button class="outline" onclick="setView(\'library\')">返回资产库</button></div></div>';
  const body=rows.map(r=>{
   const check=f.checks?.find(c=>c.key===r.key);
   const status=check?(check.issue?'需处理':'示例通过'):'待检查';
@@ -111,6 +112,7 @@ function bridgeRecord(id){
 
 function godotInspector(){
  const f=bridgeState(),r=bridgeRows()[f.active]||bridgeRows()[0];
+ if(!r)return '<aside class="inspector"><header class="info-head">交付详情</header><div class="inspector-empty"><h3>暂无 Godot 绑定</h3></div></aside>';
  if(f.tab==='history'){
   const record=f.history[0];
   return `<aside class="inspector" tabindex="-1"><header class="info-head">最近交付</header><div class="info-scroll">${record?`<h2>${esc(record.id)}</h2><span class="info-meta">${record.rows.length} 项固定版本</span><div class="bridge-plan">${record.rows.map(row=>`<div><span>${esc(row.name)}</span><strong>${esc(row.target)}</strong></div>`).join('')}</div>`:'<p class="muted">暂无已确认的方案。</p>'}</div></aside>`;

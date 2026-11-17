@@ -765,6 +765,19 @@ button.active { color: #b9d1f5; }
 .library-folder-name .icon{color:#a4b3c8}
 .library-folder-name strong{overflow:hidden;text-overflow:ellipsis}
 .directory-up .icon{transform:rotate(180deg)}
+.project-directory-title .library-switch { width: 100%; min-width: 0; height: 38px; padding: 0 5px; gap: 6px; text-align: left; border-radius: 6px; }
+.library-switch > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.library-switch > .icon { flex: none; width: 14px; height: 14px; }
+.library-switch > .icon:last-child { width: 12px; color: var(--muted); }
+.library-switch[aria-expanded="true"] { background: #ffffff0b; }
+.library-switch-list { max-height: min(290px, 50vh); overflow: auto; }
+.library-switch-option > span { display: grid; gap: 3px; min-width: 0; flex: 1; text-align: left; }
+.library-switch-option strong, .library-switch-option small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-switch-option strong { font-size: 13px; font-weight: 600; }
+.library-switch-option small { color: var(--muted); font-size: 12px; }
+.popover .library-switch-option { height: auto; min-height: 44px; padding-block: 6px; }
+.library-switch-option[aria-current="true"] { background: #ffffff0c; }
+.popover .library-switch-create { margin-top: 4px; border-top: 1px solid var(--line); }
 
 /* Conversation, history, and editing controls share the sidebar width. */
 .agent-panel {
@@ -2105,6 +2118,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 })();
 
 const prototypeFixture=null;
+const startInTestProject=false;
 // A beveled G holds an open asset frame; its detached blue shard is the spark.
 function brandMark() {
   return `<svg class="brand-mark" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><path fill="#d9dde3" d="M25 7H15L7 15v10l8 8h10l8-8v-6H21v5h6l-4 4h-6l-5-5v-6l5-5h7z"/><path fill="#7aa7ed" d="m30 3 7 7-7 7-3.5-3.5L30 10l-3.5-3.5z"/></svg>`;
@@ -2174,14 +2188,6 @@ assets[1].author='陆川';assets[2].author='周野';assets[3].author='周野';as
 assets[0].description='森林阵营守卫角色。原画确认稿，关联头像交付物与 Godot UI 纹理。';
 const typeNames=['策划设计','UI 资源','Tilemap','2D 角色原画','3D 角色资源','2D 场景','3D 场景与道具'];
 let tagGroups={'题材与风格':['森林阵营','自然机械','建筑','场景'],'游戏用途':['角色','头像','界面','图标','地形','装备'],'制作规范':['规范','设定','战斗']};
-if(prototypeFixture){
- assets=prototypeFixture.assets.map(asset=>({
-  ...mk(asset.id,asset.name,asset.kind,asset.type,asset.format,asset.version,asset.status,asset.tags,asset.dim),
-  ...asset,
-  colors:[],color:'',
- }));
- tagGroups=prototypeFixture.tags;
-}
 const allTags=()=>[...new Set(Object.values(tagGroups).flat().concat(assets.flatMap(a=>a.tags)))];
 const initialView=new URLSearchParams(location.search).get('view')||'library';
 const S={view:initialView==='versions'?'library':initialView,selected:[0],scope:'全部资源',query:'',filters:{tags:[],logic:'all',exclude:[],type:'',status:'',format:'',rating:0,color:'',size:'',comment:''},layout:'grid',thumb:150,preview:false,insTab:'info',target:new URLSearchParams(location.search).get('target')||'ssh',teamLayout:'list',version:'V3',tagGroup:'全部标签',zoom:100,rotation:0,annotationTool:'',annotations:[],background:true,pop:null,sort:'recent',saved:[],installations:{local:{running:false,model:'FLUX.1-schnell'},ssh:{running:false,model:'FLUX.1-schnell'}}};
@@ -2190,7 +2196,7 @@ S.experience={bytes:0,aiUsed:0,expiresAt:Date.now()+24*60*60*1000,events:[]};
 S.thumb=210;
 const editionSeed={assets:structuredClone(assets),tags:structuredClone(tagGroups),state:structuredClone({...S,pop:null})};
 const editionStores={};
-S.edition=prototypeFixture||editionParam==='local'?'local':'studio';
+S.edition=editionParam==='local'?'local':'studio';
 S.target=S.edition==='local'?(new URLSearchParams(location.search).get('target')==='ssh'?'ssh':'local'):'cloud';
 S.installations.cloud={running:false,model:'图像生成'};
 S.cloudCapability=0;
@@ -2243,6 +2249,7 @@ function conditions(){let f=S.filters;let c=[];if(f.tags.length)c.push(['tags',`
 function results(){const f=S.filters;let data=assets.map((a,i)=>({a,i})).filter(({a,i})=>{if(S.scope==='未分类'&&a.type!=='未分类')return false;if(S.scope==='未标记'&&a.tags.length)return false;if(S.scope==='我的收藏'&&!a.mark)return false;if(S.scope==='最近添加'&&i<22)return false;if(S.scope==='璃光 · 守林者'&&!a.tags.includes('角色'))return false;if(S.scope==='场景与地形'&&!['Tilemap','2D 场景','3D 场景与道具'].includes(a.type))return false;if(S.scope==='UI 与交互'&&a.type!=='UI 资源')return false;if(S.query&&![a.name,a.id,a.format,a.type,a.description,...a.tags,assetSourcePath(a,i)].join(' ').toLowerCase().includes(S.query.trim().toLowerCase()))return false;if(f.tags.length&&!(f.logic==='all'?f.tags.every(t=>a.tags.includes(t)):f.tags.some(t=>a.tags.includes(t))))return false;if(f.exclude.some(t=>a.tags.includes(t)))return false;if(f.type&&a.type!==f.type)return false;if(f.status&&a.status!==f.status)return false;if(f.format&&a.format!==f.format)return false;if(f.rating&&a.rating<f.rating)return false;if(f.color&&!(a.colors||[a.color]).includes(f.color))return false;if(f.size==='长边 ≥ 2048'){const size=/^(\d+)\s*[×x]\s*(\d+)/i.exec(a.dim);if(!size||Math.max(Number(size[1]),Number(size[2]))<2048)return false;}if(f.comment==='有未解决批注'&&!assetHasOpenNotes(a))return false;if(f.date){const days=f.date==='最近七天'?7:30;if(demoUpdatedAt(a,i)<DEMO_DATE_ANCHOR-days*86400000)return false;}return true;});if(S.sort==='name')data.sort((x,y)=>x.a.name.localeCompare(y.a.name,'zh'));else data.sort((x,y)=>demoUpdatedAt(y.a,y.i)-demoUpdatedAt(x.a,x.i));return directoryResults(data);}
 function resourceContent(){
  const rows=results(),folders=directoryBrowseEntries();
+ if(!assets.length&&!directoryScopeActive()&&!assetFilteringActive())return '<div class="empty"><h2>资产库还是空的</h2><button class="primary" onclick="experienceImport()">导入素材</button></div>';
  if(!rows.length&&!folders.length&&directoryScopeActive())return directoryEmptyState();
  if(!rows.length&&!folders.length)return '<div class="empty"><h2>没有找到匹配资源</h2><p>试试减少筛选条件，或清除搜索词后查看全部资源。</p><button class="outline" onclick="clearFilters()">清除搜索与筛选</button></div>';
  if(S.layout==='list')return `<table class="list-table asset-list"><thead><tr><th style="width:38%">名称</th><th style="width:17%">类型</th><th>版本</th><th>状态</th><th>负责人</th></tr></thead><tbody>${folders.map(path=>directoryEntry(path,'list')).join('')}${rows.map(({a,i})=>`<tr data-id="${a.id}" data-asset-index="${i}" tabindex="0" aria-selected="${S.selected.includes(i)}" class="${S.selected.includes(i)?'selected':''}" onclick="selectAsset(${i},event)" ondblclick="openPreview(${i})" onkeydown="if(event.key==='Enter'){event.preventDefault();openPreview(${i})}"><td><div class="row"><input class="asset-select" type="checkbox" aria-label="选择${esc(a.name)}" ${S.selected.includes(i)?'checked':''} onclick="event.stopPropagation();toggleAssetSelection(${i})"><span class="row-thumb">${artwork(a,i)}</span><span class="table-name" title="${esc(a.name)}">${esc(a.name)}</span></div></td><td>${a.type}</td><td>${a.version}</td><td>${statusBadge(a.status)}</td><td class="muted">${esc(a.author)}</td></tr>`).join('')}</tbody></table>`;
@@ -2266,9 +2273,9 @@ function tagManager(){
 
 function tagInspector(){return `<aside class="inspector"><header class="info-head">项目标签</header><div class="info-scroll"><div class="info-row"><span>标签数量</span><span>${allTags().length}</span></div><p class="tiny muted" style="line-height:1.9">点击标签查找资源。选中素材后，在详情中编辑标签；多选可批量添加或移除。</p></div></aside>`;}
 
-const teamRows=prototypeFixture?.reviews??[['角色信息面板','UI 资源','V3','待评审','陆川','清单齐全','—',1],['守林者 · 面甲','3D 角色资源','V3','待评审','周野','清单齐全','—',2],['璃光 · 守林者','2D 角色原画','V5','制作中','夏禾','清单齐全','夏禾',0],['森屿 · 技能图标','UI 资源','V2','待修改','陆川','清单齐全','—',4],['璃光 · 角色设计','策划设计','V7','已通过','林青','清单齐全','—',5],['苔原地形 · Tileset','Tilemap','V4','制作中','周野','缺少配置','周野',3],['森林守卫 · 设定','2D 角色原画','V2','待评审','夏禾','清单齐全','—',10],['任务面板 · 组件','UI 资源','V1','待评审','陆川','清单齐全','—',26],['璃光 · 头像裁切','UI 资源','V4','已通过','夏禾','清单齐全','—',18],['守林者 · 面甲','3D 角色资源','V2','已通过','周野','清单齐全','—',2]];
+let teamRows=[['角色信息面板','UI 资源','V3','待评审','陆川','清单齐全','—',1],['守林者 · 面甲','3D 角色资源','V3','待评审','周野','清单齐全','—',2],['璃光 · 守林者','2D 角色原画','V5','制作中','夏禾','清单齐全','夏禾',0],['森屿 · 技能图标','UI 资源','V2','待修改','陆川','清单齐全','—',4],['璃光 · 角色设计','策划设计','V7','已通过','林青','清单齐全','—',5],['苔原地形 · Tileset','Tilemap','V4','制作中','周野','缺少配置','周野',3],['森林守卫 · 设定','2D 角色原画','V2','待评审','夏禾','清单齐全','—',10],['任务面板 · 组件','UI 资源','V1','待评审','陆川','清单齐全','—',26],['璃光 · 头像裁切','UI 资源','V4','已通过','夏禾','清单齐全','—',18],['守林者 · 面甲','3D 角色资源','V2','已通过','周野','清单齐全','—',2]];
 function legacy_app_team(){let rows=teamRows.filter(r=>!S.teamFilter||r[3]===S.teamFilter);return toolbar('团队协作',`<button class="${S.teamLayout==='list'?'active':''}" onclick="S.teamLayout='list';shell()">${icon('list')}资源列表</button><button class="${S.teamLayout==='board'?'active':''}" onclick="S.teamLayout='board';shell()">${icon('grid')}状态看板</button><button onclick="warehouse()">${icon('settings')}仓库设置</button><button class="primary" onclick="dialog('发起评审','选择已提交并通过检查的具体版本，指派评审人。','选择版本')">发起评审</button>`)+`<div class="filterbar"><button onclick="filterTeam('')">状态：${S.teamFilter||'全部'} ${icon('down')}</button><button onclick="toast('负责人筛选入口')">负责人：全部 ${icon('down')}</button><button onclick="toast('按游戏资产类型筛选')">全部类型 ${icon('down')}</button><span class="spacer"></span><span class="tiny muted">待我评审 4</span></div><div class="workspace-body">${S.teamLayout==='list'?`<table class="list-table"><thead><tr><th style="width:30%">资源</th><th style="width:7%">版本</th><th style="width:11%">制作状态</th><th style="width:10%">负责人</th><th style="width:14%">交付检查</th><th style="width:11%">锁定者</th><th>批注</th></tr></thead><tbody>${rows.map((r,i)=>`<tr class="${S.selected[0]===r[7]?'selected':''}" onclick="S.selected=[${r[7]}];shell()"><td><div class="row"><span class="row-thumb">${artwork(assets[r[7]],r[7])}</span><div class="table-name">${r[0]}<div class="tiny muted">${r[1]}</div></div></div></td><td>${r[2]}</td><td>${statusBadge(r[3])}</td><td>${r[4]}</td><td><span class="badge ${r[5]==='清单齐全'?'ok':'warn'}">${r[5]}</span></td><td class="muted">${r[6]!=='—'?'🔒 ':''}${r[6]}</td><td class="muted">${i===3?'2 待处理':'—'}</td></tr>`).join('')}</tbody></table>`:`<div class="compact-board">${['制作中','待评审','待修改','已通过'].map(st=>`<section class="board-column"><header>${st}<span class="muted">${teamRows.filter(r=>r[3]===st).length}</span></header>${teamRows.filter(r=>r[3]===st).map(r=>`<div class="board-card" onclick="S.selected=[${r[7]}];setTab('comments')"><div class="mini">${artwork(assets[r[7]],r[7])}</div>${r[0]} ${r[2]}<p>${r[4]} · ${r[5]}</p></div>`).join('')}</section>`).join('')}</div>`}</div><div class="main-foot">${rows.length} 项协作资源<span class="spacer"></span>交付检查、制作状态和发布分别记录</div>`;}
-const bindings=prototypeFixture?.bindings??[['璃光 · 守林者','AST-0241','V3','V4','portrait.png',0],['苔原地形 · Tileset','AST-0188','V3','V3','tileset.png',3],['守林者 · 面甲','AST-0242','V2','V2','mask.glb',2],['角色信息面板','AST-0206','V2','V2','character_panel.png',1]];
+let bindings=[['璃光 · 守林者','AST-0241','V3','V4','portrait.png',0],['苔原地形 · Tileset','AST-0188','V3','V3','tileset.png',3],['守林者 · 面甲','AST-0242','V2','V2','mask.glb',2],['角色信息面板','AST-0206','V2','V2','character_panel.png',1]];
 function legacy_app_godot(){return toolbar(isStudio()?'Godot / 云端示例工程':'Godot / 私有工程',`<span class="badge">${isStudio()?'独立示例工程':'私有插件 · 示例'}</span><button onclick="toast('已读取示例工程资源映射')">${icon('refresh')}刷新</button><button class="primary" onclick="confirmGodot()">${isStudio()?'检查示例更新':'确认更新'}</button>`)+`<div class="filterbar"><button class="active">资源映射</button><button onclick="toast('显示引擎导入任务日志')">导入记录</button><span class="spacer"></span><span class="tiny muted">Godot 4.x · ${isStudio()?'STUDIO-SY':'LOCAL-SY'}</span></div><div class="summary-line"><i class="status-dot ok"></i>1 项有可用更新<span class="muted">V3 → V4 · 草稿 V5 已排除</span><span class="spacer"></span><button class="small-link" onclick="engineExport()">${isStudio()?'下载工程包 ↗':'打开 Godot ↗'}</button></div><div class="workspace-body"><table class="list-table"><thead><tr><th style="width:30%">平台资产</th><th style="width:10%">引擎采用</th><th style="width:10%">已发布</th><th style="width:39%">资源路径</th><th>状态</th></tr></thead><tbody>${bindings.map((r,i)=>`<tr class="${i===0?'selected':''}"><td><div class="row"><span class="row-thumb">${artwork(assets[r[5]],r[5])}</span><div class="table-name">${r[0]}<br><button class="small-link" onclick="bindingSource(${i})">${r[1]} ↗</button></div></div></td><td><span class="badge ${i===0?'blue':''}">${r[2]}</span></td><td><span class="badge ${i===0?'ok':''}">${r[3]}</span></td><td class="table-path">res://GameSparker/${r[1]}/${r[4]}</td><td class="tiny muted">${i===0?'可更新':'一致'}</td></tr>`).join('')}</tbody></table><div class="main-section-title">检查记录</div><div style="padding:0 12px"><div class="log-row"><span class="time">10:41:08</span>${isStudio()?'已读取云端示例工程引用':'已读取私有工程引用'}与当前版本</div><div class="log-row"><span class="time">10:41:09</span>交付物、哈希与导入配置检查通过</div><div class="log-row"><span class="time">10:41:10</span>等待确认更新，尚未写入工程</div></div></div><div class="main-foot"><span>${isStudio()?'仅处理本实例示例工程':'仅处理私有工程'} · PNG / GLB</span><span class="spacer"></span><span>Unity、UE 可选接入</span></div>`;}
 function legacy_app_godotInspector(){return `<aside class="inspector"><header class="info-head">变更与导入配置</header><div class="info-scroll"><div class="info-name">璃光 · 守林者</div><div class="info-meta">AST-0241 · ${isStudio()?'云端示例':'私有工程'}</div><div class="divider"></div><div class="row"><span class="badge blue">当前 V3</span><span>→</span><span class="badge ok">目标 V4</span></div><div class="info-label">导入配置</div><select aria-label="导入配置" style="width:100%;height:29px"><option>Godot · UI 纹理</option><option>Godot · 2D 精灵</option></select>${[['目标资源身份','保持不变'],['交付文件','1 项更新'],['依赖','完整'],['用户修改','未发现冲突']].map(r=>`<div class="info-row"><span>${r[0]}</span><span>${r[1]}</span></div>`).join('')}<div class="divider"></div><div class="info-label">更新前检查</div><p class="tiny accent" style="line-height:2.4">✓ 已发布版本<br>✓ 文件与哈希检查通过<br>✓ 导入设置兼容</p><div class="divider"></div><div class="info-label">导入范围</div><p class="tiny muted" style="line-height:1.9">${isStudio()?'在创空间独立工程副本中检查和导入，交付包由用户下载。':'从本地仓库获取固定发布版本，插件重导入后回传结果并保留工程资源身份。'}</p></div><footer class="info-actions"><button class="outline" onclick="toast('示例检查通过')">重新检查</button><button class="primary" onclick="confirmGodot()">${isStudio()?'检查示例更新':'确认更新'}</button></footer></aside>`;}
 function legacy_app_models(){if(isStudio())return cloudModels();let ssh=S.target==='ssh',install=S.installations[S.target];return toolbar('模型中心 / '+(ssh?'团队 DGX Spark':'deployment_host · 本机'),`<button onclick="addSSH()">${icon('plus')}添加 SSH 节点</button><button onclick="toast('示例硬件已重新检测，配置仅针对当前目标节点')">${icon('refresh')}重新检测</button>`)+`<div class="filterbar"><button class="${S.target==='local'?'active':''}" aria-label="本机安装" onclick="setTarget('local')">${icon('monitor')}本机安装</button><button class="${S.target==='ssh'?'active':''}" aria-label="SSH 远程安装" onclick="setTarget('ssh')">${icon('server')}SSH 远程安装</button><span class="spacer"></span><span class="badge ok">${ssh?'SSH 方案预览':'本机方案预览'}</span></div><div class="hardware-strip"><div><span>目标系统</span>${ssh?'Linux ARM64':'Linux ARM64'}</div><div><span>${ssh?'CPU / GPU 内存':'CPU / GPU 内存'}</span>${ssh?'128 GB 统一内存':'128 GB 统一内存'}</div><div><span>可用磁盘 · 示例</span>${ssh?'1.2 TB':'286 GB'}</div><div><span>匹配配置</span>${ssh?'Spark ARM64':'Spark ARM64'}</div></div><div class="workspace-body"><table class="list-table"><thead><tr><th style="width:30%">模型与能力</th><th style="width:16%">用途</th><th style="width:18%">目标配置</th><th style="width:19%">状态</th><th>操作</th></tr></thead><tbody><tr class="selected"><td><strong style="font-weight:500">FLUX.1-schnell</strong><div class="tiny muted">Apache-2.0</div></td><td>图像生成</td><td class="muted">${ssh?'Spark ARM64':'Spark ARM64'}</td><td><span class="badge ${install.running?'warn':''}">${install.running?'步骤预览 62%':'安装方案预览'}</span></td><td><button class="${install.running?'':'primary'}" style="height:34px;font-size:12px" onclick="beginInstall('FLUX.1-schnell')">${install.running?'查看任务':'预览一键安装'}</button></td></tr><tr><td>Qwen-Image-Edit<div class="tiny muted">Apache-2.0</div></td><td>图像编辑</td><td class="muted">${ssh?'ARM64 配置':'ARM64 配置'}</td><td><span class="badge">配置待验证</span></td><td><button class="small-link" onclick="dialog('图像编辑安装方案','安装前核对所选节点的资源预算、模型版本、Pipeline 和自检样例。','查看方案')">查看方案</button></td></tr><tr><td>Qwen3-VL-8B<div class="tiny muted">本地多模态能力</div></td><td>描述与团队标签</td><td class="muted">${ssh?'Spark ARM64':'Spark ARM64'}</td><td><span class="badge ok">已安装状态示例</span></td><td><button class="small-link" onclick="toast('当前节点的图片描述能力已选中')">使用能力</button></td></tr></tbody></table><div class="main-section-title">能力状态示例</div><div style="padding:0 12px"><div class="info-row"><span class="tag-label">${icon('check')}图片描述与标签建议</span><span class="badge ok">运行状态示例</span></div><div class="info-row"><span class="muted">执行节点</span><span class="tiny">${ssh?'团队 DGX Spark / team-node.example':'deployment_host / 本地执行器'}</span></div></div></div><div class="main-foot">需私有部署 · 当前仅预览安装方案<span class="spacer"></span>安装记录按节点保存</div>`;}
@@ -2299,7 +2306,7 @@ function addSSH(){if(isStudio()){featureDetail('ssh');return false;}dialog('SSH 
 function beginInstall(model){if(isStudio()){featureDetail('models');return false;}if(S.installations[S.target].running){toast('已定位该节点的步骤预览，未执行安装');return false;}S.installations[S.target].model=model;const target=S.target;dialog('一键安装方案预览','目标：'+(target==='ssh'?'团队 DGX Spark（SSH）':'deployment_host（本机）')+'。未来流程包含硬件检测、下载、环境配置和自检；当前只演示步骤，不建立连接。','演示安装步骤');document.querySelector('.dialog .primary').onclick=()=>{document.getElementById('modal').innerHTML='';S.installations[target].running=true;if(innerWidth<=1180)uiPanels.details=true;shell();toast('步骤预览已展开，未下载或安装软件');};return true;}
 function confirmGodot(){dialog(isStudio()?'在示例工程中更新 V3 → V4':'确认更新 V3 → V4',isStudio()?'仅写入创空间自己的示例工程副本，检查依赖和导入设置后生成可下载交付物。V5 草稿不进入此次更新。':'更新私有工程的已发布交付物及依赖，保持资源路径和工程身份。V5 草稿不进入此次导入。',isStudio()?'检查示例工程':'确认更新');}
 function newTag(){if(!allowProjectWrite())return;dialog('新增团队标签','填写标签名称，新增标签归入游戏用途分组。','创建标签');document.querySelector('.dialog p').insertAdjacentHTML('afterend','<input id="new-tag" placeholder="标签名称" aria-label="新标签名称">');document.querySelector('.dialog .primary').onclick=()=>{if(!allowProjectWrite())return;let t=document.querySelector('#new-tag').value.trim();if(t&&!allTags().includes(t)){tagGroups['游戏用途'].push(t);}document.getElementById('modal').innerHTML='';shell();toast('标签已在原型中创建');};}
-function closePop(){S.pop=null;document.getElementById('pop').innerHTML='';}
+function closePop(){if(S.pop?.mode==='asset-libraries')S.pop.anchor?.setAttribute('aria-expanded','false');S.pop=null;document.getElementById('pop').innerHTML='';}
 function mountPop(anchor,html,width=480){let pop=document.getElementById('pop');let rect=anchor.getBoundingClientRect();const w=Math.min(width,innerWidth-32);pop.innerHTML=`<div class="popover" style="width:${w}px;left:${Math.max(16,Math.min(rect.left,innerWidth-w-16))}px;top:0">${html}</div>`;const panel=pop.firstElementChild;const h=Math.min(panel.getBoundingClientRect().height,innerHeight*.8);panel.style.top=Math.max(16,Math.min(rect.bottom+8,innerHeight-h-16))+'px';}
 function openFilter(key,anchor){S.pop={mode:'filter',key,anchor};if(key==='tags'){S.pop.draft=[...S.filters.tags];S.pop.exclude=[...S.filters.exclude];S.pop.logic=S.filters.logic;drawTagsPop();return;}const options={type:['全部',...typeNames],status:['全部','草稿','制作中','待评审','待修改','已通过','已发布'],format:['全部',...new Set(assets.map(a=>a.format))],rating:['不限','3 星及以上','4 星及以上','5 星'],color:['不限','绿色','金色','蓝色','灰色','米色','棕色'],size:['不限','长边 ≥ 2048'],comment:['不限','有未解决批注'],date:['不限','最近七天','最近一个月']}[key]||[];mountPop(anchor,`<div class="popover-head">设置过滤条件<button class="icon-only" onclick="closePop()">×</button></div>${options.map((o,i)=>`<div class="option" onclick="applySimpleFilter('${key}',${i},'${o}')"><i class="status-dot ${i?'ok':''}"></i>${o}</div>`).join('')}`,300);}
 function applySimpleFilter(key,index,val){if(key==='date'){S.filters.date=index===0?'':val;closePop();shell();toast('已按示例更新日期筛选：'+val);return;}S.filters[key]=index===0?(key==='rating'?0:''):key==='rating'?index+2:val;closePop();shell();}
@@ -2404,8 +2411,8 @@ function bindPreview(){
  };
 }
 function toggleOverlay(){let area=document.querySelector('.compare-area');let on=area.dataset.overlay==='true';area.dataset.overlay=String(!on);if(!on){area.style.position='relative';area.style.display='block';area.querySelectorAll('.compare-half').forEach((el,i)=>{el.style.cssText=`position:absolute;inset:0;opacity:${i?.5:1};pointer-events:none;`;});}else shell();}
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.getElementById('modal').innerHTML){document.getElementById('modal').innerHTML='';return;}if(S.pop){closePop();return;}if(S.preview)closePreview();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();document.querySelector('.app-search input').focus();}if(e.code==='Space'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&S.view==='library'&&!S.preview){e.preventDefault();openPreview();}});
-document.addEventListener('pointerdown',e=>{if(S.pop&&!e.target.closest('.popover')&&!e.target.closest('.filterbar')&&!e.target.closest('.tag-add'))closePop();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.getElementById('modal').innerHTML){document.getElementById('modal').innerHTML='';return;}if(S.pop){closePop();return;}if(S.preview)closePreview();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();document.querySelector('.app-search input').focus();}if(e.code==='Space'&&!document.activeElement.matches('input, textarea, select, button, a, [role=button], [contenteditable=true]')&&S.view==='library'&&!S.preview){e.preventDefault();openPreview();}});
+document.addEventListener('pointerdown',e=>{if(S.pop&&!e.target.closest('.popover')&&!e.target.closest('.filterbar')&&!e.target.closest('.tag-add')&&!e.target.closest('[data-library-switch]'))closePop();});
 window.gs={state:S,setEdition,packageDialog,buildManifest,importManifest,getAssets:()=>structuredClone(assets),setView,setTarget,openPreview,closePreview,startDemoInstall(){if(isStudio())return false;S.installations[S.target].running=true;shell();return true;},openTagsFilter(){openFilter('tags',document.querySelector('[aria-label="按标签筛选"]'));},setDemoFilter(){S.filters.tags=['森林阵营'];S.filters.logic='all';S.filters.status='已发布';S.view='library';shell();},reset(){location.reload();}};
 // These are two previews of isolated deployments, not a network switch.
 const cloudCapabilities=[
@@ -2414,7 +2421,7 @@ const cloudCapabilities=[
   ['描述与标签','多模态模型适配器','描述 / 分类 / 团队标签','按实例配置 · 方案待部署验证']
 ];
 function setEdition(edition){
-  if(prototypeFixture||!['studio','local'].includes(edition)||edition===S.edition)return;
+  if(currentAssetLibrary().id!=='sylva'||!['studio','local'].includes(edition)||edition===S.edition)return;
   closePop();document.getElementById('modal').innerHTML='';document.getElementById('toast').classList.add('hidden');
   editionStores[S.edition]={assets:structuredClone(assets),tags:structuredClone(tagGroups),state:structuredClone({...S,pop:null})};
   const currentView=S.view==='tags'?'library':S.view;
@@ -2891,12 +2898,12 @@ function teamOpenAsset(index,returning=false,version=teamState().versions[index]
 }
 
 function bridgeState(){
- if(!S.bridgeFlow)S.bridgeFlow={selected:[0],active:0,step:0,checks:null,resolved:{},pins:{},paths:{},history:[],tab:'mapping'};
+ if(!S.bridgeFlow)S.bridgeFlow={selected:bindings.length?[0]:[],active:0,step:0,checks:null,resolved:{},pins:{},paths:{},history:[],tab:'mapping'};
  return S.bridgeFlow;
 }
 
 function bridgeRows(){
- return bindings.map((r,i)=>({key:i,name:r[0],assetId:r[1],adopted:r[2],released:r[3],file:r[4],assetIndex:r[5],target:bridgeState().pins[i]||r[3],path:bridgeState().paths[i]||'res://GameSparker/'+r[1]+'/'+r[4],preset:assets[r[5]].format==='GLB'?'静态 GLB':prototypeFixture?'Godot · 像素纹理':'Godot · UI 纹理'}));
+ return bindings.map((r,i)=>({key:i,name:r[0],assetId:r[1],adopted:r[2],released:r[3],file:r[4],assetIndex:r[5],target:bridgeState().pins[i]||r[3],path:bridgeState().paths[i]||'res://GameSparker/'+r[1]+'/'+r[4],preset:assets[r[5]].format==='GLB'?'静态 GLB':currentAssetLibrary().id==='tiny_swords'?'Godot · 像素纹理':'Godot · UI 纹理'}));
 }
 
 function bridgeScope(){return isStudio()?'创空间示例工程':'私有工程配置预览';}
@@ -2979,6 +2986,7 @@ function godot(){
  const tabs=`<div class="bridge-tabs"><button class="${mapping?'active':''}" onclick="bridgeState().tab='mapping';shell()">资源映射</button><button class="${mapping?'':'active'}" onclick="bridgeShowLogs()">交付记录${f.history.length?' · '+f.history.length:''}</button><span class="spacer"></span>${mapping?`<span class="muted tiny">已选 ${f.selected.length} 项</span>`:''}</div>`;
  const header=toolbar(isStudio()?'Godot / 森屿示例':'Godot / 私有配置',`<button onclick="featureDetail('godot')">${icon('link')}${isStudio()?'插件方案':'插件未连接'}</button>${mapping?primary:''}`);
  if(!mapping)return header+tabs+`<div class="workspace-body bridge-body">${bridgeHistory()}</div>`;
+ if(!rows.length)return header+tabs+'<div class="workspace-body"><div class="empty"><h3>暂无 Godot 绑定</h3><button class="outline" onclick="setView(\'library\')">返回资产库</button></div></div>';
  const body=rows.map(r=>{
   const check=f.checks?.find(c=>c.key===r.key);
   const status=check?(check.issue?'需处理':'示例通过'):'待检查';
@@ -3003,6 +3011,7 @@ function bridgeRecord(id){
 
 function godotInspector(){
  const f=bridgeState(),r=bridgeRows()[f.active]||bridgeRows()[0];
+ if(!r)return '<aside class="inspector"><header class="info-head">交付详情</header><div class="inspector-empty"><h3>暂无 Godot 绑定</h3></div></aside>';
  if(f.tab==='history'){
   const record=f.history[0];
   return `<aside class="inspector" tabindex="-1"><header class="info-head">最近交付</header><div class="info-scroll">${record?`<h2>${esc(record.id)}</h2><span class="info-meta">${record.rows.length} 项固定版本</span><div class="bridge-plan">${record.rows.map(row=>`<div><span>${esc(row.name)}</span><strong>${esc(row.target)}</strong></div>`).join('')}</div>`:'<p class="muted">暂无已确认的方案。</p>'}</div></aside>`;
@@ -3484,8 +3493,8 @@ function directoryNode(path,depth=0){
 }
 
 function assetDirectoryContent(){
- const projectName=esc(prototypeFixture?.title||'Sylva / GameProject');
- const heading=`<div class="nav-top project-directory-title" title="${projectName}">${icon('folder')}<span>${projectName}</span></div>`;
+ const projectName=esc(currentAssetLibrary().title);
+ const heading=`<div class="nav-top project-directory-title"><button class="library-switch" data-library-switch aria-label="切换资产库，当前 ${projectName}" aria-expanded="false" title="${projectName}" onclick="librarySwitchMenu(this)">${icon('folder')}<span>${projectName}</span>${icon('down')}</button></div>`;
  if(S.directoryMode==='linked')return heading+directoryModeControl()+linkedDirectoryContent();
  return heading+'<div class="nav-upload"><button class="primary" onclick="experienceImport()">'+icon('upload')+'导入素材</button></div>'+
  [['全部资源','grid',assets.length],['我的收藏','bookmark',assets.filter(a=>a.mark).length],['最近添加','clock',Math.max(0,assets.length-22)]].map(([label,ic,count])=>navlink(label,ic,count,"setScope('"+label+"')",false,S.scope===label&&S.view==='library')).join('')+
@@ -3532,13 +3541,13 @@ function linkedProjectState() {
    projects:Object.keys(engineDeliveryProfiles).map(engine=>{
     const profile=engineDeliveryProfiles[engine];
     return {
-     engine, name:(prototypeFixture?.shortName||'Sylva')+' · '+profile.name,
+     engine, name:(currentAssetLibrary().id==='sylva'?'Sylva':currentAssetLibrary().title)+' · '+profile.name,
      repositoryPath:'trunk/'+engine,
      mappings:[
       {id:'ui',source:DIRECTORY_ROOT+'/source/ui',target:profile.managedRoot+'/ui'},
       {id:'characters',source:DIRECTORY_ROOT+'/source/characters',target:profile.managedRoot+'/characters'},
       {id:'tilemaps',source:DIRECTORY_ROOT+'/source/tilemaps',target:profile.managedRoot+'/tilemaps'},
-      ...(prototypeFixture?[{id:'environments',source:DIRECTORY_ROOT+'/source/environments',target:profile.managedRoot+'/environments'}]:[]),
+      ...(currentAssetLibrary().id!=='sylva'?[{id:'environments',source:DIRECTORY_ROOT+'/source/environments',target:profile.managedRoot+'/environments'}]:[]),
      ],
     };
    }),
@@ -4083,12 +4092,12 @@ function agentConfirmMetadata(task){
  task.output={id:changes[0].id,name:changes[0].name,version:changes[0].version};task.phase='saved';task.error='';agentState().scrollToEnd=true;shell();return true;
 }
 
-function shell(){
+function shell(librarySnapshot=null){
  const previousLayout=capturePanelLayout();
  if(!S.detailDockInitialized){uiPanels.details=innerWidth>760&&S.view!=='delivery';S.detailDockInitialized=true;}
- const scroll=document.querySelector('.workspace-body')?.scrollTop||0;
- const directoryScroll=document.querySelector('.navigator .nav-scroll')?.scrollTop||0;
- const agentScroll=document.querySelector('#agent-panel .agent-messages');if(agentScroll?.getClientRects().length&&S.agentWorkspace)S.agentWorkspace.scrollTop=agentScroll.scrollTop;
+ const scroll=librarySnapshot?.scroll??document.querySelector('.workspace-body')?.scrollTop??0;
+ const directoryScroll=librarySnapshot?.directoryScroll??document.querySelector('.navigator .nav-scroll')?.scrollTop??0;
+ const agentScroll=document.querySelector('#agent-panel .agent-messages');if(!librarySnapshot&&agentScroll?.getClientRects().length&&S.agentWorkspace)S.agentWorkspace.scrollTop=agentScroll.scrollTop;
  const focused=document.activeElement, focusId=focused?.id, caret=focused?.selectionStart;
  if(S.view==='library'&&!S.preview){const visible=new Set(results().map(r=>r.i));S.selected=S.selected.filter(i=>visible.has(i));}
  const showNav=['library','tags'].includes(S.view)&&!S.preview;
@@ -4105,7 +4114,7 @@ function shell(){
 }
 
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){if(prototypeFixture)return `<footer class="global-status"><span>${esc(prototypeFixture.shortName)} · 本机测试工程</span><span class="spacer"></span><small class="prototype-status">本地素材库</small></footer>`;return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.11</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
+function workspaceStatus(){if(currentAssetLibrary().id!=='sylva')return `<footer class="global-status"><span>${esc(currentAssetLibrary().title)} · ${esc(currentAssetLibrary().detail)}</span><span class="spacer"></span><small class="prototype-status">本地素材库</small></footer>`;return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.11</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
 
 
 function agentRailControls(){
@@ -4257,7 +4266,7 @@ function library(){
 
 function toolbar(title,actions=''){return `<div class="content-toolbar"><div class="crumb"><span>${title}</span></div><span class="spacer"></span>${actions}</div>`;}
 
-function setView(v){if(v==='versions'){openVersions();showDetailTab('versions');return;}closePop();S.workspaceSelections??={};if(!S.preview)S.workspaceSelections[S.view]=[...S.selected];S.returnContext=null;S.view=v;S.preview=false;S.insTab='info';S.compare=false;uiPanels.navigation=false;uiPanels.details=['team','models','godot'].includes(v);if(S.workspaceSelections[v])S.selected=S.workspaceSelections[v].filter(i=>assets[i]);if(v==='team'&&!teamItems().some(r=>r.index===S.selected[0]))S.selected=[1];if(['godot','models'].includes(v))S.openToolTabs=[...new Set([...(S.openToolTabs||[]),v])];shell();}
+function setView(v){if(v==='versions'){openVersions();showDetailTab('versions');return;}closePop();S.workspaceSelections??={};if(!S.preview)S.workspaceSelections[S.view]=[...S.selected];S.returnContext=null;S.view=v;S.preview=false;S.insTab='info';S.compare=false;uiPanels.navigation=false;uiPanels.details=['team','models','godot'].includes(v);if(S.workspaceSelections[v])S.selected=S.workspaceSelections[v].filter(i=>assets[i]);if(v==='team'){const rows=teamItems();if(!rows.some(r=>r.index===S.selected[0]))S.selected=rows.length?[rows[0].index]:[];}if(['godot','models'].includes(v))S.openToolTabs=[...new Set([...(S.openToolTabs||[]),v])];shell();}
 
 function toggleDetails(){uiPanels.navigation=false;uiPanels.details=!uiPanels.details;uiPanels.hidden=!uiPanels.details;shell();}
 
@@ -4540,4 +4549,171 @@ for(const type of ['dragover','dragleave','drop'])document.addEventListener(type
  else experienceImport(event.dataTransfer.files);
 });
 
-shell();initUsability();</script></body></html>
+const assetLibraries=new Map([
+ ['sylva',{id:'sylva',title:'Sylva / GameProject',detail:'原示例工程'}],
+ ['tiny_swords',{id:'tiny_swords',title:'Tiny Swords',detail:'测试工程',catalog:prototypeFixture}],
+]);
+const sylvaReviews=teamRows,sylvaBindings=bindings;
+let currentLibraryId='sylva';
+
+function currentAssetLibrary(){return assetLibraries.get(currentLibraryId);}
+
+function librarySwitchMenu(anchor){
+ if(S.pop?.mode==='asset-libraries'){closePop();return;}
+ const list=[...assetLibraries.values()].map(library=>{
+  const selected=library.id===currentLibraryId;
+  const detail=library.id==='tiny_swords'&&!library.catalog?'需选择本机工程文件夹':library.detail;
+  return `<button class="option library-switch-option" data-library="${library.id}" aria-current="${selected?'true':'false'}" onclick="openAssetLibrary(this.dataset.library)">
+   ${icon('folder')}<span><strong>${esc(library.title)}</strong><small>${esc(detail)}</small></span>
+   ${selected?icon('check'):''}</button>`;
+ }).join('');
+ S.pop={mode:'asset-libraries',anchor};
+ anchor.setAttribute('aria-expanded','true');
+ mountPop(anchor,`<div class="popover-head">资产库<button class="icon-only" aria-label="关闭资产库切换" onclick="closePop()">×</button></div>
+  <div class="library-switch-list">${list}</div>
+  <button class="option library-switch-create" onclick="newAssetLibraryDialog()">${icon('plus')}新建资产库</button>`,260);
+}
+
+function snapshotAssetLibrary(){
+ const body=document.querySelector('.workspace-body');
+ const directory=document.querySelector('.navigator .nav-scroll');
+ const messages=document.querySelector('#agent-panel .agent-messages');
+ if(messages?.getClientRects().length&&S.agentWorkspace)S.agentWorkspace.scrollTop=messages.scrollTop;
+ return {assets,tags:tagGroups,state:{...S,pop:null},panels:{...uiPanels},
+  scroll:body?.scrollTop||0,directoryScroll:directory?.scrollTop||0};
+}
+
+function libraryInitialSnapshot(library){
+ const catalog=library.catalog;
+ const files=(catalog?.assets||[]).map(asset=>({
+  ...mk(asset.id,asset.name,asset.kind,asset.type,asset.format,asset.version,asset.status,asset.tags,asset.dim),
+  ...structuredClone(asset),colors:[],color:'',
+ }));
+ const state=structuredClone(editionSeed.state);
+ Object.assign(state,{view:'library',selected:files.length?[0]:[],edition:'local',target:'local',cloudCapability:0});
+ return {assets:files,tags:structuredClone(catalog?.tags||{'用途':[]}),state,
+  panels:{details:files.length>0&&innerWidth>760,hidden:false,navigation:false},scroll:0,directoryScroll:0};
+}
+
+function openAssetLibrary(id){
+ const library=assetLibraries.get(id);
+ if(!library)return;
+ closePop();
+ if(id===currentLibraryId)return;
+ if(id==='tiny_swords'&&!library.catalog){tinySwordsFolderDialog();return;}
+ closeDialog();
+ currentAssetLibrary().snapshot=snapshotAssetLibrary();
+ const next=library.snapshot||libraryInitialSnapshot(library);
+ currentLibraryId=id;
+ assets=next.assets;
+ tagGroups=next.tags;
+ teamRows=id==='sylva'?sylvaReviews:library.catalog?.reviews||[];
+ bindings=id==='sylva'?sylvaBindings:library.catalog?.bindings||[];
+ for(const key of Object.keys(S))delete S[key];
+ Object.assign(S,next.state,{detailDockInitialized:true});
+ Object.assign(uiPanels,next.panels);
+ shell(next);
+ const toggle=document.querySelector('[data-library-switch]');
+ if(toggle?.getClientRects().length)toggle.focus({preventScroll:true});
+}
+
+function newAssetLibraryDialog(){
+ closePop();
+ openExperienceDialog('新建资产库',`<form id="new-library-form" onsubmit="event.preventDefault();createAssetLibrary(this)">
+  <label class="team-field">资产库名称<input name="title" placeholder="例如 城镇原型" autocomplete="off" maxlength="60" required></label>
+  <p class="layout-note">创建空资产库，可独立导入、筛选素材和制作草稿。当前页面会话保存资产库。</p>
+  <p class="team-form-error" role="alert"></p>
+ </form>`,`<button class="outline" onclick="closeDialog()">取消</button><button class="primary" type="submit" form="new-library-form">创建资产库</button>`);
+}
+
+function createAssetLibrary(form){
+ const title=form.elements.title.value.trim();
+ const error=form.querySelector('[role="alert"]');
+ if(!title){error.textContent='请输入资产库名称。';return;}
+ const key=title.toLocaleLowerCase();
+ if([...assetLibraries.values()].some(library=>library.title.toLocaleLowerCase()===key)){
+  error.textContent='这个名称已被使用。';return;
+ }
+ const id='library_'+prototypeUuid();
+ assetLibraries.set(id,{id,title,detail:'本机资产库'});
+ openAssetLibrary(id);
+}
+
+function tinySwordsFolderDialog(){
+ openExperienceDialog('载入 Tiny Swords 测试工程',`<p>请选择本机生成的 <strong>tiny-swords</strong> 文件夹，其中应包含 catalog.json 和 game_project。</p>
+  <p class="layout-note">文件在当前浏览器读取。载入后可直接在当前页面切换资产库。</p>
+  <input type="file" webkitdirectory aria-label="选择 Tiny Swords 工程文件夹" onchange="loadTinySwordsFolder(this)">
+  <p class="team-form-error" role="alert"></p>`,`<button class="outline" onclick="closeDialog()">取消</button>`);
+}
+
+function validateTinySwordsCatalog(catalog,byPath){
+ const formats=['PNG','ASEPRITE','MD'];
+ const statuses=['草稿','待评审','已通过'];
+ const kinds=['doc','hero','map','tile','ui'];
+ const labels=value=>Array.isArray(value)&&value.every(label=>typeof label==='string');
+ if(catalog?.shortName!=='Tiny Swords'||!Array.isArray(catalog.assets)||!catalog.assets.length||
+    !Array.isArray(catalog.reviews)||!Array.isArray(catalog.bindings)||
+    !Object.values(catalog.tags||{}).every(labels))throw Error('该文件夹中的工程清单格式不正确。');
+ const ids=new Set();
+ for(const asset of catalog.assets){
+  const file=asset?.localFile,path=file?.url;
+  if(!/^game_project\/(?:[a-z0-9_]+\/)+[a-z0-9_]+\.(png|aseprite|md)$/.test(path)||!byPath.has(path))
+   throw Error('工程文件缺失：'+(path||'未知路径'));
+  if(file.size!==byPath.get(path).size)throw Error('文件与清单记录不一致：'+path);
+  if(file.previewUrl&&!byPath.has(file.previewUrl))throw Error('预览文件缺失：'+file.previewUrl);
+  const dimensions=[file.width,file.height,file.previewWidth??0,file.previewHeight??0];
+  if(!/^TS-[A-F0-9]{12}$/.test(asset.id)||ids.has(asset.id)||file.ownerId!==asset.id||
+     !path.endsWith('/'+file.name)||asset.folder!==path.slice(0,path.lastIndexOf('/'))||
+     !formats.includes(asset.format)||!statuses.includes(asset.status)||!typeNames.includes(asset.type)||
+     !kinds.includes(asset.kind)||asset.version!=='V1'||!labels(asset.tags)||
+     !dimensions.every(value=>Number.isSafeInteger(value)&&value>=0)||
+     typeof asset.name!=='string'||typeof asset.description!=='string')
+   throw Error('资源记录格式不正确：'+path);
+  ids.add(asset.id);
+  asset.dim=file.width&&file.height?`${file.width} × ${file.height}`:'Markdown';
+  asset.size=importSize(file.size);
+  asset.author=asset.format==='MD'?'GameSparker':'Pixel Frog';
+  asset.projectVersions=[{id:'V1',status:asset.status,at:'测试基线',note:'首次入库'}];
+ }
+ catalog.reviews=catalog.reviews.map(row=>{
+  const index=row[7],asset=catalog.assets[index];
+  if(!Number.isInteger(index)||!asset)throw Error('评审记录指向不存在的素材。');
+  return [asset.name,asset.type,'V1',asset.status,'林青','清单齐全','—',index];
+ });
+ catalog.bindings=catalog.bindings.map(row=>{
+  const index=row[5],asset=catalog.assets[index];
+  if(!Number.isInteger(index)||asset?.format!=='PNG')throw Error('桥接记录指向不存在的 PNG。');
+  return [asset.name,asset.id,'V1','V1',asset.localFile.name,index];
+ });
+}
+
+async function loadTinySwordsFolder(input){
+ const byPath=new Map([...input.files].map(file=>[file.webkitRelativePath.split('/').slice(1).join('/'),file]));
+ if(!byPath.size)return;
+ const dialog=input.closest('[role="dialog"]'),error=dialog.querySelector('[role="alert"]');
+ error.textContent='';
+ input.disabled=true;
+ const urls=new Map();
+ try{
+  const manifest=byPath.get('catalog.json');
+  if(!manifest)throw Error('没找到 catalog.json，请选择 Tiny Swords 工程的根文件夹。');
+  const catalog=JSON.parse(await manifest.text());
+  if(!dialog.isConnected)return;
+  validateTinySwordsCatalog(catalog,byPath);
+  const urlFor=path=>{
+   if(!urls.has(path))urls.set(path,URL.createObjectURL(byPath.get(path)));
+   return urls.get(path);
+  };
+  for(const {localFile} of catalog.assets){
+   localFile.url=urlFor(localFile.url);
+   if(localFile.previewUrl)localFile.previewUrl=urlFor(localFile.previewUrl);
+  }
+  assetLibraries.get('tiny_swords').catalog=catalog;
+  openAssetLibrary('tiny_swords');
+ }catch(problem){
+  for(const url of urls.values())URL.revokeObjectURL(url);
+  if(dialog.isConnected){error.textContent=problem.message;input.value='';input.disabled=false;}
+ }
+}
+
+if(startInTestProject)openAssetLibrary("tiny_swords");else shell();initUsability();</script></body></html>

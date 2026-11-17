@@ -17,3 +17,16 @@
 .library-folder-name .icon{color:#a4b3c8}
 .library-folder-name strong{overflow:hidden;text-overflow:ellipsis}
 .directory-up .icon{transform:rotate(180deg)}
+.project-directory-title .library-switch { width: 100%; min-width: 0; height: 38px; padding: 0 5px; gap: 6px; text-align: left; border-radius: 6px; }
+.library-switch > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.library-switch > .icon { flex: none; width: 14px; height: 14px; }
+.library-switch > .icon:last-child { width: 12px; color: var(--muted); }
+.library-switch[aria-expanded="true"] { background: #ffffff0b; }
+.library-switch-list { max-height: min(290px, 50vh); overflow: auto; }
+.library-switch-option > span { display: grid; gap: 3px; min-width: 0; flex: 1; text-align: left; }
+.library-switch-option strong, .library-switch-option small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-switch-option strong { font-size: 13px; font-weight: 600; }
+.library-switch-option small { color: var(--muted); font-size: 12px; }
+.popover .library-switch-option { height: auto; min-height: 44px; padding-block: 6px; }
+.library-switch-option[aria-current="true"] { background: #ffffff0c; }
+.popover .library-switch-create { margin-top: 4px; border-top: 1px solid var(--line); }

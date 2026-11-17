@@ -92,8 +92,8 @@ function directoryNode(path,depth=0){
 }
 
 function assetDirectoryContent(){
- const projectName=esc(prototypeFixture?.title||'Sylva / GameProject');
- const heading=`<div class="nav-top project-directory-title" title="${projectName}">${icon('folder')}<span>${projectName}</span></div>`;
+ const projectName=esc(currentAssetLibrary().title);
+ const heading=`<div class="nav-top project-directory-title"><button class="library-switch" data-library-switch aria-label="切换资产库，当前 ${projectName}" aria-expanded="false" title="${projectName}" onclick="librarySwitchMenu(this)">${icon('folder')}<span>${projectName}</span>${icon('down')}</button></div>`;
  if(S.directoryMode==='linked')return heading+directoryModeControl()+linkedDirectoryContent();
  return heading+'<div class="nav-upload"><button class="primary" onclick="experienceImport()">'+icon('upload')+'导入素材</button></div>'+
  [['全部资源','grid',assets.length],['我的收藏','bookmark',assets.filter(a=>a.mark).length],['最近添加','clock',Math.max(0,assets.length-22)]].map(([label,ic,count])=>navlink(label,ic,count,"setScope('"+label+"')",false,S.scope===label&&S.view==='library')).join('')+
