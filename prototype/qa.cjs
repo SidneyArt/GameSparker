@@ -2,7 +2,7 @@ async function render(){
 const {chromium}=require(process.env.GAMESPARKER_PLAYWRIGHT||'playwright'),fs=require('fs'),path=require('path'),{pathToFileURL}=require('url'),out=path.resolve(__dirname,'.qa');fs.mkdirSync(out,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true});try{
 const page=await browser.newPage({viewport:{width:1600,height:960},deviceScaleFactor:1});const errors=[],network=[],checks=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:|^wss?:/.test(r.url()))network.push(r.url());});await page.goto(pathToFileURL(path.resolve(__dirname,'GameSparker-ui.html')).href);
-const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v106-'+name+'.png')});shots.push(name);}
+const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v107-'+name+'.png')});shots.push(name);}
 async function eq(pass,name){if(!pass)throw Error(name);checks.push(name);}
 async function sharedRail(){
  return page.evaluate(()=>{
@@ -32,7 +32,7 @@ for(let i=0;i<5;i++)await agentHandle.press('Shift+ArrowRight');
 const agent=await page.locator('#app>.agent-panel').boundingBox();
 const startShot='30-agent-start';
 await page.evaluate(()=>document.activeElement?.blur());
-await page.screenshot({path:path.join(out,'GameSparker-UI-v106-'+startShot+'.png'),clip:{x:0,y:agent.y,width:agent.x+agent.width,height:agent.height}});
+await page.screenshot({path:path.join(out,'GameSparker-UI-v107-'+startShot+'.png'),clip:{x:0,y:agent.y,width:agent.x+agent.width,height:agent.height}});
 shots.push(startShot);await agentHandle.dblclick();
 await page.getByRole('button',{name:'移除上下文 璃光 · 守林者',exact:true}).click();
 await eq(await dockedComposer.locator('.agent-context-chip').count()===0,'可从输入区移除引用');
@@ -50,8 +50,16 @@ await page.getByRole('button',{name:'打开目录 game_project',exact:true}).cli
 await eq(await page.locator('#library-scroll [data-folder-path]').count()===4&&await page.locator('#library-scroll [data-asset-index]').count()===0,'根目录只见直属文件夹');
 await page.getByRole('button',{name:'打开目录 game_project/source/characters',exact:true}).click();
 await eq(await page.locator('#library-scroll [data-folder-path]').count()===2&&await page.locator('#library-scroll [data-asset-index]').count()===0&&await page.locator('#result-count').innerText()==='2 文件夹 · 0 资源','网格只显示当前目录的直接条目');
-await page.getByRole('button',{name:'展开 game_project/source/characters',exact:true}).click();
+const characterFolder=page.getByRole('button',{name:'打开目录 game_project/source/characters',exact:true});
+const characterDisclosure=expanded=>page.getByRole('button',{name:(expanded?'收起':'展开')+' game_project/source/characters',exact:true});
+await eq(await characterDisclosure(false).isVisible(),'单击目录只选中当前层');
+await characterFolder.dblclick();
+await eq(await characterDisclosure(true).isVisible()&&await page.getByRole('button',{name:'打开目录 game_project/source/characters/forest_guardian',exact:true}).isVisible(),'双击左侧目录在树中展开直属文件夹');
+await eq(await page.evaluate(()=>document.getAnimations().some(a=>a.playState==='running'&&a.effect?.target?.classList.contains('directory-children'))),'双击展开沿用目录过渡');
 await shot('21-directories');
+await characterFolder.dblclick();
+await eq(await characterDisclosure(true).isVisible()&&await page.locator('#library-scroll [data-asset-index]').count()===0,'双击已展开目录保留展开和当前层');
+
 await page.getByRole('button',{name:'打开文件夹 forest_guardian',exact:true}).dblclick();
 await eq(await page.locator('#library-scroll [data-asset-index]').count()===4&&await page.locator('#library-scroll [data-folder-path]').count()===0,'双击进入文件夹后才看见直属素材');
 await page.getByRole('button',{name:'返回上一级目录',exact:true}).click();
@@ -87,7 +95,7 @@ await page.locator('.agent-resizer').press('Shift+ArrowRight');
 await page.getByLabel('Agent 需求',{exact:true}).focus();
 await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));
 const resultShot='24-agent-conversation';
-await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v106-'+resultShot+'.png')});
+await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v107-'+resultShot+'.png')});
 shots.push(resultShot);
 await page.getByRole('button',{name:'查看候选',exact:true}).click();
 await eq(await page.evaluate(()=>S.preview&&active()._project&&active().version==='V1'),'从对话直接打开刚保存的候选版本');
@@ -187,6 +195,11 @@ await page.getByLabel('版本预览').selectOption('studio');await page.evaluate
 const layouts=[];for(const width of [1920,1600,1440,1280,980,560]){await page.setViewportSize({width,height:900});await page.evaluate(()=>{S.agentOverlay=false;uiPanels.details=false;setView('library')});await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));const r=await page.evaluate(()=>({width:innerWidth,bodyOverflow:document.documentElement.scrollWidth>innerWidth,agent:!!document.querySelector('.agent-panel').getClientRects().length,main:document.querySelector('.main').getBoundingClientRect().width}));layouts.push(r);await eq(!r.bodyOverflow,'无整页横向溢出 '+width);}
 await page.setViewportSize({width:980,height:820});await page.getByRole('button',{name:'切换详情面板',exact:true}).click();await shot('17-narrow-detail');await page.getByRole('button',{name:'关闭详情',exact:true}).click();
 await page.setViewportSize({width:560,height:840});await shot('18-small-library');
+await click('打开目录');
+await page.getByRole('button',{name:'打开目录 game_project/exports',exact:true}).dblclick();
+await eq(await page.getByRole('button',{name:'打开目录 game_project/exports/godot',exact:true}).isVisible(),'窄屏目录抽屉也可用鼠标双击展开');
+await click('关闭目录');
+
 await eq(await sharedRail(),'窄屏收起时共用一条 52 px 窄栏');
 await page.getByRole('button',{name:'展开 Agent 面板',exact:true}).click();await eq(await page.locator('.agent-panel').isVisible(),'窄屏 Agent 可展开');await shot('22-small-agent');
 await click('收起 Agent 面板');
