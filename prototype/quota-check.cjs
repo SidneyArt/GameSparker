@@ -54,7 +54,7 @@ const layouts = [];
     await check('visible import demo actually creates a 2 MiB candidate', async () => {
       await fresh();
       const before = await snapshot();
-      await page.getByRole('button', { name: '导入', exact: true }).click();
+      await page.getByRole('button', { name: '导入素材', exact: true }).click();
       await page.getByRole('button', { name: '添加占用示例', exact: true }).click();
       const after = await snapshot();
       assert.equal(after.assets.length, before.assets.length + 1);
