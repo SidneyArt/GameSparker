@@ -47,7 +47,7 @@ function preview(){
   <div class="preview-view-tools" role="group" aria-label="画布视图">
    <button onclick="resetPreview()">适应窗口</button>
    <div class="preview-zoom-tools"><button aria-label="缩小" class="icon-only" onclick="zoom(-10)">−</button><span id="zoom-label">${S.zoom}%</span><button aria-label="放大" class="icon-only" onclick="zoom(10)">＋</button></div>
-   <button class="${S.background?'active':''}" aria-pressed="${!!S.background}" onclick="S.background=!S.background;shell()" title="切换预览背景">棋盘背景</button>
+   ${previewBackgroundControls()}
    ${channelMask===null?'':channelPreviewControls(a)}
   </div>
   <div class="preview-edit-tools" role="group" aria-label="预览批注与版本">
@@ -56,7 +56,12 @@ function preview(){
    ${review?'':`<button class="preview-context-action" onclick="openVersions();showDetailTab('versions')">${icon('history')}历史版本</button>`}
   </div>
  </div>
- <div class="preview-stage ${S.background?'checker':''} ${S.annotationTool?'marking':''}" id="preview-stage"><div class="preview-art" id="preview-art" style="${aspect?'--asset-aspect:'+aspect+';':''}transform:translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)">${versionArtwork(a,S.selected[0],currentVersion(),channelMask)}${marks}${draft?`<div class="annotation region-draft" style="${regionStyle(draft.rect)}"></div>`:''}</div>${draft?regionEditor(draft):''}</div><div class="preview-bottom"><span>${esc(a.dim)}</span><span>${S.annotationTool?'在素材上拖出要批注的区域':'滚轮缩放 · 拖动平移'}</span></div>`;
+ <div class="preview-stage ${currentPreviewBackground()==='checker'?'checker':''} ${S.annotationTool?'marking':''}" id="preview-stage" style="--preview-background:${previewBackgroundColor()}">
+  <div class="preview-art" id="preview-art" style="${aspect?'--asset-aspect:'+aspect+';':''}transform:translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)">
+   ${versionArtwork(a,S.selected[0],currentVersion(),channelMask)}${channelMask===null?'':'<canvas class="preview-channel-canvas" aria-hidden="true"></canvas>'}${marks}${draft?`<div class="annotation region-draft" style="${regionStyle(draft.rect)}"></div>`:''}
+  </div>${draft?regionEditor(draft):''}</div>
+ <div class="preview-bottom"><span>${esc(a.dim)}</span><span>${S.annotationTool?'在素材上拖出要批注的区域':'滚轮缩放 · 拖动平移'}</span>
+ ${channelMask===null?'':'<span id="preview-channel-status" role="status"></span>'}</div>`;
 }
 
 function regionStyle(rect){

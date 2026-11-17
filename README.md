@@ -19,7 +19,7 @@ AI 游戏资产创作、版本管理与引擎复用平台。当前交付为 **v0
 
 资产库按名称、标签、源文件名或扩展名搜索。目录名、筛选与视图共用一条工具栏，清除筛选保留当前目录。资源详情可对比历史版本或在预览图上框选并留言。评审详情可拖宽、点击缩略图打开指定版本的大图，退回记录可关联本轮区域标记。模型页从右栏配置任务，Godot 从检查、确认到下载使用同一个主操作位置。
 
-图片预览工具栏的 RGBA 显示原图。单击 R、G、B 或 A 可查看对应灰度通道，按住 Shift 单击可组合通道。透明度通道用黑、灰、白显示不同透明度。PNG、JPEG、WebP 与带 PNG 预览的 Aseprite 支持通道查看。参考 [RenderDoc 纹理查看器](https://github.com/baldurk/renderdoc/blob/v1.x/docs/window/texture_viewer.rst#channels-selector)。
+图片预览的 RGBA 显示原图。R、G、B、A 用红、绿、蓝、灰白区分，单击显示对应灰度通道，按住 Shift 单击可组合通道。查看 PNG 的 R、G、B 时，Alpha 为 0 的像素仍会显示存储的颜色。背景可选棋盘、深色、中灰、白色或自定义颜色，切换时保留缩放和所选通道。原始通道无法读取时，预览会显示提示。参考 [RenderDoc 纹理查看器](https://github.com/baldurk/renderdoc/blob/v1.x/docs/window/texture_viewer.rst#channels-selector)。
 
 用角色原画制作头像时，Agent 按 256 × 256 PNG 核对输出计划。遇到规格差异，先修正、复检，再保存候选。从回复中点“送审”可直接把这个版本交给评审人。评审意见和状态都绑定该版本。原型演示方案校验与修改，实际模型推理另行验收。
 
