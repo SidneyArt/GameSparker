@@ -785,6 +785,33 @@ button.active { color: #b9d1f5; }
 @media(max-width:1439px){:root{--agent-width:320px;--workspace-directory:188px}.appbar .project-label{display:none}.workspace-tabs{gap:2px;padding:0 9px}.workspace-tabs>button,.workspace-tab>button{padding:6px 8px}.grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr))}}
 @media(max-width:1100px){#app,#app.agent-collapsed{grid-template-columns:0 minmax(0,1fr)}#app>.agent-panel,#app.agent-collapsed>.agent-panel{display:none;position:fixed;top:56px;bottom:26px;left:0;width:360px;max-width:calc(100vw - 24px);z-index:85;box-shadow:14px 0 30px #0007}#app.agent-overlay-open>.agent-panel{display:flex}#app.agent-overlay-open>.agent-backdrop{display:block;position:fixed;inset:56px 0 26px;width:auto;height:auto;min-height:0;z-index:80;background:#11151a66;border:0;border-radius:0}.appbar .app-search{flex:1 1 auto}.appbar .brand{min-width:180px;flex-basis:180px}}
 @media(max-width:720px){#app,#app.agent-collapsed{grid-template-rows:104px minmax(0,1fr) 26px}#app>.appbar{flex-wrap:wrap;align-content:center;gap:5px 8px;padding:7px 12px}.appbar .brand{order:0;min-width:170px;flex:1 1 auto}.appbar .edition-select{order:1;flex-basis:168px;min-width:168px;width:168px}.appbar .agent-toggle{order:3;display:inline-flex}.appbar .app-search{order:4;min-width:150px;flex:1 1 40%;width:auto;max-width:none}.appbar>.icon-only{order:5}.appbar>.spacer{display:none}.appbar .keycap{display:none}.studio-workspace{grid-template-columns:minmax(0,1fr)}.studio-workspace>.main{grid-column:1}.studio-workspace>.navigator{display:none;position:absolute;top:46px;bottom:0;left:0;width:240px;z-index:75;box-shadow:12px 0 30px #0006}.studio-workspace.directory-open>.navigator{display:flex}.workspace-directory-toggle{display:inline-flex!important}.studio-workspace.directory-open>.workspace-backdrop{display:block;position:absolute;inset:46px 0 0;width:auto;height:auto;min-height:0;background:#11151a66;z-index:60}.workspace-tabs{padding:0 8px;gap:2px;white-space:nowrap}.workspace-tabs>button,.workspace-tab{flex:none}.workspace-tabs>button{font-size:12px;padding:4px 7px}.workspace-tabs button .icon{width:14px;height:14px}.workspace-tabs .workspace-tab button{font-size:12px}.workspace-tabs>.spacer{min-width:0}.library-toolbar .crumb{flex-basis:100%;max-width:100%}.grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));padding:12px;gap:16px 12px}#app>.agent-panel,#app.agent-collapsed>.agent-panel{top:104px}#app.agent-overlay-open>.agent-backdrop{inset:104px 0 26px}.global-status>span:last-child{display:none!important}.global-status button span{display:none}.global-status button{font-size:12px}.compare-area:not(.is-overlay){grid-template-columns:1fr;grid-template-rows:1fr 1fr}}
+
+/* Details occupy a real workspace column; they never cover asset content. */
+@media(min-width:1101px){#app>.agent-panel{position:relative}}
+.agent-resizer{position:absolute;top:0;right:0;bottom:0;width:8px;z-index:5;cursor:col-resize;touch-action:none;outline:none}
+.agent-resizer::after{content:"";position:absolute;top:0;right:0;bottom:0;width:2px;background:transparent;transition:background .12s}
+.agent-resizer:hover::after,.agent-resizer:focus-visible::after,.agent-resizing .agent-resizer::after{background:#7ca7e6}
+.agent-resizer:focus-visible{box-shadow:inset 0 0 0 1px #7ca7e6}
+.agent-resizing,.agent-resizing *{cursor:col-resize!important;user-select:none!important}
+@media(max-width:1100px){.agent-resizer{display:none}}
+.studio-workspace.details-open{grid-template-columns:var(--workspace-directory) minmax(0,1fr) var(--workspace-detail)}
+.studio-workspace.details-open>.inspector{display:flex;position:static;grid-column:3;grid-row:2;width:auto;max-width:none;min-width:0;z-index:auto;box-shadow:none;border-left:1px solid var(--line)}
+.studio-workspace.details-open>.workspace-backdrop{display:none}
+.studio-workspace.without-directory.details-open{grid-template-columns:minmax(0,1fr) var(--workspace-detail)}
+.studio-workspace.without-directory.details-open>.main{grid-column:1}
+.studio-workspace.without-directory.details-open>.inspector{grid-column:2}
+@media(max-width:1399px){
+ .studio-workspace.with-directory.details-open{grid-template-columns:minmax(0,1fr) var(--workspace-detail)}
+ .studio-workspace.with-directory.details-open>.navigator{display:none}
+ .studio-workspace.with-directory.details-open>.main{grid-column:1}
+ .studio-workspace.with-directory.details-open>.inspector{grid-column:2}
+ .studio-workspace.with-directory .workspace-directory-toggle{display:inline-flex!important}
+}
+@media(max-width:760px){
+ .studio-workspace.details-open,.studio-workspace.without-directory.details-open,.studio-workspace.with-directory.details-open{grid-template-columns:minmax(0,1fr)}
+ .studio-workspace.details-open>.main,.studio-workspace.details-open>.navigator{display:none}
+ .studio-workspace.details-open>.inspector,.studio-workspace.without-directory.details-open>.inspector,.studio-workspace.with-directory.details-open>.inspector{grid-column:1;grid-row:2;border-left:0}
+}
 </style></head><body><div id="app"></div><div id="pop"></div><div id="modal"></div><div id="toast" class="toast hidden" role="status"></div><script>// A beveled G holds an open asset frame; its detached blue shard is the spark.
 function brandMark() {
   return `<svg class="brand-mark" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><path fill="#d9dde3" d="M25 7H15L7 15v10l8 8h10l8-8v-6H21v5h6l-4 4h-6l-5-5v-6l5-5h7z"/><path fill="#7aa7ed" d="m30 3 7 7-7 7-3.5-3.5L30 10l-3.5-3.5z"/></svg>`;
@@ -1798,6 +1825,7 @@ function agentConfirmMetadata(task){
 }
 
 function shell(){
+ if(!S.detailDockInitialized){uiPanels.details=innerWidth>760;S.detailDockInitialized=true;}
  const scroll=document.querySelector('.workspace-body')?.scrollTop||0;
  const agentScroll=document.querySelector('.agent-messages');if(agentScroll&&S.agentWorkspace)S.agentWorkspace.scrollTop=agentScroll.scrollTop;
  const focused=document.activeElement, focusId=focused?.id, caret=focused?.selectionStart;
@@ -1805,10 +1833,10 @@ function shell(){
  const showNav=['library','tags'].includes(S.view)&&!S.preview;
  const app=document.getElementById('app');app.className=[S.agentCollapsed?'agent-collapsed':'',S.agentOverlay?'agent-overlay-open':''].filter(Boolean).join(' ');
  const wc=['studio-workspace',showNav?'with-directory':'without-directory',uiPanels.details?'details-open':'',uiPanels.navigation?'directory-open':'',S.preview?'asset-preview':''].filter(Boolean).join(' ');
- app.innerHTML=appbar()+agentPanel()+`<section class="${wc}" aria-label="资产工作区">${workspaceTabs()}${navigator()}<main class="main" id="main">${main()}</main>${inspector()}<button class="workspace-backdrop" aria-label="关闭工作区侧栏" onclick="closePanels()"></button></section><button class="agent-backdrop" aria-label="关闭 Agent 面板" onclick="agentToggle()"></button><footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区 · 方案预览</span>'}<span class="spacer"></span><span>交互原型 v0.7 · 未执行真实 AI、部署或引擎写入</span></footer>`;
+ app.innerHTML=appbar()+agentPanel()+`<section class="${wc}" aria-label="资产工作区">${workspaceTabs()}${navigator()}<main class="main" id="main">${main()}</main>${inspector()}<button class="workspace-backdrop" aria-label="关闭工作区侧栏" onclick="closePanels()"></button></section><button class="agent-backdrop" aria-label="关闭 Agent 面板" onclick="agentToggle()"></button><footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区 · 方案预览</span>'}<span class="spacer"></span><span>交互原型 v0.7.1 · 未执行真实 AI、部署或引擎写入</span></footer>`;
  const next=document.querySelector('.workspace-body');if(next)next.scrollTop=scroll;
  document.querySelector('.nav-top')?.insertAdjacentHTML('beforeend','<button class="nav-dismiss icon-only" aria-label="关闭目录" onclick="closePanels()">×</button>');
- bindPreview();bindAgentPanel();
+ bindPreview();bindAgentPanel();bindAgentResize();
  if(focusId&&document.getElementById(focusId)){const input=document.getElementById(focusId);input.focus({preventScroll:true});if(typeof caret==='number'&&input.setSelectionRange)try{input.setSelectionRange(caret,caret);}catch{}}
 }
 
@@ -1852,11 +1880,40 @@ function setTab(t){S.insTab=t;closePop();uiPanels.details=true;shell();}
 function creativeTask(kind='image'){agentComposeTask(kind);}
 
 function initUsability(){
+ window.addEventListener('resize',applyAgentWidth);
  const modal=document.getElementById('modal');let restore=null,hadDialog=false;
  new MutationObserver(()=>{const dialog=modal.querySelector('[role=dialog]');if(dialog&&!hadDialog){restore=document.activeElement;hadDialog=true;queueMicrotask(()=>dialog.querySelector('input,select,textarea,button')?.focus());}if(!dialog&&hadDialog){hadDialog=false;restore?.isConnected&&restore.focus();}}).observe(modal,{childList:true,subtree:true});
  document.addEventListener('keydown',e=>{const dialog=modal.querySelector('[role=dialog]');if(dialog&&e.key==='Tab'){const nodes=[...dialog.querySelectorAll('button:not([disabled]),input:not([disabled]),select,textarea,[tabindex="0"]')].filter(n=>n.getClientRects().length),first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}
  if(e.key==='Escape'&&!dialog&&!S.pop&&(uiPanels.details||uiPanels.navigation||S.agentOverlay)){e.preventDefault();e.stopImmediatePropagation();closePanels();}},true);
  document.addEventListener('click',e=>{if(e.target.closest('.navigator .nav-link')&&innerWidth<=720&&uiPanels.navigation){uiPanels.navigation=false;shell();}});
+}
+
+const agentWidthStorageKey='gamesparker.agentPanelWidth.v1';
+let agentPreferredWidth=null,agentResizeCleanup=null;
+try{const value=Number(localStorage.getItem(agentWidthStorageKey));if(Number.isFinite(value)&&value>=280&&value<=640)agentPreferredWidth=value;}catch{}
+function agentWidthBounds(){return {min:280,max:Math.max(280,Math.min(640,innerWidth-780))};}
+function agentDefaultWidth(){return innerWidth>=1750?380:innerWidth<=1439?320:340;}
+function applyAgentWidth(){
+ const app=document.getElementById('app');if(!app)return;
+ const {min,max}=agentWidthBounds(),width=Math.round(Math.max(min,Math.min(max,agentPreferredWidth??agentDefaultWidth())));
+ app.style.setProperty('--agent-width',width+'px');
+ const handle=app.querySelector('.agent-resizer');if(handle){handle.setAttribute('aria-valuemin',min);handle.setAttribute('aria-valuemax',max);handle.setAttribute('aria-valuenow',width);handle.setAttribute('aria-valuetext',width+' 像素');}
+}
+function saveAgentWidth(){try{if(agentPreferredWidth===null)localStorage.removeItem(agentWidthStorageKey);else localStorage.setItem(agentWidthStorageKey,String(agentPreferredWidth));}catch{}}
+function bindAgentResize(){
+ agentResizeCleanup?.();
+ const panel=document.querySelector('#app>.agent-panel');if(!panel)return;
+ panel.id='agent-panel';
+ panel.insertAdjacentHTML('beforeend','<div class="agent-resizer" role="separator" tabindex="0" aria-label="调整 Agent 面板宽度" aria-orientation="vertical" aria-controls="agent-panel" title="拖动调整宽度 · 双击恢复默认 · 方向键微调"></div>');
+ const handle=panel.querySelector('.agent-resizer');let drag=null;
+ const finish=cancel=>{if(!drag)return;const previous=drag;drag=null;if(cancel)agentPreferredWidth=previous.preferred;document.body.classList.remove('agent-resizing');if(handle.hasPointerCapture(previous.id))handle.releasePointerCapture(previous.id);applyAgentWidth();if(!cancel)saveAgentWidth();};
+ agentResizeCleanup=()=>finish(true);
+ handle.addEventListener('pointerdown',e=>{if(e.button!==0||innerWidth<=1100)return;e.preventDefault();handle.focus({preventScroll:true});drag={id:e.pointerId,x:e.clientX,width:panel.getBoundingClientRect().width,preferred:agentPreferredWidth};handle.setPointerCapture(e.pointerId);document.body.classList.add('agent-resizing');});
+ handle.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;const {min,max}=agentWidthBounds();agentPreferredWidth=Math.round(Math.max(min,Math.min(max,drag.width+e.clientX-drag.x)));applyAgentWidth();});
+ handle.addEventListener('pointerup',()=>finish(false));handle.addEventListener('pointercancel',()=>finish(true));handle.addEventListener('lostpointercapture',()=>finish(true));
+ handle.addEventListener('dblclick',()=>{finish(true);agentPreferredWidth=null;saveAgentWidth();applyAgentWidth();});
+ handle.addEventListener('keydown',e=>{if(e.key==='Escape'&&drag){e.preventDefault();finish(true);return;}if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const {min,max}=agentWidthBounds(),step=e.shiftKey?40:16;agentPreferredWidth=e.key==='Home'?min:e.key==='End'?max:Math.max(min,Math.min(max,panel.getBoundingClientRect().width+(e.key==='ArrowRight'?step:-step)));saveAgentWidth();applyAgentWidth();});
+ applyAgentWidth();
 }
 
 shell();initUsability();</script></body></html>

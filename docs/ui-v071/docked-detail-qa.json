@@ -1,0 +1,465 @@
+{
+  "source": "/Users/operator\\Documents\\Codex\\2026-11-16\\gamesparker\\work\\limited-prototype\\GameSparker-ui.html",
+  "passed": 6,
+  "failed": 0,
+  "results": [
+    {
+      "name": "Desktop and tablet details occupy a real column at 1600/1440/1280/980",
+      "status": "passed"
+    },
+    {
+      "name": "Asset selection updates fixed details while Agent stays usable",
+      "status": "passed"
+    },
+    {
+      "name": "Closing and reopening returns workspace width without losing selection",
+      "status": "passed"
+    },
+    {
+      "name": "Large preview and version panel retain docked layout",
+      "status": "passed"
+    },
+    {
+      "name": "560px details replace content in flow and close back to assets",
+      "status": "passed"
+    },
+    {
+      "name": "No browser errors or external requests",
+      "status": "passed"
+    }
+  ],
+  "layouts": [
+    {
+      "label": "library-1600",
+      "width": 1600,
+      "workspace": {
+        "left": 340,
+        "right": 1600,
+        "top": 56,
+        "bottom": 934,
+        "width": 1260,
+        "height": 878
+      },
+      "main": {
+        "left": 536,
+        "right": 1280,
+        "top": 102,
+        "bottom": 934,
+        "width": 744,
+        "height": 832
+      },
+      "inspector": {
+        "left": 1280,
+        "right": 1600,
+        "top": 102,
+        "bottom": 934,
+        "width": 320,
+        "height": 832
+      },
+      "agent": {
+        "left": 0,
+        "right": 340,
+        "top": 56,
+        "bottom": 934,
+        "width": 340,
+        "height": 878
+      },
+      "mainDisplay": "flex",
+      "agentDisplay": "flex",
+      "inspectorDisplay": "flex",
+      "position": "static",
+      "shadow": "none",
+      "backdrop": "none",
+      "overflow": false
+    },
+    {
+      "label": "library-1440",
+      "width": 1440,
+      "workspace": {
+        "left": 340,
+        "right": 1440,
+        "top": 56,
+        "bottom": 934,
+        "width": 1100,
+        "height": 878
+      },
+      "main": {
+        "left": 536,
+        "right": 1120,
+        "top": 102,
+        "bottom": 934,
+        "width": 584,
+        "height": 832
+      },
+      "inspector": {
+        "left": 1120,
+        "right": 1440,
+        "top": 102,
+        "bottom": 934,
+        "width": 320,
+        "height": 832
+      },
+      "agent": {
+        "left": 0,
+        "right": 340,
+        "top": 56,
+        "bottom": 934,
+        "width": 340,
+        "height": 878
+      },
+      "mainDisplay": "flex",
+      "agentDisplay": "flex",
+      "inspectorDisplay": "flex",
+      "position": "static",
+      "shadow": "none",
+      "backdrop": "none",
+      "overflow": false
+    },
+    {
+      "label": "library-1280",
+      "width": 1280,
+      "workspace": {
+        "left": 320,
+        "right": 1280,
+        "top": 56,
+        "bottom": 934,
+        "width": 960,
+        "height": 878
+      },
+      "main": {
+        "left": 320,
+        "right": 960,
+        "top": 102,
+        "bottom": 934,
+        "width": 640,
+        "height": 832
+      },
+      "inspector": {
+        "left": 960,
+        "right": 1280,
+        "top": 102,
+        "bottom": 934,
+        "width": 320,
+        "height": 832
+      },
+      "agent": {
+        "left": 0,
+        "right": 320,
+        "top": 56,
+        "bottom": 934,
+        "width": 320,
+        "height": 878
+      },
+      "mainDisplay": "flex",
+      "agentDisplay": "flex",
+      "inspectorDisplay": "flex",
+      "position": "static",
+      "shadow": "none",
+      "backdrop": "none",
+      "overflow": false
+    },
+    {
+      "label": "library-980",
+      "width": 980,
+      "workspace": {
+        "left": 0,
+        "right": 980,
+        "top": 56,
+        "bottom": 934,
+        "width": 980,
+        "height": 878
+      },
+      "main": {
+        "left": 0,
+        "right": 660,
+        "top": 102,
+        "bottom": 934,
+        "width": 660,
+        "height": 832
+      },
+      "inspector": {
+        "left": 660,
+        "right": 980,
+        "top": 102,
+        "bottom": 934,
+        "width": 320,
+        "height": 832
+      },
+      "agent": {
+        "left": 0,
+        "right": 0,
+        "top": 0,
+        "bottom": 0,
+        "width": 0,
+        "height": 0
+      },
+      "mainDisplay": "flex",
+      "agentDisplay": "none",
+      "inspectorDisplay": "flex",
+      "position": "static",
+      "shadow": "none",
+      "backdrop": "none",
+      "overflow": false
+    },
+    {
+      "label": "selected-scene",
+      "width": 1600,
+      "workspace": {
+        "left": 340,
+        "right": 1600,
+        "top": 56,
+        "bottom": 934,
+        "width": 1260,
+        "height": 878
+      },
+      "main": {
+        "left": 536,
+        "right": 1280,
+        "top": 102,
+        "bottom": 934,
+        "width": 744,
+        "height": 832
+      },
+      "inspector": {
+        "left": 1280,
+        "right": 1600,
+        "top": 102,
+        "bottom": 934,
+        "width": 320,
+        "height": 832
+      },
+      "agent": {
+        "left": 0,
+        "right": 340,
+        "top": 56,
+        "bottom": 934,
+        "width": 340,
+        "height": 878
+      },
+      "mainDisplay": "flex",
+      "agentDisplay": "flex",
+      "inspectorDisplay": "flex",
+      "position": "static",
+      "shadow": "none",
+      "backdrop": "none",
+      "overflow": false
+    },
+    {
+      "label": "before-collapse",
+      "width": 1600,
+      "workspace": {
+        "left": 340,
+        "right": 1600,
+        "top": 56,
+        "bottom": 934,
+        "width": 1260,
+        "height": 878
+      },
+      "main": {
+        "left": 536,
+        "right": 1280,
+        "top": 102,
+        "bottom": 934,
+        "width": 744,
+        "height": 832
+      },
+      "inspector": {
+        "left": 1280,
+        "right": 1600,
+        "top": 102,
+        "bottom": 934,
+        "width": 320,
+        "height": 832
+      },
+      "agent": {
+        "left": 0,
+        "right": 340,
+        "top": 56,
+        "bottom": 934,
+        "width": 340,
+        "height": 878
+      },
+      "mainDisplay": "flex",
+      "agentDisplay": "flex",
+      "inspectorDisplay": "flex",
+      "position": "static",
+      "shadow": "none",
+      "backdrop": "none",
+      "overflow": false
+    },
+    {
+      "label": "after-collapse",
+      "width": 1600,
+      "workspace": {
+        "left": 340,
+        "right": 1600,
+        "top": 56,
+        "bottom": 934,
+        "width": 1260,
+        "height": 878
+      },
+      "main": {
+        "left": 536,
+        "right": 1600,
+        "top": 102,
+        "bottom": 934,
+        "width": 1064,
+        "height": 832
+      },
+      "inspector": {
+        "left": 0,
+        "right": 0,
+        "top": 0,
+        "bottom": 0,
+        "width": 0,
+        "height": 0
+      },
+      "agent": {
+        "left": 0,
+        "right": 340,
+        "top": 56,
+        "bottom": 934,
+        "width": 340,
+        "height": 878
+      },
+      "mainDisplay": "flex",
+      "agentDisplay": "flex",
+      "inspectorDisplay": "none",
+      "position": "absolute",
+      "shadow": "rgba(0, 0, 0, 0.4) -12px 0px 30px 0px",
+      "backdrop": "none",
+      "overflow": false
+    },
+    {
+      "label": "reopened",
+      "width": 1600,
+      "workspace": {
+        "left": 340,
+        "right": 1600,
+        "top": 56,
+        "bottom": 934,
+        "width": 1260,
+        "height": 878
+      },
+      "main": {
+        "left": 536,
+        "right": 1280,
+        "top": 102,
+        "bottom": 934,
+        "width": 744,
+        "height": 832
+      },
+      "inspector": {
+        "left": 1280,
+        "right": 1600,
+        "top": 102,
+        "bottom": 934,
+        "width": 320,
+        "height": 832
+      },
+      "agent": {
+        "left": 0,
+        "right": 340,
+        "top": 56,
+        "bottom": 934,
+        "width": 340,
+        "height": 878
+      },
+      "mainDisplay": "flex",
+      "agentDisplay": "flex",
+      "inspectorDisplay": "flex",
+      "position": "static",
+      "shadow": "none",
+      "backdrop": "none",
+      "overflow": false
+    },
+    {
+      "label": "preview-version-1280",
+      "width": 1280,
+      "workspace": {
+        "left": 320,
+        "right": 1280,
+        "top": 56,
+        "bottom": 934,
+        "width": 960,
+        "height": 878
+      },
+      "main": {
+        "left": 320,
+        "right": 960,
+        "top": 102,
+        "bottom": 934,
+        "width": 640,
+        "height": 832
+      },
+      "inspector": {
+        "left": 960,
+        "right": 1280,
+        "top": 102,
+        "bottom": 934,
+        "width": 320,
+        "height": 832
+      },
+      "agent": {
+        "left": 0,
+        "right": 320,
+        "top": 56,
+        "bottom": 934,
+        "width": 320,
+        "height": 878
+      },
+      "mainDisplay": "flex",
+      "agentDisplay": "flex",
+      "inspectorDisplay": "flex",
+      "position": "static",
+      "shadow": "none",
+      "backdrop": "none",
+      "overflow": false
+    },
+    {
+      "label": "small-details",
+      "width": 560,
+      "workspace": {
+        "left": 0,
+        "right": 560,
+        "top": 104,
+        "bottom": 814,
+        "width": 560,
+        "height": 710
+      },
+      "main": {
+        "left": 0,
+        "right": 0,
+        "top": 0,
+        "bottom": 0,
+        "width": 0,
+        "height": 0
+      },
+      "inspector": {
+        "left": 0,
+        "right": 560,
+        "top": 150,
+        "bottom": 814,
+        "width": 560,
+        "height": 664
+      },
+      "agent": {
+        "left": 0,
+        "right": 0,
+        "top": 0,
+        "bottom": 0,
+        "width": 0,
+        "height": 0
+      },
+      "mainDisplay": "none",
+      "agentDisplay": "none",
+      "inspectorDisplay": "flex",
+      "position": "static",
+      "shadow": "none",
+      "backdrop": "none",
+      "overflow": false
+    }
+  ],
+  "errors": [],
+  "network": []
+}
