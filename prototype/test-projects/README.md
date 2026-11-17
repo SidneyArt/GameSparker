@@ -1,5 +1,14 @@
 # Tiny Swords 本机测试工程
 
+私有仓库的素材位于 `../../test-projects/tiny-swords`。DGX1 的个人预览已预置，在项目名菜单选择 Tiny Swords 即可打开。
+
+在其他本机工作副本中，也可用已有目录生成单页入口。以下命令需在仓库根目录执行。
+
+```sh
+node prototype/build.mjs --with-test-project test-projects/tiny-swords/catalog.json .local-preview/GameSparker-ui.html
+```
+
+先创建 `.local-preview` 文件夹，再运行命令。把此页面保存在该文件夹，素材会从同一工作副本读取。
 使用 Python 3.10+ 和 Node.js，从自己下载的三个压缩包生成 Tiny Swords 测试工程。在包含 `build.mjs` 的目录运行以下命令。
 
 ```sh
