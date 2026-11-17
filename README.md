@@ -1,25 +1,43 @@
 # GameSparker
 
-AI 游戏资产创作与管理平台，支持历史版本、团队协作和 Godot 桥接。当前交付为 v0.8 设计文档与 v0.3 交互原型，尚未部署真实创空间服务。
+AI 游戏资产创作、版本管理和引擎复用平台。当前交付为 **v0.9 设计文档与 v0.4 交互原型**，尚未部署真实创空间服务。
 
-- [设计文档](docs/GameSparker%20设计文档.md)：产品设计、技术选型、独立部署与开发验收。
-- [交互原型](prototype/GameSparker-ui.html)：下载后直接用浏览器打开；默认预览创空间，顶栏可切换 DGX 本地完整版。
-- [旧版存档](archive/2026-11-17-v0.7/README.md)：完整保留 v0.7 文档、十张配图、原型、原 Obsidian 正文与 SHA-256 清单，供赛后改造。
+- [设计文档](docs/GameSparker%20设计文档.md)：有限体验范围、私有部署、技术实现和开发验收。
+- [交互原型](prototype/GameSparker-ui.html)：下载后用浏览器打开，默认展示创空间限额体验；顶栏可预览 DGX 私有部署界面。
+- [v0.8 存档](archive/2026-11-18-v0.8/README.md)：本次调整前的完整文档、配图、原型及源码。
+- [v0.7 存档](archive/2026-11-17-v0.7/README.md)：早期完整产品方案，继续保留供赛后改造。
 
-## 两种独立部署
+## 本次范围
 
-创空间版使用自己的资产、仓库、任务、模型算力和 Godot 示例工程；DGX 版运行私有完整服务，保留本机／SSH 模型安装、SVN 部署和 ACP 接入。两边不建立常驻连接，不共享数据库、凭据或任务队列；资源由用户手动导出、导入交付包。
+创空间聚焦小范围 PNG／UI 的生成、编辑、检查修复、版本评审与 Godot 示例；五类资产用少量共享样本展示分类和预览。私有版保留完整仓库、模型安装、SSH、长期团队权限、ACP 与本机 Godot 插件入口。
 
-原型分别保存两种预览的演示状态，可体验检索、标签、版本、批注和手动 JSON 清单交换。清单带 SHA-256，导入创建新候选并保留来源；不包含真实源文件。模型任务、安装和引擎写入均为界面演示。正式 ZIP、AI 和服务端验收见设计文档。
+初始体验方案：每项目增量 100 MiB、单文件 10 MiB、每资产五个版本、三次 AI 执行、24 小时有效期，实例最多 10 个活跃项目、推理并发一个。这些是产品设计额度，不是魔搭官方配额。模型、共享基线及临时缓存另行预算。
 
-## 原型维护
+原型可演示用量变化、超额拒绝、到期只读导出、版本候选和两种环境的数据分离；JSON 清单可以实际下载、校验和导入。用量统计和虚拟候选为界面示例，未执行真实 AI、模型安装、SVN 或工程写入。私有功能分别标注“需私有部署”“方案预览”“开发中”，可下载的材料是设计说明，不是安装器。
 
-编辑 `prototype/src/` 后运行 `node prototype/build.mjs`，生成自包含 HTML，无运行时网络依赖。直接打开 HTML 不需要安装依赖。
+界面及所有资源示意图采用低饱和冷灰色系，少量蓝灰用于交互强调。正文 14 px、辅助文字至少 12 px，布局与操作区域放大；1600 px 视口默认四列资产，窄屏减少列数。
 
-`prototype/qa.cjs` 使用 Playwright 与 Chrome 验证交互、版本上下文、两种预览的数据分离、云端节点限制、手动清单校验和页面溢出。安装 Playwright 后运行 `node prototype/qa.cjs`；截图及报告写入 `prototype/.qa/`。本次检查结果保存在 [界面校验记录](docs/ui-v03/qa.json)，不代表真实服务已实现。
+两套实例独立保存数据和凭据，不建立常驻连接，不接入私人 DGX；资源通过手动交付包交换。DGX 单机真实部署仍是开发交付要求，两种部署如何验收待主办方确认。
 
-## 存档与恢复
+## 维护与验证
 
-原始提交 `a691eb0cd2d6e56b2413d8256b7268a0c0136afb` 以标签 `design-v0.7-before-independent-editions` 固定。旧版存档独立包含可读文档与全部配图，不依赖新版文件。
+编辑 `prototype/src/`，运行 `node prototype/build.mjs` 生成自包含 HTML，浏览器运行无网络依赖。
 
-deployment_host 开发目录：`/home/operator/Projects/GameSparker`。当前版本和存档同步保存在同一个私有仓库中。
+验证需 Playwright 与 Chrome：
+
+```sh
+node prototype/qa.cjs
+node prototype/quota-check.cjs
+```
+
+可用 `GAMESPARKER_PLAYWRIGHT` 指定 Playwright 包位置，`GAMESPARKER_CHROME` 指定第二组检查的浏览器路径。结果写入 `prototype/.qa/`，不会修改源文件。
+
+本次结果：[交互与截图检查](docs/ui-v04/qa.json)、[额度与可读性检查](docs/ui-v04/quota-qa.json)。这些检查验证原型行为，不代表真实服务已实现。
+
+## 存档与同步
+
+deployment_host 开发目录：`/home/operator/Projects/GameSparker`。设计、原型与存档同时保存在 GitHub 私有仓库。
+
+- `design-v0.7-before-independent-editions` 固定最初版本。
+- `design-v0.8-before-limited-experience` 固定本次修改前版本 `6ee4db2`。
+- 每份存档带 SHA-256 清单，旧图与原文保持不变。

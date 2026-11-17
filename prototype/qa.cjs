@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'prototype','.qa');aw
 const browser=await chromium.launch({channel:'chrome',headless:true});browserForCleanup=browser;const page=await browser.newPage({viewport:{width:1600,height:960},deviceScaleFactor:1.5});
 const requests=[];page.on('request',r=>{if(!r.url().startsWith('file:')&&!r.url().startsWith('blob:')&&!r.url().startsWith('data:'))requests.push(r.url());});const errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.goto(pathToFileURL(path.join(root,'prototype','GameSparker-ui.html')).href);await page.evaluate(()=>document.fonts.ready);
-const report=[];async function shot(name){await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v03-'+name+'.png')});report.push(await page.evaluate(()=>({view:gs.state.view,preview:gs.state.preview,tab:gs.state.insTab,target:gs.state.target,width:innerWidth,height:innerHeight,overflow:document.body.scrollWidth>innerWidth,rail:Array.from(document.querySelectorAll('.rail [aria-label]')).map(e=>e.getAttribute('aria-label'))})));}
+const report=[];async function shot(name){await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v04-'+name+'.png')});report.push(await page.evaluate(()=>({view:gs.state.view,preview:gs.state.preview,tab:gs.state.insTab,target:gs.state.target,width:innerWidth,height:innerHeight,overflow:document.body.scrollWidth>innerWidth,rail:Array.from(document.querySelectorAll('.rail [aria-label]')).map(e=>e.getAttribute('aria-label'))})));}
 await shot('01-library');
 await page.evaluate(()=>gs.openTagsFilter());await page.locator('[data-tag="森林阵营"]').click();await page.locator('[data-tag="自然机械"]').click();await shot('02-tag-filter');
 await page.getByRole('button',{name:'应用标签筛选',exact:true}).click();
@@ -31,16 +31,16 @@ await page.evaluate(()=>gs.setView('godot'));await shot('08-godot');
 await page.evaluate(()=>gs.setView('models'));await shot('09-models-cloud');
 if(await page.getByRole('button',{name:'SSH 远程安装',exact:true}).count())throw Error('SSH controls exposed in Studio');
 if(await page.evaluate(()=>{const before=gs.state.target;return gs.setTarget('ssh')!==false||addSSH()!==false||beginInstall('x')!==false||gs.startDemoInstall()!==false||gs.state.target!==before;}))throw Error('Studio private-node guard failed');
-await page.evaluate(()=>gs.packageDialog());await shot('10-package');await page.getByRole('button',{name:'关闭对话框',exact:true}).click();
+await page.evaluate(()=>{gs.setView('library');gs.packageDialog();});await shot('10-package');await page.getByRole('button',{name:'关闭对话框',exact:true}).click();
 await page.evaluate(()=>{gs.setEdition('local');gs.setView('library');});await shot('11-library-local');
 await page.evaluate(()=>gs.setView('godot'));await shot('12-godot-local');
 await page.evaluate(()=>{gs.setView('models');gs.setTarget('local');});await shot('13-models-local');
 await page.evaluate(()=>{gs.setTarget('ssh');gs.startDemoInstall();});await shot('14-models-ssh');
 await page.getByRole('button',{name:'本机安装',exact:true}).click();
-if((await page.locator('.inspector').innerText()).includes('演示运行中'))throw Error('Remote installation leaked to local node');
+if((await page.locator('.inspector').innerText()).includes('步骤演示'))throw Error('Remote installation leaked to local node');
 await page.getByRole('button',{name:'SSH 远程安装',exact:true}).click();
-if(!(await page.locator('.inspector').innerText()).includes('演示运行中'))throw Error('Target installation state lost');
-await page.reload();await page.evaluate(()=>document.fonts.ready);
+if(!(await page.locator('.inspector').innerText()).includes('步骤演示'))throw Error('Target installation state lost');
+await page.evaluate(()=>{gs.setEdition('studio');gs.setView('library');gs.openQuota();});await shot('15-quota');await page.getByRole('button',{name:'关闭对话框',exact:true}).click();await page.evaluate(()=>gs.localFeatures());await shot('16-local-features');await page.getByRole('button',{name:'关闭对话框',exact:true}).click();await page.reload();await page.evaluate(()=>document.fonts.ready);
 await page.evaluate(()=>gs.setView('team'));
 await page.locator('.list-table tbody tr').filter({hasText:'璃光 · 守林者'}).click();
 if(!(await page.locator('.inspector').innerText()).includes('V5')||!(await page.locator('.inspector').innerText()).includes('制作中'))throw Error('Team detail version mismatch');
