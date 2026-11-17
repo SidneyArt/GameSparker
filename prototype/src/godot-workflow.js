@@ -4,7 +4,7 @@ function bridgeState(){
 }
 
 function bridgeRows(){
- return bindings.map((r,i)=>({key:i,name:r[0],assetId:r[1],adopted:r[2],released:r[3],file:r[4],assetIndex:r[5],target:bridgeState().pins[i]||r[3],path:bridgeState().paths[i]||'res://GameSparker/'+r[1]+'/'+r[4],preset:i===2?'静态 GLB':'Godot · UI 纹理'}));
+ return bindings.map((r,i)=>({key:i,name:r[0],assetId:r[1],adopted:r[2],released:r[3],file:r[4],assetIndex:r[5],target:bridgeState().pins[i]||r[3],path:bridgeState().paths[i]||'res://GameSparker/'+r[1]+'/'+r[4],preset:assets[r[5]].format==='GLB'?'静态 GLB':prototypeFixture?'Godot · 像素纹理':'Godot · UI 纹理'}));
 }
 
 function bridgeScope(){return isStudio()?'创空间示例工程':'私有工程配置预览';}

@@ -2,7 +2,7 @@
   "designVersion": "v0.15.11",
   "prototypeVersion": "v0.10.11",
   "builtAt": "2026-11-18",
-  "previousCommit": "e2849cc5f16b9515ffacd5c5e9a83f41a3dcace8",
+  "previousCommit": "6c24d6ad5b631c40b95b28605547219e6a697d0d",
   "files": [
     {
       "path": ".gitignore",
@@ -3811,8 +3811,8 @@
     },
     {
       "path": "prototype/build.mjs",
-      "bytes": 1452,
-      "sha256": "58da7b30677712a30c1bb5e89b7753b500958df8d6ccaab2114ebda0e99d7c03"
+      "bytes": 1917,
+      "sha256": "897d3cdd349c63bb22a3430a181afcdaf03deb749110430c108f41ad0ea4741f"
     },
     {
       "path": "prototype/focused-flow-check.cjs",
@@ -3821,8 +3821,8 @@
     },
     {
       "path": "prototype/GameSparker-ui.html",
-      "bytes": 434280,
-      "sha256": "6b5e79f1fd8b36ffd55b5436fc67a784189f637d3a66db6984b4ea4b2dba7f27"
+      "bytes": 435426,
+      "sha256": "8cd13cd5a697083ec4c89a90ca33d058303c0d2520b0c7986281727d201c232c"
     },
     {
       "path": "prototype/qa.cjs",
@@ -3856,8 +3856,8 @@
     },
     {
       "path": "prototype/src/agent-workspace.js",
-      "bytes": 23588,
-      "sha256": "144340b8258ae1328e27884664f8abe81ba28e2bf17999de7397888c4fd00efb"
+      "bytes": 23809,
+      "sha256": "ff4c2c373db164afb5260fc8fd17d1cfdabc32a9e7dc59f04fb66473d132022e"
     },
     {
       "path": "prototype/src/app.css",
@@ -3866,8 +3866,8 @@
     },
     {
       "path": "prototype/src/app.js",
-      "bytes": 88690,
-      "sha256": "1dc29831628b3dfdc97264d7d886597f54335e94a8c9da058e18fa964b34c24b"
+      "bytes": 89199,
+      "sha256": "511afa72be55cc4df25451590b44d3fe646bdbb6474750f667f2c5f40cd7dc92"
     },
     {
       "path": "prototype/src/artwork.js",
@@ -3881,8 +3881,8 @@
     },
     {
       "path": "prototype/src/asset-directory.js",
-      "bytes": 8908,
-      "sha256": "dcc7ba542a81c962997f8343ea4532370a546d0b0b5cec045d4e4d3aaea3ff24"
+      "bytes": 8969,
+      "sha256": "790e8b0c2d1d89aa1b652ffac28d48f1b67530d5f6c1cd4c057f4d4c8ae91a92"
     },
     {
       "path": "prototype/src/brand.js",
@@ -3901,8 +3901,8 @@
     },
     {
       "path": "prototype/src/detail-workflow.js",
-      "bytes": 17919,
-      "sha256": "d9021fb7d1a470f4d56c68e051220c0c6ce2a208ce97e6631128a1593636802f"
+      "bytes": 18006,
+      "sha256": "b27d0bae4497f289775860140b13fbe5274656cac3f3ab942ec2a437c415f10e"
     },
     {
       "path": "prototype/src/disclosure-motion.js",
@@ -3926,8 +3926,8 @@
     },
     {
       "path": "prototype/src/godot-workflow.js",
-      "bytes": 13463,
-      "sha256": "68949d5a74ec4558b877da0ead710cdf76d9fed223a265f31a393f05a256aa26"
+      "bytes": 13526,
+      "sha256": "9f586cd6f555824b484b2442c03db8cd22765c0c5587db96962065e990888c6b"
     },
     {
       "path": "prototype/src/local-import.css",
@@ -3956,8 +3956,8 @@
     },
     {
       "path": "prototype/src/project-delivery.js",
-      "bytes": 17177,
-      "sha256": "772ee69017b634c1563d04dbe716673e69ac3db6b64f053f111306910ca18651"
+      "bytes": 17353,
+      "sha256": "ec2a93c3db80fde2d2bee4fa31143813a349c9d703df5c79acc2ecf9e7bef749"
     },
     {
       "path": "prototype/src/team-workflow.css",
@@ -3996,8 +3996,18 @@
     },
     {
       "path": "README.md",
-      "bytes": 6235,
-      "sha256": "c3caf3190727163e40393e421b94a559d137cb004006823046410d1f35cf1dc7"
+      "bytes": 6429,
+      "sha256": "fa8dc875b04b53f75b9d280757f853763befb192608f22e8b23b7bad9c8e8df0"
+    },
+    {
+      "path": "prototype/test-projects/README.md",
+      "bytes": 1043,
+      "sha256": "08a71659b57daeb0c3989342af8e5e2603cec8435f0d4336e83c7c501569902a"
+    },
+    {
+      "path": "prototype/test-projects/prepare_tiny_swords.py",
+      "bytes": 10180,
+      "sha256": "fdb37af77194dfa6cb268b412a3ada14eb61af1e7ee987ce5eef25a6dac2f35b"
     }
   ]
 }

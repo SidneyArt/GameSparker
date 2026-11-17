@@ -20,12 +20,13 @@ function linkedProjectState() {
    projects:Object.keys(engineDeliveryProfiles).map(engine=>{
     const profile=engineDeliveryProfiles[engine];
     return {
-     engine, name:'Sylva · '+profile.name,
+     engine, name:(prototypeFixture?.shortName||'Sylva')+' · '+profile.name,
      repositoryPath:'trunk/'+engine,
      mappings:[
       {id:'ui',source:DIRECTORY_ROOT+'/source/ui',target:profile.managedRoot+'/ui'},
       {id:'characters',source:DIRECTORY_ROOT+'/source/characters',target:profile.managedRoot+'/characters'},
       {id:'tilemaps',source:DIRECTORY_ROOT+'/source/tilemaps',target:profile.managedRoot+'/tilemaps'},
+      ...(prototypeFixture?[{id:'environments',source:DIRECTORY_ROOT+'/source/environments',target:profile.managedRoot+'/environments'}]:[]),
      ],
     };
    }),

@@ -5,6 +5,7 @@ AI 游戏资产创作、版本管理与引擎复用平台。当前交付为 **v0
 - [设计文档](docs/GameSparker%20设计文档.md)
 - [交互原型](prototype/GameSparker-ui.html)：下载后用浏览器打开，底部状态栏可切换创空间体验与 DGX 私有部署预览。
 - [v0.8 存档](archive/2026-11-18-v0.8/README.md)与 [v0.7 存档](archive/2026-11-17-v0.7/README.md)：保留供赛后改造。
+- [Tiny Swords 本机测试工程](prototype/test-projects/README.md)。可用自己下载的素材生成独立测试工程，预览 PNG 和 Aseprite 源文件，验证评审与 Godot 交付。
 
 ## 设计范围
 
