@@ -40,7 +40,8 @@
   --studio-muted: #a5a8b0;
   --studio-highlight: #363e4c;
   --studio-control-radius: 8px;
-  --studio-preview-radius: 12px;
+  --studio-panel-radius: 12px;
+  --asset-preview-radius: 2px;
   --studio-gutter: clamp(12px, 1.2vw, 20px);
 }
 .studio-workspace, .popover, .dialog {
@@ -109,13 +110,14 @@
 }
 .grid .asset {
   padding: 4px;
-  border-radius: calc(var(--studio-preview-radius) + 4px);
+  border-radius: calc(var(--asset-preview-radius) + 4px);
   background: #25262a;
 }
 .grid .asset:hover { background: #2c2d32; }
 .grid .asset.selected { outline-color: #87a8d5; background: #303641; }
 .grid .asset:focus-visible { outline: 2px solid #a8c7f4; }
-.grid .thumb, .ins-preview, .team-detail-art { border-radius: var(--studio-preview-radius); overflow: hidden; }
+.grid .thumb, .ins-preview, .team-detail-art,
+.version-thumb, .list-table .row-thumb { border-radius: var(--asset-preview-radius); overflow: hidden; }
 .grid .thumb { background: #2b2d31; }
 .asset-caption { padding: 9px 6px 6px; }
 .asset-name { color: var(--studio-ink); font-weight: 550; }
@@ -173,7 +175,6 @@
 .detail-version { margin-block: 3px; border-radius: 9px; border-color: transparent; }
 .detail-version:hover { background: #ffffff07; }
 .detail-version.active { background: var(--studio-highlight); border-color: #687e9c; }
-.version-thumb, .list-table .row-thumb { border-radius: 7px; overflow: hidden; }
 
 .team-controls, .bridge-selection, .model-node-summary {
   background: var(--studio-canvas);
@@ -201,7 +202,7 @@
   color: #d9e6f9;
   border-color: transparent;
 }
-.bridge-result, .bridge-history article, .model-message { border-radius: var(--studio-preview-radius); }
+.bridge-result, .bridge-history article, .model-message { border-radius: var(--studio-panel-radius); }
 .bridge-body .bridge-result { margin-inline: 0; }
 .bridge-history { padding-inline: 0; }
 .model-field > input, .team-check-panel, .team-decision-target { border-radius: var(--studio-control-radius); }
