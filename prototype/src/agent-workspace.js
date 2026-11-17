@@ -1,9 +1,9 @@
-function shell(){
+function shell(librarySnapshot=null){
  const previousLayout=capturePanelLayout();
  if(!S.detailDockInitialized){uiPanels.details=innerWidth>760&&S.view!=='delivery';S.detailDockInitialized=true;}
- const scroll=document.querySelector('.workspace-body')?.scrollTop||0;
- const directoryScroll=document.querySelector('.navigator .nav-scroll')?.scrollTop||0;
- const agentScroll=document.querySelector('#agent-panel .agent-messages');if(agentScroll?.getClientRects().length&&S.agentWorkspace)S.agentWorkspace.scrollTop=agentScroll.scrollTop;
+ const scroll=librarySnapshot?.scroll??document.querySelector('.workspace-body')?.scrollTop??0;
+ const directoryScroll=librarySnapshot?.directoryScroll??document.querySelector('.navigator .nav-scroll')?.scrollTop??0;
+ const agentScroll=document.querySelector('#agent-panel .agent-messages');if(!librarySnapshot&&agentScroll?.getClientRects().length&&S.agentWorkspace)S.agentWorkspace.scrollTop=agentScroll.scrollTop;
  const focused=document.activeElement, focusId=focused?.id, caret=focused?.selectionStart;
  if(S.view==='library'&&!S.preview){const visible=new Set(results().map(r=>r.i));S.selected=S.selected.filter(i=>visible.has(i));}
  const showNav=['library','tags'].includes(S.view)&&!S.preview;
@@ -20,7 +20,7 @@ function shell(){
 }
 
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){if(prototypeFixture)return `<footer class="global-status"><span>${esc(prototypeFixture.shortName)} · 本机测试工程</span><span class="spacer"></span><small class="prototype-status">本地素材库</small></footer>`;return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.11</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
+function workspaceStatus(){if(currentAssetLibrary().id!=='sylva')return `<footer class="global-status"><span>${esc(currentAssetLibrary().title)} · ${esc(currentAssetLibrary().detail)}</span><span class="spacer"></span><small class="prototype-status">本地素材库</small></footer>`;return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.11</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
 
 
 function agentRailControls(){
@@ -172,7 +172,7 @@ function library(){
 
 function toolbar(title,actions=''){return `<div class="content-toolbar"><div class="crumb"><span>${title}</span></div><span class="spacer"></span>${actions}</div>`;}
 
-function setView(v){if(v==='versions'){openVersions();showDetailTab('versions');return;}closePop();S.workspaceSelections??={};if(!S.preview)S.workspaceSelections[S.view]=[...S.selected];S.returnContext=null;S.view=v;S.preview=false;S.insTab='info';S.compare=false;uiPanels.navigation=false;uiPanels.details=['team','models','godot'].includes(v);if(S.workspaceSelections[v])S.selected=S.workspaceSelections[v].filter(i=>assets[i]);if(v==='team'&&!teamItems().some(r=>r.index===S.selected[0]))S.selected=[1];if(['godot','models'].includes(v))S.openToolTabs=[...new Set([...(S.openToolTabs||[]),v])];shell();}
+function setView(v){if(v==='versions'){openVersions();showDetailTab('versions');return;}closePop();S.workspaceSelections??={};if(!S.preview)S.workspaceSelections[S.view]=[...S.selected];S.returnContext=null;S.view=v;S.preview=false;S.insTab='info';S.compare=false;uiPanels.navigation=false;uiPanels.details=['team','models','godot'].includes(v);if(S.workspaceSelections[v])S.selected=S.workspaceSelections[v].filter(i=>assets[i]);if(v==='team'){const rows=teamItems();if(!rows.some(r=>r.index===S.selected[0]))S.selected=rows.length?[rows[0].index]:[];}if(['godot','models'].includes(v))S.openToolTabs=[...new Set([...(S.openToolTabs||[]),v])];shell();}
 
 function toggleDetails(){uiPanels.navigation=false;uiPanels.details=!uiPanels.details;uiPanels.hidden=!uiPanels.details;shell();}
 

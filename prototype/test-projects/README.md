@@ -1,12 +1,20 @@
 # Tiny Swords 本机测试工程
 
-使用 Python 3.10+ 和 Node.js，从自己下载的三个压缩包生成独立的 GameSparker 测试工程。在包含 `build.mjs` 的目录运行以下命令。
+使用 Python 3.10+ 和 Node.js，从自己下载的三个压缩包生成 Tiny Swords 测试工程。在包含 `build.mjs` 的目录运行以下命令。
 
 ```sh
 python test-projects/prepare_tiny_swords.py "/path/to/downloads" "/path/to/tiny-swords-test"
 ```
 
-在浏览器打开输出目录的 `GameSparker-ui.html`。保留同目录的 `game_project`，页面会从这一目录读取真实素材。目录整理见 `catalog.json`，逐项保留压缩包、原始路径、尺寸与 SHA-256。Aseprite 文件保留原始内容，在有对应 PNG 时显示该 PNG 作为预览。
+在 GameSparker 左侧资产库点项目名，选择 Tiny Swords。服务器上的通用原型首次会提示选择刚生成的文件夹，浏览器直接读取里面的 `catalog.json` 和 `game_project`。载入后可从同一处切回 Sylva，或选择「新建资产库」。各库的导入、筛选和草稿保存在当前页面会话。
+
+也可将本机目录预置到同一个可切换的原型入口。
+
+```sh
+node build.mjs --with-test-project "/path/to/tiny-swords-test/catalog.json" "/path/to/GameSparker-ui.html"
+```
+
+保留测试工程的目录位置。其自带的 `GameSparker-ui.html` 会直接打开 Tiny Swords，并提供相同的切换菜单。目录整理见 `catalog.json`，逐项保留压缩包、原始路径、尺寸与 SHA-256。Aseprite 文件保留原始内容，在有对应 PNG 时显示该 PNG 作为预览。
 
 按素材类型浏览目录，按免费包、敌人包或旧版筛选。工程预置四条评审与桥接记录，用于测试版本、大图批注和 Godot 交付清单。
 
