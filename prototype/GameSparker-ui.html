@@ -752,7 +752,7 @@ button.active { color: #b9d1f5; }
 .directory-row:hover{background:#ffffff05}.directory-row.active{background:#333d4a;color:#dce8f7}
 .directory-chevron,.directory-chevron-placeholder{width:17px;flex:none;min-width:17px;display:inline-flex;justify-content:center;align-items:center}
 .directory-chevron{height:29px;min-height:29px;padding:0;font-size:12px;color:#9aa6b5}
-.directory-select{padding:0 5px 0 0;height:31px;min-height:31px;min-width:0;flex:1;justify-content:flex-start;gap:5px;font-size:12px}
+.directory-select{padding:0 5px 0 0;height:31px;min-height:31px;min-width:0;flex:1;justify-content:flex-start;gap:5px;font-size:12px;user-select:none}
 .directory-select>.icon{width:13px;height:13px;color:#a6b3c4}.directory-select>span:not(.directory-count){white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;text-align:left}
 .directory-count{margin-left:auto;flex:none;min-width:16px;text-align:right;font-size:12px;color:#8f9aa8}
 .directory-select:focus-visible,.directory-chevron:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
@@ -3347,23 +3347,34 @@ function directoryCount(path){return assets.filter(a=>directoryContains(path,a))
 function directoryScopeActive(){return S.scope===DIRECTORY_ROOT||S.scope.startsWith(DIRECTORY_ROOT+'/');}
 function directoryResults(rows){return directoryScopeActive()?rows.filter(({a})=>assetDirectoryPath(a)===S.scope):rows;}
 function directoryExpanded(path){S.directoryExpanded??={[DIRECTORY_ROOT]:true,[DIRECTORY_ROOT+'/design']:true,[DIRECTORY_ROOT+'/source']:true};return !!S.directoryExpanded[path];}
-function directoryToggle(path){if(!directoryTree().includes(path))return;const expanded=directoryExpanded(path);S.directoryExpanded[path]=!expanded;shell();}
-
-function directorySetScope(path){
+function directorySetScope(path,keepNavigation=false){
  if(!directoryTree().includes(path)){toast('目录不存在');return false;}
  S.directoryMode='library';S.scope=path;S.view='library';S.preview=false;S.compare=false;S.returnContext=null;
  const parts=path.split('/');for(let i=1;i<parts.length;i++){S.directoryExpanded??={};S.directoryExpanded[parts.slice(0,i).join('/')]=true;}
- if(typeof uiPanels!=='undefined'){uiPanels.navigation=false;if(innerWidth<=1399)uiPanels.details=false;}
+ if(!keepNavigation)uiPanels.navigation=false;
+ if(innerWidth<=1399)uiPanels.details=false;
  closePop();shell();
  document.getElementById('library-scroll').scrollTop=0;
  return true;
+}
+
+function directorySelect(event,button){
+ const path=button.dataset.directoryPath;
+ const canExpand=button.parentElement.querySelector('.directory-chevron')!==null;
+ // The first click redraws the tree, so use the browser's click count.
+ if(canExpand&&event.detail===2&&S.scope===path){
+  if(!directoryExpanded(path))directoryToggle(path);
+  return;
+ }
+ const keepNavigation=canExpand&&event.detail>0&&event.pointerType!=='touch';
+ directorySetScope(path,keepNavigation);
 }
 
 function directoryNode(path,depth=0){
  const children=directoryChildren(path),expanded=directoryExpanded(path),selected=S.scope===path&&S.view==='library',name=path.split('/').at(-1),count=directoryCount(path);
  return '<div class="directory-item"><div class="directory-row '+(selected?'active':'')+'" style="--directory-depth:'+depth+'">'+
  (children.length?'<button class="directory-chevron" aria-label="'+(expanded?'收起':'展开')+' '+path+'" aria-expanded="'+expanded+'" onclick="directoryToggle(\''+path+'\')">'+(expanded?'▾':'▸')+'</button>':'<span class="directory-chevron-placeholder"></span>')+
- '<button class="directory-select" aria-label="打开目录 '+path+'" aria-current="'+(selected?'page':'false')+'" title="'+path+'" onclick="directorySetScope(\''+path+'\')">'+icon('folder')+'<span>'+name+'</span><span class="directory-count" title="包含下级的资源数">'+count+'</span></button></div>'+
+ '<button class="directory-select" data-directory-path="'+path+'" aria-label="打开目录 '+path+'" aria-current="'+(selected?'page':'false')+'" title="'+path+(children.length&&!expanded?' · 双击展开':'')+'" onclick="directorySelect(event,this)">'+icon('folder')+'<span>'+name+'</span><span class="directory-count" title="包含下级的资源数">'+count+'</span></button></div>'+
  (children.length&&expanded?'<div class="directory-children">'+children.map(p=>directoryNode(p,depth+1)).join('')+'</div>':'')+'</div>';
 }
 
@@ -3946,6 +3957,7 @@ function shell(){
  const previousLayout=capturePanelLayout();
  if(!S.detailDockInitialized){uiPanels.details=innerWidth>760&&S.view!=='delivery';S.detailDockInitialized=true;}
  const scroll=document.querySelector('.workspace-body')?.scrollTop||0;
+ const directoryScroll=document.querySelector('.navigator .nav-scroll')?.scrollTop||0;
  const agentScroll=document.querySelector('.agent-messages');if(agentScroll&&S.agentWorkspace)S.agentWorkspace.scrollTop=agentScroll.scrollTop;
  const focused=document.activeElement, focusId=focused?.id, caret=focused?.selectionStart;
  if(S.view==='library'&&!S.preview){const visible=new Set(results().map(r=>r.i));S.selected=S.selected.filter(i=>visible.has(i));}
@@ -3954,6 +3966,7 @@ function shell(){
  const wc=['studio-workspace',showNav?'with-directory':'without-directory',uiPanels.details?'details-open':'',uiPanels.navigation?'directory-open':'',S.preview?'asset-preview':''].filter(Boolean).join(' ');
  app.innerHTML=utilityRail()+agentPanel()+`<section class="${wc}" aria-label="资产工作区">${workspaceTabs()}${navigator()}<main class="main" id="main">${main()}</main>${S.view==='delivery'?'':inspector()}<button class="workspace-backdrop" aria-label="关闭工作区侧栏" onclick="closePanels()"></button></section><button class="agent-backdrop" aria-label="关闭 Agent 面板" onclick="agentToggle()"></button>${workspaceStatus()}`;
  const next=document.querySelector('.workspace-body');if(next)next.scrollTop=scroll;
+ const directory=document.querySelector('.navigator .nav-scroll');if(directory)directory.scrollTop=directoryScroll;
  document.querySelector('.nav-top')?.insertAdjacentHTML('beforeend','<button class="nav-dismiss icon-only" aria-label="关闭目录" onclick="closePanels()">×</button>');
  bindPreview();bindAgentPanel();bindAgentResize();
  animatePanelLayout(previousLayout);
@@ -3963,7 +3976,7 @@ function shell(){
 
 function sidebarCollapseIcon(){return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m7-12-4 4 4 4"/></svg>';}
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.6</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
+function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.7</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
 
 
 function agentRailControls(){

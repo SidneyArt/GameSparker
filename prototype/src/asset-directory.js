@@ -46,23 +46,34 @@ function directoryCount(path){return assets.filter(a=>directoryContains(path,a))
 function directoryScopeActive(){return S.scope===DIRECTORY_ROOT||S.scope.startsWith(DIRECTORY_ROOT+'/');}
 function directoryResults(rows){return directoryScopeActive()?rows.filter(({a})=>assetDirectoryPath(a)===S.scope):rows;}
 function directoryExpanded(path){S.directoryExpanded??={[DIRECTORY_ROOT]:true,[DIRECTORY_ROOT+'/design']:true,[DIRECTORY_ROOT+'/source']:true};return !!S.directoryExpanded[path];}
-function directoryToggle(path){if(!directoryTree().includes(path))return;const expanded=directoryExpanded(path);S.directoryExpanded[path]=!expanded;shell();}
-
-function directorySetScope(path){
+function directorySetScope(path,keepNavigation=false){
  if(!directoryTree().includes(path)){toast('目录不存在');return false;}
  S.directoryMode='library';S.scope=path;S.view='library';S.preview=false;S.compare=false;S.returnContext=null;
  const parts=path.split('/');for(let i=1;i<parts.length;i++){S.directoryExpanded??={};S.directoryExpanded[parts.slice(0,i).join('/')]=true;}
- if(typeof uiPanels!=='undefined'){uiPanels.navigation=false;if(innerWidth<=1399)uiPanels.details=false;}
+ if(!keepNavigation)uiPanels.navigation=false;
+ if(innerWidth<=1399)uiPanels.details=false;
  closePop();shell();
  document.getElementById('library-scroll').scrollTop=0;
  return true;
+}
+
+function directorySelect(event,button){
+ const path=button.dataset.directoryPath;
+ const canExpand=button.parentElement.querySelector('.directory-chevron')!==null;
+ // The first click redraws the tree, so use the browser's click count.
+ if(canExpand&&event.detail===2&&S.scope===path){
+  if(!directoryExpanded(path))directoryToggle(path);
+  return;
+ }
+ const keepNavigation=canExpand&&event.detail>0&&event.pointerType!=='touch';
+ directorySetScope(path,keepNavigation);
 }
 
 function directoryNode(path,depth=0){
  const children=directoryChildren(path),expanded=directoryExpanded(path),selected=S.scope===path&&S.view==='library',name=path.split('/').at(-1),count=directoryCount(path);
  return '<div class="directory-item"><div class="directory-row '+(selected?'active':'')+'" style="--directory-depth:'+depth+'">'+
  (children.length?'<button class="directory-chevron" aria-label="'+(expanded?'收起':'展开')+' '+path+'" aria-expanded="'+expanded+'" onclick="directoryToggle(\''+path+'\')">'+(expanded?'▾':'▸')+'</button>':'<span class="directory-chevron-placeholder"></span>')+
- '<button class="directory-select" aria-label="打开目录 '+path+'" aria-current="'+(selected?'page':'false')+'" title="'+path+'" onclick="directorySetScope(\''+path+'\')">'+icon('folder')+'<span>'+name+'</span><span class="directory-count" title="包含下级的资源数">'+count+'</span></button></div>'+
+ '<button class="directory-select" data-directory-path="'+path+'" aria-label="打开目录 '+path+'" aria-current="'+(selected?'page':'false')+'" title="'+path+(children.length&&!expanded?' · 双击展开':'')+'" onclick="directorySelect(event,this)">'+icon('folder')+'<span>'+name+'</span><span class="directory-count" title="包含下级的资源数">'+count+'</span></button></div>'+
  (children.length&&expanded?'<div class="directory-children">'+children.map(p=>directoryNode(p,depth+1)).join('')+'</div>':'')+'</div>';
 }
 
