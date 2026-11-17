@@ -1,0 +1,427 @@
+{
+  "passed": 4,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "Directory spans top to bottom with Agent expanded or collapsed",
+      "status": "passed"
+    },
+    {
+      "name": "Dragging the directory edge moves tabs and assets while details stay docked",
+      "status": "passed"
+    },
+    {
+      "name": "Tablet directory stays top aligned and tool pages reclaim its column",
+      "status": "passed"
+    },
+    {
+      "name": "Mobile directory drawer starts at top and returns to usable assets",
+      "status": "passed"
+    }
+  ],
+  "layouts": [
+    {
+      "width": 1600,
+      "nav": {
+        "left": 392,
+        "right": 588,
+        "top": 0,
+        "bottom": 928,
+        "width": 196,
+        "height": 928
+      },
+      "tabs": {
+        "left": 588,
+        "right": 1600,
+        "top": 0,
+        "bottom": 54,
+        "width": 1012,
+        "height": 54
+      },
+      "main": {
+        "left": 588,
+        "right": 1280,
+        "top": 54,
+        "bottom": 928,
+        "width": 692,
+        "height": 874
+      },
+      "details": {
+        "left": 1280,
+        "right": 1600,
+        "top": 54,
+        "bottom": 928,
+        "width": 320,
+        "height": 874
+      },
+      "workspace": {
+        "left": 392,
+        "right": 1600,
+        "top": 0,
+        "bottom": 928,
+        "width": 1208,
+        "height": 928
+      },
+      "overflow": false,
+      "label": "1600-expanded"
+    },
+    {
+      "width": 1600,
+      "nav": {
+        "left": 104,
+        "right": 300,
+        "top": 0,
+        "bottom": 928,
+        "width": 196,
+        "height": 928
+      },
+      "tabs": {
+        "left": 300,
+        "right": 1600,
+        "top": 0,
+        "bottom": 54,
+        "width": 1300,
+        "height": 54
+      },
+      "main": {
+        "left": 300,
+        "right": 1280,
+        "top": 54,
+        "bottom": 928,
+        "width": 980,
+        "height": 874
+      },
+      "details": {
+        "left": 1280,
+        "right": 1600,
+        "top": 54,
+        "bottom": 928,
+        "width": 320,
+        "height": 874
+      },
+      "workspace": {
+        "left": 104,
+        "right": 1600,
+        "top": 0,
+        "bottom": 928,
+        "width": 1496,
+        "height": 928
+      },
+      "overflow": false,
+      "label": "1600-collapsed"
+    },
+    {
+      "width": 1600,
+      "nav": {
+        "left": 104,
+        "right": 300,
+        "top": 0,
+        "bottom": 928,
+        "width": 196,
+        "height": 928
+      },
+      "tabs": {
+        "left": 300,
+        "right": 1600,
+        "top": 0,
+        "bottom": 54,
+        "width": 1300,
+        "height": 54
+      },
+      "main": {
+        "left": 300,
+        "right": 1280,
+        "top": 54,
+        "bottom": 928,
+        "width": 980,
+        "height": 874
+      },
+      "details": {
+        "left": 1280,
+        "right": 1600,
+        "top": 54,
+        "bottom": 928,
+        "width": 320,
+        "height": 874
+      },
+      "workspace": {
+        "left": 104,
+        "right": 1600,
+        "top": 0,
+        "bottom": 928,
+        "width": 1496,
+        "height": 928
+      },
+      "overflow": false,
+      "label": "before-drag"
+    },
+    {
+      "width": 1600,
+      "nav": {
+        "left": 104,
+        "right": 390,
+        "top": 0,
+        "bottom": 928,
+        "width": 286,
+        "height": 928
+      },
+      "tabs": {
+        "left": 390,
+        "right": 1600,
+        "top": 0,
+        "bottom": 54,
+        "width": 1210,
+        "height": 54
+      },
+      "main": {
+        "left": 390,
+        "right": 1280,
+        "top": 54,
+        "bottom": 928,
+        "width": 890,
+        "height": 874
+      },
+      "details": {
+        "left": 1280,
+        "right": 1600,
+        "top": 54,
+        "bottom": 928,
+        "width": 320,
+        "height": 874
+      },
+      "workspace": {
+        "left": 104,
+        "right": 1600,
+        "top": 0,
+        "bottom": 928,
+        "width": 1496,
+        "height": 928
+      },
+      "overflow": false,
+      "label": "after-drag"
+    },
+    {
+      "width": 1280,
+      "nav": {
+        "left": 372,
+        "right": 560,
+        "top": 0,
+        "bottom": 928,
+        "width": 188,
+        "height": 928
+      },
+      "tabs": {
+        "left": 560,
+        "right": 1280,
+        "top": 0,
+        "bottom": 54,
+        "width": 720,
+        "height": 54
+      },
+      "main": {
+        "left": 560,
+        "right": 1280,
+        "top": 54,
+        "bottom": 928,
+        "width": 720,
+        "height": 874
+      },
+      "details": null,
+      "workspace": {
+        "left": 372,
+        "right": 1280,
+        "top": 0,
+        "bottom": 928,
+        "width": 908,
+        "height": 928
+      },
+      "overflow": false,
+      "label": "1280-directory"
+    },
+    {
+      "width": 1280,
+      "nav": null,
+      "tabs": {
+        "left": 372,
+        "right": 1280,
+        "top": 0,
+        "bottom": 54,
+        "width": 908,
+        "height": 54
+      },
+      "main": {
+        "left": 372,
+        "right": 960,
+        "top": 54,
+        "bottom": 928,
+        "width": 588,
+        "height": 874
+      },
+      "details": {
+        "left": 960,
+        "right": 1280,
+        "top": 54,
+        "bottom": 928,
+        "width": 320,
+        "height": 874
+      },
+      "workspace": {
+        "left": 372,
+        "right": 1280,
+        "top": 0,
+        "bottom": 928,
+        "width": 908,
+        "height": 928
+      },
+      "overflow": false,
+      "label": "1280-team"
+    },
+    {
+      "width": 980,
+      "nav": {
+        "left": 104,
+        "right": 292,
+        "top": 0,
+        "bottom": 928,
+        "width": 188,
+        "height": 928
+      },
+      "tabs": {
+        "left": 292,
+        "right": 980,
+        "top": 0,
+        "bottom": 54,
+        "width": 688,
+        "height": 54
+      },
+      "main": {
+        "left": 292,
+        "right": 980,
+        "top": 54,
+        "bottom": 928,
+        "width": 688,
+        "height": 874
+      },
+      "details": null,
+      "workspace": {
+        "left": 104,
+        "right": 980,
+        "top": 0,
+        "bottom": 928,
+        "width": 876,
+        "height": 928
+      },
+      "overflow": false,
+      "label": "980-directory"
+    },
+    {
+      "width": 980,
+      "nav": null,
+      "tabs": {
+        "left": 104,
+        "right": 980,
+        "top": 0,
+        "bottom": 54,
+        "width": 876,
+        "height": 54
+      },
+      "main": {
+        "left": 104,
+        "right": 660,
+        "top": 54,
+        "bottom": 928,
+        "width": 556,
+        "height": 874
+      },
+      "details": {
+        "left": 660,
+        "right": 980,
+        "top": 54,
+        "bottom": 928,
+        "width": 320,
+        "height": 874
+      },
+      "workspace": {
+        "left": 104,
+        "right": 980,
+        "top": 0,
+        "bottom": 928,
+        "width": 876,
+        "height": 928
+      },
+      "overflow": false,
+      "label": "980-team"
+    },
+    {
+      "width": 560,
+      "nav": {
+        "left": 104,
+        "right": 344,
+        "top": 0,
+        "bottom": 808,
+        "width": 240,
+        "height": 808
+      },
+      "tabs": {
+        "left": 104,
+        "right": 560,
+        "top": 0,
+        "bottom": 54,
+        "width": 456,
+        "height": 54
+      },
+      "main": {
+        "left": 104,
+        "right": 560,
+        "top": 54,
+        "bottom": 808,
+        "width": 456,
+        "height": 754
+      },
+      "details": null,
+      "workspace": {
+        "left": 104,
+        "right": 560,
+        "top": 0,
+        "bottom": 808,
+        "width": 456,
+        "height": 808
+      },
+      "overflow": false,
+      "label": "560-directory"
+    },
+    {
+      "width": 560,
+      "nav": null,
+      "tabs": {
+        "left": 104,
+        "right": 560,
+        "top": 0,
+        "bottom": 54,
+        "width": 456,
+        "height": 54
+      },
+      "main": {
+        "left": 104,
+        "right": 560,
+        "top": 54,
+        "bottom": 808,
+        "width": 456,
+        "height": 754
+      },
+      "details": null,
+      "workspace": {
+        "left": 104,
+        "right": 560,
+        "top": 0,
+        "bottom": 808,
+        "width": 456,
+        "height": 808
+      },
+      "overflow": false,
+      "label": "560-assets"
+    }
+  ],
+  "errors": [],
+  "networkRequests": []
+}
