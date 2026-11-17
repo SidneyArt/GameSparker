@@ -83,12 +83,13 @@ function resourceVersions(){
 }
 
 const statusBadge=s=>`<span class="badge ${s==='已发布'||s==='已通过'?'ok':s==='待修改'?'warn':s==='待评审'?'blue':''}">${s}</span>`;
-function artwork(a,index=0,v=4){
+function artwork(a,index=0,v=4,channelMask=null){
  const file=a.localFile;
  if(!file)return art(a.kind,v);
  if(['ASEPRITE','MD'].includes(a.format)&&!file.previewUrl)return art('doc',v);
  const width=file.previewWidth||file.width,height=file.previewHeight||file.height;
- return `<svg class="imported-artwork" aria-hidden="true" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet"><image href="${esc(file.previewUrl||file.url)}" width="${width}" height="${height}"/></svg>`;
+ const filter=channelMask===null?'':`<defs><filter id="preview-channel-filter" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB"><feColorMatrix id="preview-channel-matrix" type="matrix" values="${previewChannelMatrix(channelMask)}"/></filter></defs>`;
+ return `<svg class="imported-artwork" aria-hidden="true" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet">${filter}<image href="${esc(file.previewUrl||file.url)}" width="${width}" height="${height}" ${channelMask!==null&&channelMask!==15?'filter="url(#preview-channel-filter)"':''}/></svg>`;
 }
 const railItems=[['library','image','资产库'],['team','team','团队协作'],['godot','box','Godot 桥接'],['models','cpu','模型中心']];
 function navlink(label,ic,count,action,sub=false,on=false){return `<div class="nav-link ${sub?'sub':''} ${on?'active':''}" role="button" tabindex="0" onclick="${action}" onkeydown="if(event.key==='Enter'){${action}}">${icon(ic)}<span class="truncate">${label}</span>${count!==undefined?`<span class="nav-count">${count}</span>`:''}</div>`;}
