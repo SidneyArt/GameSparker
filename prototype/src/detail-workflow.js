@@ -4,10 +4,10 @@ function openPreview(i=S.selected[0]){
  if(!assets[i])return;
  if(!S.preview&&!S.returnContext)S.returnContext={view:S.view,label:S.view==='team'?'返回团队协作':S.view==='godot'?'返回 Godot 桥接':'返回资产库',scroll:document.querySelector('.workspace-body')?.scrollTop||0};
  const version=S.view==='team'?teamRows.find(r=>r[7]===i)?.[2]:assets[i].version;
- S.selected=[i];S.preview=true;S.view='library';S.insTab='info';S.zoom=100;S.rotation=0;S.panX=0;S.panY=0;S.previewVersion=version||active().version;S.compare=false;S.compareMode='side';S.annotationTool='';loadAnnotations();closePop();shell();
+ S.selected=[i];S.preview=true;S.view='library';S.insTab='info';S.zoom=100;S.rotation=0;S.panX=0;S.panY=0;S.previewVersion=version||active().version;S.compare=false;S.compareMode='side';S.annotationTool='';loadAnnotations();closePop();uiPanels.details=true;shell();
 }
 
-function closePreview(){const origin=S.returnContext;S.preview=false;S.compare=false;S.insTab='info';S.annotationTool='';S.view=origin?.view||'library';S.returnContext=null;uiPanels.details=false;closePop();shell();document.querySelector('.workspace-body')?.scrollTo(0,origin?.scroll||0);}
+function closePreview(){const origin=S.returnContext;S.preview=false;S.compare=false;S.insTab='info';S.annotationTool='';S.view=origin?.view||'library';S.returnContext=null;uiPanels.details=!!origin&&origin.view!=='library';closePop();shell();document.querySelector('.workspace-body')?.scrollTo(0,origin?.scroll||0);}
 
 function preview(){
  const a=contextAsset();if(S.compare)return compareDetail();
@@ -24,7 +24,7 @@ function assetInfo(){
  <div class="info-label">标签</div><div class="tag-chips">${a.tags.map(t=>`<span class="tag-chip">${esc(t)}<button aria-label="按标签${esc(t)}查找" onclick="quickTag('${esc(t)}')">⌕</button></span>`).join('')}<button class="tag-add" onclick="openTagEditor(this)">＋ 添加标签</button></div>
  <div class="info-label">描述</div><textarea class="info-description" aria-label="资源描述" placeholder="添加资源描述" onchange="editDescription(this.value)">${esc(a.description)}</textarea>
  <div class="info-label">颜色与评分</div><div class="color-strip">${(assetPalettes[a.kind]||assetPalettes.box).map(([c,label])=>`<button class="swatch" style="background:${c}" title="${label} ${c}" aria-label="按相似颜色查找" onclick="setFilter('color','${label}')"></button>`).join('')}</div><div class="rating">${[1,2,3,4,5].map(v=>`<button class="${a.rating>=v?'on':''}" aria-label="评为${v}星" onclick="rate(${v})">★</button>`).join('')}<span class="spacer"></span><button class="fav ${a.mark?'on':''}" aria-label="收藏资源" onclick="toggleFavorite(${S.selected[0]})">${icon('bookmark')}</button></div>
- <details class="detail-group" open><summary>文件信息</summary>${[['尺寸／规格',a.dim],['大小',a.size],['负责人',a.author],['资源 ID',a.id]].map(([k,v])=>`<div class="info-row"><span>${k}</span><span class="value">${esc(v)}</span></div>`).join('')}</details>
+ <details class="detail-group" open><summary>文件信息</summary><div class="asset-source-path">${esc(assetSourcePath(a,S.selected[0]))}</div>${[['尺寸／规格',a.dim],['大小',a.size],['负责人',a.author],['资源 ID',a.id]].map(([k,v])=>`<div class="info-row"><span>${k}</span><span class="value">${esc(v)}</span></div>`).join('')}</details>
  <details class="detail-group"><summary>来源与引用</summary><div class="info-row"><span>版本存储</span><span>内置版本库</span></div><button class="small-link" onclick="assetBindings()">查看引用关系</button></details>`;
 }
 
