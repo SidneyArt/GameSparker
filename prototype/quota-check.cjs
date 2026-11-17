@@ -7,10 +7,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-
 const { chromium } = require(process.env.GAMESPARKER_PLAYWRIGHT || 'playwright');
 const prototype = path.resolve(__dirname, 'GameSparker-ui.html');
-const resultPath = path.resolve(__dirname, '.qa/quota-qa.json');
+fs.mkdirSync(path.resolve(__dirname,'.qa'), {recursive:true});
+const resultPath = path.resolve(__dirname, '.qa', 'quota-qa.json');
 const MiB = 1024 * 1024;
 const results = [];
 const network = [];
@@ -36,6 +36,7 @@ const layouts = [];
     await page.waitForFunction(() => window.gs?.createDemoCandidate);
   };
   const snapshot = () => page.evaluate(() => ({ assets: gs.getAssets(), quota: gs.quota(), selected: [...gs.state.selected] }));
+  const click = name => page.getByRole('button',{name,exact:true}).click();
   const check = async (name, test) => {
     try { await test(); results.push({ name, status: 'passed' }); }
     catch (error) { results.push({ name, status: 'failed', error: error.stack || String(error) }); }
@@ -51,21 +52,35 @@ const layouts = [];
       assert(data.quota.expiresAt - data.now > 23.99 * 3600000 && data.quota.expiresAt - data.now <= 24 * 3600000);
     });
 
-    await check('visible import demo actually creates a 2 MiB candidate', async () => {
+    await check('image intake preserves pixels, charges actual bytes and skips identical files', async () => {
       await fresh();
       const before = await snapshot();
+      const base64 = await page.evaluate(() => {
+        const canvas = document.createElement('canvas'); canvas.width = 12; canvas.height = 8;
+        const ctx = canvas.getContext('2d'); ctx.fillStyle = '#dc7033'; ctx.fillRect(0,0,12,8);
+        return canvas.toDataURL('image/png').split(',')[1];
+      });
+      const buffer = Buffer.from(base64, 'base64');
       await page.getByRole('button', { name: '导入素材', exact: true }).click();
-      await page.getByRole('button', { name: '添加占用示例', exact: true }).click();
+      await page.getByLabel('选择素材文件').setInputFiles({ name:'painted-icon.png', mimeType:'image/png', buffer });
+      await page.getByRole('button', {name:'导入 1 项',exact:true}).click();
+      await page.getByRole('dialog',{name:'导入素材'}).waitFor({state:'hidden'});
       const after = await snapshot();
       assert.equal(after.assets.length, before.assets.length + 1);
-      assert.equal(after.quota.bytes, 2 * MiB);
+      assert.equal(after.quota.bytes, buffer.length);
       assert.equal(after.quota.aiUsed, 0);
       assert.equal(after.quota.events.length, 1);
       assert.deepEqual(after.assets.slice(0, before.assets.length), before.assets, 'shared samples must remain unchanged');
       const candidate = after.assets[after.selected[0]];
       assert(candidate._project && candidate.status === '草稿' && candidate.version === 'V1');
       assert.equal(candidate.projectVersions.length, 1);
-      assert.match(await page.getByRole('button', { name: '查看体验额度', exact: true }).innerText(), /2\.0\s*\/\s*100 MiB/);
+      assert.equal(candidate.dim,'12 × 8'); assert.equal(candidate.localFile.name,'painted-icon.png');
+      await page.getByRole('button', {name:'导入素材', exact:true}).click();
+      await page.getByLabel('选择素材文件').setInputFiles({name:'renamed.png',mimeType:'image/png',buffer});
+      await page.getByRole('button', {name:'导入 1 项',exact:true}).click();
+      await page.getByRole('dialog',{name:'导入素材'}).waitFor({state:'hidden'});
+      const duplicate = await snapshot();
+      assert.equal(duplicate.quota.bytes,buffer.length); assert.equal(duplicate.assets.length,after.assets.length);
     });
 
     await check('single file greater than 10 MiB rejects without partial writes', async () => {
@@ -102,36 +117,45 @@ const layouts = [];
       assert.deepEqual(asset.projectVersions.map(v => v.id), ['V1', 'V2', 'V3', 'V4', 'V5']);
       assert.equal(before.quota.bytes, 10 * MiB, 'all five versions must count, without replacing prior usage');
       assert.deepEqual(before.assets[0], sample);
-      assert.equal(await page.evaluate(() => gs.createDemoCandidate({ ai: true })), false);
+      assert.equal(await page.evaluate(() => gs.createDemoCandidate()), false);
       assert.deepEqual(await snapshot(), before);
       assert.match(await page.locator('#toast').innerText(), /5 个项目版本/);
+      assert.equal(await page.evaluate(() => gs.createDemoCandidate({ai:true})),true);
+      const derived = await snapshot(), portrait = derived.assets[derived.selected[0]];
+      assert.notEqual(portrait.id,asset.id); assert.equal(portrait.version,'V1');
+      assert.equal(portrait.origin.asset,asset.id);
+      assert.deepEqual(derived.assets[before.selected[0]],asset);
     });
 
-    await check('organization preview keeps metadata work separate from image creation', async () => {
+    await check('metadata review charges only after confirmation without creating a file version', async () => {
       await fresh();
       const before = await snapshot();
-      await page.getByRole('button', { name: 'AI 整理', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: 'AI 整理方案预览', exact: true });
-      assert.match(await dialog.innerText(), /命名、描述、分类和标签/);
-      assert.match(await dialog.innerText(), /未执行真实 AI/);
+      await click('整理资源标签'); await click('发送 Agent 需求'); await click('演示检查');
+      await page.locator('.agent-suggestions summary').click();
+      assert.match(await page.locator('.agent-suggestions').innerText(), /标签[\s\S]*描述/);
       assert.deepEqual(await snapshot(), before);
-      await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+      await click('确认应用建议');
+      const after = await snapshot();
+      assert.equal(after.assets.length,before.assets.length);
+      assert.equal(after.assets[0].version,before.assets[0].version);
+      assert.notEqual(after.assets[0].description,before.assets[0].description);
+      assert.equal(after.quota.aiUsed,1); assert(after.quota.bytes>0&&after.quota.bytes<MiB);
     });
 
     await check('visible AI task demo uses three tasks and fourth task rejects atomically', async () => {
       await fresh();
       for (let i = 0; i < 3; i++) {
-        await page.getByRole('button', { name: 'AI 创作', exact: true }).click();
-        const dialog = page.getByRole('dialog', { name: '核心创作流程预览', exact: true });
-        assert.match(await dialog.innerText(), /未运行真实 AI/);
-        await dialog.getByRole('button', { name: '演示流程并保存候选', exact: true }).click();
+        await page.getByLabel('Agent 需求',{exact:true}).fill('制作头像候选 '+(i+1));
+        await click('发送 Agent 需求'); await click('演示检查'); await click('按反馈修正方案'); await click('重新检查');
+        assert.equal((await snapshot()).quota.aiUsed,i);
+        await click('确认保存候选');
       }
       const before = await snapshot();
       assert.equal(before.quota.aiUsed, 3);
       assert.equal(before.quota.bytes, 6 * MiB);
-      assert.equal(await page.evaluate(() => gs.createDemoCandidate({ ai: true })), false);
+      await page.getByLabel('Agent 需求',{exact:true}).fill('制作第四个头像'); await click('发送 Agent 需求');
       assert.deepEqual(await snapshot(), before);
-      assert.match(await page.locator('#toast').innerText(), /3 次 AI/);
+      assert.match(await page.locator('.agent-error').innerText(), /3 次 AI/);
     });
 
     await check('cross-instance manifest import, deduplication, invalid-batch rejection', async () => {
@@ -163,8 +187,8 @@ const layouts = [];
       const before = await snapshot();
       assert.equal(await page.evaluate(() => gs.createDemoCandidate({ ai: true })), false);
       assert.deepEqual(await snapshot(), before);
-      assert.match(await page.getByRole('button', { name: '查看体验额度', exact: true }).innerText(), /已到期/);
-      await page.getByRole('button', { name: '查看体验额度', exact: true }).click();
+      assert.match(await page.getByRole('button',{name:'查看体验额度'}).innerText(), /已到期/);
+      await click('查看体验额度');
       const downloadEvent = page.waitForEvent('download');
       await page.getByRole('button', { name: '导出项目示例清单', exact: true }).click();
       const download = await downloadEvent;
@@ -220,7 +244,8 @@ const layouts = [];
       await page.evaluate(() => gs.setEdition('local'));
       const localInitial = await snapshot();
       assert.equal(localInitial.assets.filter(a => a._project).length, 0);
-      assert.equal(await page.getByRole('button', { name: '查看体验额度', exact: true }).count(), 0);
+      assert(!/100 MiB|AI\s*\d\s*\/\s*3|24 小时内到期/.test(await page.locator('.global-status').innerText()));
+      assert.match(await page.locator('.global-status').innerText(),/DGX 私有工作区/);
       for (let i = 0; i < 6; i++) assert.equal(await page.evaluate(bytes => gs.createDemoCandidate({ bytes, ai: true }), 11 * MiB), true, 'private preview must not inherit the five-version cloud limit');
       const local = await snapshot();
       assert.equal(local.assets[local.selected[0]].projectVersions.length, 6);
@@ -233,23 +258,25 @@ const layouts = [];
 
     await check('private model preview does not claim real installed or connected capability', async () => {
       await fresh('local');
-      await page.evaluate(() => gs.setView('models'));
+      await click('运行配置'); await click('模型中心');
       const actualClaims = await page.evaluate(() => [...document.querySelectorAll('.nav-link,.main-section-title,.badge')].map(el => el.textContent.trim()).filter(text => /^(?:已安装能力|已连接|运行中)(?:\s*\d+)?$/.test(text)));
       assert.deepEqual(actualClaims, [], 'headings/counters must explicitly say preview or unimplemented');
-      await page.getByRole('button', { name: '确认安装计划', exact: true }).click();
-      assert.match(await page.getByRole('dialog', { name: '确认安装计划', exact: true }).innerText(), /没有真实连接、下载、安装或自检/);
-      await page.getByRole('button', { name: '演示安装步骤', exact: true }).click();
-      assert.match(await page.locator('.inspector').innerText(), /步骤演示|流程逐步演示/);
-      assert.equal(await page.evaluate(() => gs.state.installations.local.running), true);
-      assert.equal(await page.evaluate(() => modelCurrent().phase), 'steps');
+      await click('确认安装计划');
+      assert.match(await page.getByRole('dialog').innerText(), /原型演示/);
+      await click('演示安装步骤');
+      assert.match(await page.locator('.inspector').innerText(), /步骤演示/);
+      assert.equal(await page.evaluate(() => modelCurrent().phase),'steps');
+      await click('取消演示'); await click('确认取消演示');
+      assert.equal(await page.evaluate(() => modelCurrent().phase),'cancelled');
     });
 
     await check('private feature status and downloaded plan clearly say no installer', async () => {
       await fresh();
-      await page.evaluate(() => gs.localFeatures());
+      await click('查看体验额度');
+      await page.getByRole('button',{name:/长期保存与完整部署/}).click();
       const text = await page.getByRole('dialog', { name: '私有部署功能与状态', exact: true }).innerText();
-      for (const label of ['本机模型一键安装', 'SSH 远程节点', 'SVN', '正式团队与项目权限', 'Codex／Claude Code 接入', '本机 Godot 插件', '复杂资源与更多引擎', '需私有部署', '开发中', '规划中']) assert(text.includes(label), label);
-      await page.evaluate(() => gs.featureDetail('models'));
+      for (const label of ['本机模型一键安装', 'SSH 远程节点', 'SVN 可选部署与接入', '正式团队与项目权限', 'Codex／Claude Code 接入', '本机 Godot 插件', '复杂资源与更多引擎', '需私有部署', '开发中', '规划中']) assert(text.includes(label), label);
+      await page.getByRole('button',{name:/本机模型一键安装/}).click();
       const dialog = page.getByRole('dialog', { name: '本机模型一键安装', exact: true });
       assert.match(await dialog.innerText(), /没有安装器|不是.*安装包/);
       const downloadEvent = page.waitForEvent('download');
@@ -276,7 +303,7 @@ const layouts = [];
             const rect = el.getBoundingClientRect();
             if (rect.width && rect.height && rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight && style.visibility !== 'hidden' && style.display !== 'none') textNodes.push({ text: node.textContent.trim().slice(0, 55), size: parseFloat(style.fontSize) });
           }
-          const overflow = [...document.querySelectorAll('.appbar,.navigator,.main,.inspector,.global-status,.content-toolbar,.filterbar,.quota-strip')].filter(el => {
+          const overflow = [...document.querySelectorAll('.agent-panel,.workspace-tabs,.navigator,.main,.inspector,.global-status,.library-toolbar,.filterbar')].filter(el => {
             const rect = el.getBoundingClientRect();
             return rect.left < -1 || rect.right > innerWidth + 1 || rect.top < -1 || rect.bottom > innerHeight + 1 || el.scrollWidth > el.clientWidth + 2;
           }).map(el => ({ class: el.className, clientWidth: el.clientWidth, scrollWidth: el.scrollWidth }));
@@ -289,7 +316,9 @@ const layouts = [];
         assert.deepEqual(data.smallText, []);
         assert.equal(data.rootWidth, width);
         assert.deepEqual(data.overflow, []);
-        if (width === 1600) assert.equal(data.columns, 4, '1600px should show four asset columns');
+        assert(data.columns >= 2,'Desktop asset grid must support scanning across columns');
+        if (layouts.length > 1) assert(data.columns >= layouts.at(-2).columns,'Grid loses columns when viewport widens');
+        if (width === 1920) assert(data.columns >= 4,'Wide desktop should expose at least four asset columns');
       });
     }
     await check('page performs no HTTP or WebSocket requests', async () => assert.deepEqual(network, []));
@@ -297,7 +326,6 @@ const layouts = [];
   } finally {
     await browser.close();
     const summary = { prototype, passed: results.filter(r => r.status === 'passed').length, failed: results.filter(r => r.status === 'failed').length, results, layouts, network, pageErrors };
-    fs.mkdirSync(path.dirname(resultPath), { recursive: true });
     fs.writeFileSync(resultPath, JSON.stringify(summary, null, 2));
     console.log(JSON.stringify(summary, null, 2));
     process.exitCode = summary.failed ? 1 : 0;

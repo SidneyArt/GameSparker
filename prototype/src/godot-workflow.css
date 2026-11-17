@@ -30,3 +30,10 @@
 .bridge-history-table{min-width:720px}
 .bridge-history-table td:last-child{white-space:nowrap}
 @media(max-width:720px){.bridge-tabs{min-height:42px}.bridge-result{margin:12px}.bridge-selection>.tiny{display:none}}
+.bridge-body .bridge-table{min-width:0;width:100%}
+.bridge-table .bridge-all{display:inline-flex;align-items:center;gap:10px}
+.bridge-body .bridge-table th:first-child{width:50%}
+.bridge-body .bridge-table th:nth-child(2){width:25%}
+.bridge-body .bridge-table tr .badge{white-space:nowrap}
+.bridge-body .bridge-result h3{margin:0}
+.bridge-body .bridge-result{margin-block:12px}
