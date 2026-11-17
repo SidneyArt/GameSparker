@@ -41,17 +41,13 @@ function directoryToggle(path){
   directoryAnimations.set(path,animation);animation.onfinish=()=>{target.style.removeProperty('overflow');directoryAnimations.delete(path);};
  }
 }
-let historyMotion=null;
 function agentToggleHistory(){
- historyMotion?.cancel();historyMotion=null;
- const state=agentState(),closing=state.historyOpen,old=document.querySelector('#app .agent-history');
- state.historyOpen=!closing;
- if(prefersReducedMotion()){shell();return;}
- if(closing&&old){
-  old.style.overflow='hidden';historyMotion=old.animate([{maxHeight:old.getBoundingClientRect().height+'px',opacity:1,paddingTop:'8px',paddingBottom:'8px'},{maxHeight:'0px',opacity:0,paddingTop:'0px',paddingBottom:'0px'}],{duration:180,easing:'ease-out'});
-  historyMotion.onfinish=()=>{historyMotion=null;shell();};
- }else{
-  shell();const node=document.querySelector('#app .agent-history');if(!node)return;
-  historyMotion=node.animate([{maxHeight:'0px',opacity:0},{maxHeight:node.getBoundingClientRect().height+'px',opacity:1}],{duration:200,easing:'ease-out'});historyMotion.onfinish=()=>{historyMotion=null;};
+ const open=agentPanelOpen(),state=agentState();
+ state.historyOpen=!open||!state.historyOpen;
+ if(!open)showAgentPanel();
+ shell();
+ document.getElementById('agent-history-toggle').focus({preventScroll:true});
+ if(!prefersReducedMotion()){
+  document.querySelector('#agent-panel .agent-history,#agent-panel .agent-messages')?.animate([{opacity:0},{opacity:1}],{duration:140,easing:'ease-out'});
  }
 }

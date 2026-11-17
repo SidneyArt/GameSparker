@@ -9,8 +9,8 @@
 #app>.agent-panel,#app>.studio-workspace{grid-row:1}
 #app>.global-status{grid-row:2;height:32px;gap:12px;overflow:hidden}
 .studio-workspace{--workspace-tabs-height:54px;grid-template-rows:var(--workspace-tabs-height) minmax(0,1fr)}
-.sidebar-brand-row{display:flex;align-items:center;gap:8px;height:54px;min-height:54px;padding:0 12px 0 16px;border-bottom:1px solid var(--line)}
-.sidebar-brand{display:flex;align-items:center;gap:10px;flex:1;min-width:0;white-space:nowrap;font-size:19px;font-weight:650;color:#e1e5eb}.sidebar-brand>.brand-mark{width:28px;height:28px;flex:none}
+.sidebar-brand-row{display:flex;align-items:center;height:54px;min-height:54px;padding:0 16px;border-bottom:1px solid var(--line)}
+.sidebar-brand{white-space:nowrap;font-size:18px;font-weight:650;letter-spacing:-.35px;color:#e1e5eb}
 .agent-panel-head{min-height:42px;height:42px;flex:none}
 .workspace-tabs .workspace-search{display:flex;align-items:center;gap:7px;flex:0 1 210px;width:210px;min-width:140px;height:34px;min-height:34px;padding:0 9px;background:#24272c;border:1px solid #41464f;border-radius:4px}
 .workspace-search .icon{width:15px;height:15px;flex:none;color:var(--muted)}.workspace-search input{width:100%;min-width:0;padding:0;border:0;outline:0;background:transparent;font-size:13px;color:var(--text)}
@@ -18,7 +18,6 @@
 .global-status .edition-select{height:26px;min-height:26px;width:176px;min-width:176px;padding:2px 6px;font-size:12px;border:1px solid #454a53;background:#30343b}
 .global-status .icon-only{height:26px;min-height:26px;width:26px;flex:none;padding:4px}.global-status .prototype-status{font-size:12px;color:var(--muted);white-space:nowrap}
 .project-directory-title{min-width:0;gap:7px}.project-directory-title>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.panel-transition-ghost .sidebar-brand{visibility:hidden}
 @media(max-width:1100px){#app>.agent-panel,#app.agent-collapsed>.agent-panel{top:0;bottom:32px;left:0;max-width:calc(100vw - 24px)}#app.agent-overlay-open>.agent-backdrop{inset:0 0 32px}}
 @media(max-width:760px){.workspace-tabs{gap:5px;padding:0 7px}.workspace-tabs .workspace-search{flex:0 1 158px;min-width:110px;width:158px}.workspace-utilities .utility-label,.workspace-utilities button .icon:last-child:not(:first-child){display:none}.workspace-utilities>button{width:30px;padding:5px}.global-status .prototype-status{display:none}.global-status{gap:8px!important;padding:0 8px!important}.global-status button span{display:none}.studio-workspace>.navigator{top:54px}.studio-workspace.directory-open>.workspace-backdrop{inset:54px 0 0}}
 
@@ -215,6 +214,23 @@
 .popover .pop-bottom, .dialog .dialog-actions { background: var(--studio-elevated); }
 
 .studio-workspace.details-open .preview-context-action { display: none; }
+
+.content-toolbar.preview-heading { gap: 8px 12px; align-content: center; padding-block: 8px; }
+.preview-heading button { flex: none; }
+.preview-heading .preview-back .icon, .preview-previous .icon { transform: rotate(180deg); }
+.preview-identity { display: flex; flex: 1 1 145px; flex-wrap: wrap; align-items: center; column-gap: 9px; row-gap: 2px; min-width: 0; }
+.preview-identity strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--studio-ink); }
+.preview-version { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 5px; background: #ffffff08; color: var(--studio-muted); font-size: 12px; line-height: 1.3; white-space: nowrap; }
+.preview-version b { color: var(--studio-ink); font-weight: 600; }
+.preview-heading-actions, .preview-resource-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.preview-heading-actions { margin-left: auto; }
+.preview-resource-nav button { padding-inline: 9px; }
+.preview-heading button .icon { width: 14px; height: 14px; }
+.preview-view-tools, .preview-edit-tools, .preview-zoom-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.preview-zoom-tools { gap: 2px; }
+.preview-zoom-tools #zoom-label { min-width: 44px; text-align: center; }
+.preview-edit-tools { margin-left: auto; }
+.preview-toolbar .preview-mark[aria-pressed="true"] { background: #354861; border-color: #829cc4; color: #deebff; }
 .preview-stage.marking, .preview-stage.marking .preview-art { cursor: crosshair; }
 .region-pin {
   display: block; padding: 0; min-width: 0; min-height: 0;

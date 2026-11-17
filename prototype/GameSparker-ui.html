@@ -779,14 +779,25 @@ button.active { color: #b9d1f5; }
   min-height: 0;
   color: var(--chat-text);
   overflow: hidden;
+}
+.agent-panel-body {
   container: agent / inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+@media (min-width: 1101px) {
+  #app > .agent-panel > .agent-panel-body { flex: none; width: var(--agent-width); height: 100%; }
 }
 .agent-panel .agent-panel-head {
   display: flex;
   align-items: center;
   gap: 5px;
-  height: 51px;
-  min-height: 51px;
+  height: 42px;
+  min-height: 42px;
   padding: 0 13px 0 20px;
 }
 .agent-panel-head > .icon { margin-right: 4px; color: var(--chat-muted); }
@@ -809,6 +820,8 @@ button.active { color: #b9d1f5; }
 }
 .agent-panel-head [aria-expanded="true"] { background: #ffffff0b; color: var(--chat-text); }
 .agent-panel-head .badge { border-radius: 5px; }
+.agent-panel-head .agent-history-back { width: 28px; margin-left: -7px; }
+.agent-history-back .icon { transform: rotate(180deg); }
 
 .agent-messages {
   flex: 1;
@@ -819,11 +832,11 @@ button.active { color: #b9d1f5; }
   scrollbar-color: #545960 transparent;
   padding: 4px 18px 16px;
 }
-.agent-messages:has(> .agent-empty) { display: grid; place-items: center; }
-.agent-empty { max-width: 320px; padding: 10px 0; text-align: center; }
-.agent-empty > .icon { width: 24px; height: 24px; color: #a5b7d3; }
-.agent-empty h3 { margin: 8px 0 4px; font-size: 16px; font-weight: 550; }
-.agent-empty p, .agent-empty-note { color: var(--chat-muted); font-size: 13px; }
+.agent-empty { display: flex; align-items: flex-start; gap: 10px; padding: 0 2px 14px; text-align: left; }
+.agent-intro-symbol { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border: 1px solid #ffffff12; border-radius: 9px; background: #ffffff06; color: #b3c4df; }
+.agent-intro-symbol .icon { width: 17px; height: 17px; }
+.agent-empty h3 { margin: 0 0 4px; font-size: 15px; line-height: 1.35; font-weight: 600; }
+.agent-empty p, .agent-empty-note { margin: 0; color: var(--chat-muted); font-size: 13px; line-height: 1.45; }
 .agent-empty-note { margin-top: 12px; }
 .agent-quick-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 2px 8px; }
 .agent-quick-actions button {
@@ -891,7 +904,7 @@ button.active { color: #b9d1f5; }
 .agent-task-actions button, .agent-archived-footer button { min-height: 32px; height: 32px; padding: 3px 10px; border-radius: 8px; font-size: 13px; }
 .agent-panel .agent-error { margin: 5px 0 8px; color: #edc393; font-size: 12px; line-height: 1.6; }
 
-.agent-composer { flex: none; padding: 8px 13px 8px; }
+.agent-composer { flex: none; max-height: calc(100% - 96px); overflow: auto; padding: 8px 13px; }
 .agent-input-surface {
   display: flex;
   flex-direction: column;
@@ -968,7 +981,7 @@ button.active { color: #b9d1f5; }
 .agent-location, .agent-archived-footer > span { display: inline-flex; align-items: center; gap: 6px; }
 .agent-location .icon { width: 13px; height: 13px; }
 
-.agent-history { flex: none; max-height: min(240px, 31vh); margin: 0 12px 4px; padding: 8px; overflow: auto; border: 1px solid var(--chat-line); border-radius: 12px; background: #2d3035; }
+.agent-history { flex: 1; min-height: 0; margin: 0; padding: 4px 14px 16px; overflow: auto; overscroll-behavior: contain; }
 .agent-history-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 0 5px 3px; font-size: 12px; color: var(--chat-muted); }
 .agent-history-top strong { font-weight: 500; }
 .agent-history-top button { min-height: 29px; font-size: 12px; border-radius: 6px; }
@@ -990,6 +1003,7 @@ button.active { color: #b9d1f5; }
   .agent-compose-actions:has(.agent-settings select + select) select { max-width: none; }
 }
 @media (max-height: 650px) {
+  .agent-empty { padding-bottom: 8px; }
   .agent-composer textarea { height: 49px; min-height: 42px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1069,8 +1083,7 @@ button.active { color: #b9d1f5; }
  .studio-workspace.details-open>.inspector,.studio-workspace.without-directory.details-open>.inspector,.studio-workspace.with-directory.details-open>.inspector{grid-column:1;grid-row:2;border-left:0}
 }
 
-/* A persistent collapsed rail keeps Agent and conversation history reachable. */
-.agent-rail button{width:40px;height:40px;min-height:40px;padding:8px;border-radius:5px}.agent-rail-logo svg{width:27px;height:27px}.agent-rail .icon{width:20px;height:20px}
+.agent-backdrop-fade{position:fixed;inset:0 0 32px var(--collapsed-rail-width);z-index:80;background:#11151a66;pointer-events:none}
 .studio-workspace,.studio-workspace.details-open,.studio-workspace.without-directory.details-open,.studio-workspace.with-directory.details-open{grid-template-columns:var(--layout-directory,196px) minmax(0,1fr) var(--layout-detail,0px)}
 .studio-workspace>.main,.studio-workspace.without-directory>.main,.studio-workspace.without-directory.details-open>.main,.studio-workspace.with-directory.details-open>.main{grid-column:2}
 .studio-workspace.details-open>.inspector,.studio-workspace.without-directory.details-open>.inspector,.studio-workspace.with-directory.details-open>.inspector{grid-column:3}
@@ -1087,8 +1100,8 @@ button.active { color: #b9d1f5; }
 #app>.agent-panel,#app>.studio-workspace{grid-row:1}
 #app>.global-status{grid-row:2;height:32px;gap:12px;overflow:hidden}
 .studio-workspace{--workspace-tabs-height:54px;grid-template-rows:var(--workspace-tabs-height) minmax(0,1fr)}
-.sidebar-brand-row{display:flex;align-items:center;gap:8px;height:54px;min-height:54px;padding:0 12px 0 16px;border-bottom:1px solid var(--line)}
-.sidebar-brand{display:flex;align-items:center;gap:10px;flex:1;min-width:0;white-space:nowrap;font-size:19px;font-weight:650;color:#e1e5eb}.sidebar-brand>.brand-mark{width:28px;height:28px;flex:none}
+.sidebar-brand-row{display:flex;align-items:center;height:54px;min-height:54px;padding:0 16px;border-bottom:1px solid var(--line)}
+.sidebar-brand{white-space:nowrap;font-size:18px;font-weight:650;letter-spacing:-.35px;color:#e1e5eb}
 .agent-panel-head{min-height:42px;height:42px;flex:none}
 .workspace-tabs .workspace-search{display:flex;align-items:center;gap:7px;flex:0 1 210px;width:210px;min-width:140px;height:34px;min-height:34px;padding:0 9px;background:#24272c;border:1px solid #41464f;border-radius:4px}
 .workspace-search .icon{width:15px;height:15px;flex:none;color:var(--muted)}.workspace-search input{width:100%;min-width:0;padding:0;border:0;outline:0;background:transparent;font-size:13px;color:var(--text)}
@@ -1096,7 +1109,6 @@ button.active { color: #b9d1f5; }
 .global-status .edition-select{height:26px;min-height:26px;width:176px;min-width:176px;padding:2px 6px;font-size:12px;border:1px solid #454a53;background:#30343b}
 .global-status .icon-only{height:26px;min-height:26px;width:26px;flex:none;padding:4px}.global-status .prototype-status{font-size:12px;color:var(--muted);white-space:nowrap}
 .project-directory-title{min-width:0;gap:7px}.project-directory-title>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.panel-transition-ghost .sidebar-brand{visibility:hidden}
 @media(max-width:1100px){#app>.agent-panel,#app.agent-collapsed>.agent-panel{top:0;bottom:32px;left:0;max-width:calc(100vw - 24px)}#app.agent-overlay-open>.agent-backdrop{inset:0 0 32px}}
 @media(max-width:760px){.workspace-tabs{gap:5px;padding:0 7px}.workspace-tabs .workspace-search{flex:0 1 158px;min-width:110px;width:158px}.workspace-utilities .utility-label,.workspace-utilities button .icon:last-child:not(:first-child){display:none}.workspace-utilities>button{width:30px;padding:5px}.global-status .prototype-status{display:none}.global-status{gap:8px!important;padding:0 8px!important}.global-status button span{display:none}.studio-workspace>.navigator{top:54px}.studio-workspace.directory-open>.workspace-backdrop{inset:54px 0 0}}
 
@@ -1293,6 +1305,23 @@ button.active { color: #b9d1f5; }
 .popover .pop-bottom, .dialog .dialog-actions { background: var(--studio-elevated); }
 
 .studio-workspace.details-open .preview-context-action { display: none; }
+
+.content-toolbar.preview-heading { gap: 8px 12px; align-content: center; padding-block: 8px; }
+.preview-heading button { flex: none; }
+.preview-heading .preview-back .icon, .preview-previous .icon { transform: rotate(180deg); }
+.preview-identity { display: flex; flex: 1 1 145px; flex-wrap: wrap; align-items: center; column-gap: 9px; row-gap: 2px; min-width: 0; }
+.preview-identity strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--studio-ink); }
+.preview-version { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 5px; background: #ffffff08; color: var(--studio-muted); font-size: 12px; line-height: 1.3; white-space: nowrap; }
+.preview-version b { color: var(--studio-ink); font-weight: 600; }
+.preview-heading-actions, .preview-resource-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.preview-heading-actions { margin-left: auto; }
+.preview-resource-nav button { padding-inline: 9px; }
+.preview-heading button .icon { width: 14px; height: 14px; }
+.preview-view-tools, .preview-edit-tools, .preview-zoom-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.preview-zoom-tools { gap: 2px; }
+.preview-zoom-tools #zoom-label { min-width: 44px; text-align: center; }
+.preview-edit-tools { margin-left: auto; }
+.preview-toolbar .preview-mark[aria-pressed="true"] { background: #354861; border-color: #829cc4; color: #deebff; }
 .preview-stage.marking, .preview-stage.marking .preview-art { cursor: crosshair; }
 .region-pin {
   display: block; padding: 0; min-width: 0; min-height: 0;
@@ -1397,10 +1426,19 @@ button.active { color: #b9d1f5; }
   margin-bottom: auto;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
-.utility-rail .agent-rail-closed, #app.agent-collapsed .utility-rail .agent-rail-open { display: none; }
-#app.agent-collapsed .utility-rail .agent-rail-closed { display: inline-flex; }
+.agent-rail-logo {
+  position: relative; width: 40px; height: 40px; min-height: 40px;
+  padding: 0 4px 0 0; border-radius: 10px; color: #d6dfe9;
+}
+.agent-rail-logo .brand-mark { width: 24px; height: 24px; }
+.agent-rail-logo[aria-expanded="true"], .agent-rail-actions button[aria-expanded="true"] { background: #343b46; color: #deebff; }
+.agent-rail-chevron { position: absolute; right: 2px; top: 50%; display: grid; place-items: center; transform: translateY(-50%) rotate(-90deg); transition: transform .18s ease; color: #a8b5c6; }
+.agent-rail-logo[aria-expanded="true"] .agent-rail-chevron { transform: translateY(-50%) rotate(90deg); }
+.agent-rail-chevron .icon { width: 9px; height: 9px; }
+.agent-rail-actions { display: grid; gap: 4px; padding-top: 7px; border-top: 1px solid var(--studio-edge); }
+.agent-rail-actions .icon { width: 17px; height: 17px; }
 .utility-rail .icon-only {
   width: 36px; height: 36px; min-height: 36px;
   border-radius: 8px; color: #b5bac5;
@@ -1483,10 +1521,6 @@ button.active { color: #b9d1f5; }
   #app, #app.inspector-hidden, #app.agent-collapsed {
     grid-template-columns: var(--collapsed-rail-width) 0 minmax(0, 1fr);
   }
-  #app .utility-rail .agent-rail-closed { display: inline-flex; }
-  #app .utility-rail .agent-rail-open { display: none; }
-  #app.agent-overlay-open .utility-rail .agent-rail-closed { display: none; }
-  #app.agent-overlay-open .utility-rail .agent-rail-open { display: inline-flex; }
   #app > .agent-panel, #app.agent-collapsed > .agent-panel {
     left: var(--collapsed-rail-width);
     max-width: calc(100vw - 76px);
@@ -3104,6 +3138,20 @@ function versionArtwork(asset,index,version){
  return artwork(asset,index,['V2','V3'].includes(version)?3:4);
 }
 
+function previewHeading(asset,review){
+ const canBrowse=!review&&results().length>1;
+ const actions=review?teamPreviewActions(review):
+  `<div class="preview-resource-nav" role="group" aria-label="切换资源">
+   <button class="outline preview-previous" ${canBrowse?'':'disabled'} onclick="nextAsset(-1)">${icon('arrow')}上一个资源</button>
+   <button class="outline" ${canBrowse?'':'disabled'} onclick="nextAsset(1)">下一个资源${icon('arrow')}</button>
+  </div>`;
+ return `<header class="content-toolbar preview-heading">
+  <button class="outline preview-back" onclick="closePreview()">${icon('arrow')}${esc(detailBackLabel())}</button>
+  <div class="preview-identity"><strong title="${esc(asset.name)}">${esc(asset.name)}</strong><span class="preview-version">${review?'评审版本':'查看版本'} <b>${esc(currentVersion())}</b></span></div>
+  ${actions?'<div class="preview-heading-actions">'+actions+'</div>':''}
+ </header>`;
+}
+
 function preview(){
  const a=contextAsset();if(S.compare)return compareDetail();
  loadAnnotations();
@@ -3111,9 +3159,20 @@ function preview(){
  const seed=seededComments()?2:0;
  const marks=(seed?annotationPin(1)+annotationPin(2,null,'second'):'')+S.annotations.map((rect,i)=>annotationPin(seed+i+1,rect)).join('');
  const review=teamPreviewRow();
- const actions=review?teamPreviewActions(review):'<button aria-label="上一个资源" class="icon-only" onclick="nextAsset(-1)">‹</button><button aria-label="下一个资源" class="icon-only" onclick="nextAsset(1)">›</button>';
- return toolbar(esc(a.name),`<span class="badge">${esc(currentVersion())}${review?' · 评审版本':''}</span>${actions}<button onclick="closePreview()">${detailBackLabel()}</button>`)+
- `<div class="preview-toolbar"><button onclick="resetPreview()">适应窗口</button><button aria-label="缩小" class="icon-only" onclick="zoom(-10)">−</button><span id="zoom-label">${S.zoom}%</span><button aria-label="放大" class="icon-only" onclick="zoom(10)">＋</button><button class="${S.background?'active':''}" onclick="S.background=!S.background;shell()" title="切换预览背景">棋盘背景</button><span class="spacer"></span><button aria-label="矩形批注" aria-pressed="${S.annotationTool==='rect'}" class="${S.annotationTool==='rect'?'active':''}" onclick="setAnnotationTool('rect')">${icon('rect')}标记</button><button class="preview-context-action" onclick="showDetailTab('comments')">${icon('chat')}批注 ${commentCount()}</button>${review?'':`<button class="preview-context-action" onclick="openVersions();showDetailTab('versions')">${icon('history')}版本</button>`}</div>
+ const marking=S.annotationTool==='rect';
+ return previewHeading(a,review)+
+ `<div class="preview-toolbar">
+  <div class="preview-view-tools" role="group" aria-label="画布视图">
+   <button onclick="resetPreview()">适应窗口</button>
+   <div class="preview-zoom-tools"><button aria-label="缩小" class="icon-only" onclick="zoom(-10)">−</button><span id="zoom-label">${S.zoom}%</span><button aria-label="放大" class="icon-only" onclick="zoom(10)">＋</button></div>
+   <button class="${S.background?'active':''}" aria-pressed="${!!S.background}" onclick="S.background=!S.background;shell()" title="切换预览背景">棋盘背景</button>
+  </div>
+  <div class="preview-edit-tools" role="group" aria-label="预览批注与版本">
+   <button aria-pressed="${marking}" class="outline preview-mark ${marking?'active':''}" title="${marking?'退出框选批注':'在图上拖出区域并填写意见'}" onclick="setAnnotationTool('rect')">${icon('rect')}${marking?'退出框选':'框选批注'}</button>
+   <button class="preview-context-action" onclick="showDetailTab('comments')">${icon('chat')}批注 ${commentCount()}</button>
+   ${review?'':`<button class="preview-context-action" onclick="openVersions();showDetailTab('versions')">${icon('history')}历史版本</button>`}
+  </div>
+ </div>
  <div class="preview-stage ${S.background?'checker':''} ${S.annotationTool?'marking':''}" id="preview-stage"><div class="preview-art" id="preview-art" style="${a.localFile?'--asset-aspect:'+(a.localFile.width/a.localFile.height)+';':''}transform:translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)">${versionArtwork(a,S.selected[0],currentVersion())}${marks}${draft?`<div class="annotation region-draft" style="${regionStyle(draft.rect)}"></div>`:''}</div>${draft?regionEditor(draft):''}</div><div class="preview-bottom"><span>${esc(a.dim)}</span><span>${S.annotationTool?'在素材上拖出要批注的区域':'滚轮缩放 · 拖动平移'}</span></div>`;
 }
 
@@ -3745,30 +3804,29 @@ function agentSession(){const state=agentState();return state.sessions.find(s=>s
 function agentPanel(){
  const state=agentState(),chat=agentSession();
  return `<aside class="agent-panel" aria-label="Agent 对话面板">
-  <div class="sidebar-brand-row"><div class="sidebar-brand" aria-label="GameSparker">${brandMark()}<span>GameSparker</span></div></div>
+ <div class="agent-panel-body">
+  <div class="sidebar-brand-row"><div class="sidebar-brand" aria-label="GameSparker">GameSparker</div></div>
   <header class="agent-panel-head">
-   ${icon('chat')}<h2 title="${esc(chat.title)}">${esc(chat.title)}</h2>${chat.archived?'<span class="badge">已归档</span>':''}
-   <button class="icon-only" aria-label="会话历史" aria-expanded="${state.historyOpen}" title="会话历史" onclick="agentToggleHistory()">${icon('history')}</button>
-   <button class="icon-only" aria-label="新建会话" title="新建会话" onclick="agentNewSession()">${icon('plus')}</button>
+   ${state.historyOpen?`<button class="icon-only agent-history-back" aria-label="返回会话" title="返回会话" onclick="agentToggleHistory()">${icon('arrow')}</button><h2>会话历史</h2>`:
+   `${icon('chat')}<h2 title="${esc(chat.title)}">${esc(chat.title)}</h2>${chat.archived?'<span class="badge">已归档</span>':''}`}
   </header>
-  ${state.historyOpen?agentHistoryPanel(chat,state.sessions):''}
-  <div class="agent-messages" role="log" aria-label="会话内容">${chat.messages.length?chat.messages.map(m=>m.kind==='user'?`<div class="agent-message user" aria-label="你"><p>${esc(m.text)}</p></div>`:agentTaskCard(m)).join(''):agentEmptyState(chat)}</div>
-  ${chat.archived?`<div class="agent-archived-footer"><span>${icon('folder')} 已归档 · 只读</span><button class="outline" onclick="agentRestoreCurrent()">恢复会话</button></div>`:agentComposer(chat,state)}
+  ${state.historyOpen?agentHistoryPanel(chat,state.sessions):`<div class="agent-messages" role="log" aria-label="会话内容">${chat.messages.map(m=>m.kind==='user'?`<div class="agent-message user" aria-label="你"><p>${esc(m.text)}</p></div>`:agentTaskCard(m)).join('')}${chat.archived&&!chat.messages.length?'<p class="agent-empty-note">会话中暂无消息</p>':''}</div>`}
+  ${chat.archived?`<div class="agent-archived-footer"><span>${icon('folder')} 已归档 · 只读</span><button class="outline" onclick="agentRestoreCurrent()">恢复会话</button></div>`:state.historyOpen?'':agentComposer(chat,state)}
+ </div>
  </aside>`;
 }
 
 function agentHistoryPanel(chat,sessions){
  const recent=sessions.filter(s=>!s.archived).sort((a,b)=>b.updated-a.updated),archived=sessions.filter(s=>s.archived).sort((a,b)=>b.updated-a.updated);
- return `<section class="agent-history" aria-label="会话列表"><div class="agent-history-top"><strong>最近会话</strong>${chat.archived?'':`<button aria-label="归档当前会话" onclick="agentArchiveCurrent()">${icon('folder')}归档当前会话</button>`}</div>
+ return `<section class="agent-history" id="agent-history" aria-label="会话列表"><div class="agent-history-top"><strong>最近会话</strong>${chat.archived?'':`<button aria-label="归档当前会话" onclick="agentArchiveCurrent()">${icon('folder')}归档当前会话</button>`}</div>
  ${recent.map(agentHistoryRow).join('')}<details ${chat.archived?'open':''}><summary>已归档的会话 · ${archived.length}</summary>${archived.length?archived.map(agentHistoryRow).join(''):'<p>暂无归档</p>'}</details></section>`;
 }
 
 function agentEmptyState(chat){
- if(chat.archived)return '<p class="agent-empty-note">会话中暂无消息</p>';
  return `<div class="agent-empty">
-  ${icon('spark')}
-  <h3>${chat.contexts.length?'想怎么处理这些素材？':'从素材开始'}</h3>
-  <p>${chat.contexts.length?'描述要修改的内容，或从下方建议开始。':'在资产库选中素材，用输入框里的「＋」引用。'}</p>
+  <span class="agent-intro-symbol">${icon('spark')}</span>
+  <div><h3>${chat.contexts.length?'想怎么处理这些素材？':'从素材开始'}</h3>
+  <p>${chat.contexts.length?'写下你的需求，或试试快捷建议。':'在资产库选中素材，再点输入框里的「＋」。'}</p></div>
  </div>`;
 }
 
@@ -3788,7 +3846,7 @@ function agentContextChip(context,index){
 function agentComposer(chat,state){
  const studio=isStudio(),blocked=state.provider!=='builtin'||(!studio&&state.target==='ssh');
  return `<div class="agent-composer">
- ${chat.messages.length?'':`<div class="agent-quick-actions" aria-label="快捷建议">
+ ${chat.messages.length?'':`${agentEmptyState(chat)}<div class="agent-quick-actions" aria-label="快捷建议">
   <button onclick="agentSuggest('制作一个 256 × 256 的透明头像，保留角色特征。')">${icon('image')}制作头像候选</button>
   <button onclick="agentSuggest('整理所选资源的标签和描述，先给出建议，确认后再应用。')">${icon('tag')}整理资源标签</button>
  </div>`}
@@ -3841,8 +3899,6 @@ function agentTaskChanges(task,metadata){
 }
 function bindAgentPanel(){const state=agentState(),el=document.querySelector('.agent-messages');if(state.scrollToEnd){if(el)el.scrollTop=el.scrollHeight;state.scrollToEnd=false;}else if(el)el.scrollTop=state.scrollTop||0;if(state.focusPrompt){document.getElementById('agent-prompt')?.focus();state.focusPrompt=false;}}
 
-function agentToggleHistory(){agentState().historyOpen=!agentState().historyOpen;shell();}
-
 function agentNewSession(){const state=agentState(),id='chat-'+(++state.counter);state.sessions.push({id,title:'新会话',archived:false,draft:'',contexts:[],messages:[],error:'',updated:Date.now()});state.current=id;state.historyOpen=false;state.focusPrompt=true;showAgentPanel();shell();}
 
 function agentSelectSession(id){const state=agentState();if(!state.sessions.some(s=>s.id===id))return;state.current=id;state.historyOpen=false;state.scrollToEnd=true;shell();}
@@ -3853,7 +3909,7 @@ function agentRestoreCurrent(){agentSession().archived=false;agentState().histor
 
 function agentSuggest(text){const chat=agentSession();if(chat.archived)return;chat.draft=text;chat.error='';agentState().focusPrompt=true;shell();}
 
-function agentAttachSelection(){S.agentCollapsed=false;S.agentOverlay=true;if(agentSession().archived)agentNewSession();const chat=agentSession();if(!S.selected?.length){chat.error='先在右侧选择资源，再添加到上下文。';shell();return false;}for(const index of S.selected){if(!assets[index])continue;const ref=agentAssetRef(index);if(!chat.contexts.some(c=>c.id===ref.id&&c.version===ref.version))chat.contexts.push(ref);}const overLimit=chat.contexts.length>6;chat.contexts=chat.contexts.slice(0,6);chat.error=overLimit?'每次最多引用 6 项，当前输入框中已列出本次引用。':'';shell();return true;}
+function agentAttachSelection(){showAgentPanel();agentState().historyOpen=false;if(agentSession().archived)agentNewSession();const chat=agentSession();if(!S.selected?.length){chat.error='先在右侧选择资源，再添加到上下文。';shell();return false;}for(const index of S.selected){if(!assets[index])continue;const ref=agentAssetRef(index);if(!chat.contexts.some(c=>c.id===ref.id&&c.version===ref.version))chat.contexts.push(ref);}const overLimit=chat.contexts.length>6;chat.contexts=chat.contexts.slice(0,6);chat.error=overLimit?'每次最多引用 6 项，当前输入框中已列出本次引用。':'';shell();return true;}
 
 function agentRemoveContext(index){const chat=agentSession();if(chat.archived)return;chat.contexts.splice(index,1);shell();}
 
@@ -3947,7 +4003,7 @@ function agentReviewOutput(id){
  teamStartCandidateReview(task.output.id,task.output.version);
 }
 
-function agentStartFromSelection(prompt=''){S.agentCollapsed=false;S.agentOverlay=true;const chat=agentSession();if(chat.archived)agentNewSession();agentAttachSelection();if(prompt)agentSession().draft=prompt;agentState().focusPrompt=true;shell();}
+function agentStartFromSelection(prompt=''){agentAttachSelection();if(prompt)agentSession().draft=prompt;agentState().focusPrompt=true;shell();}
 
 function agentComposeTask(kind='image'){agentStartFromSelection(kind==='organize'?'整理所选资源的标签和描述，先给出建议，确认后再应用。':'制作一个 256 × 256 的透明头像，保留角色特征。');}
 
@@ -3972,7 +4028,7 @@ function shell(){
  if(!S.detailDockInitialized){uiPanels.details=innerWidth>760&&S.view!=='delivery';S.detailDockInitialized=true;}
  const scroll=document.querySelector('.workspace-body')?.scrollTop||0;
  const directoryScroll=document.querySelector('.navigator .nav-scroll')?.scrollTop||0;
- const agentScroll=document.querySelector('.agent-messages');if(agentScroll&&S.agentWorkspace)S.agentWorkspace.scrollTop=agentScroll.scrollTop;
+ const agentScroll=document.querySelector('#agent-panel .agent-messages');if(agentScroll?.getClientRects().length&&S.agentWorkspace)S.agentWorkspace.scrollTop=agentScroll.scrollTop;
  const focused=document.activeElement, focusId=focused?.id, caret=focused?.selectionStart;
  if(S.view==='library'&&!S.preview){const visible=new Set(results().map(r=>r.i));S.selected=S.selected.filter(i=>visible.has(i));}
  const showNav=['library','tags'].includes(S.view)&&!S.preview;
@@ -3988,33 +4044,89 @@ function shell(){
  if(focusId&&document.getElementById(focusId)){const input=document.getElementById(focusId);input.focus({preventScroll:true});if(typeof caret==='number'&&input.setSelectionRange)try{input.setSelectionRange(caret,caret);}catch{}}
 }
 
-function sidebarCollapseIcon(){return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m7-12-4 4 4 4"/></svg>';}
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.8</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
+function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.9</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
 
 
 function agentRailControls(){
+ const open=agentPanelOpen(),historyOpen=open&&agentState().historyOpen;
+ const label=open?'收起 Agent 面板':'展开 Agent 面板';
  return `<div class="agent-rail">
-  <button class="agent-rail-logo agent-rail-closed" aria-label="展开 Agent 面板" title="展开 Agent" onclick="agentOpenFromRail()">${brandMark()}</button>
-  <button class="icon-only agent-rail-open" aria-label="收起 Agent 面板" title="收起 Agent" onclick="agentToggle()">${sidebarCollapseIcon()}</button>
+  <button id="agent-rail-toggle" class="agent-rail-logo" aria-label="${label}" aria-expanded="${open}" aria-controls="agent-panel" title="${label}" onclick="agentToggle()">${brandMark()}<span class="agent-rail-chevron">${icon('down')}</span></button>
+  <div class="agent-rail-actions">
+   <button id="agent-history-toggle" class="icon-only" aria-label="会话历史" aria-expanded="${historyOpen}" ${historyOpen?'aria-controls="agent-history"':''} title="会话历史" onclick="agentToggleHistory()">${icon('history')}</button>
+   <button class="icon-only" aria-label="新建会话" title="新建会话" onclick="agentNewSession()">${icon('plus')}</button>
+  </div>
  </div>`;
 }
+function agentPanelOpen(){return innerWidth<=1100?S.agentOverlay:!S.agentCollapsed;}
 function showAgentPanel(){S.agentCollapsed=false;S.agentOverlay=innerWidth<=1100;}
-function agentOpenFromRail(){showAgentPanel();shell();}
 
-function capturePanelLayout(){const app=document.getElementById('app'),workspace=app?.querySelector('.studio-workspace');if(!workspace)return null;const panels={};for(const [key,selector] of [['agent','.agent-panel'],['directory','.navigator'],['detail','.inspector']]){const n=app.querySelector(selector);if(n?.getClientRects().length)panels[key]={node:n.cloneNode(true),rect:n.getBoundingClientRect()};}return {appColumns:getComputedStyle(app).gridTemplateColumns,workspaceColumns:getComputedStyle(workspace).gridTemplateColumns,agent:!!panels.agent,directory:!!panels.directory,detail:!!panels.detail,panels};}
+function capturePanelLayout(){
+ const app=document.getElementById('app'),workspace=app?.querySelector('.studio-workspace');
+ if(!workspace)return null;
+ const panels={};
+ for(const [key,selector] of [['agent','.agent-panel'],['directory','.navigator'],['detail','.inspector']]){
+  const panel=app.querySelector(selector);
+  if(!panel?.getClientRects().length)continue;
+  panels[key]={node:panel.cloneNode(true),rect:panel.getBoundingClientRect()};
+  if(key==='agent'){
+   panels.agent.clipPath=getComputedStyle(panel).clipPath;
+   panels.agent.contentWidth=panel.firstElementChild.getBoundingClientRect().width;
+   panels.agent.scrollTop=panel.querySelector('.agent-messages,.agent-history')?.scrollTop||0;
+  }
+ }
+ return {appColumns:getComputedStyle(app).gridTemplateColumns,workspaceColumns:getComputedStyle(workspace).gridTemplateColumns,panels,backdrop:!!app.querySelector('.agent-backdrop')?.getClientRects().length};
+}
+
 let panelTransitionCleanup=()=>{};
 function animatePanelLayout(previous){
  panelTransitionCleanup();
- if(!previous||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
- const app=document.getElementById('app'),workspace=app.querySelector('.studio-workspace'),next=capturePanelLayout(),options={duration:220,easing:'cubic-bezier(.2,.7,.2,1)'},animations=[],ghosts=[];
+ if(!previous||prefersReducedMotion())return;
+ const app=document.getElementById('app'),workspace=app.querySelector('.studio-workspace'),next=capturePanelLayout();
+ const options={duration:220,easing:'cubic-bezier(.2,.7,.2,1)'},animations=[],ghosts=[];
  const animate=(node,frames)=>{const animation=node.animate(frames,options);animations.push(animation);return animation;};
+ const removeAfter=(node,frames)=>animate(node,frames).finished.then(()=>node.remove()).catch(()=>{});
+ const addGhost=node=>{
+  node.removeAttribute('id');
+  node.querySelectorAll('[id]').forEach(child=>child.removeAttribute('id'));
+  node.setAttribute('aria-hidden','true');
+  node.inert=true;
+  node.classList.add('panel-transition-ghost');
+  document.body.append(node);
+  ghosts.push(node);
+ };
  panelTransitionCleanup=()=>{for(const a of animations)a.cancel();for(const n of ghosts)n.remove();};
  if(previous.appColumns!==next.appColumns)animate(app,[{gridTemplateColumns:previous.appColumns},{gridTemplateColumns:next.appColumns}]);
  if(previous.workspaceColumns!==next.workspaceColumns)animate(workspace,[{gridTemplateColumns:previous.workspaceColumns},{gridTemplateColumns:next.workspaceColumns}]);
+ const closedClip='inset(0 100% 0 0)',openClip='inset(0 0% 0 0)';
  for(const [key,selector,direction] of [['agent','.agent-panel',-1],['directory','.navigator',-1],['detail','.inspector',1]]){
-  if(!previous[key]&&next[key])animate(app.querySelector(selector),[{opacity:0,transform:`translateX(${direction*14}px)`},{opacity:1,transform:'translateX(0)'}]);
-  if(previous[key]&&!next[key]){const {node,rect}=previous.panels[key];node.removeAttribute('id');node.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));node.querySelectorAll('.panel-resizer').forEach(n=>n.remove());node.setAttribute('aria-hidden','true');node.inert=true;node.classList.add('panel-transition-ghost');Object.assign(node.style,{position:'fixed',left:rect.left+'px',top:rect.top+'px',bottom:'auto',width:rect.width+'px',height:rect.height+'px',maxWidth:'none',display:'flex',margin:'0',zIndex:'90',pointerEvents:'none'});document.body.append(node);ghosts.push(node);animate(node,[{opacity:1,transform:'translateX(0)'},{opacity:0,transform:`translateX(${direction*14}px)`}]).finished.then(()=>node.remove()).catch(()=>{});}
+  const before=previous.panels[key],after=next.panels[key];
+  if(!before&&after){
+   const panel=app.querySelector(selector);
+   if(key==='agent'){
+    if(next.backdrop)animate(panel,[{clipPath:closedClip},{clipPath:openClip}]);
+   }else animate(panel,[{opacity:0,transform:'translateX('+(direction*14)+'px)'},{opacity:1,transform:'translateX(0)'}]);
+  }
+  if(before&&!after){
+   const {node,rect}=before;
+   node.querySelectorAll('.panel-resizer').forEach(handle=>handle.remove());
+   Object.assign(node.style,{position:'fixed',left:rect.left+'px',top:rect.top+'px',bottom:'auto',width:rect.width+'px',height:rect.height+'px',maxWidth:'none',display:'flex',margin:'0',zIndex:key==='agent'?'85':'90',pointerEvents:'none'});
+   addGhost(node);
+   if(key==='agent'){
+    node.firstElementChild.style.width=before.contentWidth+'px';
+    const scrollable=node.querySelector('.agent-messages,.agent-history');
+    if(scrollable)scrollable.scrollTop=before.scrollTop;
+    removeAfter(node,[{clipPath:before.clipPath==='none'?openClip:before.clipPath},{clipPath:closedClip}]);
+   }else removeAfter(node,[{opacity:1,transform:'translateX(0)'},{opacity:0,transform:'translateX('+(direction*14)+'px)'}]);
+  }
+ }
+ if(!previous.backdrop&&next.backdrop)animate(app.querySelector('.agent-backdrop'),[{opacity:0},{opacity:1}]);
+ if(previous.backdrop&&!next.backdrop){
+  const backdrop=document.createElement('div');
+  backdrop.className='agent-backdrop-fade';
+  addGhost(backdrop);
+  removeAfter(backdrop,[{opacity:1},{opacity:0}]);
  }
 }
 
@@ -4095,7 +4207,13 @@ function toggleNavigation(){uiPanels.navigation=!uiPanels.navigation;uiPanels.de
 
 function closePanels(render=true){uiPanels.details=false;uiPanels.navigation=false;S.agentOverlay=false;if(render)shell();}
 
-function agentToggle(){if(innerWidth<=1100){S.agentOverlay=!S.agentOverlay;S.agentCollapsed=false;}else{S.agentCollapsed=!S.agentCollapsed;S.agentOverlay=false;}shell();}
+function agentToggle(){
+ const open=agentPanelOpen();
+ if(!open)showAgentPanel();
+ else{S.agentOverlay=false;S.agentCollapsed=innerWidth>1100;}
+ shell();
+ document.getElementById('agent-rail-toggle').focus({preventScroll:true});
+}
 
 function setScope(t){S.directoryMode='library';S.scope=t;S.view='library';S.preview=false;S.returnContext=null;if(innerWidth<=1399)uiPanels.details=false;uiPanels.navigation=false;closePop();shell();}
 
@@ -4106,11 +4224,17 @@ function setTab(t){S.insTab=t;closePop();uiPanels.details=true;shell();}
 function creativeTask(kind='image'){agentComposeTask(kind);}
 
 function initUsability(){
- window.addEventListener('resize',applyPanelWidths);
+ let agentDocked=innerWidth>1100;
+ window.addEventListener('resize',()=>{
+  const docked=innerWidth>1100;
+  if(docked!==agentDocked){agentDocked=docked;shell();}
+  else applyPanelWidths();
+ });
  const modal=document.getElementById('modal');let restore=null,hadDialog=false;
  new MutationObserver(()=>{const dialog=modal.querySelector('[role=dialog]');if(dialog&&!hadDialog){restore=document.activeElement;hadDialog=true;queueMicrotask(()=>dialog.querySelector('input,select,textarea,button')?.focus());}if(!dialog&&hadDialog){hadDialog=false;restore?.isConnected&&restore.focus();}}).observe(modal,{childList:true,subtree:true});
  document.addEventListener('keydown',e=>{const dialog=modal.querySelector('[role=dialog]');if(dialog&&e.key==='Tab'){const nodes=[...dialog.querySelectorAll('button:not([disabled]),input:not([disabled]),select,textarea,[tabindex="0"]')].filter(n=>n.getClientRects().length),first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}
  if(e.key==='Escape'&&activePanelDrag){e.preventDefault();e.stopImmediatePropagation();activePanelDrag(true);return;}
+ if(e.key==='Escape'&&!dialog&&!S.pop&&innerWidth<=1100&&S.agentOverlay){e.preventDefault();e.stopImmediatePropagation();agentToggle();return;}
  if(e.key==='Escape'&&!dialog&&!S.pop&&(uiPanels.details||uiPanels.navigation||S.agentOverlay)){e.preventDefault();e.stopImmediatePropagation();closePanels();}},true);
  document.addEventListener('click',e=>{if(e.target.closest('.navigator .nav-link')&&innerWidth<=720&&uiPanels.navigation){uiPanels.navigation=false;shell();}});
 }
@@ -4210,18 +4334,14 @@ function directoryToggle(path){
   directoryAnimations.set(path,animation);animation.onfinish=()=>{target.style.removeProperty('overflow');directoryAnimations.delete(path);};
  }
 }
-let historyMotion=null;
 function agentToggleHistory(){
- historyMotion?.cancel();historyMotion=null;
- const state=agentState(),closing=state.historyOpen,old=document.querySelector('#app .agent-history');
- state.historyOpen=!closing;
- if(prefersReducedMotion()){shell();return;}
- if(closing&&old){
-  old.style.overflow='hidden';historyMotion=old.animate([{maxHeight:old.getBoundingClientRect().height+'px',opacity:1,paddingTop:'8px',paddingBottom:'8px'},{maxHeight:'0px',opacity:0,paddingTop:'0px',paddingBottom:'0px'}],{duration:180,easing:'ease-out'});
-  historyMotion.onfinish=()=>{historyMotion=null;shell();};
- }else{
-  shell();const node=document.querySelector('#app .agent-history');if(!node)return;
-  historyMotion=node.animate([{maxHeight:'0px',opacity:0},{maxHeight:node.getBoundingClientRect().height+'px',opacity:1}],{duration:200,easing:'ease-out'});historyMotion.onfinish=()=>{historyMotion=null;};
+ const open=agentPanelOpen(),state=agentState();
+ state.historyOpen=!open||!state.historyOpen;
+ if(!open)showAgentPanel();
+ shell();
+ document.getElementById('agent-history-toggle').focus({preventScroll:true});
+ if(!prefersReducedMotion()){
+  document.querySelector('#agent-panel .agent-history,#agent-panel .agent-messages')?.animate([{opacity:0},{opacity:1}],{duration:140,easing:'ease-out'});
  }
 }
 

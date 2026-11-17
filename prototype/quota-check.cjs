@@ -225,7 +225,7 @@ const layouts = [];
     await check('expiry with an already selected annotation tool blocks drawing a new annotation', async () => {
       await fresh();
       await page.evaluate(() => gs.openPreview(0));
-      await page.getByRole('button', { name: '矩形批注', exact: true }).click();
+      await page.getByRole('button', { name: '框选批注', exact: true }).click();
       await page.evaluate(() => gs.setDemoExpired());
       const before = await page.evaluate(() => JSON.stringify(gs.state.annotationSets || {}));
       const stage = await page.locator('#preview-stage').boundingBox();

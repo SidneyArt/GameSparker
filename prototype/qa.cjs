@@ -2,7 +2,7 @@ async function render(){
 const {chromium}=require(process.env.GAMESPARKER_PLAYWRIGHT||'playwright'),fs=require('fs'),path=require('path'),{pathToFileURL}=require('url'),out=path.resolve(__dirname,'.qa');fs.mkdirSync(out,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true});try{
 const page=await browser.newPage({viewport:{width:1600,height:960},deviceScaleFactor:1});const errors=[],network=[],checks=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:|^wss?:/.test(r.url()))network.push(r.url());});await page.goto(pathToFileURL(path.resolve(__dirname,'GameSparker-ui.html')).href);
-const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v108-'+name+'.png')});shots.push(name);}
+const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v109-'+name+'.png')});shots.push(name);}
 async function eq(pass,name){if(!pass)throw Error(name);checks.push(name);}
 async function sharedRail(){
  return page.evaluate(()=>{
@@ -20,11 +20,12 @@ await eq(await radius('.grid .asset.selected')==='6px','资产卡片圆角 6 px'
 await eq(await radius('.grid .thumb')==='2px'&&await radius('.ins-preview')==='2px','网格缩略图和详情预览圆角 2 px');
 await shot('01-library');
 const start=page.locator('.agent-empty'),head=page.locator('.agent-panel-head');
-const dockedComposer=page.locator('#app>.agent-panel > .agent-composer');
+const dockedComposer=page.locator('#agent-panel .agent-composer');
 const initialInput=await page.locator('#agent-prompt').boundingBox();
 await eq(await start.isVisible()&&await dockedComposer.isVisible(),'新会话使用底部输入区');
 const rail=page.locator('.utility-rail');
-await eq(await head.getByRole('button',{name:'会话历史',exact:true}).isVisible()&&await head.getByRole('button',{name:'新建会话',exact:true}).isVisible(),'会话标题集中历史和新建操作');
+await eq(await head.getByRole('heading',{name:'新会话',exact:true}).isVisible()&&await rail.getByRole('button',{name:'会话历史',exact:true}).isVisible()&&await rail.getByRole('button',{name:'新建会话',exact:true}).isVisible(),'固定窄栏提供历史和新建入口');
+await eq(await start.evaluate(node=>node.nextElementSibling?.classList.contains('agent-quick-actions')&&node.parentElement.classList.contains('agent-composer')),'开场提示、建议与输入框相邻');
 await eq(await rail.getByRole('button',{name:'收起 Agent 面板',exact:true}).isVisible(),'最左窄栏顶部控制 Agent 开合');
 await eq(await dockedComposer.locator('.agent-context-chip').count()===1&&await dockedComposer.locator('.agent-quick-actions').isVisible(),'新会话共用输入区内的引用与快捷建议');
 const agentHandle=page.locator('.agent-resizer');
@@ -32,7 +33,7 @@ for(let i=0;i<5;i++)await agentHandle.press('Shift+ArrowRight');
 const agent=await page.locator('#app>.agent-panel').boundingBox();
 const startShot='30-agent-start';
 await page.evaluate(()=>document.activeElement?.blur());
-await page.screenshot({path:path.join(out,'GameSparker-UI-v108-'+startShot+'.png'),clip:{x:0,y:agent.y,width:agent.x+agent.width,height:agent.height}});
+await page.screenshot({path:path.join(out,'GameSparker-UI-v109-'+startShot+'.png'),clip:{x:0,y:agent.y,width:agent.x+agent.width,height:agent.height}});
 shots.push(startShot);await agentHandle.dblclick();
 await page.getByRole('button',{name:'移除上下文 璃光 · 守林者',exact:true}).click();
 await eq(await dockedComposer.locator('.agent-context-chip').count()===0,'可从输入区移除引用');
@@ -43,7 +44,40 @@ await page.getByRole('button',{name:'导入素材',exact:true}).click();
 await page.getByLabel('导入资源类型').selectOption('2D 角色原画');
 await page.getByLabel('选择素材文件').setInputFiles({name:'forest_guardian.png',mimeType:'image/png',buffer:sample});
 await shot('25-file-import');await page.keyboard.press('Escape');
+const railToggle=page.locator('#agent-rail-toggle');
+const stableRail=await railToggle.boundingBox();
+await page.getByLabel('Agent 需求',{exact:true}).fill('收起之前的草稿');
 await page.getByRole('button',{name:'收起 Agent 面板',exact:true}).click();await shot('23-agent-collapsed');
+await eq(JSON.stringify(await railToggle.boundingBox())===JSON.stringify(stableRail)&&await rail.locator('.brand-mark').count()===1,'开合共用原位 Logo 和点击区域');
+await rail.getByRole('button',{name:'会话历史',exact:true}).click();
+await eq(await page.locator('.agent-history').isVisible()&&await dockedComposer.count()===0,'折叠态也可直接进入会话历史');
+await page.getByRole('button',{name:'返回会话',exact:true}).click();
+await eq(await page.getByLabel('Agent 需求',{exact:true}).inputValue()==='收起之前的草稿'&&await dockedComposer.locator('.agent-context-chip').count()===1,'回到对话保留草稿和素材引用');
+await page.getByLabel('Agent 需求',{exact:true}).fill('');
+const motion=await page.evaluate(async()=>{
+ const app=document.getElementById('app'),body=()=>document.querySelector('#agent-panel .agent-panel-body');
+ const left=()=>app.querySelector('.studio-workspace').getBoundingClientRect().left;
+ await Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{})));
+ const width=body().getBoundingClientRect().width,openLeft=left();
+ agentToggle();
+ const closing=app.getAnimations()[0];
+ const ghost=document.querySelector('.agent-panel.panel-transition-ghost');
+ if(!closing||!ghost)return false;
+ closing.pause();closing.currentTime=100;
+ const midway=left();
+ const clipping=ghost.getAnimations().some(a=>a.effect.getKeyframes().some(k=>k.clipPath));
+ agentToggle();
+ const opened=app.getAnimations()[0];
+ if(!opened)return false;
+ opened.pause();opened.currentTime=100;
+ const fixedWidth=body().getBoundingClientRect().width===width;
+ for(const a of document.getAnimations())a.finish();
+ return midway>52&&midway<openLeft&&clipping&&fixedWidth&&opened.effect.getKeyframes().length===2;
+});
+await eq(motion,'开合时工作区逐步移动，会话内容保持宽度');
+await page.getByRole('button',{name:'收起 Agent 面板',exact:true}).click();
+await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));
+
 await eq(await sharedRail(),'折叠后开合、设置和头像同处一条 52 px 窄栏');
 await page.getByRole('button',{name:'展开 Agent 面板',exact:true}).click();await page.getByRole('button',{name:'按标签筛选',exact:true}).click();await page.locator('.popover [data-tag="森林阵营"]').click();await page.locator('.popover [data-tag="自然机械"]').click();await shot('02-tag-filter');await page.getByRole('button',{name:'应用标签筛选',exact:true}).click();await eq(await page.locator('.asset').count()===1,'标签 AND 筛选');await page.getByRole('button',{name:'清除tags',exact:true}).click();
 await page.getByRole('button',{name:'打开目录 game_project',exact:true}).click();
@@ -110,7 +144,7 @@ await page.locator('.agent-resizer').press('Shift+ArrowRight');
 await page.getByLabel('Agent 需求',{exact:true}).focus();
 await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));
 const resultShot='24-agent-conversation';
-await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v108-'+resultShot+'.png')});
+await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v109-'+resultShot+'.png')});
 shots.push(resultShot);
 await page.getByRole('button',{name:'查看候选',exact:true}).click();
 await eq(await page.evaluate(()=>S.preview&&active()._project&&active().version==='V1'),'从对话直接打开刚保存的候选版本');
@@ -192,7 +226,15 @@ await page.setViewportSize({width:1600,height:960});
 await page.locator('.agent-resizer').dblclick();
 await page.getByRole('button',{name:'会话历史',exact:true}).click();
 await page.getByRole('button',{name:'归档当前会话',exact:true}).click();await shot('20-agent-history');await eq(await page.getByRole('button',{name:'恢复会话',exact:true}).isVisible(),'归档会话可恢复');await page.getByRole('button',{name:'恢复会话',exact:true}).click();
-await page.locator('.asset[data-id="AST-0241"]').dblclick();await page.evaluate(()=>showDetailTab('comments'));await shot('03-preview');
+await page.locator('.asset[data-id="AST-0241"]').dblclick();await page.evaluate(()=>showDetailTab('comments'));await eq(await page.locator('.preview-version').textContent()==='查看版本 V4'&&await page.getByRole('button',{name:'返回资产库',exact:true}).isVisible(),'预览明确标注返回位置和所看版本');
+await click('下一个资源');
+await eq(await page.evaluate(()=>active().id!=='AST-0241'),'下一个资源切换素材');
+await click('上一个资源');
+await eq(await page.evaluate(()=>active().id==='AST-0241'&&currentVersion()==='V4'),'上一个资源按当前列表返回');
+await click('框选批注');
+await eq(await page.getByRole('button',{name:'退出框选',exact:true}).getAttribute('aria-pressed')==='true'&&await page.locator('#preview-stage').evaluate(el=>el.classList.contains('marking')),'框选批注显示明确状态与退出动作');
+await click('退出框选');
+await shot('03-preview');
 await page.getByLabel('新增批注',{exact:true}).fill('测试版本批注隔离');await page.getByRole('button',{name:'发送批注',exact:true}).click();
 await page.evaluate(()=>{openVersions();showDetailTab('versions')});await shot('04-history');await page.getByRole('button',{name:'与当前版对比',exact:true}).click();await shot('05-compare');await page.getByRole('button',{name:'叠加',exact:true}).click();await page.getByLabel('右侧透明度').fill('25');await eq(await page.locator('.overlay-right').evaluate(n=>getComputedStyle(n).opacity)==='0.25','叠加透明度');await shot('05b-overlay');
 await page.evaluate(()=>{S.compare=false;chooseVersion('V3');showDetailTab('comments')});await eq(await page.locator('.comment').filter({hasText:'测试版本批注隔离'}).count()===0,'批注按版本隔离');
@@ -217,7 +259,8 @@ await click('关闭目录');
 
 await eq(await sharedRail(),'窄屏收起时共用一条 52 px 窄栏');
 await page.getByRole('button',{name:'展开 Agent 面板',exact:true}).click();await eq(await page.locator('.agent-panel').isVisible(),'窄屏 Agent 可展开');await shot('22-small-agent');
-await click('收起 Agent 面板');
+await page.keyboard.press('Escape');
+await eq(await railToggle.getAttribute('aria-expanded')==='false'&&await railToggle.evaluate(n=>document.activeElement===n),'窄屏 Esc 收起面板并返回 Logo 焦点');
 await page.setViewportSize({width:1029,height:820});
 await click('评审');
 await page.evaluate(()=>Promise.all(document.getAnimations().map(animation=>animation.finished.catch(()=>{}))));
@@ -235,7 +278,7 @@ await page.getByLabel('Agent 需求',{exact:true}).fill('整理当前资源的�
 await click('发送 Agent 需求');
 await eq(await dockedComposer.locator('.agent-error').isVisible(),'未引用素材时在输入框内提示');
 await click('会话历史');
-await eq(await page.locator('.agent-history').isVisible(),'展开中的窄屏 Agent 从标题栏查看历史');
+await eq(await page.locator('.agent-history').isVisible(),'窄屏从固定快捷栏查看历史');
 await eq(errors.length===0,'无页面异常');await eq(network.length===0,'无外部网络请求');fs.writeFileSync(path.join(out,'qa.json'),JSON.stringify({passed:checks.length,failed:0,checks,layouts,screens:shots,errors,network},null,2));console.log({passed:checks.length,screens:shots.length,errors});
 }finally{await browser.close()}}
 render().catch(e=>{console.error(e);process.exitCode=1});
