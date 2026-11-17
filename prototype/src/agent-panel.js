@@ -11,15 +11,20 @@ function agentPanel(){
  const state=agentState(),chat=agentSession();
  return `<aside class="agent-panel" aria-label="Agent 对话面板">
  <div class="agent-panel-body">
-  <div class="sidebar-brand-row"><div class="sidebar-brand" aria-label="GameSparker">GameSparker</div></div>
   <header class="agent-panel-head">
    ${state.historyOpen?`<button class="icon-only agent-history-back" aria-label="返回会话" title="返回会话" onclick="agentToggleHistory()">${icon('arrow')}</button><h2>会话历史</h2>`:
    `${icon('chat')}<h2 title="${esc(chat.title)}">${esc(chat.title)}</h2>${chat.archived?'<span class="badge">已归档</span>':''}`}
   </header>
-  ${state.historyOpen?agentHistoryPanel(chat,state.sessions):`<div class="agent-messages" role="log" aria-label="会话内容">${chat.messages.map(m=>m.kind==='user'?`<div class="agent-message user" aria-label="你"><p>${esc(m.text)}</p></div>`:agentTaskCard(m)).join('')}${chat.archived&&!chat.messages.length?'<p class="agent-empty-note">会话中暂无消息</p>':''}</div>`}
+  ${state.historyOpen?agentHistoryPanel(chat,state.sessions):agentConversation(chat)}
   ${chat.archived?`<div class="agent-archived-footer"><span>${icon('folder')} 已归档 · 只读</span><button class="outline" onclick="agentRestoreCurrent()">恢复会话</button></div>`:state.historyOpen?'':agentComposer(chat,state)}
  </div>
  </aside>`;
+}
+
+function agentConversation(chat){
+ if(!chat.messages.length)return `<div class="agent-welcome"><div>${brandMark()}<span>GameSparker</span></div></div>`;
+ return `<div class="agent-messages" role="log" aria-label="会话内容">${chat.messages.map(message=>
+  message.kind==='user'?`<div class="agent-message user" aria-label="你"><p>${esc(message.text)}</p></div>`:agentTaskCard(message)).join('')}</div>`;
 }
 
 function agentHistoryPanel(chat,sessions){

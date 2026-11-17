@@ -4,14 +4,11 @@
 .model-field input,.model-field select{max-width:100%}.detail-group>summary{cursor:pointer}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0.01ms!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}}
 
-/* The left sidebar is the sole brand location; the workspace starts at the top. */
+/* The workspace starts at the top beside the Agent sidebar. */
 #app,#app.inspector-hidden,#app.agent-collapsed{grid-template-rows:minmax(0,1fr) 32px}
 #app>.agent-panel,#app>.studio-workspace{grid-row:1}
 #app>.global-status{grid-row:2;height:32px;gap:12px;overflow:hidden}
 .studio-workspace{--workspace-tabs-height:54px;grid-template-rows:var(--workspace-tabs-height) minmax(0,1fr)}
-.sidebar-brand-row{display:flex;align-items:center;height:54px;min-height:54px;padding:0 16px;border-bottom:1px solid var(--line)}
-.sidebar-brand{white-space:nowrap;font-size:18px;font-weight:650;letter-spacing:-.35px;color:#e1e5eb}
-.agent-panel-head{min-height:42px;height:42px;flex:none}
 .workspace-tabs .workspace-search{display:flex;align-items:center;gap:7px;flex:0 1 210px;width:210px;min-width:140px;height:34px;min-height:34px;padding:0 9px;background:#24272c;border:1px solid #41464f;border-radius:4px}
 .workspace-search .icon{width:15px;height:15px;flex:none;color:var(--muted)}.workspace-search input{width:100%;min-width:0;padding:0;border:0;outline:0;background:transparent;font-size:13px;color:var(--text)}
 .workspace-tabstrip{flex:1 1 160px;min-width:70px}.workspace-utilities{flex:none}
