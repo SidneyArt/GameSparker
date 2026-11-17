@@ -1,6 +1,6 @@
 # GameSparker
 
-AI 游戏资产创作、版本管理与引擎复用平台。当前交付为 **v0.15.7 设计文档与 v0.10.7 交互原型**。
+AI 游戏资产创作、版本管理与引擎复用平台。当前交付为 **v0.15.8 设计文档与 v0.10.8 交互原型**。
 
 - [设计文档](docs/GameSparker%20设计文档.md)
 - [交互原型](prototype/GameSparker-ui.html)：下载后用浏览器打开，底部状态栏可切换创空间体验与 DGX 私有部署预览。
@@ -39,7 +39,7 @@ node prototype/single-brand-check.cjs
 
 验证需 Playwright 与 Chrome，可用 `GAMESPARKER_PLAYWRIGHT` 指定已安装的 Playwright 包目录。结果写入 `prototype/.qa/`。
 
-本轮报告与页面截图位于 [ui-v107](docs/ui-v107/)；包括三栏调宽、宽度记忆与复位、版本批注隔离、叠加对比、逐层浏览资产目录、双击展开目录树、评审视图切换、双击批注、自动交付、Godot 固定版本交付、模型任务与安装计划、额度限制及响应式布局检查。这些结果只证明原型行为。
+本轮报告与页面截图位于 [ui-v108](docs/ui-v108/)；包括三栏调宽、宽度记忆与复位、版本批注隔离、叠加对比、逐层浏览资产目录、双击展开目录树、递归筛选子目录、评审视图切换、双击批注、自动交付、Godot 固定版本交付、模型任务与安装计划、额度限制及响应式布局检查。这些结果只证明原型行为。
 
 ## 存档与同步
 
@@ -62,3 +62,4 @@ deployment_host 目录：`/home/operator/Projects/GameSparker`。文档、配图
 - 发布清单记录各文件 SHA-256；既有存档保留原始校验信息。
 - `design-v0.15.5-before-review-delivery` 保留调整评审视图与自动交付前的 `2056fd3`。
 - `design-v0.15.6-before-directory-expand` 保留目录双击展开前的 `e892c47`。
+- `design-v0.15.7-before-directory-filter` 保留启用子目录筛选前的 `2b16692`。

@@ -2,7 +2,7 @@ async function render(){
 const {chromium}=require(process.env.GAMESPARKER_PLAYWRIGHT||'playwright'),fs=require('fs'),path=require('path'),{pathToFileURL}=require('url'),out=path.resolve(__dirname,'.qa');fs.mkdirSync(out,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true});try{
 const page=await browser.newPage({viewport:{width:1600,height:960},deviceScaleFactor:1});const errors=[],network=[],checks=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:|^wss?:/.test(r.url()))network.push(r.url());});await page.goto(pathToFileURL(path.resolve(__dirname,'GameSparker-ui.html')).href);
-const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v107-'+name+'.png')});shots.push(name);}
+const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v108-'+name+'.png')});shots.push(name);}
 async function eq(pass,name){if(!pass)throw Error(name);checks.push(name);}
 async function sharedRail(){
  return page.evaluate(()=>{
@@ -32,7 +32,7 @@ for(let i=0;i<5;i++)await agentHandle.press('Shift+ArrowRight');
 const agent=await page.locator('#app>.agent-panel').boundingBox();
 const startShot='30-agent-start';
 await page.evaluate(()=>document.activeElement?.blur());
-await page.screenshot({path:path.join(out,'GameSparker-UI-v107-'+startShot+'.png'),clip:{x:0,y:agent.y,width:agent.x+agent.width,height:agent.height}});
+await page.screenshot({path:path.join(out,'GameSparker-UI-v108-'+startShot+'.png'),clip:{x:0,y:agent.y,width:agent.x+agent.width,height:agent.height}});
 shots.push(startShot);await agentHandle.dblclick();
 await page.getByRole('button',{name:'移除上下文 璃光 · 守林者',exact:true}).click();
 await eq(await dockedComposer.locator('.agent-context-chip').count()===0,'可从输入区移除引用');
@@ -48,6 +48,16 @@ await eq(await sharedRail(),'折叠后开合、设置和头像同处一条 52 px
 await page.getByRole('button',{name:'展开 Agent 面板',exact:true}).click();await page.getByRole('button',{name:'按标签筛选',exact:true}).click();await page.locator('.popover [data-tag="森林阵营"]').click();await page.locator('.popover [data-tag="自然机械"]').click();await shot('02-tag-filter');await page.getByRole('button',{name:'应用标签筛选',exact:true}).click();await eq(await page.locator('.asset').count()===1,'标签 AND 筛选');await page.getByRole('button',{name:'清除tags',exact:true}).click();
 await page.getByRole('button',{name:'打开目录 game_project',exact:true}).click();
 await eq(await page.locator('#library-scroll [data-folder-path]').count()===4&&await page.locator('#library-scroll [data-asset-index]').count()===0,'根目录只见直属文件夹');
+await page.getByRole('button',{name:'按标签筛选',exact:true}).click();
+await page.locator('.popover [data-tag="森林阵营"]').click();
+await page.locator('.popover [data-tag="自然机械"]').click();
+await page.getByRole('button',{name:'应用标签筛选',exact:true}).click();
+await eq(await page.locator('#library-scroll [data-id="AST-0241"]').count()===1&&await page.locator('#library-scroll [data-asset-index]').count()===1&&await page.locator('#library-scroll [data-folder-path]').count()===0,'根目录按标签遍历各级子目录且只显示匹配资源');
+await eq(await page.locator('#result-count').innerText()==='1 个结果 · 含子目录','筛选时标明包含子目录');
+await shot('33-folder-filter');
+await page.getByRole('button',{name:'清空筛选',exact:true}).click();
+await eq(await page.locator('#library-scroll [data-folder-path]').count()===4&&await page.evaluate(()=>S.scope===DIRECTORY_ROOT),'清空标签筛选回到当前根目录');
+
 await page.getByRole('button',{name:'打开目录 game_project/source/characters',exact:true}).click();
 await eq(await page.locator('#library-scroll [data-folder-path]').count()===2&&await page.locator('#library-scroll [data-asset-index]').count()===0&&await page.locator('#result-count').innerText()==='2 文件夹 · 0 资源','网格只显示当前目录的直接条目');
 const characterFolder=page.getByRole('button',{name:'打开目录 game_project/source/characters',exact:true});
@@ -72,11 +82,16 @@ await page.getByRole('button',{name:'显示设置',exact:true}).click();
 await page.getByRole('button',{name:'网格视图',exact:true}).click();
 await page.getByRole('button',{name:'打开目录 game_project/source/ui',exact:true}).click();
 await page.getByLabel('搜索资源').fill('character_panel_ast_0206.psd');
-await eq(await page.locator('#library-scroll [data-asset-index]').count()===0,'在父层搜索不会显示下级文件');
-await page.getByRole('button',{name:'打开文件夹 panels',exact:true}).dblclick();
-await eq(await page.locator('#library-scroll [data-asset-index]').count()===1,'在所在目录按完整源文件名检索');
-await page.getByRole('button',{name:'清空筛选',exact:true}).click();
-await eq(await page.evaluate(()=>S.scope==='game_project/source/ui/panels'&&results().length>1&&results().every(row=>assetDirectoryPath(row.a)===S.scope)),'清除筛选保留当前目录');
+await eq(await page.locator('#library-scroll [data-id="AST-0206"]').count()===1&&await page.locator('#library-scroll [data-folder-path]').count()===0,'在父目录按完整源文件名可找到下级资源');
+await page.getByRole('button',{name:'显示设置',exact:true}).click();
+await page.getByRole('button',{name:'列表视图',exact:true}).click();
+await eq(await page.locator('.asset-list tr[data-id="AST-0206"]').count()===1,'列表与网格共享子目录筛选结果');
+await page.getByLabel('搜索资源').fill('guardian_concept_ast_0241.psd');
+await eq(await page.getByRole('heading',{name:'此目录及其子目录暂无匹配资源'}).isVisible(),'搜索不会匹配所选目录之外的资源');
+await page.getByRole('button',{name:'清除搜索与筛选',exact:true}).click();
+await eq(await page.locator('.asset-list [data-folder-path]').count()===3&&await page.evaluate(()=>S.scope==='game_project/source/ui'&&results().length===0),'清除筛选还原当前层的文件夹');
+await page.getByRole('button',{name:'显示设置',exact:true}).click();
+await page.getByRole('button',{name:'网格视图',exact:true}).click();
 await page.evaluate(()=>setScope('全部资源'));
 const click=label=>page.getByRole('button',{name:label,exact:true}).click();
 await click('制作头像候选');await eq(await page.getByLabel('Agent 需求',{exact:true}).inputValue()!=='','快捷建议填入草稿');
@@ -95,7 +110,7 @@ await page.locator('.agent-resizer').press('Shift+ArrowRight');
 await page.getByLabel('Agent 需求',{exact:true}).focus();
 await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));
 const resultShot='24-agent-conversation';
-await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v107-'+resultShot+'.png')});
+await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v108-'+resultShot+'.png')});
 shots.push(resultShot);
 await page.getByRole('button',{name:'查看候选',exact:true}).click();
 await eq(await page.evaluate(()=>S.preview&&active()._project&&active().version==='V1'),'从对话直接打开刚保存的候选版本');
