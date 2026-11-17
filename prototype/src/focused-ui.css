@@ -23,3 +23,9 @@
 .panel-transition-ghost .sidebar-brand{visibility:hidden}
 @media(max-width:1100px){#app>.agent-panel,#app.agent-collapsed>.agent-panel{top:0;bottom:32px;left:0;max-width:calc(100vw - 24px)}#app.agent-overlay-open>.agent-backdrop{inset:0 0 32px}#app.agent-overlay-open>.agent-rail{visibility:hidden}}
 @media(max-width:760px){.workspace-tabs{gap:5px;padding:0 7px}.workspace-tabs .workspace-search{flex:0 1 158px;min-width:110px;width:158px}.workspace-utilities .utility-label,.workspace-utilities button .icon:last-child:not(:first-child){display:none}.workspace-utilities>button{width:30px;padding:5px}.global-status .prototype-status{display:none}.global-status{gap:8px!important;padding:0 8px!important}.global-status button span{display:none}.studio-workspace>.navigator{top:54px}.studio-workspace.directory-open>.workspace-backdrop{inset:54px 0 0}}
+
+/* The project directory spans the whole workspace height beside the page tabs. */
+.studio-workspace>.navigator{grid-row:1/-1;top:0}
+.studio-workspace>.workspace-tabs{grid-column:2/-1}
+.project-directory-title{height:54px;min-height:54px}
+@media(max-width:720px){.studio-workspace.directory-open>.workspace-backdrop{inset:0}}
