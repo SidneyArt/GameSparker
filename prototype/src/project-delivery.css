@@ -30,7 +30,6 @@
 }
 .utility-rail .agent-rail-closed, #app.agent-collapsed .utility-rail .agent-rail-open { display: none; }
 #app.agent-collapsed .utility-rail .agent-rail-closed { display: inline-flex; }
-.utility-rail .agent-rail-open[aria-expanded="true"] { background: #343941; color: #dce7f8; }
 .utility-rail .icon-only {
   width: 36px; height: 36px; min-height: 36px;
   border-radius: 8px; color: #b5bac5;

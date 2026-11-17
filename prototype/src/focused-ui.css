@@ -11,7 +11,6 @@
 .studio-workspace{--workspace-tabs-height:54px;grid-template-rows:var(--workspace-tabs-height) minmax(0,1fr)}
 .sidebar-brand-row{display:flex;align-items:center;gap:8px;height:54px;min-height:54px;padding:0 12px 0 16px;border-bottom:1px solid var(--line)}
 .sidebar-brand{display:flex;align-items:center;gap:10px;flex:1;min-width:0;white-space:nowrap;font-size:19px;font-weight:650;color:#e1e5eb}.sidebar-brand>.brand-mark{width:28px;height:28px;flex:none}
-.sidebar-brand-row>.sidebar-collapse{width:32px;height:32px;min-height:32px;flex:none;padding:6px}
 .agent-panel-head{min-height:42px;height:42px;flex:none}
 .workspace-tabs .workspace-search{display:flex;align-items:center;gap:7px;flex:0 1 210px;width:210px;min-width:140px;height:34px;min-height:34px;padding:0 9px;background:#24272c;border:1px solid #41464f;border-radius:4px}
 .workspace-search .icon{width:15px;height:15px;flex:none;color:var(--muted)}.workspace-search input{width:100%;min-width:0;padding:0;border:0;outline:0;background:transparent;font-size:13px;color:var(--text)}

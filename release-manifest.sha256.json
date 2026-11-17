@@ -1,8 +1,8 @@
 {
-  "designVersion": "v0.15.4",
-  "prototypeVersion": "v0.10.4",
+  "designVersion": "v0.15.5",
+  "prototypeVersion": "v0.10.5",
   "builtAt": "2026-11-18",
-  "previousCommit": "bd9f9695c7971231a2d7ffc92f91f9de506ffa02",
+  "previousCommit": "755d437dba755e95d1b5fd1d196ccabd3db167f9",
   "files": [
     {
       "path": ".gitignore",
@@ -281,8 +281,8 @@
     },
     {
       "path": "docs/GameSparker 设计文档.md",
-      "bytes": 45563,
-      "sha256": "3a4db996f25b98a27b24aee926e8b3b0d847da4acba2607191fdf91060a2b59a"
+      "bytes": 45381,
+      "sha256": "cff01e6f5028c3d3aea4b72a9648b5094d8a1e63ad759ffbdbcd0be67982d361"
     },
     {
       "path": "docs/ui-v02/GameSparker-UI-v02-01-library.png",
@@ -2545,6 +2545,181 @@
       "sha256": "8f71aa78549a738ab8d7f5dd43b32b4e1da3162b13a3395610249caeb8a5472b"
     },
     {
+      "path": "docs/ui-v105/GameSparker-UI-v105-01-library.png",
+      "bytes": 263813,
+      "sha256": "a196d00b163f9cf8267949c56a1ca749b411be5f65f7e82400c98b3cd916f349"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-02-tag-filter.png",
+      "bytes": 238706,
+      "sha256": "298e440f2af4a7e57d534c0a4e8b33e3d0af3b37858d9a2f173246da8323997c"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-03-preview.png",
+      "bytes": 237590,
+      "sha256": "d80e2a117f83afe193ef07e73e211817dacc9b15587d335ba4826f9b777a7aab"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-04-history.png",
+      "bytes": 257561,
+      "sha256": "e3bd8ef4ea3215d3d3cb180d541291742e61f730b6ac728753d1aba23cb04bc7"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-05-compare.png",
+      "bytes": 208491,
+      "sha256": "bc1c6ced553bc91603d173a199a6d0e15cca43cb9f1b97693c9ed6b1f4943ec0"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-05b-overlay.png",
+      "bytes": 264424,
+      "sha256": "d3083abcfd7ee049e00fc0183994ca9732296a9547c96f97a98ad5c2333844d8"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-06-tags.png",
+      "bytes": 92721,
+      "sha256": "e66d0e11ae04ff20ce6849f11f6012093c99f93a8ac876a5b8c0d536c92484c5"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-07-team.png",
+      "bytes": 165646,
+      "sha256": "604c66d7784ea2fe9c289e89d733026356c1df7181b805359d16da0c37752333"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-08-godot.png",
+      "bytes": 115917,
+      "sha256": "1685eff8a385683886f506c7f34064995c046c2dfc0d17dbba82862e7800db66"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-09-models-cloud.png",
+      "bytes": 84187,
+      "sha256": "4078aa545ac0a98b4c0fe30367a7af6da0d41fafefb1e2c5297b336260b7dc71"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-10-package.png",
+      "bytes": 232614,
+      "sha256": "215f86c07a947b87a929afbbd9e8bcf58818e836ab97a0117d1bac5136dd8f8d"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-11-library-local.png",
+      "bytes": 333750,
+      "sha256": "4e4c6e049a206451e2d45a7aac34b4ce0bdbbc15d7cc0911518cc92a24d3b577"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-12-godot-local.png",
+      "bytes": 104909,
+      "sha256": "fd436a8304424f831617ffebf8493e1e30f70b773012c61573a13c7ba2c5327d"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-13-models-local.png",
+      "bytes": 82028,
+      "sha256": "b1f859dc408c517d8e3ad403b795abb550cd7350197537ec2400fa653b5015a7"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-14-models-ssh.png",
+      "bytes": 83030,
+      "sha256": "b7b1be9c2a2e06e9f744f5d986e5d97d832d64ebecf529e459a54a82846e0c6f"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-15-quota.png",
+      "bytes": 208345,
+      "sha256": "11c0be4c1bc4483fe999fc0eb904b528b060142c27819efbf126ed98f0ca076d"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-16-local-features.png",
+      "bytes": 211992,
+      "sha256": "17d16dafdcb0086da46d777b63e110d28973befbb6eb6164aed6a95a1be09e42"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-17-narrow-detail.png",
+      "bytes": 186697,
+      "sha256": "6a7ebf04ea10379945f4b00e671f8b138371b032b8b121ab0fe7b3d54b7da242"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-18-small-library.png",
+      "bytes": 137229,
+      "sha256": "dc595c2c8ce79fbecc11e1ad9d575bd6a00cc00b7167c88ed122cffa4e4b8beb"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-19-agent-task.png",
+      "bytes": 256545,
+      "sha256": "2bcb000c22303e11cd228878251259433615a18b222b25bd22f263ef6e3d1a14"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-20-agent-history.png",
+      "bytes": 344834,
+      "sha256": "6a2651927e62e0ddb332095667b5d5c12138cf4c6088f110b12fd32c6020f835"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-21-directories.png",
+      "bytes": 223999,
+      "sha256": "a8d619647b0bbe519217d25cda16c8fe59939a9609f83271969bc5d66bcbdf6a"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-22-small-agent.png",
+      "bytes": 80648,
+      "sha256": "17ebf46582ae6a6bf617f4ef860ff030b6d79b6b9dd5c940cde7767af1245d05"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-23-agent-collapsed.png",
+      "bytes": 355889,
+      "sha256": "4ff0087f7128291abef4e288d002e15f0d1d1951c0917b20bee3fd5312360cc8"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-24-agent-conversation.png",
+      "bytes": 34515,
+      "sha256": "cf763500a35711af0c727dbb2bb163420f603e3d3666440d6d76e5ff76b534b6"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-25-file-import.png",
+      "bytes": 173079,
+      "sha256": "85c8d39f569216d9760758076f5d51571c8548cb745d542f53fddbffc7493118"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-26-linked-directories.png",
+      "bytes": 87465,
+      "sha256": "799b04dfe39887271cf993a5600c41b1d6141f78757bec4f3930041dceb66d5c"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-27-delivery.png",
+      "bytes": 85238,
+      "sha256": "46dd74af8507fcce2e67aafcdf33025e1598233a3ad44bc377cc47143ef5bbba"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-28-runtime.png",
+      "bytes": 307613,
+      "sha256": "0ee78496335161856deb5b6e16fa4cc1d298dc3db60f09d1c55bd2c571aa3bc7"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-29-review-annotation.png",
+      "bytes": 218404,
+      "sha256": "fe9a48a407ad33f3527944c281163b2f05da4ff837b17d5a58e87a10abb30221"
+    },
+    {
+      "path": "docs/ui-v105/GameSparker-UI-v105-30-agent-start.png",
+      "bytes": 28431,
+      "sha256": "a6163a2884a41f354c31516597b7b7afe4cedf5f6e4b95ade0c700524b28dd50"
+    },
+    {
+      "path": "docs/ui-v105/qa.json",
+      "bytes": 3866,
+      "sha256": "b6537688959ada36fbc6b14ae4527057f2b16a5f1b76d72015f90c2b50f0a27e"
+    },
+    {
+      "path": "docs/ui-v105/quota-qa.json",
+      "bytes": 3326,
+      "sha256": "cffc115199a17ddb3c49e947b21932a8d2ca213afb8ab1f2491b6f80eea74821"
+    },
+    {
+      "path": "docs/ui-v105/sidebar-resize-qa.json",
+      "bytes": 936,
+      "sha256": "ead4627255daad5941d071853a3298f53701f5b98fae8b85c46201dca8b2db9d"
+    },
+    {
+      "path": "docs/ui-v105/single-brand-qa.json",
+      "bytes": 1163,
+      "sha256": "8f71aa78549a738ab8d7f5dd43b32b4e1da3162b13a3395610249caeb8a5472b"
+    },
+    {
       "path": "prototype/assets/gamesparker-logo.svg",
       "bytes": 529,
       "sha256": "28df60355e13ee4bca8b595a606cbd661172fe98a668a42b40e0b05632f8d5ae"
@@ -2566,13 +2741,13 @@
     },
     {
       "path": "prototype/GameSparker-ui.html",
-      "bytes": 423227,
-      "sha256": "6e4a5573fab0595e94c58f2def6244b641be3029e4bc05f58ab34595d4f65898"
+      "bytes": 420740,
+      "sha256": "72310a7b23ff667b7975e377fdce3aa4a2bb4fd0113d3d70942c31d6461da987"
     },
     {
       "path": "prototype/qa.cjs",
-      "bytes": 19928,
-      "sha256": "d2d7259865c4f3ec03a2f1c082d643b1d7365e23c3c00c31e047c50dfa5df9d8"
+      "bytes": 19858,
+      "sha256": "a9a845c39f829df34476ebd37811d58f00e3941f5bc00a45346b015bb649d292"
     },
     {
       "path": "prototype/quota-check.cjs",
@@ -2581,18 +2756,18 @@
     },
     {
       "path": "prototype/single-brand-check.cjs",
-      "bytes": 8237,
-      "sha256": "f70b65a05695817113d8f3c43c32c7e440283ad59b17aaf0eb841ff2da194226"
+      "bytes": 8274,
+      "sha256": "dd8e30c53a24c51689b123bb3f9133c4fa7cf2b57bf18f383278fa2f03025623"
     },
     {
       "path": "prototype/src/agent-panel.css",
-      "bytes": 11982,
-      "sha256": "4f9aa2de9226d54c1e1a20f8320344810b17a8be4f342a735fcc0b759cd55893"
+      "bytes": 10974,
+      "sha256": "a14f4cbe3fb28dd509ce2ef99e0d49e385d0b4d4801560ed70d5df04e4aad41d"
     },
     {
       "path": "prototype/src/agent-panel.js",
-      "bytes": 24020,
-      "sha256": "bf09f22d1e2bf25cc0c61af0d3c9ac501c6f3a0a642994a84bd9b156091668a0"
+      "bytes": 23199,
+      "sha256": "e713b65ca4839581e8900a29d9ce292b598a327b8aa57e4cecd17e97a68667ee"
     },
     {
       "path": "prototype/src/agent-workspace.css",
@@ -2601,8 +2776,8 @@
     },
     {
       "path": "prototype/src/agent-workspace.js",
-      "bytes": 21364,
-      "sha256": "112d1579da0ac5054b84645e2b8892efc81812cb369e7db43a527a685cce5d59"
+      "bytes": 20899,
+      "sha256": "3f562144e1d5ae2e20a46b99fb79c54b8a44efc5e5ce835afaeb1a890132380f"
     },
     {
       "path": "prototype/src/app.css",
@@ -2661,8 +2836,8 @@
     },
     {
       "path": "prototype/src/focused-ui.css",
-      "bytes": 14003,
-      "sha256": "6c2b81b5c84b112421f074141ccb2f47351449fab5fae2d0038c3b742ef852d6"
+      "bytes": 13904,
+      "sha256": "2ecd34b2a5938738ef903baa0f4b271e1cd1d2b94680240823741ecc088eb42d"
     },
     {
       "path": "prototype/src/godot-workflow.css",
@@ -2696,8 +2871,8 @@
     },
     {
       "path": "prototype/src/project-delivery.css",
-      "bytes": 5333,
-      "sha256": "d73aac1c99082c0c434461a9a9b84058f84d5544aad11a7d3cb5ab84bd59953f"
+      "bytes": 5239,
+      "sha256": "4627dddee302b621d64602bd77be3bf1bf9c092f3aacc933a7ce6a4b0e963155"
     },
     {
       "path": "prototype/src/project-delivery.js",
@@ -2736,13 +2911,13 @@
     },
     {
       "path": "prototype/workspace-check.cjs",
-      "bytes": 8221,
-      "sha256": "8229894c8745fadf097988b44adc791f9226508251b33039e8d87ab4ef64eded"
+      "bytes": 8300,
+      "sha256": "23dd414a0e5eff3c73738b859eb3c810696464ee31237372cab42639eb87c6b9"
     },
     {
       "path": "README.md",
-      "bytes": 5407,
-      "sha256": "71173c5d0e8691a57e937e54486c012b6ba9ad437f2e7afcc2d52d8872507d62"
+      "bytes": 5421,
+      "sha256": "b826213eabd5dea28df382951e5ca6ea1d90223dc23831a9e661ce2af30cc1ec"
     }
   ]
 }

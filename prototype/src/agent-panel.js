@@ -9,16 +9,16 @@ function agentSession(){const state=agentState();return state.sessions.find(s=>s
 
 function agentPanel(){
  const state=agentState(),chat=agentSession();
- const starting=!chat.archived&&!chat.messages.length;
- const composer=chat.archived?'':agentComposer(chat,state);
  return `<aside class="agent-panel" aria-label="Agent 对话面板">
-  <div class="sidebar-brand-row"><div class="sidebar-brand" aria-label="GameSparker">${brandMark()}<span>GameSparker</span></div><button class="icon-only sidebar-collapse" aria-label="收起 Agent 面板" title="折叠侧栏" onclick="agentToggle()">${sidebarCollapseIcon()}</button></div>
+  <div class="sidebar-brand-row"><div class="sidebar-brand" aria-label="GameSparker">${brandMark()}<span>GameSparker</span></div></div>
   <header class="agent-panel-head">
    ${icon('chat')}<h2 title="${esc(chat.title)}">${esc(chat.title)}</h2>${chat.archived?'<span class="badge">已归档</span>':''}
+   <button class="icon-only" aria-label="会话历史" aria-expanded="${state.historyOpen}" title="会话历史" onclick="agentToggleHistory()">${icon('history')}</button>
+   <button class="icon-only" aria-label="新建会话" title="新建会话" onclick="agentNewSession()">${icon('plus')}</button>
   </header>
   ${state.historyOpen?agentHistoryPanel(chat,state.sessions):''}
-  <div class="agent-messages" ${starting?'':'role="log" aria-label="会话内容"'}>${chat.messages.length?chat.messages.map(m=>m.kind==='user'?`<div class="agent-message user" aria-label="你"><p>${esc(m.text)}</p></div>`:agentTaskCard(m)).join(''):agentEmptyState(chat)}${starting?composer:''}</div>
-  ${chat.archived?`<div class="agent-archived-footer"><span>${icon('folder')} 已归档 · 只读</span><button class="outline" onclick="agentRestoreCurrent()">恢复会话</button></div>`:starting?'':composer}
+  <div class="agent-messages" role="log" aria-label="会话内容">${chat.messages.length?chat.messages.map(m=>m.kind==='user'?`<div class="agent-message user" aria-label="你"><p>${esc(m.text)}</p></div>`:agentTaskCard(m)).join(''):agentEmptyState(chat)}</div>
+  ${chat.archived?`<div class="agent-archived-footer"><span>${icon('folder')} 已归档 · 只读</span><button class="outline" onclick="agentRestoreCurrent()">恢复会话</button></div>`:agentComposer(chat,state)}
  </aside>`;
 }
 
@@ -31,37 +31,34 @@ function agentHistoryPanel(chat,sessions){
 function agentEmptyState(chat){
  if(chat.archived)return '<p class="agent-empty-note">会话中暂无消息</p>';
  return `<div class="agent-empty">
-  <section aria-label="会话素材">
-   <h3>引用素材</h3>
-   ${chat.contexts.length?`<div class="agent-start-contexts">${chat.contexts.map(agentStartContext).join('')}</div>`:
-   `<div class="agent-start-no-context"><span>从资产库选一项素材开始。</span><button class="small-link" onclick="agentAttachSelection()">${icon('plus')}引用当前所选</button></div>`}
-  </section>
-  <section aria-label="快捷操作">
-   <h3>快捷操作</h3>
-   <div class="agent-quick-actions">
-    <button aria-label="制作头像候选" onclick="agentSuggest('制作一个 256 × 256 的透明头像，保留角色特征。')">${icon('image')}<span><strong>制作头像候选</strong><small>256 × 256 · PNG</small></span></button>
-    <button aria-label="整理资源标签" onclick="agentSuggest('整理所选资源的标签和描述，先给出建议，确认后再应用。')">${icon('filter')}<span><strong>整理资源标签</strong><small>预览标签与描述建议</small></span></button>
-   </div>
-  </section>
+  ${icon('spark')}
+  <h3>${chat.contexts.length?'想怎么处理这些素材？':'从素材开始'}</h3>
+  <p>${chat.contexts.length?'描述要修改的内容，或从下方建议开始。':'在资产库选中素材，用输入框里的「＋」引用。'}</p>
  </div>`;
 }
 
-function agentStartContext(context,index){
+function agentContextChip(context,index){
  const assetIndex=assets.findIndex(asset=>asset.id===context.id),asset=assets[assetIndex];
  const thumbnail=asset?versionArtwork(asset,assetIndex,context.version):icon('image');
- return `<div class="agent-start-context">
-  <button class="agent-start-reference" aria-label="查看 ${esc(context.name)} ${esc(context.version)}" onclick="agentOpenContext(${index})">
-   <span class="agent-start-thumb" aria-hidden="true">${thumbnail}</span>
-   <span class="agent-start-name"><strong title="${esc(context.name)}">${esc(context.name)}</strong><small>${esc(context.version)}${asset?' · '+esc(asset.format):''}</small></span>
+ const label=esc('查看 '+context.name+' '+context.version);
+ return `<span class="agent-context-chip">
+  <button aria-label="${label}" title="${label}" onclick="agentOpenContext(${index})">
+   <span class="agent-context-thumb" aria-hidden="true">${thumbnail}</span>
+   <span>${esc(context.name)}</span><strong>${esc(context.version)}</strong>
   </button>
-  <button class="icon-only agent-start-remove" aria-label="移除上下文 ${esc(context.name)}" title="移除引用" onclick="agentRemoveContext(${index})">×</button>
- </div>`;
+  <button class="agent-context-remove" aria-label="移除上下文 ${esc(context.name)}" title="移除引用" onclick="agentRemoveContext(${index})">×</button>
+ </span>`;
 }
 
 function agentComposer(chat,state){
  const studio=isStudio(),blocked=state.provider!=='builtin'||(!studio&&state.target==='ssh');
- return `<div class="agent-composer"><div class="agent-input-surface">
- ${chat.messages.length&&chat.contexts.length?`<div class="agent-contexts">${chat.contexts.map((c,i)=>`<span class="agent-context-chip"><button title="查看 ${esc(c.name)} ${esc(c.version)}" onclick="agentOpenContext(${i})">${icon('image')}<span>${esc(c.name)}</span><strong>${esc(c.version)}</strong></button><button class="agent-context-remove" aria-label="移除上下文 ${esc(c.name)}" title="移除引用" onclick="agentRemoveContext(${i})">×</button></span>`).join('')}</div>`:''}
+ return `<div class="agent-composer">
+ ${chat.messages.length?'':`<div class="agent-quick-actions" aria-label="快捷建议">
+  <button onclick="agentSuggest('制作一个 256 × 256 的透明头像，保留角色特征。')">${icon('image')}制作头像候选</button>
+  <button onclick="agentSuggest('整理所选资源的标签和描述，先给出建议，确认后再应用。')">${icon('tag')}整理资源标签</button>
+ </div>`}
+ <div class="agent-input-surface">
+ ${chat.contexts.length?`<div class="agent-contexts" aria-label="引用素材">${chat.contexts.map(agentContextChip).join('')}</div>`:''}
  <textarea id="agent-prompt" aria-label="Agent 需求" placeholder="${chat.contexts.length?'描述想做的修改…':'引用资源，写下你的需求…'}" oninput="agentSession().draft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();agentSend()}">${esc(chat.draft)}</textarea>
  ${chat.error?`<p class="agent-error" role="alert">${esc(chat.error)}</p>`:''}
  ${blocked?`<div class="agent-connection-note"><span>${state.provider!=='builtin'?'外部 Agent 尚未连接':'SSH 节点尚未连接'}</span><button onclick="agentConfigure()">配置</button></div>`:''}
