@@ -26,10 +26,19 @@
   margin-bottom: auto;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
-.utility-rail .agent-rail-closed, #app.agent-collapsed .utility-rail .agent-rail-open { display: none; }
-#app.agent-collapsed .utility-rail .agent-rail-closed { display: inline-flex; }
+.agent-rail-logo {
+  position: relative; width: 40px; height: 40px; min-height: 40px;
+  padding: 0 4px 0 0; border-radius: 10px; color: #d6dfe9;
+}
+.agent-rail-logo .brand-mark { width: 24px; height: 24px; }
+.agent-rail-logo[aria-expanded="true"], .agent-rail-actions button[aria-expanded="true"] { background: #343b46; color: #deebff; }
+.agent-rail-chevron { position: absolute; right: 2px; top: 50%; display: grid; place-items: center; transform: translateY(-50%) rotate(-90deg); transition: transform .18s ease; color: #a8b5c6; }
+.agent-rail-logo[aria-expanded="true"] .agent-rail-chevron { transform: translateY(-50%) rotate(90deg); }
+.agent-rail-chevron .icon { width: 9px; height: 9px; }
+.agent-rail-actions { display: grid; gap: 4px; padding-top: 7px; border-top: 1px solid var(--studio-edge); }
+.agent-rail-actions .icon { width: 17px; height: 17px; }
 .utility-rail .icon-only {
   width: 36px; height: 36px; min-height: 36px;
   border-radius: 8px; color: #b5bac5;
@@ -112,10 +121,6 @@
   #app, #app.inspector-hidden, #app.agent-collapsed {
     grid-template-columns: var(--collapsed-rail-width) 0 minmax(0, 1fr);
   }
-  #app .utility-rail .agent-rail-closed { display: inline-flex; }
-  #app .utility-rail .agent-rail-open { display: none; }
-  #app.agent-overlay-open .utility-rail .agent-rail-closed { display: none; }
-  #app.agent-overlay-open .utility-rail .agent-rail-open { display: inline-flex; }
   #app > .agent-panel, #app.agent-collapsed > .agent-panel {
     left: var(--collapsed-rail-width);
     max-width: calc(100vw - 76px);

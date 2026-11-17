@@ -10,30 +10,29 @@ function agentSession(){const state=agentState();return state.sessions.find(s=>s
 function agentPanel(){
  const state=agentState(),chat=agentSession();
  return `<aside class="agent-panel" aria-label="Agent 对话面板">
-  <div class="sidebar-brand-row"><div class="sidebar-brand" aria-label="GameSparker">${brandMark()}<span>GameSparker</span></div></div>
+ <div class="agent-panel-body">
+  <div class="sidebar-brand-row"><div class="sidebar-brand" aria-label="GameSparker">GameSparker</div></div>
   <header class="agent-panel-head">
-   ${icon('chat')}<h2 title="${esc(chat.title)}">${esc(chat.title)}</h2>${chat.archived?'<span class="badge">已归档</span>':''}
-   <button class="icon-only" aria-label="会话历史" aria-expanded="${state.historyOpen}" title="会话历史" onclick="agentToggleHistory()">${icon('history')}</button>
-   <button class="icon-only" aria-label="新建会话" title="新建会话" onclick="agentNewSession()">${icon('plus')}</button>
+   ${state.historyOpen?`<button class="icon-only agent-history-back" aria-label="返回会话" title="返回会话" onclick="agentToggleHistory()">${icon('arrow')}</button><h2>会话历史</h2>`:
+   `${icon('chat')}<h2 title="${esc(chat.title)}">${esc(chat.title)}</h2>${chat.archived?'<span class="badge">已归档</span>':''}`}
   </header>
-  ${state.historyOpen?agentHistoryPanel(chat,state.sessions):''}
-  <div class="agent-messages" role="log" aria-label="会话内容">${chat.messages.length?chat.messages.map(m=>m.kind==='user'?`<div class="agent-message user" aria-label="你"><p>${esc(m.text)}</p></div>`:agentTaskCard(m)).join(''):agentEmptyState(chat)}</div>
-  ${chat.archived?`<div class="agent-archived-footer"><span>${icon('folder')} 已归档 · 只读</span><button class="outline" onclick="agentRestoreCurrent()">恢复会话</button></div>`:agentComposer(chat,state)}
+  ${state.historyOpen?agentHistoryPanel(chat,state.sessions):`<div class="agent-messages" role="log" aria-label="会话内容">${chat.messages.map(m=>m.kind==='user'?`<div class="agent-message user" aria-label="你"><p>${esc(m.text)}</p></div>`:agentTaskCard(m)).join('')}${chat.archived&&!chat.messages.length?'<p class="agent-empty-note">会话中暂无消息</p>':''}</div>`}
+  ${chat.archived?`<div class="agent-archived-footer"><span>${icon('folder')} 已归档 · 只读</span><button class="outline" onclick="agentRestoreCurrent()">恢复会话</button></div>`:state.historyOpen?'':agentComposer(chat,state)}
+ </div>
  </aside>`;
 }
 
 function agentHistoryPanel(chat,sessions){
  const recent=sessions.filter(s=>!s.archived).sort((a,b)=>b.updated-a.updated),archived=sessions.filter(s=>s.archived).sort((a,b)=>b.updated-a.updated);
- return `<section class="agent-history" aria-label="会话列表"><div class="agent-history-top"><strong>最近会话</strong>${chat.archived?'':`<button aria-label="归档当前会话" onclick="agentArchiveCurrent()">${icon('folder')}归档当前会话</button>`}</div>
+ return `<section class="agent-history" id="agent-history" aria-label="会话列表"><div class="agent-history-top"><strong>最近会话</strong>${chat.archived?'':`<button aria-label="归档当前会话" onclick="agentArchiveCurrent()">${icon('folder')}归档当前会话</button>`}</div>
  ${recent.map(agentHistoryRow).join('')}<details ${chat.archived?'open':''}><summary>已归档的会话 · ${archived.length}</summary>${archived.length?archived.map(agentHistoryRow).join(''):'<p>暂无归档</p>'}</details></section>`;
 }
 
 function agentEmptyState(chat){
- if(chat.archived)return '<p class="agent-empty-note">会话中暂无消息</p>';
  return `<div class="agent-empty">
-  ${icon('spark')}
-  <h3>${chat.contexts.length?'想怎么处理这些素材？':'从素材开始'}</h3>
-  <p>${chat.contexts.length?'描述要修改的内容，或从下方建议开始。':'在资产库选中素材，用输入框里的「＋」引用。'}</p>
+  <span class="agent-intro-symbol">${icon('spark')}</span>
+  <div><h3>${chat.contexts.length?'想怎么处理这些素材？':'从素材开始'}</h3>
+  <p>${chat.contexts.length?'写下你的需求，或试试快捷建议。':'在资产库选中素材，再点输入框里的「＋」。'}</p></div>
  </div>`;
 }
 
@@ -53,7 +52,7 @@ function agentContextChip(context,index){
 function agentComposer(chat,state){
  const studio=isStudio(),blocked=state.provider!=='builtin'||(!studio&&state.target==='ssh');
  return `<div class="agent-composer">
- ${chat.messages.length?'':`<div class="agent-quick-actions" aria-label="快捷建议">
+ ${chat.messages.length?'':`${agentEmptyState(chat)}<div class="agent-quick-actions" aria-label="快捷建议">
   <button onclick="agentSuggest('制作一个 256 × 256 的透明头像，保留角色特征。')">${icon('image')}制作头像候选</button>
   <button onclick="agentSuggest('整理所选资源的标签和描述，先给出建议，确认后再应用。')">${icon('tag')}整理资源标签</button>
  </div>`}
@@ -106,8 +105,6 @@ function agentTaskChanges(task,metadata){
 }
 function bindAgentPanel(){const state=agentState(),el=document.querySelector('.agent-messages');if(state.scrollToEnd){if(el)el.scrollTop=el.scrollHeight;state.scrollToEnd=false;}else if(el)el.scrollTop=state.scrollTop||0;if(state.focusPrompt){document.getElementById('agent-prompt')?.focus();state.focusPrompt=false;}}
 
-function agentToggleHistory(){agentState().historyOpen=!agentState().historyOpen;shell();}
-
 function agentNewSession(){const state=agentState(),id='chat-'+(++state.counter);state.sessions.push({id,title:'新会话',archived:false,draft:'',contexts:[],messages:[],error:'',updated:Date.now()});state.current=id;state.historyOpen=false;state.focusPrompt=true;showAgentPanel();shell();}
 
 function agentSelectSession(id){const state=agentState();if(!state.sessions.some(s=>s.id===id))return;state.current=id;state.historyOpen=false;state.scrollToEnd=true;shell();}
@@ -118,7 +115,7 @@ function agentRestoreCurrent(){agentSession().archived=false;agentState().histor
 
 function agentSuggest(text){const chat=agentSession();if(chat.archived)return;chat.draft=text;chat.error='';agentState().focusPrompt=true;shell();}
 
-function agentAttachSelection(){S.agentCollapsed=false;S.agentOverlay=true;if(agentSession().archived)agentNewSession();const chat=agentSession();if(!S.selected?.length){chat.error='先在右侧选择资源，再添加到上下文。';shell();return false;}for(const index of S.selected){if(!assets[index])continue;const ref=agentAssetRef(index);if(!chat.contexts.some(c=>c.id===ref.id&&c.version===ref.version))chat.contexts.push(ref);}const overLimit=chat.contexts.length>6;chat.contexts=chat.contexts.slice(0,6);chat.error=overLimit?'每次最多引用 6 项，当前输入框中已列出本次引用。':'';shell();return true;}
+function agentAttachSelection(){showAgentPanel();agentState().historyOpen=false;if(agentSession().archived)agentNewSession();const chat=agentSession();if(!S.selected?.length){chat.error='先在右侧选择资源，再添加到上下文。';shell();return false;}for(const index of S.selected){if(!assets[index])continue;const ref=agentAssetRef(index);if(!chat.contexts.some(c=>c.id===ref.id&&c.version===ref.version))chat.contexts.push(ref);}const overLimit=chat.contexts.length>6;chat.contexts=chat.contexts.slice(0,6);chat.error=overLimit?'每次最多引用 6 项，当前输入框中已列出本次引用。':'';shell();return true;}
 
 function agentRemoveContext(index){const chat=agentSession();if(chat.archived)return;chat.contexts.splice(index,1);shell();}
 
@@ -212,7 +209,7 @@ function agentReviewOutput(id){
  teamStartCandidateReview(task.output.id,task.output.version);
 }
 
-function agentStartFromSelection(prompt=''){S.agentCollapsed=false;S.agentOverlay=true;const chat=agentSession();if(chat.archived)agentNewSession();agentAttachSelection();if(prompt)agentSession().draft=prompt;agentState().focusPrompt=true;shell();}
+function agentStartFromSelection(prompt=''){agentAttachSelection();if(prompt)agentSession().draft=prompt;agentState().focusPrompt=true;shell();}
 
 function agentComposeTask(kind='image'){agentStartFromSelection(kind==='organize'?'整理所选资源的标签和描述，先给出建议，确认后再应用。':'制作一个 256 × 256 的透明头像，保留角色特征。');}
 

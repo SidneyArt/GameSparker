@@ -71,8 +71,7 @@
  .studio-workspace.details-open>.inspector,.studio-workspace.without-directory.details-open>.inspector,.studio-workspace.with-directory.details-open>.inspector{grid-column:1;grid-row:2;border-left:0}
 }
 
-/* A persistent collapsed rail keeps Agent and conversation history reachable. */
-.agent-rail button{width:40px;height:40px;min-height:40px;padding:8px;border-radius:5px}.agent-rail-logo svg{width:27px;height:27px}.agent-rail .icon{width:20px;height:20px}
+.agent-backdrop-fade{position:fixed;inset:0 0 32px var(--collapsed-rail-width);z-index:80;background:#11151a66;pointer-events:none}
 .studio-workspace,.studio-workspace.details-open,.studio-workspace.without-directory.details-open,.studio-workspace.with-directory.details-open{grid-template-columns:var(--layout-directory,196px) minmax(0,1fr) var(--layout-detail,0px)}
 .studio-workspace>.main,.studio-workspace.without-directory>.main,.studio-workspace.without-directory.details-open>.main,.studio-workspace.with-directory.details-open>.main{grid-column:2}
 .studio-workspace.details-open>.inspector,.studio-workspace.without-directory.details-open>.inspector,.studio-workspace.with-directory.details-open>.inspector{grid-column:3}

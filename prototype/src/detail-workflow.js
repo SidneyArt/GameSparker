@@ -17,6 +17,20 @@ function versionArtwork(asset,index,version){
  return artwork(asset,index,['V2','V3'].includes(version)?3:4);
 }
 
+function previewHeading(asset,review){
+ const canBrowse=!review&&results().length>1;
+ const actions=review?teamPreviewActions(review):
+  `<div class="preview-resource-nav" role="group" aria-label="切换资源">
+   <button class="outline preview-previous" ${canBrowse?'':'disabled'} onclick="nextAsset(-1)">${icon('arrow')}上一个资源</button>
+   <button class="outline" ${canBrowse?'':'disabled'} onclick="nextAsset(1)">下一个资源${icon('arrow')}</button>
+  </div>`;
+ return `<header class="content-toolbar preview-heading">
+  <button class="outline preview-back" onclick="closePreview()">${icon('arrow')}${esc(detailBackLabel())}</button>
+  <div class="preview-identity"><strong title="${esc(asset.name)}">${esc(asset.name)}</strong><span class="preview-version">${review?'评审版本':'查看版本'} <b>${esc(currentVersion())}</b></span></div>
+  ${actions?'<div class="preview-heading-actions">'+actions+'</div>':''}
+ </header>`;
+}
+
 function preview(){
  const a=contextAsset();if(S.compare)return compareDetail();
  loadAnnotations();
@@ -24,9 +38,20 @@ function preview(){
  const seed=seededComments()?2:0;
  const marks=(seed?annotationPin(1)+annotationPin(2,null,'second'):'')+S.annotations.map((rect,i)=>annotationPin(seed+i+1,rect)).join('');
  const review=teamPreviewRow();
- const actions=review?teamPreviewActions(review):'<button aria-label="上一个资源" class="icon-only" onclick="nextAsset(-1)">‹</button><button aria-label="下一个资源" class="icon-only" onclick="nextAsset(1)">›</button>';
- return toolbar(esc(a.name),`<span class="badge">${esc(currentVersion())}${review?' · 评审版本':''}</span>${actions}<button onclick="closePreview()">${detailBackLabel()}</button>`)+
- `<div class="preview-toolbar"><button onclick="resetPreview()">适应窗口</button><button aria-label="缩小" class="icon-only" onclick="zoom(-10)">−</button><span id="zoom-label">${S.zoom}%</span><button aria-label="放大" class="icon-only" onclick="zoom(10)">＋</button><button class="${S.background?'active':''}" onclick="S.background=!S.background;shell()" title="切换预览背景">棋盘背景</button><span class="spacer"></span><button aria-label="矩形批注" aria-pressed="${S.annotationTool==='rect'}" class="${S.annotationTool==='rect'?'active':''}" onclick="setAnnotationTool('rect')">${icon('rect')}标记</button><button class="preview-context-action" onclick="showDetailTab('comments')">${icon('chat')}批注 ${commentCount()}</button>${review?'':`<button class="preview-context-action" onclick="openVersions();showDetailTab('versions')">${icon('history')}版本</button>`}</div>
+ const marking=S.annotationTool==='rect';
+ return previewHeading(a,review)+
+ `<div class="preview-toolbar">
+  <div class="preview-view-tools" role="group" aria-label="画布视图">
+   <button onclick="resetPreview()">适应窗口</button>
+   <div class="preview-zoom-tools"><button aria-label="缩小" class="icon-only" onclick="zoom(-10)">−</button><span id="zoom-label">${S.zoom}%</span><button aria-label="放大" class="icon-only" onclick="zoom(10)">＋</button></div>
+   <button class="${S.background?'active':''}" aria-pressed="${!!S.background}" onclick="S.background=!S.background;shell()" title="切换预览背景">棋盘背景</button>
+  </div>
+  <div class="preview-edit-tools" role="group" aria-label="预览批注与版本">
+   <button aria-pressed="${marking}" class="outline preview-mark ${marking?'active':''}" title="${marking?'退出框选批注':'在图上拖出区域并填写意见'}" onclick="setAnnotationTool('rect')">${icon('rect')}${marking?'退出框选':'框选批注'}</button>
+   <button class="preview-context-action" onclick="showDetailTab('comments')">${icon('chat')}批注 ${commentCount()}</button>
+   ${review?'':`<button class="preview-context-action" onclick="openVersions();showDetailTab('versions')">${icon('history')}历史版本</button>`}
+  </div>
+ </div>
  <div class="preview-stage ${S.background?'checker':''} ${S.annotationTool?'marking':''}" id="preview-stage"><div class="preview-art" id="preview-art" style="${a.localFile?'--asset-aspect:'+(a.localFile.width/a.localFile.height)+';':''}transform:translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)">${versionArtwork(a,S.selected[0],currentVersion())}${marks}${draft?`<div class="annotation region-draft" style="${regionStyle(draft.rect)}"></div>`:''}</div>${draft?regionEditor(draft):''}</div><div class="preview-bottom"><span>${esc(a.dim)}</span><span>${S.annotationTool?'在素材上拖出要批注的区域':'滚轮缩放 · 拖动平移'}</span></div>`;
 }
 
