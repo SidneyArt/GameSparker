@@ -1,0 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const root=path.dirname(fileURLToPath(import.meta.url));
+const read=name=>fs.readFileSync(path.join(root,'src',name),'utf8');
+const js=read('artwork.js')+'\n'+read('app.js');
+new Function(js);
+const html='<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GameSparker · 独立体验与本地完整版</title><style>'+read('app.css')+'</style></head><body><div id="app"></div><div id="pop"></div><div id="modal"></div><div id="toast" class="toast hidden" role="status"></div><script>'+js+'</script></body></html>\n';
+const output=path.join(root,'GameSparker-ui.html');
+fs.writeFileSync(output,html);
+console.log(JSON.stringify({output,bytes:Buffer.byteLength(html)}));
