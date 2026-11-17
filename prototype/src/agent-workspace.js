@@ -8,7 +8,7 @@ function shell(){
  const showNav=['library','tags'].includes(S.view)&&!S.preview;
  const app=document.getElementById('app');app.className=[S.agentCollapsed?'agent-collapsed':'',S.agentOverlay?'agent-overlay-open':''].filter(Boolean).join(' ');
  const wc=['studio-workspace',showNav?'with-directory':'without-directory',uiPanels.details?'details-open':'',uiPanels.navigation?'directory-open':'',S.preview?'asset-preview':''].filter(Boolean).join(' ');
- app.innerHTML=utilityRail()+agentRail()+agentPanel()+`<section class="${wc}" aria-label="资产工作区">${workspaceTabs()}${navigator()}<main class="main" id="main">${main()}</main>${S.view==='delivery'?'':inspector()}<button class="workspace-backdrop" aria-label="关闭工作区侧栏" onclick="closePanels()"></button></section><button class="agent-backdrop" aria-label="关闭 Agent 面板" onclick="agentToggle()"></button>${workspaceStatus()}`;
+ app.innerHTML=utilityRail()+agentPanel()+`<section class="${wc}" aria-label="资产工作区">${workspaceTabs()}${navigator()}<main class="main" id="main">${main()}</main>${S.view==='delivery'?'':inspector()}<button class="workspace-backdrop" aria-label="关闭工作区侧栏" onclick="closePanels()"></button></section><button class="agent-backdrop" aria-label="关闭 Agent 面板" onclick="agentToggle()"></button>${workspaceStatus()}`;
  const next=document.querySelector('.workspace-body');if(next)next.scrollTop=scroll;
  document.querySelector('.nav-top')?.insertAdjacentHTML('beforeend','<button class="nav-dismiss icon-only" aria-label="关闭目录" onclick="closePanels()">×</button>');
  bindPreview();bindAgentPanel();bindAgentResize();
@@ -19,10 +19,10 @@ function shell(){
 
 function sidebarCollapseIcon(){return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m7-12-4 4 4 4"/></svg>';}
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
+function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.1</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
 
 
-function agentRail(){return `<aside class="agent-rail" aria-label="Agent 折叠栏"><button class="agent-rail-logo" aria-label="展开 Agent 面板" title="展开 Agent" onclick="agentOpenFromRail()">${brandMark()}</button><button class="icon-only" aria-label="展开 Agent 历史会话" title="历史会话" onclick="agentOpenFromRail(true)">${icon('history')}</button></aside>`;}
+function collapsedAgentControls(){return `<div class="agent-rail" role="group" aria-label="Agent 快捷操作"><button class="agent-rail-logo" aria-label="展开 Agent 面板" title="展开 Agent" onclick="agentOpenFromRail()">${brandMark()}</button><button class="icon-only" aria-label="展开 Agent 历史会话" title="历史会话" onclick="agentOpenFromRail(true)">${icon('history')}</button></div>`;}
 function agentOpenFromRail(history=false){S.agentCollapsed=false;S.agentOverlay=innerWidth<=1100;if(history)agentState().historyOpen=true;shell();}
 
 function capturePanelLayout(){const app=document.getElementById('app'),workspace=app?.querySelector('.studio-workspace');if(!workspace)return null;const panels={};for(const [key,selector] of [['agent','.agent-panel'],['directory','.navigator'],['detail','.inspector']]){const n=app.querySelector(selector);if(n?.getClientRects().length)panels[key]={node:n.cloneNode(true),rect:n.getBoundingClientRect()};}return {appColumns:getComputedStyle(app).gridTemplateColumns,workspaceColumns:getComputedStyle(workspace).gridTemplateColumns,agent:!!panels.agent,directory:!!panels.directory,detail:!!panels.detail,panels};}
@@ -58,7 +58,8 @@ function workspaceTabs(){
 }
 
 function utilityRail(){
- return `<aside class="utility-rail" aria-label="设置与账户">
+ return `<aside class="utility-rail" aria-label="快捷栏">
+ ${collapsedAgentControls()}
  <button class="icon-only" aria-label="运行配置" title="运行配置" onclick="runtimeMenu(this)">${icon('settings')}</button>
  <button class="account-avatar" aria-label="林青的账户" title="林青" onclick="accountMenu(this)">林</button>
  </aside>`;
@@ -149,7 +150,7 @@ function panelDocked(name){
 }
 function panelWidthLayout(){
  const clamp=(n,min,max)=>Math.round(Math.max(min,Math.min(max,n))),agent=clamp(preferredPanelWidths.agent??panelWidthSpecs.agent.default(),280,Math.max(280,Math.min(640,innerWidth-832)));
- const width=document.getElementById('app')?.clientWidth||innerWidth,workspace=width-52-(panelDocked('agent')?agent:52),budget=workspace-320;
+ const width=document.getElementById('app')?.clientWidth||innerWidth,workspace=width-52-(panelDocked('agent')?agent:0),budget=workspace-320;
  const desired={directory:preferredPanelWidths.directory??panelWidthSpecs.directory.default(),detail:preferredPanelWidths.detail??panelWidthSpecs.detail.default()};
  const present=['directory','detail'].filter(panelDocked),total=present.reduce((sum,n)=>sum+desired[n],0),minimum=present.reduce((sum,n)=>sum+panelWidthSpecs[n].min,0);
  if(total>budget){const order=[panelFitPriority,...present.filter(n=>n!==panelFitPriority)].filter(n=>present.includes(n));let remaining=budget;for(let i=0;i<order.length;i++){const name=order[i],reserve=order.slice(i+1).reduce((sum,n)=>sum+panelWidthSpecs[n].min,0);desired[name]=Math.max(panelWidthSpecs[name].min,Math.min(desired[name],remaining-reserve));remaining-=desired[name];}}
