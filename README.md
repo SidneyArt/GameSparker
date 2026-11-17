@@ -7,7 +7,7 @@ AI 游戏资产创作、版本管理与引擎复用平台。当前交付为 **v0
 - [v0.8 存档](archive/2026-11-18-v0.8/README.md)与 [v0.7 存档](archive/2026-11-17-v0.7/README.md)：保留供赛后改造。
 - [Tiny Swords 本机测试工程](prototype/test-projects/README.md)。可用自己下载的素材生成独立测试工程，预览 PNG 和 Aseprite 源文件，验证评审与 Godot 交付。
 
-资产库左上角的项目名称可切换 Sylva 示例、Tiny Swords 测试工程和新建的本机库。Tiny Swords 首次从本机文件夹载入。项目状态保存在当前页面会话。
+资产库左上角的项目名称可切换 Sylva 示例、Tiny Swords 测试工程和新建的本机库。deployment_host 的个人预览已预置 Tiny Swords。官方素材保存在私有仓库的 test-projects/tiny-swords。项目状态保存在当前页面会话。
 
 ## 设计范围
 
