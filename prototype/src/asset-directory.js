@@ -31,7 +31,7 @@ function assetSourcePath(a,index=0){
 }
 
 function directoryTree(){
- const paths=new Set([DIRECTORY_ROOT,DIRECTORY_ROOT+'/design',DIRECTORY_ROOT+'/source',DIRECTORY_ROOT+'/exports',DIRECTORY_ROOT+'/exports/godot',DIRECTORY_ROOT+'/exports/unity',DIRECTORY_ROOT+'/exports/unreal',DIRECTORY_ROOT+'/references']);
+ const paths=new Set([DIRECTORY_ROOT,DIRECTORY_ROOT+'/design',DIRECTORY_ROOT+'/source',DIRECTORY_ROOT+'/exports',DIRECTORY_ROOT+'/exports/godot',DIRECTORY_ROOT+'/references']);
  assets.forEach(a=>{const parts=assetDirectoryPath(a).split('/');for(let i=1;i<=parts.length;i++)paths.add(parts.slice(0,i).join('/'));});
  const rank={design:0,source:1,exports:2,references:3,game_design:0,characters:1,environments:2,ui:3,tilemaps:4,godot:0,unity:1,unreal:2};
  return [...paths].sort((a,b)=>{const parentA=a.slice(0,a.lastIndexOf('/')),parentB=b.slice(0,b.lastIndexOf('/'));if(parentA===parentB){const x=a.split('/').at(-1),y=b.split('/').at(-1);return (rank[x]??10)-(rank[y]??10)||x.localeCompare(y);}return a.localeCompare(b);});
@@ -66,10 +66,7 @@ function assetDirectoryContent(){
  [['全部资源','grid',assets.length],['我的收藏','bookmark',assets.filter(a=>a.mark).length],['最近添加','clock',Math.max(0,assets.length-22)]].map(([label,ic,count])=>navlink(label,ic,count,"setScope('"+label+"')",false,S.scope===label&&S.view==='library')).join('')+
  '<div class="nav-section">项目目录</div><div class="asset-directory" aria-label="项目目录">'+directoryNode(DIRECTORY_ROOT)+'</div>'+
  '<details class="nav-group"><summary>标签与整理</summary>'+navlink('标签管理','tag',undefined,"setView('tags')",false,S.view==='tags')+
- ['未分类','未标记'].map(label=>navlink(label,'folder',undefined,"setScope('"+label+"')",false,S.scope===label)).join('')+'</details>'+
- '<details class="nav-group" '+(S.saved.length?'open':'')+'><summary>智能集合'+(S.saved.length?' · '+S.saved.length:'')+'</summary>'+
- S.saved.map((n,i)=>navlink(esc(typeof n==='string'?n:n.name),'filter',undefined,'loadSmart('+i+')')).join('')+
- navlink('保存当前筛选','plus',undefined,'saveSmart()')+'</details>';
+ ['未分类','未标记'].map(label=>navlink(label,'folder',undefined,"setScope('"+label+"')",false,S.scope===label)).join('')+'</details>';
 }
 
 function directoryEmptyState(){

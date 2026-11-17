@@ -1,0 +1,5 @@
+.focused-resource-name{display:flex;align-items:center;gap:8px}.focused-resource-name>span{flex:1;min-width:0;overflow-wrap:anywhere}.focused-resource-name .fav{flex:none}.fav.on{color:#91b4e7}
+.thumb-mark{display:flex;align-items:center;justify-content:center;color:#b7cae8}.thumb-mark .icon{width:16px;height:16px;fill:#313c4b}
+.team-table{min-width:540px}.team-table th:first-child{width:46%}.team-table th:nth-child(2){width:20%}.team-table th:nth-child(3),.team-table th:nth-child(4){width:17%}
+.model-field input,.model-field select{max-width:100%}.detail-group>summary{cursor:pointer}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0.01ms!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}}
