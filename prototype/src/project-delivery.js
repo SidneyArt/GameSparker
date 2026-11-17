@@ -47,7 +47,7 @@ function linkedProjectOptions() {
 function selectLinkedProject(engine) {
  const state=linkedProjectState();
  if(!state.projects.some(project=>project.engine===engine)||state.engine===engine)return;
- Object.assign(state,{engine,mapping:null,selection:[],checked:null,tab:'plan'});
+ Object.assign(state,{engine,mapping:null,selection:[],checked:null,tab:'plan',approval:null});
  shell();
 }
 
@@ -158,16 +158,31 @@ function deliveryRows() {
 
 function openProjectDelivery(index,version) {
  const state=linkedProjectState();
+ state.tab='plan';
+ state.approval=null;
  if(index!==undefined){
   const key=teamKey(index,version);
   const row=deliveryRows().find(row=>row.key===key);
   if(!row)return;
-  state.selection=row.issue?[]:[key];
+  const record=state.records.find(record=>record.engine===state.engine&&record.assets.some(file=>file.reviewKey===key));
+  state.tab=record?'records':'plan';
+  state.selection=record||row.issue?[]:[key];
   state.checked=null;
  }
- state.tab='plan';
  S.agentOverlay=false;
  setView('delivery');
+}
+
+function submitApprovedVersion(key) {
+ const state=linkedProjectState(),row=deliveryRows().find(item=>item.key===key);
+ state.selection=[];
+ state.checked=null;
+ const record=row&&!row.issue?saveDeliveryPlan(linkedProject(),[row]):null;
+ state.approval={key,recordId:record?.id};
+ state.tab=record?'records':'plan';
+ S.agentOverlay=false;
+ setView('delivery');
+ document.querySelector('.linked-content').scrollTop=0;
 }
 
 function toggleDeliveryVersion(key,selected) {
@@ -209,14 +224,21 @@ function saveProjectDelivery() {
  if(!state.checked||issue||!rows.length||JSON.stringify(deliveryFiles(rows))!==state.checked){
   state.checked=null;shell();toast('素材或映射有变动，请重新检查');return;
  }
- const files=deliveryFiles(rows);
- const existing=state.records.find(record=>record.engine===project.engine&&JSON.stringify(record.assets)===state.checked);
- if(!existing)state.records.unshift({
+ saveDeliveryPlan(project,rows);
+ state.selection=[];state.checked=null;state.tab='records';shell();
+}
+
+function saveDeliveryPlan(project,rows) {
+ const state=linkedProjectState(),files=deliveryFiles(rows),signature=JSON.stringify(files);
+ const existing=state.records.find(record=>record.engine===project.engine&&record.repositoryPath===project.repositoryPath&&JSON.stringify(record.assets)===signature);
+ if(existing)return existing;
+ const record={
   id:'SVN-PLAN-'+String(state.records.length+1).padStart(3,'0'),
   engine:project.engine, project:project.name, repositoryPath:project.repositoryPath,
   assets:files, createdAt:new Date().toISOString(), status:'待执行', svnRevision:null,
- });
- state.selection=[];state.checked=null;state.tab='records';shell();
+ };
+ state.records.unshift(record);
+ return record;
 }
 
 async function downloadProjectDelivery(id) {
@@ -247,10 +269,16 @@ function projectDelivery() {
   <span class="spacer"></span><select aria-label="交付目标项目" onchange="selectLinkedProject(this.value)">${linkedProjectOptions()}</select>
  </div>`;
  const records=state.records.filter(record=>record.engine===project.engine);
+ const approved=rows.find(row=>row.key===state.approval?.key);
+ const recordId=state.approval?.recordId;
+ const outcome=approved&&(recordId||approved.issue)?`<p class="${recordId?'delivery-pass':'delivery-issue'}" role="status">
+  ${esc(approved.asset.name)} ${esc(approved.version)} 已通过评审。${recordId?`已生成 ${esc(recordId)}，等待执行 SVN 提交。`:`暂无法交付：${esc(approved.issue)}。`}
+ </p>`:'';
  const content=state.tab==='records'?projectDeliveryRecords(records):projectDeliveryTable(rows,state.selection);
  return header+tabs+`<div class="workspace-body linked-content">
   <div class="linked-summary"><strong>${esc(profile.name)} · SVN 示例</strong><span class="muted">${esc(project.repositoryPath)}</span></div>
   <p class="linked-engine-note">${esc(profile.importHint)}</p>
+  ${outcome}
   ${ready&&state.tab==='plan'?'<p class="delivery-pass" role="status">评审状态、格式和映射路径检查通过，可以保存提交方案。</p>':''}
   ${content}
   <div class="delivery-secondary"><button class="small-link" onclick="showLinkedProjectDirectory()">${icon('link')}管理目录映射</button>

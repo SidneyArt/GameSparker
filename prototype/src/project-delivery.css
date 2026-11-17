@@ -102,6 +102,7 @@
 .delivery-version > span { display: flex; min-width: 0; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
 .delivery-destination { max-width: 100%; overflow-wrap: anywhere; font-size: 13px; }
 .delivery-pass { margin-bottom: 10px; color: #a7c4ec; }
+.delivery-issue { margin-bottom: 10px; color: #dfbb7c; }
 .delivery-secondary { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; }
 
 @media (min-width: 1750px) {

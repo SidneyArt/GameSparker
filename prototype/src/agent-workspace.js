@@ -19,7 +19,7 @@ function shell(){
 
 function sidebarCollapseIcon(){return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m7-12-4 4 4 4"/></svg>';}
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.5</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
+function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.6</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
 
 
 function agentRailControls(){
@@ -101,9 +101,12 @@ function navigator(){return `<aside class="navigator"><div class="nav-scroll">${
 
 function library(){
  if(S.directoryMode==='linked')return linkedDirectoryOverview();
- const scopeName=directoryScopeActive()?S.scope.split('/').at(-1):S.scope;
+ const browsingFolder=directoryScopeActive(),scopeName=browsingFolder?S.scope.split('/').at(-1):S.scope;
+ const parent=browsingFolder&&directoryParent(S.scope);
+ const folderCount=browsingFolder?directoryChildren(S.scope).length:0;
+ const count=browsingFolder?`${folderCount} 文件夹 · ${results().length} 资源`:results().length;
  return `<header class="library-toolbar library-browser-tools">
-  <div class="crumb" title="${esc(S.scope)}"><strong>${esc(scopeName)}</strong><span class="library-count" id="result-count">${results().length}</span></div>
+  <div class="crumb" title="${esc(S.scope)}">${parent?`<button class="icon-only directory-up" aria-label="返回上一级目录" title="返回 ${esc(parent)}" data-parent="${esc(parent)}" onclick="directorySetScope(this.dataset.parent)">${icon('arrow')}</button>`:''}<strong>${esc(scopeName)}</strong><span class="library-count" id="result-count">${count}</span></div>
   ${filterbar()}
   <button class="library-view-options" aria-label="显示设置" title="视图与排序" onclick="displaySettings(this)">${icon(S.layout==='grid'?'grid':'list')}<span>视图</span></button>
  </header>${conditions()}${selectionToolbar()}<div class="workspace-body" id="library-scroll">${resourceContent()}</div>`;

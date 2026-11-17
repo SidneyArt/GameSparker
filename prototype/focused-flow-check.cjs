@@ -38,7 +38,7 @@ async function main(){
    await page.locator('[data-team-index="'+index+'"]').click();await page.locator('.main').getByRole('button',{name:'发起评审',exact:true}).click();await page.getByLabel('评审提交说明').fill('检查精简列表中的版本评审');await click('提交评审示例');
    await click('退回修改');await click('填写退回意见');await page.getByLabel('评审意见').fill('请调整边缘留白后再提交');await click('确认退回');ok(await page.locator('.inspector').innerText().then(t=>t.includes('待修改')),'Return decision missing');
    await page.locator('.main').getByRole('button',{name:'发起评审',exact:true}).click();await page.getByLabel('评审提交说明').fill('再次提交本演示版本');await click('提交评审示例');await click('通过评审');await page.getByLabel('评审意见').fill('规格和边缘均已核对');await click('确认通过');
-   ok(await page.evaluate(()=>teamSelected().status==='已通过'&&teamSelected().review.events.length===4),'Review sequence was not retained');
+   ok(await page.evaluate(index=>S.view==='delivery'&&teamItems().some(row=>row.index===index&&row.status==='已通过'&&row.review.events.length===4),index),'Review sequence was not retained');
   });
   await test('Godot fixed-version plan can be checked, confirmed and downloaded',async()=>{
    await click('交付');await click('Godot 桥接');await click('检查所选资源');await click('确认交付方案');await click('确认方案（原型）');const data=await downloadFrom(()=>click('下载方案 JSON'));
