@@ -14,6 +14,7 @@ const DIRECTORY_ASSET_NAMES={
 };
 
 function assetDirectoryPath(a){
+ if(a.localFile?.ownerId===a.id)return a.folder;
  const sourceId=a.origin?.asset||a.id;
  if(a.type==='策划设计')return DIRECTORY_ROOT+'/design/'+(sourceId==='AST-0260'?'characters':'game_design');
  if(a.type==='2D 角色原画'||a.type==='3D 角色资源')return DIRECTORY_ROOT+'/source/characters/'+(['AST-0345','AST-0249'].includes(sourceId)?'forest_warden':'forest_guardian');
@@ -24,6 +25,7 @@ function assetDirectoryPath(a){
 }
 
 function assetSourcePath(a,index=0){
+ if(a.localFile?.ownerId===a.id)return assetDirectoryPath(a)+'/'+a.localFile.name;
  const stableId=String(a.id||'asset_'+index).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');
  const role=DIRECTORY_ASSET_NAMES[a.id]||({hero:'character_art',ui:'ui_panel',icons:'icon_atlas',tile:'tileset',doc:'design_document',map:'environment_art',helmet:'character_model',box:'environment_model'}[a.kind])||'asset';
  const format=String(a.format||'bin').toLowerCase().replace(/[^a-z0-9]/g,'')||'bin';
@@ -49,7 +51,7 @@ function directorySetScope(path){
  if(!directoryTree().includes(path)){toast('目录不存在');return false;}
  S.scope=path;S.view='library';S.preview=false;S.compare=false;S.returnContext=null;
  const parts=path.split('/');for(let i=1;i<parts.length;i++){S.directoryExpanded??={};S.directoryExpanded[parts.slice(0,i).join('/')]=true;}
- if(typeof uiPanels!=='undefined'){uiPanels.navigation=false;uiPanels.details=false;}
+ if(typeof uiPanels!=='undefined'){uiPanels.navigation=false;if(innerWidth<=1399)uiPanels.details=false;}
  closePop();shell();return true;
 }
 

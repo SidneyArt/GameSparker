@@ -70,7 +70,7 @@ function bridgeRestart(){const f=bridgeState();f.step=0;f.checks=null;f.tab='map
 async function bridgeExport(id){ const f=bridgeState(),record=id?f.history.find(h=>h.id===id):f.history[0];
  if((!id&&f.step!==3)||!record){openExperienceDialog('先确认交付方案','<p>选择资源、处理检查项并确认固定版本后，即可下载对应的 JSON 方案清单。</p>');return false;}
  const manifest={schema:'gamesparker.godot.plan.v1',prototype:true,containsSourceFiles:false,execution:'not-executed',instance:instanceId(),project:isStudio()?'STUDIO-SY':'PRIVATE-SY-PREVIEW',planId:record.id,createdAt:record.at,assets:record.rows.map(r=>({assetId:r.assetId,sourceVersion:r.target,previousEngineVersion:r.adopted,targetPath:r.path,format:r.file.endsWith('.glb')?'GLB':'PNG',importPreset:r.key===1?'Godot · 像素纹理（最近邻）':r.preset,dependencyCheck:'sample-only',fileHash:null}))};
- const canonical=JSON.stringify(manifest);const buffer=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical));manifest.manifestSha256=[...new Uint8Array(buffer)].map(n=>n.toString(16).padStart(2,'0')).join('');
+ manifest.manifestSha256=await recordHash(manifest);
  downloadText('GameSparker-'+record.id+'-Godot-plan.json',JSON.stringify(manifest,null,2),'application/json');
  return manifest;
 }
@@ -82,15 +82,21 @@ function godotNavigator(){
 }
 
 function godot(){
- const f=bridgeState(),rows=bridgeRows(),chosen=rows.filter(r=>f.selected.includes(r.key)),issues=f.checks?.filter(c=>c.issue).length||0;
- const primary=f.step===3?'<button class="primary" onclick="bridgeExport()">下载方案 JSON</button>':f.step===2?'<button class="primary" onclick="bridgeConfirm()">确认交付方案</button>':`<button class="primary" ${!chosen.length?'disabled':''} onclick="bridgeRunCheck()">${f.step===1?'重新检查':'检查所选资源'}</button>`;
- return toolbar(isStudio()?'Godot / 森屿示例':'Godot / 私有配置',`<button onclick="featureDetail('godot')">${icon('link')}${isStudio()?'插件方案':'插件未连接'}</button><button data-action="details" onclick="toggleDetails()">${icon('split')}详情</button>${primary}`)+
- `<div class="bridge-tabs"><button class="${f.tab==='mapping'?'active':''}" onclick="bridgeState().tab='mapping';shell()">资源映射</button><button class="${f.tab==='history'?'active':''}" onclick="bridgeShowLogs()">交付记录 <span class="badge">${f.history.length}</span></button><span class="spacer"></span><span class="muted tiny">方案预览 · 未运行 Godot</span></div>
- <div class="workspace-body bridge-body">${f.tab==='history'?bridgeHistory():
- `<div class="bridge-selection"><strong>已选 ${chosen.length} 项</strong><button onclick="bridgeSelectAll()">${f.selected.length===rows.length?'取消全选':'全选资源'}</button><span class="spacer"></span>${f.step>0?'<button class="small-link" onclick="bridgeRestart()">重新选择</button>':''}</div>
- <table class="list-table bridge-table"><thead><tr><th>选择 / 资源</th><th>采用 → 交付</th><th>目标路径</th><th>检查状态</th></tr></thead><tbody>${rows.map(r=>{const check=f.checks?.find(c=>c.key===r.key),issue=bridgeIssue(r.key);return `<tr class="${f.active===r.key?'selected':''}" tabindex="0" data-bridge-row="${r.key}" onclick="selectBridgeRow(${r.key})" onkeydown="if(event.key==='Enter')selectBridgeRow(${r.key})"><td><div class="row"><input type="checkbox" aria-label="交付${esc(r.name)}" ${f.selected.includes(r.key)?'checked':''} onclick="event.stopPropagation();toggleBridgeRow(${r.key})"><span class="row-thumb">${artwork(assets[r.assetIndex],r.assetIndex)}</span><span class="table-name">${esc(r.name)}<small>${r.assetId}</small></span></div></td><td><span class="muted">${r.adopted}</span> → <strong>${r.target}</strong></td><td class="bridge-path">${esc(r.path)}</td><td>${check?`<span class="badge ${check.issue?'warn':'ok'}">${check.issue?'需处理':'示例通过'}</span>`:`<span class="badge">${issue?'待核对':'待检查'}</span>`}</td></tr>`;}).join('')}</tbody></table>
- ${f.checks?`<section class="bridge-result ${issues?'has-issues':''}"><div class="between"><h3>${issues?issues+' 项需要处理':f.step===3?'方案已确认，可下载清单':'方案检查完成，可继续确认'}</h3>${issues?'':`<button class="small-link" onclick="bridgeRunCheck()">重新检查</button>`}</div>${f.checks.filter(c=>c.issue).map(c=>`<div class="bridge-issue"><div><strong>${esc(rows[c.key].name)}</strong><p>${c.issue.text}</p></div><button class="outline" onclick="bridgeFix(${c.key})">${c.issue.kind==='preset'?'补充配置':'保留原文件'}</button></div>`).join('')}</section>`:''}`}</div>
- <div class="main-foot"><span>${rows.length} 项映射 · 发布版本快照</span><span class="spacer"></span><span>JSON 方案不含源文件</span></div>`;
+ const f=bridgeState(),rows=bridgeRows(),issues=f.checks?.filter(c=>c.issue)||[],mapping=f.tab==='mapping';
+ const primary=f.step===3?'<button class="primary" onclick="bridgeExport()">下载方案 JSON</button>':f.step===2?'<button class="primary" onclick="bridgeConfirm()">确认交付方案</button>':`<button class="primary" ${f.selected.length?'':'disabled'} onclick="bridgeRunCheck()">${f.step===1?'重新检查':'检查所选资源'}</button>`;
+ const tabs=`<div class="bridge-tabs"><button class="${mapping?'active':''}" onclick="bridgeState().tab='mapping';shell()">资源映射</button><button class="${mapping?'':'active'}" onclick="bridgeShowLogs()">交付记录${f.history.length?' · '+f.history.length:''}</button><span class="spacer"></span>${mapping?`<span class="muted tiny">已选 ${f.selected.length} 项</span>`:''}</div>`;
+ const header=toolbar(isStudio()?'Godot / 森屿示例':'Godot / 私有配置',`<button onclick="featureDetail('godot')">${icon('link')}${isStudio()?'插件方案':'插件未连接'}</button>${mapping?primary:''}`);
+ if(!mapping)return header+tabs+`<div class="workspace-body bridge-body">${bridgeHistory()}</div>`;
+ const body=rows.map(r=>{
+  const check=f.checks?.find(c=>c.key===r.key);
+  const status=check?(check.issue?'需处理':'示例通过'):'待检查';
+  return `<tr class="${f.active===r.key?'selected':''}" tabindex="0" data-bridge-row="${r.key}" onclick="selectBridgeRow(${r.key})" onkeydown="if(event.target===this&&event.key==='Enter')selectBridgeRow(${r.key})">
+  <td><div class="row"><input type="checkbox" aria-label="交付${esc(r.name)}" ${f.selected.includes(r.key)?'checked':''} onclick="event.stopPropagation();toggleBridgeRow(${r.key})"><span class="row-thumb">${artwork(assets[r.assetIndex],r.assetIndex)}</span><span class="table-name">${esc(r.name)}</span></div></td>
+  <td><span class="muted">${r.adopted}</span> → <strong>${r.target}</strong></td><td><span class="badge ${check?.issue?'warn':check?'ok':''}">${status}</span></td></tr>`;
+ }).join('');
+ const result=f.checks?`<section class="bridge-result ${issues.length?'has-issues':''}"><h3>${issues.length?issues.length+' 项需要处理':f.step===3?'已确认 · '+f.history[0].id:'检查通过，可以确认交付'}</h3>
+ ${issues.map(c=>`<div class="bridge-issue"><div><strong>${esc(rows[c.key].name)}</strong><p>${esc(c.issue.text)}</p></div><button class="outline" onclick="bridgeFix(${c.key})">${c.issue.kind==='preset'?'补充配置':'保留原文件'}</button></div>`).join('')}</section>`:'';
+ return header+tabs+`<div class="workspace-body bridge-body">${result}<table class="list-table bridge-table"><thead><tr><th><label class="bridge-all"><input type="checkbox" aria-label="全选资源" ${f.selected.length===rows.length?'checked':''} onclick="bridgeSelectAll()">资源</label></th><th>采用 → 交付</th><th>检查</th></tr></thead><tbody>${body}</tbody></table></div><div class="main-foot">交付方案仅含 JSON 清单</div>`;
 }
 
 function bridgeHistory(){
@@ -104,6 +110,15 @@ function bridgeRecord(id){
 }
 
 function godotInspector(){
- const f=bridgeState(),r=bridgeRows()[f.active]||bridgeRows()[0],issue=bridgeIssue(r.key),check=f.checks?.find(c=>c.key===r.key);
- return `<aside class="inspector" tabindex="-1"><header class="info-head"><span>交付详情</span></header><div class="info-scroll"><div class="ins-preview">${artwork(assets[r.assetIndex],r.assetIndex)}</div><h2>${esc(r.name)}</h2><div class="info-meta">${r.assetId} · ${f.selected.includes(r.key)?'已选交付':'未选交付'}</div><button class="small-link" onclick="bridgeOpenSource(${r.key})">查看来源与历史版本 ↗</button><div class="divider"></div><div class="bridge-detail-label">固定交付版本</div><select aria-label="固定交付版本" onchange="bridgeSetPin(${r.key},this.value)">${[...new Set([r.released,r.adopted])].map(v=>`<option value="${v}" ${r.target===v?'selected':''}>${v}${v===r.released?' · 发布快照':' · 工程采用'}</option>`).join('')}</select><div class="bridge-plan"><div><span>工程当前采用</span><strong>${r.adopted}</strong></div><div><span>本次变化</span><strong>${r.adopted===r.target?'保持版本':'更新到 '+r.target}</strong></div><div><span>目标格式</span><strong>${r.file.endsWith('.glb')?'静态 GLB':'PNG'}</strong></div></div><div class="bridge-detail-label">目标路径</div><div class="bridge-path bridge-path-box">${esc(r.path)}</div><div class="bridge-detail-label">导入预设</div><p>${r.key===1?(f.resolved[r.key]?'像素纹理 · 最近邻':'待补充像素纹理配置'):r.preset}</p><div class="divider"></div><h3>检查与处理</h3><p class="bridge-detail-status">${check?check.issue?check.issue.text:'所选方案检查通过（示例）':'尚未运行方案检查'}</p>${issue?`<p class="tiny muted">${issue.fix}</p><button class="outline" onclick="bridgeFix(${r.key})">${issue.kind==='preset'?'补充导入配置':'查看冲突处理'}</button>`:'<p class="tiny muted">发布版本与路径来自固定示例。真实文件哈希、依赖和引擎结果由后续插件校验。</p>'}<div class="divider"></div><p class="tiny muted">${isStudio()?'创空间使用独立示例工程。':'插件尚未连接，当前仅配置预览。'} 本页不会连接私人 DGX 或写入引擎。</p></div><footer class="info-actions"><button class="outline" onclick="toggleBridgeRow(${r.key})">${f.selected.includes(r.key)?'取消此项交付':'加入交付'}</button><button onclick="bridgeRunCheck()">检查所选</button></footer></aside>`;
+ const f=bridgeState(),r=bridgeRows()[f.active]||bridgeRows()[0];
+ if(f.tab==='history'){
+  const record=f.history[0];
+  return `<aside class="inspector" tabindex="-1"><header class="info-head">最近交付</header><div class="info-scroll">${record?`<h2>${esc(record.id)}</h2><span class="info-meta">${record.rows.length} 项固定版本</span><div class="bridge-plan">${record.rows.map(row=>`<div><span>${esc(row.name)}</span><strong>${esc(row.target)}</strong></div>`).join('')}</div>`:'<p class="muted">暂无已确认的方案。</p>'}</div></aside>`;
+ }
+ return `<aside class="inspector" tabindex="-1"><header class="info-head">交付详情</header>
+ <div class="info-scroll"><div class="ins-preview">${artwork(assets[r.assetIndex],r.assetIndex)}</div><h2>${esc(r.name)}</h2><div class="info-meta">${r.assetId} · ${r.file.endsWith('.glb')?'GLB':'PNG'}</div>
+ <button class="small-link" onclick="bridgeOpenSource(${r.key})">查看来源与历史版本 ↗</button><div class="divider"></div>
+ <div class="bridge-detail-label">固定交付版本</div><select aria-label="固定交付版本" onchange="bridgeSetPin(${r.key},this.value)">${[...new Set([r.released,r.adopted])].map(v=>`<option value="${v}" ${r.target===v?'selected':''}>${v}${v===r.released?' · 发布快照':' · 工程采用'}</option>`).join('')}</select>
+ <div class="bridge-detail-label">目标路径</div><div class="bridge-path bridge-path-box">${esc(r.path)}</div>
+ <div class="bridge-detail-label">导入预设</div><p>${r.key===1?(f.resolved[r.key]?'像素纹理 · 最近邻':'待补充像素纹理配置'):esc(r.preset)}</p></div></aside>`;
 }

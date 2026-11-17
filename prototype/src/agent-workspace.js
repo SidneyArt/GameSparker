@@ -19,7 +19,7 @@ function shell(){
 
 function sidebarCollapseIcon(){return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m7-12-4 4 4 4"/></svg>';}
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.8.2</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select><button class="icon-only" aria-label="项目设置" title="项目设置" onclick="warehouse()">${icon('settings')}</button></footer>`;}
+function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.9</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select><button class="icon-only" aria-label="项目设置" title="项目设置" onclick="warehouse()">${icon('settings')}</button></footer>`;}
 
 
 function agentRail(){return `<aside class="agent-rail" aria-label="Agent 折叠栏"><button class="agent-rail-logo" aria-label="展开 Agent 面板" title="展开 Agent" onclick="agentOpenFromRail()">${brandMark()}</button><button class="icon-only" aria-label="展开 Agent 历史会话" title="历史会话" onclick="agentOpenFromRail(true)">${icon('history')}</button></aside>`;}
@@ -54,7 +54,14 @@ function closeWorkspaceTab(v){S.openToolTabs=(S.openToolTabs||[]).filter(x=>x!==
 
 function navigator(){return `<aside class="navigator"><div class="nav-scroll">${assetDirectoryContent()}</div></aside>`;}
 
-function library(){const selected=S.selected.length>0;return `<div class="library-toolbar"><div class="crumb" title="${esc(S.scope)}"><strong>${esc(S.scope)}</strong><span class="library-count">${results().length}</span></div><span class="spacer"></span><button ${!selected?'disabled':''} onclick="agentAttachSelection()">${icon('plus')}加入对话</button><button aria-label="排序" title="${S.sort==='name'?'名称 A–Z':'最近更新'}" onclick="toggleSort()">${icon('down')}排序</button><button aria-label="显示设置" onclick="displaySettings(this)">${icon(S.layout==='grid'?'grid':'list')}显示</button></div>`+filterbar()+conditions()+selectionToolbar()+`<div class="workspace-body" id="library-scroll">${resourceContent()}</div><div class="main-foot"><span id="result-count">${results().length} 项资源</span><span>选中 ${S.selected.length} 项</span><span class="spacer"></span><button ${!selected?'disabled':''} onclick="toggleDetails()">查看详情</button><span>双击预览</span></div>`;}
+function library(){
+ const scopeName=directoryScopeActive()?S.scope.split('/').at(-1):S.scope;
+ return `<header class="library-toolbar library-browser-tools">
+  <div class="crumb" title="${esc(S.scope)}"><strong>${esc(scopeName)}</strong><span class="library-count" id="result-count">${results().length}</span></div>
+  ${filterbar()}
+  <button class="library-view-options" aria-label="显示设置" title="视图与排序" onclick="displaySettings(this)">${icon(S.layout==='grid'?'grid':'list')}<span>视图</span></button>
+ </header>${conditions()}${selectionToolbar()}<div class="workspace-body" id="library-scroll">${resourceContent()}</div>`;
+}
 
 function toolbar(title,actions=''){return `<div class="content-toolbar"><div class="crumb"><span>${title}</span></div><span class="spacer"></span>${actions}</div>`;}
 
@@ -70,7 +77,7 @@ function closePanels(render=true){uiPanels.details=false;uiPanels.navigation=fal
 
 function agentToggle(){if(innerWidth<=1100){S.agentOverlay=!S.agentOverlay;S.agentCollapsed=false;}else{S.agentCollapsed=!S.agentCollapsed;S.agentOverlay=false;}shell();}
 
-function setScope(t){S.scope=t;S.view='library';S.preview=false;S.returnContext=null;uiPanels.details=false;uiPanels.navigation=false;closePop();shell();}
+function setScope(t){S.scope=t;S.view='library';S.preview=false;S.returnContext=null;if(innerWidth<=1399)uiPanels.details=false;uiPanels.navigation=false;closePop();shell();}
 
 function showDetailTab(tab){S.insTab=tab;uiPanels.hidden=false;uiPanels.details=true;shell();}
 
