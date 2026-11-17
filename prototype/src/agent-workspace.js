@@ -19,11 +19,20 @@ function shell(){
 
 function sidebarCollapseIcon(){return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m7-12-4 4 4 4"/></svg>';}
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.3</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
+function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.4</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
 
 
-function collapsedAgentControls(){return `<div class="agent-rail" role="group" aria-label="Agent 快捷操作"><button class="agent-rail-logo" aria-label="展开 Agent 面板" title="展开 Agent" onclick="agentOpenFromRail()">${brandMark()}</button><button class="icon-only" aria-label="展开 Agent 历史会话" title="历史会话" onclick="agentOpenFromRail(true)">${icon('history')}</button></div>`;}
-function agentOpenFromRail(history=false){S.agentCollapsed=false;S.agentOverlay=innerWidth<=1100;if(history)agentState().historyOpen=true;shell();}
+function agentRailControls(){
+ const historyOpen=agentState().historyOpen;
+ return `<div class="agent-rail" role="group" aria-label="Agent 快捷操作">
+  <button class="agent-rail-logo agent-rail-closed" aria-label="展开 Agent 面板" title="展开 Agent" onclick="agentOpenFromRail()">${brandMark()}</button>
+  <button class="icon-only agent-rail-closed" aria-label="展开 Agent 历史会话" title="会话历史" onclick="agentOpenFromRail(true)">${icon('history')}</button>
+  <button class="icon-only agent-rail-open" aria-label="会话历史" aria-expanded="${historyOpen}" title="会话历史" onclick="agentToggleHistory()">${icon('history')}</button>
+  <button class="icon-only" aria-label="新建会话" title="新建会话" onclick="agentNewSession()">${icon('plus')}</button>
+ </div>`;
+}
+function showAgentPanel(){S.agentCollapsed=false;S.agentOverlay=innerWidth<=1100;}
+function agentOpenFromRail(history=false){showAgentPanel();if(history)agentState().historyOpen=true;shell();}
 
 function capturePanelLayout(){const app=document.getElementById('app'),workspace=app?.querySelector('.studio-workspace');if(!workspace)return null;const panels={};for(const [key,selector] of [['agent','.agent-panel'],['directory','.navigator'],['detail','.inspector']]){const n=app.querySelector(selector);if(n?.getClientRects().length)panels[key]={node:n.cloneNode(true),rect:n.getBoundingClientRect()};}return {appColumns:getComputedStyle(app).gridTemplateColumns,workspaceColumns:getComputedStyle(workspace).gridTemplateColumns,agent:!!panels.agent,directory:!!panels.directory,detail:!!panels.detail,panels};}
 let panelTransitionCleanup=()=>{};
@@ -60,7 +69,7 @@ function workspaceTabs(){
 
 function utilityRail(){
  return `<aside class="utility-rail" aria-label="快捷栏">
- ${collapsedAgentControls()}
+ ${agentRailControls()}
  <button class="icon-only" aria-label="运行配置" title="运行配置" onclick="runtimeMenu(this)">${icon('settings')}</button>
  <button class="account-avatar" aria-label="林青的账户" title="林青" onclick="accountMenu(this)">林</button>
  </aside>`;

@@ -21,14 +21,16 @@
 #app > .agent-panel { grid-column: 2; }
 #app > .studio-workspace { grid-column: 3; }
 .utility-rail .agent-rail {
-  display: none;
+  display: flex;
   width: 100%;
   margin-bottom: auto;
   flex-direction: column;
   align-items: center;
   gap: 8px;
 }
-#app.agent-collapsed .utility-rail .agent-rail { display: flex; }
+.utility-rail .agent-rail-closed, #app.agent-collapsed .utility-rail .agent-rail-open { display: none; }
+#app.agent-collapsed .utility-rail .agent-rail-closed { display: inline-flex; }
+.utility-rail .agent-rail-open[aria-expanded="true"] { background: #343941; color: #dce7f8; }
 .utility-rail .icon-only {
   width: 36px; height: 36px; min-height: 36px;
   border-radius: 8px; color: #b5bac5;
@@ -110,8 +112,10 @@
   #app, #app.inspector-hidden, #app.agent-collapsed {
     grid-template-columns: var(--collapsed-rail-width) 0 minmax(0, 1fr);
   }
-  #app .utility-rail .agent-rail { display: flex; }
-  #app.agent-overlay-open .utility-rail .agent-rail { display: none; }
+  #app .utility-rail .agent-rail-closed { display: inline-flex; }
+  #app .utility-rail .agent-rail-open { display: none; }
+  #app.agent-overlay-open .utility-rail .agent-rail-closed { display: none; }
+  #app.agent-overlay-open .utility-rail .agent-rail-open { display: inline-flex; }
   #app > .agent-panel, #app.agent-collapsed > .agent-panel {
     left: var(--collapsed-rail-width);
     max-width: calc(100vw - 76px);
