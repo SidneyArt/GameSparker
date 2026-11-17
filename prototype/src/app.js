@@ -216,6 +216,7 @@ function bindPreview(){
  bindPreview.editorTransform?.disconnect();
  const stage=document.getElementById('preview-stage'),artEl=document.getElementById('preview-art');
  if(!stage||!artEl)return;
+ renderRawChannelPreview();
  const editor=stage.querySelector('.region-editor'),pending=artEl.querySelector('.region-draft');
  if(editor&&pending){
   const position=()=>{

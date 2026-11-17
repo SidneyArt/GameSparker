@@ -227,17 +227,33 @@
 .preview-zoom-tools { gap: 2px; }
 .preview-zoom-tools #zoom-label { min-width: 44px; text-align: center; }
 .preview-edit-tools { margin-left: auto; }
+.preview-stage:not(.checker) { background-color: var(--preview-background, #1e2023); }
+.preview-background-control, .preview-background-control label { display: inline-flex; align-items: center; gap: 6px; }
+.preview-background-control label { color: var(--studio-muted); font-size: 12px; }
+.preview-background-control select { height: 30px; min-height: 30px; padding: 0 7px; border-radius: 6px; font-size: 13px; }
+.preview-background-control input[type="color"] { width: 29px; height: 28px; padding: 2px; cursor: pointer; }
+.preview-channel-canvas { display: none; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.raw-channels-ready > .imported-artwork { visibility: hidden; }
+.raw-channels-ready > .preview-channel-canvas { display: block; }
+#preview-channel-status:empty { display: none; }
 .preview-channel-tools {
   display: inline-flex; align-items: center; flex: none; gap: 2px;
   margin-left: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 7px;
   background: var(--studio-canvas);
 }
+.preview-channel-tools [data-channel-mask="1"] { --channel-color: #f29698; --channel-selected: #542e35; }
+.preview-channel-tools [data-channel-mask="2"] { --channel-color: #8dd3a5; --channel-selected: #254939; }
+.preview-channel-tools [data-channel-mask="4"] { --channel-color: #91baff; --channel-selected: #293f64; }
+.preview-channel-tools [data-channel-mask="8"] { --channel-color: #e0e3ea; --channel-selected: #454951; }
 .preview-toolbar .preview-channel-tools button {
   min-width: 27px; min-height: 26px; height: 26px; padding: 0 6px;
-  border-radius: 4px; font-size: 12px; font-weight: 650; color: var(--studio-muted);
+  border-radius: 4px; font-size: 12px; font-weight: 650; color: var(--channel-color, var(--studio-muted));
 }
+.preview-channel-tools button[data-channel-mask="15"] { gap: 0; }
+.preview-channel-tools button[data-channel-mask="15"] span { color: var(--channel-color); }
 .preview-toolbar .preview-channel-tools button[aria-pressed="true"] {
-  background: #354861; color: #deebff;
+  background: var(--channel-selected, #354861);
+  box-shadow: inset 0 0 0 1px #ffffff21;
 }
 .preview-toolbar .preview-mark[aria-pressed="true"] { background: #354861; border-color: #829cc4; color: #deebff; }
 .preview-stage.marking, .preview-stage.marking .preview-art { cursor: crosshair; }

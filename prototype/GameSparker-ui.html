@@ -1353,17 +1353,33 @@ button.active { color: #b9d1f5; }
 .preview-zoom-tools { gap: 2px; }
 .preview-zoom-tools #zoom-label { min-width: 44px; text-align: center; }
 .preview-edit-tools { margin-left: auto; }
+.preview-stage:not(.checker) { background-color: var(--preview-background, #1e2023); }
+.preview-background-control, .preview-background-control label { display: inline-flex; align-items: center; gap: 6px; }
+.preview-background-control label { color: var(--studio-muted); font-size: 12px; }
+.preview-background-control select { height: 30px; min-height: 30px; padding: 0 7px; border-radius: 6px; font-size: 13px; }
+.preview-background-control input[type="color"] { width: 29px; height: 28px; padding: 2px; cursor: pointer; }
+.preview-channel-canvas { display: none; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.raw-channels-ready > .imported-artwork { visibility: hidden; }
+.raw-channels-ready > .preview-channel-canvas { display: block; }
+#preview-channel-status:empty { display: none; }
 .preview-channel-tools {
   display: inline-flex; align-items: center; flex: none; gap: 2px;
   margin-left: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 7px;
   background: var(--studio-canvas);
 }
+.preview-channel-tools [data-channel-mask="1"] { --channel-color: #f29698; --channel-selected: #542e35; }
+.preview-channel-tools [data-channel-mask="2"] { --channel-color: #8dd3a5; --channel-selected: #254939; }
+.preview-channel-tools [data-channel-mask="4"] { --channel-color: #91baff; --channel-selected: #293f64; }
+.preview-channel-tools [data-channel-mask="8"] { --channel-color: #e0e3ea; --channel-selected: #454951; }
 .preview-toolbar .preview-channel-tools button {
   min-width: 27px; min-height: 26px; height: 26px; padding: 0 6px;
-  border-radius: 4px; font-size: 12px; font-weight: 650; color: var(--studio-muted);
+  border-radius: 4px; font-size: 12px; font-weight: 650; color: var(--channel-color, var(--studio-muted));
 }
+.preview-channel-tools button[data-channel-mask="15"] { gap: 0; }
+.preview-channel-tools button[data-channel-mask="15"] span { color: var(--channel-color); }
 .preview-toolbar .preview-channel-tools button[aria-pressed="true"] {
-  background: #354861; color: #deebff;
+  background: var(--channel-selected, #354861);
+  box-shadow: inset 0 0 0 1px #ffffff21;
 }
 .preview-toolbar .preview-mark[aria-pressed="true"] { background: #354861; border-color: #829cc4; color: #deebff; }
 .preview-stage.marking, .preview-stage.marking .preview-art { cursor: crosshair; }
@@ -2130,6 +2146,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 })();
 
 const prototypeFixture=null;
+const embeddedTextureSources={};
 const startInTestProject=false;
 // A beveled G holds an open asset frame; its detached blue shard is the spark.
 function brandMark() {
@@ -2368,6 +2385,7 @@ function bindPreview(){
  bindPreview.editorTransform?.disconnect();
  const stage=document.getElementById('preview-stage'),artEl=document.getElementById('preview-art');
  if(!stage||!artEl)return;
+ renderRawChannelPreview();
  const editor=stage.querySelector('.region-editor'),pending=artEl.querySelector('.region-draft');
  if(editor&&pending){
   const position=()=>{
@@ -3171,6 +3189,72 @@ function modelCloudTask(){
 
 function modelCloudExecute(){if(!isStudio())return false;const f=modelFlow();if(!assets[f.cloud.input])return false;S.selected=[f.cloud.input];S.previewVersion=active().version;const c=MODEL_CAPABILITIES[f.cloud.capability];closeDialog();return createDemoCandidate({bytes:2*1024*1024,ai:true,note:c.name+'／检查／候选流程示例（未执行 AI）'});}
 
+let textureReadbackContext=null;
+let lastPreviewTexture=null;
+
+function previewTexture(source){
+ if(lastPreviewTexture?.source===source)return lastPreviewTexture.promise;
+ const entry={source,promise:readPreviewTexture(source)};
+ lastPreviewTexture=entry;
+ entry.promise.catch(()=>{if(lastPreviewTexture===entry)lastPreviewTexture=null;});
+ return entry.promise;
+}
+
+async function readPreviewTexture(source){
+ if(!textureReadbackContext||textureReadbackContext.isContextLost()){
+  textureReadbackContext=document.createElement('canvas').getContext('webgl');
+ }
+ const gl=textureReadbackContext;
+ if(!gl)throw Error('浏览器无法读取原始图像通道。');
+ const bundled=Object.hasOwn(embeddedTextureSources,source)?embeddedTextureSources[source]:null;
+ const response=await fetch(bundled||source);
+ if(!response.ok)throw Error('图像源文件读取失败。');
+ const bitmap=await createImageBitmap(await response.blob(),{premultiplyAlpha:'none',colorSpaceConversion:'none'});
+ let texture,framebuffer;
+ try{
+  const {width,height}=bitmap,maxDimension=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  if(width>maxDimension||height>maxDimension||width*height>32*1024*1024)throw Error('图像超出原始通道预览尺寸。');
+  texture=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,texture);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  // Read the unassociated color samples before compositing the image onto the preview.
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,bitmap);
+  framebuffer=gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('原始通道读取失败。');
+  const pixels=new Uint8Array(width*height*4);
+  gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+  if(gl.getError()!==gl.NO_ERROR)throw Error('原始通道读取失败。');
+  return {width,height,pixels};
+ }finally{
+  if(framebuffer)gl.deleteFramebuffer(framebuffer);
+  if(texture)gl.deleteTexture(texture);
+  bitmap.close();
+ }
+}
+
+function drawPreviewChannels(canvas,texture,mask){
+ const {width,height,pixels}=texture;
+ if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+ const ctx=canvas.getContext('2d');
+ const output=ctx.createImageData(width,height);
+ const data=output.data,solo=[1,2,4,8].indexOf(mask);
+ for(let i=0;i<pixels.length;i+=4){
+  if(solo>=0){
+   data[i]=data[i+1]=data[i+2]=pixels[i+solo];
+   data[i+3]=255;
+  }else{
+   data[i]=mask&1?pixels[i]:0;
+   data[i+1]=mask&2?pixels[i+1]:0;
+   data[i+2]=mask&4?pixels[i+2]:0;
+   data[i+3]=mask&8?pixels[i+3]:255;
+  }
+ }
+ ctx.putImageData(output,0,0);
+}
+
 const previewChannels=[
  {mask:15,label:'RGBA',name:'恢复 RGBA 原图'},
  {mask:1,label:'R',name:'红色通道 R'},
@@ -3211,7 +3295,8 @@ function channelPreviewControls(asset){
    const pressed=option.mask===15?mask===15:mask!==15&&Boolean(mask&option.mask);
    const hint=option.mask===15?option.name:option.name+' · 单击单看，按住 Shift 单击组合';
    return `<button type="button" data-channel-mask="${option.mask}" aria-label="${option.name}" aria-pressed="${pressed}"
-    title="${hint}${proxy}" onclick="setPreviewChannels(${option.mask},event.shiftKey)">${option.label}</button>`;
+    title="${hint}${proxy}" onclick="setPreviewChannels(${option.mask},event.shiftKey)">${option.mask===15?
+      previewChannels.slice(1).map(part=>`<span data-channel-mask="${part.mask}">${part.label}</span>`).join(''):option.label}</button>`;
   }).join('')}
  </div>`;
 }
@@ -3228,10 +3313,73 @@ function setPreviewChannels(channel,combine=false){
  const image=document.querySelector('#preview-art .imported-artwork > image');
  if(mask===15)image.removeAttribute('filter');
  else image.setAttribute('filter','url(#preview-channel-filter)');
- for(const button of controls.querySelectorAll('[data-channel-mask]')){
+ for(const button of controls.querySelectorAll('button[data-channel-mask]')){
   const bit=Number(button.dataset.channelMask);
   button.setAttribute('aria-pressed',String(bit===15?mask===15:mask!==15&&Boolean(mask&bit)));
  }
+ renderRawChannelPreview();
+}
+
+let channelRenderRequest=0;
+
+async function renderRawChannelPreview(){
+ const art=document.getElementById('preview-art');
+ const source=art?.querySelector('.imported-artwork > image');
+ const canvas=art?.querySelector('.preview-channel-canvas');
+ if(!source||!canvas)return;
+ const mask=currentPreviewChannels(),status=document.getElementById('preview-channel-status');
+ const request=++channelRenderRequest;
+ art.classList.remove('raw-channels-ready');
+ if(mask===15){status.textContent='';return;}
+ status.textContent='正在读取通道…';
+ try{
+  const texture=await previewTexture(source.getAttribute('href'));
+  if(request!==channelRenderRequest||!art.isConnected)return;
+  drawPreviewChannels(canvas,texture,mask);
+  art.classList.add('raw-channels-ready');
+  status.textContent='';
+ }catch{
+  if(request===channelRenderRequest&&art.isConnected)status.textContent='当前使用浏览器预览，全透明像素的隐藏 RGB 可能丢失。';
+ }
+}
+
+const previewBackgrounds=[
+ ['checker','棋盘'],['dark','深色','#1e2023'],['gray','中灰','#777777'],['white','白色','#ffffff'],['custom','自定义'],
+];
+
+function currentPreviewBackground(){
+ return S.previewBackground||(S.background?'checker':'dark');
+}
+
+function previewBackgroundColor(){
+ const mode=currentPreviewBackground();
+ return mode==='custom'?(S.previewCustomBackground||'#405068'):
+  previewBackgrounds.find(([key])=>key===mode)?.[2]||'#1e2023';
+}
+
+function previewBackgroundControls(){
+ const mode=currentPreviewBackground();
+ return `<div class="preview-background-control">
+  <label>背景<select aria-label="预览背景" onchange="setPreviewBackground(this.value)">
+  ${previewBackgrounds.map(([key,label])=>`<option value="${key}" ${key===mode?'selected':''}>${label}</option>`).join('')}
+  </select></label>
+  <input type="color" aria-label="自定义背景颜色" value="${S.previewCustomBackground||'#405068'}" ${mode==='custom'?'':'hidden'}
+   oninput="S.previewCustomBackground=this.value;applyPreviewBackground()">
+ </div>`;
+}
+
+function setPreviewBackground(mode){
+ S.previewBackground=mode;
+ const input=document.querySelector('.preview-background-control input[type="color"]');
+ if(input)input.hidden=mode!=='custom';
+ applyPreviewBackground();
+}
+
+function applyPreviewBackground(){
+ const stage=document.getElementById('preview-stage');
+ if(!stage)return;
+ stage.classList.toggle('checker',currentPreviewBackground()==='checker');
+ stage.style.setProperty('--preview-background',previewBackgroundColor());
 }
 
 function detailBackLabel(){return S.returnContext?.label||'返回资产库';}
@@ -3283,7 +3431,7 @@ function preview(){
   <div class="preview-view-tools" role="group" aria-label="画布视图">
    <button onclick="resetPreview()">适应窗口</button>
    <div class="preview-zoom-tools"><button aria-label="缩小" class="icon-only" onclick="zoom(-10)">−</button><span id="zoom-label">${S.zoom}%</span><button aria-label="放大" class="icon-only" onclick="zoom(10)">＋</button></div>
-   <button class="${S.background?'active':''}" aria-pressed="${!!S.background}" onclick="S.background=!S.background;shell()" title="切换预览背景">棋盘背景</button>
+   ${previewBackgroundControls()}
    ${channelMask===null?'':channelPreviewControls(a)}
   </div>
   <div class="preview-edit-tools" role="group" aria-label="预览批注与版本">
@@ -3292,7 +3440,12 @@ function preview(){
    ${review?'':`<button class="preview-context-action" onclick="openVersions();showDetailTab('versions')">${icon('history')}历史版本</button>`}
   </div>
  </div>
- <div class="preview-stage ${S.background?'checker':''} ${S.annotationTool?'marking':''}" id="preview-stage"><div class="preview-art" id="preview-art" style="${aspect?'--asset-aspect:'+aspect+';':''}transform:translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)">${versionArtwork(a,S.selected[0],currentVersion(),channelMask)}${marks}${draft?`<div class="annotation region-draft" style="${regionStyle(draft.rect)}"></div>`:''}</div>${draft?regionEditor(draft):''}</div><div class="preview-bottom"><span>${esc(a.dim)}</span><span>${S.annotationTool?'在素材上拖出要批注的区域':'滚轮缩放 · 拖动平移'}</span></div>`;
+ <div class="preview-stage ${currentPreviewBackground()==='checker'?'checker':''} ${S.annotationTool?'marking':''}" id="preview-stage" style="--preview-background:${previewBackgroundColor()}">
+  <div class="preview-art" id="preview-art" style="${aspect?'--asset-aspect:'+aspect+';':''}transform:translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)">
+   ${versionArtwork(a,S.selected[0],currentVersion(),channelMask)}${channelMask===null?'':'<canvas class="preview-channel-canvas" aria-hidden="true"></canvas>'}${marks}${draft?`<div class="annotation region-draft" style="${regionStyle(draft.rect)}"></div>`:''}
+  </div>${draft?regionEditor(draft):''}</div>
+ <div class="preview-bottom"><span>${esc(a.dim)}</span><span>${S.annotationTool?'在素材上拖出要批注的区域':'滚轮缩放 · 拖动平移'}</span>
+ ${channelMask===null?'':'<span id="preview-channel-status" role="status"></span>'}</div>`;
 }
 
 function regionStyle(rect){

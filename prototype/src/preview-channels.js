@@ -38,7 +38,8 @@ function channelPreviewControls(asset){
    const pressed=option.mask===15?mask===15:mask!==15&&Boolean(mask&option.mask);
    const hint=option.mask===15?option.name:option.name+' · 单击单看，按住 Shift 单击组合';
    return `<button type="button" data-channel-mask="${option.mask}" aria-label="${option.name}" aria-pressed="${pressed}"
-    title="${hint}${proxy}" onclick="setPreviewChannels(${option.mask},event.shiftKey)">${option.label}</button>`;
+    title="${hint}${proxy}" onclick="setPreviewChannels(${option.mask},event.shiftKey)">${option.mask===15?
+      previewChannels.slice(1).map(part=>`<span data-channel-mask="${part.mask}">${part.label}</span>`).join(''):option.label}</button>`;
   }).join('')}
  </div>`;
 }
@@ -55,8 +56,71 @@ function setPreviewChannels(channel,combine=false){
  const image=document.querySelector('#preview-art .imported-artwork > image');
  if(mask===15)image.removeAttribute('filter');
  else image.setAttribute('filter','url(#preview-channel-filter)');
- for(const button of controls.querySelectorAll('[data-channel-mask]')){
+ for(const button of controls.querySelectorAll('button[data-channel-mask]')){
   const bit=Number(button.dataset.channelMask);
   button.setAttribute('aria-pressed',String(bit===15?mask===15:mask!==15&&Boolean(mask&bit)));
  }
+ renderRawChannelPreview();
+}
+
+let channelRenderRequest=0;
+
+async function renderRawChannelPreview(){
+ const art=document.getElementById('preview-art');
+ const source=art?.querySelector('.imported-artwork > image');
+ const canvas=art?.querySelector('.preview-channel-canvas');
+ if(!source||!canvas)return;
+ const mask=currentPreviewChannels(),status=document.getElementById('preview-channel-status');
+ const request=++channelRenderRequest;
+ art.classList.remove('raw-channels-ready');
+ if(mask===15){status.textContent='';return;}
+ status.textContent='正在读取通道…';
+ try{
+  const texture=await previewTexture(source.getAttribute('href'));
+  if(request!==channelRenderRequest||!art.isConnected)return;
+  drawPreviewChannels(canvas,texture,mask);
+  art.classList.add('raw-channels-ready');
+  status.textContent='';
+ }catch{
+  if(request===channelRenderRequest&&art.isConnected)status.textContent='当前使用浏览器预览，全透明像素的隐藏 RGB 可能丢失。';
+ }
+}
+
+const previewBackgrounds=[
+ ['checker','棋盘'],['dark','深色','#1e2023'],['gray','中灰','#777777'],['white','白色','#ffffff'],['custom','自定义'],
+];
+
+function currentPreviewBackground(){
+ return S.previewBackground||(S.background?'checker':'dark');
+}
+
+function previewBackgroundColor(){
+ const mode=currentPreviewBackground();
+ return mode==='custom'?(S.previewCustomBackground||'#405068'):
+  previewBackgrounds.find(([key])=>key===mode)?.[2]||'#1e2023';
+}
+
+function previewBackgroundControls(){
+ const mode=currentPreviewBackground();
+ return `<div class="preview-background-control">
+  <label>背景<select aria-label="预览背景" onchange="setPreviewBackground(this.value)">
+  ${previewBackgrounds.map(([key,label])=>`<option value="${key}" ${key===mode?'selected':''}>${label}</option>`).join('')}
+  </select></label>
+  <input type="color" aria-label="自定义背景颜色" value="${S.previewCustomBackground||'#405068'}" ${mode==='custom'?'':'hidden'}
+   oninput="S.previewCustomBackground=this.value;applyPreviewBackground()">
+ </div>`;
+}
+
+function setPreviewBackground(mode){
+ S.previewBackground=mode;
+ const input=document.querySelector('.preview-background-control input[type="color"]');
+ if(input)input.hidden=mode!=='custom';
+ applyPreviewBackground();
+}
+
+function applyPreviewBackground(){
+ const stage=document.getElementById('preview-stage');
+ if(!stage)return;
+ stage.classList.toggle('checker',currentPreviewBackground()==='checker');
+ stage.style.setProperty('--preview-background',previewBackgroundColor());
 }
