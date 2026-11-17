@@ -1,6 +1,6 @@
 const uiPanels={details:false,hidden:false,navigation:false};
 
-function shell(){
+function legacy_usability_shell(){
   const old=document.querySelector('.workspace-body'),scroll=old?.scrollTop||0;
   if(S.view==='library'&&!S.preview){const visible=new Set(results().map(r=>r.i));S.selected=S.selected.filter(i=>visible.has(i));}
   const app=document.getElementById('app');
@@ -16,7 +16,7 @@ function appbar(){return `<header class="appbar"><div class="brand" aria-label="
 
 function rail(){const short={library:'资产库',team:'协作',godot:'桥接',models:'模型'};return `<nav class="rail" aria-label="工作区">${railItems.map(([id,ic,label])=>`<button title="${label}" aria-label="${label}" aria-current="${S.view===id?'page':'false'}" class="${S.view===id||(S.view==='tags'&&id==='library')?'active':''}" onclick="closePanels(false);setView('${id}')">${icon(ic)}<span class="rail-label">${short[id]}</span></button>`).join('')}<button class="rail-bottom" aria-label="仓库与成员" title="仓库与成员" onclick="warehouse()">${icon('settings')}<span class="rail-label">设置</span></button></nav>`;}
 
-function library(){
+function legacy_usability_library(){
  const hasSelection=S.selected.length>0;
  return `<div class="library-heading"><div class="crumb"><span>森屿计划</span><span class="sep">/</span><strong>${esc(S.scope)}</strong><span class="library-count">${results().length}</span></div><button data-action="details" onclick="toggleDetails()">${icon('split')}详情</button></div>
  <div class="library-actions"><div class="action-group"><button class="primary" onclick="experienceImport()">${icon('upload')}导入素材</button><button ${!hasSelection?'disabled':''} onclick="creativeTask('organize')">${icon('spark')}AI 整理</button><button ${!hasSelection?'disabled':''} onclick="packageDialog()">${icon('download')}交付包</button></div><div class="view-controls"><button aria-label="排序" onclick="toggleSort()">${S.sort==='name'?'名称 A–Z':'最近更新'} ${icon('down')}</button><button aria-label="显示设置" onclick="displaySettings(this)">${icon(S.layout==='grid'?'grid':'list')}显示 ${icon('down')}</button></div></div>`+

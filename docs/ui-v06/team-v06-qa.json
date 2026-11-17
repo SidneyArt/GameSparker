@@ -1,0 +1,20 @@
+{
+  "passed": 14,
+  "checks": [
+    "all eight resources show",
+    "status filter applies",
+    "owner filter composes with status",
+    "board uses same filtered dataset",
+    "missing config blocks submission",
+    "published version rejects new review",
+    "candidate review is version scoped",
+    "decision needs opinion",
+    "approval keeps history and source release unchanged",
+    "return is bound to selected version",
+    "separate editions keep own review state",
+    "returning to edition restores history",
+    "late confirmation rejects expired project",
+    "narrow screen exposes review drawer"
+  ],
+  "errors": []
+}

@@ -7,10 +7,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+
 const { chromium } = require(process.env.GAMESPARKER_PLAYWRIGHT || 'playwright');
 const prototype = path.resolve(__dirname, 'GameSparker-ui.html');
-fs.mkdirSync(path.resolve(__dirname,'.qa'), {recursive:true});
-const resultPath = path.resolve(__dirname, '.qa', 'quota-qa.json');
+const resultPath = path.resolve(__dirname, '.qa/quota-qa.json');
 const MiB = 1024 * 1024;
 const results = [];
 const network = [];
@@ -65,7 +65,7 @@ const layouts = [];
       const candidate = after.assets[after.selected[0]];
       assert(candidate._project && candidate.status === '草稿' && candidate.version === 'V1');
       assert.equal(candidate.projectVersions.length, 1);
-      assert.match(await page.locator('.quota-strip').innerText(), /2\.0\s*\/\s*100 MiB/);
+      assert.match(await page.getByRole('button', { name: '查看体验额度', exact: true }).innerText(), /2\.0\s*\/\s*100 MiB/);
     });
 
     await check('single file greater than 10 MiB rejects without partial writes', async () => {
@@ -121,7 +121,7 @@ const layouts = [];
     await check('visible AI task demo uses three tasks and fourth task rejects atomically', async () => {
       await fresh();
       for (let i = 0; i < 3; i++) {
-        await page.getByRole('button', { name: '创作', exact: true }).click();
+        await page.getByRole('button', { name: 'AI 创作', exact: true }).click();
         const dialog = page.getByRole('dialog', { name: '核心创作流程预览', exact: true });
         assert.match(await dialog.innerText(), /未运行真实 AI/);
         await dialog.getByRole('button', { name: '演示流程并保存候选', exact: true }).click();
@@ -163,8 +163,8 @@ const layouts = [];
       const before = await snapshot();
       assert.equal(await page.evaluate(() => gs.createDemoCandidate({ ai: true })), false);
       assert.deepEqual(await snapshot(), before);
-      assert.match(await page.locator('.quota-strip').innerText(), /已到期/);
-      await page.getByRole('button', { name: '已到期 · 只读导出', exact: true }).click();
+      assert.match(await page.getByRole('button', { name: '查看体验额度', exact: true }).innerText(), /已到期/);
+      await page.getByRole('button', { name: '查看体验额度', exact: true }).click();
       const downloadEvent = page.waitForEvent('download');
       await page.getByRole('button', { name: '导出项目示例清单', exact: true }).click();
       const download = await downloadEvent;
@@ -220,7 +220,7 @@ const layouts = [];
       await page.evaluate(() => gs.setEdition('local'));
       const localInitial = await snapshot();
       assert.equal(localInitial.assets.filter(a => a._project).length, 0);
-      assert(!/100 MiB|AI 示例 \d\s*\/\s*3|24 小时内到期/.test(await page.locator('.quota-strip').innerText()));
+      assert.equal(await page.getByRole('button', { name: '查看体验额度', exact: true }).count(), 0);
       for (let i = 0; i < 6; i++) assert.equal(await page.evaluate(bytes => gs.createDemoCandidate({ bytes, ai: true }), 11 * MiB), true, 'private preview must not inherit the five-version cloud limit');
       const local = await snapshot();
       assert.equal(local.assets[local.selected[0]].projectVersions.length, 6);
@@ -236,18 +236,19 @@ const layouts = [];
       await page.evaluate(() => gs.setView('models'));
       const actualClaims = await page.evaluate(() => [...document.querySelectorAll('.nav-link,.main-section-title,.badge')].map(el => el.textContent.trim()).filter(text => /^(?:已安装能力|已连接|运行中)(?:\s*\d+)?$/.test(text)));
       assert.deepEqual(actualClaims, [], 'headings/counters must explicitly say preview or unimplemented');
-      await page.getByRole('button', { name: '预览一键安装', exact: true }).click();
-      assert.match(await page.getByRole('dialog').innerText(), /只演示步骤|不建立连接/);
+      await page.getByRole('button', { name: '确认安装计划', exact: true }).click();
+      assert.match(await page.getByRole('dialog', { name: '确认安装计划', exact: true }).innerText(), /没有真实连接、下载、安装或自检/);
       await page.getByRole('button', { name: '演示安装步骤', exact: true }).click();
-      assert.match(await page.locator('main').innerText(), /步骤预览/);
+      assert.match(await page.locator('.inspector').innerText(), /步骤演示|流程逐步演示/);
       assert.equal(await page.evaluate(() => gs.state.installations.local.running), true);
+      assert.equal(await page.evaluate(() => modelCurrent().phase), 'steps');
     });
 
     await check('private feature status and downloaded plan clearly say no installer', async () => {
       await fresh();
       await page.evaluate(() => gs.localFeatures());
       const text = await page.getByRole('dialog', { name: '私有部署功能与状态', exact: true }).innerText();
-      for (const label of ['本机模型一键安装', 'SSH 远程节点', 'SVN 一键部署与备份', '正式团队与项目权限', 'Codex／Claude Code 接入', '本机 Godot 插件', '复杂资源与更多引擎', '需私有部署', '开发中', '规划中']) assert(text.includes(label), label);
+      for (const label of ['本机模型一键安装', 'SSH 远程节点', 'SVN', '正式团队与项目权限', 'Codex／Claude Code 接入', '本机 Godot 插件', '复杂资源与更多引擎', '需私有部署', '开发中', '规划中']) assert(text.includes(label), label);
       await page.evaluate(() => gs.featureDetail('models'));
       const dialog = page.getByRole('dialog', { name: '本机模型一键安装', exact: true });
       assert.match(await dialog.innerText(), /没有安装器|不是.*安装包/);
@@ -296,6 +297,7 @@ const layouts = [];
   } finally {
     await browser.close();
     const summary = { prototype, passed: results.filter(r => r.status === 'passed').length, failed: results.filter(r => r.status === 'failed').length, results, layouts, network, pageErrors };
+    fs.mkdirSync(path.dirname(resultPath), { recursive: true });
     fs.writeFileSync(resultPath, JSON.stringify(summary, null, 2));
     console.log(JSON.stringify(summary, null, 2));
     process.exitCode = summary.failed ? 1 : 0;
