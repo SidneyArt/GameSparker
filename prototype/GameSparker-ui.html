@@ -792,13 +792,14 @@ button.active { color: #b9d1f5; }
 @media (min-width: 1101px) {
   #app > .agent-panel > .agent-panel-body { flex: none; width: var(--agent-width); height: 100%; }
 }
-.agent-panel .agent-panel-head {
+.agent-panel-head {
   display: flex;
   align-items: center;
   gap: 5px;
-  height: 42px;
-  min-height: 42px;
+  flex: none;
+  min-height: 54px;
   padding: 0 13px 0 20px;
+  border-bottom: 1px solid var(--line);
 }
 .agent-panel-head > .icon { margin-right: 4px; color: var(--chat-muted); }
 .agent-panel-head h2 {
@@ -823,6 +824,24 @@ button.active { color: #b9d1f5; }
 .agent-panel-head .agent-history-back { width: 28px; margin-left: -7px; }
 .agent-history-back .icon { transform: rotate(180deg); }
 
+.agent-welcome {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding-inline: 14px;
+}
+.agent-welcome > div {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: var(--chat-text);
+  text-align: center;
+}
+.agent-welcome .brand-mark { width: 56px; height: 56px; }
+.agent-welcome span { font-size: 25px; line-height: 1.2; font-weight: 650; letter-spacing: -.5px; }
+
 .agent-messages {
   flex: 1;
   min-height: 0;
@@ -836,8 +855,7 @@ button.active { color: #b9d1f5; }
 .agent-intro-symbol { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border: 1px solid #ffffff12; border-radius: 9px; background: #ffffff06; color: #b3c4df; }
 .agent-intro-symbol .icon { width: 17px; height: 17px; }
 .agent-empty h3 { margin: 0 0 4px; font-size: 15px; line-height: 1.35; font-weight: 600; }
-.agent-empty p, .agent-empty-note { margin: 0; color: var(--chat-muted); font-size: 13px; line-height: 1.45; }
-.agent-empty-note { margin-top: 12px; }
+.agent-empty p { margin: 0; color: var(--chat-muted); font-size: 13px; line-height: 1.45; }
 .agent-quick-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 2px 8px; }
 .agent-quick-actions button {
   height: 30px;
@@ -1003,6 +1021,8 @@ button.active { color: #b9d1f5; }
   .agent-compose-actions:has(.agent-settings select + select) select { max-width: none; }
 }
 @media (max-height: 650px) {
+  .agent-welcome .brand-mark { width: 40px; height: 40px; }
+  .agent-welcome span { font-size: 21px; }
   .agent-empty { padding-bottom: 8px; }
   .agent-composer textarea { height: 49px; min-height: 42px; }
 }
@@ -1095,14 +1115,11 @@ button.active { color: #b9d1f5; }
 .model-field input,.model-field select{max-width:100%}.detail-group>summary{cursor:pointer}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0.01ms!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}}
 
-/* The left sidebar is the sole brand location; the workspace starts at the top. */
+/* The workspace starts at the top beside the Agent sidebar. */
 #app,#app.inspector-hidden,#app.agent-collapsed{grid-template-rows:minmax(0,1fr) 32px}
 #app>.agent-panel,#app>.studio-workspace{grid-row:1}
 #app>.global-status{grid-row:2;height:32px;gap:12px;overflow:hidden}
 .studio-workspace{--workspace-tabs-height:54px;grid-template-rows:var(--workspace-tabs-height) minmax(0,1fr)}
-.sidebar-brand-row{display:flex;align-items:center;height:54px;min-height:54px;padding:0 16px;border-bottom:1px solid var(--line)}
-.sidebar-brand{white-space:nowrap;font-size:18px;font-weight:650;letter-spacing:-.35px;color:#e1e5eb}
-.agent-panel-head{min-height:42px;height:42px;flex:none}
 .workspace-tabs .workspace-search{display:flex;align-items:center;gap:7px;flex:0 1 210px;width:210px;min-width:140px;height:34px;min-height:34px;padding:0 9px;background:#24272c;border:1px solid #41464f;border-radius:4px}
 .workspace-search .icon{width:15px;height:15px;flex:none;color:var(--muted)}.workspace-search input{width:100%;min-width:0;padding:0;border:0;outline:0;background:transparent;font-size:13px;color:var(--text)}
 .workspace-tabstrip{flex:1 1 160px;min-width:70px}.workspace-utilities{flex:none}
@@ -3805,15 +3822,20 @@ function agentPanel(){
  const state=agentState(),chat=agentSession();
  return `<aside class="agent-panel" aria-label="Agent 对话面板">
  <div class="agent-panel-body">
-  <div class="sidebar-brand-row"><div class="sidebar-brand" aria-label="GameSparker">GameSparker</div></div>
   <header class="agent-panel-head">
    ${state.historyOpen?`<button class="icon-only agent-history-back" aria-label="返回会话" title="返回会话" onclick="agentToggleHistory()">${icon('arrow')}</button><h2>会话历史</h2>`:
    `${icon('chat')}<h2 title="${esc(chat.title)}">${esc(chat.title)}</h2>${chat.archived?'<span class="badge">已归档</span>':''}`}
   </header>
-  ${state.historyOpen?agentHistoryPanel(chat,state.sessions):`<div class="agent-messages" role="log" aria-label="会话内容">${chat.messages.map(m=>m.kind==='user'?`<div class="agent-message user" aria-label="你"><p>${esc(m.text)}</p></div>`:agentTaskCard(m)).join('')}${chat.archived&&!chat.messages.length?'<p class="agent-empty-note">会话中暂无消息</p>':''}</div>`}
+  ${state.historyOpen?agentHistoryPanel(chat,state.sessions):agentConversation(chat)}
   ${chat.archived?`<div class="agent-archived-footer"><span>${icon('folder')} 已归档 · 只读</span><button class="outline" onclick="agentRestoreCurrent()">恢复会话</button></div>`:state.historyOpen?'':agentComposer(chat,state)}
  </div>
  </aside>`;
+}
+
+function agentConversation(chat){
+ if(!chat.messages.length)return `<div class="agent-welcome"><div>${brandMark()}<span>GameSparker</span></div></div>`;
+ return `<div class="agent-messages" role="log" aria-label="会话内容">${chat.messages.map(message=>
+  message.kind==='user'?`<div class="agent-message user" aria-label="你"><p>${esc(message.text)}</p></div>`:agentTaskCard(message)).join('')}</div>`;
 }
 
 function agentHistoryPanel(chat,sessions){
@@ -4045,7 +4067,7 @@ function shell(){
 }
 
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.9</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
+function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.10</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
 
 
 function agentRailControls(){

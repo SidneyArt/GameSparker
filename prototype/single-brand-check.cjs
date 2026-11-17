@@ -14,9 +14,9 @@ async function main(){
  async function drag(name,dx){const b=await page.locator('#app .'+name+'-resizer').boundingBox();ok(b,'Missing '+name+' resize handle');const x=b.x+b.width/2,y=b.y+Math.min(110,b.height/2);await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+dx,y,{steps:12});await page.mouse.up();}
  try{
   await fresh();await page.evaluate(()=>localStorage.clear());await page.reload();await settle();
-  await test('Expanded sidebar owns the single brand and uses a collapse icon',async()=>{
-   ok(await page.locator('#app>.appbar').count()===0,'Old top app bar remains');ok(await visibleMarks()===1,'Expected exactly one visible brand');
-   ok((await page.locator('#app>.agent-panel').innerText()).includes('GameSparker'),'Brand name missing from Agent panel');
+  await test('The session header and centered empty state have separate roles',async()=>{
+   ok(await page.locator('#app>.appbar').count()===0,'Old top app bar remains');ok(await visibleMarks()===2,'Expected a fixed rail mark and an empty state mark');
+   ok(await page.locator('.agent-welcome').getByText('GameSparker',{exact:true}).isVisible(),'Empty state wordmark missing');ok(await page.locator('.agent-panel-head h2').innerText()==='新会话','Session title is missing');
    const p=await page.locator('#app>.agent-panel').boundingBox(),w=await page.locator('.studio-workspace').boundingBox();ok(p.y===0&&w.y===0,'Blank top row remains');
    const control=page.getByRole('button',{name:'收起 Agent 面板',exact:true});ok(await control.isVisible(),'Collapse action missing');
    const paths=await control.locator('path').evaluateAll(ns=>ns.map(n=>n.getAttribute('d')).join(' '));ok(paths&&!paths.includes('M5 5l14 14 M19 5 5 19'),'Collapse action still uses close icon');
@@ -28,7 +28,7 @@ async function main(){
    ok(await visibleMarks()===1,'Collapsed duplicate product logos');const rail=page.locator('#app>.utility-rail');ok((await rail.boundingBox()).width===52,'Collapsed rail width');
    ok(!(await rail.innerText()).includes('GameSparker'),'Collapsed rail still shows product name');await shot('collapsed');
    await click('展开 Agent 面板');await settle();await click('会话历史');await settle();ok(await page.locator('#app .agent-history').isVisible(),'History shortcut did not open history');
-   ok(await page.getByLabel('Agent 需求',{exact:true}).inputValue()==='保留这条需求草稿','Draft lost through collapse');ok(await visibleMarks()===1,'Expanded duplicate product logos');
+   ok(await visibleMarks()===1,'History should show only the rail mark');await click('返回会话');ok(await page.getByLabel('Agent 需求',{exact:true}).inputValue()==='保留这条需求草稿','Draft lost through collapse');ok(await visibleMarks()===2,'Empty session brand did not return');
   });
   await test('Relocated search, edition selector and project settings remain usable',async()=>{
    const search=page.getByLabel('搜索资源',{exact:true});ok(await search.locator('xpath=ancestor::*[contains(@class,"studio-workspace")]').count()===1,'Search is not in workspace');
@@ -45,13 +45,13 @@ async function main(){
    await page.locator('#app .directory-resizer').dblclick();await page.locator('#app .detail-resizer').dblclick();
    const geometry=await page.evaluate(()=>{const a=document.querySelector('.main').getBoundingClientRect(),b=document.querySelector('.studio-workspace>.inspector').getBoundingClientRect();return {main:a.width,overlap:a.right>b.left+1};});ok(geometry.main>=320&&!geometry.overlap,'Details overlap asset area');
   });
-  await test('Desktop and narrow surfaces have a single visible brand and reachable controls',async()=>{
+  await test('Desktop and narrow layouts show branding only in the appropriate locations',async()=>{
    for(const width of [1600,1280,980,560]){
-    await fresh(width);ok(await visibleMarks()===1,'Visible brand count at '+width);ok(await page.locator('#app>.appbar').count()===0,'Appbar at '+width);
+    await fresh(width);ok(await visibleMarks()===(width>1100?2:1),'Visible brand count at '+width);ok(await page.locator('#app>.appbar').count()===0,'Appbar at '+width);
     const workspace=await page.locator('.studio-workspace').boundingBox();ok(workspace.y===0,'Workspace top gap at '+width);
     const search=page.getByLabel('搜索资源',{exact:true}),edition=page.getByLabel('版本预览',{exact:true});ok(await inViewport(search)&&await inViewport(edition)&&await inViewport(page.getByRole('button',{name:'运行配置',exact:true})),'Control outside viewport at '+width);
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);ok(!overflow,'Page overflow at '+width);layouts.push({width,workspaceTop:workspace.y,overflow});
-    if(width<=1100){await click('展开 Agent 面板');await settle();ok(await visibleMarks()===1,'Narrow opened panel duplicates brand');ok(!(await page.locator('.utility-rail .agent-rail-logo').isVisible()),'Collapsed logo is visible under open narrow panel');ok((await page.locator('#app>.agent-panel').boundingBox()).y===0,'Narrow Agent has old top offset');if(width===560)await shot('mobile');await click('收起 Agent 面板');await settle();ok(await page.locator('.utility-rail .agent-rail-logo').isVisible(),'Narrow rail not restored');}
+    if(width<=1100){await click('展开 Agent 面板');await settle();ok(await visibleMarks()===2,'Narrow drawer is missing its empty state brand');ok(await page.locator('.utility-rail .agent-rail-logo').isVisible(),'Opening the drawer moved the fixed brand control');ok((await page.locator('#app>.agent-panel').boundingBox()).y===0,'Narrow Agent has old top offset');if(width===560)await shot('mobile');await click('收起 Agent 面板');await settle();ok(await page.locator('.utility-rail .agent-rail-logo').isVisible(),'Narrow rail not restored');}
    }
   });
   await test('No browser errors or external requests',async()=>{ok(errors.length===0,errors.join('\n'));ok(network.length===0,'Unexpected external requests');});
