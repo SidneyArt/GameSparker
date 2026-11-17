@@ -2,7 +2,7 @@
   "designVersion": "v0.15.11",
   "prototypeVersion": "v0.10.11",
   "builtAt": "2026-11-18",
-  "previousCommit": "4fc27a406e197a8f96a417ff0c5a1fec093024d4",
+  "previousCommit": "562241d9a122d27a1d611125f47009a1f62b2b07",
   "files": [
     {
       "path": ".gitignore",
@@ -281,8 +281,8 @@
     },
     {
       "path": "docs/GameSparker 设计文档.md",
-      "bytes": 46734,
-      "sha256": "207ccb1953dd7e461b4320c64a4450cad552d951656e86e7d394ad74ea6dce3d"
+      "bytes": 49949,
+      "sha256": "0bd114e7af2b288faaea7c6f2d1d0db0d7cb8a7feb88fbd36b2822ac5309d61b"
     },
     {
       "path": "docs/ui-v02/GameSparker-UI-v02-01-library.png",
@@ -3996,8 +3996,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 7221,
-      "sha256": "5466498ba8c0d8f51332e0b9e13fac7c8fbad448ab844dcaec76b800aeac3bcd"
+      "bytes": 7318,
+      "sha256": "aba049020c3f53faabff1fefaf2db681ea7cb8ea8450af3e7317c9c4a66085c7"
     },
     {
       "path": "prototype/test-projects/README.md",
