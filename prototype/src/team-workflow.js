@@ -68,7 +68,7 @@ function team(){
  const options=(vals,selected)=>['',...vals].map(v=>`<option value="${esc(v)}" ${v===selected?'selected':''}>${esc(v||'全部')}</option>`).join('');
  const openRow="teamSelect(Number(this.dataset.teamIndex),this.dataset.teamVersion)";
  const tableRow=r=>`<tr data-team-index="${r.index}" data-team-version="${esc(r.version)}" class="${current?.review.key===r.review.key?'selected':''}" tabindex="0" role="button" aria-label="查看${esc(r.name)}${esc(r.version)}评审" onclick="${openRow}" onkeydown="if(event.key==='Enter')${openRow}">
- <td><div class="row"><span class="row-thumb">${artwork(assets[r.index],r.index)}</span><div class="team-resource"><strong>${esc(r.name)}</strong><span>${esc(r.version)} · ${esc(r.type)}</span></div></div></td>
+ <td><div class="row"><span class="row-thumb">${versionArtwork(assets[r.index],r.index,r.version)}</span><div class="team-resource"><strong>${esc(r.name)}</strong><span>${esc(r.version)} · ${esc(r.type)}</span></div></div></td>
  <td>${statusBadge(r.status)}</td><td>${esc(r.owner)}</td><td>${r.status==='待评审'?esc(r.review.reviewer):'—'}</td></tr>`;
  return toolbar('评审',`<span class="team-toolbar-count">${rows.length} 个版本</span><button class="primary" ${teamCanSubmit(current)?'':'disabled title="请选择草稿、制作中或待修改的版本"'} onclick="teamReviewDialog()">发起评审</button>`) +
  `<div class="team-controls"><label>状态<select aria-label="协作状态筛选" onchange="teamSetFilter('status',this.value)">${options(['草稿','制作中','待评审','待修改','已通过'],f.status)}</select></label>
@@ -84,13 +84,13 @@ function teamInspector(){
  const actions=r.status==='待评审'?`<footer class="info-actions"><button class="outline" onclick="teamDecisionDialog('return')">退回修改</button><button class="primary" onclick="teamDecisionDialog('approve')">通过评审</button></footer>`:
   r.status==='已通过'?`<footer class="info-actions"><button class="primary" onclick="openProjectDelivery(${r.index},'${esc(r.version)}')">准备交付此版本</button></footer>`:'';
  return `<aside class="inspector" tabindex="-1"><header class="info-head"><span>版本评审</span>${statusBadge(r.status)}</header>
- <div class="info-scroll"><div class="team-detail-art">${artwork(assets[r.index],r.index,Number(r.version.slice(1)))}</div><div class="info-name">${esc(r.name)}</div>
- <div class="info-meta">${esc(r.version)} · ${esc(r.type)}</div><button class="small-link" onclick="teamOpenAsset(${r.index})">查看资源与版本 ↗</button>
+ <div class="info-scroll"><button class="team-detail-art team-preview-open" aria-label="大图预览 ${esc(r.version)}" onclick="teamOpenAsset(${r.index})">${versionArtwork(assets[r.index],r.index,r.version)}<span>${icon('expand')}大图预览</span></button><div class="info-name">${esc(r.name)}</div>
+ <div class="info-meta">${esc(r.version)} · ${esc(r.type)}</div>
  <div class="info-label">评审信息</div><div class="info-row"><span>负责人</span><span>${esc(r.owner)}</span></div>
  <div class="info-row"><span>评审人</span><span>${r.status==='草稿'||r.status==='制作中'?'待指派':esc(rev.reviewer)}</span></div>
  <button class="team-check-panel ${r.check==='清单齐全'?'':'warning'}" onclick="teamCheckDialog(${r.index})"><span>${r.check==='清单齐全'?'✓':'!'} ${esc(r.check)}</span>${icon('arrow')}</button>
  <div class="info-label">评审记录${history.length?' · '+history.length:''}</div>
- ${history.length?history.map(e=>`<article class="team-event"><div><strong>${esc(e.action)}</strong><span>${esc(e.time)}</span></div><p>${esc(e.note)}</p><small>${esc(e.actor)}</small></article>`).join(''):`<p class="team-empty-record">${r.status==='待评审'?'等待 '+esc(rev.reviewer)+' 的意见。':'暂无记录。'}</p>`}</div>${actions}</aside>`;
+ ${history.length?history.map(e=>`<article class="team-event"><div><strong>${esc(e.action)}</strong><span>${esc(e.time)}</span></div><p>${esc(e.note)}</p><small>${esc(e.actor)}</small>${e.regions?.length?`<div class="team-event-markers">${e.regions.map(number=>`<button class="small-link" onclick="teamOpenAsset(${r.index});locateAnnotation(${number-1})">定位标记 ${number}</button>`).join('')}</div>`:''}</article>`).join(''):`<p class="team-empty-record">${r.status==='待评审'?'等待 '+esc(rev.reviewer)+' 的意见。':'暂无记录。'}</p>`}</div>${actions}</aside>`;
 }
 
 function teamCheckDialog(index){
@@ -127,12 +127,62 @@ function teamEvent(rev,action,note,actor='林青'){
  const a=assets[rev.index],v=a._project&&a.projectVersions?.find(record=>record.id===rev.version);
  if(v){v.status=rev.status;if(a.version===rev.version)a.status=rev.status;}
  rev.events.push(event);state.events.push(event);
+ return event;
+}
+
+function teamReviewRound(review){
+ return review.events.findLast(event=>event.action==='发起评审')?.id||0;
+}
+
+function teamPreviewRow(){
+ const origin=S.returnContext;
+ if(!S.preview||!origin?.reviewKey||origin.index!==S.selected[0]||origin.version!==currentVersion())return null;
+ return teamItems().find(row=>row.review.key===origin.reviewKey);
+}
+
+function teamPreviewActions(row){
+ if(row.status!=='待评审')return '';
+ const returning=S.returnContext.returning;
+ return `<button class="${returning?'primary':'outline'}" onclick="teamDecisionDialog('return')">${returning?'填写退回意见':'退回修改'}</button>`;
+}
+
+function teamPreviewInspector(){
+ return `<aside class="inspector" tabindex="-1"><header class="info-head">评审批注</header><div class="info-scroll">${comments()}</div></aside>`;
+}
+
+function teamDecisionRegions(row){
+ const round=teamReviewRound(row.review),seed=seededComments()?2:0;
+ return (S.annotationSets?.[versionKey()]||[]).flatMap((region,i)=>
+  region.reviewKey===row.review.key&&region.reviewRound===round?[seed+i+1]:[]);
 }
 
 function teamDecisionDialog(action){
- if(!allowProjectWrite())return;const r=teamSelected();if(!r||r.status!=='待评审'){toast('请选择一个待评审版本');return;}
- const title=action==='approve'?'确认通过评审':'退回修改';
- openExperienceDialog(title,`<div class="team-decision-target"><strong>${esc(r.name)}</strong><span>${r.version} · 以 ${r.review.reviewer} 的评审视角演示</span></div><label class="team-field">评审意见 <span class="warning">必填</span><textarea id="team-decision-note" aria-label="评审意见" placeholder="${action==='approve'?'记录通过依据与检查范围':'写明需要修改的位置和期望结果'}"></textarea></label><p class="team-form-error" id="team-form-error" role="alert"></p><p class="layout-note">${action==='approve'?'通过后状态变为“已通过”，不会自动发布或更新工程。':'退回后状态变为“待修改”，当前版本和全部记录保留。'}当前为会话内流程演示。</p>`,`<button class="${action==='approve'?'primary':'outline'}" onclick="teamConfirmDecision('${action}','${r.review.key}')">${action==='approve'?'确认通过':'确认退回'}</button>`);
+ if(!allowProjectWrite())return;
+ const previewRow=teamPreviewRow(),r=previewRow||(S.view==='team'?teamSelected():null);
+ if(!r||r.status!=='待评审'){toast('请选择一个待评审版本');return;}
+ const returning=action==='return';
+ if(returning&&!previewRow){teamOpenAsset(r.index,true);return;}
+ if(returning&&!S.returnContext.returning){
+  S.returnContext.returning=true;S.annotationTool='rect';
+  if(innerWidth<=760)uiPanels.details=false;
+  shell();return;
+ }
+ if(returning&&S.regionDraft){toast('请先保存或取消正在编辑的标记');return;}
+ const regions=returning?teamDecisionRegions(r):[];
+ const title=returning?'退回修改':'确认通过评审';
+ const followup=returning?`<p class="layout-note">${regions.length?'随退回记录附上标记 '+regions.join('、')+'。':'可先在画布上标记位置，也可直接填写整体意见。'}</p>`:'';
+ const draft=returning?S.returnContext.decisionNote||'':'';
+ openExperienceDialog(title,`<div class="team-decision-target"><strong>${esc(r.name)}</strong><span>${esc(r.version)} · ${esc(r.review.reviewer)}</span></div>
+ <label class="team-field">评审意见<textarea id="team-decision-note" aria-label="评审意见" ${returning?'oninput="S.returnContext.decisionNote=this.value"':''} placeholder="${returning?'写明需要修改的内容与期望结果':'记录通过依据与检查范围'}">${esc(draft)}</textarea></label>
+ ${followup}<p class="team-form-error" id="team-form-error" role="alert"></p>`,
+ `${returning?'<button onclick="teamContinueMarking()">继续标记</button>':''}<button class="primary" data-key="${esc(r.review.key)}" onclick="teamConfirmDecision('${action}',this.dataset.key)">${returning?'确认退回':'确认通过'}</button>`);
+}
+
+function teamContinueMarking(){
+ closeDialog();
+ uiPanels.details=innerWidth>760;
+ S.annotationTool='rect';
+ shell();
 }
 
 function teamConfirmDecision(action,key){
@@ -141,15 +191,20 @@ function teamConfirmDecision(action,key){
  const fail=message=>{if(error)error.textContent=message;return false;};
  if(!['approve','return'].includes(action)||!rev||rev.status!=='待评审')return fail('评审状态已变化，请关闭后重新查看。');
  if(!note)return fail('请填写评审意见后再确认。');
- const row=teamSelected();if(!row||row.review.key!==key)return fail('请重新选择要处理的版本。');if(row.check!=='清单齐全'&&action==='approve')return fail('交付配置尚未齐全，不能通过评审。');
+ const row=teamPreviewRow()||(S.view==='team'?teamSelected():null);
+ if(!row||row.review.key!==key||action==='return'&&!S.returnContext?.returning)return fail('请重新选择要处理的版本。');
+ if(row.check!=='清单齐全'&&action==='approve')return fail('交付配置尚未齐全，不能通过评审。');
  rev.status=action==='approve'?'已通过':'待修改';rev.note=note;
- teamEvent(rev,action==='approve'?'通过评审':'退回修改',note,rev.reviewer);
- closeDialog();shell();toast(rev.version+' 已记录'+(action==='approve'?'通过':'退回')+'意见（演示）');return true;
+ const event=teamEvent(rev,action==='approve'?'通过评审':'退回修改',note,rev.reviewer);
+ if(action==='return')event.regions=teamDecisionRegions(row);
+ closeDialog();
+ if(S.preview)closePreview();else shell();
+ toast(rev.version+' 已记录'+(action==='approve'?'通过':'退回')+'意见（演示）');return true;
 }
 
-function teamOpenAsset(index){
+function teamOpenAsset(index,returning=false){
  const selected=teamSelected(),r=selected?.index===index?selected:teamFiltered().find(row=>row.index===index);if(!r)return;
  teamState().versions[index]=r.version;
- S.returnContext={view:'team',label:'返回团队协作',selected:[index],teamFilters:structuredClone(teamState().filters),teamLayout:teamState().layout};
- S.detailOrigin='team';S.selected=[index];openPreview(index);S.previewVersion=r.version;loadAnnotations();S.insTab='comments';uiPanels.details=true;shell();
+ S.returnContext={view:'team',label:'返回评审',index,version:r.version,reviewKey:r.review.key,returning,scroll:document.querySelector('.workspace-body')?.scrollTop||0};
+ openPreview(index,{version:r.version,tab:'comments',tool:returning?'rect':''});
 }

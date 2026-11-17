@@ -1,0 +1,105 @@
+{
+  "source": "C:\\Users\\74441\\Documents\\Codex\\2026-11-16\\gamesparker\\work\\limited-prototype\\GameSparker-ui.html",
+  "passed": 8,
+  "failed": 0,
+  "results": [
+    {
+      "name": "Simplified library retains AND filtering, editable tags, favorites and useful filters",
+      "status": "passed"
+    },
+    {
+      "name": "Asset context menu exports a real JSON manifest and opens the correct preview",
+      "status": "passed"
+    },
+    {
+      "name": "Resource versions, version-specific comments and comparison stay reachable",
+      "status": "passed"
+    },
+    {
+      "name": "Team list supports submit, return, resubmit and approve against one concrete version",
+      "status": "passed"
+    },
+    {
+      "name": "Godot fixed-version plan can be checked, confirmed and downloaded",
+      "status": "passed"
+    },
+    {
+      "name": "Local and SSH model plans preserve budget validation and interruption retry",
+      "status": "passed"
+    },
+    {
+      "name": "Native detail disclosure and folder tree animate occupied height on close and open",
+      "status": "passed"
+    },
+    {
+      "name": "Reduced motion toggles disclosures immediately and no removed tag administration remains",
+      "status": "passed"
+    }
+  ],
+  "motion": [
+    {
+      "detail": {
+        "before": 231.921875,
+        "mid": 52.375,
+        "after": 43.140625,
+        "duration": 200
+      },
+      "treeClose": true,
+      "treeOpen": true
+    },
+    {
+      "reduced": [
+        {
+          "target": {},
+          "duration": 0.01
+        },
+        {
+          "target": "directory-chevron",
+          "duration": 0.01
+        },
+        {
+          "target": "directory-select",
+          "duration": 0.01
+        },
+        {
+          "target": "directory-item",
+          "duration": 0.01
+        },
+        {
+          "target": "directory-item",
+          "duration": 0.01
+        },
+        {
+          "target": {},
+          "duration": 0.01
+        },
+        {
+          "target": "",
+          "duration": 0.01
+        },
+        {
+          "target": "directory-count",
+          "duration": 0.01
+        },
+        {
+          "target": "directory-chevron",
+          "duration": 0.01
+        },
+        {
+          "target": "directory-select",
+          "duration": 0.01
+        },
+        {
+          "target": "directory-chevron",
+          "duration": 0.01
+        },
+        {
+          "target": "directory-select",
+          "duration": 0.01
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "network": []
+}

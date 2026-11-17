@@ -8,7 +8,7 @@
 #app,#app.inspector-hidden,#app.agent-collapsed{grid-template-rows:minmax(0,1fr) 32px}
 #app>.agent-panel,#app>.studio-workspace{grid-row:1}
 #app>.global-status{grid-row:2;height:32px;gap:12px;overflow:hidden}
-.studio-workspace{grid-template-rows:54px minmax(0,1fr)}
+.studio-workspace{--workspace-tabs-height:54px;grid-template-rows:var(--workspace-tabs-height) minmax(0,1fr)}
 .sidebar-brand-row{display:flex;align-items:center;gap:8px;height:54px;min-height:54px;padding:0 12px 0 16px;border-bottom:1px solid var(--line)}
 .sidebar-brand{display:flex;align-items:center;gap:10px;flex:1;min-width:0;white-space:nowrap;font-size:19px;font-weight:650;color:#e1e5eb}.sidebar-brand>.brand-mark{width:28px;height:28px;flex:none}
 .sidebar-brand-row>.sidebar-collapse{width:32px;height:32px;min-height:32px;flex:none;padding:6px}
