@@ -227,6 +227,18 @@
 .preview-zoom-tools { gap: 2px; }
 .preview-zoom-tools #zoom-label { min-width: 44px; text-align: center; }
 .preview-edit-tools { margin-left: auto; }
+.preview-channel-tools {
+  display: inline-flex; align-items: center; flex: none; gap: 2px;
+  margin-left: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--studio-canvas);
+}
+.preview-toolbar .preview-channel-tools button {
+  min-width: 27px; min-height: 26px; height: 26px; padding: 0 6px;
+  border-radius: 4px; font-size: 12px; font-weight: 650; color: var(--studio-muted);
+}
+.preview-toolbar .preview-channel-tools button[aria-pressed="true"] {
+  background: #354861; color: #deebff;
+}
 .preview-toolbar .preview-mark[aria-pressed="true"] { background: #354861; border-color: #829cc4; color: #deebff; }
 .preview-stage.marking, .preview-stage.marking .preview-art { cursor: crosshair; }
 .region-pin {

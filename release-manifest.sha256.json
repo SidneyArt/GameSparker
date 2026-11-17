@@ -2,7 +2,7 @@
   "designVersion": "v0.15.11",
   "prototypeVersion": "v0.10.11",
   "builtAt": "2026-11-18",
-  "previousCommit": "c3b3229548ea5388b3bdc9b087186af173e68bc4",
+  "previousCommit": "99a9607f78d6356f55703498eab5600728fb478c",
   "files": [
     {
       "path": ".gitignore",
@@ -3811,8 +3811,8 @@
     },
     {
       "path": "prototype/build.mjs",
-      "bytes": 2488,
-      "sha256": "addf20ac602111f98e384da457feb6cc4605361c1e9cbfb5b7eddbf0d1b4acea"
+      "bytes": 2507,
+      "sha256": "97a7fe312a58093ef2a42bfc691ec502844e8a07a0003a0b81637b92d32a7f5f"
     },
     {
       "path": "prototype/focused-flow-check.cjs",
@@ -3821,8 +3821,8 @@
     },
     {
       "path": "prototype/GameSparker-ui.html",
-      "bytes": 446509,
-      "sha256": "8b409e9bda3760681b728455cb38bb5081f4cf8c0acb89cebf56b163107c1f02"
+      "bytes": 450049,
+      "sha256": "ece4c23c8e28fed783d13853cd65fcce61adc6c6e90f51e8950430992b0b699a"
     },
     {
       "path": "prototype/qa.cjs",
@@ -3866,8 +3866,8 @@
     },
     {
       "path": "prototype/src/app.js",
-      "bytes": 89260,
-      "sha256": "1d1d6a5667df3ae01a1603da37ccee956619489c31f611a09dfeb6357914ca9c"
+      "bytes": 89647,
+      "sha256": "5bdff9e4c74732a43b22d1423005184386e4fc1da0b8046e6e596f2c7f867c82"
     },
     {
       "path": "prototype/src/artwork.js",
@@ -3901,8 +3901,8 @@
     },
     {
       "path": "prototype/src/detail-workflow.js",
-      "bytes": 18006,
-      "sha256": "b27d0bae4497f289775860140b13fbe5274656cac3f3ab942ec2a437c415f10e"
+      "bytes": 18173,
+      "sha256": "758d26f6fcc79e12c020f2939e60df2058a2e28d920253f5af9a4140a011a56c"
     },
     {
       "path": "prototype/src/disclosure-motion.js",
@@ -3916,8 +3916,8 @@
     },
     {
       "path": "prototype/src/focused-ui.css",
-      "bytes": 14898,
-      "sha256": "7707d8a2729af83ffc532e2410862a5a7bf19b795a1b776d07b5bff128719885"
+      "bytes": 15427,
+      "sha256": "61dce94579e3ab1ef03d8fb7a2365f26dbe3d8b4912dc62881e21dfb6db018ee"
     },
     {
       "path": "prototype/src/godot-workflow.css",
@@ -3996,8 +3996,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 6688,
-      "sha256": "85c8944afba956a646f55809c10a5cdad81f5629a9f401c4754c8562e563873c"
+      "bytes": 7085,
+      "sha256": "2a530a3ec4f25c19fdb2e9cc1ec1c06434ca9ae26703d6ed84d99fd4b9dccd01"
     },
     {
       "path": "prototype/test-projects/README.md",
@@ -8313,6 +8313,16 @@
       "path": "test-projects/tiny-swords/game_project/source/vfx/legacy_update_010/fire/fire.png",
       "bytes": 6273,
       "sha256": "0ed74320a434cbe7503a03f51b8dce87ae1757c41020f2c98a74c21a0e96458c"
+    },
+    {
+      "path": "prototype/preview-channel-check.cjs",
+      "bytes": 3977,
+      "sha256": "561c7d9e2ff864c835c4def7444c5644f24a8cf460f816fb30668a5790602e19"
+    },
+    {
+      "path": "prototype/src/preview-channels.js",
+      "bytes": 2456,
+      "sha256": "0a3fd2d887d6ccd710731a7dacb3d9f2cbd3405c0ef3242d06adc2ea50b263d0"
     }
   ]
 }
