@@ -616,8 +616,8 @@
     },
     {
       "path": "docs/ui-v06/GameSparker-UI-v06-02-tag-filter.png",
-      "bytes": 357214,
-      "sha256": "6d6887e734d1e35ab3e9040d86aa8714744f2f12a4160a1b9051d73b0965d2c9"
+      "bytes": 288625,
+      "sha256": "df82e0f0765d72a9f434e5ab1d80449608a4d2bb65cb7901ff2b05048908d6ff"
     },
     {
       "path": "docs/ui-v06/GameSparker-UI-v06-03-preview.png",
@@ -686,8 +686,8 @@
     },
     {
       "path": "docs/ui-v06/GameSparker-UI-v06-15-quota.png",
-      "bytes": 202571,
-      "sha256": "474cf9b08846692d495fb37e089914eb239917bdb7a311c782fb4ef29a72a664"
+      "bytes": 202371,
+      "sha256": "e4ea3a66e4d7849a261616f3587b84465393ab99c425e8402562375b8056e555"
     },
     {
       "path": "docs/ui-v06/GameSparker-UI-v06-16-local-features.png",
@@ -746,13 +746,13 @@
     },
     {
       "path": "prototype/GameSparker-ui.html",
-      "bytes": 270141,
-      "sha256": "a69f0fa0f2af30bc0475e829b1dacf0213be6038296f0c6e87a013544704ae9f"
+      "bytes": 270295,
+      "sha256": "ad5e980391a1a6f6fd123d9c5b0642fe5fa007c1c0c1f3adea2f571ad9dc732a"
     },
     {
       "path": "prototype/qa.cjs",
-      "bytes": 4235,
-      "sha256": "937f936261adf4e894d7fc15d31f642ebdb5a8a4c0445bec236b08340d316319"
+      "bytes": 4741,
+      "sha256": "5b22d00e108eafcac7747a91947a4958f074f8fa8498c0528caa6d87530186c7"
     },
     {
       "path": "prototype/quota-check.cjs",
@@ -781,8 +781,8 @@
     },
     {
       "path": "prototype/src/compact-layout.css",
-      "bytes": 5543,
-      "sha256": "7b2383e74ae3c955886e4122bdebd945be50eb2f1392b12457df5ec50fc99865"
+      "bytes": 5697,
+      "sha256": "d4e9aebf05e0d350a38a8cd3f87012b85e1cd2c14b68758555f27027f443adbf"
     },
     {
       "path": "prototype/src/compact-layout.js",

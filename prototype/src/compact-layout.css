@@ -1,4 +1,6 @@
 /* Shared compact workspace. Keep readable typography; reduce repeated chrome. */
+/* Anchors are measured in viewport coordinates, so popovers use that same frame. */
+.popover{position:fixed;max-height:calc(100vh - 32px);overflow:auto}
 :root{--rail-width:60px;--nav-width:208px;--inspector-width:320px;--line:#3b4047;--base:#23262b;--side:#292c31;--panel:#2d3036}
 #app{grid-template-columns:var(--rail-width) var(--nav-width) minmax(0,1fr) var(--inspector-width);grid-template-rows:56px minmax(0,1fr) 24px}
 .appbar{gap:12px;padding:0 14px;background:#303339}.appbar .brand{width:242px;flex-basis:242px;min-width:200px;font-size:19px}.brand-mark{width:30px;height:30px}
