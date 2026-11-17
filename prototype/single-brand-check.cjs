@@ -25,7 +25,7 @@ async function main(){
   await test('Collapsed rail shows one logo, history restores panel and draft, motion stays active',async()=>{
    await page.getByLabel('Agent 需求',{exact:true}).fill('保留这条需求草稿');await click('收起 Agent 面板');
    ok(await page.evaluate(()=>document.getAnimations().some(a=>a.playState==='running')),'Collapse did not animate');await settle();
-   ok(await visibleMarks()===1,'Collapsed duplicate product logos');const rail=page.locator('#app>.agent-rail');ok((await rail.boundingBox()).width===52,'Collapsed rail width');
+   ok(await visibleMarks()===1,'Collapsed duplicate product logos');const rail=page.locator('#app>.utility-rail');ok((await rail.boundingBox()).width===52,'Collapsed rail width');
    ok(!(await rail.innerText()).includes('GameSparker'),'Collapsed rail still shows product name');await shot('collapsed');
    await click('展开 Agent 历史会话');await settle();ok(await page.locator('#app .agent-history').isVisible(),'History shortcut did not open history');
    ok(await page.getByLabel('Agent 需求',{exact:true}).inputValue()==='保留这条需求草稿','Draft lost through collapse');ok(await visibleMarks()===1,'Expanded duplicate product logos');
@@ -51,7 +51,7 @@ async function main(){
     const workspace=await page.locator('.studio-workspace').boundingBox();ok(workspace.y===0,'Workspace top gap at '+width);
     const search=page.getByLabel('搜索资源',{exact:true}),edition=page.getByLabel('版本预览',{exact:true});ok(await inViewport(search)&&await inViewport(edition)&&await inViewport(page.getByRole('button',{name:'运行配置',exact:true})),'Control outside viewport at '+width);
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);ok(!overflow,'Page overflow at '+width);layouts.push({width,workspaceTop:workspace.y,overflow});
-    if(width<=1100){await click('展开 Agent 面板');await settle();ok(await visibleMarks()===1,'Narrow opened panel duplicates brand');ok(!(await page.locator('#app>.agent-rail').isVisible()),'Rail remains under open narrow panel');ok((await page.locator('#app>.agent-panel').boundingBox()).y===0,'Narrow Agent has old top offset');if(width===560)await shot('mobile');await click('收起 Agent 面板');await settle();ok(await page.locator('#app>.agent-rail').isVisible(),'Narrow rail not restored');}
+    if(width<=1100){await click('展开 Agent 面板');await settle();ok(await visibleMarks()===1,'Narrow opened panel duplicates brand');ok(!(await page.locator('.utility-rail .agent-rail').isVisible()),'Rail remains under open narrow panel');ok((await page.locator('#app>.agent-panel').boundingBox()).y===0,'Narrow Agent has old top offset');if(width===560)await shot('mobile');await click('收起 Agent 面板');await settle();ok(await page.locator('.utility-rail .agent-rail').isVisible(),'Narrow rail not restored');}
    }
   });
   await test('No browser errors or external requests',async()=>{ok(errors.length===0,errors.join('\n'));ok(network.length===0,'Unexpected external requests');});

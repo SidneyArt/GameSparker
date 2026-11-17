@@ -2,8 +2,18 @@ async function render(){
 const {chromium}=require(process.env.GAMESPARKER_PLAYWRIGHT||'playwright'),fs=require('fs'),path=require('path'),{pathToFileURL}=require('url'),out=path.resolve(__dirname,'.qa');fs.mkdirSync(out,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true});try{
 const page=await browser.newPage({viewport:{width:1600,height:960},deviceScaleFactor:1});const errors=[],network=[],checks=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:|^wss?:/.test(r.url()))network.push(r.url());});await page.goto(pathToFileURL(path.resolve(__dirname,'GameSparker-ui.html')).href);
-const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v10-'+name+'.png')});shots.push(name);}
+const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v101-'+name+'.png')});shots.push(name);}
 async function eq(pass,name){if(!pass)throw Error(name);checks.push(name);}
+async function sharedRail(){
+ return page.evaluate(()=>{
+  const rail=document.querySelector('#app > .utility-rail');
+  const workspace=document.querySelector('.studio-workspace');
+  const controls=['展开 Agent 面板','展开 Agent 历史会话','运行配置','林青的账户']
+   .map(label=>rail.querySelector(`[aria-label="${label}"]`).getBoundingClientRect());
+  return rail.getBoundingClientRect().width===52&&workspace.getBoundingClientRect().left===52&&
+   controls.every((rect,index)=>rect.width>0&&rect.left>=0&&rect.right<=52&&(!index||rect.top>=controls[index-1].bottom));
+ });
+}
 await eq(await page.locator('.rail').count()===0,'旧左侧功能轨已移除');await eq(await page.locator('.agent-panel').isVisible(),'左侧 Agent 可见');
 const radius=selector=>page.locator(selector).first().evaluate(el=>getComputedStyle(el).borderTopLeftRadius);
 await eq(await radius('.grid .asset.selected')==='6px','资产卡片圆角 6 px');
@@ -14,7 +24,9 @@ await page.getByRole('button',{name:'导入素材',exact:true}).click();
 await page.getByLabel('导入资源类型').selectOption('2D 角色原画');
 await page.getByLabel('选择素材文件').setInputFiles({name:'forest_guardian.png',mimeType:'image/png',buffer:sample});
 await shot('25-file-import');await page.keyboard.press('Escape');
-await page.getByRole('button',{name:'收起 Agent 面板',exact:true}).click();await shot('23-agent-collapsed');await page.getByRole('button',{name:'展开 Agent 面板',exact:true}).click();await page.getByRole('button',{name:'按标签筛选',exact:true}).click();await page.locator('.popover [data-tag="森林阵营"]').click();await page.locator('.popover [data-tag="自然机械"]').click();await shot('02-tag-filter');await page.getByRole('button',{name:'应用标签筛选',exact:true}).click();await eq(await page.locator('.asset').count()===1,'标签 AND 筛选');await page.getByRole('button',{name:'清除tags',exact:true}).click();
+await page.getByRole('button',{name:'收起 Agent 面板',exact:true}).click();await shot('23-agent-collapsed');
+await eq(await sharedRail(),'折叠后四个入口同处一条 52 px 窄栏');
+await page.getByRole('button',{name:'展开 Agent 面板',exact:true}).click();await page.getByRole('button',{name:'按标签筛选',exact:true}).click();await page.locator('.popover [data-tag="森林阵营"]').click();await page.locator('.popover [data-tag="自然机械"]').click();await shot('02-tag-filter');await page.getByRole('button',{name:'应用标签筛选',exact:true}).click();await eq(await page.locator('.asset').count()===1,'标签 AND 筛选');await page.getByRole('button',{name:'清除tags',exact:true}).click();
 await page.getByRole('button',{name:'打开目录 game_project/source/ui',exact:true}).click();await eq(await page.locator('.asset').count()>0&&await page.evaluate(()=>results().every(r=>r.a.type==='UI 资源')),'英文目录实际过滤');await page.getByRole('button',{name:'展开 game_project/source/ui',exact:true}).click();await shot('21-directories');
 await page.getByLabel('搜索资源').fill('character_panel_ast_0206.psd');
 await eq(await page.locator('.asset').count()===1,'按完整源文件名检索');
@@ -35,7 +47,7 @@ await page.locator('.agent-resizer').press('Shift+ArrowRight');
 await page.getByLabel('Agent 需求',{exact:true}).focus();
 await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));
 const resultShot='24-agent-conversation';
-await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v10-'+resultShot+'.png')});
+await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v101-'+resultShot+'.png')});
 shots.push(resultShot);
 await page.getByRole('button',{name:'查看候选',exact:true}).click();
 await eq(await page.evaluate(()=>S.preview&&active()._project&&active().version==='V1'),'从对话直接打开刚保存的候选版本');
@@ -66,7 +78,7 @@ await eq(await page.locator('#mapping-error').innerText()!=='','目录映射拒�
 await page.getByLabel('引擎目标目录').fill('res://GameSparker/environments');await click('保存映射');
 await eq(await page.locator('.linked-map').filter({hasText:'res://GameSparker/environments'}).count()===1,'可添加映射');
 await click('切换到资产库目录');
-await eq(await page.evaluate(()=>{const rail=document.querySelector('.utility-rail'),settings=rail.firstElementChild,avatar=rail.lastElementChild;return rail.getBoundingClientRect().x===0&&rail.getBoundingClientRect().width===52&&settings.getBoundingClientRect().bottom<avatar.getBoundingClientRect().top;}),'52 px 左栏和设置头像顺序');
+await eq(await page.evaluate(()=>{const rail=document.querySelector('.utility-rail'),settings=rail.querySelector('[aria-label="运行配置"]'),avatar=rail.lastElementChild;return rail.getBoundingClientRect().x===0&&rail.getBoundingClientRect().width===52&&settings.getBoundingClientRect().bottom<avatar.getBoundingClientRect().top;}),'52 px 左栏和设置头像顺序');
 await click('运行配置');await eq(await page.getByRole('button',{name:'模型中心',exact:true}).isVisible(),'最左栏可打开运行配置');await shot('28-runtime');
 await click('关闭运行配置');
 await click('林青的账户');await eq(await page.getByRole('button',{name:'关闭账户菜单'}).isVisible(),'头像打开当前账户');await click('关闭账户菜单');
@@ -89,7 +101,9 @@ await page.evaluate(()=>setView('godot'));await shot('12-godot-local');await pag
 await page.getByLabel('版本预览').selectOption('studio');await page.evaluate(()=>{setView('library');openQuota()});await shot('15-quota');await page.evaluate(()=>{closeDialog();localFeatures()});await shot('16-local-features');await page.evaluate(()=>{closeDialog();setScope('全部资源')});
 const layouts=[];for(const width of [1920,1600,1440,1280,980,560]){await page.setViewportSize({width,height:900});await page.evaluate(()=>{S.agentOverlay=false;uiPanels.details=false;setView('library')});await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));const r=await page.evaluate(()=>({width:innerWidth,bodyOverflow:document.documentElement.scrollWidth>innerWidth,agent:!!document.querySelector('.agent-panel').getClientRects().length,main:document.querySelector('.main').getBoundingClientRect().width}));layouts.push(r);await eq(!r.bodyOverflow,'无整页横向溢出 '+width);}
 await page.setViewportSize({width:980,height:820});await page.getByRole('button',{name:'切换详情面板',exact:true}).click();await shot('17-narrow-detail');await page.getByRole('button',{name:'关闭详情',exact:true}).click();
-await page.setViewportSize({width:560,height:840});await shot('18-small-library');await page.getByRole('button',{name:'展开 Agent 面板',exact:true}).click();await eq(await page.locator('.agent-panel').isVisible(),'窄屏 Agent 可展开');await shot('22-small-agent');
+await page.setViewportSize({width:560,height:840});await shot('18-small-library');
+await eq(await sharedRail(),'窄屏收起时共用一条 52 px 窄栏');
+await page.getByRole('button',{name:'展开 Agent 面板',exact:true}).click();await eq(await page.locator('.agent-panel').isVisible(),'窄屏 Agent 可展开');await shot('22-small-agent');
 await eq(errors.length===0,'无页面异常');await eq(network.length===0,'无外部网络请求');fs.writeFileSync(path.join(out,'qa.json'),JSON.stringify({passed:checks.length,failed:0,checks,layouts,screens:shots,errors,network},null,2));console.log({passed:checks.length,screens:shots.length,errors});
 }finally{await browser.close()}}
 render().catch(e=>{console.error(e);process.exitCode=1});
