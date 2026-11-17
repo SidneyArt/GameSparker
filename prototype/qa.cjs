@@ -2,7 +2,7 @@ async function render(){
 const {chromium}=require(process.env.GAMESPARKER_PLAYWRIGHT||'playwright'),fs=require('fs'),path=require('path'),{pathToFileURL}=require('url'),out=path.resolve(__dirname,'.qa');fs.mkdirSync(out,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true});try{
 const page=await browser.newPage({viewport:{width:1600,height:960},deviceScaleFactor:1});const errors=[],network=[],checks=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:|^wss?:/.test(r.url()))network.push(r.url());});await page.goto(pathToFileURL(path.resolve(__dirname,'GameSparker-ui.html')).href);
-const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v101-'+name+'.png')});shots.push(name);}
+const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v102-'+name+'.png')});shots.push(name);}
 async function eq(pass,name){if(!pass)throw Error(name);checks.push(name);}
 async function sharedRail(){
  return page.evaluate(()=>{
@@ -47,7 +47,7 @@ await page.locator('.agent-resizer').press('Shift+ArrowRight');
 await page.getByLabel('Agent 需求',{exact:true}).focus();
 await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));
 const resultShot='24-agent-conversation';
-await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v101-'+resultShot+'.png')});
+await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v102-'+resultShot+'.png')});
 shots.push(resultShot);
 await page.getByRole('button',{name:'查看候选',exact:true}).click();
 await eq(await page.evaluate(()=>S.preview&&active()._project&&active().version==='V1'),'从对话直接打开刚保存的候选版本');
@@ -57,6 +57,32 @@ await page.getByLabel('评审提交说明').fill('请核对头像缩小后的轮
 await click('提交评审示例');await eq(await page.evaluate(()=>teamSelected().version==='V1'&&teamSelected().status==='待评审'),'从候选将固定版本送至团队评审');
 const pendingKey=await page.evaluate(()=>teamSelected().review.key);
 await eq(await page.evaluate(key=>!deliveryRows().some(row=>row.key===key),pendingKey),'待评审版本不能进入交付');
+const inspector=page.locator('.studio-workspace > .inspector');
+const before=await inspector.boundingBox();
+const edgeX=before.x-3,edgeY=before.y+before.height/2;
+await eq(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.classList.contains('detail-resizer'),{x:edgeX,y:edgeY}),'评审详情分隔线两侧都可命中');
+await page.mouse.move(edgeX,edgeY);
+await page.mouse.down();await page.mouse.move(edgeX-76,edgeY,{steps:8});await page.mouse.up();
+await eq((await inspector.boundingBox()).width>=before.width+70,'评审详情可用鼠标拖宽');
+await page.locator('.detail-resizer').dblclick();
+await click('大图预览 V1');
+await eq(await page.locator('#preview-stage').isVisible()&&await page.evaluate(key=>teamPreviewRow()?.review.key===key,pendingKey),'大图直接打开正在评审的固定版本');
+await click('退回修改');
+const art=await page.locator('#preview-art').boundingBox();
+await page.mouse.move(art.x+art.width*.34,art.y+art.height*.25);
+await page.mouse.down();
+await page.mouse.move(art.x+art.width*.67,art.y+art.height*.48,{steps:8});
+await page.mouse.up();
+await page.getByLabel('区域意见',{exact:true}).fill('缩小头像后保留面部轮廓。');
+await click('保存标记与意见');await shot('29-review-annotation');
+await click('填写退回意见');
+await page.getByLabel('评审意见').fill('按标记调整面部留白，再重新送审。');
+await click('确认退回');
+await eq(await page.evaluate(()=>teamSelected()?.status==='待修改'&&teamSelected().review.events.at(-1).regions[0]===1),'退回记录关联该版本的标记');
+await click('定位标记 1');
+await eq(await page.locator('.region-pin.is-focused').count()===1,'从退回记录回到原版的画布标记');
+await click('返回评审');
+await click('发起评审');await page.getByLabel('评审提交说明').fill('按区域意见完成本轮调整。');await click('提交评审示例');
 await click('通过评审');await page.getByLabel('评审意见').fill('头像规格已核对，可交付。');await click('确认通过');
 await click('准备交付此版本');
 await eq(await page.evaluate(key=>linkedProjectState().selection[0]===key,pendingKey),'从评审跳转并锁定通过的版本');
@@ -92,7 +118,10 @@ await page.getByLabel('新增批注',{exact:true}).fill('测试版本批注隔�
 await page.evaluate(()=>{openVersions();showDetailTab('versions')});await shot('04-history');await page.getByRole('button',{name:'与当前版对比',exact:true}).click();await shot('05-compare');await page.getByRole('button',{name:'叠加',exact:true}).click();await page.getByLabel('右侧透明度').fill('25');await eq(await page.locator('.overlay-right').evaluate(n=>getComputedStyle(n).opacity)==='0.25','叠加透明度');await shot('05b-overlay');
 await page.evaluate(()=>{S.compare=false;chooseVersion('V3');showDetailTab('comments')});await eq(await page.locator('.comment').filter({hasText:'测试版本批注隔离'}).count()===0,'批注按版本隔离');
 await page.evaluate(()=>setView('tags'));await shot('06-tags');
-await page.getByRole('button',{name:'评审',exact:true}).click();await shot('07-team');await page.evaluate(()=>teamOpenAsset(0));await page.getByRole('button',{name:'返回团队协作',exact:true}).click();await eq(await page.evaluate(()=>S.view==='team'),'评审资源返回原页面');
+await page.getByRole('button',{name:'评审',exact:true}).click();await shot('07-team');
+await page.getByRole('button',{name:'查看璃光 · 守林者V5评审',exact:true}).click();await click('大图预览 V5');
+await eq(await page.evaluate(()=>currentVersion()==='V5'&&active().version==='V4'),'较新的评审候选大图保持 V5，与资产库当前 V4 区分');
+await page.getByRole('button',{name:'返回评审',exact:true}).click();await eq(await page.evaluate(()=>S.view==='team'&&teamSelected()?.version==='V5'),'评审资源返回原页面和版本');
 await page.getByRole('button',{name:'交付',exact:true}).click();await page.getByRole('button',{name:'Godot 桥接',exact:true}).click();await shot('08-godot');await page.evaluate(()=>bridgeOpenSource(0));await page.getByRole('button',{name:'返回 Godot 桥接',exact:true}).click();await eq(await page.evaluate(()=>S.view==='godot'),'Godot 来源返回');
 await page.getByRole('button',{name:'运行配置',exact:true}).click();await page.getByRole('button',{name:'模型中心',exact:true}).last().click();await shot('09-models-cloud');
 await page.evaluate(()=>{setView('library');packageDialog()});await shot('10-package');await page.evaluate(()=>closeDialog());
@@ -104,6 +133,18 @@ await page.setViewportSize({width:980,height:820});await page.getByRole('button'
 await page.setViewportSize({width:560,height:840});await shot('18-small-library');
 await eq(await sharedRail(),'窄屏收起时共用一条 52 px 窄栏');
 await page.getByRole('button',{name:'展开 Agent 面板',exact:true}).click();await eq(await page.locator('.agent-panel').isVisible(),'窄屏 Agent 可展开');await shot('22-small-agent');
+await click('收起 Agent 面板');
+await page.setViewportSize({width:1029,height:820});
+await click('评审');
+await page.evaluate(()=>Promise.all(document.getAnimations().map(animation=>animation.finished.catch(()=>{}))));
+const smallBefore=await inspector.boundingBox(), smallX=smallBefore.x-3, smallY=smallBefore.y+smallBefore.height/2;
+await page.mouse.move(smallX,smallY);await page.mouse.down();
+await page.mouse.move(smallX-40,smallY,{steps:6});await page.mouse.up();
+await eq((await inspector.boundingBox()).width>smallBefore.width+35,'约 1029 px 宽时评审分隔线仍可拖动');
+await page.locator('.detail-resizer').dblclick();
+await page.setViewportSize({width:560,height:840});
+await page.locator('.team-preview-open').click();
+await eq(await page.locator('#preview-stage').isVisible()&&await page.evaluate(()=>!!teamPreviewRow()),'窄屏点击评审缩略图可看大图');
 await eq(errors.length===0,'无页面异常');await eq(network.length===0,'无外部网络请求');fs.writeFileSync(path.join(out,'qa.json'),JSON.stringify({passed:checks.length,failed:0,checks,layouts,screens:shots,errors,network},null,2));console.log({passed:checks.length,screens:shots.length,errors});
 }finally{await browser.close()}}
 render().catch(e=>{console.error(e);process.exitCode=1});

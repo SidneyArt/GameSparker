@@ -36,7 +36,7 @@ async function main(){
    await click('评审');ok(await page.getByRole('button',{name:'协作看板',exact:true}).count()===0&&await page.getByLabel('协作类型筛选').count()===0,'Removed team controls remain');
    const index=await page.evaluate(()=>teamItems().find(x=>teamCanSubmit(x)&&x.check==='清单齐全'&&assets[x.index].status!=='已发布').index);
    await page.locator('[data-team-index="'+index+'"]').click();await page.locator('.main').getByRole('button',{name:'发起评审',exact:true}).click();await page.getByLabel('评审提交说明').fill('检查精简列表中的版本评审');await click('提交评审示例');
-   await click('退回修改');await page.getByLabel('评审意见').fill('请调整边缘留白后再提交');await click('确认退回');ok(await page.locator('.inspector').innerText().then(t=>t.includes('待修改')),'Return decision missing');
+   await click('退回修改');await click('填写退回意见');await page.getByLabel('评审意见').fill('请调整边缘留白后再提交');await click('确认退回');ok(await page.locator('.inspector').innerText().then(t=>t.includes('待修改')),'Return decision missing');
    await page.locator('.main').getByRole('button',{name:'发起评审',exact:true}).click();await page.getByLabel('评审提交说明').fill('再次提交本演示版本');await click('提交评审示例');await click('通过评审');await page.getByLabel('评审意见').fill('规格和边缘均已核对');await click('确认通过');
    ok(await page.evaluate(()=>teamSelected().status==='已通过'&&teamSelected().review.events.length===4),'Review sequence was not retained');
   });

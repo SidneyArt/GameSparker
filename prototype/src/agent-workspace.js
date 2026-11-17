@@ -19,7 +19,7 @@ function shell(){
 
 function sidebarCollapseIcon(){return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m7-12-4 4 4 4"/></svg>';}
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.1</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
+function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.2</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
 
 
 function collapsedAgentControls(){return `<div class="agent-rail" role="group" aria-label="Agent 快捷操作"><button class="agent-rail-logo" aria-label="展开 Agent 面板" title="展开 Agent" onclick="agentOpenFromRail()">${brandMark()}</button><button class="icon-only" aria-label="展开 Agent 历史会话" title="历史会话" onclick="agentOpenFromRail(true)">${icon('history')}</button></div>`;}
@@ -44,8 +44,9 @@ function animatePanelLayout(previous){
 function workspaceTabs(){
  const open=S.openToolTabs||[],tools=[...new Set([...open,...(['godot','models'].includes(S.view)?[S.view]:[])])];
  const tabs=[['library','image','资产'],['team','team','评审'],['delivery','upload','交付']];
+ const activeView=teamPreviewRow()?'team':S.view;
  const primary=tabs.map(([view,glyph,label])=>{
-  const active=S.view===view||(view==='library'&&S.view==='tags');
+  const active=activeView===view||(view==='library'&&activeView==='tags');
   const action=view==='delivery'?'openProjectDelivery()':view==='library'?"S.directoryMode='library';setView('library')":"setView('team')";
   return `<button class="${active?'active':''}" aria-label="${label}" aria-current="${active?'page':'false'}" title="${label}" onclick="${action}">${icon(glyph)}<span>${label}</span></button>`;
  }).join('');
@@ -173,8 +174,9 @@ function bindAgentResize(){
  activePanelDrag?.(true);
  for(const [name,spec] of Object.entries(panelWidthSpecs)){
   const panel=document.querySelector(spec.selector);if(!panel)continue;panel.id=spec.id;
-  panel.insertAdjacentHTML('beforeend',`<div class="panel-resizer ${name}-resizer" role="separator" tabindex="0" aria-label="调整 ${spec.label}宽度" aria-orientation="vertical" aria-controls="${spec.id}" title="拖动调整宽度 · 双击恢复默认 · 方向键微调"></div>`);
-  const handle=panel.querySelector('.'+name+'-resizer');let drag=null;
+  const parent=name==='detail'?panel.parentElement:panel;
+  parent.insertAdjacentHTML('beforeend',`<div class="panel-resizer ${name}-resizer" role="separator" tabindex="0" aria-label="调整 ${spec.label}宽度" aria-orientation="vertical" aria-controls="${spec.id}" title="拖动调整宽度 · 双击恢复默认 · 方向键微调"></div>`);
+  const handle=parent.lastElementChild;let drag=null;
   const finish=cancel=>{if(!drag)return;const previous=drag;drag=null;activePanelDrag=null;if(cancel)preferredPanelWidths[name]=previous.preferred;document.body.classList.remove('panel-resizing');if(handle.hasPointerCapture(previous.id))handle.releasePointerCapture(previous.id);applyPanelWidths();if(!cancel)savePanelWidth(name);};
   handle.addEventListener('pointerdown',e=>{if(e.button!==0||!panelDocked(name))return;e.preventDefault();handle.focus({preventScroll:true});drag={id:e.pointerId,x:e.clientX,width:panel.getBoundingClientRect().width,preferred:preferredPanelWidths[name]};if(name!=='agent')panelFitPriority=name;activePanelDrag=finish;handle.setPointerCapture(e.pointerId);document.body.classList.add('panel-resizing');});
   handle.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;if(!panelDocked(name)){finish(true);return;}const {min,max}=panelWidthLayout().bounds[name];preferredPanelWidths[name]=Math.round(Math.max(min,Math.min(max,drag.width+(e.clientX-drag.x)*spec.direction)));applyPanelWidths();});

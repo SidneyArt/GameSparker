@@ -1,13 +1,21 @@
 function detailBackLabel(){return S.returnContext?.label||'返回资产库';}
 
-function openPreview(i=S.selected[0]){
+function openPreview(i=S.selected[0],options={}){
  if(!assets[i])return;
- if(!S.preview&&!S.returnContext)S.returnContext={view:S.view,label:S.view==='team'?'返回团队协作':S.view==='godot'?'返回 Godot 桥接':'返回资产库',scroll:document.querySelector('.workspace-body')?.scrollTop||0};
- const version=S.view==='team'?teamRows.find(r=>r[7]===i)?.[2]:assets[i].version;
- S.selected=[i];S.preview=true;S.view='library';S.insTab='info';S.zoom=100;S.rotation=0;S.panX=0;S.panY=0;S.previewVersion=version||active().version;S.compare=false;S.compareMode='side';S.annotationTool='';S.regionDraft=null;S.focusedAnnotation=null;S.commentError='';loadAnnotations();closePop();uiPanels.details=innerWidth>760;shell();
+ if(!S.preview&&!S.returnContext)S.returnContext={view:S.view,label:S.view==='team'?'返回评审':S.view==='godot'?'返回 Godot 桥接':'返回资产库',scroll:document.querySelector('.workspace-body')?.scrollTop||0};
+ const version=options.version||(S.view==='team'&&teamSelected()?.index===i?teamSelected().version:assets[i].version);
+ S.selected=[i];S.preview=true;S.view='library';S.insTab=options.tab||'info';S.zoom=100;S.rotation=0;S.panX=0;S.panY=0;S.previewVersion=version;S.compare=false;S.compareMode='side';S.annotationTool=options.tool||'';S.regionDraft=null;S.focusedAnnotation=null;S.commentError='';loadAnnotations();closePop();uiPanels.details=innerWidth>760;shell();
 }
 
-function closePreview(){const origin=S.returnContext;S.preview=false;S.compare=false;S.insTab='info';S.annotationTool='';S.regionDraft=null;S.focusedAnnotation=null;S.view=origin?.view||'library';S.returnContext=null;uiPanels.details=!!origin&&origin.view!=='library';closePop();shell();document.querySelector('.workspace-body')?.scrollTo(0,origin?.scroll||0);}
+function closePreview(){
+ const origin=S.returnContext;
+ if(origin?.reviewKey){S.selected=[origin.index];teamState().versions[origin.index]=origin.version;}
+ S.preview=false;S.compare=false;S.insTab='info';S.annotationTool='';S.regionDraft=null;S.focusedAnnotation=null;S.view=origin?.view||'library';S.returnContext=null;uiPanels.details=!!origin&&origin.view!=='library';closePop();shell();document.querySelector('.workspace-body')?.scrollTo(0,origin?.scroll||0);
+}
+
+function versionArtwork(asset,index,version){
+ return artwork(asset,index,['V2','V3'].includes(version)?3:4);
+}
 
 function preview(){
  const a=contextAsset();if(S.compare)return compareDetail();
@@ -15,9 +23,11 @@ function preview(){
  const draft=S.regionDraft?.key===versionKey()?S.regionDraft:null;
  const seed=seededComments()?2:0;
  const marks=(seed?annotationPin(1)+annotationPin(2,null,'second'):'')+S.annotations.map((rect,i)=>annotationPin(seed+i+1,rect)).join('');
- return toolbar(esc(a.name),`<span class="badge">${currentVersion()}</span><button aria-label="上一个资源" class="icon-only" onclick="nextAsset(-1)">‹</button><button aria-label="下一个资源" class="icon-only" onclick="nextAsset(1)">›</button><button onclick="closePreview()">${detailBackLabel()}</button>`)+
- `<div class="preview-toolbar"><button onclick="resetPreview()">适应窗口</button><button aria-label="缩小" class="icon-only" onclick="zoom(-10)">−</button><span id="zoom-label">${S.zoom}%</span><button aria-label="放大" class="icon-only" onclick="zoom(10)">＋</button><button class="${S.background?'active':''}" onclick="S.background=!S.background;shell()" title="切换预览背景">棋盘背景</button><span class="spacer"></span><button aria-label="矩形批注" aria-pressed="${S.annotationTool==='rect'}" class="${S.annotationTool==='rect'?'active':''}" onclick="setAnnotationTool('rect')">${icon('rect')}标记</button><button class="preview-context-action" onclick="showDetailTab('comments')">${icon('chat')}批注 ${commentCount()}</button><button class="preview-context-action" onclick="openVersions();showDetailTab('versions')">${icon('history')}版本</button></div>
- <div class="preview-stage ${S.background?'checker':''} ${S.annotationTool?'marking':''}" id="preview-stage"><div class="preview-art" id="preview-art" style="${a.localFile?'--asset-aspect:'+(a.localFile.width/a.localFile.height)+';':''}transform:translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)">${artwork(a,S.selected[0],['V2','V3'].includes(currentVersion())?3:4)}${marks}${draft?`<div class="annotation region-draft" style="${regionStyle(draft.rect)}"></div>`:''}</div>${draft?regionEditor(draft):''}</div><div class="preview-bottom"><span>${esc(a.dim)}</span><span>${S.annotationTool?'在素材上拖出要批注的区域':'滚轮缩放 · 拖动平移'}</span></div>`;
+ const review=teamPreviewRow();
+ const actions=review?teamPreviewActions(review):'<button aria-label="上一个资源" class="icon-only" onclick="nextAsset(-1)">‹</button><button aria-label="下一个资源" class="icon-only" onclick="nextAsset(1)">›</button>';
+ return toolbar(esc(a.name),`<span class="badge">${esc(currentVersion())}${review?' · 评审版本':''}</span>${actions}<button onclick="closePreview()">${detailBackLabel()}</button>`)+
+ `<div class="preview-toolbar"><button onclick="resetPreview()">适应窗口</button><button aria-label="缩小" class="icon-only" onclick="zoom(-10)">−</button><span id="zoom-label">${S.zoom}%</span><button aria-label="放大" class="icon-only" onclick="zoom(10)">＋</button><button class="${S.background?'active':''}" onclick="S.background=!S.background;shell()" title="切换预览背景">棋盘背景</button><span class="spacer"></span><button aria-label="矩形批注" aria-pressed="${S.annotationTool==='rect'}" class="${S.annotationTool==='rect'?'active':''}" onclick="setAnnotationTool('rect')">${icon('rect')}标记</button><button class="preview-context-action" onclick="showDetailTab('comments')">${icon('chat')}批注 ${commentCount()}</button>${review?'':`<button class="preview-context-action" onclick="openVersions();showDetailTab('versions')">${icon('history')}版本</button>`}</div>
+ <div class="preview-stage ${S.background?'checker':''} ${S.annotationTool?'marking':''}" id="preview-stage"><div class="preview-art" id="preview-art" style="${a.localFile?'--asset-aspect:'+(a.localFile.width/a.localFile.height)+';':''}transform:translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)">${versionArtwork(a,S.selected[0],currentVersion())}${marks}${draft?`<div class="annotation region-draft" style="${regionStyle(draft.rect)}"></div>`:''}</div>${draft?regionEditor(draft):''}</div><div class="preview-bottom"><span>${esc(a.dim)}</span><span>${S.annotationTool?'在素材上拖出要批注的区域':'滚轮缩放 · 拖动平移'}</span></div>`;
 }
 
 function regionStyle(rect){
@@ -58,6 +68,10 @@ function saveRegionComment(form){
  if(!text){field.setCustomValidity('请填写区域意见');field.reportValidity();return;}
  loadAnnotations();
  const region={...draft.rect,text,asset:active().id,version:currentVersion(),resolved:false};
+ const review=teamPreviewRow();
+ if(review?.status==='待评审'){
+  Object.assign(region,{reviewKey:review.review.key,reviewRound:teamReviewRound(review.review),actor:review.review.reviewer});
+ }
  const index=draft.index??S.annotations.length;
  S.annotations[index]=region;
  S.focusedAnnotation={key:versionKey(),number:(seededComments()?2:0)+index+1};

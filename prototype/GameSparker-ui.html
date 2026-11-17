@@ -589,6 +589,10 @@ button.active { color: #b9d1f5; }
 .team-column-empty{padding:24px 12px;text-align:center;font-size:13px;color:#7f8c9c}
 .team-detail-art{height:148px;background:#23282e;border-radius:4px;overflow:hidden;margin-bottom:14px}
 .team-detail-art svg{width:100%;height:100%;display:block}
+.team-preview-open{width:100%;position:relative;padding:0;cursor:zoom-in}
+.team-preview-open > span{position:absolute;right:8px;bottom:8px;display:flex;align-items:center;gap:5px;background:#202329ed;color:#e1e8f2;border-radius:5px;padding:4px 7px;font-size:12px}
+.team-preview-open > span .icon{width:14px;height:14px}
+.team-event .team-event-markers{justify-content:flex-start;flex-wrap:wrap;margin-top:4px}
 .team-version-note{font-size:12px;color:#9eabbc;line-height:1.75;margin:12px 0}
 .team-open-resource{width:100%;margin-bottom:4px}
 .team-check-panel{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;height:auto;gap:8px;padding:11px 12px;background:#29323d;border:1px solid #45536a;color:#b4c6df;font-size:13px;border-radius:4px;white-space:normal}
@@ -1045,7 +1049,15 @@ button.active { color: #b9d1f5; }
 .panel-resizer::after{content:"";position:absolute;top:0;right:0;bottom:0;width:2px;background:transparent;transition:background .12s}
 .panel-resizer:hover::after,.panel-resizer:focus-visible::after,.panel-resizing .panel-resizer:focus::after{background:#7ca7e6}
 .panel-resizer:focus-visible{box-shadow:inset 0 0 0 1px #7ca7e6}
-.detail-resizer{right:auto;left:0}.detail-resizer::after{right:auto;left:0}
+.studio-workspace > .detail-resizer {
+  top:var(--workspace-tabs-height,54px);right:auto;
+  left:calc(100% - var(--layout-detail) - 6px);width:13px;z-index:8;
+}
+.detail-resizer::after{right:auto;left:6px}
+.detail-resizer::before {
+  content:"";position:absolute;left:5px;top:calc(50% - 9px);
+  width:3px;height:18px;border-radius:2px;background:#687180;
+}
 .panel-resizing,.panel-resizing *{cursor:col-resize!important;user-select:none!important}
 @media(min-width:721px){.studio-workspace>.navigator{position:relative}}
 .studio-workspace.details-open{grid-template-columns:var(--workspace-directory) minmax(0,1fr) var(--workspace-detail)}
@@ -1084,7 +1096,7 @@ button.active { color: #b9d1f5; }
 #app,#app.inspector-hidden,#app.agent-collapsed{grid-template-rows:minmax(0,1fr) 32px}
 #app>.agent-panel,#app>.studio-workspace{grid-row:1}
 #app>.global-status{grid-row:2;height:32px;gap:12px;overflow:hidden}
-.studio-workspace{grid-template-rows:54px minmax(0,1fr)}
+.studio-workspace{--workspace-tabs-height:54px;grid-template-rows:var(--workspace-tabs-height) minmax(0,1fr)}
 .sidebar-brand-row{display:flex;align-items:center;gap:8px;height:54px;min-height:54px;padding:0 12px 0 16px;border-bottom:1px solid var(--line)}
 .sidebar-brand{display:flex;align-items:center;gap:10px;flex:1;min-width:0;white-space:nowrap;font-size:19px;font-weight:650;color:#e1e5eb}.sidebar-brand>.brand-mark{width:28px;height:28px;flex:none}
 .sidebar-brand-row>.sidebar-collapse{width:32px;height:32px;min-height:32px;flex:none;padding:6px}
@@ -2204,7 +2216,7 @@ function setScope(t){S.scope=t;S.view='library';S.preview=false;closePop();shell
 function setLayout(v){S.layout=v;closePop();shell();}
 function setFilter(k,v){S.filters[k]=v;S.view='library';S.preview=false;closePop();shell();}
 function quickTag(t){if(S.view==='tags'){S.scope='全部资源';S.query='';S.filters=structuredClone(editionSeed.state.filters);}S.filters.tags=[t];S.filters.logic='all';S.view='library';S.preview=false;S.compare=false;S.returnContext=null;if(innerWidth<=760)uiPanels.details=false;closePop();shell();}
-function setQuery(q){const input=document.querySelector('.app-search input'),focused=document.activeElement===input,caret=input?.selectionStart;S.query=q;S.directoryMode='library';S.view='library';S.preview=false;S.compare=false;closePop();const visible=new Set(results().map(r=>r.i));S.selected=S.selected.filter(i=>visible.has(i));shell();if(focused){const next=document.querySelector('.app-search input');next?.focus();if(next&&caret!==null&&caret!==undefined)next.setSelectionRange(caret,caret);}}
+function setQuery(q){const input=document.querySelector('.app-search input'),focused=document.activeElement===input,caret=input?.selectionStart;S.query=q;S.directoryMode='library';S.view='library';S.preview=false;S.compare=false;S.returnContext=null;S.regionDraft=null;closePop();const visible=new Set(results().map(r=>r.i));S.selected=S.selected.filter(i=>visible.has(i));shell();if(focused){const next=document.querySelector('.app-search input');next?.focus();if(next&&caret!==null&&caret!==undefined)next.setSelectionRange(caret,caret);}}
 function clearFilter(k){if(k==='query'){S.query='';}else S.filters[k]=Array.isArray(S.filters[k])?[]:typeof S.filters[k]==='number'?0:'';closePop();shell();}
 function clearFilters(){S.query='';S.filters={tags:[],logic:'all',exclude:[],type:'',status:'',format:'',rating:0,color:'',size:'',comment:'',date:''};S.view='library';S.preview=false;S.compare=false;closePop();shell();}
 function selectAsset(i,e={}){if(!assets[i])return;if(e.shiftKey){const list=results().map(r=>r.i),q=list.indexOf(i),p=list.indexOf(S.selectionAnchor??S.selected[0]);S.selected=p<0?[i]:list.slice(Math.min(p,q),Math.max(p,q)+1);}else if(e.ctrlKey||e.metaKey){S.selected=S.selected.includes(i)?S.selected.filter(n=>n!==i):[...S.selected,i];S.selectionAnchor=i;}else{S.selected=[i];S.selectionAnchor=i;}S.insTab='info';shell();if(e.type==='keydown')document.querySelector('[data-asset-index="'+i+'"]')?.focus();}
@@ -2625,7 +2637,7 @@ function team(){
  const options=(vals,selected)=>['',...vals].map(v=>`<option value="${esc(v)}" ${v===selected?'selected':''}>${esc(v||'全部')}</option>`).join('');
  const openRow="teamSelect(Number(this.dataset.teamIndex),this.dataset.teamVersion)";
  const tableRow=r=>`<tr data-team-index="${r.index}" data-team-version="${esc(r.version)}" class="${current?.review.key===r.review.key?'selected':''}" tabindex="0" role="button" aria-label="查看${esc(r.name)}${esc(r.version)}评审" onclick="${openRow}" onkeydown="if(event.key==='Enter')${openRow}">
- <td><div class="row"><span class="row-thumb">${artwork(assets[r.index],r.index)}</span><div class="team-resource"><strong>${esc(r.name)}</strong><span>${esc(r.version)} · ${esc(r.type)}</span></div></div></td>
+ <td><div class="row"><span class="row-thumb">${versionArtwork(assets[r.index],r.index,r.version)}</span><div class="team-resource"><strong>${esc(r.name)}</strong><span>${esc(r.version)} · ${esc(r.type)}</span></div></div></td>
  <td>${statusBadge(r.status)}</td><td>${esc(r.owner)}</td><td>${r.status==='待评审'?esc(r.review.reviewer):'—'}</td></tr>`;
  return toolbar('评审',`<span class="team-toolbar-count">${rows.length} 个版本</span><button class="primary" ${teamCanSubmit(current)?'':'disabled title="请选择草稿、制作中或待修改的版本"'} onclick="teamReviewDialog()">发起评审</button>`) +
  `<div class="team-controls"><label>状态<select aria-label="协作状态筛选" onchange="teamSetFilter('status',this.value)">${options(['草稿','制作中','待评审','待修改','已通过'],f.status)}</select></label>
@@ -2641,13 +2653,13 @@ function teamInspector(){
  const actions=r.status==='待评审'?`<footer class="info-actions"><button class="outline" onclick="teamDecisionDialog('return')">退回修改</button><button class="primary" onclick="teamDecisionDialog('approve')">通过评审</button></footer>`:
   r.status==='已通过'?`<footer class="info-actions"><button class="primary" onclick="openProjectDelivery(${r.index},'${esc(r.version)}')">准备交付此版本</button></footer>`:'';
  return `<aside class="inspector" tabindex="-1"><header class="info-head"><span>版本评审</span>${statusBadge(r.status)}</header>
- <div class="info-scroll"><div class="team-detail-art">${artwork(assets[r.index],r.index,Number(r.version.slice(1)))}</div><div class="info-name">${esc(r.name)}</div>
- <div class="info-meta">${esc(r.version)} · ${esc(r.type)}</div><button class="small-link" onclick="teamOpenAsset(${r.index})">查看资源与版本 ↗</button>
+ <div class="info-scroll"><button class="team-detail-art team-preview-open" aria-label="大图预览 ${esc(r.version)}" onclick="teamOpenAsset(${r.index})">${versionArtwork(assets[r.index],r.index,r.version)}<span>${icon('expand')}大图预览</span></button><div class="info-name">${esc(r.name)}</div>
+ <div class="info-meta">${esc(r.version)} · ${esc(r.type)}</div>
  <div class="info-label">评审信息</div><div class="info-row"><span>负责人</span><span>${esc(r.owner)}</span></div>
  <div class="info-row"><span>评审人</span><span>${r.status==='草稿'||r.status==='制作中'?'待指派':esc(rev.reviewer)}</span></div>
  <button class="team-check-panel ${r.check==='清单齐全'?'':'warning'}" onclick="teamCheckDialog(${r.index})"><span>${r.check==='清单齐全'?'✓':'!'} ${esc(r.check)}</span>${icon('arrow')}</button>
  <div class="info-label">评审记录${history.length?' · '+history.length:''}</div>
- ${history.length?history.map(e=>`<article class="team-event"><div><strong>${esc(e.action)}</strong><span>${esc(e.time)}</span></div><p>${esc(e.note)}</p><small>${esc(e.actor)}</small></article>`).join(''):`<p class="team-empty-record">${r.status==='待评审'?'等待 '+esc(rev.reviewer)+' 的意见。':'暂无记录。'}</p>`}</div>${actions}</aside>`;
+ ${history.length?history.map(e=>`<article class="team-event"><div><strong>${esc(e.action)}</strong><span>${esc(e.time)}</span></div><p>${esc(e.note)}</p><small>${esc(e.actor)}</small>${e.regions?.length?`<div class="team-event-markers">${e.regions.map(number=>`<button class="small-link" onclick="teamOpenAsset(${r.index});locateAnnotation(${number-1})">定位标记 ${number}</button>`).join('')}</div>`:''}</article>`).join(''):`<p class="team-empty-record">${r.status==='待评审'?'等待 '+esc(rev.reviewer)+' 的意见。':'暂无记录。'}</p>`}</div>${actions}</aside>`;
 }
 
 function teamCheckDialog(index){
@@ -2684,12 +2696,62 @@ function teamEvent(rev,action,note,actor='林青'){
  const a=assets[rev.index],v=a._project&&a.projectVersions?.find(record=>record.id===rev.version);
  if(v){v.status=rev.status;if(a.version===rev.version)a.status=rev.status;}
  rev.events.push(event);state.events.push(event);
+ return event;
+}
+
+function teamReviewRound(review){
+ return review.events.findLast(event=>event.action==='发起评审')?.id||0;
+}
+
+function teamPreviewRow(){
+ const origin=S.returnContext;
+ if(!S.preview||!origin?.reviewKey||origin.index!==S.selected[0]||origin.version!==currentVersion())return null;
+ return teamItems().find(row=>row.review.key===origin.reviewKey);
+}
+
+function teamPreviewActions(row){
+ if(row.status!=='待评审')return '';
+ const returning=S.returnContext.returning;
+ return `<button class="${returning?'primary':'outline'}" onclick="teamDecisionDialog('return')">${returning?'填写退回意见':'退回修改'}</button>`;
+}
+
+function teamPreviewInspector(){
+ return `<aside class="inspector" tabindex="-1"><header class="info-head">评审批注</header><div class="info-scroll">${comments()}</div></aside>`;
+}
+
+function teamDecisionRegions(row){
+ const round=teamReviewRound(row.review),seed=seededComments()?2:0;
+ return (S.annotationSets?.[versionKey()]||[]).flatMap((region,i)=>
+  region.reviewKey===row.review.key&&region.reviewRound===round?[seed+i+1]:[]);
 }
 
 function teamDecisionDialog(action){
- if(!allowProjectWrite())return;const r=teamSelected();if(!r||r.status!=='待评审'){toast('请选择一个待评审版本');return;}
- const title=action==='approve'?'确认通过评审':'退回修改';
- openExperienceDialog(title,`<div class="team-decision-target"><strong>${esc(r.name)}</strong><span>${r.version} · 以 ${r.review.reviewer} 的评审视角演示</span></div><label class="team-field">评审意见 <span class="warning">必填</span><textarea id="team-decision-note" aria-label="评审意见" placeholder="${action==='approve'?'记录通过依据与检查范围':'写明需要修改的位置和期望结果'}"></textarea></label><p class="team-form-error" id="team-form-error" role="alert"></p><p class="layout-note">${action==='approve'?'通过后状态变为“已通过”，不会自动发布或更新工程。':'退回后状态变为“待修改”，当前版本和全部记录保留。'}当前为会话内流程演示。</p>`,`<button class="${action==='approve'?'primary':'outline'}" onclick="teamConfirmDecision('${action}','${r.review.key}')">${action==='approve'?'确认通过':'确认退回'}</button>`);
+ if(!allowProjectWrite())return;
+ const previewRow=teamPreviewRow(),r=previewRow||(S.view==='team'?teamSelected():null);
+ if(!r||r.status!=='待评审'){toast('请选择一个待评审版本');return;}
+ const returning=action==='return';
+ if(returning&&!previewRow){teamOpenAsset(r.index,true);return;}
+ if(returning&&!S.returnContext.returning){
+  S.returnContext.returning=true;S.annotationTool='rect';
+  if(innerWidth<=760)uiPanels.details=false;
+  shell();return;
+ }
+ if(returning&&S.regionDraft){toast('请先保存或取消正在编辑的标记');return;}
+ const regions=returning?teamDecisionRegions(r):[];
+ const title=returning?'退回修改':'确认通过评审';
+ const followup=returning?`<p class="layout-note">${regions.length?'随退回记录附上标记 '+regions.join('、')+'。':'可先在画布上标记位置，也可直接填写整体意见。'}</p>`:'';
+ const draft=returning?S.returnContext.decisionNote||'':'';
+ openExperienceDialog(title,`<div class="team-decision-target"><strong>${esc(r.name)}</strong><span>${esc(r.version)} · ${esc(r.review.reviewer)}</span></div>
+ <label class="team-field">评审意见<textarea id="team-decision-note" aria-label="评审意见" ${returning?'oninput="S.returnContext.decisionNote=this.value"':''} placeholder="${returning?'写明需要修改的内容与期望结果':'记录通过依据与检查范围'}">${esc(draft)}</textarea></label>
+ ${followup}<p class="team-form-error" id="team-form-error" role="alert"></p>`,
+ `${returning?'<button onclick="teamContinueMarking()">继续标记</button>':''}<button class="primary" data-key="${esc(r.review.key)}" onclick="teamConfirmDecision('${action}',this.dataset.key)">${returning?'确认退回':'确认通过'}</button>`);
+}
+
+function teamContinueMarking(){
+ closeDialog();
+ uiPanels.details=innerWidth>760;
+ S.annotationTool='rect';
+ shell();
 }
 
 function teamConfirmDecision(action,key){
@@ -2698,17 +2760,22 @@ function teamConfirmDecision(action,key){
  const fail=message=>{if(error)error.textContent=message;return false;};
  if(!['approve','return'].includes(action)||!rev||rev.status!=='待评审')return fail('评审状态已变化，请关闭后重新查看。');
  if(!note)return fail('请填写评审意见后再确认。');
- const row=teamSelected();if(!row||row.review.key!==key)return fail('请重新选择要处理的版本。');if(row.check!=='清单齐全'&&action==='approve')return fail('交付配置尚未齐全，不能通过评审。');
+ const row=teamPreviewRow()||(S.view==='team'?teamSelected():null);
+ if(!row||row.review.key!==key||action==='return'&&!S.returnContext?.returning)return fail('请重新选择要处理的版本。');
+ if(row.check!=='清单齐全'&&action==='approve')return fail('交付配置尚未齐全，不能通过评审。');
  rev.status=action==='approve'?'已通过':'待修改';rev.note=note;
- teamEvent(rev,action==='approve'?'通过评审':'退回修改',note,rev.reviewer);
- closeDialog();shell();toast(rev.version+' 已记录'+(action==='approve'?'通过':'退回')+'意见（演示）');return true;
+ const event=teamEvent(rev,action==='approve'?'通过评审':'退回修改',note,rev.reviewer);
+ if(action==='return')event.regions=teamDecisionRegions(row);
+ closeDialog();
+ if(S.preview)closePreview();else shell();
+ toast(rev.version+' 已记录'+(action==='approve'?'通过':'退回')+'意见（演示）');return true;
 }
 
-function teamOpenAsset(index){
+function teamOpenAsset(index,returning=false){
  const selected=teamSelected(),r=selected?.index===index?selected:teamFiltered().find(row=>row.index===index);if(!r)return;
  teamState().versions[index]=r.version;
- S.returnContext={view:'team',label:'返回团队协作',selected:[index],teamFilters:structuredClone(teamState().filters),teamLayout:teamState().layout};
- S.detailOrigin='team';S.selected=[index];openPreview(index);S.previewVersion=r.version;loadAnnotations();S.insTab='comments';uiPanels.details=true;shell();
+ S.returnContext={view:'team',label:'返回评审',index,version:r.version,reviewKey:r.review.key,returning,scroll:document.querySelector('.workspace-body')?.scrollTop||0};
+ openPreview(index,{version:r.version,tab:'comments',tool:returning?'rect':''});
 }
 
 function bridgeState(){
@@ -2972,14 +3039,22 @@ function modelCloudExecute(){if(!isStudio())return false;const f=modelFlow();if(
 
 function detailBackLabel(){return S.returnContext?.label||'返回资产库';}
 
-function openPreview(i=S.selected[0]){
+function openPreview(i=S.selected[0],options={}){
  if(!assets[i])return;
- if(!S.preview&&!S.returnContext)S.returnContext={view:S.view,label:S.view==='team'?'返回团队协作':S.view==='godot'?'返回 Godot 桥接':'返回资产库',scroll:document.querySelector('.workspace-body')?.scrollTop||0};
- const version=S.view==='team'?teamRows.find(r=>r[7]===i)?.[2]:assets[i].version;
- S.selected=[i];S.preview=true;S.view='library';S.insTab='info';S.zoom=100;S.rotation=0;S.panX=0;S.panY=0;S.previewVersion=version||active().version;S.compare=false;S.compareMode='side';S.annotationTool='';S.regionDraft=null;S.focusedAnnotation=null;S.commentError='';loadAnnotations();closePop();uiPanels.details=innerWidth>760;shell();
+ if(!S.preview&&!S.returnContext)S.returnContext={view:S.view,label:S.view==='team'?'返回评审':S.view==='godot'?'返回 Godot 桥接':'返回资产库',scroll:document.querySelector('.workspace-body')?.scrollTop||0};
+ const version=options.version||(S.view==='team'&&teamSelected()?.index===i?teamSelected().version:assets[i].version);
+ S.selected=[i];S.preview=true;S.view='library';S.insTab=options.tab||'info';S.zoom=100;S.rotation=0;S.panX=0;S.panY=0;S.previewVersion=version;S.compare=false;S.compareMode='side';S.annotationTool=options.tool||'';S.regionDraft=null;S.focusedAnnotation=null;S.commentError='';loadAnnotations();closePop();uiPanels.details=innerWidth>760;shell();
 }
 
-function closePreview(){const origin=S.returnContext;S.preview=false;S.compare=false;S.insTab='info';S.annotationTool='';S.regionDraft=null;S.focusedAnnotation=null;S.view=origin?.view||'library';S.returnContext=null;uiPanels.details=!!origin&&origin.view!=='library';closePop();shell();document.querySelector('.workspace-body')?.scrollTo(0,origin?.scroll||0);}
+function closePreview(){
+ const origin=S.returnContext;
+ if(origin?.reviewKey){S.selected=[origin.index];teamState().versions[origin.index]=origin.version;}
+ S.preview=false;S.compare=false;S.insTab='info';S.annotationTool='';S.regionDraft=null;S.focusedAnnotation=null;S.view=origin?.view||'library';S.returnContext=null;uiPanels.details=!!origin&&origin.view!=='library';closePop();shell();document.querySelector('.workspace-body')?.scrollTo(0,origin?.scroll||0);
+}
+
+function versionArtwork(asset,index,version){
+ return artwork(asset,index,['V2','V3'].includes(version)?3:4);
+}
 
 function preview(){
  const a=contextAsset();if(S.compare)return compareDetail();
@@ -2987,9 +3062,11 @@ function preview(){
  const draft=S.regionDraft?.key===versionKey()?S.regionDraft:null;
  const seed=seededComments()?2:0;
  const marks=(seed?annotationPin(1)+annotationPin(2,null,'second'):'')+S.annotations.map((rect,i)=>annotationPin(seed+i+1,rect)).join('');
- return toolbar(esc(a.name),`<span class="badge">${currentVersion()}</span><button aria-label="上一个资源" class="icon-only" onclick="nextAsset(-1)">‹</button><button aria-label="下一个资源" class="icon-only" onclick="nextAsset(1)">›</button><button onclick="closePreview()">${detailBackLabel()}</button>`)+
- `<div class="preview-toolbar"><button onclick="resetPreview()">适应窗口</button><button aria-label="缩小" class="icon-only" onclick="zoom(-10)">−</button><span id="zoom-label">${S.zoom}%</span><button aria-label="放大" class="icon-only" onclick="zoom(10)">＋</button><button class="${S.background?'active':''}" onclick="S.background=!S.background;shell()" title="切换预览背景">棋盘背景</button><span class="spacer"></span><button aria-label="矩形批注" aria-pressed="${S.annotationTool==='rect'}" class="${S.annotationTool==='rect'?'active':''}" onclick="setAnnotationTool('rect')">${icon('rect')}标记</button><button class="preview-context-action" onclick="showDetailTab('comments')">${icon('chat')}批注 ${commentCount()}</button><button class="preview-context-action" onclick="openVersions();showDetailTab('versions')">${icon('history')}版本</button></div>
- <div class="preview-stage ${S.background?'checker':''} ${S.annotationTool?'marking':''}" id="preview-stage"><div class="preview-art" id="preview-art" style="${a.localFile?'--asset-aspect:'+(a.localFile.width/a.localFile.height)+';':''}transform:translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)">${artwork(a,S.selected[0],['V2','V3'].includes(currentVersion())?3:4)}${marks}${draft?`<div class="annotation region-draft" style="${regionStyle(draft.rect)}"></div>`:''}</div>${draft?regionEditor(draft):''}</div><div class="preview-bottom"><span>${esc(a.dim)}</span><span>${S.annotationTool?'在素材上拖出要批注的区域':'滚轮缩放 · 拖动平移'}</span></div>`;
+ const review=teamPreviewRow();
+ const actions=review?teamPreviewActions(review):'<button aria-label="上一个资源" class="icon-only" onclick="nextAsset(-1)">‹</button><button aria-label="下一个资源" class="icon-only" onclick="nextAsset(1)">›</button>';
+ return toolbar(esc(a.name),`<span class="badge">${esc(currentVersion())}${review?' · 评审版本':''}</span>${actions}<button onclick="closePreview()">${detailBackLabel()}</button>`)+
+ `<div class="preview-toolbar"><button onclick="resetPreview()">适应窗口</button><button aria-label="缩小" class="icon-only" onclick="zoom(-10)">−</button><span id="zoom-label">${S.zoom}%</span><button aria-label="放大" class="icon-only" onclick="zoom(10)">＋</button><button class="${S.background?'active':''}" onclick="S.background=!S.background;shell()" title="切换预览背景">棋盘背景</button><span class="spacer"></span><button aria-label="矩形批注" aria-pressed="${S.annotationTool==='rect'}" class="${S.annotationTool==='rect'?'active':''}" onclick="setAnnotationTool('rect')">${icon('rect')}标记</button><button class="preview-context-action" onclick="showDetailTab('comments')">${icon('chat')}批注 ${commentCount()}</button>${review?'':`<button class="preview-context-action" onclick="openVersions();showDetailTab('versions')">${icon('history')}版本</button>`}</div>
+ <div class="preview-stage ${S.background?'checker':''} ${S.annotationTool?'marking':''}" id="preview-stage"><div class="preview-art" id="preview-art" style="${a.localFile?'--asset-aspect:'+(a.localFile.width/a.localFile.height)+';':''}transform:translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)">${versionArtwork(a,S.selected[0],currentVersion())}${marks}${draft?`<div class="annotation region-draft" style="${regionStyle(draft.rect)}"></div>`:''}</div>${draft?regionEditor(draft):''}</div><div class="preview-bottom"><span>${esc(a.dim)}</span><span>${S.annotationTool?'在素材上拖出要批注的区域':'滚轮缩放 · 拖动平移'}</span></div>`;
 }
 
 function regionStyle(rect){
@@ -3030,6 +3107,10 @@ function saveRegionComment(form){
  if(!text){field.setCustomValidity('请填写区域意见');field.reportValidity();return;}
  loadAnnotations();
  const region={...draft.rect,text,asset:active().id,version:currentVersion(),resolved:false};
+ const review=teamPreviewRow();
+ if(review?.status==='待评审'){
+  Object.assign(region,{reviewKey:review.review.key,reviewRound:teamReviewRound(review.review),actor:review.review.reviewer});
+ }
  const index=draft.index??S.annotations.length;
  S.annotations[index]=region;
  S.focusedAnnotation={key:versionKey(),number:(seededComments()?2:0)+index+1};
@@ -3161,6 +3242,7 @@ function library(){
 }
 
 function renderInspector(){
+ if(teamPreviewRow())return teamPreviewInspector();
  if(S.view==='team')return teamInspector();if(S.view==='models')return modelInspector();if(S.view==='godot')return godotInspector();if(S.view==='tags')return tagInspector();if(S.selected.length>1&&!S.preview)return batchInspector();
  return `<aside class="inspector" tabindex="-1"><header class="info-head"><span>资源详情</span><button class="icon-only" aria-label="更多资源操作" onclick="assetMenu(event,${S.selected[0]})">•••</button></header><div class="info-tabs"><button class="${S.insTab==='info'?'active':''}" onclick="setTab('info')">信息</button><button class="${S.insTab==='comments'?'active':''}" onclick="setTab('comments')">批注</button><button class="${S.insTab==='versions'?'active':''}" onclick="openVersions()">版本</button></div><div class="info-scroll">${S.insTab==='versions'?versionPanel():S.insTab==='comments'?comments():assetInfo()}</div><footer class="info-actions">${active().localFile?.ownerId===active().id&&currentVersion()==='V1'?'<button class="outline" onclick="sourceFileAction()">下载原图</button>':''}<button class="primary" onclick="creativeTask()">${icon('spark')}AI 创作</button></footer></aside>`;
 }
@@ -3772,7 +3854,7 @@ function shell(){
 
 function sidebarCollapseIcon(){return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m7-12-4 4 4 4"/></svg>';}
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.1</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
+function workspaceStatus(){return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.2</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
 
 
 function collapsedAgentControls(){return `<div class="agent-rail" role="group" aria-label="Agent 快捷操作"><button class="agent-rail-logo" aria-label="展开 Agent 面板" title="展开 Agent" onclick="agentOpenFromRail()">${brandMark()}</button><button class="icon-only" aria-label="展开 Agent 历史会话" title="历史会话" onclick="agentOpenFromRail(true)">${icon('history')}</button></div>`;}
@@ -3797,8 +3879,9 @@ function animatePanelLayout(previous){
 function workspaceTabs(){
  const open=S.openToolTabs||[],tools=[...new Set([...open,...(['godot','models'].includes(S.view)?[S.view]:[])])];
  const tabs=[['library','image','资产'],['team','team','评审'],['delivery','upload','交付']];
+ const activeView=teamPreviewRow()?'team':S.view;
  const primary=tabs.map(([view,glyph,label])=>{
-  const active=S.view===view||(view==='library'&&S.view==='tags');
+  const active=activeView===view||(view==='library'&&activeView==='tags');
   const action=view==='delivery'?'openProjectDelivery()':view==='library'?"S.directoryMode='library';setView('library')":"setView('team')";
   return `<button class="${active?'active':''}" aria-label="${label}" aria-current="${active?'page':'false'}" title="${label}" onclick="${action}">${icon(glyph)}<span>${label}</span></button>`;
  }).join('');
@@ -3926,8 +4009,9 @@ function bindAgentResize(){
  activePanelDrag?.(true);
  for(const [name,spec] of Object.entries(panelWidthSpecs)){
   const panel=document.querySelector(spec.selector);if(!panel)continue;panel.id=spec.id;
-  panel.insertAdjacentHTML('beforeend',`<div class="panel-resizer ${name}-resizer" role="separator" tabindex="0" aria-label="调整 ${spec.label}宽度" aria-orientation="vertical" aria-controls="${spec.id}" title="拖动调整宽度 · 双击恢复默认 · 方向键微调"></div>`);
-  const handle=panel.querySelector('.'+name+'-resizer');let drag=null;
+  const parent=name==='detail'?panel.parentElement:panel;
+  parent.insertAdjacentHTML('beforeend',`<div class="panel-resizer ${name}-resizer" role="separator" tabindex="0" aria-label="调整 ${spec.label}宽度" aria-orientation="vertical" aria-controls="${spec.id}" title="拖动调整宽度 · 双击恢复默认 · 方向键微调"></div>`);
+  const handle=parent.lastElementChild;let drag=null;
   const finish=cancel=>{if(!drag)return;const previous=drag;drag=null;activePanelDrag=null;if(cancel)preferredPanelWidths[name]=previous.preferred;document.body.classList.remove('panel-resizing');if(handle.hasPointerCapture(previous.id))handle.releasePointerCapture(previous.id);applyPanelWidths();if(!cancel)savePanelWidth(name);};
   handle.addEventListener('pointerdown',e=>{if(e.button!==0||!panelDocked(name))return;e.preventDefault();handle.focus({preventScroll:true});drag={id:e.pointerId,x:e.clientX,width:panel.getBoundingClientRect().width,preferred:preferredPanelWidths[name]};if(name!=='agent')panelFitPriority=name;activePanelDrag=finish;handle.setPointerCapture(e.pointerId);document.body.classList.add('panel-resizing');});
   handle.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;if(!panelDocked(name)){finish(true);return;}const {min,max}=panelWidthLayout().bounds[name];preferredPanelWidths[name]=Math.round(Math.max(min,Math.min(max,drag.width+(e.clientX-drag.x)*spec.direction)));applyPanelWidths();});
