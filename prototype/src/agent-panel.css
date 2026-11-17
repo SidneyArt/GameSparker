@@ -51,44 +51,76 @@
   scrollbar-color: #545960 transparent;
   padding: 4px 18px 16px;
 }
-.agent-messages:has(> .agent-empty) { display: flex; }
 .agent-empty {
-  width: 100%;
-  max-width: 400px;
-  margin: auto;
-  padding: 12px 0 clamp(12px, 4vh, 40px);
-  text-align: center;
+  display: grid;
+  gap: 18px;
+  padding: 10px 0 0;
 }
-.agent-empty-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border: 1px solid #555a62;
-  border-radius: 14px;
-  background: #ffffff04;
-}
-.agent-empty-mark .icon { width: 23px; height: 23px; color: #c8d1df; }
-.agent-empty h3 {
-  margin: 15px 0 16px;
-  font-size: clamp(17px, 5.5cqw, 21px);
-  line-height: 1.5;
-  font-weight: 550;
-  letter-spacing: .01em;
-}
-.agent-quick-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 7px; }
-.agent-quick-actions button {
-  height: 32px;
-  min-height: 32px;
-  gap: 6px;
-  padding: 0 10px;
-  border: 1px solid #474c53;
-  border-radius: 999px;
-  color: #c5cbd3;
+.agent-empty h3, .agent-empty-note {
+  margin: 0 0 8px;
+  color: var(--chat-muted);
   font-size: 12px;
+  font-weight: 550;
 }
-.agent-quick-actions .icon { width: 13px; height: 13px; color: var(--chat-muted); }
-.agent-quick-actions button:hover { background: #ffffff09; border-color: #636a76; color: white; }
+.agent-empty-note { margin-top: 12px; }
+.agent-start-contexts {
+  display: grid;
+  gap: 5px;
+  max-height: min(155px, 25vh);
+  overflow: auto;
+  padding: 1px 2px;
+}
+.agent-start-context, .agent-start-no-context {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid var(--chat-line);
+  border-radius: 9px;
+  background: #ffffff03;
+}
+.agent-start-reference, .agent-quick-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  min-width: 0;
+  min-height: 50px;
+  height: auto;
+  text-align: left;
+}
+.agent-start-reference { flex: 1; padding: 7px 9px; }
+.agent-start-thumb {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 39px;
+  height: 35px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #202226;
+}
+.agent-start-thumb svg:not(.icon) { width: 100%; height: 100%; }
+.agent-start-name, .agent-quick-actions button > span { display: grid; gap: 1px; min-width: 0; }
+.agent-start-name strong { overflow: hidden; text-overflow: ellipsis; }
+.agent-start-name strong, .agent-quick-actions strong { font-size: 13px; font-weight: 550; }
+.agent-empty small { font-size: 12px; color: var(--chat-muted); }
+.agent-start-remove { flex: none; width: 30px; margin-right: 6px; border-radius: 6px; color: var(--chat-muted); }
+.agent-start-no-context { flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; padding: 6px 10px; }
+.agent-start-no-context > span { font-size: 12px; color: var(--chat-muted); }
+.agent-start-no-context > button { gap: 5px; font-size: 12px; }
+.agent-quick-actions { display: grid; gap: 7px; }
+.agent-quick-actions button {
+  padding: 7px 10px;
+  border: 1px solid var(--chat-line);
+  border-radius: 9px;
+  background: #ffffff03;
+  color: var(--chat-text);
+}
+.agent-quick-actions .icon { flex: none; color: #a9b8ce; }
+.agent-quick-actions button:hover { background: #ffffff09; border-color: #657185; }
+@container agent (min-width: 420px) {
+  .agent-quick-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 .agent-message.user {
   width: fit-content;
@@ -236,13 +268,9 @@
   .agent-compose-actions:has(.agent-settings select + select) { flex-wrap: wrap; justify-content: space-between; }
   .agent-compose-actions:has(.agent-settings select + select) .agent-settings { order: -1; flex-basis: 100%; justify-content: flex-start; gap: 6px; }
   .agent-compose-actions:has(.agent-settings select + select) select { max-width: none; }
-  .agent-quick-actions { gap: 5px; }
-  .agent-quick-actions button { padding-inline: 8px; }
 }
 @media (max-height: 650px) {
-  .agent-empty { padding: 6px 0; }
-  .agent-empty h3 { margin: 7px 0 10px; }
-  .agent-empty-mark { width: 32px; height: 32px; border-radius: 10px; }
+  .agent-empty { gap: 12px; padding-top: 6px; }
   .agent-composer textarea { height: 49px; min-height: 42px; }
 }
 @media (prefers-reduced-motion: reduce) {
