@@ -2,7 +2,7 @@ async function render(){
 const {chromium}=require(process.env.GAMESPARKER_PLAYWRIGHT||'playwright'),fs=require('fs'),path=require('path'),{pathToFileURL}=require('url'),out=path.resolve(__dirname,'.qa');fs.mkdirSync(out,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true});try{
 const page=await browser.newPage({viewport:{width:1600,height:960},deviceScaleFactor:1});const errors=[],network=[],checks=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:|^wss?:/.test(r.url()))network.push(r.url());});await page.goto(pathToFileURL(path.resolve(__dirname,'GameSparker-ui.html')).href);
-const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v102-'+name+'.png')});shots.push(name);}
+const shots=[];async function shot(name){await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));await page.evaluate(()=>document.getElementById('toast').classList.add('hidden'));await page.screenshot({path:path.join(out,'GameSparker-UI-v103-'+name+'.png')});shots.push(name);}
 async function eq(pass,name){if(!pass)throw Error(name);checks.push(name);}
 async function sharedRail(){
  return page.evaluate(()=>{
@@ -19,6 +19,20 @@ const radius=selector=>page.locator(selector).first().evaluate(el=>getComputedSt
 await eq(await radius('.grid .asset.selected')==='6px','资产卡片圆角 6 px');
 await eq(await radius('.grid .thumb')==='2px'&&await radius('.ins-preview')==='2px','网格缩略图和详情预览圆角 2 px');
 await shot('01-library');
+const start=page.locator('.agent-empty'),head=await page.locator('.agent-panel-head').boundingBox(),startBox=await start.boundingBox();
+await eq(startBox.y-head.y-head.height<24&&await page.locator('.agent-start-reference').count()===1,'新会话的引用与快捷操作紧随标题');
+await eq(await page.locator('.agent-composer .agent-contexts').count()===0,'新会话仅在顶部显示引用素材');
+const agentHandle=page.locator('.agent-resizer');
+for(let i=0;i<5;i++)await agentHandle.press('Shift+ArrowRight');
+const agent=await page.locator('#app>.agent-panel').boundingBox(),startWide=await start.boundingBox();
+const startShot='30-agent-start';
+await page.evaluate(()=>document.activeElement?.blur());
+await page.screenshot({path:path.join(out,'GameSparker-UI-v103-'+startShot+'.png'),clip:{x:agent.x,y:agent.y,width:agent.width,height:Math.ceil(startWide.y+startWide.height+20)}});
+shots.push(startShot);await agentHandle.dblclick();
+await page.getByRole('button',{name:'移除上下文 璃光 · 守林者',exact:true}).click();
+await eq(await page.getByRole('button',{name:'引用当前所选',exact:true}).isVisible(),'移除唯一引用后可从顶部重新引用');
+await page.getByRole('button',{name:'引用当前所选',exact:true}).click();
+await eq(await page.locator('.agent-start-reference').count()===1,'顶部引用恢复素材卡');
 const sample=await page.locator('.asset[data-id="AST-0241"] .thumb svg').first().screenshot({type:'png'});
 await page.getByRole('button',{name:'导入素材',exact:true}).click();
 await page.getByLabel('导入资源类型').selectOption('2D 角色原画');
@@ -36,6 +50,7 @@ await page.evaluate(()=>setScope('全部资源'));
 const click=label=>page.getByRole('button',{name:label,exact:true}).click();
 await click('制作头像候选');await eq(await page.getByLabel('Agent 需求',{exact:true}).inputValue()!=='','快捷建议填入草稿');
 await click('发送 Agent 需求');await click('演示检查');
+await eq(await start.count()===0&&await page.locator('.agent-composer .agent-contexts').isVisible(),'发送后显示对话且引用回到输入区');
 await eq(await page.evaluate(()=>agentSession().messages.at(-1).phase==='needsFix'&&S.experience.aiUsed===0),'尺寸不符时显示反馈，尚未扣额');
 await page.locator('.agent-worklog summary').click();await shot('19-agent-task');
 await click('按反馈修正方案');await click('重新检查');
@@ -47,7 +62,7 @@ await page.locator('.agent-resizer').press('Shift+ArrowRight');
 await page.getByLabel('Agent 需求',{exact:true}).focus();
 await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));
 const resultShot='24-agent-conversation';
-await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v102-'+resultShot+'.png')});
+await page.locator('#app>.agent-panel').screenshot({path:path.join(out,'GameSparker-UI-v103-'+resultShot+'.png')});
 shots.push(resultShot);
 await page.getByRole('button',{name:'查看候选',exact:true}).click();
 await eq(await page.evaluate(()=>S.preview&&active()._project&&active().version==='V1'),'从对话直接打开刚保存的候选版本');

@@ -29,15 +29,39 @@ function agentHistoryPanel(chat,sessions){
 }
 
 function agentEmptyState(chat){
- if(chat.archived)return '<div class="agent-empty"><h3>会话中暂无消息</h3></div>';
- return `<div class="agent-empty"><span class="agent-empty-mark">${icon('spark')}</span><h3>${chat.contexts.length?'想怎么修改这份素材？':'想从哪份素材开始？'}</h3>
- <div class="agent-quick-actions"><button onclick="agentSuggest('制作一个 256 × 256 的透明头像，保留角色特征。')">${icon('image')}制作头像候选</button><button onclick="agentSuggest('整理所选资源的标签和描述，先给出建议，确认后再应用。')">${icon('filter')}整理资源标签</button></div></div>`;
+ if(chat.archived)return '<p class="agent-empty-note">会话中暂无消息</p>';
+ return `<div class="agent-empty">
+  <section aria-label="会话素材">
+   <h3>引用素材</h3>
+   ${chat.contexts.length?`<div class="agent-start-contexts">${chat.contexts.map(agentStartContext).join('')}</div>`:
+   `<div class="agent-start-no-context"><span>从资产库选一项素材开始。</span><button class="small-link" onclick="agentAttachSelection()">${icon('plus')}引用当前所选</button></div>`}
+  </section>
+  <section aria-label="快捷操作">
+   <h3>快捷操作</h3>
+   <div class="agent-quick-actions">
+    <button aria-label="制作头像候选" onclick="agentSuggest('制作一个 256 × 256 的透明头像，保留角色特征。')">${icon('image')}<span><strong>制作头像候选</strong><small>256 × 256 · PNG</small></span></button>
+    <button aria-label="整理资源标签" onclick="agentSuggest('整理所选资源的标签和描述，先给出建议，确认后再应用。')">${icon('filter')}<span><strong>整理资源标签</strong><small>预览标签与描述建议</small></span></button>
+   </div>
+  </section>
+ </div>`;
+}
+
+function agentStartContext(context,index){
+ const assetIndex=assets.findIndex(asset=>asset.id===context.id),asset=assets[assetIndex];
+ const thumbnail=asset?versionArtwork(asset,assetIndex,context.version):icon('image');
+ return `<div class="agent-start-context">
+  <button class="agent-start-reference" aria-label="查看 ${esc(context.name)} ${esc(context.version)}" onclick="agentOpenContext(${index})">
+   <span class="agent-start-thumb" aria-hidden="true">${thumbnail}</span>
+   <span class="agent-start-name"><strong title="${esc(context.name)}">${esc(context.name)}</strong><small>${esc(context.version)}${asset?' · '+esc(asset.format):''}</small></span>
+  </button>
+  <button class="icon-only agent-start-remove" aria-label="移除上下文 ${esc(context.name)}" title="移除引用" onclick="agentRemoveContext(${index})">×</button>
+ </div>`;
 }
 
 function agentComposer(chat,state){
  const studio=isStudio(),blocked=state.provider!=='builtin'||(!studio&&state.target==='ssh');
  return `<div class="agent-composer"><div class="agent-input-surface">
- ${chat.contexts.length?`<div class="agent-contexts">${chat.contexts.map((c,i)=>`<span class="agent-context-chip"><button title="查看 ${esc(c.name)} ${esc(c.version)}" onclick="agentOpenContext(${i})">${icon('image')}<span>${esc(c.name)}</span><strong>${esc(c.version)}</strong></button><button class="agent-context-remove" aria-label="移除上下文 ${esc(c.name)}" title="移除引用" onclick="agentRemoveContext(${i})">×</button></span>`).join('')}</div>`:''}
+ ${chat.messages.length&&chat.contexts.length?`<div class="agent-contexts">${chat.contexts.map((c,i)=>`<span class="agent-context-chip"><button title="查看 ${esc(c.name)} ${esc(c.version)}" onclick="agentOpenContext(${i})">${icon('image')}<span>${esc(c.name)}</span><strong>${esc(c.version)}</strong></button><button class="agent-context-remove" aria-label="移除上下文 ${esc(c.name)}" title="移除引用" onclick="agentRemoveContext(${i})">×</button></span>`).join('')}</div>`:''}
  <textarea id="agent-prompt" aria-label="Agent 需求" placeholder="${chat.contexts.length?'描述想做的修改…':'引用资源，写下你的需求…'}" oninput="agentSession().draft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();agentSend()}">${esc(chat.draft)}</textarea>
  ${chat.error?`<p class="agent-error" role="alert">${esc(chat.error)}</p>`:''}
  ${blocked?`<div class="agent-connection-note"><span>${state.provider!=='builtin'?'外部 Agent 尚未连接':'SSH 节点尚未连接'}</span><button onclick="agentConfigure()">配置</button></div>`:''}
