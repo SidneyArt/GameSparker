@@ -27,7 +27,7 @@ async function main(){
    ok(await page.evaluate(()=>document.getAnimations().some(a=>a.playState==='running')),'Collapse did not animate');await settle();
    ok(await visibleMarks()===1,'Collapsed duplicate product logos');const rail=page.locator('#app>.utility-rail');ok((await rail.boundingBox()).width===52,'Collapsed rail width');
    ok(!(await rail.innerText()).includes('GameSparker'),'Collapsed rail still shows product name');await shot('collapsed');
-   await click('展开 Agent 历史会话');await settle();ok(await page.locator('#app .agent-history').isVisible(),'History shortcut did not open history');
+   await click('展开 Agent 面板');await settle();await click('会话历史');await settle();ok(await page.locator('#app .agent-history').isVisible(),'History shortcut did not open history');
    ok(await page.getByLabel('Agent 需求',{exact:true}).inputValue()==='保留这条需求草稿','Draft lost through collapse');ok(await visibleMarks()===1,'Expanded duplicate product logos');
   });
   await test('Relocated search, edition selector and project settings remain usable',async()=>{
