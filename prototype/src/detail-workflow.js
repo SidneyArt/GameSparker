@@ -1,5 +1,10 @@
 function detailBackLabel(){return S.returnContext?.label||'返回资产库';}
 
+const sampleRegionCommentText=[
+ '额部标记请与角色设定保持一致，检查缩小后的识别度。',
+ '披风折线与轮廓已确认。',
+];
+
 function openPreview(i=S.selected[0],options={}){
  if(!assets[i])return;
  if(!S.preview&&!S.returnContext)S.returnContext={view:S.view,label:S.view==='team'?'返回评审':S.view==='godot'?'返回 Godot 桥接':'返回资产库',scroll:document.querySelector('.workspace-body')?.scrollTop||0};
@@ -40,7 +45,8 @@ function preview(){
  loadAnnotations();
  const draft=S.regionDraft?.key===versionKey()?S.regionDraft:null;
  const seed=seededComments()?2:0;
- const marks=(seed?annotationPin(1)+annotationPin(2,null,'second'):'')+S.annotations.map((rect,i)=>annotationPin(seed+i+1,rect)).join('');
+ const marks=(seed?annotationPin(1,sampleRegionCommentText[0])+annotationPin(2,sampleRegionCommentText[1],null,'second'):'')+
+  S.annotations.map((rect,i)=>annotationPin(seed+i+1,rect.text,rect)).join('');
  const review=teamPreviewRow();
  const marking=S.annotationTool==='rect';
  const file=assetVersionFile(a,currentVersion());
@@ -63,7 +69,9 @@ function preview(){
  <div class="preview-stage ${currentPreviewBackground()==='checker'?'checker':''} ${S.annotationTool?'marking':''}" id="preview-stage" style="--preview-background:${previewBackgroundColor()}">
   <div class="preview-art" id="preview-art" style="${aspect?'--asset-aspect:'+aspect+';':''}transform:translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)">
    ${versionArtwork(a,S.selected[0],currentVersion(),channelMask)}${channelMask===null?'':'<canvas class="preview-channel-canvas" aria-hidden="true"></canvas>'}${marks}${draft?`<div class="annotation region-draft" style="${regionStyle(draft.rect)}"></div>`:''}
-  </div>${draft?regionEditor(draft):''}</div>
+  </div>
+  <div class="region-comment-tooltip" id="region-comment-tooltip" role="tooltip" hidden></div>
+  ${draft?regionEditor(draft):''}</div>
  <div class="preview-bottom"><span>${esc(file?.width&&file?.height?file.width+' × '+file.height:a.dim)}</span><span>${S.annotationTool?'在素材上拖出要批注的区域':'滚轮缩放 · 拖动平移'}</span>
  ${channelMask===null?'':'<span id="preview-channel-status" role="status"></span>'}</div>`;
 }
@@ -72,9 +80,74 @@ function regionStyle(rect){
  return `left:${rect.x*100}%;top:${rect.y*100}%;width:${rect.w*100}%;height:${rect.h*100}%`;
 }
 
-function annotationPin(number,rect=null,extra=''){
+function annotationPin(number,text,rect=null,extra=''){
  const selected=S.focusedAnnotation?.key===versionKey()&&S.focusedAnnotation.number===number;
- return `<button type="button" class="annotation region-pin ${extra} ${selected?'is-focused':''}" data-number="${number}" ${rect?`style="${regionStyle(rect)}"`:''} aria-label="查看区域 ${number} 的意见" onclick="openRegionComment(${number})"><span class="number">${number}</span></button>`;
+ return `<button type="button" class="annotation region-pin ${extra} ${selected?'is-focused':''}" data-number="${number}"
+  ${text?`data-comment="${esc(text)}"`:''} ${rect?`style="${regionStyle(rect)}"`:''}
+  aria-label="查看区域 ${number} 的意见" onclick="openRegionComment(${number})"><span class="number">${number}</span></button>`;
+}
+
+function bindRegionCommentTooltip(stage){
+ const pins=stage.querySelectorAll('.region-pin[data-comment]');
+ if(!pins.length||stage.classList.contains('marking'))return null;
+ const tooltip=stage.querySelector('.region-comment-tooltip');
+ let marker=null,hideTimer;
+
+ function position(){
+  if(!marker)return;
+  const area=stage.getBoundingClientRect(),box=marker.getBoundingClientRect();
+  const left=Math.max(box.left,area.left),right=Math.min(box.right,area.right);
+  const visible=left<right&&box.bottom>area.top&&box.top<area.bottom;
+  tooltip.style.visibility=visible?'visible':'hidden';
+  if(!visible)return;
+  const inset=8,gap=10,width=tooltip.offsetWidth,height=tooltip.offsetHeight;
+  const center=(left+right)/2-area.left;
+  const above=box.top-area.top-height-gap,below=box.bottom-area.top+gap;
+  tooltip.style.left=Math.max(inset,Math.min(center-width/2,area.width-width-inset))+'px';
+  tooltip.style.top=(above>=inset?above:Math.max(inset,Math.min(below,area.height-height-inset)))+'px';
+ }
+
+ function dismiss(){
+  clearTimeout(hideTimer);
+  if(!marker)return false;
+  marker.classList.remove('is-previewed');
+  marker.removeAttribute('aria-describedby');
+  marker=null;
+  tooltip.hidden=true;
+  return true;
+ }
+
+ function show(pin){
+  dismiss();
+  marker=pin;
+  tooltip.textContent=pin.dataset.comment;
+  tooltip.hidden=false;
+  tooltip.scrollTop=0;
+  pin.classList.add('is-previewed');
+  pin.setAttribute('aria-describedby',tooltip.id);
+  position();
+ }
+
+ function scheduleHide(){
+  clearTimeout(hideTimer);
+  hideTimer=setTimeout(dismiss,120);
+ }
+
+ for(const pin of pins){
+  const row=document.getElementById('region-comment-'+pin.dataset.number);
+  for(const target of [pin,row]){
+   if(!target)continue;
+   target.addEventListener('pointerenter',event=>{if(event.pointerType!=='touch')show(pin);});
+   target.addEventListener('pointerleave',()=>{if(marker===pin)scheduleHide();});
+  }
+  pin.addEventListener('focus',()=>{if(pin.matches(':focus-visible'))show(pin);});
+  pin.addEventListener('blur',()=>{if(marker===pin)dismiss();});
+ }
+ tooltip.addEventListener('pointerenter',()=>clearTimeout(hideTimer));
+ tooltip.addEventListener('pointerleave',scheduleHide);
+ const observer=new ResizeObserver(position);
+ observer.observe(stage);
+ return {position,dismiss,dispose(){observer.disconnect();dismiss();}};
 }
 
 function openRegionComment(number){
@@ -189,7 +262,7 @@ function comments(){
   return `<article class="comment ${selected?'is-focused':''}" tabindex="-1" id="region-comment-${number}"><div class="comment-title"><span class="comment-marker">${number}</span>${esc(author)}<span class="spacer"></span><span class="tiny muted">${resolved?'已解决':'待处理'}</span></div><p>${esc(text)}</p><div class="comment-footer"><button class="small-link" onclick="locateAnnotation(${number-1})">定位标记</button>${action}</div></article>`;
  };
  const toggle=(resolved,action)=>`<button class="small-link" onclick="${action}">${resolved?'重新打开':'标记已解决'}</button>`;
- const seeded=seed?row(1,'林青','额部标记请与角色设定保持一致，检查缩小后的识别度。',S.resolvedVersions[key],toggle(S.resolvedVersions[key],'resolveComment()'))+row(2,'周野','披风折线与轮廓已确认。',true):'';
+ const seeded=seed?row(1,'林青',sampleRegionCommentText[0],S.resolvedVersions[key],toggle(S.resolvedVersions[key],'resolveComment()'))+row(2,'周野',sampleRegionCommentText[1],true):'';
  const regions=S.annotations.map((r,i)=>row(seed+i+1,'林青',r.text||'此标记尚未填写意见。',r.resolved,r.text?toggle(r.resolved,`toggleRegionResolved(${i})`):`<button class="small-link" onclick="editLegacyRegion(${i})">填写意见</button>`)).join('');
  return `<div class="info-name">${esc(active().name)}</div><div class="info-meta">${esc(ver)} · ${commentCount()} 条批注</div>${seeded}${regions}
  ${notes.map((n,i)=>`<div class="comment ${n.resolved?'comment-resolved':''}"><div class="comment-title">林青<span class="spacer"></span><span class="tiny muted">${n.resolved?'已解决':'待处理'}</span></div><p>${esc(n.text)}</p>${toggle(n.resolved,`toggleReviewNote(${i})`)}</div>`).join('')}

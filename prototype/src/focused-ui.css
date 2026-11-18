@@ -267,11 +267,17 @@
   display: block; padding: 0; min-width: 0; min-height: 0;
   pointer-events: auto; border-radius: 4px; touch-action: manipulation;
 }
-.region-pin:hover, .region-pin.is-focused {
+.region-pin:hover, .region-pin.is-focused, .region-pin.is-previewed {
   border: 2px solid #f1cf83; background: #f0c56129;
 }
-.region-pin .number { pointer-events: none; }
 .preview-stage.marking .region-pin { pointer-events: none; }
+.region-comment-tooltip {
+  position: absolute; z-index: 3; width: max-content; max-width: min(320px, calc(100% - 16px));
+  max-height: min(160px, calc(100% - 16px)); overflow: auto; overscroll-behavior: contain;
+  padding: 7px 10px; border: 1px solid #616870; border-radius: 8px;
+  background: var(--studio-elevated); color: var(--studio-ink); box-shadow: 0 4px 16px #0005;
+  font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere;
+}
 .region-draft { border: 2px dashed #b3cfff; background: #87b3f12b; }
 .region-editor {
   position: absolute; z-index: 4; width: min(262px, calc(100% - 16px));

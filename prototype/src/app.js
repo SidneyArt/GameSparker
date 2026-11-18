@@ -200,7 +200,12 @@ function dialog(title,text,cta='确认',ssh=false){closePop();document.getElemen
 function toast(t){let el=document.getElementById('toast');el.textContent=t;el.classList.remove('hidden');clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>el.classList.add('hidden'),2600);}
 function zoom(d){S.zoom=Math.max(30,Math.min(300,S.zoom+d));updateTransform();}
 function resetPreview(){S.zoom=100;S.rotation=0;S.panX=0;S.panY=0;updateTransform();}
-function updateTransform(){let el=document.getElementById('preview-art');if(el)el.style.transform=`translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)`;let zl=document.getElementById('zoom-label');if(zl)zl.textContent=S.zoom+'%';}
+function updateTransform(){
+ const art=document.getElementById('preview-art'),zoomLabel=document.getElementById('zoom-label');
+ if(art)art.style.transform=`translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)`;
+ if(zoomLabel)zoomLabel.textContent=S.zoom+'%';
+ bindPreview.commentTooltip?.position();
+}
 function setAnnotationTool(tool){
 
  S.regionDraft=null;
@@ -227,9 +232,12 @@ function locateAnnotation(index){
 function bindPreview(){
  bindPreview.editorObserver?.disconnect();
  bindPreview.editorTransform?.disconnect();
+ bindPreview.commentTooltip?.dispose();
+ bindPreview.commentTooltip=null;
  const stage=document.getElementById('preview-stage'),artEl=document.getElementById('preview-art');
  if(!stage||!artEl)return;
  renderRawChannelPreview();
+ bindPreview.commentTooltip=bindRegionCommentTooltip(stage);
  const editor=stage.querySelector('.region-editor'),pending=artEl.querySelector('.region-draft');
  if(editor&&pending){
   const position=()=>{
@@ -245,7 +253,7 @@ function bindPreview(){
   bindPreview.editorTransform.observe(artEl,{attributes:true,attributeFilter:['style']});
  }
  stage.addEventListener('wheel',event=>{
-  if(editor)return;
+  if(editor||event.target.closest('.region-comment-tooltip'))return;
   event.preventDefault();
   const r=stage.getBoundingClientRect(),x=event.clientX-(r.left+r.width/2),y=event.clientY-(r.top+r.height/2),old=S.zoom;
   S.zoom=Math.max(30,Math.min(300,S.zoom+(event.deltaY<0?10:-10)));
@@ -253,7 +261,7 @@ function bindPreview(){
   updateTransform();
  },{passive:false});
  stage.onpointerdown=event=>{
-  if(event.button!==0||!event.isPrimary||editor||event.target.closest('button,textarea,form'))return;
+  if(event.button!==0||!event.isPrimary||editor||event.target.closest('button,textarea,form,.region-comment-tooltip'))return;
   const drawing=!!S.annotationTool;
   if(drawing&&!artEl.contains(event.target))return;
   const box=artEl.getBoundingClientRect(),start={x:event.clientX,y:event.clientY},pan={x:S.panX||0,y:S.panY||0};
