@@ -110,6 +110,41 @@ async function main(){
    await counts.first().click();
    ok(await page.locator('.inspector .info-meta').getByText('V4 · 3 条批注',{exact:true}).isVisible(),'Count did not reopen the referenced version comments');
   });
+  await test('Region comments show their own text above the matching frame on hover',async()=>{
+   const tooltip=page.locator('#region-comment-tooltip');
+   const pin=number=>page.locator(`.region-pin[data-number="${number}"]`);
+   await page.locator('.asset[data-id="AST-0241"]').dblclick();
+   await page.locator('.info-tabs').getByRole('button',{name:'批注',exact:true}).click();
+   const first=page.locator('#region-comment-1 p');
+   await first.hover();
+   await tooltip.waitFor();
+   ok(await tooltip.innerText()===await first.innerText(),'Sidebar hover showed the wrong comment');
+   const bubble=await tooltip.boundingBox(),frame=await pin(1).boundingBox();
+   ok(bubble.y+bubble.height<frame.y,'Comment did not appear above its frame');
+   await pin(2).locator('.number').hover({position:{x:4,y:4}});
+   ok(await tooltip.innerText()===await page.locator('#region-comment-2 p').innerText(),'Hovering a canvas number did not switch comments');
+   await page.getByRole('button',{name:'适应窗口',exact:true}).hover();
+   await tooltip.waitFor({state:'hidden'});
+
+   await click('框选批注');
+   const art=await page.locator('#preview-art').boundingBox();
+   await page.mouse.move(art.x+art.width*.67,art.y+art.height*.35);
+   await page.mouse.down();
+   await page.mouse.move(art.x+art.width*.83,art.y+art.height*.49,{steps:5});
+   await page.mouse.up();
+   const text='请收窄 <左侧护甲>，\n保留边缘亮部。';
+   await page.getByLabel('区域意见',{exact:true}).fill(text);
+   await click('保存标记与意见');
+   await pin(3).hover();
+   ok(await tooltip.textContent()===text,'New region text was changed or missing');
+   await page.mouse.wheel(0,-120);
+   await page.waitForFunction(()=>document.getElementById('zoom-label')?.textContent==='110%');
+   const zoomedTip=await tooltip.boundingBox(),zoomedFrame=await pin(3).boundingBox();
+   ok(zoomedTip&&zoomedTip.y+zoomedTip.height<zoomedFrame.y,'Zoom detached the comment from its frame');
+   await page.keyboard.press('Escape');
+   await tooltip.waitFor({state:'hidden'});
+   ok(await page.locator('#preview-stage').isVisible(),'Dismissing the comment closed the preview');
+  });
   await test('Optional review keeps its history and leaves publication and delivery to explicit actions',async()=>{
    await click('评审');ok(await page.getByRole('button',{name:'协作看板',exact:true}).count()===0&&await page.getByLabel('协作类型筛选').count()===0,'Removed team controls remain');
    const index=await page.evaluate(()=>teamItems().find(x=>teamCanSubmit(x)&&x.check==='清单齐全'&&assets[x.index].status!=='已发布').index);
