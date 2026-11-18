@@ -7,7 +7,7 @@
 - [v0.8 存档](archive/2026-11-18-v0.8/README.md)与 [v0.7 存档](archive/2026-11-17-v0.7/README.md)：保留供赛后改造。
 - [Tiny Swords 本机测试工程](prototype/test-projects/README.md)。可用自己下载的素材生成独立测试工程，预览 PNG 和 Aseprite 源文件，验证评审与 Godot 交付。
 
-资产库左上角的项目名称可切换 Sylva 示例、Tiny Swords 测试工程和新建的本机库。DGX1 的个人预览已预置 Tiny Swords。官方素材保存在私有仓库的 test-projects/tiny-swords。项目状态保存在当前页面会话。
+资产库左上角的项目名称可切换 Sylva 示例、Tiny Swords 测试工程和新建的本机库。DGX3 的个人预览已预置 Tiny Swords。官方素材保存在私有仓库的 test-projects/tiny-swords。项目状态保存在当前页面会话。
 
 ## 设计范围
 
@@ -48,7 +48,11 @@ node prototype/single-brand-check.cjs
 
 ## 存档与同步
 
-DGX1 目录：`/home/sidney/Projects/GameSparker`。文档、配图、原型及源码同步至 GitHub 私有仓库。
+DGX3 是开发、部署与单台 DGX Spark 验证节点。通过 `ssh dgx3` 进入后，在 `/home/sidney/Projects/GameSparker` 下开发，`main` 跟踪 GitHub 私有仓库的 `origin/main`。
+
+在 DGX3 上运行 `~/.local/bin/node prototype/build.mjs` 构建原型。预览由用户服务 `gamesparker-prototype-preview.service` 提供，监听 DGX3 的 Tailscale 地址和 8765 端口。原型和 Tiny Swords 测试资源均由 DGX3 提供。
+
+首轮验证覆盖 ARM64 构建、HTTP 预览、素材读取与 NVIDIA GB10 的 CUDA 显存分配和数据读写。接入正式服务后，再在同一台 DGX3 验收 Agent、图像推理、版本库和 Godot 交付。
 
 - `design-v0.11-before-agent-workspace` 保留 Agent 工作区调整前的 `0dcd38e`。
 - `design-v0.12-before-docked-details` 保留固定详情栏与 Agent 调宽前的 `f3cf250`。

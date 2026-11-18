@@ -7,7 +7,7 @@ function modelFlow(){
 
 function modelCurrent(){const f=modelFlow();return f.targets[S.target==='ssh'?'ssh':'local'];}
 
-function modelTargetName(){return S.target==='ssh'?modelFlow().ssh.name:'DGX1 · 本机';}
+function modelTargetName(){return S.target==='ssh'?modelFlow().ssh.name:'DGX Spark · 本机';}
 
 function modelSelectTarget(target){if(isStudio())return false;if(!['local','ssh'].includes(target))return false;S.target=target;closePop();shell();return true;}
 
@@ -18,7 +18,7 @@ function modelSelectCapability(index){if(!isStudio())return;S.cloudCapability=in
 function modelNavigator(){
  const f=modelFlow();
  if(isStudio())return `<div class="nav-top">${icon('cpu')}模型中心</div><div class="nav-section">在线体验</div>${MODEL_CAPABILITIES.map((c,i)=>navlink(c.name,c.icon,undefined,`modelSelectCapability(${i})`,false,f.cloud.capability===i)).join('')}<div class="nav-section">运行范围</div>${navlink('额度与保存期限','clock',undefined,'openQuota()')}${navlink('独立云端环境','server',undefined,'cloudEnvironment()')}<div class="nav-section">私有部署功能</div>${navlink('本机模型安装','monitor',undefined,"featureDetail('models')")}${navlink('SSH 远程部署','server',undefined,"featureDetail('ssh')")}`;
- return `<div class="nav-top">${icon('cpu')}执行目标</div><div class="nav-section">选择安装位置</div>${navlink('DGX1 · 本机','monitor',undefined,"modelSelectTarget('local')",false,S.target==='local')}${navlink(f.ssh.name,'server',undefined,"modelSelectTarget('ssh')",false,S.target==='ssh')}<div class="nav-section">节点管理</div>${navlink('编辑 SSH 配置','settings',undefined,'modelSSHDialog()')}${navlink('部署能力说明','doc',undefined,"featureDetail('models')")}<div class="nav-section">当前节点</div>${navlink('安装计划','list',undefined,'modelShowPlan()')}${navlink('流程记录','clock',modelCurrent().logs.length,'modelTaskLog()')}`;
+ return `<div class="nav-top">${icon('cpu')}执行目标</div><div class="nav-section">选择安装位置</div>${navlink('DGX Spark · 本机','monitor',undefined,"modelSelectTarget('local')",false,S.target==='local')}${navlink(f.ssh.name,'server',undefined,"modelSelectTarget('ssh')",false,S.target==='ssh')}<div class="nav-section">节点管理</div>${navlink('编辑 SSH 配置','settings',undefined,'modelSSHDialog()')}${navlink('部署能力说明','doc',undefined,"featureDetail('models')")}<div class="nav-section">当前节点</div>${navlink('安装计划','list',undefined,'modelShowPlan()')}${navlink('流程记录','clock',modelCurrent().logs.length,'modelTaskLog()')}`;
 }
 
 function models(){
