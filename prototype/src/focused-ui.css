@@ -309,6 +309,41 @@
 }
 .library-browser-tools .library-view-options .icon { width: 15px; height: 15px; }
 .library-browser-tools .library-view-options { justify-self: end; }
+.popover button.asset-filter-choice {
+  justify-content: space-between; gap: 12px; min-height: 34px; padding: 5px 8px; font-size: 13px;
+}
+.asset-filter-choice > span:first-child { flex: none; }
+.asset-filter-choice > span:last-child {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-width: 0;
+}
+.asset-filter-choice > span:last-child > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-filter-choice .icon { width: 13px; height: 13px; }
+.asset-filter-back .icon { transform: rotate(180deg); }
+.asset-filter-swatch {
+  flex: none; width: 13px; height: 13px; border: 1px solid #ffffff3d;
+  border-radius: 3px; background: var(--swatch);
+}
+.asset-filter-form {
+  display: grid; gap: 8px; margin-top: 8px; padding-top: 10px;
+  border-top: 1px solid var(--line); font-size: 13px;
+}
+.asset-filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.asset-filter-fields label, .asset-source-link { display: grid; gap: 5px; min-width: 0; }
+.asset-filter-fields input, .asset-source-link input { width: 100%; min-height: 32px; padding: 4px 6px; font-size: 13px; }
+.asset-filter-form > button { justify-self: end; }
+.asset-date-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.asset-date-presets > button:first-child { grid-column: 1/-1; }
+.asset-filter-color { display: flex; align-items: center; gap: 9px; }
+.asset-filter-color input { width: 48px; height: 32px; min-height: 32px; padding: 3px; cursor: pointer; }
+.asset-filter-color output { color: var(--muted); font-variant-numeric: tabular-nums; }
+.asset-filter-error { color: #f0bfaa; font-size: 12px; }
+.asset-filter-error:empty { display: none; }
+.asset-filter-progress { padding: 7px var(--studio-gutter); color: var(--muted); font-size: 12px; }
+.asset-source-link { padding-top: 7px; }
+.asset-source-link > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.asset-source-link button { height: 29px; min-height: 29px; font-size: 12px; }
+.asset-source-link a { color: var(--accent); }
 .display-sort { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
 .display-sort select { margin-left: 10px; width: 64%; }
 .tag-filter-rules { margin-top: 12px; padding-top: 9px; border-top: 1px solid var(--studio-edge); }

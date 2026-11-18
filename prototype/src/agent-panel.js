@@ -287,7 +287,7 @@ async function agentConfirmTask(id){
    assets.push(target);
   }else{
    target.projectVersions.push(version);
-   Object.assign(target,{localFile:staged.localFile,dim:staged.dim,size:staged.size,version:v,status:'草稿'});
+   Object.assign(target,{localFile:staged.localFile,dim:staged.dim,size:staged.size,updatedAt:staged.updatedAt,version:v,status:'草稿'});
   }
   adopted=true;
   if(isStudio()){

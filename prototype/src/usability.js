@@ -23,7 +23,7 @@ function legacy_usability_library(){
  filterbar()+conditions()+selectionToolbar()+`<div class="workspace-body" id="library-scroll">${resourceContent()}</div><div class="main-foot"><span id="result-count">${results().length} 项资源</span><span>选中 ${S.selected.length} 项</span><span class="spacer"></span><span>双击预览 · 勾选可多选</span></div>`;
 }
 
-function filterbar(){const filters=[['tags','tag','标签'],['type','grid','类型'],['status','check','状态']];const extra=['format','size','comment','date'].filter(k=>S.filters[k]).length;return `<div class="filterbar">${filters.map(([key,ic,label])=>`<button aria-label="按${label}筛选" class="${(Array.isArray(S.filters[key])?S.filters[key].length:S.filters[key])?'active':''}" onclick="openFilter('${key}',this)">${icon(ic)}${label}${icon('down')}</button>`).join('')}<button aria-label="更多筛选" class="${extra?'active':''}" onclick="moreFilters(this)">${icon('filter')}更多${extra?' · '+extra:''}</button></div>`;}
+function filterbar(){const filters=[['tags','tag','标签'],['type','grid','类型'],['status','check','状态']];const extra=moreAssetFilters.filter(([key])=>S.filters[key]).length;return `<div class="filterbar">${filters.map(([key,ic,label])=>`<button aria-label="按${label}筛选" class="${(key==='tags'?S.filters.tags.length||S.filters.exclude.length:S.filters[key])?'active':''}" onclick="openFilter('${key}',this)">${icon(ic)}${label}${icon('down')}</button>`).join('')}<button aria-label="更多筛选" class="${extra?'active':''}" onclick="moreFilters(this)">${icon('filter')}更多${extra?' · '+extra:''}</button></div>`;}
 
 function selectionToolbar(){
  if(S.selected.length<2)return '';
@@ -38,8 +38,6 @@ function displaySettings(anchor){
  <label class="display-sort">排序<select aria-label="资源排序" onchange="S.sort=this.value;closePop();shell()">${option('recent','最近更新')}${option('name','名称 A–Z')}</select></label>
  ${S.layout==='grid'?`<label class="display-size">缩略图大小<input aria-label="缩略图大小" type="range" min="${thumbnailSize.min}" max="${thumbnailSize.max}" value="${S.thumb}" oninput="resizeThumb(this.value)"></label>`:''}`,280);
 }
-
-function moreFilters(anchor){S.pop={mode:'more',anchor};const labels=[['format','格式'],['size','尺寸'],['comment','批注'],['date','更新时间']];mountPop(anchor,`<div class="popover-head">更多筛选<button class="icon-only" aria-label="关闭更多筛选" onclick="closePop()">×</button></div>${labels.map(([k,v])=>`<button class="option" onclick="openFilter('${k}',document.querySelector('[aria-label=\\'更多筛选\\']'))"><span>${v}</span><span class="spacer"></span><span class="muted">${S.filters[k]||'不限'}</span>${icon('down')}</button>`).join('')}`,320);}
 
 function inspector(){
  if(S.view==='library'&&!S.preview&&!S.selected.length)return `<aside class="inspector"><header class="info-head">资源详情<button class="icon-only panel-close" aria-label="关闭详情" onclick="hideDetails()">×</button></header><div class="inspector-empty">${icon('image')}<h3>选择一个素材</h3><p>查看标签、版本与批注。勾选多个素材可批量整理。</p></div></aside>`;

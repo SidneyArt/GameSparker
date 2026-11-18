@@ -57,7 +57,7 @@ async function stageLocalImage(file,category,seen){
   const id='IMG-'+prototypeUuid().toUpperCase(),{kind}=importCategories[category];
   const name=file.name.replace(/\.[^.]+$/,'')||file.name;
   const asset=mk(id,name,kind,category,type.format,'V1','草稿',[],width+' × '+height);
-  Object.assign(asset,{_project:true,author:'我',folder:importCategories[category].path,size:importSize(file.size),colors:[],color:'',origin:{instance:instanceId(),asset:id,version:'V1'},projectVersions:[{id:'V1',status:'草稿',at:'刚刚',note:'导入 '+file.name}],localFile:{ownerId:id,name:file.name,size:file.size,width,height,url,hash}});
+  Object.assign(asset,{_project:true,author:'我',folder:importCategories[category].path,size:importSize(file.size),updatedAt:Date.now(),colors:[],color:'',origin:{instance:instanceId(),asset:id,version:'V1'},projectVersions:[{id:'V1',status:'草稿',at:'刚刚',note:'导入 '+file.name}],localFile:{ownerId:id,name:file.name,size:file.size,width,height,url,hash}});
   return {hash,asset};
  }catch(error){URL.revokeObjectURL(url);throw error;}
 }

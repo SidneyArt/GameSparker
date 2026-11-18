@@ -51,7 +51,7 @@ let tagGroups={'题材与风格':['森林阵营','自然机械','建筑','场景
 const allTags=()=>[...new Set(Object.values(tagGroups).flat().concat(assets.flatMap(a=>a.tags)))];
 const initialView=new URLSearchParams(location.search).get('view')||'library';
 const thumbnailSize={min:144,default:168,max:300};
-const S={view:initialView==='versions'?'library':initialView,selected:[0],scope:'全部资源',query:'',filters:{tags:[],logic:'all',exclude:[],type:'',status:'',format:'',rating:0,color:'',size:'',comment:''},layout:'grid',thumb:thumbnailSize.default,preview:false,insTab:'info',target:new URLSearchParams(location.search).get('target')||'ssh',teamLayout:'list',version:'V3',tagGroup:'全部标签',zoom:100,rotation:0,annotationTool:'',annotations:[],background:true,pop:null,sort:'recent',saved:[],installations:{local:{running:false,model:'FLUX.1-schnell'},ssh:{running:false,model:'FLUX.1-schnell'}}};
+const S={view:initialView==='versions'?'library':initialView,selected:[0],scope:'全部资源',query:'',filters:defaultAssetFilters(),layout:'grid',thumb:thumbnailSize.default,preview:false,insTab:'info',target:new URLSearchParams(location.search).get('target')||'ssh',teamLayout:'list',version:'V3',tagGroup:'全部标签',zoom:100,rotation:0,annotationTool:'',annotations:[],background:true,pop:null,sort:'recent',saved:[],installations:{local:{running:false,model:'FLUX.1-schnell'},ssh:{running:false,model:'FLUX.1-schnell'}}};
 const editionParam=new URLSearchParams(location.search).get('edition');
 S.experience={bytes:0,aiUsed:0,expiresAt:Date.now()+24*60*60*1000,events:[]};
 const editionSeed={assets:structuredClone(assets),tags:structuredClone(tagGroups),state:structuredClone({...S,pop:null})};
@@ -106,12 +106,29 @@ return `<aside class="navigator"><div class="nav-scroll">${inner}</div><div clas
 function nodeEntry(id,ic,name,desc){return `<div role="button" tabindex="0" class="node-entry ${S.target===id?'active':''}" onclick="setTarget('${id}')"><div class="row">${icon(ic)}<strong>${name}</strong><span class="spacer"></span><i class="status-dot"></i></div><p>${desc}</p></div>`;}
 function toolbar(title,actions=''){return `<div class="content-toolbar"><div class="crumb">森屿计划 <span class="sep">/</span><span>${title}</span></div><span class="spacer"></span>${actions}</div>`;}
 function main(){return S.view==='library'?(S.preview?preview():library()):S.view==='tags'?tagManager():S.view==='team'?team():S.view==='delivery'?projectDelivery():S.view==='godot'?godot():models();}
-function assetHasOpenNotes(asset){
- const prefix=asset.id+':';
- return (asset.id==='AST-0241'&&!S.resolvedVersions?.[prefix+'V4'])||[S.reviewNotes,S.annotationSets].some(store=>Object.entries(store||{}).some(([key,notes])=>key.startsWith(prefix)&&notes.some(note=>!note.resolved)));
+function results({ignoreColor=false}={}){
+ const f=S.filters,query=S.query.trim().toLowerCase(),matches=assetFilterMatcher(f,ignoreColor);
+ const data=assets.map((a,i)=>({a,i})).filter(({a,i})=>{
+  if(S.scope==='未分类'&&a.type!=='未分类')return false;
+  if(S.scope==='未标记'&&a.tags.length)return false;
+  if(S.scope==='我的收藏'&&!a.mark)return false;
+  if(S.scope==='最近添加'&&i<22)return false;
+  if(S.scope==='璃光 · 守林者'&&!a.tags.includes('角色'))return false;
+  if(S.scope==='场景与地形'&&!['Tilemap','2D 场景','3D 场景与道具'].includes(a.type))return false;
+  if(S.scope==='UI 与交互'&&a.type!=='UI 资源')return false;
+  if(query&&![a.name,a.id,a.format,a.type,a.description,a.sourceUrl,...a.tags,assetSourcePath(a,i)].join(' ').toLowerCase().includes(query))return false;
+  if(f.tags.length&&!(f.logic==='all'?f.tags.every(t=>a.tags.includes(t)):f.tags.some(t=>a.tags.includes(t))))return false;
+  if(f.exclude.some(t=>a.tags.includes(t)))return false;
+  if(f.type&&a.type!==f.type)return false;
+  if(f.status&&a.status!==f.status)return false;
+  if(f.format&&a.format!==f.format)return false;
+  if(f.rating&&a.rating<f.rating)return false;
+  return matches(a,i);
+ });
+ if(S.sort==='name')data.sort((x,y)=>x.a.name.localeCompare(y.a.name,'zh'));
+ else data.sort((x,y)=>assetUpdatedAt(y.a,y.i)-assetUpdatedAt(x.a,x.i));
+ return directoryResults(data);
 }
-function conditions(){let f=S.filters;let c=[];if(f.tags.length)c.push(['tags',`标签${f.logic==='all'?'全部':'任一'}：${f.tags.join('、')}`]);if(f.exclude.length)c.push(['exclude','排除：'+f.exclude.join('、')]);for(const [k,n] of [['type','类型'],['status','状态'],['format','格式'],['size','尺寸'],['comment','批注'],['date','更新时间']])if(f[k])c.push([k,n+'：'+f[k]]);if(S.query.trim())c.push(['query','搜索：'+S.query.trim()]);return c.length?`<div class="conditions">${c.map(([key,t])=>`<span class="condition">${esc(t)}<button aria-label="清除${key}" onclick="clearFilter('${key}')">×</button></span>`).join('')}<button class="clear" onclick="clearFilters()">清空筛选</button></div>`:'';}
-function results(){const f=S.filters;let data=assets.map((a,i)=>({a,i})).filter(({a,i})=>{if(S.scope==='未分类'&&a.type!=='未分类')return false;if(S.scope==='未标记'&&a.tags.length)return false;if(S.scope==='我的收藏'&&!a.mark)return false;if(S.scope==='最近添加'&&i<22)return false;if(S.scope==='璃光 · 守林者'&&!a.tags.includes('角色'))return false;if(S.scope==='场景与地形'&&!['Tilemap','2D 场景','3D 场景与道具'].includes(a.type))return false;if(S.scope==='UI 与交互'&&a.type!=='UI 资源')return false;if(S.query&&![a.name,a.id,a.format,a.type,a.description,...a.tags,assetSourcePath(a,i)].join(' ').toLowerCase().includes(S.query.trim().toLowerCase()))return false;if(f.tags.length&&!(f.logic==='all'?f.tags.every(t=>a.tags.includes(t)):f.tags.some(t=>a.tags.includes(t))))return false;if(f.exclude.some(t=>a.tags.includes(t)))return false;if(f.type&&a.type!==f.type)return false;if(f.status&&a.status!==f.status)return false;if(f.format&&a.format!==f.format)return false;if(f.rating&&a.rating<f.rating)return false;if(f.color&&!(a.colors||[a.color]).includes(f.color))return false;if(f.size==='长边 ≥ 2048'){const size=/^(\d+)\s*[×x]\s*(\d+)/i.exec(a.dim);if(!size||Math.max(Number(size[1]),Number(size[2]))<2048)return false;}if(f.comment==='有未解决批注'&&!assetHasOpenNotes(a))return false;if(f.date){const days=f.date==='最近七天'?7:30;if(demoUpdatedAt(a,i)<DEMO_DATE_ANCHOR-days*86400000)return false;}return true;});if(S.sort==='name')data.sort((x,y)=>x.a.name.localeCompare(y.a.name,'zh'));else data.sort((x,y)=>demoUpdatedAt(y.a,y.i)-demoUpdatedAt(x.a,x.i));return directoryResults(data);}
 function resourceContent(){
  const rows=results(),folders=directoryBrowseEntries();
  if(!assets.length&&!directoryScopeActive()&&!assetFilteringActive())return '<div class="empty"><h2>资产库还是空的</h2><button class="primary" onclick="experienceImport()">导入素材</button></div>';
@@ -152,7 +169,7 @@ function setFilter(k,v){S.filters[k]=v;S.view='library';S.preview=false;closePop
 function quickTag(t){if(S.view==='tags'){S.scope='全部资源';S.query='';S.filters=structuredClone(editionSeed.state.filters);}S.filters.tags=[t];S.filters.logic='all';S.view='library';S.preview=false;S.compare=false;S.returnContext=null;if(innerWidth<=760)uiPanels.details=false;closePop();shell();}
 function setQuery(q){const input=document.querySelector('.app-search input'),focused=document.activeElement===input,caret=input?.selectionStart;S.query=q;S.directoryMode='library';S.view='library';S.preview=false;S.compare=false;S.returnContext=null;S.regionDraft=null;closePop();const visible=new Set(results().map(r=>r.i));S.selected=S.selected.filter(i=>visible.has(i));shell();if(focused){const next=document.querySelector('.app-search input');next?.focus();if(next&&caret!==null&&caret!==undefined)next.setSelectionRange(caret,caret);}}
 function clearFilter(k){if(k==='query'){S.query='';}else S.filters[k]=Array.isArray(S.filters[k])?[]:typeof S.filters[k]==='number'?0:'';closePop();shell();}
-function clearFilters(){S.query='';S.filters={tags:[],logic:'all',exclude:[],type:'',status:'',format:'',rating:0,color:'',size:'',comment:'',date:''};S.view='library';S.preview=false;S.compare=false;closePop();shell();}
+function clearFilters(){S.query='';S.filters=defaultAssetFilters();S.view='library';S.preview=false;S.compare=false;closePop();shell();}
 function selectAsset(i,e={}){if(!assets[i])return;if(e.shiftKey){const list=results().map(r=>r.i),q=list.indexOf(i),p=list.indexOf(S.selectionAnchor??S.selected[0]);S.selected=p<0?[i]:list.slice(Math.min(p,q),Math.max(p,q)+1);}else if(e.ctrlKey||e.metaKey){S.selected=S.selected.includes(i)?S.selected.filter(n=>n!==i):[...S.selected,i];S.selectionAnchor=i;}else{S.selected=[i];S.selectionAnchor=i;}S.insTab='info';shell();if(e.type==='keydown')document.querySelector('[data-asset-index="'+i+'"]')?.focus();}
 function setTab(t){S.insTab=t;closePop();shell();}
 function legacy_app_closePreview(){S.preview=false;S.insTab='info';S.annotationTool='';S.compare=false;closePop();shell();document.querySelector('#library-scroll')?.scrollTo(0,S.gridScroll||0);}
@@ -173,8 +190,6 @@ function confirmGodot(){dialog(isStudio()?'在示例工程中更新 V3 → V4':'
 function newTag(){if(!allowProjectWrite())return;dialog('新增团队标签','填写标签名称，新增标签归入游戏用途分组。','创建标签');document.querySelector('.dialog p').insertAdjacentHTML('afterend','<input id="new-tag" placeholder="标签名称" aria-label="新标签名称">');document.querySelector('.dialog .primary').onclick=()=>{if(!allowProjectWrite())return;let t=document.querySelector('#new-tag').value.trim();if(t&&!allTags().includes(t)){tagGroups['游戏用途'].push(t);}document.getElementById('modal').innerHTML='';shell();toast('标签已在原型中创建');};}
 function closePop(){if(S.pop?.mode==='asset-libraries')S.pop.anchor?.setAttribute('aria-expanded','false');S.pop=null;document.getElementById('pop').innerHTML='';}
 function mountPop(anchor,html,width=480){let pop=document.getElementById('pop');let rect=anchor.getBoundingClientRect();const w=Math.min(width,innerWidth-32);pop.innerHTML=`<div class="popover" style="width:${w}px;left:${Math.max(16,Math.min(rect.left,innerWidth-w-16))}px;top:0">${html}</div>`;const panel=pop.firstElementChild;const h=Math.min(panel.getBoundingClientRect().height,innerHeight*.8);panel.style.top=Math.max(16,Math.min(rect.bottom+8,innerHeight-h-16))+'px';}
-function openFilter(key,anchor){S.pop={mode:'filter',key,anchor};if(key==='tags'){S.pop.draft=[...S.filters.tags];S.pop.exclude=[...S.filters.exclude];S.pop.logic=S.filters.logic;drawTagsPop();return;}const options={type:['全部',...typeNames],status:['全部','草稿','制作中','待评审','待修改','已通过','已发布'],format:['全部',...new Set(assets.map(a=>a.format))],rating:['不限','3 星及以上','4 星及以上','5 星'],color:['不限','绿色','金色','蓝色','灰色','米色','棕色'],size:['不限','长边 ≥ 2048'],comment:['不限','有未解决批注'],date:['不限','最近七天','最近一个月']}[key]||[];mountPop(anchor,`<div class="popover-head">设置过滤条件<button class="icon-only" onclick="closePop()">×</button></div>${options.map((o,i)=>`<div class="option" onclick="applySimpleFilter('${key}',${i},'${o}')"><i class="status-dot ${i?'ok':''}"></i>${o}</div>`).join('')}`,300);}
-function applySimpleFilter(key,index,val){if(key==='date'){S.filters.date=index===0?'':val;closePop();shell();toast('已按示例更新日期筛选：'+val);return;}S.filters[key]=index===0?(key==='rating'?0:''):key==='rating'?index+2:val;closePop();shell();}
 function drawTagsPop(){
  const p=S.pop;if(!p)return;
  const editing=p.mode==='edit',q=p.query||'',title=editing?(S.selected.length>1?'批量添加／移除标签':'编辑资源标签'):'按标签过滤';
@@ -334,7 +349,7 @@ async function importManifest(payload){
   if(S.edition!==targetEdition)throw Error('预览环境已切换，请在目标环境重新导入');
   const existing=new Set(assets.map(a=>a.originKey).filter(Boolean)),incoming=[];
   for(const r of checked){const originKey=payload.sourceInstanceId+':'+r.sourceId+':'+r.sourceVersion+':'+r.sha256;if(existing.has(originKey))continue;existing.add(originKey);const a=mk('PKG-'+prototypeUuid().slice(0,8).toUpperCase(),r.name,r.kind,r.type,r.format,'V1','草稿',[...r.tags],r.dim,r.rating);a.originKey=originKey;a.origin={instance:payload.sourceInstanceId,asset:r.sourceId,version:r.sourceVersion};a.size='JSON 元数据（原型清单）';a.description='手动导入候选 · 来源 '+payload.sourceInstanceId+' / '+r.sourceId+' '+r.sourceVersion;incoming.push(a);}
-  if(!incoming.length)return 0;const incomingBytes=new TextEncoder().encode(JSON.stringify(incoming)).length;assertProjectWrite(incomingBytes,false);const first=assets.length;incoming.forEach(a=>{a._project=true;a.projectVersions=[{id:'V1',status:'草稿',at:'刚刚',note:'手动导入示例清单'}];});if(isStudio())S.experience.bytes+=incomingBytes;assets.push(...incoming);S.view='library';S.preview=false;S.scope='全部资源';S.query='';S.filters=structuredClone(editionSeed.state.filters);S.selected=[first];S.insTab='info';shell();return incoming.length;
+  if(!incoming.length)return 0;const incomingBytes=new TextEncoder().encode(JSON.stringify(incoming)).length;assertProjectWrite(incomingBytes,false);const first=assets.length;const updatedAt=Date.now();incoming.forEach(a=>{a._project=true;a.updatedAt=updatedAt;a.projectVersions=[{id:'V1',status:'草稿',at:'刚刚',note:'手动导入示例清单'}];});if(isStudio())S.experience.bytes+=incomingBytes;assets.push(...incoming);S.view='library';S.preview=false;S.scope='全部资源';S.query='';S.filters=structuredClone(editionSeed.state.filters);S.selected=[first];S.insTab='info';shell();return incoming.length;
 }
 
 
