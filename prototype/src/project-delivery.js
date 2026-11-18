@@ -48,7 +48,7 @@ function linkedProjectOptions() {
 function selectLinkedProject(engine) {
  const state=linkedProjectState();
  if(!state.projects.some(project=>project.engine===engine)||state.engine===engine)return;
- Object.assign(state,{engine,mapping:null,selection:[],checked:null,tab:'plan',approval:null});
+ Object.assign(state,{engine,mapping:null,selection:[],checked:null,tab:'plan'});
  shell();
 }
 
@@ -73,6 +73,7 @@ function directoryModeControl() {
 }
 
 function linkedDirectoryContent() {
+ if(svnPilotLibrary())return '<div class="linked-directory-tree"><button class="linked-directory-row active" onclick="openSvnPilotAsset()">'+icon('link')+'<span>Regular_07.png</span></button></div>';
  const project=linkedProject(),state=linkedProjectState();
  return `<label class="linked-project-picker">链接项目<select aria-label="链接项目" onchange="selectLinkedProject(this.value)">${linkedProjectOptions()}</select></label>
  <div class="linked-directory-tree">${project.mappings.map(mapping=>`<button class="linked-directory-row ${state.mapping===mapping.id?'active':''}" data-id="${esc(mapping.id)}" aria-pressed="${state.mapping===mapping.id}" title="${esc(mapping.target)}" onclick="selectProjectMapping(this.dataset.id)">
@@ -89,6 +90,7 @@ function selectProjectMapping(id) {
 }
 
 function linkedDirectoryOverview() {
+ if(svnPilotLibrary())return svnPilotMappingView();
  const project=linkedProject(),state=linkedProjectState(),profile=engineDeliveryProfiles[project.engine];
  const mappings=project.mappings.filter(mapping=>!state.mapping||state.mapping===mapping.id);
  return toolbar(esc(project.name),'<button onclick="openProjectDelivery()">'+icon('upload')+'准备交付</button>')+
@@ -137,16 +139,15 @@ function saveProjectMapping(id) {
  closeDialog();shell();
 }
 
-function approvedDeliveryVersions() {
- return teamItems().filter(row=>row.status==='已通过').map(row=>{
-  const asset=assets[row.index];
-  return {key:row.review.key,index:row.index,asset,version:row.version,source:assetDirectoryPath(asset)};
- });
+function publishedDeliveryVersions() {
+ return assets.flatMap((asset,index)=>asset.status==='已发布'?[{
+  key:teamKey(index,asset.version),index,asset,version:asset.version,source:assetDirectoryPath(asset),
+ }]:[]);
 }
 
 function deliveryRows() {
  const project=linkedProject(),profile=engineDeliveryProfiles[project.engine];
- return approvedDeliveryVersions().map(row=>{
+ return publishedDeliveryVersions().map(row=>{
   const mapping=project.mappings.filter(item=>directoryContains(item.source,row.asset)).sort((a,b)=>b.source.length-a.source.length)[0];
   const format=row.asset.format.toUpperCase();
   const filename=row.asset.id.toLowerCase().replaceAll('-','_')+'.'+(project.engine==='unreal'?'uasset':format.toLowerCase());
@@ -157,33 +158,11 @@ function deliveryRows() {
  });
 }
 
-function openProjectDelivery(index,version) {
+function openProjectDelivery() {
  const state=linkedProjectState();
  state.tab='plan';
- state.approval=null;
- if(index!==undefined){
-  const key=teamKey(index,version);
-  const row=deliveryRows().find(row=>row.key===key);
-  if(!row)return;
-  const record=state.records.find(record=>record.engine===state.engine&&record.assets.some(file=>file.reviewKey===key));
-  state.tab=record?'records':'plan';
-  state.selection=record||row.issue?[]:[key];
-  state.checked=null;
- }
  S.agentOverlay=false;
  setView('delivery');
-}
-
-function submitApprovedVersion(key) {
- const state=linkedProjectState(),row=deliveryRows().find(item=>item.key===key);
- state.selection=[];
- state.checked=null;
- const record=row&&!row.issue?saveDeliveryPlan(linkedProject(),[row]):null;
- state.approval={key,recordId:record?.id};
- state.tab=record?'records':'plan';
- S.agentOverlay=false;
- setView('delivery');
- document.querySelector('.linked-content').scrollTop=0;
 }
 
 function toggleDeliveryVersion(key,selected) {
@@ -200,14 +179,14 @@ function toggleDeliveryVersion(key,selected) {
 function deliverySelection() {
  const state=linkedProjectState(),rows=deliveryRows().filter(row=>state.selection.includes(row.key));
  const targets=rows.map(row=>row.target.toLowerCase());
- const issue=rows.length!==state.selection.length?'所选版本已失去评审资格。':
+ const issue=rows.length!==state.selection.length?'资产库已更新，请重新选择已入库版本。':
   rows.find(row=>row.issue)?.issue||(new Set(targets).size!==targets.length?'多个资源指向同一目标文件。':'');
  return {rows,issue};
 }
 
 function deliveryFiles(rows) {
  return rows.map(row=>({
-  assetId:row.asset.id,version:row.version,reviewKey:row.key,format:row.format,
+  assetId:row.asset.id,version:row.version,format:row.format,
   sourceDirectory:row.source,target:row.target,mappingId:row.mapping.id,
  }));
 }
@@ -259,6 +238,7 @@ function viewProjectDelivery(id) {
 }
 
 function projectDelivery() {
+ if(svnPilotLibrary())return svnPilotDeliveryView();
  const state=linkedProjectState(),project=linkedProject(),profile=engineDeliveryProfiles[project.engine];
  const rows=deliveryRows(),picked=deliverySelection(),ready=state.checked&&!picked.issue;
  const primary=ready?'<button class="primary" onclick="saveProjectDelivery()">保存 SVN 提交方案</button>':
@@ -270,17 +250,11 @@ function projectDelivery() {
   <span class="spacer"></span><select aria-label="交付目标项目" onchange="selectLinkedProject(this.value)">${linkedProjectOptions()}</select>
  </div>`;
  const records=state.records.filter(record=>record.engine===project.engine);
- const approved=rows.find(row=>row.key===state.approval?.key);
- const recordId=state.approval?.recordId;
- const outcome=approved&&(recordId||approved.issue)?`<p class="${recordId?'delivery-pass':'delivery-issue'}" role="status">
-  ${esc(approved.asset.name)} ${esc(approved.version)} 已通过评审。${recordId?`已生成 ${esc(recordId)}，等待执行 SVN 提交。`:`暂无法交付：${esc(approved.issue)}。`}
- </p>`:'';
  const content=state.tab==='records'?projectDeliveryRecords(records):projectDeliveryTable(rows,state.selection);
  return header+tabs+`<div class="workspace-body linked-content">
   <div class="linked-summary"><strong>${esc(profile.name)} · SVN 示例</strong><span class="muted">${esc(project.repositoryPath)}</span></div>
   <p class="linked-engine-note">${esc(profile.importHint)}</p>
-  ${outcome}
-  ${ready&&state.tab==='plan'?'<p class="delivery-pass" role="status">评审状态、格式和映射路径检查通过，可以保存提交方案。</p>':''}
+  ${ready&&state.tab==='plan'?'<p class="delivery-pass" role="status">版本、格式和映射路径检查通过，可以保存提交方案。</p>':''}
   ${content}
   <div class="delivery-secondary"><button class="small-link" onclick="showLinkedProjectDirectory()">${icon('link')}管理目录映射</button>
  ${project.engine==='godot'?'<button class="small-link" aria-label="Godot 桥接" onclick="setView(\'godot\')">Godot 导入示例</button>':''}
@@ -290,7 +264,7 @@ function projectDelivery() {
 }
 
 function projectDeliveryTable(rows,selected) {
- if(!rows.length)return '<div class="empty"><h3>暂无通过评审的版本</h3><button class="outline" onclick="setView(\'team\')">前往评审</button></div>';
+ if(!rows.length)return '<div class="empty"><h3>暂无已入库版本</h3><button class="outline" onclick="setView(\'library\')">返回资产库</button></div>';
  return `<div class="delivery-list">${rows.map(row=>`<article class="delivery-row">
   <label class="delivery-version">
    <input type="checkbox" aria-label="选择交付 ${esc(row.asset.name)} ${esc(row.version)}" ${selected.includes(row.key)?'checked':''} ${row.issue?'disabled':''} data-key="${esc(row.key)}" onchange="toggleDeliveryVersion(this.dataset.key,this.checked)">

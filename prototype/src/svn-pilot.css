@@ -1,0 +1,30 @@
+.svn-pilot-panel {
+  display: grid;
+  align-items: start;
+  justify-items: stretch;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 10px;
+  border: 1px solid var(--studio-edge);
+  border-radius: 8px;
+  background: #ffffff04;
+}
+.svn-pilot-heading, .svn-pilot-actions, .svn-pilot-draft {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.svn-pilot-heading { justify-content: space-between; }
+.svn-pilot-actions { flex-wrap: wrap; }
+.svn-pilot-panel .info-row { margin: 0; }
+.svn-pilot-panel button { justify-self: start; }
+.svn-pilot-panel button.icon-only { min-width: 28px; width: 28px; min-height: 28px; height: 28px; padding: 5px; }
+.svn-pilot-target { display: grid; gap: 7px; border-top: 1px solid var(--studio-edge); padding-top: 8px; }
+.svn-pilot-target .badge { justify-self: start; }
+.svn-pilot-draft { min-width: 0; }
+.svn-pilot-draft img { flex: none; width: 42px; height: 42px; object-fit: contain; image-rendering: pixelated; background: #1f2228; }
+.svn-pilot-draft > div { display: grid; gap: 2px; font-size: 12px; }
+.svn-pilot-draft button { justify-self: start; padding-inline: 0; }
+.svn-pilot-form { display: grid; gap: 10px; }
+.svn-pilot-form .team-form-error:empty { display: none; }
+.linked-content > .svn-pilot-panel { max-width: 540px; }

@@ -100,13 +100,18 @@ async function main(){
    await page.locator('.info-tabs').getByRole('button',{name:'版本',exact:true}).click();await click('查看V3版本');await page.locator('.info-tabs').getByRole('button',{name:'批注',exact:true}).click();ok(await page.locator('.comment').filter({hasText:'精简版验收：当前版本意见'}).count()===0,'Comments leaked into another version');
    await page.locator('.info-tabs').getByRole('button',{name:'版本',exact:true}).click();await click('与当前版对比');await click('叠加');await page.getByLabel('右侧透明度').fill('30');ok(await page.locator('.overlay-right').evaluate(e=>getComputedStyle(e).opacity)==='0.3','Comparison overlay broken');
   });
-  await test('Team list supports submit, return, resubmit and approve against one concrete version',async()=>{
+  await test('Optional review keeps its history and leaves publication and delivery to explicit actions',async()=>{
    await click('评审');ok(await page.getByRole('button',{name:'协作看板',exact:true}).count()===0&&await page.getByLabel('协作类型筛选').count()===0,'Removed team controls remain');
    const index=await page.evaluate(()=>teamItems().find(x=>teamCanSubmit(x)&&x.check==='清单齐全'&&assets[x.index].status!=='已发布').index);
    await page.locator('[data-team-index="'+index+'"]').click();await page.locator('.main').getByRole('button',{name:'发起评审',exact:true}).click();await page.getByLabel('评审提交说明').fill('检查精简列表中的版本评审');await click('提交评审示例');
    await click('退回修改');await click('填写退回意见');await page.getByLabel('评审意见').fill('请调整边缘留白后再提交');await click('确认退回');ok(await page.locator('.inspector').innerText().then(t=>t.includes('待修改')),'Return decision missing');
    await page.locator('.main').getByRole('button',{name:'发起评审',exact:true}).click();await page.getByLabel('评审提交说明').fill('再次提交本演示版本');await click('提交评审示例');await click('通过评审');await page.getByLabel('评审意见').fill('规格和边缘均已核对');await click('确认通过');
-   ok(await page.evaluate(index=>S.view==='delivery'&&teamItems().some(row=>row.index===index&&row.status==='已通过'&&row.review.events.length===4),index),'Review sequence was not retained');
+   ok(await page.evaluate(index=>S.view==='team'&&teamItems().some(row=>row.index===index&&row.status==='已通过'&&row.review.events.length===4)&&
+    !deliveryRows().some(row=>row.index===index)&&linkedProjectState().records.length===0,index),'Review approval published a draft or lost its history');
+   await click('返回资产库');
+   ok(await page.evaluate(index=>S.view==='library'&&S.selected[0]===index,index),'Approved draft cannot be opened from the asset library');
+   await click('交付');
+   ok(await page.getByRole('checkbox',{name:'选择交付 苔原地形 · Tileset V3',exact:true}).isEnabled(),'Published asset still requires review for delivery');
   });
   await test('Godot fixed-version plan can be checked, confirmed and downloaded',async()=>{
    await click('交付');await click('Godot 桥接');await click('检查所选资源');await click('确认交付方案');await click('确认方案（原型）');const data=await downloadFrom(()=>click('下载方案 JSON'));

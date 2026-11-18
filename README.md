@@ -23,11 +23,19 @@
 
 Agent 支持选中或拖入引用。浏览器读取文件，按需求调整图片尺寸、输出 PNG 并复检。结果直接出现在对话里，工具记录可展开查看。图片可存为候选并按版本送审。产品方案中的内置 Agent 使用 Pi 内核，原型目前使用浏览器本地工具。
 
-内置版本库管理资产原件和候选。评审支持列表、网格与双击批注。确认通过会将固定版本直接送入当前链接项目的交付流程，检查通过即生成待执行的 SVN 提交方案。比赛首版优先验收 Godot，Unity 和 Unreal 提供配置预览。由私有服务执行实际导入与 SVN 提交，并以仓库 revision 确认交付。代码及设计文档使用 Git。
+资产库是草稿和确认提交的入口。评审可选，结果跟随具体草稿版本。交付按已入库版本选择。Tiny Swords 的一张 PNG 已接入真实 SVN 提交和 Godot 手动同步，其他工作区的交付方案和 Unity、Unreal 入口用于预览。代码及设计文档使用 Git。
 
 DGX 私有部署的设计包含长期版本库、本机与 SSH 模型安装、项目权限、ACP 和 Godot 插件。手动交付包用于在项目间交换资源。
 
-可直接拖入 PNG、JPEG 或 WebP，在当前页面会话内查重、查看原图和批注。刷新或关闭后会清除图片。交付功能下载版本与路径的 JSON 清单。AI 推理、模型安装、SSH 连接、长期存储和引擎写入仍属于正式版实施范围。
+可直接拖入 PNG、JPEG 或 WebP，在当前页面会话内查重、查看原图和批注。普通原型素材按页面会话保存。Tiny Swords SVN 试点的草稿与提交保存在 DGX3。
+
+### Tiny Swords 单机 SVN 试点
+
+在 DGX3 的个人预览点项目名，选择 **Tiny Swords · SVN 试点**。从 `Regular_07.png` 的资源详情选择「保存 PNG 草稿」，提交说明填写后再点「确认提交资产库」。通过 Agent 处理这张图也可以保存为 SVN 草稿。评审可选，页面会话中的批注跟随草稿。入库后可在详情或交付页确认同步到 Godot，并取得工程 SVN 提交号。
+
+预览服务在 DGX3 使用两个独立的 SVN 仓库。状态目录由 `GAMESPARKER_SVN_PILOT_ROOT` 指定，使用 `GAMESPARKER_SVN`、`GAMESPARKER_SVNADMIN` 和 `GAMESPARKER_GODOT` 配置可执行文件。当前试点目录是 `~/.local/state/gamesparker/svn-pilot`，含 `assets.svn` 和 `godot.svn`。同步在独立工作副本中校验同一版 PNG、Godot 场景引用和导入配置，只在验证通过后提交工程。源图路径和工程采用版本可在已链接项目中查看。
+
+需要在 DGX3 检查工程时，可用 SVN 检出 `file://$HOME/.local/state/gamesparker/svn-pilot/godot.svn/trunk` 并打开 `project.godot`。后续更新使用同一工作副本的 `svn update`。
 
 ## 维护与验证
 
@@ -43,6 +51,8 @@ node prototype/single-brand-check.cjs
 ```
 
 验证需 Playwright 与 Chrome，可用 `GAMESPARKER_PLAYWRIGHT` 指定已安装的 Playwright 包目录。结果写入 `prototype/.qa/`。
+
+`prototype/svn-pilot-check.cjs` 通过浏览器提交一版 PNG 并手动同步。运行时为 `GAMESPARKER_SVN_TEST_URL` 指定 DGX3 上准备验收的试点预览地址。
 
 当前界面截图见 [设计文档](docs/GameSparker%20设计文档.md)。回归检查覆盖素材导入、候选与评审、Godot 交付、模型安装计划及桌面和窄屏布局。
 

@@ -27,7 +27,7 @@ function librarySwitchMenu(anchor){
  S.pop={mode:'asset-libraries',anchor};
  anchor.setAttribute('aria-expanded','true');
  mountPop(anchor,`<div class="popover-head">切换项目<button class="icon-only" aria-label="关闭资产库切换" onclick="closePop()">×</button></div>
-  <div class="library-switch-list">${list}</div>
+  <div class="library-switch-list">${list}${svnPilotAssetId?'<button class="option library-switch-option" onclick="openSvnPilotAsset()">'+icon('folder')+'<span><strong>Tiny Swords · SVN 试点</strong><small>Regular_07.png</small></span></button>':''}</div>
   <button class="option library-switch-create" onclick="newAssetLibraryDialog()">${icon('plus')}新建资产库</button>`,260);
 }
 
@@ -71,7 +71,9 @@ function openAssetLibrary(id){
  for(const key of Object.keys(S))delete S[key];
  Object.assign(S,next.state,{agentCollapsed,agentOverlay,detailDockInitialized:true});
  Object.assign(uiPanels,next.panels);
+ applySvnPilotSnapshot();
  shell(next);
+ if(svnPilotLibrary())refreshSvnPilot();
  const toggle=document.querySelector('[data-library-switch]');
  if(toggle?.getClientRects().length)toggle.focus({preventScroll:true});
 }

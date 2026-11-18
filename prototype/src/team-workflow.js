@@ -4,7 +4,10 @@ function teamState(){
  return S.teamWorkflow;
 }
 
-function teamKey(index,version){return assets[index].id+'@'+version;}
+function teamKey(index,version){
+ const asset=assets[index],draft=asset.projectVersions?.find(item=>item.id===version)?.draftId;
+ return asset.id+'@'+version+(draft?'@'+draft:'');
+}
 
 function teamRecord(index,version){
  const state=teamState(),seed=teamRows.find(r=>r[7]===index&&r[2]===version),key=teamKey(index,version);
@@ -20,6 +23,11 @@ function teamItems(){
  };
  const candidates=[];
  assets.forEach((asset,index)=>{
+  if(isSvnPilotAsset(asset)){
+   const draft=asset.projectVersions?.find(version=>version.draftId);
+   if(draft)candidates.push(item(index,draft.id,asset.author||'林青','清单齐全'));
+   return;
+  }
   if(!asset._project)return;
   const owner=teamRows.find(row=>assets[row[7]].id===asset.origin?.asset)?.[4]||asset.author||'林青';
   for(const v of [...(asset.projectVersions||[])].reverse())candidates.push(item(index,v.id,owner,asset.type==='Tilemap'?'缺少配置':'清单齐全'));
@@ -90,7 +98,7 @@ function teamNavigator(){
 
 function teamNavigate(status='',owner='',reviewer=''){teamState().filters={status,owner,reviewer,type:''};S.view='team';S.preview=false;uiPanels.navigation=false;shell();}
 
-function teamHelp(){openExperienceDialog('协作流程说明','<ol class="team-help"><li>制作人提交一个明确版本，先核对交付清单。</li><li>双击版本查看大图，写意见或添加标记。</li><li>退回后修改为新候选，再发起评审；旧记录保留。</li><li>通过后自动提交到当前链接项目的交付流程。</li></ol><p class="layout-note">当前为界面流程演示，交付方案保存在此原型会话。</p>');}
+function teamHelp(){openExperienceDialog('协作流程说明','<ol class="team-help"><li>在资产库制作并保存草稿，按需发起评审。</li><li>双击版本查看大图，写意见或添加标记。</li><li>评审结束后回到资产库确认提交。已入库版本可手动同步到链接项目。</li></ol><p class="layout-note">评审记录保存在此页面会话。</p>');}
 
 function team(){
  const items=teamItems(),rows=teamFiltered(),f=teamState().filters,current=teamSelected();
@@ -126,7 +134,7 @@ function teamInspector(){
  if(!r)return `<aside class="inspector"><header class="info-head">评审详情</header><div class="inspector-empty">${icon('chat')}<h3>选择一个资源版本</h3></div></aside>`;
  const rev=r.review,history=rev.events.slice().reverse();
  const actions=r.status==='待评审'?`<footer class="info-actions"><button class="outline" onclick="teamDecisionDialog('return')">退回修改</button><button class="primary" onclick="teamDecisionDialog('approve')">通过评审</button></footer>`:
-  r.status==='已通过'?`<footer class="info-actions"><button class="outline" onclick="openProjectDelivery(${r.index},'${esc(r.version)}')">查看交付</button></footer>`:'';
+  r.status==='已通过'?`<footer class="info-actions"><button class="outline" onclick="teamReturnToAsset(${r.index})">返回资产库</button></footer>`:'';
  return `<aside class="inspector" tabindex="-1"><header class="info-head"><span>版本评审</span>${statusBadge(r.status)}</header>
  <div class="info-scroll"><button class="team-detail-art team-preview-open" aria-label="大图预览 ${esc(r.version)}" onclick="teamOpenAsset(${r.index})">${versionArtwork(assets[r.index],r.index,r.version)}<span>${icon('expand')}大图预览</span></button><div class="info-name">${esc(r.name)}</div>
  <div class="info-meta">${esc(r.version)} · ${esc(r.type)}</div>
@@ -168,7 +176,7 @@ function teamSubmitReview(index,version){
 
 function teamEvent(rev,action,note,actor='林青'){
  const state=teamState(),event={id:++state.sequence,key:rev.key,version:rev.version,action,note,actor,time:new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})};
- const a=assets[rev.index],v=a._project&&a.projectVersions?.find(record=>record.id===rev.version);
+ const a=assets[rev.index],v=a.projectVersions?.find(record=>record.id===rev.version&&(a._project||record.draftId));
  if(v){v.status=rev.status;if(a.version===rev.version)a.status=rev.status;}
  rev.events.push(event);state.events.push(event);
  return event;
@@ -216,7 +224,7 @@ function teamDecisionDialog(action){
  const regions=returning?teamDecisionRegions(r):[];
  const title=returning?'退回修改':'确认通过评审';
  const followup=returning?`<p class="layout-note">${regions.length?'随退回记录附上标记 '+regions.join('、')+'。':'可先在画布上标记位置，也可直接填写整体意见。'}</p>`:
-  `<p class="layout-note">通过后自动提交到 ${esc(linkedProject().name)}。交付页会显示提交方案或需要处理的问题。</p>`;
+  '<p class="layout-note">通过后会记录评审结果。回到资产库可确认提交。</p>';
  const draft=returning?S.returnContext.decisionNote||'':'';
  openExperienceDialog(title,`<div class="team-decision-target"><strong>${esc(r.name)}</strong><span>${esc(r.version)} · ${esc(r.review.reviewer)}</span></div>
  <label class="team-field">评审意见<textarea id="team-decision-note" aria-label="评审意见" ${returning?'oninput="S.returnContext.decisionNote=this.value"':''} placeholder="${returning?'写明需要修改的内容与期望结果':'记录通过依据与检查范围'}">${esc(draft)}</textarea></label>
@@ -244,12 +252,24 @@ function teamConfirmDecision(action,key){
  const event=teamEvent(rev,action==='approve'?'通过评审':'退回修改',note,rev.reviewer);
  closeDialog();
  if(action==='approve'){
-  submitApprovedVersion(key);
+  if(S.preview)closePreview();else shell();
+  toast(rev.version+' 已通过评审');
   return true;
  }
  event.regions=teamDecisionRegions(row);
  if(S.preview)closePreview();else shell();
  toast(rev.version+' 已记录退回意见（演示）');return true;
+}
+
+function teamReturnToAsset(index){
+ const asset=assets[index];
+ if(!asset)return;
+ if(isSvnPilotAsset(asset)){openSvnPilotAsset();return;}
+ S.scope='全部资源';S.query='';S.filters=defaultAssetFilters();S.directoryMode='library';
+ setView('library');
+ selectAsset(index);
+ uiPanels.details=true;shell();
+ document.querySelector('[data-asset-index="'+index+'"]')?.scrollIntoView({block:'nearest'});
 }
 
 function teamOpenAsset(index,returning=false,version=teamState().versions[index],marking=returning){

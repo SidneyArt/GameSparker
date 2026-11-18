@@ -129,21 +129,22 @@ function assetInfo(){
  const a=contextAsset();return `${!S.preview?`<button class="ins-preview preview-open" aria-label="预览所选资源" onclick="openPreview(${S.selected[0]})">${artwork(a,S.selected[0])}</button>`:''}
  ${assetColorStrip(active(),a.version)}
  <div class="info-name focused-resource-name"><span>${esc(a.name)}</span><button class="icon-only fav ${a.mark?'on':''}" aria-label="收藏资源" title="收藏资源" aria-pressed="${!!a.mark}" onclick="toggleFavorite(${S.selected[0]})">${icon('bookmark')}</button></div><div class="info-meta">${a.format}<span>·</span>${a.version}<span class="spacer"></span>${statusBadge(a.status)}</div>
+ ${isSvnPilotAsset(a)?svnPilotPanel():''}
  <div class="info-label">标签</div><div class="tag-chips">${a.tags.map(t=>`<button class="tag-chip" data-tag="${esc(t)}" aria-label="按标签${esc(t)}查找" title="查找同标签资源" onclick="quickTag(this.dataset.tag)">${esc(t)}</button>`).join('')}<button class="tag-add" onclick="openTagEditor(this)">＋ 添加标签</button></div>
  <div class="info-label">描述</div><textarea class="info-description" aria-label="资源描述" placeholder="添加资源描述" onchange="editDescription(this.value)">${esc(a.description)}</textarea>
 
  <details class="detail-group"><summary>文件信息</summary><div class="asset-source-path">${esc(assetSourcePath(a,S.selected[0]))}</div>${[['尺寸／规格',a.dim],['大小',a.size],['更新时间',assetCalendarDate(assetUpdatedAt(a,S.selected[0]))],['负责人',a.author],['资源 ID',a.id]].map(([k,v])=>`<div class="info-row"><span>${k}</span><span class="value">${esc(v)}</span></div>`).join('')}</details>
- <details class="detail-group"><summary>来源与引用</summary>${assetSourceLinkForm(a)}<div class="info-row"><span>版本存储</span><span>内置版本库</span></div><button class="small-link" onclick="assetBindings()">查看引用关系</button></details>`;
+ <details class="detail-group"><summary>来源与引用</summary>${assetSourceLinkForm(a)}<div class="info-row"><span>版本存储</span><span>${isSvnPilotAsset(a)?'资产库 SVN':'内置版本库'}</span></div><button class="small-link" onclick="assetBindings()">查看引用关系</button></details>`;
 }
 
 function compareDetail(){
  const a=active(),records=resourceVersions(),right=S.compareRight||a.version,mode=S.compareMode||'side';
  const select=(side,value)=>`<select aria-label="${side==='left'?'左侧版本':'右侧版本'}" onchange="setCompareVersion('${side}',this.value)">${records.map(r=>`<option value="${r[0]}" ${r[0]===value?'selected':''}>${r[0]} · ${r[1]}</option>`).join('')}</select>`;
- const visual=v=>artwork(a,S.selected[0],['V2','V3'].includes(v)?3:4);
+ const visual=v=>versionArtwork(a,S.selected[0],v);
  return toolbar(esc(a.name)+' / 版本对比',`<button onclick="S.compare=false;shell()">返回预览</button><button onclick="closePreview()">${detailBackLabel()}</button>`)+
- `<div class="compare-controls">${select('left',S.version)}<button class="icon-only" aria-label="交换版本" onclick="swapCompareVersions()">⇄</button>${select('right',right)}<span class="spacer"></span><button class="${mode==='side'?'active':''}" onclick="S.compareMode='side';shell()">并排</button><button class="${mode==='overlay'?'active':''}" onclick="S.compareMode='overlay';shell()">叠加</button><button onclick="restoreDraftDialog()">基于左侧恢复</button></div>
+ `<div class="compare-controls">${select('left',S.version)}<button class="icon-only" aria-label="交换版本" onclick="swapCompareVersions()">⇄</button>${select('right',right)}<span class="spacer"></span><button class="${mode==='side'?'active':''}" onclick="S.compareMode='side';shell()">并排</button><button class="${mode==='overlay'?'active':''}" onclick="S.compareMode='overlay';shell()">叠加</button>${isSvnPilotAsset(a)?'':'<button onclick="restoreDraftDialog()">基于左侧恢复</button>'}</div>
  ${mode==='overlay'?`<div class="compare-opacity"><label>右侧透明度 <input aria-label="右侧透明度" type="range" min="0" max="100" value="${S.compareOpacity??50}" oninput="S.compareOpacity=+this.value;document.querySelector('.overlay-right').style.opacity=this.value/100"></label></div>`:''}
- <div class="compare-area ${mode==='overlay'?'is-overlay':''}" id="compare-area"><section class="compare-half"><div class="compare-label">${S.version} · 左侧</div><div class="compare-art">${visual(S.version)}</div></section><section class="compare-half overlay-right" ${mode==='overlay'?`style="opacity:${(S.compareOpacity??50)/100}"`:''}><div class="compare-label">${right} · 右侧</div><div class="compare-art">${visual(right)}</div></section></div><div class="main-foot">${S.version} ↔ ${right}<span class="spacer"></span>示意图对比 · 恢复会创建新候选</div>`;
+ <div class="compare-area ${mode==='overlay'?'is-overlay':''}" id="compare-area"><section class="compare-half"><div class="compare-label">${S.version} · 左侧</div><div class="compare-art">${visual(S.version)}</div></section><section class="compare-half overlay-right" ${mode==='overlay'?`style="opacity:${(S.compareOpacity??50)/100}"`:''}><div class="compare-label">${right} · 右侧</div><div class="compare-art">${visual(right)}</div></section></div><div class="main-foot">${S.version} ↔ ${right}${isSvnPilotAsset(a)?'':'<span class="spacer"></span>恢复会创建新候选'}</div>`;
 }
 
 function setCompareVersion(side,v){const left=S.version,right=S.compareRight||active().version;if((side==='left'&&v===right)||(side==='right'&&v===left)){toast('请选择两个不同版本');shell();return false;}if(!resourceVersions().some(r=>r[0]===v))return false;if(side==='left'){S.version=v;S.previewVersion=v;loadAnnotations();}else S.compareRight=v;shell();return true;}
@@ -202,7 +203,22 @@ function submitReviewNote(){const key=versionKey(),text=(document.getElementById
 
 function toggleReviewNote(i){const n=S.reviewNotes?.[versionKey()]?.[i];if(n){n.resolved=!n.resolved;shell();}}
 
-function versionPanel(){const a=active(),viewed=currentVersion(),right=S.compareRight||a.version,records=resourceVersions();return `<div class="info-name">${esc(a.name)}</div><div class="version-actions"><button class="outline" onclick="versionDraftDialog()">${icon('upload')}新增版本</button>${records.length>1?`<button class="primary" onclick="startComparison()">${S.compare?'退出对比':'与当前版对比'}</button>`:''}</div><div class="version-context">${S.compare?`对比 ${S.version} ↔ ${right}`:`正在查看 ${viewed}`}</div>${records.map(r=>{const chosen=S.compare?[S.version,right].includes(r[0]):r[0]===viewed;return `<div class="detail-version ${chosen?'active':''}" role="button" tabindex="0" aria-label="查看${r[0]}版本" onclick="chooseVersion('${r[0]}')" onkeydown="if(event.key==='Enter')chooseVersion('${r[0]}')"><div class="row"><div class="version-thumb">${artwork(a,S.selected[0],['V2','V3'].includes(r[0])?3:4)}</div><div><strong>${r[0]}</strong><div class="tiny muted">${r[1]}</div></div><span class="spacer"></span>${S.compare&&chosen?`<span class="badge">${r[0]===right?'右侧':'左侧'}</span>`:''}</div><p>${esc(r[3])}</p><div class="tiny muted">${a.author} · ${r[2]}</div>${!S.compare&&chosen&&r[0]!==a.version?`<button class="small-link" onclick="event.stopPropagation();restoreDraftDialog()">基于 ${r[0]} 恢复新候选</button>`:''}</div>`;}).join('')}`;}
+function versionPanel(){
+ const a=active(),viewed=currentVersion(),right=S.compareRight||a.version,records=resourceVersions(),pilot=isSvnPilotAsset(a);
+ const create=pilot?'openSvnPilotDraftDialog()':'versionDraftDialog()';
+ return `<div class="info-name">${esc(a.name)}</div>
+ <div class="version-actions"><button class="outline" onclick="${create}">${icon('upload')}${pilot?'保存 PNG 草稿':'新增版本'}</button>
+ ${records.length>1?`<button class="primary" onclick="startComparison()">${S.compare?'退出对比':'与当前版对比'}</button>`:''}</div>
+ <div class="version-context">${S.compare?`对比 ${esc(S.version)} ↔ ${esc(right)}`:`正在查看 ${esc(viewed)}`}</div>
+ ${records.map(([id,status,date,note])=>{
+  const chosen=S.compare?[S.version,right].includes(id):id===viewed;
+  return `<div class="detail-version ${chosen?'active':''}" role="button" tabindex="0" aria-label="查看${esc(id)}版本" data-version="${esc(id)}" onclick="chooseVersion(this.dataset.version)" onkeydown="if(event.key==='Enter')chooseVersion(this.dataset.version)">
+   <div class="row"><div class="version-thumb">${versionArtwork(a,S.selected[0],id)}</div><div><strong>${esc(id)}</strong><div class="tiny muted">${esc(status)}</div></div>
+   <span class="spacer"></span>${S.compare&&chosen?`<span class="badge">${id===right?'右侧':'左侧'}</span>`:''}</div>
+   <p>${esc(note)}</p><div class="tiny muted">${esc(a.author)} · ${esc(date)}</div>
+   ${!pilot&&!S.compare&&chosen&&id!==a.version?`<button class="small-link" onclick="event.stopPropagation();restoreDraftDialog()">基于 ${esc(id)} 恢复新候选</button>`:''}</div>`;
+ }).join('')}`;
+}
 
 
 function commentCount(){return (seededComments()?2:0)+(S.annotationSets?.[versionKey()]?.length||0)+(S.reviewNotes?.[versionKey()]?.length||0);}

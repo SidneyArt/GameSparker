@@ -161,7 +161,7 @@ function clearFilters(){S.query='';S.filters=defaultAssetFilters();S.view='libra
 function selectAsset(i,e={}){if(!assets[i])return;if(e.shiftKey){const list=results().map(r=>r.i),q=list.indexOf(i),p=list.indexOf(S.selectionAnchor??S.selected[0]);S.selected=p<0?[i]:list.slice(Math.min(p,q),Math.max(p,q)+1);}else if(e.ctrlKey||e.metaKey){S.selected=S.selected.includes(i)?S.selected.filter(n=>n!==i):[...S.selected,i];S.selectionAnchor=i;}else{S.selected=[i];S.selectionAnchor=i;}S.insTab='info';shell();if(e.type==='keydown')document.querySelector('[data-asset-index="'+i+'"]')?.focus();}
 function setTab(t){S.insTab=t;closePop();shell();}
 function legacy_app_closePreview(){S.preview=false;S.insTab='info';S.annotationTool='';S.compare=false;closePop();shell();document.querySelector('#library-scroll')?.scrollTo(0,S.gridScroll||0);}
-function assetBindings(){if(active().id==='AST-0241')setView('godot');else dialog(active().name+' · 引用','查看该资产的依赖、派生资源和工程采用版本。完整桥接示例使用“璃光 · 守林者”。','返回资源');}
+function assetBindings(){if(isSvnPilotAsset(active()))openProjectDelivery();else if(active().id==='AST-0241')setView('godot');else dialog(active().name+' · 引用','查看该资产的依赖、派生资源和工程采用版本。完整桥接示例使用“璃光 · 守林者”。','返回资源');}
 function bindingSource(i){if(i===0){S.selected=[0];openVersions();}else dialog(bindings[i][0]+' · 来源',bindings[i][1]+'，工程采用 '+bindings[i][2]+'，固定到当前资源路径。','返回桥接');}
 function rate(v){active().rating=active().rating===v?0:v;shell();}
 function toggleFavorite(i){assets[i].mark=!assets[i].mark;shell();}
@@ -330,7 +330,10 @@ function legacy_app_compareDetail(){const a=active();return toolbar(a.name+' / �
 function payloadEmpty(){return "";}
 function currentVersion(){if(S.preview)return S.previewVersion||active().version;if(S.view==='team')return teamSelected()?.version||active().version;return active().version;}
 function contextAsset(){const a=active();let out={...a,version:currentVersion()};if(S.view==='team'){const r=teamSelected();if(r)Object.assign(out,{status:r.status,author:r.owner,_check:r.check});}else if(S.preview){const r=resourceVersions().find(r=>r[0]===out.version);if(r)out.status=r[1]==='Godot 采用'||r[1]==='历史版本'?'历史版本':r[1];}return out;}
-function versionKey(){return active().id+':'+currentVersion();}
+function versionKey(){
+ const asset=active(),version=currentVersion(),draft=asset.projectVersions?.find(item=>item.id===version)?.draftId;
+ return asset.id+':'+version+(draft?':'+draft:'');
+}
 function loadAnnotations(){S.annotationSets||={};S.annotations=S.annotationSets[versionKey()]||=[];S.resolvedVersions||={};}
 function seededComments(){return active().id==='AST-0241'&&currentVersion()==='V4';}
 function commentCount(){return (seededComments()?2:0)+(S.annotationSets?.[versionKey()]?.length||0);}
