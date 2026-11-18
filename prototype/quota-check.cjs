@@ -171,7 +171,7 @@ const layouts = [];
     await check('agent accepts asset drags and reads local text and binary references', async () => {
       await fresh();
       const before = await snapshot();
-      const target = page.locator('#agent-panel .agent-panel-head');
+      const target = page.locator('#agent-panel .agent-session-heading');
       for (const [layout, index] of [['grid',1],['list',2]]) {
         await page.evaluate(layout => { S.layout=layout; shell(); },layout);
         const data = await page.evaluateHandle(() => new DataTransfer());

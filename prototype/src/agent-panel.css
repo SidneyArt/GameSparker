@@ -25,17 +25,17 @@
 @media (min-width: 1101px) {
   #app > .agent-panel > .agent-panel-body { flex: none; width: var(--agent-width); height: 100%; }
 }
-.agent-panel-head {
+.agent-session-heading {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   flex: none;
-  min-height: 54px;
+  min-height: 42px;
   padding: 0 13px 0 20px;
-  border-bottom: 1px solid var(--line);
 }
-.agent-panel-head > .icon { margin-right: 4px; color: var(--chat-muted); }
-.agent-panel-head h2 {
+.agent-session-heading > .icon { flex: none; color: var(--chat-muted); }
+.agent-session-heading h2 {
+  margin: 0;
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -44,7 +44,7 @@
   font-size: 14px;
   font-weight: 600;
 }
-.agent-panel-head .icon-only {
+.agent-session-heading .icon-only {
   flex: none;
   width: 32px;
   min-height: 32px;
@@ -52,9 +52,8 @@
   border-radius: 7px;
   color: var(--chat-muted);
 }
-.agent-panel-head [aria-expanded="true"] { background: #ffffff0b; color: var(--chat-text); }
-.agent-panel-head .badge { border-radius: 5px; }
-.agent-panel-head .agent-history-back { width: 28px; margin-left: -7px; }
+.agent-session-heading .badge { border-radius: 5px; }
+.agent-session-heading .agent-history-back { width: 28px; margin-left: -7px; }
 .agent-history-back .icon { transform: rotate(180deg); }
 
 .agent-welcome {

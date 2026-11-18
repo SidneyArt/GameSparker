@@ -765,11 +765,11 @@ button.active { color: #b9d1f5; }
 .library-folder-name .icon{color:#a4b3c8}
 .library-folder-name strong{overflow:hidden;text-overflow:ellipsis}
 .directory-up .icon{transform:rotate(180deg)}
-.project-directory-title .library-switch { width: 100%; min-width: 0; height: 38px; padding: 0 5px; gap: 6px; text-align: left; border-radius: 6px; }
-.library-switch > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.library-switch > .icon { flex: none; width: 14px; height: 14px; }
-.library-switch > .icon:last-child { width: 12px; color: var(--muted); }
-.library-switch[aria-expanded="true"] { background: #ffffff0b; }
+.directory-drawer-header { display: none; }
+@media (max-width: 720px) {
+  .directory-drawer-header { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; }
+  .directory-drawer-header .nav-dismiss { flex: none; width: 28px; padding: 0; }
+}
 .library-switch-list { max-height: min(290px, 50vh); overflow: auto; }
 .library-switch-option > span { display: grid; gap: 3px; min-width: 0; flex: 1; text-align: left; }
 .library-switch-option strong, .library-switch-option small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -806,17 +806,17 @@ button.active { color: #b9d1f5; }
 @media (min-width: 1101px) {
   #app > .agent-panel > .agent-panel-body { flex: none; width: var(--agent-width); height: 100%; }
 }
-.agent-panel-head {
+.agent-session-heading {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   flex: none;
-  min-height: 54px;
+  min-height: 42px;
   padding: 0 13px 0 20px;
-  border-bottom: 1px solid var(--line);
 }
-.agent-panel-head > .icon { margin-right: 4px; color: var(--chat-muted); }
-.agent-panel-head h2 {
+.agent-session-heading > .icon { flex: none; color: var(--chat-muted); }
+.agent-session-heading h2 {
+  margin: 0;
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -825,7 +825,7 @@ button.active { color: #b9d1f5; }
   font-size: 14px;
   font-weight: 600;
 }
-.agent-panel-head .icon-only {
+.agent-session-heading .icon-only {
   flex: none;
   width: 32px;
   min-height: 32px;
@@ -833,9 +833,8 @@ button.active { color: #b9d1f5; }
   border-radius: 7px;
   color: var(--chat-muted);
 }
-.agent-panel-head [aria-expanded="true"] { background: #ffffff0b; color: var(--chat-text); }
-.agent-panel-head .badge { border-radius: 5px; }
-.agent-panel-head .agent-history-back { width: 28px; margin-left: -7px; }
+.agent-session-heading .badge { border-radius: 5px; }
+.agent-session-heading .agent-history-back { width: 28px; margin-left: -7px; }
 .agent-history-back .icon { transform: rotate(180deg); }
 
 .agent-welcome {
@@ -1190,14 +1189,12 @@ button.active { color: #b9d1f5; }
 .workspace-tabstrip{flex:1 1 160px;min-width:70px}.workspace-utilities{flex:none}
 .global-status .edition-select{height:26px;min-height:26px;width:176px;min-width:176px;padding:2px 6px;font-size:12px;border:1px solid #454a53;background:#30343b}
 .global-status .icon-only{height:26px;min-height:26px;width:26px;flex:none;padding:4px}.global-status .prototype-status{font-size:12px;color:var(--muted);white-space:nowrap}
-.project-directory-title{min-width:0;gap:7px}.project-directory-title>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:1100px){#app>.agent-panel,#app.agent-collapsed>.agent-panel{top:0;bottom:32px;left:0;max-width:calc(100vw - 24px)}#app.agent-overlay-open>.agent-backdrop{inset:0 0 32px}}
 @media(max-width:760px){.workspace-tabs{gap:5px;padding:0 7px}.workspace-tabs .workspace-search{flex:0 1 158px;min-width:110px;width:158px}.workspace-utilities .utility-label,.workspace-utilities button .icon:last-child:not(:first-child){display:none}.workspace-utilities>button{width:30px;padding:5px}.global-status .prototype-status{display:none}.global-status{gap:8px!important;padding:0 8px!important}.global-status button span{display:none}.studio-workspace>.navigator{top:54px}.studio-workspace.directory-open>.workspace-backdrop{inset:54px 0 0}}
 
 /* The project directory spans the whole workspace height beside the page tabs. */
 .studio-workspace>.navigator{grid-row:1/-1;top:0}
 .studio-workspace>.workspace-tabs{grid-column:2/-1}
-.project-directory-title{height:54px;min-height:54px}
 @media(max-width:720px){.studio-workspace.directory-open>.workspace-backdrop{inset:0}}
 
 /* The canvas, docked panels and controls use three levels of graphite. */
@@ -1539,14 +1536,27 @@ button.active { color: #b9d1f5; }
   gap: 10px;
 }
 .agent-rail-logo {
-  position: relative; width: 40px; height: 40px; min-height: 40px;
-  padding: 0 4px 0 0; border-radius: 10px; color: #d6dfe9;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 10px;
+  color: #d6dfe9;
+}
+.agent-rail-logo .brand-mark, .agent-rail-logo .agent-rail-toggle-icon {
+  grid-area: 1 / 1;
+  transition: opacity .14s ease;
 }
 .agent-rail-logo .brand-mark { width: 24px; height: 24px; }
-.agent-rail-logo[aria-expanded="true"], .agent-rail-actions button[aria-expanded="true"] { background: #343b46; color: #deebff; }
-.agent-rail-chevron { position: absolute; right: 2px; top: 50%; display: grid; place-items: center; transform: translateY(-50%) rotate(-90deg); transition: transform .18s ease; color: #a8b5c6; }
-.agent-rail-logo[aria-expanded="true"] .agent-rail-chevron { transform: translateY(-50%) rotate(90deg); }
-.agent-rail-chevron .icon { width: 9px; height: 9px; }
+.agent-rail-logo .agent-rail-toggle-icon { width: 22px; height: 22px; opacity: 0; }
+.agent-rail-logo:is(:hover,:focus-visible) .brand-mark { opacity: 0; }
+.agent-rail-logo:is(:hover,:focus-visible) .agent-rail-toggle-icon { opacity: 1; }
+.agent-rail-logo:is(:hover,:focus-visible), .agent-rail-actions button[aria-expanded="true"] {
+  background: #343b46;
+  color: #deebff;
+}
 .agent-rail-actions { display: grid; gap: 4px; padding-top: 7px; border-top: 1px solid var(--studio-edge); }
 .agent-rail-actions .icon { width: 17px; height: 17px; }
 .utility-rail .icon-only {
@@ -1642,6 +1652,75 @@ button.active { color: #b9d1f5; }
   .workspace-tabstrip > button > span { display: none; }
   .workspace-tabs .workspace-search { min-width: 64px; }
   .project-delivery-bar > .spacer { display: none; }
+}
+
+
+/* The project controls and workspace navigation share one persistent top row. */
+#app, #app.inspector-hidden, #app.agent-collapsed {
+  --project-bar-height: 54px;
+  grid-template-rows: var(--project-bar-height) minmax(0,1fr) 32px;
+}
+#app > .utility-rail { grid-row: 1 / 3; }
+#app > .agent-panel, #app > .studio-workspace { grid-row: 2; }
+#app > .global-status { grid-row: 3; }
+#app > .project-topbar {
+  grid-column: 2 / -1;
+  grid-row: 1;
+  display: flex;
+  min-width: 0;
+  background: var(--studio-panel);
+  border-bottom: 1px solid var(--studio-edge);
+  z-index: 87;
+}
+.studio-workspace {
+  --workspace-tabs-height: 0px;
+  grid-template-rows: 0 minmax(0,1fr);
+}
+.project-topbar .workspace-tabs {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  padding-inline-start: 0;
+  border: 0;
+}
+.project-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 calc(var(--topbar-agent-width, 0px) + var(--layout-directory, 0px));
+  min-width: 0;
+  padding: 0 12px 0 14px;
+}
+.project-menu-slot { flex: 1; min-width: 0; }
+.project-switch {
+  max-width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  padding: 5px 8px;
+  gap: 7px;
+  border-radius: 7px;
+}
+.project-switch[aria-expanded="true"] { background: #ffffff0b; }
+.project-switch .project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-switch .icon { flex: none; width: 15px; height: 15px; color: var(--studio-muted); }
+.project-switch-chevron { display: inline-flex; flex: none; }
+.project-switch-chevron .icon { width: 12px; height: 12px; }
+@media (max-width: 1100px) {
+  #app > .agent-panel, #app.agent-collapsed > .agent-panel { top: var(--project-bar-height); }
+  #app.agent-overlay-open > .agent-backdrop { top: var(--project-bar-height); }
+}
+#app.topbar-stacked { --project-bar-height: 94px; }
+#app.topbar-stacked > .project-topbar { flex-direction: column; }
+#app.topbar-stacked .project-controls { flex: 0 0 48px; }
+#app.topbar-stacked .workspace-tabs { border-top: 1px solid var(--studio-edge); }
+@media (max-width: 760px) {
+  #app, #app.inspector-hidden, #app.agent-collapsed { --project-bar-height: 94px; }
+  #app > .project-topbar { flex-direction: column; }
+  .project-controls { flex: 0 0 48px; padding: 0 8px; }
+  .project-topbar .workspace-tabs {
+    margin-inline-start: var(--layout-directory, 0px);
+    border-top: 1px solid var(--studio-edge);
+  }
 }
 </style></head><body><div id="app"></div><div id="pop"></div><div id="modal"></div><div id="toast" class="toast hidden" role="status"></div><script>/*
 Copyright (c) 2014-2025 Chen, Yi-Cyuan
@@ -3778,10 +3857,9 @@ function directoryNode(path,depth=0){
 }
 
 function assetDirectoryContent(){
- const projectName=esc(currentAssetLibrary().title);
- const heading=`<div class="nav-top project-directory-title"><button class="library-switch" data-library-switch aria-label="切换资产库，当前 ${projectName}" aria-expanded="false" title="${projectName}" onclick="librarySwitchMenu(this)">${icon('folder')}<span>${projectName}</span>${icon('down')}</button></div>`;
- if(S.directoryMode==='linked')return heading+directoryModeControl()+linkedDirectoryContent();
- return heading+'<div class="nav-upload"><button class="primary" onclick="experienceImport()">'+icon('upload')+'导入素材</button></div>'+
+ const directoryHeader='<div class="directory-drawer-header"><span>目录</span><button class="nav-dismiss icon-only" aria-label="关闭目录" onclick="closePanels()">×</button></div>';
+ if(S.directoryMode==='linked')return directoryHeader+directoryModeControl()+linkedDirectoryContent();
+ return directoryHeader+`<div class="nav-upload"><button class="primary asset-import-button" type="button" onclick="experienceImport()">${icon('upload')}导入素材</button></div>`+
  [['全部资源','grid',assets.length],['我的收藏','bookmark',assets.filter(a=>a.mark).length],['最近添加','clock',Math.max(0,assets.length-22)]].map(([label,ic,count])=>navlink(label,ic,count,"setScope('"+label+"')",false,S.scope===label&&S.view==='library')).join('')+
  directoryModeControl()+'<div class="asset-directory" aria-label="资产库目录">'+directoryNode(DIRECTORY_ROOT)+'</div>'+
  '<details class="nav-group"><summary>标签与整理</summary>'+navlink('标签管理','tag',undefined,"setView('tags')",false,S.view==='tags')+
@@ -4133,10 +4211,10 @@ function agentPanel(){
  const state=agentState(),chat=agentSession();
  return `<aside class="agent-panel" aria-label="Agent 对话面板">
  <div class="agent-panel-body">
-  <header class="agent-panel-head">
+  <div class="agent-session-heading">
    ${state.historyOpen?`<button class="icon-only agent-history-back" aria-label="返回会话" title="返回会话" onclick="agentToggleHistory()">${icon('arrow')}</button><h2>会话历史</h2>`:
    `${icon('chat')}<h2 title="${esc(chat.title)}">${esc(chat.title)}</h2>${chat.archived?'<span class="badge">已归档</span>':''}`}
-  </header>
+  </div>
   ${state.historyOpen?agentHistoryPanel(chat,state.sessions):agentConversation(chat)}
   ${chat.archived?`<div class="agent-archived-footer"><span>${icon('folder')} 已归档 · 只读</span><button class="outline" onclick="agentRestoreCurrent()">恢复会话</button></div>`:state.historyOpen?'':agentComposer(chat,state)}
  </div>
@@ -4624,10 +4702,9 @@ function shell(librarySnapshot=null){
  const showNav=['library','tags'].includes(S.view)&&!S.preview;
  const app=document.getElementById('app');app.className=[S.agentCollapsed?'agent-collapsed':'',S.agentOverlay?'agent-overlay-open':''].filter(Boolean).join(' ');
  const wc=['studio-workspace',showNav?'with-directory':'without-directory',uiPanels.details?'details-open':'',uiPanels.navigation?'directory-open':'',S.preview?'asset-preview':''].filter(Boolean).join(' ');
- app.innerHTML=utilityRail()+agentPanel()+`<section class="${wc}" aria-label="资产工作区">${workspaceTabs()}${navigator()}<main class="main" id="main">${main()}</main>${S.view==='delivery'?'':inspector()}<button class="workspace-backdrop" aria-label="关闭工作区侧栏" onclick="closePanels()"></button></section><button class="agent-backdrop" aria-label="关闭 Agent 面板" onclick="agentToggle()"></button>${workspaceStatus()}`;
+ app.innerHTML=utilityRail()+projectTopbar()+agentPanel()+`<section class="${wc}" aria-label="资产工作区">${navigator()}<main class="main" id="main">${main()}</main>${S.view==='delivery'?'':inspector()}<button class="workspace-backdrop" aria-label="关闭工作区侧栏" onclick="closePanels()"></button></section><button class="agent-backdrop" aria-label="关闭 Agent 面板" onclick="agentToggle()"></button>${workspaceStatus()}`;
  const next=document.querySelector('.workspace-body');if(next)next.scrollTop=scroll;
  const directory=document.querySelector('.navigator .nav-scroll');if(directory)directory.scrollTop=directoryScroll;
- document.querySelector('.nav-top')?.insertAdjacentHTML('beforeend','<button class="nav-dismiss icon-only" aria-label="关闭目录" onclick="closePanels()">×</button>');
  bindPreview();bindAgentPanel();bindAgentResize();
  animatePanelLayout(previousLayout);
  if(typeof bindDisclosureMotion==='function')bindDisclosureMotion();
@@ -4635,14 +4712,20 @@ function shell(librarySnapshot=null){
 }
 
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){if(currentAssetLibrary().id!=='sylva')return `<footer class="global-status"><span>${esc(currentAssetLibrary().title)} · ${esc(currentAssetLibrary().detail)}</span><span class="spacer"></span><small class="prototype-status">本地素材库</small></footer>`;return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.12</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
+function workspaceStatus(){if(currentAssetLibrary().id!=='sylva')return `<footer class="global-status"><span>${esc(currentAssetLibrary().title)} · ${esc(currentAssetLibrary().detail)}</span><span class="spacer"></span><small class="prototype-status">本地素材库</small></footer>`;return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.18</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
 
 
 function agentRailControls(){
  const open=agentPanelOpen(),historyOpen=open&&agentState().historyOpen;
  const label=open?'收起 Agent 面板':'展开 Agent 面板';
+ const arrow=open?'M17 12h-5m2-2-2 2 2 2':'M12 12h5m-2-2 2 2-2 2';
+ const brand=`<button id="agent-rail-toggle" class="agent-rail-logo" type="button" aria-label="${label}" aria-expanded="${Boolean(open)}"
+   aria-controls="agent-panel" title="${label}" onclick="agentToggle()">${brandMark()}
+   <svg class="icon agent-rail-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14 ${arrow}" stroke-linecap="round" stroke-linejoin="round"/>
+   </svg></button>`;
  return `<div class="agent-rail">
-  <button id="agent-rail-toggle" class="agent-rail-logo" aria-label="${label}" aria-expanded="${open}" aria-controls="agent-panel" title="${label}" onclick="agentToggle()">${brandMark()}<span class="agent-rail-chevron">${icon('down')}</span></button>
+  ${brand}
   <div class="agent-rail-actions">
    <button id="agent-history-toggle" class="icon-only" aria-label="会话历史" aria-expanded="${historyOpen}" ${historyOpen?'aria-controls="agent-history"':''} title="会话历史" onclick="agentToggleHistory()">${icon('history')}</button>
    <button class="icon-only" aria-label="新建会话" title="新建会话" onclick="agentNewSession()">${icon('plus')}</button>
@@ -4666,7 +4749,8 @@ function capturePanelLayout(){
    panels.agent.scrollTop=panel.querySelector('.agent-messages,.agent-history')?.scrollTop||0;
   }
  }
- return {appColumns:getComputedStyle(app).gridTemplateColumns,workspaceColumns:getComputedStyle(workspace).gridTemplateColumns,panels,backdrop:!!app.querySelector('.agent-backdrop')?.getClientRects().length};
+ const projectWidth=app.querySelector('.project-controls')?.getBoundingClientRect().width;
+ return {projectWidth,topbarStacked:app.classList.contains('topbar-stacked'),appColumns:getComputedStyle(app).gridTemplateColumns,workspaceColumns:getComputedStyle(workspace).gridTemplateColumns,panels,backdrop:!!app.querySelector('.agent-backdrop')?.getClientRects().length};
 }
 
 let panelTransitionCleanup=()=>{};
@@ -4711,6 +4795,9 @@ function animatePanelLayout(previous){
    }else removeAfter(node,[{opacity:1,transform:'translateX(0)'},{opacity:0,transform:'translateX('+(direction*14)+'px)'}]);
   }
  }
+ if(innerWidth>1100&&!previous.topbarStacked&&!next.topbarStacked&&previous.projectWidth!==next.projectWidth&&Boolean(previous.panels.agent)!==Boolean(next.panels.agent)){
+  animate(app.querySelector('.project-controls'),[{flexBasis:previous.projectWidth+'px'},{flexBasis:next.projectWidth+'px'}]);
+ }
  if(!previous.backdrop&&next.backdrop)animate(app.querySelector('.agent-backdrop'),[{opacity:0},{opacity:1}]);
  if(previous.backdrop&&!next.backdrop){
   const backdrop=document.createElement('div');
@@ -4718,6 +4805,15 @@ function animatePanelLayout(previous){
   addGhost(backdrop);
   removeAfter(backdrop,[{opacity:1},{opacity:0}]);
  }
+}
+
+function projectTopbar(){
+ return `<header class="project-topbar" aria-label="项目工具栏">
+  <div class="project-controls">
+   <div class="project-menu-slot">${projectSwitchButton()}</div>
+  </div>
+  ${workspaceTabs()}
+ </header>`;
 }
 
 function workspaceTabs(){
@@ -4801,8 +4897,9 @@ function agentToggle(){
  const open=agentPanelOpen();
  if(!open)showAgentPanel();
  else{S.agentOverlay=false;S.agentCollapsed=innerWidth>1100;}
+ closePop();
  shell();
- document.getElementById('agent-rail-toggle').focus({preventScroll:true});
+ document.getElementById('agent-rail-toggle')?.focus({preventScroll:true});
 }
 
 function setScope(t){S.directoryMode='library';S.scope=t;S.view='library';S.preview=false;S.returnContext=null;if(innerWidth<=1399)uiPanels.details=false;uiPanels.navigation=false;closePop();shell();}
@@ -4861,7 +4958,10 @@ function applyPanelWidths(){
   app.style.setProperty(spec.css,widths[name]+'px');
   const handle=app.querySelector('.'+name+'-resizer');if(handle){const enabled=panelDocked(name);handle.hidden=!enabled;handle.tabIndex=enabled?0:-1;handle.setAttribute('aria-valuemin',bounds[name].min);handle.setAttribute('aria-valuemax',bounds[name].max);handle.setAttribute('aria-valuenow',widths[name]);handle.setAttribute('aria-valuetext',widths[name]+' 像素');}
  }
- app.style.setProperty('--layout-directory',panelDocked('directory')?widths.directory+'px':'0px');app.style.setProperty('--layout-detail',panelDocked('detail')?widths.detail+'px':'0px');
+ const agentDocked=panelDocked('agent'),directoryDocked=panelDocked('directory');
+ app.classList.toggle('topbar-stacked',!agentDocked&&!directoryDocked);
+ app.style.setProperty('--topbar-agent-width',agentDocked?widths.agent+'px':'0px');
+ app.style.setProperty('--layout-directory',directoryDocked?widths.directory+'px':'0px');app.style.setProperty('--layout-detail',panelDocked('detail')?widths.detail+'px':'0px');
 }
 function savePanelWidth(name){try{const key=panelWidthSpecs[name].storage;if(preferredPanelWidths[name]===null)localStorage.removeItem(key);else localStorage.setItem(key,String(preferredPanelWidths[name]));localStorage.setItem('gamesparker.panelFitPriority.v1',panelFitPriority);}catch{}}
 function bindAgentResize(){
@@ -5057,6 +5157,8 @@ function importDropTarget(event){
  const form=document.getElementById('local-import-form');
  if(form)return form.closest('.dialog').contains(event.target)?form.querySelector('.local-import-drop'):null;
  if(document.querySelector('#modal .dialog')||S.view!=='library'||S.preview)return null;
+ const importButton=event.target.closest('.asset-import-button');
+ if(importButton)return importButton;
  return event.target.closest('.studio-workspace')?document.getElementById('main'):null;
 }
 
@@ -5079,6 +5181,14 @@ let currentLibraryId='sylva';
 
 function currentAssetLibrary(){return assetLibraries.get(currentLibraryId);}
 
+function projectSwitchButton(){
+ const projectName=esc(currentAssetLibrary().title);
+ return `<button id="project-switch" class="project-switch" type="button" data-library-switch
+  aria-label="切换资产库，当前 ${projectName}" aria-expanded="false" title="切换项目 · ${projectName}"
+  onclick="librarySwitchMenu(this)">${icon('folder')}<span class="project-name">${projectName}</span>
+  <span class="project-switch-chevron">${icon('down')}</span></button>`;
+}
+
 function librarySwitchMenu(anchor){
  if(S.pop?.mode==='asset-libraries'){closePop();return;}
  const list=[...assetLibraries.values()].map(library=>{
@@ -5090,7 +5200,7 @@ function librarySwitchMenu(anchor){
  }).join('');
  S.pop={mode:'asset-libraries',anchor};
  anchor.setAttribute('aria-expanded','true');
- mountPop(anchor,`<div class="popover-head">资产库<button class="icon-only" aria-label="关闭资产库切换" onclick="closePop()">×</button></div>
+ mountPop(anchor,`<div class="popover-head">切换项目<button class="icon-only" aria-label="关闭资产库切换" onclick="closePop()">×</button></div>
   <div class="library-switch-list">${list}</div>
   <button class="option library-switch-create" onclick="newAssetLibraryDialog()">${icon('plus')}新建资产库</button>`,260);
 }
@@ -5130,8 +5240,9 @@ function openAssetLibrary(id){
  tagGroups=next.tags;
  teamRows=id==='sylva'?sylvaReviews:library.catalog?.reviews||[];
  bindings=id==='sylva'?sylvaBindings:library.catalog?.bindings||[];
+ const {agentCollapsed,agentOverlay}=S;
  for(const key of Object.keys(S))delete S[key];
- Object.assign(S,next.state,{detailDockInitialized:true});
+ Object.assign(S,next.state,{agentCollapsed,agentOverlay,detailDockInitialized:true});
  Object.assign(uiPanels,next.panels);
  shell(next);
  const toggle=document.querySelector('[data-library-switch]');

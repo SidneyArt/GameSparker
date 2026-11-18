@@ -120,6 +120,8 @@ function importDropTarget(event){
  const form=document.getElementById('local-import-form');
  if(form)return form.closest('.dialog').contains(event.target)?form.querySelector('.local-import-drop'):null;
  if(document.querySelector('#modal .dialog')||S.view!=='library'||S.preview)return null;
+ const importButton=event.target.closest('.asset-import-button');
+ if(importButton)return importButton;
  return event.target.closest('.studio-workspace')?document.getElementById('main'):null;
 }
 

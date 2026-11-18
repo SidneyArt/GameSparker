@@ -92,10 +92,9 @@ function directoryNode(path,depth=0){
 }
 
 function assetDirectoryContent(){
- const projectName=esc(currentAssetLibrary().title);
- const heading=`<div class="nav-top project-directory-title"><button class="library-switch" data-library-switch aria-label="切换资产库，当前 ${projectName}" aria-expanded="false" title="${projectName}" onclick="librarySwitchMenu(this)">${icon('folder')}<span>${projectName}</span>${icon('down')}</button></div>`;
- if(S.directoryMode==='linked')return heading+directoryModeControl()+linkedDirectoryContent();
- return heading+'<div class="nav-upload"><button class="primary" onclick="experienceImport()">'+icon('upload')+'导入素材</button></div>'+
+ const directoryHeader='<div class="directory-drawer-header"><span>目录</span><button class="nav-dismiss icon-only" aria-label="关闭目录" onclick="closePanels()">×</button></div>';
+ if(S.directoryMode==='linked')return directoryHeader+directoryModeControl()+linkedDirectoryContent();
+ return directoryHeader+`<div class="nav-upload"><button class="primary asset-import-button" type="button" onclick="experienceImport()">${icon('upload')}导入素材</button></div>`+
  [['全部资源','grid',assets.length],['我的收藏','bookmark',assets.filter(a=>a.mark).length],['最近添加','clock',Math.max(0,assets.length-22)]].map(([label,ic,count])=>navlink(label,ic,count,"setScope('"+label+"')",false,S.scope===label&&S.view==='library')).join('')+
  directoryModeControl()+'<div class="asset-directory" aria-label="资产库目录">'+directoryNode(DIRECTORY_ROOT)+'</div>'+
  '<details class="nav-group"><summary>标签与整理</summary>'+navlink('标签管理','tag',undefined,"setView('tags')",false,S.view==='tags')+
