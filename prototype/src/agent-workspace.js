@@ -175,17 +175,23 @@ function closeWorkspaceTab(v){S.openToolTabs=(S.openToolTabs||[]).filter(x=>x!==
 
 function navigator(){return `<aside class="navigator"><div class="nav-scroll">${assetDirectoryContent()}</div></aside>`;}
 
+function libraryResultLabel(count){
+ if(!directoryScopeActive())return count;
+ return assetFilteringActive()?`${count} 个结果 · 含子目录`:`${directoryBrowseEntries().length} 文件夹 · ${count} 资源`;
+}
+
 function library(){
  if(S.directoryMode==='linked')return linkedDirectoryOverview();
  const browsingFolder=directoryScopeActive(),scopeName=browsingFolder?S.scope.split('/').at(-1):S.scope;
  const parent=browsingFolder&&directoryParent(S.scope);
+ const analyzingColors=updateAssetColorScan();
  const resultCount=results().length;
- const count=!browsingFolder?resultCount:assetFilteringActive()?`${resultCount} 个结果 · 含子目录`:`${directoryBrowseEntries().length} 文件夹 · ${resultCount} 资源`;
+ const count=libraryResultLabel(resultCount);
  return `<header class="library-toolbar library-browser-tools">
   <div class="crumb" title="${esc(S.scope)}">${parent?`<button class="icon-only directory-up" aria-label="返回上一级目录" title="返回 ${esc(parent)}" data-parent="${esc(parent)}" onclick="directorySetScope(this.dataset.parent)">${icon('arrow')}</button>`:''}<strong>${esc(scopeName)}</strong><span class="library-count" id="result-count">${count}</span></div>
   ${filterbar()}
   <button class="library-view-options" aria-label="显示设置" title="视图与排序" onclick="displaySettings(this)">${icon(S.layout==='grid'?'grid':'list')}<span>视图</span></button>
- </header>${conditions()}${selectionToolbar()}<div class="workspace-body" id="library-scroll">${resourceContent()}</div>`;
+ </header>${conditions()}${analyzingColors?'<div class="asset-filter-progress" role="status">正在分析素材主色…</div>':''}${selectionToolbar()}<div class="workspace-body" id="library-scroll">${analyzingColors&&!resultCount?'':resourceContent()}</div>`;
 }
 
 function toolbar(title,actions=''){return `<div class="content-toolbar"><div class="crumb"><span>${title}</span></div><span class="spacer"></span>${actions}</div>`;}

@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path');
 const {chromium}=require(process.env.GAMESPARKER_PLAYWRIGHT || 'playwright');
-(async()=>{const root=path.join(__dirname,'src'),read=n=>fs.readFileSync(path.join(root,n),'utf8'),js=['brand.js','artwork.js','app.js','experience.js','usability.js'].map(read).join('\n')+'\nshell();initUsability();';
+(async()=>{const root=path.join(__dirname,'src'),read=n=>fs.readFileSync(path.join(root,n),'utf8'),js=['brand.js','artwork.js','asset-filters.js','app.js','experience.js','usability.js'].map(read).join('\n')+'\nshell();initUsability();';
  fs.mkdirSync(path.join(__dirname,'.qa'),{recursive:true});
  const browser=await chromium.launch({channel:'chrome',headless:true});try{const page=await browser.newPage({viewport:{width:1600,height:960}}),errors=[],passed=[];page.on('pageerror',e=>errors.push(e.message));await page.setContent('<html><head><style>'+read('app.css')+read('usability.css')+'</style></head><body><div id="app"></div><div id="pop"></div><div id="modal"></div><div id="toast"></div><script>'+js+'</script></body></html>');
  const check=async(name,fn)=>{if(!await page.evaluate(fn))throw Error(name);passed.push(name);};

@@ -45,6 +45,7 @@ function libraryInitialSnapshot(library){
  const files=(catalog?.assets||[]).map(asset=>({
   ...mk(asset.id,asset.name,asset.kind,asset.type,asset.format,asset.version,asset.status,asset.tags,asset.dim),
   ...structuredClone(asset),colors:[],color:'',
+  ...(library.id==='tiny_swords'&&asset.format!=='MD'?{sourceUrl:'https://pixelfrog-assets.itch.io/tiny-swords'}:{}),
  }));
  const state=structuredClone(editionSeed.state);
  Object.assign(state,{view:'library',selected:files.length?[0]:[],edition:'local',target:'local',cloudCapability:0});
