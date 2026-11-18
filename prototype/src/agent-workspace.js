@@ -234,8 +234,8 @@ function initUsability(){
 }
 
 const panelWidthSpecs={
- agent:{selector:'#app>.agent-panel',id:'agent-panel',label:'Agent 面板',css:'--agent-width',storage:'gamesparker.agentPanelWidth.v1',min:280,max:640,direction:1,default:()=>innerWidth>=1750?380:innerWidth<=1439?320:340},
- directory:{selector:'.studio-workspace>.navigator',id:'asset-directory',label:'文件夹目录栏',css:'--workspace-directory',storage:'gamesparker.directoryPanelWidth.v1',min:180,max:360,direction:1,default:()=>innerWidth>=1750?216:innerWidth<=1439?188:196},
+ agent:{selector:'#app>.agent-panel',id:'agent-panel',label:'Agent 面板',css:'--agent-width',storage:'gamesparker.agentPanelWidth.v1',min:280,max:640,direction:1,default:()=>innerWidth>=1750?360:innerWidth<=1439?300:320},
+ directory:{selector:'.studio-workspace>.navigator',id:'asset-directory',label:'文件夹目录栏',css:'--workspace-directory',storage:'gamesparker.directoryPanelWidth.v1',min:180,max:360,direction:1,default:()=>innerWidth>=1750?200:innerWidth<=1439?180:188},
  detail:{selector:'.studio-workspace>.inspector',id:'asset-details',label:'资源详情栏',css:'--workspace-detail',storage:'gamesparker.detailPanelWidth.v1',min:280,max:520,direction:-1,default:()=>innerWidth>=1750?340:320}
 };
 const preferredPanelWidths={};let activePanelDrag=null,panelFitPriority='detail';

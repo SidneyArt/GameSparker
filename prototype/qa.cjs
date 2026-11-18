@@ -22,7 +22,7 @@ await shot('01-library');
 const start=page.locator('.agent-empty'),head=page.locator('.project-topbar');
 const dockedComposer=page.locator('#agent-panel .agent-composer');
 const welcome=page.locator('#agent-panel .agent-welcome');
-await eq(await welcome.locator('.brand-mark').evaluate(node=>node.getBoundingClientRect().width)===88&&await welcome.getByText('GameSparker',{exact:true}).evaluate(node=>parseFloat(getComputedStyle(node).fontSize))>=35,'空会话放大品牌标识与标题');
+await eq(await welcome.locator('.brand-mark').evaluate(node=>node.getBoundingClientRect().width)===64&&await welcome.getByText('GameSparker',{exact:true}).evaluate(node=>parseFloat(getComputedStyle(node).fontSize))<=30,'空会话使用紧凑的品牌标识与标题');
 await eq(await welcome.getByText('GameSparker',{exact:true}).isVisible()&&await welcome.locator('.brand-mark').isVisible()&&!(await page.locator('.agent-session-heading').innerText()).includes('GameSparker'),'空会话中央显示品牌，顶部显示会话名');
 await eq(await welcome.evaluate(area=>{const a=area.getBoundingClientRect(),b=area.firstElementChild.getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)<2&&Math.abs(a.y+a.height/2-b.y-b.height/2)<2;}),'品牌在会话留白内水平、垂直居中');
 const initialInput=await page.locator('#agent-prompt').boundingBox();

@@ -50,10 +50,10 @@ const typeNames=['策划设计','UI 资源','Tilemap','2D 角色原画','3D 角�
 let tagGroups={'题材与风格':['森林阵营','自然机械','建筑','场景'],'游戏用途':['角色','头像','界面','图标','地形','装备'],'制作规范':['规范','设定','战斗']};
 const allTags=()=>[...new Set(Object.values(tagGroups).flat().concat(assets.flatMap(a=>a.tags)))];
 const initialView=new URLSearchParams(location.search).get('view')||'library';
-const S={view:initialView==='versions'?'library':initialView,selected:[0],scope:'全部资源',query:'',filters:{tags:[],logic:'all',exclude:[],type:'',status:'',format:'',rating:0,color:'',size:'',comment:''},layout:'grid',thumb:150,preview:false,insTab:'info',target:new URLSearchParams(location.search).get('target')||'ssh',teamLayout:'list',version:'V3',tagGroup:'全部标签',zoom:100,rotation:0,annotationTool:'',annotations:[],background:true,pop:null,sort:'recent',saved:[],installations:{local:{running:false,model:'FLUX.1-schnell'},ssh:{running:false,model:'FLUX.1-schnell'}}};
+const thumbnailSize={min:144,default:168,max:300};
+const S={view:initialView==='versions'?'library':initialView,selected:[0],scope:'全部资源',query:'',filters:{tags:[],logic:'all',exclude:[],type:'',status:'',format:'',rating:0,color:'',size:'',comment:''},layout:'grid',thumb:thumbnailSize.default,preview:false,insTab:'info',target:new URLSearchParams(location.search).get('target')||'ssh',teamLayout:'list',version:'V3',tagGroup:'全部标签',zoom:100,rotation:0,annotationTool:'',annotations:[],background:true,pop:null,sort:'recent',saved:[],installations:{local:{running:false,model:'FLUX.1-schnell'},ssh:{running:false,model:'FLUX.1-schnell'}}};
 const editionParam=new URLSearchParams(location.search).get('edition');
 S.experience={bytes:0,aiUsed:0,expiresAt:Date.now()+24*60*60*1000,events:[]};
-S.thumb=210;
 const editionSeed={assets:structuredClone(assets),tags:structuredClone(tagGroups),state:structuredClone({...S,pop:null})};
 const editionStores={};
 S.edition=editionParam==='local'?'local':'studio';

@@ -388,19 +388,49 @@ const layouts = [];
             return rect.left < -1 || rect.right > innerWidth + 1 || rect.top < -1 || rect.bottom > innerHeight + 1 || el.scrollWidth > el.clientWidth + 2;
           }).map(el => ({ class: el.className, clientWidth: el.clientWidth, scrollWidth: el.scrollWidth }));
           const grid = document.querySelector('.grid');
-          return { width: innerWidth, columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length, overflow, smallText: textNodes.filter(t => t.size < 12), bodySize: parseFloat(getComputedStyle(document.body).fontSize), titleSize: parseFloat(getComputedStyle(document.querySelector('.asset-name')).fontSize), rootWidth: document.documentElement.scrollWidth };
+          const directoryDocked = document.querySelector('.navigator').getClientRects().length > 0;
+          return { width: innerWidth, directoryDocked, columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length, overflow, smallText: textNodes.filter(t => t.size < 12), workspaceFontSize: parseFloat(getComputedStyle(document.querySelector('#app')).fontSize), titleSize: parseFloat(getComputedStyle(document.querySelector('.asset-name')).fontSize), rootWidth: document.documentElement.scrollWidth };
         });
         layouts.push(data);
-        assert.equal(data.bodySize, 14);
-        assert.equal(data.titleSize, 14);
+        assert.equal(data.workspaceFontSize, 13);
+        assert.equal(data.titleSize, 13);
         assert.deepEqual(data.smallText, []);
         assert.equal(data.rootWidth, width);
         assert.deepEqual(data.overflow, []);
         assert(data.columns >= 2,'Desktop asset grid must support scanning across columns');
-        if (layouts.length > 1) assert(data.columns >= layouts.at(-2).columns,'Grid loses columns when viewport widens');
+        const previous = layouts.at(-2);
+        if (previous?.directoryDocked === data.directoryDocked) assert(data.columns >= previous.columns,'Grid loses columns at the same panel arrangement');
         if (width === 1920) assert(data.columns >= 4,'Wide desktop should expose at least four asset columns');
       });
     }
+
+    await check('compact grid and adjustable thumbnails at a 1280 × 713 viewport', async () => {
+      await page.setViewportSize({ width: 1280, height: 713 });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const grid = page.locator('.grid');
+      const thumbnail = grid.locator('.asset .thumb').first();
+      const columns = () => grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+      const thumbnailHeight = async () => (await thumbnail.boundingBox()).height;
+
+      await fresh();
+      await click('切换详情面板');
+      assert(await columns() >= 4, 'Default panels should leave room for four columns');
+      assert(await thumbnailHeight() < 130, 'Default thumbnail should fit the compact grid');
+
+      await page.evaluate(() => localStorage.setItem('gamesparker.agentPanelWidth.v1', '448'));
+      await fresh();
+      await click('切换详情面板');
+      assert.equal((await page.locator('.agent-panel').boundingBox()).width, 448);
+      assert(await columns() >= 3, 'Previously widened Agent panel should still leave room for three columns');
+
+      await click('显示设置');
+      const size = page.getByRole('slider', { name: '缩略图大小' });
+      await size.press('End');
+      const largeHeight = await thumbnailHeight();
+      const largeColumns = await columns();
+      await size.press('Home');
+      assert(await thumbnailHeight() < largeHeight && await columns() > largeColumns, 'Size control should resize both the tracks and the thumbnails');
+    });
     await check('page performs no HTTP or WebSocket requests', async () => assert.deepEqual(network, []));
     await check('no uncaught browser errors', async () => assert.deepEqual(pageErrors, []));
   } finally {

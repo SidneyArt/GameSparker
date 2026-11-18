@@ -69,18 +69,18 @@
   grid-template-columns: 25px minmax(0, 1fr) 25px;
   align-items: center;
   gap: 4px;
-  margin: 12px 8px 5px;
+  margin: 8px 8px 4px;
   border-radius: 6px;
   background: #ffffff06;
 }
 .directory-mode > strong {
   text-align: center;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 12px;
   color: var(--studio-ink);
 }
 .directory-mode .icon-only {
-  width: 25px; height: 32px; min-height: 32px;
+  width: 25px; height: 28px; min-height: 28px;
   padding: 0; border-radius: 6px; font-size: 21px;
 }
 .linked-project-picker { display: block; margin: 12px; font-size: 12px; color: var(--studio-muted); }
@@ -150,8 +150,8 @@
 
 /* The project controls and workspace navigation share one persistent top row. */
 #app, #app.inspector-hidden, #app.agent-collapsed {
-  --project-bar-height: 54px;
-  grid-template-rows: var(--project-bar-height) minmax(0,1fr) 32px;
+  --project-bar-height: 46px;
+  grid-template-rows: var(--project-bar-height) minmax(0,1fr) var(--status-bar-height);
 }
 #app > .utility-rail { grid-row: 1 / 3; }
 #app > .agent-panel, #app > .studio-workspace { grid-row: 2; }
@@ -191,7 +191,10 @@
   justify-content: flex-start;
   padding: 5px 8px;
   gap: 7px;
+  height: 32px;
+  min-height: 32px;
   border-radius: 7px;
+  font-size: 13px;
 }
 .project-switch[aria-expanded="true"] { background: #ffffff0b; }
 .project-switch .project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -36,7 +36,7 @@ function displaySettings(anchor){
  mountPop(anchor,`<div class="popover-head">视图与排序<button class="icon-only" aria-label="关闭显示设置" onclick="closePop()">×</button></div>
  <div class="display-choices"><button aria-label="网格视图" aria-pressed="${S.layout==='grid'}" class="${S.layout==='grid'?'active':''}" onclick="setLayout('grid')">${icon('grid')}网格</button><button aria-label="列表视图" aria-pressed="${S.layout==='list'}" class="${S.layout==='list'?'active':''}" onclick="setLayout('list')">${icon('list')}列表</button></div>
  <label class="display-sort">排序<select aria-label="资源排序" onchange="S.sort=this.value;closePop();shell()">${option('recent','最近更新')}${option('name','名称 A–Z')}</select></label>
- ${S.layout==='grid'?`<label class="display-size">缩略图大小<input aria-label="缩略图大小" type="range" min="210" max="300" value="${S.thumb}" oninput="resizeThumb(this.value)"></label>`:''}`,280);
+ ${S.layout==='grid'?`<label class="display-size">缩略图大小<input aria-label="缩略图大小" type="range" min="${thumbnailSize.min}" max="${thumbnailSize.max}" value="${S.thumb}" oninput="resizeThumb(this.value)"></label>`:''}`,280);
 }
 
 function moreFilters(anchor){S.pop={mode:'more',anchor};const labels=[['format','格式'],['size','尺寸'],['comment','批注'],['date','更新时间']];mountPop(anchor,`<div class="popover-head">更多筛选<button class="icon-only" aria-label="关闭更多筛选" onclick="closePop()">×</button></div>${labels.map(([k,v])=>`<button class="option" onclick="openFilter('${k}',document.querySelector('[aria-label=\\'更多筛选\\']'))"><span>${v}</span><span class="spacer"></span><span class="muted">${S.filters[k]||'不限'}</span>${icon('down')}</button>`).join('')}`,320);}
