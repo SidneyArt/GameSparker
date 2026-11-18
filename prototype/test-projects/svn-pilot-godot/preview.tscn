@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Texture2D" path="res://assets/gamesparker/ui/regular_07.png" id="1"]
+
+[node name="TinySwordsPreview" type="Node2D"]
+
+[node name="Sample" type="Sprite2D" parent="."]
+texture_filter = 1
+position = Vector2(192, 128)
+scale = Vector2(3, 3)
+texture = ExtResource("1")

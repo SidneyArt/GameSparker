@@ -1757,6 +1757,37 @@ button.active { color: #b9d1f5; }
     border-top: 1px solid var(--studio-edge);
   }
 }
+
+.svn-pilot-panel {
+  display: grid;
+  align-items: start;
+  justify-items: stretch;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 10px;
+  border: 1px solid var(--studio-edge);
+  border-radius: 8px;
+  background: #ffffff04;
+}
+.svn-pilot-heading, .svn-pilot-actions, .svn-pilot-draft {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.svn-pilot-heading { justify-content: space-between; }
+.svn-pilot-actions { flex-wrap: wrap; }
+.svn-pilot-panel .info-row { margin: 0; }
+.svn-pilot-panel button { justify-self: start; }
+.svn-pilot-panel button.icon-only { min-width: 28px; width: 28px; min-height: 28px; height: 28px; padding: 5px; }
+.svn-pilot-target { display: grid; gap: 7px; border-top: 1px solid var(--studio-edge); padding-top: 8px; }
+.svn-pilot-target .badge { justify-self: start; }
+.svn-pilot-draft { min-width: 0; }
+.svn-pilot-draft img { flex: none; width: 42px; height: 42px; object-fit: contain; image-rendering: pixelated; background: #1f2228; }
+.svn-pilot-draft > div { display: grid; gap: 2px; font-size: 12px; }
+.svn-pilot-draft button { justify-self: start; padding-inline: 0; }
+.svn-pilot-form { display: grid; gap: 10px; }
+.svn-pilot-form .team-form-error:empty { display: none; }
+.linked-content > .svn-pilot-panel { max-width: 540px; }
 </style></head><body><div id="app"></div><div id="pop"></div><div id="modal"></div><div id="toast" class="toast hidden" role="status"></div><script>/*
 Copyright (c) 2014-2025 Chen, Yi-Cyuan
 
@@ -2312,6 +2343,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 const prototypeFixture=null;
 const embeddedTextureSources={};
 const startInTestProject=false;
+const svnPilotAssetId=null;
 // A beveled G holds an open asset frame; its detached blue shard is the spark.
 function brandMark() {
   return `<svg class="brand-mark" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><path fill="#d9dde3" d="M25 7H15L7 15v10l8 8h10l8-8v-6H21v5h6l-4 4h-6l-5-5v-6l5-5h7z"/><path fill="#7aa7ed" d="m30 3 7 7-7 7-3.5-3.5L30 10l-3.5-3.5z"/></svg>`;
@@ -2837,7 +2869,7 @@ function clearFilters(){S.query='';S.filters=defaultAssetFilters();S.view='libra
 function selectAsset(i,e={}){if(!assets[i])return;if(e.shiftKey){const list=results().map(r=>r.i),q=list.indexOf(i),p=list.indexOf(S.selectionAnchor??S.selected[0]);S.selected=p<0?[i]:list.slice(Math.min(p,q),Math.max(p,q)+1);}else if(e.ctrlKey||e.metaKey){S.selected=S.selected.includes(i)?S.selected.filter(n=>n!==i):[...S.selected,i];S.selectionAnchor=i;}else{S.selected=[i];S.selectionAnchor=i;}S.insTab='info';shell();if(e.type==='keydown')document.querySelector('[data-asset-index="'+i+'"]')?.focus();}
 function setTab(t){S.insTab=t;closePop();shell();}
 function legacy_app_closePreview(){S.preview=false;S.insTab='info';S.annotationTool='';S.compare=false;closePop();shell();document.querySelector('#library-scroll')?.scrollTo(0,S.gridScroll||0);}
-function assetBindings(){if(active().id==='AST-0241')setView('godot');else dialog(active().name+' · 引用','查看该资产的依赖、派生资源和工程采用版本。完整桥接示例使用“璃光 · 守林者”。','返回资源');}
+function assetBindings(){if(isSvnPilotAsset(active()))openProjectDelivery();else if(active().id==='AST-0241')setView('godot');else dialog(active().name+' · 引用','查看该资产的依赖、派生资源和工程采用版本。完整桥接示例使用“璃光 · 守林者”。','返回资源');}
 function bindingSource(i){if(i===0){S.selected=[0];openVersions();}else dialog(bindings[i][0]+' · 来源',bindings[i][1]+'，工程采用 '+bindings[i][2]+'，固定到当前资源路径。','返回桥接');}
 function rate(v){active().rating=active().rating===v?0:v;shell();}
 function toggleFavorite(i){assets[i].mark=!assets[i].mark;shell();}
@@ -3006,7 +3038,10 @@ function legacy_app_compareDetail(){const a=active();return toolbar(a.name+' / �
 function payloadEmpty(){return "";}
 function currentVersion(){if(S.preview)return S.previewVersion||active().version;if(S.view==='team')return teamSelected()?.version||active().version;return active().version;}
 function contextAsset(){const a=active();let out={...a,version:currentVersion()};if(S.view==='team'){const r=teamSelected();if(r)Object.assign(out,{status:r.status,author:r.owner,_check:r.check});}else if(S.preview){const r=resourceVersions().find(r=>r[0]===out.version);if(r)out.status=r[1]==='Godot 采用'||r[1]==='历史版本'?'历史版本':r[1];}return out;}
-function versionKey(){return active().id+':'+currentVersion();}
+function versionKey(){
+ const asset=active(),version=currentVersion(),draft=asset.projectVersions?.find(item=>item.id===version)?.draftId;
+ return asset.id+':'+version+(draft?':'+draft:'');
+}
 function loadAnnotations(){S.annotationSets||={};S.annotations=S.annotationSets[versionKey()]||=[];S.resolvedVersions||={};}
 function seededComments(){return active().id==='AST-0241'&&currentVersion()==='V4';}
 function commentCount(){return (seededComments()?2:0)+(S.annotationSets?.[versionKey()]?.length||0);}
@@ -3154,7 +3189,10 @@ function teamState(){
  return S.teamWorkflow;
 }
 
-function teamKey(index,version){return assets[index].id+'@'+version;}
+function teamKey(index,version){
+ const asset=assets[index],draft=asset.projectVersions?.find(item=>item.id===version)?.draftId;
+ return asset.id+'@'+version+(draft?'@'+draft:'');
+}
 
 function teamRecord(index,version){
  const state=teamState(),seed=teamRows.find(r=>r[7]===index&&r[2]===version),key=teamKey(index,version);
@@ -3170,6 +3208,11 @@ function teamItems(){
  };
  const candidates=[];
  assets.forEach((asset,index)=>{
+  if(isSvnPilotAsset(asset)){
+   const draft=asset.projectVersions?.find(version=>version.draftId);
+   if(draft)candidates.push(item(index,draft.id,asset.author||'林青','清单齐全'));
+   return;
+  }
   if(!asset._project)return;
   const owner=teamRows.find(row=>assets[row[7]].id===asset.origin?.asset)?.[4]||asset.author||'林青';
   for(const v of [...(asset.projectVersions||[])].reverse())candidates.push(item(index,v.id,owner,asset.type==='Tilemap'?'缺少配置':'清单齐全'));
@@ -3240,7 +3283,7 @@ function teamNavigator(){
 
 function teamNavigate(status='',owner='',reviewer=''){teamState().filters={status,owner,reviewer,type:''};S.view='team';S.preview=false;uiPanels.navigation=false;shell();}
 
-function teamHelp(){openExperienceDialog('协作流程说明','<ol class="team-help"><li>制作人提交一个明确版本，先核对交付清单。</li><li>双击版本查看大图，写意见或添加标记。</li><li>退回后修改为新候选，再发起评审；旧记录保留。</li><li>通过后自动提交到当前链接项目的交付流程。</li></ol><p class="layout-note">当前为界面流程演示，交付方案保存在此原型会话。</p>');}
+function teamHelp(){openExperienceDialog('协作流程说明','<ol class="team-help"><li>在资产库制作并保存草稿，按需发起评审。</li><li>双击版本查看大图，写意见或添加标记。</li><li>评审结束后回到资产库确认提交。已入库版本可手动同步到链接项目。</li></ol><p class="layout-note">评审记录保存在此页面会话。</p>');}
 
 function team(){
  const items=teamItems(),rows=teamFiltered(),f=teamState().filters,current=teamSelected();
@@ -3276,7 +3319,7 @@ function teamInspector(){
  if(!r)return `<aside class="inspector"><header class="info-head">评审详情</header><div class="inspector-empty">${icon('chat')}<h3>选择一个资源版本</h3></div></aside>`;
  const rev=r.review,history=rev.events.slice().reverse();
  const actions=r.status==='待评审'?`<footer class="info-actions"><button class="outline" onclick="teamDecisionDialog('return')">退回修改</button><button class="primary" onclick="teamDecisionDialog('approve')">通过评审</button></footer>`:
-  r.status==='已通过'?`<footer class="info-actions"><button class="outline" onclick="openProjectDelivery(${r.index},'${esc(r.version)}')">查看交付</button></footer>`:'';
+  r.status==='已通过'?`<footer class="info-actions"><button class="outline" onclick="teamReturnToAsset(${r.index})">返回资产库</button></footer>`:'';
  return `<aside class="inspector" tabindex="-1"><header class="info-head"><span>版本评审</span>${statusBadge(r.status)}</header>
  <div class="info-scroll"><button class="team-detail-art team-preview-open" aria-label="大图预览 ${esc(r.version)}" onclick="teamOpenAsset(${r.index})">${versionArtwork(assets[r.index],r.index,r.version)}<span>${icon('expand')}大图预览</span></button><div class="info-name">${esc(r.name)}</div>
  <div class="info-meta">${esc(r.version)} · ${esc(r.type)}</div>
@@ -3318,7 +3361,7 @@ function teamSubmitReview(index,version){
 
 function teamEvent(rev,action,note,actor='林青'){
  const state=teamState(),event={id:++state.sequence,key:rev.key,version:rev.version,action,note,actor,time:new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})};
- const a=assets[rev.index],v=a._project&&a.projectVersions?.find(record=>record.id===rev.version);
+ const a=assets[rev.index],v=a.projectVersions?.find(record=>record.id===rev.version&&(a._project||record.draftId));
  if(v){v.status=rev.status;if(a.version===rev.version)a.status=rev.status;}
  rev.events.push(event);state.events.push(event);
  return event;
@@ -3366,7 +3409,7 @@ function teamDecisionDialog(action){
  const regions=returning?teamDecisionRegions(r):[];
  const title=returning?'退回修改':'确认通过评审';
  const followup=returning?`<p class="layout-note">${regions.length?'随退回记录附上标记 '+regions.join('、')+'。':'可先在画布上标记位置，也可直接填写整体意见。'}</p>`:
-  `<p class="layout-note">通过后自动提交到 ${esc(linkedProject().name)}。交付页会显示提交方案或需要处理的问题。</p>`;
+  '<p class="layout-note">通过后会记录评审结果。回到资产库可确认提交。</p>';
  const draft=returning?S.returnContext.decisionNote||'':'';
  openExperienceDialog(title,`<div class="team-decision-target"><strong>${esc(r.name)}</strong><span>${esc(r.version)} · ${esc(r.review.reviewer)}</span></div>
  <label class="team-field">评审意见<textarea id="team-decision-note" aria-label="评审意见" ${returning?'oninput="S.returnContext.decisionNote=this.value"':''} placeholder="${returning?'写明需要修改的内容与期望结果':'记录通过依据与检查范围'}">${esc(draft)}</textarea></label>
@@ -3394,12 +3437,24 @@ function teamConfirmDecision(action,key){
  const event=teamEvent(rev,action==='approve'?'通过评审':'退回修改',note,rev.reviewer);
  closeDialog();
  if(action==='approve'){
-  submitApprovedVersion(key);
+  if(S.preview)closePreview();else shell();
+  toast(rev.version+' 已通过评审');
   return true;
  }
  event.regions=teamDecisionRegions(row);
  if(S.preview)closePreview();else shell();
  toast(rev.version+' 已记录退回意见（演示）');return true;
+}
+
+function teamReturnToAsset(index){
+ const asset=assets[index];
+ if(!asset)return;
+ if(isSvnPilotAsset(asset)){openSvnPilotAsset();return;}
+ S.scope='全部资源';S.query='';S.filters=defaultAssetFilters();S.directoryMode='library';
+ setView('library');
+ selectAsset(index);
+ uiPanels.details=true;shell();
+ document.querySelector('[data-asset-index="'+index+'"]')?.scrollIntoView({block:'nearest'});
 }
 
 function teamOpenAsset(index,returning=false,version=teamState().versions[index],marking=returning){
@@ -3963,21 +4018,22 @@ function assetInfo(){
  const a=contextAsset();return `${!S.preview?`<button class="ins-preview preview-open" aria-label="预览所选资源" onclick="openPreview(${S.selected[0]})">${artwork(a,S.selected[0])}</button>`:''}
  ${assetColorStrip(active(),a.version)}
  <div class="info-name focused-resource-name"><span>${esc(a.name)}</span><button class="icon-only fav ${a.mark?'on':''}" aria-label="收藏资源" title="收藏资源" aria-pressed="${!!a.mark}" onclick="toggleFavorite(${S.selected[0]})">${icon('bookmark')}</button></div><div class="info-meta">${a.format}<span>·</span>${a.version}<span class="spacer"></span>${statusBadge(a.status)}</div>
+ ${isSvnPilotAsset(a)?svnPilotPanel():''}
  <div class="info-label">标签</div><div class="tag-chips">${a.tags.map(t=>`<button class="tag-chip" data-tag="${esc(t)}" aria-label="按标签${esc(t)}查找" title="查找同标签资源" onclick="quickTag(this.dataset.tag)">${esc(t)}</button>`).join('')}<button class="tag-add" onclick="openTagEditor(this)">＋ 添加标签</button></div>
  <div class="info-label">描述</div><textarea class="info-description" aria-label="资源描述" placeholder="添加资源描述" onchange="editDescription(this.value)">${esc(a.description)}</textarea>
 
  <details class="detail-group"><summary>文件信息</summary><div class="asset-source-path">${esc(assetSourcePath(a,S.selected[0]))}</div>${[['尺寸／规格',a.dim],['大小',a.size],['更新时间',assetCalendarDate(assetUpdatedAt(a,S.selected[0]))],['负责人',a.author],['资源 ID',a.id]].map(([k,v])=>`<div class="info-row"><span>${k}</span><span class="value">${esc(v)}</span></div>`).join('')}</details>
- <details class="detail-group"><summary>来源与引用</summary>${assetSourceLinkForm(a)}<div class="info-row"><span>版本存储</span><span>内置版本库</span></div><button class="small-link" onclick="assetBindings()">查看引用关系</button></details>`;
+ <details class="detail-group"><summary>来源与引用</summary>${assetSourceLinkForm(a)}<div class="info-row"><span>版本存储</span><span>${isSvnPilotAsset(a)?'资产库 SVN':'内置版本库'}</span></div><button class="small-link" onclick="assetBindings()">查看引用关系</button></details>`;
 }
 
 function compareDetail(){
  const a=active(),records=resourceVersions(),right=S.compareRight||a.version,mode=S.compareMode||'side';
  const select=(side,value)=>`<select aria-label="${side==='left'?'左侧版本':'右侧版本'}" onchange="setCompareVersion('${side}',this.value)">${records.map(r=>`<option value="${r[0]}" ${r[0]===value?'selected':''}>${r[0]} · ${r[1]}</option>`).join('')}</select>`;
- const visual=v=>artwork(a,S.selected[0],['V2','V3'].includes(v)?3:4);
+ const visual=v=>versionArtwork(a,S.selected[0],v);
  return toolbar(esc(a.name)+' / 版本对比',`<button onclick="S.compare=false;shell()">返回预览</button><button onclick="closePreview()">${detailBackLabel()}</button>`)+
- `<div class="compare-controls">${select('left',S.version)}<button class="icon-only" aria-label="交换版本" onclick="swapCompareVersions()">⇄</button>${select('right',right)}<span class="spacer"></span><button class="${mode==='side'?'active':''}" onclick="S.compareMode='side';shell()">并排</button><button class="${mode==='overlay'?'active':''}" onclick="S.compareMode='overlay';shell()">叠加</button><button onclick="restoreDraftDialog()">基于左侧恢复</button></div>
+ `<div class="compare-controls">${select('left',S.version)}<button class="icon-only" aria-label="交换版本" onclick="swapCompareVersions()">⇄</button>${select('right',right)}<span class="spacer"></span><button class="${mode==='side'?'active':''}" onclick="S.compareMode='side';shell()">并排</button><button class="${mode==='overlay'?'active':''}" onclick="S.compareMode='overlay';shell()">叠加</button>${isSvnPilotAsset(a)?'':'<button onclick="restoreDraftDialog()">基于左侧恢复</button>'}</div>
  ${mode==='overlay'?`<div class="compare-opacity"><label>右侧透明度 <input aria-label="右侧透明度" type="range" min="0" max="100" value="${S.compareOpacity??50}" oninput="S.compareOpacity=+this.value;document.querySelector('.overlay-right').style.opacity=this.value/100"></label></div>`:''}
- <div class="compare-area ${mode==='overlay'?'is-overlay':''}" id="compare-area"><section class="compare-half"><div class="compare-label">${S.version} · 左侧</div><div class="compare-art">${visual(S.version)}</div></section><section class="compare-half overlay-right" ${mode==='overlay'?`style="opacity:${(S.compareOpacity??50)/100}"`:''}><div class="compare-label">${right} · 右侧</div><div class="compare-art">${visual(right)}</div></section></div><div class="main-foot">${S.version} ↔ ${right}<span class="spacer"></span>示意图对比 · 恢复会创建新候选</div>`;
+ <div class="compare-area ${mode==='overlay'?'is-overlay':''}" id="compare-area"><section class="compare-half"><div class="compare-label">${S.version} · 左侧</div><div class="compare-art">${visual(S.version)}</div></section><section class="compare-half overlay-right" ${mode==='overlay'?`style="opacity:${(S.compareOpacity??50)/100}"`:''}><div class="compare-label">${right} · 右侧</div><div class="compare-art">${visual(right)}</div></section></div><div class="main-foot">${S.version} ↔ ${right}${isSvnPilotAsset(a)?'':'<span class="spacer"></span>恢复会创建新候选'}</div>`;
 }
 
 function setCompareVersion(side,v){const left=S.version,right=S.compareRight||active().version;if((side==='left'&&v===right)||(side==='right'&&v===left)){toast('请选择两个不同版本');shell();return false;}if(!resourceVersions().some(r=>r[0]===v))return false;if(side==='left'){S.version=v;S.previewVersion=v;loadAnnotations();}else S.compareRight=v;shell();return true;}
@@ -4036,7 +4092,22 @@ function submitReviewNote(){const key=versionKey(),text=(document.getElementById
 
 function toggleReviewNote(i){const n=S.reviewNotes?.[versionKey()]?.[i];if(n){n.resolved=!n.resolved;shell();}}
 
-function versionPanel(){const a=active(),viewed=currentVersion(),right=S.compareRight||a.version,records=resourceVersions();return `<div class="info-name">${esc(a.name)}</div><div class="version-actions"><button class="outline" onclick="versionDraftDialog()">${icon('upload')}新增版本</button>${records.length>1?`<button class="primary" onclick="startComparison()">${S.compare?'退出对比':'与当前版对比'}</button>`:''}</div><div class="version-context">${S.compare?`对比 ${S.version} ↔ ${right}`:`正在查看 ${viewed}`}</div>${records.map(r=>{const chosen=S.compare?[S.version,right].includes(r[0]):r[0]===viewed;return `<div class="detail-version ${chosen?'active':''}" role="button" tabindex="0" aria-label="查看${r[0]}版本" onclick="chooseVersion('${r[0]}')" onkeydown="if(event.key==='Enter')chooseVersion('${r[0]}')"><div class="row"><div class="version-thumb">${artwork(a,S.selected[0],['V2','V3'].includes(r[0])?3:4)}</div><div><strong>${r[0]}</strong><div class="tiny muted">${r[1]}</div></div><span class="spacer"></span>${S.compare&&chosen?`<span class="badge">${r[0]===right?'右侧':'左侧'}</span>`:''}</div><p>${esc(r[3])}</p><div class="tiny muted">${a.author} · ${r[2]}</div>${!S.compare&&chosen&&r[0]!==a.version?`<button class="small-link" onclick="event.stopPropagation();restoreDraftDialog()">基于 ${r[0]} 恢复新候选</button>`:''}</div>`;}).join('')}`;}
+function versionPanel(){
+ const a=active(),viewed=currentVersion(),right=S.compareRight||a.version,records=resourceVersions(),pilot=isSvnPilotAsset(a);
+ const create=pilot?'openSvnPilotDraftDialog()':'versionDraftDialog()';
+ return `<div class="info-name">${esc(a.name)}</div>
+ <div class="version-actions"><button class="outline" onclick="${create}">${icon('upload')}${pilot?'保存 PNG 草稿':'新增版本'}</button>
+ ${records.length>1?`<button class="primary" onclick="startComparison()">${S.compare?'退出对比':'与当前版对比'}</button>`:''}</div>
+ <div class="version-context">${S.compare?`对比 ${esc(S.version)} ↔ ${esc(right)}`:`正在查看 ${esc(viewed)}`}</div>
+ ${records.map(([id,status,date,note])=>{
+  const chosen=S.compare?[S.version,right].includes(id):id===viewed;
+  return `<div class="detail-version ${chosen?'active':''}" role="button" tabindex="0" aria-label="查看${esc(id)}版本" data-version="${esc(id)}" onclick="chooseVersion(this.dataset.version)" onkeydown="if(event.key==='Enter')chooseVersion(this.dataset.version)">
+   <div class="row"><div class="version-thumb">${versionArtwork(a,S.selected[0],id)}</div><div><strong>${esc(id)}</strong><div class="tiny muted">${esc(status)}</div></div>
+   <span class="spacer"></span>${S.compare&&chosen?`<span class="badge">${id===right?'右侧':'左侧'}</span>`:''}</div>
+   <p>${esc(note)}</p><div class="tiny muted">${esc(a.author)} · ${esc(date)}</div>
+   ${!pilot&&!S.compare&&chosen&&id!==a.version?`<button class="small-link" onclick="event.stopPropagation();restoreDraftDialog()">基于 ${esc(id)} 恢复新候选</button>`:''}</div>`;
+ }).join('')}`;
+}
 
 
 function commentCount(){return (seededComments()?2:0)+(S.annotationSets?.[versionKey()]?.length||0)+(S.reviewNotes?.[versionKey()]?.length||0);}
@@ -4251,7 +4322,7 @@ function linkedProjectOptions() {
 function selectLinkedProject(engine) {
  const state=linkedProjectState();
  if(!state.projects.some(project=>project.engine===engine)||state.engine===engine)return;
- Object.assign(state,{engine,mapping:null,selection:[],checked:null,tab:'plan',approval:null});
+ Object.assign(state,{engine,mapping:null,selection:[],checked:null,tab:'plan'});
  shell();
 }
 
@@ -4276,6 +4347,7 @@ function directoryModeControl() {
 }
 
 function linkedDirectoryContent() {
+ if(svnPilotLibrary())return '<div class="linked-directory-tree"><button class="linked-directory-row active" onclick="openSvnPilotAsset()">'+icon('link')+'<span>Regular_07.png</span></button></div>';
  const project=linkedProject(),state=linkedProjectState();
  return `<label class="linked-project-picker">链接项目<select aria-label="链接项目" onchange="selectLinkedProject(this.value)">${linkedProjectOptions()}</select></label>
  <div class="linked-directory-tree">${project.mappings.map(mapping=>`<button class="linked-directory-row ${state.mapping===mapping.id?'active':''}" data-id="${esc(mapping.id)}" aria-pressed="${state.mapping===mapping.id}" title="${esc(mapping.target)}" onclick="selectProjectMapping(this.dataset.id)">
@@ -4292,6 +4364,7 @@ function selectProjectMapping(id) {
 }
 
 function linkedDirectoryOverview() {
+ if(svnPilotLibrary())return svnPilotMappingView();
  const project=linkedProject(),state=linkedProjectState(),profile=engineDeliveryProfiles[project.engine];
  const mappings=project.mappings.filter(mapping=>!state.mapping||state.mapping===mapping.id);
  return toolbar(esc(project.name),'<button onclick="openProjectDelivery()">'+icon('upload')+'准备交付</button>')+
@@ -4340,16 +4413,15 @@ function saveProjectMapping(id) {
  closeDialog();shell();
 }
 
-function approvedDeliveryVersions() {
- return teamItems().filter(row=>row.status==='已通过').map(row=>{
-  const asset=assets[row.index];
-  return {key:row.review.key,index:row.index,asset,version:row.version,source:assetDirectoryPath(asset)};
- });
+function publishedDeliveryVersions() {
+ return assets.flatMap((asset,index)=>asset.status==='已发布'?[{
+  key:teamKey(index,asset.version),index,asset,version:asset.version,source:assetDirectoryPath(asset),
+ }]:[]);
 }
 
 function deliveryRows() {
  const project=linkedProject(),profile=engineDeliveryProfiles[project.engine];
- return approvedDeliveryVersions().map(row=>{
+ return publishedDeliveryVersions().map(row=>{
   const mapping=project.mappings.filter(item=>directoryContains(item.source,row.asset)).sort((a,b)=>b.source.length-a.source.length)[0];
   const format=row.asset.format.toUpperCase();
   const filename=row.asset.id.toLowerCase().replaceAll('-','_')+'.'+(project.engine==='unreal'?'uasset':format.toLowerCase());
@@ -4360,33 +4432,11 @@ function deliveryRows() {
  });
 }
 
-function openProjectDelivery(index,version) {
+function openProjectDelivery() {
  const state=linkedProjectState();
  state.tab='plan';
- state.approval=null;
- if(index!==undefined){
-  const key=teamKey(index,version);
-  const row=deliveryRows().find(row=>row.key===key);
-  if(!row)return;
-  const record=state.records.find(record=>record.engine===state.engine&&record.assets.some(file=>file.reviewKey===key));
-  state.tab=record?'records':'plan';
-  state.selection=record||row.issue?[]:[key];
-  state.checked=null;
- }
  S.agentOverlay=false;
  setView('delivery');
-}
-
-function submitApprovedVersion(key) {
- const state=linkedProjectState(),row=deliveryRows().find(item=>item.key===key);
- state.selection=[];
- state.checked=null;
- const record=row&&!row.issue?saveDeliveryPlan(linkedProject(),[row]):null;
- state.approval={key,recordId:record?.id};
- state.tab=record?'records':'plan';
- S.agentOverlay=false;
- setView('delivery');
- document.querySelector('.linked-content').scrollTop=0;
 }
 
 function toggleDeliveryVersion(key,selected) {
@@ -4403,14 +4453,14 @@ function toggleDeliveryVersion(key,selected) {
 function deliverySelection() {
  const state=linkedProjectState(),rows=deliveryRows().filter(row=>state.selection.includes(row.key));
  const targets=rows.map(row=>row.target.toLowerCase());
- const issue=rows.length!==state.selection.length?'所选版本已失去评审资格。':
+ const issue=rows.length!==state.selection.length?'资产库已更新，请重新选择已入库版本。':
   rows.find(row=>row.issue)?.issue||(new Set(targets).size!==targets.length?'多个资源指向同一目标文件。':'');
  return {rows,issue};
 }
 
 function deliveryFiles(rows) {
  return rows.map(row=>({
-  assetId:row.asset.id,version:row.version,reviewKey:row.key,format:row.format,
+  assetId:row.asset.id,version:row.version,format:row.format,
   sourceDirectory:row.source,target:row.target,mappingId:row.mapping.id,
  }));
 }
@@ -4462,6 +4512,7 @@ function viewProjectDelivery(id) {
 }
 
 function projectDelivery() {
+ if(svnPilotLibrary())return svnPilotDeliveryView();
  const state=linkedProjectState(),project=linkedProject(),profile=engineDeliveryProfiles[project.engine];
  const rows=deliveryRows(),picked=deliverySelection(),ready=state.checked&&!picked.issue;
  const primary=ready?'<button class="primary" onclick="saveProjectDelivery()">保存 SVN 提交方案</button>':
@@ -4473,17 +4524,11 @@ function projectDelivery() {
   <span class="spacer"></span><select aria-label="交付目标项目" onchange="selectLinkedProject(this.value)">${linkedProjectOptions()}</select>
  </div>`;
  const records=state.records.filter(record=>record.engine===project.engine);
- const approved=rows.find(row=>row.key===state.approval?.key);
- const recordId=state.approval?.recordId;
- const outcome=approved&&(recordId||approved.issue)?`<p class="${recordId?'delivery-pass':'delivery-issue'}" role="status">
-  ${esc(approved.asset.name)} ${esc(approved.version)} 已通过评审。${recordId?`已生成 ${esc(recordId)}，等待执行 SVN 提交。`:`暂无法交付：${esc(approved.issue)}。`}
- </p>`:'';
  const content=state.tab==='records'?projectDeliveryRecords(records):projectDeliveryTable(rows,state.selection);
  return header+tabs+`<div class="workspace-body linked-content">
   <div class="linked-summary"><strong>${esc(profile.name)} · SVN 示例</strong><span class="muted">${esc(project.repositoryPath)}</span></div>
   <p class="linked-engine-note">${esc(profile.importHint)}</p>
-  ${outcome}
-  ${ready&&state.tab==='plan'?'<p class="delivery-pass" role="status">评审状态、格式和映射路径检查通过，可以保存提交方案。</p>':''}
+  ${ready&&state.tab==='plan'?'<p class="delivery-pass" role="status">版本、格式和映射路径检查通过，可以保存提交方案。</p>':''}
   ${content}
   <div class="delivery-secondary"><button class="small-link" onclick="showLinkedProjectDirectory()">${icon('link')}管理目录映射</button>
  ${project.engine==='godot'?'<button class="small-link" aria-label="Godot 桥接" onclick="setView(\'godot\')">Godot 导入示例</button>':''}
@@ -4493,7 +4538,7 @@ function projectDelivery() {
 }
 
 function projectDeliveryTable(rows,selected) {
- if(!rows.length)return '<div class="empty"><h3>暂无通过评审的版本</h3><button class="outline" onclick="setView(\'team\')">前往评审</button></div>';
+ if(!rows.length)return '<div class="empty"><h3>暂无已入库版本</h3><button class="outline" onclick="setView(\'library\')">返回资产库</button></div>';
  return `<div class="delivery-list">${rows.map(row=>`<article class="delivery-row">
   <label class="delivery-version">
    <input type="checkbox" aria-label="选择交付 ${esc(row.asset.name)} ${esc(row.version)}" ${selected.includes(row.key)?'checked':''} ${row.issue?'disabled':''} data-key="${esc(row.key)}" onchange="toggleDeliveryVersion(this.dataset.key,this.checked)">
@@ -4598,10 +4643,12 @@ function agentHistoryRow(s){return `<div class="agent-history-row ${agentState()
 
 function agentTaskCard(task){
  const locked=agentSession().archived,metadata=task.action==='organize';
+ const pilot=!metadata&&svnPilotLibrary()&&task.source?.id===svnPilotAssetId;
+ const saveLabel=metadata?'确认应用建议':pilot?(svnPilotState.snapshot?.draft?'替换 SVN 草稿':'保存 SVN 草稿'):'保存候选';
  const busy=task.phase==='running',saved=task.phase==='saved',ready=task.phase==='ready';
  const error=task.error?'<p class="agent-error" role="alert">'+esc(task.error)+'</p>':'';
  const actions=busy?'<button onclick="agentCancelTask(\''+task.id+'\')" '+(locked?'disabled':'')+'>停止</button>':
-  ready?'<button class="primary" '+(locked?'disabled':'')+' onclick="agentConfirmTask(\''+task.id+'\')">'+(metadata?'确认应用建议':'保存候选')+'</button>':
+  ready?'<button class="primary" '+(locked?'disabled':'')+' onclick="agentConfirmTask(\''+task.id+'\')">'+saveLabel+'</button>':
   saved?'<button class="outline" onclick="agentViewOutput(\''+task.id+'\')">'+(metadata?'查看资源':'查看候选')+'</button>'+
    (!metadata?'<button '+(locked?'disabled':'')+' onclick="agentReviewOutput(\''+task.id+'\')">送审</button>':''):
   task.phase==='failed'||task.phase==='cancelled'?'<button '+(locked?'disabled':'')+' onclick="agentRetryTask(\''+task.id+'\')">调整需求</button>':'';
@@ -4786,8 +4833,21 @@ async function agentConfirmTask(id){
  let staged,adopted=false;
  try{
   if(task.action==='organize')return agentConfirmMetadata(task);
-  agentCandidateSource(task);
+  const sourceAsset=agentCandidateSource(task);
   task.phase='saving';task.error='';shell();
+  if(isSvnPilotAsset(sourceAsset)){
+   if(svnPilotState.busy)throw Error('正在处理 SVN 操作，请稍后重试。');
+   svnPilotState.busy=true;
+   try{
+    const snapshot=await saveSvnPilotFile(task.result.file);
+    svnPilotState.snapshot=snapshot;
+    applySvnPilotSnapshot();
+    task.phase='saved';
+    task.output={id:sourceAsset.id,version:svnPilotDraftVersion(snapshot.draft),draftId:snapshot.draft.id};
+   }finally{svnPilotState.busy=false;}
+   agentRefreshTask(state,chat);
+   return true;
+  }
   const name=task.source.name.replace(/\.[^.]+$/,'')+' · 图片候选';
   staged=(await stageLocalImage(new File([task.result.file],name+'.png',{type:'image/png'}),'UI 资源',new Set())).asset;
   if(S.agentWorkspace!==state||chat.archived)throw Error('请返回原会话保存候选。');
@@ -4818,11 +4878,21 @@ async function agentConfirmTask(id){
 
 function agentRetryTask(id){const chat=agentSession(),task=agentTask(id);if(chat.archived||!task)return;chat.draft=task.prompt;chat.contexts=structuredClone(task.contexts);chat.error='';agentState().focusPrompt=true;shell();}
 
-function agentViewOutput(id){const task=agentTask(id),index=assets.findIndex(a=>a.id===task?.output?.id);if(index>=0)openPreview(index,{version:task.output.version});}
+function agentViewOutput(id){
+ const task=agentTask(id),index=assets.findIndex(a=>a.id===task?.output?.id);
+ if(index<0)return;
+ const {version,draftId}=task.output;
+ if(draftId&&svnPilotState.snapshot?.draft?.id!==draftId){
+  const published=svnPilotState.snapshot?.versions.find(item=>item.draftId===draftId);
+  if(published)openPreview(index,{version:'V'+published.version});
+  else toast('该草稿已被替换');
+ }else openPreview(index,{version});
+}
 
 function agentReviewOutput(id){
  const task=agentTask(id);
  if(agentSession().archived||task?.phase!=='saved'||!task.output)return;
+ if(task.output.draftId&&svnPilotState.snapshot?.draft?.id!==task.output.draftId){toast('请选择当前待提交的草稿');return;}
  teamStartCandidateReview(task.output.id,task.output.version);
 }
 
@@ -5505,7 +5575,7 @@ function librarySwitchMenu(anchor){
  S.pop={mode:'asset-libraries',anchor};
  anchor.setAttribute('aria-expanded','true');
  mountPop(anchor,`<div class="popover-head">切换项目<button class="icon-only" aria-label="关闭资产库切换" onclick="closePop()">×</button></div>
-  <div class="library-switch-list">${list}</div>
+  <div class="library-switch-list">${list}${svnPilotAssetId?'<button class="option library-switch-option" onclick="openSvnPilotAsset()">'+icon('folder')+'<span><strong>Tiny Swords · SVN 试点</strong><small>Regular_07.png</small></span></button>':''}</div>
   <button class="option library-switch-create" onclick="newAssetLibraryDialog()">${icon('plus')}新建资产库</button>`,260);
 }
 
@@ -5549,7 +5619,9 @@ function openAssetLibrary(id){
  for(const key of Object.keys(S))delete S[key];
  Object.assign(S,next.state,{agentCollapsed,agentOverlay,detailDockInitialized:true});
  Object.assign(uiPanels,next.panels);
+ applySvnPilotSnapshot();
  shell(next);
+ if(svnPilotLibrary())refreshSvnPilot();
  const toggle=document.querySelector('[data-library-switch]');
  if(toggle?.getClientRects().length)toggle.focus({preventScroll:true});
 }
@@ -5651,6 +5723,210 @@ async function loadTinySwordsFolder(input){
   for(const url of urls.values())URL.revokeObjectURL(url);
   if(dialog.isConnected){error.textContent=problem.message;input.value='';input.disabled=false;}
  }
+}
+
+const svnPilotState={snapshot:null,busy:false,error:''};
+const svnPilotLibrary=()=>Boolean(svnPilotAssetId&&currentAssetLibrary().id==='tiny_swords');
+const isSvnPilotAsset=asset=>svnPilotLibrary()&&asset?.id===svnPilotAssetId;
+const svnPilotDraftVersion=draft=>'V'+draft.version+' 草稿';
+
+function svnPilotFile(record,reference){
+ return {ownerId:svnPilotAssetId,name:'regular_07.png',size:record.bytes,width:record.width,height:record.height,
+  hash:record.sha256,url:'/svn-pilot/image?'+reference};
+}
+
+function applySvnPilotSnapshot(){
+ const snapshot=svnPilotState.snapshot;
+ const asset=svnPilotLibrary()&&assets.find(item=>item.id===svnPilotAssetId);
+ if(!snapshot||!asset)return;
+ const previous=new Map((asset.projectVersions||[]).map(version=>[version.file?.url,version]));
+ const fileFor=(item,reference)=>{
+  const file=svnPilotFile(item,reference);
+  return previous.get(file.url)?.file||file;
+ };
+ const versions=[...snapshot.versions].reverse().map(item=>({
+  id:'V'+item.version,status:'已发布',at:'资产库 SVN r'+item.revision,note:item.note,file:fileFor(item,'revision='+item.revision),
+ }));
+ const published=versions.at(-1),draft=snapshot.draft;
+ if(draft){
+  const file=fileFor(draft,'draft='+draft.id);
+  const earlier=previous.get(file.url);
+  versions.push({id:svnPilotDraftVersion(draft),draftId:draft.id,status:earlier?.status||'草稿',
+   at:'基于资产库 SVN r'+draft.baseRevision,note:'已保存修改稿',file});
+ }
+ Object.assign(asset,{projectVersions:versions,version:published.id,status:'已发布',localFile:published.file,
+  dim:published.file.width+' × '+published.file.height,size:importSize(published.file.size),
+  updatedAt:Date.parse(snapshot.versions[0].time)});
+ if(S.selected[0]===assets.indexOf(asset)&&S.preview&&S.previewVersion&&!versions.some(item=>item.id===S.previewVersion)){
+  S.previewVersion=asset.version;
+  S.compare=false;
+ }
+}
+
+async function requestSvnPilot(action,payload){
+ const options=payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{};
+ const response=await fetch('/svn-pilot/'+action,options);
+ const result=await response.json().catch(()=>null);
+ if(!response.ok||!result)throw Error(result?.error||'无法访问 deployment_host 的 SVN 试点，请刷新状态后重试。');
+ return result;
+}
+
+async function refreshSvnPilot(){
+ if(!svnPilotLibrary()||svnPilotState.busy)return;
+ svnPilotState.busy=true;
+ svnPilotState.error='';
+ try{
+  svnPilotState.snapshot=await requestSvnPilot('state');
+  applySvnPilotSnapshot();
+ }catch(error){svnPilotState.error=error.message;}
+ finally{
+  svnPilotState.busy=false;
+  if(svnPilotLibrary())shell();
+ }
+}
+
+function openSvnPilotAsset(){
+ if(!svnPilotAssetId)return;
+ closePop();
+ if(!svnPilotLibrary())openAssetLibrary('tiny_swords');
+ const index=assets.findIndex(asset=>asset.id===svnPilotAssetId);
+ if(index<0)return;
+ S.view='library';S.preview=false;S.compare=false;S.returnContext=null;
+ S.directoryMode='library';S.scope='全部资源';S.query=assets[index].name;
+ S.filters=defaultAssetFilters();S.selected=[index];S.insTab='info';
+ S.agentOverlay=false;uiPanels.details=true;uiPanels.navigation=false;
+ shell();
+ document.querySelector('[data-id="'+svnPilotAssetId+'"]')?.scrollIntoView({block:'nearest'});
+ if(!svnPilotState.snapshot)refreshSvnPilot();
+}
+
+function svnPilotPanel({delivery=false}={}){
+ const {snapshot,busy,error}=svnPilotState;
+ const refresh=`<button class="icon-only svn-pilot-refresh" aria-label="刷新 SVN 状态" title="刷新 SVN 状态" onclick="refreshSvnPilot()" ${busy?'disabled':''}>${icon('refresh')}</button>`;
+ const header=`<div class="svn-pilot-heading"><strong>${delivery?'Tiny Swords · Godot 工程 SVN':'SVN 试点'}</strong>${refresh}</div>`;
+ if(!snapshot)return `<section class="svn-pilot-panel" aria-label="SVN 工作流">${header}<p role="status">${esc(error||'正在读取 SVN 版本…')}</p></section>`;
+ const source=snapshot.versions[0],draft=snapshot.draft,godot=snapshot.godot;
+ const pending=source.revision!==godot.sourceRevision;
+ const adopted=`V${godot.version} · SVN r${godot.revision}`;
+ const index=assets.findIndex(asset=>asset.id===svnPilotAssetId),disabled=busy?'disabled':'';
+ const draftActions=draft?`<div class="svn-pilot-draft">
+  <img src="/svn-pilot/image?draft=${esc(draft.id)}" alt="PNG 草稿预览">
+  <div><button class="small-link" onclick="openPreview(${index},{version:'${svnPilotDraftVersion(draft)}'})">${svnPilotDraftVersion(draft)}</button><span class="muted">${draft.width} × ${draft.height} · 基于 r${draft.baseRevision}</span></div>
+ </div><div class="svn-pilot-actions"><button class="primary" onclick="openSvnPilotCommitDialog()" ${disabled}>提交资产库</button><button class="outline" onclick="openSvnPilotDraftDialog()" ${disabled}>替换草稿</button><button onclick="teamStartCandidateReview(svnPilotAssetId,'${svnPilotDraftVersion(draft)}')" ${disabled}>发起评审（可选）</button></div>`:
+  `<button class="outline" onclick="openSvnPilotDraftDialog()" ${disabled}>${icon('upload')}保存 PNG 草稿</button>`;
+ return `<section class="svn-pilot-panel" aria-label="SVN 工作流">${header}
+  <div class="info-row"><span>资产库已提交</span><strong>V${source.version} · SVN r${source.revision}</strong></div>
+  ${delivery?'':draftActions}
+  <div class="svn-pilot-target"><div class="info-row"><span>Godot 当前采用</span><strong>${adopted}</strong></div>
+   <div class="asset-source-path">${esc(snapshot.targetPath)}</div>
+   ${pending?`<button class="primary" onclick="openSvnPilotSyncDialog()" ${disabled}>同步到 Godot</button>`:
+    '<span class="badge ok">已同步</span>'}
+  </div>
+  ${error?`<p role="alert" class="team-form-error">${esc(error)}</p>`:''}
+ </section>`;
+}
+
+function svnPilotDeliveryView(){
+ return toolbar('交付', '<button class="outline" onclick="openSvnPilotAsset()">在资产库中查看</button>')+
+  '<div class="workspace-body linked-content">'+svnPilotPanel({delivery:true})+'</div>';
+}
+
+function svnPilotMappingView(){
+ const snapshot=svnPilotState.snapshot;
+ return toolbar('Tiny Swords · Godot','<button class="outline" onclick="openProjectDelivery()">查看同步状态</button>')+
+  `<div class="workspace-body linked-content">${snapshot?`<div class="linked-map">
+   <div class="linked-map-copy"><strong>${esc(snapshot.targetPath)}</strong><span>${esc(snapshot.sourcePath)}</span></div>
+   <button class="outline" onclick="openSvnPilotAsset()">打开源素材</button></div>`:svnPilotPanel({delivery:true})}</div>`;
+}
+
+function svnPilotDialog(title,fields,label,handler){
+ const form=`<form id="svn-pilot-form" class="svn-pilot-form" onsubmit="event.preventDefault();${handler}(this)">
+  ${fields}<p role="alert" class="team-form-error"></p>
+ </form>`;
+ openExperienceDialog(title,form,`<button type="submit" form="svn-pilot-form" class="primary">${label}</button>`);
+}
+
+function openSvnPilotDraftDialog(){
+ if(!svnPilotState.snapshot||svnPilotState.busy)return;
+ svnPilotDialog('保存 PNG 草稿',
+  '<label class="team-field">修改后的 PNG<input name="png" type="file" accept="image/png,.png" required></label><p class="layout-note">最多 8 MiB。确认提交前，资产库和 Godot 继续使用已入库版本。</p>',
+  '保存草稿','submitSvnPilotDraft');
+}
+
+function openSvnPilotCommitDialog(){
+ const draft=svnPilotState.snapshot?.draft;
+ if(!draft||svnPilotState.busy)return;
+ svnPilotDialog('确认提交资产库',
+  `<input type="hidden" name="draft" value="${esc(draft.id)}">
+  <div class="svn-pilot-draft"><img alt="待提交 PNG" src="/svn-pilot/image?draft=${esc(draft.id)}"><div><strong>Regular_07 · V${draft.version}</strong><span>资产库基线 SVN r${draft.baseRevision} · ${draft.width} × ${draft.height}</span></div></div>
+  <label class="team-field">提交说明<textarea name="note" required maxlength="200"></textarea></label>`,
+  '确认提交资产库','submitSvnPilotCommit');
+}
+
+function openSvnPilotSyncDialog(){
+ const snapshot=svnPilotState.snapshot;
+ if(!snapshot||svnPilotState.busy||snapshot.versions[0].revision===snapshot.godot.sourceRevision)return;
+ const current=snapshot.versions[0];
+ svnPilotDialog('同步到 Godot',
+  `<input type="hidden" name="revision" value="${current.revision}">
+  <p>将资产库 V${current.version}（SVN r${current.revision}）同步到 Tiny Swords Godot 的主干。导入验证通过后提交工程 SVN。</p>
+  <div class="asset-source-path">${esc(snapshot.targetPath)}</div>`,
+  '确认同步并提交 Godot SVN','submitSvnPilotSync');
+}
+
+function svnPilotFileData(file){
+ if(!file||!file.size||file.size>8*1024*1024)return Promise.reject(Error('请选择不超过 8 MiB 的 PNG。'));
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>resolve(reader.result.split(',')[1]);
+  reader.onerror=()=>reject(Error('无法读取 PNG，请重新选择文件。'));
+  reader.readAsDataURL(file);
+ });
+}
+
+async function saveSvnPilotFile(file){
+ if(!svnPilotState.snapshot)throw Error('请先刷新 SVN 状态。');
+ const {versions,draft}=svnPilotState.snapshot;
+ return requestSvnPilot('draft',{baseRevision:versions[0].revision,previousDraft:draft?.id||null,png:await svnPilotFileData(file)});
+}
+
+async function finishSvnPilotAction(form,work,message){
+ if(svnPilotState.busy)return;
+ const button=document.querySelector('button[form="svn-pilot-form"]');
+ svnPilotState.busy=true;svnPilotState.error='';
+ button.disabled=true;
+ const text=button.textContent;
+ button.textContent='正在处理…';
+ try{
+  const snapshot=await work();
+  svnPilotState.snapshot=snapshot;
+  applySvnPilotSnapshot();
+  if(form.isConnected)closeDialog();
+  toast(message(snapshot));
+ }catch(error){
+  if(form.isConnected)form.querySelector('[role="alert"]').textContent=error.message;
+  else svnPilotState.error=error.message;
+ }finally{
+  svnPilotState.busy=false;
+  button.disabled=false;button.textContent=text;
+  if(svnPilotLibrary())shell();
+ }
+}
+
+function submitSvnPilotDraft(form){
+ return finishSvnPilotAction(form,()=>saveSvnPilotFile(form.elements.png.files[0]),()=> 'PNG 草稿已保存');
+}
+
+function submitSvnPilotCommit(form){
+ const data=new FormData(form);
+ return finishSvnPilotAction(form,()=>requestSvnPilot('commit',{draftId:data.get('draft'),note:data.get('note')}),
+  snapshot=>'已提交资产库 SVN r'+snapshot.versions[0].revision);
+}
+
+function submitSvnPilotSync(form){
+ const sourceRevision=Number(form.elements.revision.value);
+ return finishSvnPilotAction(form,()=>requestSvnPilot('sync',{sourceRevision}),
+  snapshot=>'已同步并提交 Godot SVN r'+snapshot.godot.revision);
 }
 
 if(startInTestProject)openAssetLibrary("tiny_swords");else shell();initUsability();</script></body></html>

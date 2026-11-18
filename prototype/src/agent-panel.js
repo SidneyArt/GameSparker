@@ -79,10 +79,12 @@ function agentHistoryRow(s){return `<div class="agent-history-row ${agentState()
 
 function agentTaskCard(task){
  const locked=agentSession().archived,metadata=task.action==='organize';
+ const pilot=!metadata&&svnPilotLibrary()&&task.source?.id===svnPilotAssetId;
+ const saveLabel=metadata?'确认应用建议':pilot?(svnPilotState.snapshot?.draft?'替换 SVN 草稿':'保存 SVN 草稿'):'保存候选';
  const busy=task.phase==='running',saved=task.phase==='saved',ready=task.phase==='ready';
  const error=task.error?'<p class="agent-error" role="alert">'+esc(task.error)+'</p>':'';
  const actions=busy?'<button onclick="agentCancelTask(\''+task.id+'\')" '+(locked?'disabled':'')+'>停止</button>':
-  ready?'<button class="primary" '+(locked?'disabled':'')+' onclick="agentConfirmTask(\''+task.id+'\')">'+(metadata?'确认应用建议':'保存候选')+'</button>':
+  ready?'<button class="primary" '+(locked?'disabled':'')+' onclick="agentConfirmTask(\''+task.id+'\')">'+saveLabel+'</button>':
   saved?'<button class="outline" onclick="agentViewOutput(\''+task.id+'\')">'+(metadata?'查看资源':'查看候选')+'</button>'+
    (!metadata?'<button '+(locked?'disabled':'')+' onclick="agentReviewOutput(\''+task.id+'\')">送审</button>':''):
   task.phase==='failed'||task.phase==='cancelled'?'<button '+(locked?'disabled':'')+' onclick="agentRetryTask(\''+task.id+'\')">调整需求</button>':'';
@@ -267,8 +269,21 @@ async function agentConfirmTask(id){
  let staged,adopted=false;
  try{
   if(task.action==='organize')return agentConfirmMetadata(task);
-  agentCandidateSource(task);
+  const sourceAsset=agentCandidateSource(task);
   task.phase='saving';task.error='';shell();
+  if(isSvnPilotAsset(sourceAsset)){
+   if(svnPilotState.busy)throw Error('正在处理 SVN 操作，请稍后重试。');
+   svnPilotState.busy=true;
+   try{
+    const snapshot=await saveSvnPilotFile(task.result.file);
+    svnPilotState.snapshot=snapshot;
+    applySvnPilotSnapshot();
+    task.phase='saved';
+    task.output={id:sourceAsset.id,version:svnPilotDraftVersion(snapshot.draft),draftId:snapshot.draft.id};
+   }finally{svnPilotState.busy=false;}
+   agentRefreshTask(state,chat);
+   return true;
+  }
   const name=task.source.name.replace(/\.[^.]+$/,'')+' · 图片候选';
   staged=(await stageLocalImage(new File([task.result.file],name+'.png',{type:'image/png'}),'UI 资源',new Set())).asset;
   if(S.agentWorkspace!==state||chat.archived)throw Error('请返回原会话保存候选。');
@@ -299,11 +314,21 @@ async function agentConfirmTask(id){
 
 function agentRetryTask(id){const chat=agentSession(),task=agentTask(id);if(chat.archived||!task)return;chat.draft=task.prompt;chat.contexts=structuredClone(task.contexts);chat.error='';agentState().focusPrompt=true;shell();}
 
-function agentViewOutput(id){const task=agentTask(id),index=assets.findIndex(a=>a.id===task?.output?.id);if(index>=0)openPreview(index,{version:task.output.version});}
+function agentViewOutput(id){
+ const task=agentTask(id),index=assets.findIndex(a=>a.id===task?.output?.id);
+ if(index<0)return;
+ const {version,draftId}=task.output;
+ if(draftId&&svnPilotState.snapshot?.draft?.id!==draftId){
+  const published=svnPilotState.snapshot?.versions.find(item=>item.draftId===draftId);
+  if(published)openPreview(index,{version:'V'+published.version});
+  else toast('该草稿已被替换');
+ }else openPreview(index,{version});
+}
 
 function agentReviewOutput(id){
  const task=agentTask(id);
  if(agentSession().archived||task?.phase!=='saved'||!task.output)return;
+ if(task.output.draftId&&svnPilotState.snapshot?.draft?.id!==task.output.draftId){toast('请选择当前待提交的草稿');return;}
  teamStartCandidateReview(task.output.id,task.output.version);
 }
 

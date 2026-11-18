@@ -1,6 +1,6 @@
 # Tiny Swords 本机测试工程
 
-私有仓库的素材位于 `../../test-projects/tiny-swords`。deployment_host 的个人预览已预置，在项目名菜单选择 Tiny Swords 即可打开。
+私有仓库的素材位于 `../../test-projects/tiny-swords`。deployment_host 的个人预览已预置，在项目名菜单选择 Tiny Swords 即可打开。选择「Tiny Swords · SVN 试点」可用 `Regular_07.png` 验证资产库提交与 Godot 同步。
 
 在其他本机工作副本中，也可用已有目录生成单页入口。以下命令需在仓库根目录执行。
 
