@@ -48,7 +48,11 @@ node prototype/single-brand-check.cjs
 
 ## 存档与同步
 
-deployment_host 目录：`/home/operator/Projects/GameSparker`。文档、配图、原型及源码同步至 GitHub 私有仓库。
+deployment_host 是开发、部署与单台 DGX Spark 验证节点。通过 `ssh deployment_host` 进入后，在 `/home/operator/Projects/GameSparker` 下开发，`main` 跟踪 GitHub 私有仓库的 `origin/main`。
+
+在 deployment_host 上运行 `~/.local/bin/node prototype/build.mjs` 构建原型。预览由用户服务 `gamesparker-prototype-preview.service` 提供，监听 deployment_host 的 Tailscale 地址和 8765 端口。原型和 Tiny Swords 测试资源均由 deployment_host 提供。
+
+首轮验证覆盖 ARM64 构建、HTTP 预览、素材读取与 NVIDIA GB10 的 CUDA 显存分配和数据读写。接入正式服务后，再在同一台 deployment_host 验收 Agent、图像推理、版本库和 Godot 交付。
 
 - `design-v0.11-before-agent-workspace` 保留 Agent 工作区调整前的 `0dcd38e`。
 - `design-v0.12-before-docked-details` 保留固定详情栏与 Agent 调宽前的 `f3cf250`。
