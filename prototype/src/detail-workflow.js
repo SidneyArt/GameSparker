@@ -127,6 +127,7 @@ function showDetailTab(tab){S.insTab=tab;uiPanels.hidden=false;if(innerWidth<=11
 
 function assetInfo(){
  const a=contextAsset();return `${!S.preview?`<button class="ins-preview preview-open" aria-label="预览所选资源" onclick="openPreview(${S.selected[0]})">${artwork(a,S.selected[0])}</button>`:''}
+ ${assetColorStrip(active(),a.version)}
  <div class="info-name focused-resource-name"><span>${esc(a.name)}</span><button class="icon-only fav ${a.mark?'on':''}" aria-label="收藏资源" title="收藏资源" aria-pressed="${!!a.mark}" onclick="toggleFavorite(${S.selected[0]})">${icon('bookmark')}</button></div><div class="info-meta">${a.format}<span>·</span>${a.version}<span class="spacer"></span>${statusBadge(a.status)}</div>
  <div class="info-label">标签</div><div class="tag-chips">${a.tags.map(t=>`<button class="tag-chip" data-tag="${esc(t)}" aria-label="按标签${esc(t)}查找" title="查找同标签资源" onclick="quickTag(this.dataset.tag)">${esc(t)}</button>`).join('')}<button class="tag-add" onclick="openTagEditor(this)">＋ 添加标签</button></div>
  <div class="info-label">描述</div><textarea class="info-description" aria-label="资源描述" placeholder="添加资源描述" onchange="editDescription(this.value)">${esc(a.description)}</textarea>

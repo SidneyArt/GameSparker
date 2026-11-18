@@ -1439,38 +1439,42 @@ button.active { color: #b9d1f5; }
 .main:has(.library-browser-tools) { container-type: inline-size; }
 .library-browser-tools {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "folder view" "filters filters";
   align-items: center;
-  gap: 6px;
+  gap: 2px 8px;
   min-height: 44px;
   padding-block: 5px;
   border-bottom: 1px solid var(--studio-edge);
 }
-.library-browser-tools .crumb { min-width: 0; max-width: 100%; }
+.library-browser-tools .crumb { grid-area: folder; min-width: 0; max-width: 100%; }
 .library-browser-tools .library-count { flex: none; }
 .library-browser-tools .filterbar {
-  min-width: 0; min-height: 30px; height: auto; padding: 0;
+  grid-area: filters; gap: 2px 3px;
+  min-width: 0; min-height: 28px; height: auto; padding: 0;
   border: 0; background: transparent; overflow: visible;
 }
 .library-browser-tools .filterbar > button, .library-browser-tools .library-view-options {
-  height: 30px; min-height: 30px; padding: 4px 6px; gap: 5px; font-size: 13px;
+  height: 28px; min-height: 28px; padding: 4px 6px; gap: 4px; font-size: 13px;
 }
+.library-browser-tools .filterbar > button { padding-inline: 3px; gap: 3px; }
+.library-browser-tools .filterbar > button .icon:last-child { width: 11px; height: 11px; }
+.library-browser-tools .filterbar > button[aria-expanded="true"] { background: var(--studio-highlight); color: var(--studio-ink); }
 .library-browser-tools .library-view-options .icon { width: 15px; height: 15px; }
-.library-browser-tools .library-view-options { justify-self: end; }
-.popover button.asset-filter-choice {
-  justify-content: space-between; gap: 12px; min-height: 34px; padding: 5px 8px; font-size: 13px;
-}
-.asset-filter-choice > span:first-child { flex: none; }
-.asset-filter-choice > span:last-child {
-  display: inline-flex; align-items: center; gap: 6px;
-  min-width: 0;
-}
-.asset-filter-choice > span:last-child > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.asset-filter-choice .icon { width: 13px; height: 13px; }
-.asset-filter-back .icon { transform: rotate(180deg); }
+.library-browser-tools .library-view-options { grid-area: view; justify-self: end; }
 .asset-filter-swatch {
   flex: none; width: 13px; height: 13px; border: 1px solid #ffffff3d;
   border-radius: 3px; background: var(--swatch);
+}
+.asset-palette { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12px; }
+.asset-palette > span { flex: none; }
+.asset-palette-colors { display: flex; flex: 1; align-items: center; min-width: 0; gap: 5px; }
+.asset-palette-colors button {
+  flex: 1; max-width: 56px; height: 24px; min-height: 24px; padding: 0;
+  background: var(--swatch); border: 1px solid #ffffff33; border-radius: 5px;
+}
+.asset-palette-colors button:is(:hover, [aria-pressed="true"]) {
+  background: var(--swatch); border-color: var(--studio-ink);
 }
 .asset-filter-form {
   display: grid; gap: 8px; margin-top: 8px; padding-top: 10px;
@@ -1505,10 +1509,15 @@ button.active { color: #b9d1f5; }
 .batch-selection-list { margin: 0; padding: 4px 0; list-style: none; }
 .batch-selection-list li { display: flex; align-items: center; gap: 8px; padding: 7px 0; }
 .batch-selection-list li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-@container (max-width: 535px) {
-  .library-browser-tools { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
-  .library-browser-tools .filterbar { grid-column: 1/-1; grid-row: 2; }
-  .library-browser-tools .library-view-options { grid-column: 2; grid-row: 1; }
+@container (min-width: 720px) {
+  .library-browser-tools {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "folder filters view";
+  }
+}
+@container (max-width: 300px) {
+  .library-browser-tools .filterbar > button { padding-inline: 2px; gap: 2px; }
+  .library-browser-tools .filterbar > button .icon:last-child { width: 9px; height: 9px; }
 }
 
 .local-import-form {display:grid; gap:12px; color:var(--text);}
@@ -2322,13 +2331,14 @@ function art(kind,v=4){const prefix='a'+Math.random().toString(36).slice(2);let 
  return `<svg viewBox="0 0 400 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="原创游戏资产示意图"><defs><linearGradient id="${prefix}" x2="1" y2="1"><stop stop-color="${bg[0]}"/><stop offset="1" stop-color="${bg[1]}"/></linearGradient></defs><rect width="400" height="300" fill="url(#${prefix})"/>${contents}<path d="M20 20h28 M20 20v22 M380 280h-28 M380 280v-22" stroke="#d8e0b7" fill="none" opacity=".18"/></svg>`;
 }
 
-const moreAssetFilters=[
- ['color','颜色'],['size','尺寸'],['comment','批注'],['link','来源链接'],['date','更新时间'],['format','格式']
+const assetFilterItems=[
+ ['color','颜色'],['tags','标签'],['size','尺寸'],['comment','批注'],['link','来源链接','链接'],
+ ['date','更新时间','日期'],['type','类型'],['format','格式'],['status','状态']
 ];
 const sizeFields=[['minWidth','最小宽度'],['maxWidth','最大宽度'],['minHeight','最小高度'],['maxHeight','最大高度']];
 const datePresets=new Map([['今天',1],['昨天',0],['最近七天',7],['最近一个月',30],['最近 90 天',90],['最近一年',365]]);
 const largeAssetSize='长边 ≥ 2048';
-const defaultAssetFilters=()=>({tags:[],logic:'all',exclude:[],type:'',status:'',rating:0,...Object.fromEntries(moreAssetFilters.map(([key])=>[key,'']))});
+const defaultAssetFilters=()=>({...Object.fromEntries(assetFilterItems.map(([key])=>[key,''])),tags:[],logic:'all',exclude:[],rating:0});
 
 function assetFilterLabel(key,value){
  if(typeof value!=='object')return value;
@@ -2341,33 +2351,37 @@ function conditions(){
  const filters=S.filters,items=[];
  if(filters.tags.length)items.push(['tags','标签'+(filters.logic==='all'?'全部':'任一'),filters.tags.join('、')]);
  if(filters.exclude.length)items.push(['exclude','排除标签',filters.exclude.join('、')]);
- for(const [key,label] of [['type','类型'],['status','状态'],...moreAssetFilters]){
-  if(filters[key])items.push([key,label,assetFilterLabel(key,filters[key])]);
+ for(const [key,label] of assetFilterItems){
+  if(key!=='tags'&&filters[key])items.push([key,label,assetFilterLabel(key,filters[key])]);
  }
  if(S.query.trim())items.push(['query','搜索',S.query.trim()]);
  if(!items.length)return '';
  return `<div class="conditions">${items.map(([key,label,value])=>`<span class="condition">${key==='color'?assetFilterSwatch(value):''}${label}：${esc(value)}<button aria-label="清除${key}" title="清除${label}" onclick="clearFilter('${key}')">×</button></span>`).join('')}<button class="clear" onclick="clearFilters()">清空筛选</button></div>`;
 }
 
-function moreFilters(anchor){
- if(!anchor.isConnected)anchor=document.querySelector('[aria-label="更多筛选"]');
- S.pop={mode:'more',anchor};
- mountPop(anchor,`<div class="popover-head">更多筛选<button class="icon-only" aria-label="关闭更多筛选" onclick="closePop()">×</button></div>
- ${moreAssetFilters.map(([key,label])=>{
+function filterbar(){
+ return `<div class="filterbar" role="group" aria-label="资源筛选">${assetFilterItems.map(([key,label,text=label])=>{
   const value=S.filters[key];
-  const description=esc(value?assetFilterLabel(key,value):'不限');
-  return `<button class="option asset-filter-choice ${value?'active':''}" onclick="openFilter('${key}',S.pop.anchor)"><span>${label}</span><span class="muted">${key==='color'&&value?assetFilterSwatch(value):''}<span title="${description}">${description}</span>${icon('arrow')}</span></button>`;
- }).join('')}`,320);
+  const applied=key==='tags'?value.length||S.filters.exclude.length:value;
+  const color=key==='color'?(assetFilterSwatch(value)||icon('color')):'';
+  return `<button id="asset-filter-${key}" type="button" aria-label="按${label}筛选" aria-expanded="false" class="${applied?'active':''}" onclick="openFilter('${key}',this)">${color}<span>${text}</span>${icon('down')}</button>`;
+ }).join('')}</div>`;
 }
 
 function openFilter(key,anchor){
- if(!anchor.isConnected)anchor=document.querySelector('[aria-label="更多筛选"]');
+ if(!anchor)return;
+ const alreadyOpen=S.pop?.mode==='filter'&&S.pop.anchor===anchor;
+ closePop();
+ if(alreadyOpen)return;
  S.pop={mode:'filter',key,anchor};
+ anchor.setAttribute('aria-expanded','true');
  if(key==='tags'){
   Object.assign(S.pop,{draft:[...S.filters.tags],exclude:[...S.filters.exclude],logic:S.filters.logic});
-  drawTagsPop();return;
+  drawTagsPop();
+  document.querySelector('#pop input[type="search"]')?.focus({preventScroll:true});
+  return;
  }
- const label=moreAssetFilters.find(([name])=>name===key)?.[1]||({type:'类型',status:'状态',rating:'评分'})[key];
+ const label=assetFilterItems.find(([name])=>name===key)?.[1]||'评分';
  const options={
   type:typeNames,status:['草稿','制作中','待评审','待修改','已通过','已发布'],
   format:[...new Set(assets.map(a=>a.format))],
@@ -2380,8 +2394,9 @@ function openFilter(key,anchor){
  const choices=[['',unlimited],...options.map(option=>Array.isArray(option)?option:[option,option])].map(([value,text])=>
   `<button type="button" class="option ${selected===value?'active':''}" aria-pressed="${selected===value}" data-value="${esc(value)}" onclick="applyAssetFilterChoice('${key}',this.dataset.value)">${esc(text)}</button>`).join('');
  const form=key==='color'?assetColorForm():key==='size'||key==='date'?assetRangeForm(key):'';
- const back=moreAssetFilters.some(([name])=>name===key)?`<button type="button" class="icon-only asset-filter-back" aria-label="返回更多筛选" onclick="moreFilters(S.pop.anchor)">${icon('arrow')}</button>`:'';
- mountPop(anchor,`<div class="popover-head">${back}<strong>按${label}筛选</strong><span class="spacer"></span><button class="icon-only" aria-label="关闭筛选" onclick="closePop()">×</button></div><div class="${key==='date'?'asset-date-presets':''}">${choices}</div>${form}`,key==='size'?350:320);
+ mountPop(anchor,`<div class="popover-head"><strong>按${label}筛选</strong><button class="icon-only" aria-label="关闭筛选" onclick="closePop()">×</button></div><div class="${key==='date'?'asset-date-presets':''}">${choices}</div>${form}`,key==='size'?350:320);
+ const panel=document.querySelector('#pop .popover');
+ (panel.querySelector('.option.active')||panel.querySelector('.option'))?.focus({preventScroll:true});
 }
 
 function applyAssetFilterChoice(key,value){
@@ -2521,7 +2536,7 @@ function assetFilterMatcher(filters,ignoreColor=false){
    const day=assetCalendarDate(assetUpdatedAt(asset,index));
    if((range.start&&day<range.start)||(range.end&&day>range.end))return false;
   }
-  if(target)return assetColorPalette(asset).some(([r,g,b])=>(r-target[0])**2+(g-target[1])**2+(b-target[2])**2<=72**2);
+  if(target)return assetColorPalette(asset).some(color=>colorDistanceSquared(color,target)<=72**2);
   return ignoreColor||!filters.color||(asset.colors||[asset.color]).includes(filters.color);
  };
 }
@@ -2533,15 +2548,65 @@ function assetRgb(hex){
  return [1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16));
 }
 
-function assetPaletteFile(asset){
- const file=assetVersionFile(asset,asset.version);
+function colorDistanceSquared([r,g,b],[red,green,blue]){
+ return (r-red)**2+(g-green)**2+(b-blue)**2;
+}
+
+function assetPaletteFile(asset,version=asset.version){
+ const file=assetVersionFile(asset,version);
  return file&&(file.previewUrl||['PNG','JPEG','JPG','WEBP'].includes(asset.format))?file:null;
 }
 
-function assetColorPalette(asset){
- const file=assetPaletteFile(asset);
- if(file)return assetImagePalettes.get(file)||[];
+function assetColorPalette(asset,version=asset.version){
+ const file=assetPaletteFile(asset,version);
+ if(file)return assetImagePalettes.get(file)?.colors||[];
  return asset.localFile?[]:(assetPalettes[asset.kind]||assetPalettes.box).map(([hex])=>assetRgb(hex));
+}
+
+function assetPaletteButtons(colors){
+ const distinct=[];
+ for(const color of colors){
+  if(distinct.some(existing=>colorDistanceSquared(existing,color)<15**2))continue;
+  distinct.push(color);
+  if(distinct.length===5)break;
+ }
+ const selected=assetColorHex(S.filters.color);
+ return distinct.map(rgb=>{
+  const hex='#'+rgb.map(value=>Math.round(value).toString(16).padStart(2,'0')).join('');
+  return `<button type="button" aria-label="按主色 ${hex} 筛选" aria-pressed="${selected===hex}" title="筛选相近主色 ${hex}" style="--swatch:${hex}" onclick="setFilter('color','${hex}')"></button>`;
+ }).join('');
+}
+
+function assetColorStrip(asset,version){
+ const file=assetPaletteFile(asset,version);
+ const pending=file&&!assetImagePalettes.get(file)?.colors;
+ const buttons=assetPaletteButtons(assetColorPalette(asset,version));
+ if(!pending&&!buttons)return '';
+ return `<div class="asset-palette" role="group" aria-label="素材主色"${pending?' aria-busy="true"':''}>
+  <span class="muted">主色</span><div class="asset-palette-colors">${pending?'<span class="muted">分析中…</span>':buttons}</div>
+ </div>`;
+}
+
+function bindAssetColorStrip(){
+ const strip=document.querySelector('.asset-palette[aria-busy="true"]');
+ if(!strip||!uiPanels.details)return;
+ const file=assetPaletteFile(active(),currentVersion());
+ if(!file)return;
+ loadAssetImagePalette(file).then(colors=>{
+  if(!strip.isConnected)return;
+  if(!colors.length){strip.remove();return;}
+  strip.querySelector('.asset-palette-colors').innerHTML=assetPaletteButtons(colors);
+  strip.removeAttribute('aria-busy');
+ });
+}
+
+function loadAssetImagePalette(file){
+ const cached=assetImagePalettes.get(file);
+ if(cached)return cached.promise;
+ const entry={};
+ entry.promise=readAssetImagePalette(file).then(colors=>entry.colors=colors);
+ assetImagePalettes.set(file,entry);
+ return entry.promise;
 }
 
 async function readAssetImagePalette(file){
@@ -2573,7 +2638,7 @@ async function readAssetImagePalette(file){
 
 function updateAssetColorScan(){
  if(!assetColorHex(S.filters.color))return false;
- const files=new Set(results({ignoreColor:true}).map(({a})=>assetPaletteFile(a)).filter(file=>file&&!assetImagePalettes.has(file)));
+ const files=new Set(results({ignoreColor:true}).map(({a})=>assetPaletteFile(a)).filter(file=>file&&!assetImagePalettes.get(file)?.colors));
  if(assetPaletteScan?.library===assets){
   assetPaletteScan.queue=new Set([...files].filter(file=>!assetPaletteScan.running.has(file)));
  }else if(files.size){
@@ -2590,7 +2655,7 @@ async function runAssetPaletteScan(scan){
    const file=scan.queue.values().next().value;
    scan.queue.delete(file);
    scan.running.add(file);
-   assetImagePalettes.set(file,await readAssetImagePalette(file));
+   await loadAssetImagePalette(file);
    scan.running.delete(file);
   }
  };
@@ -2764,7 +2829,7 @@ function legacy_app_modelInspector(){let ssh=S.target==='ssh',install=S.installa
 function legacy_app_setView(v){if(v==='versions'){openVersions();return;}closePop();S.view=v;S.preview=false;S.insTab='info';S.compare=false;if(v==='team')S.selected=[1];shell();}
 function setScope(t){S.scope=t;S.view='library';S.preview=false;closePop();shell();}
 function setLayout(v){S.layout=v;closePop();shell();}
-function setFilter(k,v){S.filters[k]=v;S.view='library';S.preview=false;closePop();shell();}
+function setFilter(k,v){S.filters[k]=v;S.directoryMode='library';S.view='library';S.preview=false;S.returnContext=null;S.compare=false;closePop();shell();}
 function quickTag(t){if(S.view==='tags'){S.scope='全部资源';S.query='';S.filters=structuredClone(workspaceSeed.state.filters);}S.filters.tags=[t];S.filters.logic='all';S.view='library';S.preview=false;S.compare=false;S.returnContext=null;if(innerWidth<=760)uiPanels.details=false;closePop();shell();}
 function setQuery(q){const input=document.querySelector('.app-search input'),focused=document.activeElement===input,caret=input?.selectionStart;S.query=q;S.directoryMode='library';S.view='library';S.preview=false;S.compare=false;S.returnContext=null;S.regionDraft=null;closePop();const visible=new Set(results().map(r=>r.i));S.selected=S.selected.filter(i=>visible.has(i));shell();if(focused){const next=document.querySelector('.app-search input');next?.focus();if(next&&caret!==null&&caret!==undefined)next.setSelectionRange(caret,caret);}}
 function clearFilter(k){if(k==='query'){S.query='';}else S.filters[k]=Array.isArray(S.filters[k])?[]:typeof S.filters[k]==='number'?0:'';closePop();shell();}
@@ -2786,7 +2851,14 @@ function legacy_app_warehouse(){featureDetail('svn');}
 function addSSH(){dialog('SSH 节点配置预览','连接身份只保存在本地实例。当前为表单预览，保存不会连接远程机器。','保存示例配置',true);return true;}
 function beginInstall(model){if(S.installations[S.target].running){toast('已定位该节点的步骤预览，未执行安装');return false;}S.installations[S.target].model=model;const target=S.target;dialog('一键安装方案预览','目标：'+(target==='ssh'?'团队 DGX Spark（SSH）':'DGX Spark（本机）')+'。未来流程包含硬件检测、下载、环境配置和自检；当前只演示步骤，不建立连接。','演示安装步骤');document.querySelector('.dialog .primary').onclick=()=>{document.getElementById('modal').innerHTML='';S.installations[target].running=true;if(innerWidth<=1180)uiPanels.details=true;shell();toast('步骤预览已展开，未下载或安装软件');};return true;}
 function newTag(){dialog('新增团队标签','填写标签名称，新增标签归入游戏用途分组。','创建标签');document.querySelector('.dialog p').insertAdjacentHTML('afterend','<input id="new-tag" placeholder="标签名称" aria-label="新标签名称">');document.querySelector('.dialog .primary').onclick=()=>{let t=document.querySelector('#new-tag').value.trim();if(t&&!allTags().includes(t)){tagGroups['游戏用途'].push(t);}document.getElementById('modal').innerHTML='';shell();toast('标签已在原型中创建');};}
-function closePop(){if(S.pop?.mode==='asset-libraries')S.pop.anchor?.setAttribute('aria-expanded','false');S.pop=null;document.getElementById('pop').innerHTML='';}
+function closePop(){
+ const pop=document.getElementById('pop'),state=S.pop;
+ const restoreFocus=state?.mode==='filter'&&pop.contains(document.activeElement);
+ if(state?.mode==='asset-libraries'||state?.mode==='filter')state.anchor?.setAttribute('aria-expanded','false');
+ S.pop=null;
+ pop.innerHTML='';
+ if(restoreFocus)state.anchor?.focus({preventScroll:true});
+}
 function mountPop(anchor,html,width=480){let pop=document.getElementById('pop');let rect=anchor.getBoundingClientRect();const w=Math.min(width,innerWidth-32);pop.innerHTML=`<div class="popover" style="width:${w}px;left:${Math.max(16,Math.min(rect.left,innerWidth-w-16))}px;top:0">${html}</div>`;const panel=pop.firstElementChild;const h=Math.min(panel.getBoundingClientRect().height,innerHeight*.8);panel.style.top=Math.max(16,Math.min(rect.bottom+8,innerHeight-h-16))+'px';}
 function drawTagsPop(){
  const p=S.pop;if(!p)return;
@@ -3021,8 +3093,6 @@ function legacy_usability_library(){
  <div class="library-actions"><div class="action-group"><button class="primary" onclick="experienceImport()">${icon('upload')}导入素材</button><button ${!hasSelection?'disabled':''} onclick="creativeTask('organize')">${icon('spark')}AI 整理</button><button ${!hasSelection?'disabled':''} onclick="packageDialog()">${icon('download')}交付包</button></div><div class="view-controls"><button aria-label="排序" onclick="toggleSort()">${S.sort==='name'?'名称 A–Z':'最近更新'} ${icon('down')}</button><button aria-label="显示设置" onclick="displaySettings(this)">${icon(S.layout==='grid'?'grid':'list')}显示 ${icon('down')}</button></div></div>`+
  filterbar()+conditions()+selectionToolbar()+`<div class="workspace-body" id="library-scroll">${resourceContent()}</div><div class="main-foot"><span id="result-count">${results().length} 项资源</span><span>选中 ${S.selected.length} 项</span><span class="spacer"></span><span>双击预览 · 勾选可多选</span></div>`;
 }
-
-function filterbar(){const filters=[['tags','tag','标签'],['type','grid','类型'],['status','check','状态']];const extra=moreAssetFilters.filter(([key])=>S.filters[key]).length;return `<div class="filterbar">${filters.map(([key,ic,label])=>`<button aria-label="按${label}筛选" class="${(key==='tags'?S.filters.tags.length||S.filters.exclude.length:S.filters[key])?'active':''}" onclick="openFilter('${key}',this)">${icon(ic)}${label}${icon('down')}</button>`).join('')}<button aria-label="更多筛选" class="${extra?'active':''}" onclick="moreFilters(this)">${icon('filter')}更多${extra?' · '+extra:''}</button></div>`;}
 
 function selectionToolbar(){
  if(S.selected.length<2)return '';
@@ -3891,6 +3961,7 @@ function showDetailTab(tab){S.insTab=tab;uiPanels.hidden=false;if(innerWidth<=11
 
 function assetInfo(){
  const a=contextAsset();return `${!S.preview?`<button class="ins-preview preview-open" aria-label="预览所选资源" onclick="openPreview(${S.selected[0]})">${artwork(a,S.selected[0])}</button>`:''}
+ ${assetColorStrip(active(),a.version)}
  <div class="info-name focused-resource-name"><span>${esc(a.name)}</span><button class="icon-only fav ${a.mark?'on':''}" aria-label="收藏资源" title="收藏资源" aria-pressed="${!!a.mark}" onclick="toggleFavorite(${S.selected[0]})">${icon('bookmark')}</button></div><div class="info-meta">${a.format}<span>·</span>${a.version}<span class="spacer"></span>${statusBadge(a.status)}</div>
  <div class="info-label">标签</div><div class="tag-chips">${a.tags.map(t=>`<button class="tag-chip" data-tag="${esc(t)}" aria-label="按标签${esc(t)}查找" title="查找同标签资源" onclick="quickTag(this.dataset.tag)">${esc(t)}</button>`).join('')}<button class="tag-add" onclick="openTagEditor(this)">＋ 添加标签</button></div>
  <div class="info-label">描述</div><textarea class="info-description" aria-label="资源描述" placeholder="添加资源描述" onchange="editDescription(this.value)">${esc(a.description)}</textarea>
@@ -4943,7 +5014,7 @@ function shell(librarySnapshot=null){
  app.innerHTML=utilityRail()+projectTopbar()+agentPanel()+`<section class="${wc}" aria-label="资产工作区">${navigator()}<main class="main" id="main">${main()}</main>${S.view==='delivery'?'':inspector()}<button class="workspace-backdrop" aria-label="关闭工作区侧栏" onclick="closePanels()"></button></section><button class="agent-backdrop" aria-label="关闭 Agent 面板" onclick="agentToggle()"></button>${workspaceStatus()}`;
  const next=document.querySelector('.workspace-body');if(next)next.scrollTop=scroll;
  const directory=document.querySelector('.navigator .nav-scroll');if(directory)directory.scrollTop=directoryScroll;
- bindPreview();bindAgentPanel();bindAgentResize();
+ bindPreview();bindAssetColorStrip();bindAgentPanel();bindAgentResize();
  animatePanelLayout(previousLayout);
  if(typeof bindDisclosureMotion==='function')bindDisclosureMotion();
  if(focusId&&document.getElementById(focusId)){const input=document.getElementById(focusId);input.focus({preventScroll:true});if(typeof caret==='number'&&input.setSelectionRange)try{input.setSelectionRange(caret,caret);}catch{}}

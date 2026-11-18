@@ -5,44 +5,58 @@ async function main(){
  const page=await browser.newPage({viewport:{width:1600,height:960},acceptDownloads:true});page.setDefaultTimeout(4500);
  const results=[],errors=[],network=[],motion=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:|^wss?:/.test(r.url()))network.push(r.url());});
  const ok=(v,m)=>{if(!v)throw Error(m);};const click=n=>page.getByRole('button',{name:n,exact:true}).click();
+ const openFilter=label=>click('按'+label+'筛选');
  const fresh=async()=>{await page.emulateMedia({reducedMotion:'no-preference'});await page.goto(pathToFileURL(source).href);};
  async function test(name,fn){try{await fresh();await fn();results.push({name,status:'passed'});}catch(e){results.push({name,status:'failed',error:e.message});await page.screenshot({path:path.resolve(__dirname,'.qa/focused-flow-failure-'+results.length+'.png')});}}
  async function modelPage(){await click('运行配置');await click('模型中心');}
  async function downloadFrom(action){const [d]=await Promise.all([page.waitForEvent('download'),action()]);return JSON.parse(fs.readFileSync(await d.path(),'utf8'));}
  try{
-  await test('Simplified library retains AND filtering, editable tags, favorites and useful filters',async()=>{
+  await test('Filters open directly from the toolbar and sample colors are available below the preview',async()=>{
+   const filters=page.getByRole('group',{name:'资源筛选'});
+   for(const label of ['颜色','标签','尺寸','批注','来源链接','更新时间','类型','格式','状态']){
+    ok(await filters.getByRole('button',{name:'按'+label+'筛选',exact:true}).isVisible(),'Missing direct '+label+' control');
+   }
+   const size=filters.getByRole('button',{name:'按尺寸筛选',exact:true});
+   await size.press('Enter');
+   ok(await size.getAttribute('aria-expanded')==='true'&&await page.getByLabel('最小宽度').isVisible(),'Size picker did not open directly');
+   await page.keyboard.press('Escape');
+   ok(await size.getAttribute('aria-expanded')==='false'&&await size.evaluate(el=>document.activeElement===el),'Escape did not return focus to the filter');
+   const palette=page.getByRole('group',{name:'素材主色'});
+   ok(await palette.evaluate(el=>el.previousElementSibling?.classList.contains('ins-preview')),'Palette is not below the preview');
+   ok(await palette.getByRole('button').count()===5,'Sample palette does not show its representative colors');
+   await palette.getByRole('button',{name:'按主色 #52745a 筛选',exact:true}).click();
+   ok(await page.evaluate(()=>S.filters.color==='#52745a')&&await page.locator('#asset-filter-color .asset-filter-swatch').isVisible(),'Swatch did not activate the color filter');
+   await click('清除color');
+  });
+  await test('Asset toolbar retains AND tag filtering, editable tags and favorites',async()=>{
    ok(await page.getByRole('button',{name:'保存智能集合',exact:true}).count()===0,'Smart collection entry remains');
-   ok(await page.locator('.rating,.color-strip').count()===0,'Rating or color strip remains');
+   ok(await page.locator('.rating').count()===0,'Rating entry remains');
    await click('按标签筛选');await page.locator('.popover [data-tag="森林阵营"]').click();await page.locator('.popover [data-tag="自然机械"]').click();await click('应用标签筛选');
    ok(await page.locator('.asset').count()===1,'AND tag filter is not intersecting');await click('清除tags');
    const card=page.locator('.asset[data-id="AST-0241"]');await card.click({button:'right'});await click('编辑标签');
    const tag=page.locator('.popover [data-tag="装备"]'),before=await tag.getAttribute('aria-pressed');await tag.click();await click('应用资源标签');
    ok(await page.evaluate(()=>active().tags.includes('装备'))===(before!=='true'),'Tag edit was not applied');
    const favoriteBefore=await page.evaluate(()=>active().mark);await click('收藏资源');ok(await page.evaluate(()=>active().mark)!==favoriteBefore,'Favorite no longer works');
-   await click('更多筛选');const more=await page.locator('.popover').innerText();
-   ok(['颜色','尺寸','批注','来源链接','更新时间','格式'].every(label=>more.includes(label))&&!more.includes('评分'),'Asset filters are missing or unused options have returned');
   });
   await test('Asset size, tags, query, folder, and version annotations intersect',async()=>{
-   const openExtra=async label=>{await click('更多筛选');await page.locator('.popover').getByRole('button',{name:new RegExp('^'+label+' ')}).click();};
    await click('打开目录 game_project/source');
    await page.getByLabel('搜索资源',{exact:true}).fill('璃光');
    await click('按标签筛选');await page.locator('.popover [data-tag="角色"]').click();await click('应用标签筛选');
-   await openExtra('尺寸');
+   await openFilter('尺寸');
    await page.getByLabel('最小宽度').fill('2048');await page.getByLabel('最大宽度').fill('1024');
    await click('应用尺寸');ok(await page.getByRole('alert').textContent()==='最小尺寸不能超过最大尺寸。','Inverted size range was accepted');
    await page.getByLabel('最大宽度').fill('2048');await page.getByLabel('最小高度').fill('2048');await click('应用尺寸');
    const cards=page.locator('.grid .asset[data-id]');
    ok(await cards.count()===1&&await cards.first().getAttribute('data-id')==='AST-0241','Size did not combine with folder, query and tag');
    ok((await page.locator('#result-count').textContent()).includes('含子目录'),'Recursive scope is missing');
-   await openExtra('批注');await click('有未解决批注');
+   await openFilter('批注');await click('有未解决批注');
    ok(await cards.count()===1,'Seeded open annotation did not match');
-   await openExtra('批注');await click('无批注');ok(await cards.count()===0,'An annotated asset matched the no-annotation filter');
+   await openFilter('批注');await click('无批注');ok(await cards.count()===0,'An annotated asset matched the no-annotation filter');
    await click('清除comment');ok(await cards.count()===1,'Clearing one condition removed other filters');
    await click('清空筛选');
    ok(await page.locator('[data-directory-path="game_project/source"]').getAttribute('aria-current')==='page'&&await page.locator('.library-folder-card').count()>0,'Clearing filters changed the active directory');
   });
   await test('Image colors, source links and local calendar dates work for imported assets',async()=>{
-   const openExtra=async label=>{await click('更多筛选');await page.locator('.popover').getByRole('button',{name:new RegExp('^'+label+' ')}).click();};
    const png=await page.evaluate(()=>{
     const image=document.createElement('canvas');image.width=128;image.height=64;
     const context=image.getContext('2d');context.fillStyle='#e31818';context.fillRect(0,0,64,64);
@@ -51,23 +65,26 @@ async function main(){
    await click('导入素材');
    await page.getByLabel('选择素材文件').setInputFiles({name:'filter-scarlet.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
    await click('导入 1 项');
+   const palette=page.getByRole('group',{name:'素材主色'});
+   await palette.getByRole('button',{name:'按主色 #e31818 筛选',exact:true}).waitFor();
+   ok(await palette.getByRole('button').count()===1,'Imported palette uses colors from transparent pixels or the sample asset');
    await page.locator('.inspector').getByText('来源与引用',{exact:true}).click();
    const source=page.getByLabel('来源链接',{exact:true});
    await source.fill('javascript:alert(1)');await click('保存来源链接');
    ok((await page.locator('.asset-source-link [role="alert"]').textContent()).includes('HTTP'),'Unsafe source URL was accepted');
    await source.fill('https://assets.example.test/scarlet');await click('保存来源链接');
    ok(await page.getByRole('link',{name:'打开链接'}).getAttribute('href')==='https://assets.example.test/scarlet','Saved link is missing');
-   await openExtra('来源链接');await click('有链接');
+   await openFilter('来源链接');await click('有链接');
    const asset=page.locator('.grid .asset[data-id]').filter({hasText:'filter-scarlet'});
    ok(await asset.count()===1&&await page.locator('.grid .asset[data-id]').count()===1,'Link filter did not use saved asset metadata');
-   await openExtra('更新时间');
+   await openFilter('更新时间');
    const date=await page.evaluate(()=>assetCalendarDate(Date.now()));
    await page.getByLabel('起始日期').fill(date);await page.getByLabel('结束日期').fill(date);await click('应用日期');
    ok(await asset.count()===1,'A same-day range excluded a newly imported image');
-   await openExtra('颜色');await page.getByLabel('筛选颜色').fill('#000000');await click('应用颜色');
+   await openFilter('颜色');await page.getByLabel('筛选颜色').fill('#000000');await click('应用颜色');
    await page.locator('.asset-filter-progress').waitFor({state:'hidden'});
    ok(await asset.count()===0,'Transparent pixels matched black');
-   await openExtra('颜色');await page.getByLabel('筛选颜色').fill('#e31818');await click('应用颜色');
+   await openFilter('颜色');await page.getByLabel('筛选颜色').fill('#e31818');await click('应用颜色');
    await asset.waitFor({state:'visible'});
    await page.getByLabel('搜索资源',{exact:true}).fill('assets.example.test');
    ok(await asset.count()===1,'Source URL query did not combine with other filters');

@@ -153,7 +153,7 @@ function legacy_app_modelInspector(){let ssh=S.target==='ssh',install=S.installa
 function legacy_app_setView(v){if(v==='versions'){openVersions();return;}closePop();S.view=v;S.preview=false;S.insTab='info';S.compare=false;if(v==='team')S.selected=[1];shell();}
 function setScope(t){S.scope=t;S.view='library';S.preview=false;closePop();shell();}
 function setLayout(v){S.layout=v;closePop();shell();}
-function setFilter(k,v){S.filters[k]=v;S.view='library';S.preview=false;closePop();shell();}
+function setFilter(k,v){S.filters[k]=v;S.directoryMode='library';S.view='library';S.preview=false;S.returnContext=null;S.compare=false;closePop();shell();}
 function quickTag(t){if(S.view==='tags'){S.scope='全部资源';S.query='';S.filters=structuredClone(workspaceSeed.state.filters);}S.filters.tags=[t];S.filters.logic='all';S.view='library';S.preview=false;S.compare=false;S.returnContext=null;if(innerWidth<=760)uiPanels.details=false;closePop();shell();}
 function setQuery(q){const input=document.querySelector('.app-search input'),focused=document.activeElement===input,caret=input?.selectionStart;S.query=q;S.directoryMode='library';S.view='library';S.preview=false;S.compare=false;S.returnContext=null;S.regionDraft=null;closePop();const visible=new Set(results().map(r=>r.i));S.selected=S.selected.filter(i=>visible.has(i));shell();if(focused){const next=document.querySelector('.app-search input');next?.focus();if(next&&caret!==null&&caret!==undefined)next.setSelectionRange(caret,caret);}}
 function clearFilter(k){if(k==='query'){S.query='';}else S.filters[k]=Array.isArray(S.filters[k])?[]:typeof S.filters[k]==='number'?0:'';closePop();shell();}
@@ -175,7 +175,14 @@ function legacy_app_warehouse(){featureDetail('svn');}
 function addSSH(){dialog('SSH 节点配置预览','连接身份只保存在本地实例。当前为表单预览，保存不会连接远程机器。','保存示例配置',true);return true;}
 function beginInstall(model){if(S.installations[S.target].running){toast('已定位该节点的步骤预览，未执行安装');return false;}S.installations[S.target].model=model;const target=S.target;dialog('一键安装方案预览','目标：'+(target==='ssh'?'团队 DGX Spark（SSH）':'DGX Spark（本机）')+'。未来流程包含硬件检测、下载、环境配置和自检；当前只演示步骤，不建立连接。','演示安装步骤');document.querySelector('.dialog .primary').onclick=()=>{document.getElementById('modal').innerHTML='';S.installations[target].running=true;if(innerWidth<=1180)uiPanels.details=true;shell();toast('步骤预览已展开，未下载或安装软件');};return true;}
 function newTag(){dialog('新增团队标签','填写标签名称，新增标签归入游戏用途分组。','创建标签');document.querySelector('.dialog p').insertAdjacentHTML('afterend','<input id="new-tag" placeholder="标签名称" aria-label="新标签名称">');document.querySelector('.dialog .primary').onclick=()=>{let t=document.querySelector('#new-tag').value.trim();if(t&&!allTags().includes(t)){tagGroups['游戏用途'].push(t);}document.getElementById('modal').innerHTML='';shell();toast('标签已在原型中创建');};}
-function closePop(){if(S.pop?.mode==='asset-libraries')S.pop.anchor?.setAttribute('aria-expanded','false');S.pop=null;document.getElementById('pop').innerHTML='';}
+function closePop(){
+ const pop=document.getElementById('pop'),state=S.pop;
+ const restoreFocus=state?.mode==='filter'&&pop.contains(document.activeElement);
+ if(state?.mode==='asset-libraries'||state?.mode==='filter')state.anchor?.setAttribute('aria-expanded','false');
+ S.pop=null;
+ pop.innerHTML='';
+ if(restoreFocus)state.anchor?.focus({preventScroll:true});
+}
 function mountPop(anchor,html,width=480){let pop=document.getElementById('pop');let rect=anchor.getBoundingClientRect();const w=Math.min(width,innerWidth-32);pop.innerHTML=`<div class="popover" style="width:${w}px;left:${Math.max(16,Math.min(rect.left,innerWidth-w-16))}px;top:0">${html}</div>`;const panel=pop.firstElementChild;const h=Math.min(panel.getBoundingClientRect().height,innerHeight*.8);panel.style.top=Math.max(16,Math.min(rect.bottom+8,innerHeight-h-16))+'px';}
 function drawTagsPop(){
  const p=S.pop;if(!p)return;
