@@ -23,8 +23,6 @@ function legacy_usability_library(){
  filterbar()+conditions()+selectionToolbar()+`<div class="workspace-body" id="library-scroll">${resourceContent()}</div><div class="main-foot"><span id="result-count">${results().length} 项资源</span><span>选中 ${S.selected.length} 项</span><span class="spacer"></span><span>双击预览 · 勾选可多选</span></div>`;
 }
 
-function filterbar(){const filters=[['tags','tag','标签'],['type','grid','类型'],['status','check','状态']];const extra=moreAssetFilters.filter(([key])=>S.filters[key]).length;return `<div class="filterbar">${filters.map(([key,ic,label])=>`<button aria-label="按${label}筛选" class="${(key==='tags'?S.filters.tags.length||S.filters.exclude.length:S.filters[key])?'active':''}" onclick="openFilter('${key}',this)">${icon(ic)}${label}${icon('down')}</button>`).join('')}<button aria-label="更多筛选" class="${extra?'active':''}" onclick="moreFilters(this)">${icon('filter')}更多${extra?' · '+extra:''}</button></div>`;}
-
 function selectionToolbar(){
  if(S.selected.length<2)return '';
  return `<div class="selection-bar"><strong>已选 ${S.selected.length} 项</strong><button onclick="openTagEditor(this)">${icon('tag')}批量标签</button><button onclick="creativeTask('organize')">${icon('spark')}AI 整理</button><button onclick="packageDialog()">${icon('download')}导出清单</button><span class="spacer"></span><button onclick="selectVisibleAssets()">全选结果</button><button onclick="clearSelection()">取消选择</button></div>`;

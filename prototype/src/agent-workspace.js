@@ -12,7 +12,7 @@ function shell(librarySnapshot=null){
  app.innerHTML=utilityRail()+projectTopbar()+agentPanel()+`<section class="${wc}" aria-label="资产工作区">${navigator()}<main class="main" id="main">${main()}</main>${S.view==='delivery'?'':inspector()}<button class="workspace-backdrop" aria-label="关闭工作区侧栏" onclick="closePanels()"></button></section><button class="agent-backdrop" aria-label="关闭 Agent 面板" onclick="agentToggle()"></button>${workspaceStatus()}`;
  const next=document.querySelector('.workspace-body');if(next)next.scrollTop=scroll;
  const directory=document.querySelector('.navigator .nav-scroll');if(directory)directory.scrollTop=directoryScroll;
- bindPreview();bindAgentPanel();bindAgentResize();
+ bindPreview();bindAssetColorStrip();bindAgentPanel();bindAgentResize();
  animatePanelLayout(previousLayout);
  if(typeof bindDisclosureMotion==='function')bindDisclosureMotion();
  if(focusId&&document.getElementById(focusId)){const input=document.getElementById(focusId);input.focus({preventScroll:true});if(typeof caret==='number'&&input.setSelectionRange)try{input.setSelectionRange(caret,caret);}catch{}}

@@ -1,10 +1,11 @@
-const moreAssetFilters=[
- ['color','颜色'],['size','尺寸'],['comment','批注'],['link','来源链接'],['date','更新时间'],['format','格式']
+const assetFilterItems=[
+ ['color','颜色'],['tags','标签'],['size','尺寸'],['comment','批注'],['link','来源链接','链接'],
+ ['date','更新时间','日期'],['type','类型'],['format','格式'],['status','状态']
 ];
 const sizeFields=[['minWidth','最小宽度'],['maxWidth','最大宽度'],['minHeight','最小高度'],['maxHeight','最大高度']];
 const datePresets=new Map([['今天',1],['昨天',0],['最近七天',7],['最近一个月',30],['最近 90 天',90],['最近一年',365]]);
 const largeAssetSize='长边 ≥ 2048';
-const defaultAssetFilters=()=>({tags:[],logic:'all',exclude:[],type:'',status:'',rating:0,...Object.fromEntries(moreAssetFilters.map(([key])=>[key,'']))});
+const defaultAssetFilters=()=>({...Object.fromEntries(assetFilterItems.map(([key])=>[key,''])),tags:[],logic:'all',exclude:[],rating:0});
 
 function assetFilterLabel(key,value){
  if(typeof value!=='object')return value;
@@ -17,33 +18,37 @@ function conditions(){
  const filters=S.filters,items=[];
  if(filters.tags.length)items.push(['tags','标签'+(filters.logic==='all'?'全部':'任一'),filters.tags.join('、')]);
  if(filters.exclude.length)items.push(['exclude','排除标签',filters.exclude.join('、')]);
- for(const [key,label] of [['type','类型'],['status','状态'],...moreAssetFilters]){
-  if(filters[key])items.push([key,label,assetFilterLabel(key,filters[key])]);
+ for(const [key,label] of assetFilterItems){
+  if(key!=='tags'&&filters[key])items.push([key,label,assetFilterLabel(key,filters[key])]);
  }
  if(S.query.trim())items.push(['query','搜索',S.query.trim()]);
  if(!items.length)return '';
  return `<div class="conditions">${items.map(([key,label,value])=>`<span class="condition">${key==='color'?assetFilterSwatch(value):''}${label}：${esc(value)}<button aria-label="清除${key}" title="清除${label}" onclick="clearFilter('${key}')">×</button></span>`).join('')}<button class="clear" onclick="clearFilters()">清空筛选</button></div>`;
 }
 
-function moreFilters(anchor){
- if(!anchor.isConnected)anchor=document.querySelector('[aria-label="更多筛选"]');
- S.pop={mode:'more',anchor};
- mountPop(anchor,`<div class="popover-head">更多筛选<button class="icon-only" aria-label="关闭更多筛选" onclick="closePop()">×</button></div>
- ${moreAssetFilters.map(([key,label])=>{
+function filterbar(){
+ return `<div class="filterbar" role="group" aria-label="资源筛选">${assetFilterItems.map(([key,label,text=label])=>{
   const value=S.filters[key];
-  const description=esc(value?assetFilterLabel(key,value):'不限');
-  return `<button class="option asset-filter-choice ${value?'active':''}" onclick="openFilter('${key}',S.pop.anchor)"><span>${label}</span><span class="muted">${key==='color'&&value?assetFilterSwatch(value):''}<span title="${description}">${description}</span>${icon('arrow')}</span></button>`;
- }).join('')}`,320);
+  const applied=key==='tags'?value.length||S.filters.exclude.length:value;
+  const color=key==='color'?(assetFilterSwatch(value)||icon('color')):'';
+  return `<button id="asset-filter-${key}" type="button" aria-label="按${label}筛选" aria-expanded="false" class="${applied?'active':''}" onclick="openFilter('${key}',this)">${color}<span>${text}</span>${icon('down')}</button>`;
+ }).join('')}</div>`;
 }
 
 function openFilter(key,anchor){
- if(!anchor.isConnected)anchor=document.querySelector('[aria-label="更多筛选"]');
+ if(!anchor)return;
+ const alreadyOpen=S.pop?.mode==='filter'&&S.pop.anchor===anchor;
+ closePop();
+ if(alreadyOpen)return;
  S.pop={mode:'filter',key,anchor};
+ anchor.setAttribute('aria-expanded','true');
  if(key==='tags'){
   Object.assign(S.pop,{draft:[...S.filters.tags],exclude:[...S.filters.exclude],logic:S.filters.logic});
-  drawTagsPop();return;
+  drawTagsPop();
+  document.querySelector('#pop input[type="search"]')?.focus({preventScroll:true});
+  return;
  }
- const label=moreAssetFilters.find(([name])=>name===key)?.[1]||({type:'类型',status:'状态',rating:'评分'})[key];
+ const label=assetFilterItems.find(([name])=>name===key)?.[1]||'评分';
  const options={
   type:typeNames,status:['草稿','制作中','待评审','待修改','已通过','已发布'],
   format:[...new Set(assets.map(a=>a.format))],
@@ -56,8 +61,9 @@ function openFilter(key,anchor){
  const choices=[['',unlimited],...options.map(option=>Array.isArray(option)?option:[option,option])].map(([value,text])=>
   `<button type="button" class="option ${selected===value?'active':''}" aria-pressed="${selected===value}" data-value="${esc(value)}" onclick="applyAssetFilterChoice('${key}',this.dataset.value)">${esc(text)}</button>`).join('');
  const form=key==='color'?assetColorForm():key==='size'||key==='date'?assetRangeForm(key):'';
- const back=moreAssetFilters.some(([name])=>name===key)?`<button type="button" class="icon-only asset-filter-back" aria-label="返回更多筛选" onclick="moreFilters(S.pop.anchor)">${icon('arrow')}</button>`:'';
- mountPop(anchor,`<div class="popover-head">${back}<strong>按${label}筛选</strong><span class="spacer"></span><button class="icon-only" aria-label="关闭筛选" onclick="closePop()">×</button></div><div class="${key==='date'?'asset-date-presets':''}">${choices}</div>${form}`,key==='size'?350:320);
+ mountPop(anchor,`<div class="popover-head"><strong>按${label}筛选</strong><button class="icon-only" aria-label="关闭筛选" onclick="closePop()">×</button></div><div class="${key==='date'?'asset-date-presets':''}">${choices}</div>${form}`,key==='size'?350:320);
+ const panel=document.querySelector('#pop .popover');
+ (panel.querySelector('.option.active')||panel.querySelector('.option'))?.focus({preventScroll:true});
 }
 
 function applyAssetFilterChoice(key,value){
@@ -197,7 +203,7 @@ function assetFilterMatcher(filters,ignoreColor=false){
    const day=assetCalendarDate(assetUpdatedAt(asset,index));
    if((range.start&&day<range.start)||(range.end&&day>range.end))return false;
   }
-  if(target)return assetColorPalette(asset).some(([r,g,b])=>(r-target[0])**2+(g-target[1])**2+(b-target[2])**2<=72**2);
+  if(target)return assetColorPalette(asset).some(color=>colorDistanceSquared(color,target)<=72**2);
   return ignoreColor||!filters.color||(asset.colors||[asset.color]).includes(filters.color);
  };
 }
@@ -209,15 +215,65 @@ function assetRgb(hex){
  return [1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16));
 }
 
-function assetPaletteFile(asset){
- const file=assetVersionFile(asset,asset.version);
+function colorDistanceSquared([r,g,b],[red,green,blue]){
+ return (r-red)**2+(g-green)**2+(b-blue)**2;
+}
+
+function assetPaletteFile(asset,version=asset.version){
+ const file=assetVersionFile(asset,version);
  return file&&(file.previewUrl||['PNG','JPEG','JPG','WEBP'].includes(asset.format))?file:null;
 }
 
-function assetColorPalette(asset){
- const file=assetPaletteFile(asset);
- if(file)return assetImagePalettes.get(file)||[];
+function assetColorPalette(asset,version=asset.version){
+ const file=assetPaletteFile(asset,version);
+ if(file)return assetImagePalettes.get(file)?.colors||[];
  return asset.localFile?[]:(assetPalettes[asset.kind]||assetPalettes.box).map(([hex])=>assetRgb(hex));
+}
+
+function assetPaletteButtons(colors){
+ const distinct=[];
+ for(const color of colors){
+  if(distinct.some(existing=>colorDistanceSquared(existing,color)<15**2))continue;
+  distinct.push(color);
+  if(distinct.length===5)break;
+ }
+ const selected=assetColorHex(S.filters.color);
+ return distinct.map(rgb=>{
+  const hex='#'+rgb.map(value=>Math.round(value).toString(16).padStart(2,'0')).join('');
+  return `<button type="button" aria-label="按主色 ${hex} 筛选" aria-pressed="${selected===hex}" title="筛选相近主色 ${hex}" style="--swatch:${hex}" onclick="setFilter('color','${hex}')"></button>`;
+ }).join('');
+}
+
+function assetColorStrip(asset,version){
+ const file=assetPaletteFile(asset,version);
+ const pending=file&&!assetImagePalettes.get(file)?.colors;
+ const buttons=assetPaletteButtons(assetColorPalette(asset,version));
+ if(!pending&&!buttons)return '';
+ return `<div class="asset-palette" role="group" aria-label="素材主色"${pending?' aria-busy="true"':''}>
+  <span class="muted">主色</span><div class="asset-palette-colors">${pending?'<span class="muted">分析中…</span>':buttons}</div>
+ </div>`;
+}
+
+function bindAssetColorStrip(){
+ const strip=document.querySelector('.asset-palette[aria-busy="true"]');
+ if(!strip||!uiPanels.details)return;
+ const file=assetPaletteFile(active(),currentVersion());
+ if(!file)return;
+ loadAssetImagePalette(file).then(colors=>{
+  if(!strip.isConnected)return;
+  if(!colors.length){strip.remove();return;}
+  strip.querySelector('.asset-palette-colors').innerHTML=assetPaletteButtons(colors);
+  strip.removeAttribute('aria-busy');
+ });
+}
+
+function loadAssetImagePalette(file){
+ const cached=assetImagePalettes.get(file);
+ if(cached)return cached.promise;
+ const entry={};
+ entry.promise=readAssetImagePalette(file).then(colors=>entry.colors=colors);
+ assetImagePalettes.set(file,entry);
+ return entry.promise;
 }
 
 async function readAssetImagePalette(file){
@@ -249,7 +305,7 @@ async function readAssetImagePalette(file){
 
 function updateAssetColorScan(){
  if(!assetColorHex(S.filters.color))return false;
- const files=new Set(results({ignoreColor:true}).map(({a})=>assetPaletteFile(a)).filter(file=>file&&!assetImagePalettes.has(file)));
+ const files=new Set(results({ignoreColor:true}).map(({a})=>assetPaletteFile(a)).filter(file=>file&&!assetImagePalettes.get(file)?.colors));
  if(assetPaletteScan?.library===assets){
   assetPaletteScan.queue=new Set([...files].filter(file=>!assetPaletteScan.running.has(file)));
  }else if(files.size){
@@ -266,7 +322,7 @@ async function runAssetPaletteScan(scan){
    const file=scan.queue.values().next().value;
    scan.queue.delete(file);
    scan.running.add(file);
-   assetImagePalettes.set(file,await readAssetImagePalette(file));
+   await loadAssetImagePalette(file);
    scan.running.delete(file);
   }
  };
