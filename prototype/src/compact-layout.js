@@ -2,7 +2,7 @@ function shell(){
  const old=document.querySelector('.workspace-body'),scroll=old?.scrollTop||0;
  if(S.view==='library'&&!S.preview){const visible=new Set(results().map(r=>r.i));S.selected=S.selected.filter(i=>visible.has(i));}
  const app=document.getElementById('app');app.className=[uiPanels.details?'detail-open':'',uiPanels.hidden?'inspector-hidden':'',uiPanels.navigation?'nav-open':'',S.preview?'is-preview':''].filter(Boolean).join(' ');
- app.innerHTML=appbar()+rail()+navigator()+`<main class="main" id="main">${main()}</main>`+inspector()+`<button class="panel-backdrop" aria-label="关闭侧栏" onclick="closePanels()"></button><footer class="global-status"><span class="status-online"><i class="status-dot"></i>${isStudio()?'创空间体验项目':'DGX 私有工作区'}</span><span class="spacer"></span><span>交互原型 v0.6 · AI、部署与引擎操作未执行</span></footer>`;
+ app.innerHTML=appbar()+rail()+navigator()+`<main class="main" id="main">${main()}</main>`+inspector()+`<button class="panel-backdrop" aria-label="关闭侧栏" onclick="closePanels()"></button><footer class="global-status"><span class="status-online"><i class="status-dot"></i>DGX 私有工作区</span><span class="spacer"></span><span>交互原型 v0.6 · AI、部署与引擎操作未执行</span></footer>`;
  const next=document.querySelector('.workspace-body');if(next)next.scrollTop=scroll;
  document.querySelector('.nav-top')?.insertAdjacentHTML('beforeend','<button class="nav-dismiss icon-only" aria-label="关闭目录" onclick="closePanels()">×</button>');
  bindPreview();
@@ -22,7 +22,7 @@ function navigator(){
  return `<aside class="navigator"><div class="nav-scroll">${inner}</div>${compactNavFooter()}</aside>`;
 }
 
-function compactNavFooter(){return `<div class="nav-footer">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()"><span>${formatMiB(S.experience.bytes)} / 100 MiB</span><span class="spacer"></span><span>${expiryLabel()}</span></button>`:''}<button onclick="localFeatures()">${icon('box')}私有部署功能<span class="spacer"></span>›</button></div>`;}
+function compactNavFooter(){return `<div class="nav-footer"><button onclick="localFeatures()">${icon('box')}私有部署功能<span class="spacer"></span>›</button></div>`;}
 
 function library(){
  const selected=S.selected.length>0;
@@ -37,4 +37,4 @@ function renderInspector(){
 
 function setView(v){if(v==='versions'){openVersions();return;}closePop();S.returnContext=null;S.view=v;S.preview=false;S.insTab='info';S.compare=false;if(v==='team')S.selected=[1];shell();}
 
-function warehouse(){openExperienceDialog('项目设置',`<div class="quota-summary"><div class="quota-row"><span>版本存储</span><strong>内置版本库</strong></div><div class="quota-row"><span>项目</span><span>${isStudio()?'限额体验 · 临时保存':'私有团队 · 自主管理'}</span></div></div><div class="feature-shortcuts"><button onclick="featureDetail('team')">成员与权限 <span class="feature-state preview">方案预览</span></button><button onclick="featureDetail('svn')">SVN 部署与接入 <span class="feature-state local">私有版可选</span></button><button onclick="localFeatures()">私有部署功能与状态</button></div>`);}
+function warehouse(){openExperienceDialog('项目设置',`<div class="quota-summary"><div class="quota-row"><span>版本存储</span><strong>内置版本库</strong></div><div class="quota-row"><span>项目</span><span>私有团队 · 自主管理</span></div></div><div class="feature-shortcuts"><button onclick="featureDetail('team')">成员与权限 <span class="feature-state preview">方案预览</span></button><button onclick="featureDetail('svn')">SVN 部署与接入 <span class="feature-state local">私有版可选</span></button><button onclick="localFeatures()">私有部署功能与状态</button></div>`);}

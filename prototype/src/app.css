@@ -10,12 +10,11 @@
 .keycap{white-space:nowrap;flex:none}.tag-option.mixed{border-style:dashed;background:#43484e;color:#c8ccd2}
 
 /* Independent deployment preview; no extra navigation level. */
-.edition-select{font-size:12px;height:27px;width:155px;flex:none;background:#2e3135;border-color:#5a616a;color:#c4c8ce;margin-right:5px}
 .app-instance{white-space:nowrap}.appbar .brand{width:216px;flex:none}.appbar .app-search{width:310px}
 .capability-note{font-size:12px;color:#959da8;padding:10px 12px;border-bottom:1px solid var(--line);line-height:1.8}
 .dialog.package-dialog{width:540px}.package-summary{border:1px solid var(--line);padding:9px 12px;font-size:12px;line-height:2;background:#2a2d32}
 .package-summary .info-row{margin:3px 0}.package-actions{display:flex;gap:8px;margin-top:13px}.package-actions button{flex:1}
-@media(max-width:1350px){.appbar .brand{width:191px}.appbar .app-search{width:255px}.app-instance{font-size:12px}.edition-select{width:146px}}
+@media(max-width:1350px){.appbar .brand{width:191px}.appbar .app-search{width:255px}.app-instance{font-size:12px}}
 @media(max-width:1180px){.app-instance{display:none}.appbar .app-search{width:230px}}
 
 /* Readable desktop workbench. Keep all view classes above for compatibility. */
@@ -63,7 +62,6 @@ h3 { font-size: 15px; line-height: 1.5; }
 .appbar .brand { width: 252px; min-width: 172px; flex: 0 1 252px; font-size: 18px; gap: 10px; letter-spacing: -.4px; }
 .brand-symbol { width: 27px; height: 29px; font-size: 20px; border-radius: 4px; flex: none; }
 .appbar .workspace { min-width: 0; height: 36px; padding-right: 16px; }
-.edition-select { flex: 0 1 192px; width: 192px; min-width: 170px; height: 36px; font-size: 14px; margin-right: 0; }
 .app-instance { min-width: 0; max-width: 188px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
 .appbar .app-search { width: 360px; min-width: 200px; max-width: 420px; flex: 0 1 360px; height: 36px; padding: 0 10px; gap: 8px; }
 .app-search input { width: 100%; min-width: 0; min-height: 32px; font-size: 14px; padding: 4px 0; }
@@ -258,14 +256,6 @@ h3 { font-size: 15px; line-height: 1.5; }
 .capability-note { flex: none; padding: 12px 16px; font-size: 12px; line-height: 1.85; }
 
 /* Edition limits and feature status are visible without crowding asset work. */
-.quota-strip { display: flex; align-items: center; gap: 10px 16px; flex: none; min-height: 48px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: #272b31; color: #bdc5cf; font-size: 13px; line-height: 1.6; flex-wrap: wrap; }
-.quota-strip > span, .quota-strip > div { min-width: 0; }
-.quota-strip strong { font-weight: 600; color: #d6dbe2; }
-.quota-strip button { margin-left: auto; height: 34px; min-height: 34px; padding: 4px 10px; font-size: 14px; border-color: #4b5562; }
-.quota-meter { position: relative; display: inline-flex; align-items: center; gap: 10px; width: auto; max-width: 100%; min-width: 190px; height: 34px; flex: 0 0 auto; border-radius: 3px; overflow: hidden; background: #30363e; }
-.quota-strip .quota-meter { margin-left: 0; }
-.quota-meter .usage-bar { display: block; flex: 0 0 76px; width: 76px; min-width: 0; height: 6px; min-height: 0; margin: 0; padding: 0; background: #4b545f; border-radius: 3px; }
-.quota-meter .usage-bar > i { display: block; flex: none; width: 0; min-width: 0; max-width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; background: var(--accent); border-radius: inherit; }
 .feature-state { display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 100%; padding: 2px 7px; border: 1px solid #50565e; border-radius: 3px; color: #bdc2c9; background: #3a3e44; font-size: 12px; line-height: 20px; white-space: nowrap; }
 .feature-state.local { color: #c3cedc; border-color: #536171; background: #353b43; }
 .feature-state.preview { color: #c6ced8; border-color: #535c67; background: #33383f; }
@@ -287,8 +277,6 @@ h3 { font-size: 15px; line-height: 1.5; }
 .quota-row > :first-child { min-width: 120px; color: #b5bac2; }
 .quota-row > :last-child { min-width: 0; font-size: 14px; text-align: left; overflow-wrap: anywhere; }
 .quota-row:last-child { border-bottom: 0; }
-.usage-bar { width: 100%; height: 7px; margin: 10px 0 16px; overflow: hidden; border-radius: 4px; background: #4b545f; }
-.usage-bar > span, .usage-bar > i, .usage-bar > div { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .layout-note { font-size: 12px; line-height: 1.8; color: #afb5bd; padding: 12px 16px; border-top: 1px solid var(--line); background: #2a2d32; overflow-wrap: anywhere; }
 .dialog .layout-note { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 3px; }
 
@@ -301,7 +289,6 @@ h3 { font-size: 15px; line-height: 1.5; }
 /* Keep typography stable; give narrower workspaces fewer columns or extra rows. */
 @media (max-width: 1440px) {
   .appbar .brand { width: 220px; flex-basis: 220px; }
-  .edition-select { width: 180px; flex-basis: 180px; }
   .appbar .app-search { width: 320px; flex-basis: 320px; }
   .app-instance { max-width: 160px; }
   .content-toolbar > button { padding-left: 8px; padding-right: 8px; }
@@ -321,7 +308,6 @@ h3 { font-size: 15px; line-height: 1.5; }
   #app { grid-template-columns: var(--rail-width) var(--nav-width) minmax(0, 1fr); }
   .inspector { display: none; }
   .appbar .brand { width: 180px; flex-basis: 180px; min-width: 160px; }
-  .edition-select { min-width: 160px; width: 170px; flex-basis: 170px; }
   .appbar .app-search { min-width: 150px; }
   .app-search .keycap { display: none; }
   .appbar { gap: 8px; padding: 0 12px; }
@@ -331,7 +317,6 @@ h3 { font-size: 15px; line-height: 1.5; }
   :root { --nav-width: 184px; }
   .appbar .brand { min-width: 0; width: auto; flex: 0 1 auto; font-size: 16px; }
   .brand-symbol { display: none; }
-  .edition-select { min-width: 145px; width: 155px; flex-basis: 155px; }
   .appbar .app-search { min-width: 100px; flex: 1 1 160px; }
   .appbar > button { display: none; }
   .appbar .avatar { width: 28px; height: 28px; }
@@ -354,13 +339,11 @@ h3 { font-size: 15px; line-height: 1.5; }
   .main { grid-column: 2; }
   .rail button { width: 40px; height: 42px; }
   .appbar .brand { font-size: 15px; }
-  .edition-select { min-width: 138px; width: 138px; flex-basis: 138px; font-size: 13px; }
   .appbar .app-search { min-width: 34px; width: 34px; flex: 1 1 90px; }
   .appbar .avatar { display: none; }
   .global-status > span:not(.status-online):not(.spacer) { display: none; }
   .content-toolbar { padding: 8px 12px; }
   .filterbar { padding-left: 8px; padding-right: 8px; }
-  .quota-strip { padding-left: 12px; padding-right: 12px; }
   .dialog-backdrop { padding: 12px; }
   .dialog { padding: 18px; }
   .dialog-actions { bottom: -18px; }

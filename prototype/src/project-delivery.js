@@ -116,7 +116,7 @@ function projectMappingDialog(id) {
 }
 
 function saveProjectMapping(id) {
- if(!allowProjectWrite())return;
+
  const project=linkedProject(),profile=engineDeliveryProfiles[project.engine],error=document.getElementById('mapping-error');
  const source=document.getElementById('mapping-source').value;
  const target=document.getElementById('mapping-target').value.trim().replace(/\/+$/,'');
@@ -220,7 +220,7 @@ function checkProjectDelivery() {
 }
 
 function saveProjectDelivery() {
- if(!allowProjectWrite())return;
+
  const state=linkedProjectState(),project=linkedProject(),{rows,issue}=deliverySelection();
  if(!state.checked||issue||!rows.length||JSON.stringify(deliveryFiles(rows))!==state.checked){
   state.checked=null;shell();toast('素材或映射有变动，请重新检查');return;

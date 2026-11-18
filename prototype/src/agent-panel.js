@@ -1,5 +1,5 @@
 function agentState(){
- if(!S.agentWorkspace){const contexts=[];S.agentWorkspace={counter:1,current:'chat-1',provider:'builtin',target:isStudio()?'cloud':'local',historyOpen:false,sessions:[{id:'chat-1',title:'新会话',archived:false,draft:'',contexts,messages:[],error:'',updated:Date.now()}]};}
+ if(!S.agentWorkspace){const contexts=[];S.agentWorkspace={counter:1,current:'chat-1',provider:'builtin',target:'local',historyOpen:false,sessions:[{id:'chat-1',title:'新会话',archived:false,draft:'',contexts,messages:[],error:'',updated:Date.now()}]};}
  return S.agentWorkspace;
 }
 
@@ -55,7 +55,7 @@ function agentContextChip(context,index){
 }
 
 function agentComposer(chat,state){
- const studio=isStudio(),blocked=state.provider!=='builtin'||(!studio&&state.target==='ssh'),running=chat.messages.some(message=>message.phase==='running');
+ const blocked=state.provider!=='builtin'||state.target==='ssh',running=chat.messages.some(message=>message.phase==='running');
  return `<div class="agent-composer">
  ${chat.messages.length?'':`${agentEmptyState(chat)}<div class="agent-quick-actions" aria-label="快捷建议">
   <button onclick="agentSuggest('制作一个 256 × 256 的透明头像，保留角色特征。')">${icon('image')}制作头像候选</button>
@@ -68,11 +68,11 @@ function agentComposer(chat,state){
  ${blocked?`<div class="agent-connection-note"><span>${state.provider!=='builtin'?'外部 Agent 尚未连接':'SSH 节点尚未连接'}</span><button onclick="agentConfigure()">配置</button></div>`:''}
  <div class="agent-compose-actions">
   <button class="agent-attach" aria-label="引用选中资源" title="引用右侧选中的资源" onclick="agentAttachSelection()">${icon('plus')}</button>
-  <div class="agent-settings"><select aria-label="选择 Agent" title="选择 Agent" onchange="agentSetProvider(this.value)"><option value="builtin" ${state.provider==='builtin'?'selected':''}>内置 Agent</option>${!studio?`<option value="codex" ${state.provider==='codex'?'selected':''}>Codex · ACP</option><option value="claude" ${state.provider==='claude'?'selected':''}>Claude Code · ACP</option>`:''}</select>
-  ${studio?'':`<select aria-label="Agent 执行位置" title="Agent 执行位置" onchange="agentSetTarget(this.value)"><option value="local" ${state.target==='local'?'selected':''}>DGX · 本机</option><option value="ssh" ${state.target==='ssh'?'selected':''}>SSH · 未连接</option></select>`}</div>
+  <div class="agent-settings"><select aria-label="选择 Agent" title="选择 Agent" onchange="agentSetProvider(this.value)"><option value="builtin" ${state.provider==='builtin'?'selected':''}>内置 Agent</option><option value="codex" ${state.provider==='codex'?'selected':''}>Codex · ACP</option><option value="claude" ${state.provider==='claude'?'selected':''}>Claude Code · ACP</option></select>
+  <select aria-label="Agent 执行位置" title="Agent 执行位置" onchange="agentSetTarget(this.value)"><option value="local" ${state.target==='local'?'selected':''}>DGX · 本机</option><option value="ssh" ${state.target==='ssh'?'selected':''}>SSH · 未连接</option></select></div>
   <button class="primary agent-send" aria-label="发送 Agent 需求" title="发送 · Enter" ${blocked||running?'disabled':''} onclick="agentSend()"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
  </div></div>
- <div class="agent-prototype-note"><span class="agent-location">${icon(studio?'server':'monitor')}${studio?'创空间 · 云端':'私有工作区'}</span><span>本地工具演示 · 未连接 AI</span></div>
+ <div class="agent-prototype-note"><span class="agent-location">${icon('monitor')}私有工作区</span><span>本地工具演示 · 未连接 AI</span></div>
  </div>`;
 }
 function agentHistoryRow(s){return `<div class="agent-history-row ${agentState().current===s.id?'active':''}"><button onclick="agentSelectSession('${s.id}')"><span>${esc(s.title)}</span><small>${new Date(s.updated).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}</small></button></div>`;}
@@ -143,11 +143,11 @@ async function agentOpenContext(index){
  if(i>=0)openPreview(i,{version:ref.version});
 }
 
-function agentSetProvider(value){if(!['builtin','codex','claude'].includes(value)||(isStudio()&&value!=='builtin'))return false;agentState().provider=value;agentSession().error='';shell();return true;}
+function agentSetProvider(value){if(!['builtin','codex','claude'].includes(value))return false;agentState().provider=value;agentSession().error='';shell();return true;}
 
-function agentSetTarget(value){if(isStudio()||!['local','ssh'].includes(value))return false;agentState().target=value;agentSession().error='';shell();return true;}
+function agentSetTarget(value){if(!['local','ssh'].includes(value))return false;agentState().target=value;agentSession().error='';shell();return true;}
 
-function agentConfigure(){const state=agentState();if(state.provider!=='builtin')featureDetail('acp');else if(!isStudio()&&state.target==='ssh'){setView('models');setTarget('ssh');}else featureDetail('models');}
+function agentConfigure(){const state=agentState();if(state.provider!=='builtin')featureDetail('acp');else if(state.target==='ssh'){setView('models');setTarget('ssh');}else featureDetail('models');}
 
 function agentTask(id){return agentSession().messages.find(m=>m.kind==='task'&&m.id===id);}
 
@@ -180,7 +180,7 @@ function agentSend(){
  if(chat.archived||chat.messages.some(m=>m.phase==='running'))return false;
  const prompt=(document.getElementById('agent-prompt')?.value??chat.draft).trim();
  if(!prompt){chat.error='请先写下你的需求。';state.focusPrompt=true;shell();return false;}
- if(state.provider!=='builtin'||(!isStudio()&&state.target==='ssh')){chat.error='此执行目标尚未连接，请先完成配置。';shell();return false;}
+ if(state.provider!=='builtin'||state.target==='ssh'){chat.error='此执行目标尚未连接，请先完成配置。';shell();return false;}
  const contexts=chat.contexts.length?[...chat.contexts]:agentSelectedContexts();
  if(!contexts.length){chat.error='选择资产或拖入文件后再发送。';shell();return false;}
  const inputs=contexts.map(ref=>ref.file?null:assets.find(asset=>asset.id===ref.id));
@@ -192,7 +192,6 @@ function agentSend(){
  const action=/整理|标签|归类|命名/.test(prompt)&&inputs.every(Boolean)?'organize':
   images.length&&(/\d+\s*[×xX＊*]\s*\d+|制作|生成|处理|转换|缩放|调整|改成|修改|输出/.test(prompt))?'image':'read';
  if(action!=='read'){
-  try{assertProjectWrite(0,true);}catch(error){chat.error=error.message;shell();return false;}
  }
  const welcome=!chat.messages.length&&!prefersReducedMotion()?document.querySelector('#agent-panel .agent-welcome'):null;
  const welcomeTop=welcome?.offsetTop,welcomeHeight=welcome?.offsetHeight;
@@ -236,7 +235,6 @@ async function agentRunTask(state,chat,task,inputs,imageIndex){
    task.result=result;
   }else if(suggestions){
    task.suggestions=suggestions;
-   task.bytes=new TextEncoder().encode(JSON.stringify(suggestions)).byteLength;
    task.log.push('已核对当前资产版本和属性。');
   }else{
    task.log.push('已读取文本内容或文件信息。');
@@ -260,7 +258,6 @@ function agentCandidateSource(task){
  if(task.source.file)return null;
  const asset=assets.find(item=>item.id===task.source.id);
  if(!asset||asset.version!==task.baseVersion)throw Error('来源资产已更新，请重新引用当前版本。');
- if(asset.agentPortrait&&isStudio()&&asset.projectVersions.length>=EXPERIENCE_LIMITS.versions)throw Error('该资产已达到 5 个项目版本。');
  return asset;
 }
 
@@ -270,13 +267,11 @@ async function agentConfirmTask(id){
  let staged,adopted=false;
  try{
   if(task.action==='organize')return agentConfirmMetadata(task);
-  assertProjectWrite(task.result.file.size,true);
   agentCandidateSource(task);
   task.phase='saving';task.error='';shell();
   const name=task.source.name.replace(/\.[^.]+$/,'')+' · 图片候选';
   staged=(await stageLocalImage(new File([task.result.file],name+'.png',{type:'image/png'}),'UI 资源',new Set())).asset;
   if(S.agentWorkspace!==state||chat.archived)throw Error('请返回原会话保存候选。');
-  assertProjectWrite(staged.localFile.size,true);
   const source=agentCandidateSource(task);
   const target=source?.agentPortrait?source:staged;
   const v=target===staged?'V1':'V'+(target.projectVersions.length+1);
@@ -290,10 +285,6 @@ async function agentConfirmTask(id){
    Object.assign(target,{localFile:staged.localFile,dim:staged.dim,size:staged.size,updatedAt:staged.updatedAt,version:v,status:'草稿'});
   }
   adopted=true;
-  if(isStudio()){
-   S.experience.bytes+=staged.localFile.size;S.experience.aiUsed++;
-   S.experience.events.push({asset:target.id,version:v,bytes:staged.localFile.size,ai:true});
-  }
   task.phase='saved';task.output={id:target.id,name:target.name,version:v};
   agentRefreshTask(state,chat);
   return true;
@@ -329,9 +320,8 @@ function agentBuildSuggestions(contexts){
 }
 
 function agentConfirmMetadata(task){
- const changes=task.suggestions,bytes=task.bytes;assertProjectWrite(bytes,true);
+ const changes=task.suggestions;
  for(const change of changes){const a=assets.find(a=>a.id===change.id);if(!a||a.version!==change.baseVersion||JSON.stringify(a.tags)!==JSON.stringify(change.originalTags)||a.description!==change.originalDescription)throw Error('资源或属性已发生变化，请重新生成整理建议。');}
  for(const change of changes){const a=assets.find(a=>a.id===change.id);a.tags=[...change.tags];a.description=change.description;}
- if(isStudio()){S.experience.bytes+=bytes;S.experience.aiUsed++;S.experience.events.push({operation:'agent-organize',assets:changes.map(x=>x.id),bytes,ai:true});}
  task.output={id:changes[0].id,name:changes[0].name,version:changes[0].version};task.phase='saved';task.error='';agentState().scrollToEnd=true;shell();return true;
 }

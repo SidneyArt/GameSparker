@@ -13,7 +13,6 @@
 .workspace-tabs .workspace-search{display:flex;align-items:center;gap:7px;flex:0 1 196px;width:196px;min-width:140px;height:30px;min-height:30px;padding:0 8px;background:#24272c;border:1px solid #41464f;border-radius:4px}
 .workspace-search .icon{width:15px;height:15px;flex:none;color:var(--muted)}.workspace-search input{width:100%;min-width:0;min-height:0;height:100%;padding:0;border:0;outline:0;background:transparent;font-size:13px;color:var(--text)}
 .workspace-tabstrip{flex:1 1 160px;min-width:70px}.workspace-utilities{flex:none}
-.global-status .edition-select{height:26px;min-height:26px;width:176px;min-width:176px;padding:2px 6px;font-size:12px;border:1px solid #454a53;background:#30343b}
 .global-status .icon-only{height:26px;min-height:26px;width:26px;flex:none;padding:4px}.global-status .prototype-status{font-size:12px;color:var(--muted);white-space:nowrap}
 @media(max-width:1100px){#app>.agent-panel,#app.agent-collapsed>.agent-panel{top:0;bottom:var(--status-bar-height);left:0;max-width:calc(100vw - 24px)}#app.agent-overlay-open>.agent-backdrop{inset:0 0 var(--status-bar-height)}}
 @media(max-width:760px){.workspace-tabs{gap:5px;padding:0 7px}.workspace-tabs .workspace-search{flex:0 1 158px;min-width:110px;width:158px}.workspace-utilities .utility-label,.workspace-utilities button .icon:last-child:not(:first-child){display:none}.workspace-utilities>button{width:30px;padding:5px}.global-status .prototype-status{display:none}.global-status{gap:8px!important;padding:0 8px!important}.global-status button span{display:none}.studio-workspace>.navigator{top:54px}.studio-workspace.directory-open>.workspace-backdrop{inset:54px 0 0}}
@@ -212,7 +211,6 @@
   background: #26272b;
   border-top-color: var(--studio-edge);
 }
-.global-status .edition-select { border-radius: 6px; }
 .popover, .dialog { background: var(--studio-elevated); border-color: #495057; }
 .popover { border-radius: 12px; }
 .dialog { border-radius: 16px; }

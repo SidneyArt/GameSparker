@@ -47,8 +47,8 @@ function libraryInitialSnapshot(library){
   ...structuredClone(asset),colors:[],color:'',
   ...(library.id==='tiny_swords'&&asset.format!=='MD'?{sourceUrl:'https://pixelfrog-assets.itch.io/tiny-swords'}:{}),
  }));
- const state=structuredClone(editionSeed.state);
- Object.assign(state,{view:'library',selected:files.length?[0]:[],edition:'local',target:'local',cloudCapability:0});
+ const state=structuredClone(workspaceSeed.state);
+ Object.assign(state,{view:'library',selected:files.length?[0]:[],target:'local'});
  return {assets:files,tags:structuredClone(catalog?.tags||{'用途':[]}),state,
   panels:{details:files.length>0&&innerWidth>760,hidden:false,navigation:false},scroll:0,directoryScroll:0};
 }

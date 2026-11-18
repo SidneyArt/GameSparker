@@ -98,7 +98,7 @@ window.addEventListener('keydown',event=>{
 
 function saveRegionComment(form){
  const draft=S.regionDraft;
- if(!draft||draft.key!==versionKey()||!allowProjectWrite())return;
+ if(!draft||draft.key!==versionKey())return;
  const field=form.querySelector('textarea'),text=field.value.trim();
  if(!text){field.setCustomValidity('请填写区域意见');field.reportValidity();return;}
  loadAnnotations();
@@ -117,7 +117,7 @@ function saveRegionComment(form){
 
 function editLegacyRegion(i){
  const rect=S.annotations[i];
- if(!rect||!allowProjectWrite())return;
+ if(!rect)return;
  locateAnnotation((seededComments()?2:0)+i);
  S.regionDraft={key:versionKey(),rect,index:i,text:''};shell();
  document.getElementById('region-feedback')?.focus({preventScroll:true});
@@ -194,12 +194,12 @@ function comments(){
 
 function toggleRegionResolved(index){
  const region=S.annotationSets?.[versionKey()]?.[index];
- if(region&&allowProjectWrite()){region.resolved=!region.resolved;shell();}
+ if(region){region.resolved=!region.resolved;shell();}
 }
 
-function submitReviewNote(){if(!allowProjectWrite())return false;const key=versionKey(),text=(document.getElementById('detail-comment')?.value||'').trim();if(!text){S.commentError='请先填写具体意见';shell();document.getElementById('detail-comment')?.focus();return false;}((S.reviewNotes??={})[key]??=[]).push({text,version:currentVersion(),asset:active().id,resolved:false});(S.reviewDrafts??={})[key]='';S.commentError='';shell();return true;}
+function submitReviewNote(){const key=versionKey(),text=(document.getElementById('detail-comment')?.value||'').trim();if(!text){S.commentError='请先填写具体意见';shell();document.getElementById('detail-comment')?.focus();return false;}((S.reviewNotes??={})[key]??=[]).push({text,version:currentVersion(),asset:active().id,resolved:false});(S.reviewDrafts??={})[key]='';S.commentError='';shell();return true;}
 
-function toggleReviewNote(i){if(!allowProjectWrite())return;const n=S.reviewNotes?.[versionKey()]?.[i];if(n){n.resolved=!n.resolved;shell();}}
+function toggleReviewNote(i){const n=S.reviewNotes?.[versionKey()]?.[i];if(n){n.resolved=!n.resolved;shell();}}
 
 function versionPanel(){const a=active(),viewed=currentVersion(),right=S.compareRight||a.version,records=resourceVersions();return `<div class="info-name">${esc(a.name)}</div><div class="version-actions"><button class="outline" onclick="versionDraftDialog()">${icon('upload')}新增版本</button>${records.length>1?`<button class="primary" onclick="startComparison()">${S.compare?'退出对比':'与当前版对比'}</button>`:''}</div><div class="version-context">${S.compare?`对比 ${S.version} ↔ ${right}`:`正在查看 ${viewed}`}</div>${records.map(r=>{const chosen=S.compare?[S.version,right].includes(r[0]):r[0]===viewed;return `<div class="detail-version ${chosen?'active':''}" role="button" tabindex="0" aria-label="查看${r[0]}版本" onclick="chooseVersion('${r[0]}')" onkeydown="if(event.key==='Enter')chooseVersion('${r[0]}')"><div class="row"><div class="version-thumb">${artwork(a,S.selected[0],['V2','V3'].includes(r[0])?3:4)}</div><div><strong>${r[0]}</strong><div class="tiny muted">${r[1]}</div></div><span class="spacer"></span>${S.compare&&chosen?`<span class="badge">${r[0]===right?'右侧':'左侧'}</span>`:''}</div><p>${esc(r[3])}</p><div class="tiny muted">${a.author} · ${r[2]}</div>${!S.compare&&chosen&&r[0]!==a.version?`<button class="small-link" onclick="event.stopPropagation();restoreDraftDialog()">基于 ${r[0]} 恢复新候选</button>`:''}</div>`;}).join('')}`;}
 

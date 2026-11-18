@@ -7,7 +7,7 @@ async function main(){
  const ok=(v,m)=>{if(!v)throw Error(m);};const click=n=>page.getByRole('button',{name:n,exact:true}).click();
  const fresh=async()=>{await page.emulateMedia({reducedMotion:'no-preference'});await page.goto(pathToFileURL(source).href);};
  async function test(name,fn){try{await fresh();await fn();results.push({name,status:'passed'});}catch(e){results.push({name,status:'failed',error:e.message});await page.screenshot({path:path.resolve(__dirname,'.qa/focused-flow-failure-'+results.length+'.png')});}}
- async function modelPage(){await page.getByLabel('版本预览').selectOption('local');await click('运行配置');await click('模型中心');}
+ async function modelPage(){await click('运行配置');await click('模型中心');}
  async function downloadFrom(action){const [d]=await Promise.all([page.waitForEvent('download'),action()]);return JSON.parse(fs.readFileSync(await d.path(),'utf8'));}
  try{
   await test('Simplified library retains AND filtering, editable tags, favorites and useful filters',async()=>{

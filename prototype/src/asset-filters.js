@@ -169,7 +169,6 @@ function assetSourceLinkForm(asset){
 }
 
 function saveAssetSourceLink(form){
- if(!allowProjectWrite())return;
  const input=form.elements.source,value=input.value.trim();
  const source=assetSourceUrl(value);
  if(value&&!source){

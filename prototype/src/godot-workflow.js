@@ -7,7 +7,7 @@ function bridgeRows(){
  return bindings.map((r,i)=>({key:i,name:r[0],assetId:r[1],adopted:r[2],released:r[3],file:r[4],assetIndex:r[5],target:bridgeState().pins[i]||r[3],path:bridgeState().paths[i]||'res://GameSparker/'+r[1]+'/'+r[4],preset:assets[r[5]].format==='GLB'?'静态 GLB':currentAssetLibrary().id==='tiny_swords'?'Godot · 像素纹理':'Godot · UI 纹理'}));
 }
 
-function bridgeScope(){return isStudio()?'创空间示例工程':'私有工程配置预览';}
+function bridgeScope(){return '私有工程配置预览';}
 
 function bridgeInvalidate(){const f=bridgeState();f.checks=null;f.step=0;}
 
@@ -39,25 +39,25 @@ function bridgeRunCheck(){
 }
 
 function bridgeFix(i){
- if(!allowProjectWrite())return false;const issue=bridgeIssue(i);if(!issue)return;
+ const issue=bridgeIssue(i);if(!issue)return;
  if(issue.kind==='preset'){openExperienceDialog('补充导入配置',`<p>为“${esc(bridgeRows()[i].name)}”选择像素纹理预设。此处保存方案配置，未运行 Godot。</p><div class="bridge-plan"><div><span>采样方式</span><strong>最近邻</strong></div><div><span>Mipmaps</span><strong>关闭</strong></div><div><span>目标类型</span><strong>2D 纹理</strong></div></div>`,`<button class="primary" onclick="bridgeApplyFix(${i})">应用配置并重检</button>`);}
  else{openExperienceDialog('保留工程内的修改',`<p>把交付物写到新的资源路径，再由使用者决定是否替换场景引用。当前工程文件保持原样。</p><div class="bridge-path">${esc(bridgeRows()[i].path.replace(/(\.[a-z]+)$/,'_candidate$1'))}</div><p class="layout-note">本原型只更新交付方案，不会修改工程或重新绑定引用。</p>`,`<button class="primary" onclick="bridgeApplyFix(${i})">改为新路径并重检</button>`);}
 }
 
 function bridgeApplyFix(i){
- if(!allowProjectWrite())return false;const f=bridgeState(),issue=bridgeIssue(i);
+ const f=bridgeState(),issue=bridgeIssue(i);
  f.resolved[i]=true;if(issue?.kind==='conflict')f.paths[i]=bridgeRows()[i].path.replace(/(\.[a-z]+)$/,'_candidate$1');
  closeDialog();bridgeRunCheck();
 }
 
 function bridgeConfirm(){
- const f=bridgeState();if(!allowProjectWrite())return false;if(!f.checks||f.step!==2||f.checks.some(c=>c.issue)){bridgeRunCheck();return false;}
+ const f=bridgeState();if(!f.checks||f.step!==2||f.checks.some(c=>c.issue)){bridgeRunCheck();return false;}
  const rows=bridgeRows().filter(r=>f.selected.includes(r.key));
  openExperienceDialog('确认交付方案',`<p>将以下 ${rows.length} 项固定版本登记为本次交付方案，供下载 JSON 清单。未连接 Godot，也不会写入任何工程。</p><div class="bridge-plan">${rows.map(r=>`<div><span>${esc(r.name)}</span><strong>${r.adopted} → ${r.target}</strong></div>`).join('')}</div><p class="layout-note">目标：${bridgeScope()}。检查结论来自示例数据，真实文件、依赖与引擎兼容性仍需由实际插件验证。</p>`,`<button class="primary" onclick="bridgeSavePlan()">确认方案（原型）</button>`);
 }
 
 function bridgeSavePlan(){
- const f=bridgeState();if(!allowProjectWrite())return false;
+ const f=bridgeState();
  if(!f.checks||f.checks.some(c=>c.issue)||f.step!==2){closeDialog();bridgeRunCheck();return false;}
  const rows=bridgeRows().filter(r=>f.selected.includes(r.key));
  const fingerprint=rows.map(r=>[r.key,r.target,r.path].join('|')).join('\n');
@@ -69,7 +69,7 @@ function bridgeRestart(){const f=bridgeState();f.step=0;f.checks=null;f.tab='map
 
 async function bridgeExport(id){ const f=bridgeState(),record=id?f.history.find(h=>h.id===id):f.history[0];
  if((!id&&f.step!==3)||!record){openExperienceDialog('先确认交付方案','<p>选择资源、处理检查项并确认固定版本后，即可下载对应的 JSON 方案清单。</p>');return false;}
- const manifest={schema:'gamesparker.godot.plan.v1',prototype:true,containsSourceFiles:false,execution:'not-executed',instance:instanceId(),project:isStudio()?'STUDIO-SY':'PRIVATE-SY-PREVIEW',planId:record.id,createdAt:record.at,assets:record.rows.map(r=>({assetId:r.assetId,sourceVersion:r.target,previousEngineVersion:r.adopted,targetPath:r.path,format:r.file.endsWith('.glb')?'GLB':'PNG',importPreset:r.key===1?'Godot · 像素纹理（最近邻）':r.preset,dependencyCheck:'sample-only',fileHash:null}))};
+ const manifest={schema:'gamesparker.godot.plan.v1',prototype:true,containsSourceFiles:false,execution:'not-executed',instance:instanceId(),project:'PRIVATE-SY-PREVIEW',planId:record.id,createdAt:record.at,assets:record.rows.map(r=>({assetId:r.assetId,sourceVersion:r.target,previousEngineVersion:r.adopted,targetPath:r.path,format:r.file.endsWith('.glb')?'GLB':'PNG',importPreset:r.key===1?'Godot · 像素纹理（最近邻）':r.preset,dependencyCheck:'sample-only',fileHash:null}))};
  manifest.manifestSha256=await recordHash(manifest);
  downloadText('GameSparker-'+record.id+'-Godot-plan.json',JSON.stringify(manifest,null,2),'application/json');
  return manifest;
@@ -78,14 +78,14 @@ async function bridgeExport(id){ const f=bridgeState(),record=id?f.history.find(
 function bridgeShowLogs(){bridgeState().tab='history';shell();}
 
 function godotNavigator(){
- const f=bridgeState();return `<div class="nav-top">${icon('box')}Godot 桥接</div><div class="nav-section">项目</div>${navlink(isStudio()?'森屿 · 示例工程':'森屿 · 私有配置','folder',4,"bridgeState().tab='mapping';shell()",false,f.tab==='mapping')}${navlink('交付记录','clock',f.history.length,"bridgeShowLogs()",false,f.tab==='history')}<div class="nav-section">工程接入</div>${navlink('插件与运行条件','link',undefined,"featureDetail('godot')")}${navlink('交付包格式','doc',undefined,"openExperienceDialog('交付格式','<p>本原型下载固定资产版本、目标路径与导入预设的 JSON 方案。真实源文件和 Godot 工程包将在开发完成后提供。</p>')")}<div class="nav-section">后续适配</div>${navlink('Unity / UE · 规划中','box',undefined,"featureDetail('advanced')")}`;
+ const f=bridgeState();return `<div class="nav-top">${icon('box')}Godot 桥接</div><div class="nav-section">项目</div>${navlink('森屿 · 私有配置','folder',4,"bridgeState().tab='mapping';shell()",false,f.tab==='mapping')}${navlink('交付记录','clock',f.history.length,"bridgeShowLogs()",false,f.tab==='history')}<div class="nav-section">工程接入</div>${navlink('插件与运行条件','link',undefined,"featureDetail('godot')")}${navlink('交付包格式','doc',undefined,"openExperienceDialog('交付格式','<p>本原型下载固定资产版本、目标路径与导入预设的 JSON 方案。真实源文件和 Godot 工程包将在开发完成后提供。</p>')")}<div class="nav-section">后续适配</div>${navlink('Unity / UE · 规划中','box',undefined,"featureDetail('advanced')")}`;
 }
 
 function godot(){
  const f=bridgeState(),rows=bridgeRows(),issues=f.checks?.filter(c=>c.issue)||[],mapping=f.tab==='mapping';
  const primary=f.step===3?'<button class="primary" onclick="bridgeExport()">下载方案 JSON</button>':f.step===2?'<button class="primary" onclick="bridgeConfirm()">确认交付方案</button>':`<button class="primary" ${f.selected.length?'':'disabled'} onclick="bridgeRunCheck()">${f.step===1?'重新检查':'检查所选资源'}</button>`;
  const tabs=`<div class="bridge-tabs"><button class="${mapping?'active':''}" onclick="bridgeState().tab='mapping';shell()">资源映射</button><button class="${mapping?'':'active'}" onclick="bridgeShowLogs()">交付记录${f.history.length?' · '+f.history.length:''}</button><span class="spacer"></span>${mapping?`<span class="muted tiny">已选 ${f.selected.length} 项</span>`:''}</div>`;
- const header=toolbar(isStudio()?'Godot / 森屿示例':'Godot / 私有配置',`<button onclick="featureDetail('godot')">${icon('link')}${isStudio()?'插件方案':'插件未连接'}</button>${mapping?primary:''}`);
+ const header=toolbar('Godot / 私有配置',`<button onclick="featureDetail('godot')">${icon('link')}插件未连接</button>${mapping?primary:''}`);
  if(!mapping)return header+tabs+`<div class="workspace-body bridge-body">${bridgeHistory()}</div>`;
  if(!rows.length)return header+tabs+'<div class="workspace-body"><div class="empty"><h3>暂无 Godot 绑定</h3><button class="outline" onclick="setView(\'library\')">返回资产库</button></div></div>';
  const body=rows.map(r=>{

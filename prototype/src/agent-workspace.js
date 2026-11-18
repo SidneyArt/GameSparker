@@ -19,7 +19,7 @@ function shell(librarySnapshot=null){
 }
 
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){if(currentAssetLibrary().id!=='sylva')return `<footer class="global-status"><span>${esc(currentAssetLibrary().title)} · ${esc(currentAssetLibrary().detail)}</span><span class="spacer"></span><small class="prototype-status">本地素材库</small></footer>`;return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.18</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
+function workspaceStatus(){if(currentAssetLibrary().id!=='sylva')return `<footer class="global-status"><span>${esc(currentAssetLibrary().title)} · ${esc(currentAssetLibrary().detail)}</span><span class="spacer"></span><small class="prototype-status">本地素材库</small></footer>`;return `<footer class="global-status"><span>DGX 私有工作区</span><span class="spacer"></span><small class="prototype-status">交互原型 v0.10.19</small></footer>`;}
 
 
 function agentRailControls(){
@@ -168,7 +168,7 @@ function runtimeMenu(anchor){
 }
 
 function accountMenu(anchor){
- railPopover(anchor,'account',`<div class="popover-head">林青<button class="icon-only" aria-label="关闭账户菜单" onclick="closePop()">×</button></div><p class="account-context">${isStudio()?'创空间 · 限额体验':'DGX · 私有工作区'}</p>`);
+ railPopover(anchor,'account',`<div class="popover-head">林青<button class="icon-only" aria-label="关闭账户菜单" onclick="closePop()">×</button></div><p class="account-context">DGX · 私有工作区</p>`);
 }
 
 function closeWorkspaceTab(v){S.openToolTabs=(S.openToolTabs||[]).filter(x=>x!==v);if(S.view===v)setView('library');else shell();}

@@ -1,9 +1,9 @@
 # GameSparker
 
-面向游戏制作的 AI 素材创作与引擎交付平台。当前交付为 **v0.15.13 设计文档与 v0.10.18 交互原型**。参赛设计以道具生成与编辑、Pi、ACP 和 Codex Image 贯穿版本评审、Godot 交付。
+面向游戏制作的 AI 素材创作与引擎交付平台。当前交付为 **v0.15.14 设计文档与 v0.10.19 交互原型**。参赛设计以道具生成与编辑、Pi、ACP 和 Codex Image 贯穿版本评审、Godot 交付。
 
 - [设计文档](docs/GameSparker%20设计文档.md)
-- [交互原型](prototype/GameSparker-ui.html)：下载后用浏览器打开，底部状态栏可切换创空间体验与 DGX 私有部署预览。
+- [交互原型](prototype/GameSparker-ui.html)：下载后用浏览器打开 DGX 私有工作区预览。
 - [v0.8 存档](archive/2026-11-18-v0.8/README.md)与 [v0.7 存档](archive/2026-11-17-v0.7/README.md)：保留供赛后改造。
 - [Tiny Swords 本机测试工程](prototype/test-projects/README.md)。可用自己下载的素材生成独立测试工程，预览 PNG 和 Aseprite 源文件，验证评审与 Godot 交付。
 
@@ -25,7 +25,7 @@ Agent 支持选中或拖入引用。浏览器读取文件，按需求调整图�
 
 内置版本库管理资产原件和候选。评审支持列表、网格与双击批注。确认通过会将固定版本直接送入当前链接项目的交付流程，检查通过即生成待执行的 SVN 提交方案。比赛首版优先验收 Godot，Unity 和 Unreal 提供配置预览。由私有服务执行实际导入与 SVN 提交，并以仓库 revision 确认交付。代码及设计文档使用 Git。
 
-创空间提供有限的生成、编辑、版本评审与 Godot 示例体验。初始设计额度为每项目增量 100 MiB、单文件 10 MiB、每资产五个版本、三次 AI 执行、24 小时有效期；这是产品预算，不是魔搭官方配额。DGX 私有版保留长期仓库、模型安装、SSH、正式权限、ACP 与本机 Godot 插件入口。两套实例不建立常驻连接，通过手动交付包交换资源。
+DGX 私有部署的设计包含长期版本库、本机与 SSH 模型安装、项目权限、ACP 和 Godot 插件。手动交付包用于在项目间交换资源。
 
 可直接拖入 PNG、JPEG 或 WebP，在当前页面会话内查重、查看原图和批注。刷新或关闭后会清除图片。交付功能下载版本与路径的 JSON 清单。AI 推理、模型安装、SSH 连接、长期存储和引擎写入仍属于正式版实施范围。
 
@@ -38,13 +38,13 @@ node prototype/build.mjs
 node prototype/qa.cjs
 node prototype/workspace-check.cjs
 node prototype/focused-flow-check.cjs
-node prototype/quota-check.cjs
+node prototype/dgx-workspace-check.cjs
 node prototype/single-brand-check.cjs
 ```
 
 验证需 Playwright 与 Chrome，可用 `GAMESPARKER_PLAYWRIGHT` 指定已安装的 Playwright 包目录。结果写入 `prototype/.qa/`。
 
-本轮报告与页面截图位于 [ui-v1011](docs/ui-v1011/)；包括三栏调宽、宽度记忆与复位、版本批注隔离、叠加对比、逐层浏览资产目录、双击展开目录树、递归筛选子目录、评审视图切换、双击批注、自动交付、Godot 固定版本交付、模型任务与安装计划、额度限制及响应式布局检查。这些结果只证明原型行为。
+当前界面截图见 [设计文档](docs/GameSparker%20设计文档.md)。回归检查覆盖素材导入、候选与评审、Godot 交付、模型安装计划及桌面和窄屏布局。
 
 ## 存档与同步
 

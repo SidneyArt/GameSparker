@@ -11,13 +11,12 @@ function importSize(bytes){
 }
 
 function experienceImport(files=[]){
- if(!allowProjectWrite())return;
  const preset=Object.entries(importCategories).find(([,entry])=>S.scope===entry.path||S.scope.startsWith(entry.path+'/'))?.[0]||'UI 资源';
  const options=Object.keys(importCategories).map(type=>`<option ${type===preset?'selected':''}>${esc(type)}</option>`).join('');
  openExperienceDialog('导入素材',`<div id="local-import-form" class="local-import-form">
  <label class="local-import-category">资源类型<select aria-label="导入资源类型">${options}</select></label>
  <div class="local-import-drop"><button type="button" onclick="document.getElementById('local-image-file').click()">${icon('upload')}选择图片</button><span>或拖到此处</span>
- <small>PNG、JPEG、WebP${isStudio()?' · 单文件最多 10 MiB':''}</small><input id="local-image-file" aria-label="选择素材文件" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onchange="setImportFiles(this.files)"></div>
+ <small>PNG、JPEG、WebP</small><input id="local-image-file" aria-label="选择素材文件" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onchange="setImportFiles(this.files)"></div>
  <div class="local-import-list" aria-live="polite"></div><div class="local-import-error" role="alert"></div>
  <div class="local-import-note">图片仅保存在本次页面会话中。</div></div>`,`<button id="local-import-confirm" class="primary" disabled onclick="commitLocalImport()">导入</button>`);
  setImportFiles(files);
@@ -43,7 +42,6 @@ function importImageType(bytes){
 
 async function stageLocalImage(file,category,seen){
  if(!file.size)throw Error(file.name+' 是空文件。');
- if(isStudio()&&file.size>EXPERIENCE_LIMITS.fileBytes)throw Error(file.name+' 超过单文件 10 MiB 上限。');
  const bytes=new Uint8Array(await file.arrayBuffer()),type=importImageType(bytes);
  if(!type)throw Error(file.name+' 不是支持的 PNG、JPEG 或 WebP 图片。');
  const hash=await prototypeHash(bytes);
@@ -74,7 +72,6 @@ async function commitLocalImport(){
  submit.textContent='正在读取…';form.querySelector('.local-import-error').textContent='';
  let adopted=false;
  try{
-  assertProjectWrite();
   for(const file of files){
    if(!form.isConnected||assets!==initialAssets)return;
    const entry=await stageLocalImage(file,category,seen);
@@ -83,15 +80,11 @@ async function commitLocalImport(){
   if(!form.isConnected||assets!==initialAssets)return;
   const existing=new Map(assets.filter(a=>a.localFile?.ownerId===a.id).map(a=>[a.localFile.hash,a]));
   const added=staged.filter(e=>e.asset&&!existing.has(e.hash)).map(e=>e.asset);
-  const total=added.reduce((sum,a)=>sum+a.localFile.size,0);
-  assertProjectWrite();
-  if(isStudio()&&S.experience.bytes+total>EXPERIENCE_LIMITS.bytes)throw Error('项目累计用量会超过 100 MiB，本批素材未导入。');
   for(const a of added)existing.set(a.localFile.hash,a);
   const selected=added[0]||existing.get(staged[0].hash);
   assets.push(...added);
   adopted=true;
-  if(isStudio()&&added.length){S.experience.bytes+=total;S.experience.events.push({operation:'import-images',assets:added.map(a=>a.id),bytes:total});}
-  S.selected=[assets.indexOf(selected)];S.view='library';S.scope='全部资源';S.filters=structuredClone(editionSeed.state.filters);S.query='';S.preview=false;S.previewVersion='';S.returnContext=null;S.insTab='info';S.compare=false;
+  S.selected=[assets.indexOf(selected)];S.view='library';S.scope='全部资源';S.filters=structuredClone(workspaceSeed.state.filters);S.query='';S.preview=false;S.previewVersion='';S.returnContext=null;S.insTab='info';S.compare=false;
   uiPanels.navigation=false;uiPanels.details=true;closeDialog();shell();
   document.querySelector('[data-asset-index="'+S.selected[0]+'"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
   const duplicate=files.length-added.length;
@@ -103,10 +96,6 @@ async function commitLocalImport(){
  }
 }
 
-function releaseLocalImages(list){
- const urls=new Set(list.flatMap(asset=>[asset.localFile?.url,...(asset.projectVersions||[]).map(version=>version.file?.url)]).filter(url=>url?.startsWith('blob:')));
- for(const url of urls)URL.revokeObjectURL(url);
-}
 
 function retrieveImportedFile(a){
  const file=a&&assetVersionFile(a,currentVersion());
