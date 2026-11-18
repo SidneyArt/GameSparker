@@ -4,7 +4,10 @@ function openPreview(i=S.selected[0],options={}){
  if(!assets[i])return;
  if(!S.preview&&!S.returnContext)S.returnContext={view:S.view,label:S.view==='team'?'返回评审':S.view==='godot'?'返回 Godot 桥接':'返回资产库',scroll:document.querySelector('.workspace-body')?.scrollTop||0};
  const version=options.version||(S.view==='team'&&teamSelected()?.index===i?teamSelected().version:assets[i].version);
- S.selected=[i];S.preview=true;S.view='library';S.insTab=options.tab||'info';S.zoom=100;S.rotation=0;S.panX=0;S.panY=0;S.previewVersion=version;S.compare=false;S.compareMode='side';S.annotationTool=options.tool||'';S.regionDraft=null;S.focusedAnnotation=null;S.commentError='';loadAnnotations();closePop();uiPanels.details=innerWidth>760;shell();
+ S.selected=[i];S.preview=true;S.view='library';S.insTab=options.tab||'info';S.zoom=100;S.rotation=0;S.panX=0;S.panY=0;S.previewVersion=version;S.compare=false;S.compareMode='side';S.annotationTool=options.tool||'';S.regionDraft=null;S.focusedAnnotation=null;S.commentError='';loadAnnotations();closePop();
+ if(options.showDetails)uiPanels.hidden=false;
+ uiPanels.details=Boolean(options.showDetails)||innerWidth>760;
+ shell();
 }
 
 function closePreview(){
@@ -221,4 +224,7 @@ function versionPanel(){
 }
 
 
-function commentCount(){return (seededComments()?2:0)+(S.annotationSets?.[versionKey()]?.length||0)+(S.reviewNotes?.[versionKey()]?.length||0);}
+function commentCount(asset=active(),version=currentVersion()){
+ const key=assetVersionKey(asset,version);
+ return (seededComments(asset,version)?2:0)+(S.annotationSets?.[key]?.length||0)+(S.reviewNotes?.[key]?.length||0);
+}
