@@ -9,10 +9,9 @@ function shell(librarySnapshot=null){
  const showNav=['library','tags'].includes(S.view)&&!S.preview;
  const app=document.getElementById('app');app.className=[S.agentCollapsed?'agent-collapsed':'',S.agentOverlay?'agent-overlay-open':''].filter(Boolean).join(' ');
  const wc=['studio-workspace',showNav?'with-directory':'without-directory',uiPanels.details?'details-open':'',uiPanels.navigation?'directory-open':'',S.preview?'asset-preview':''].filter(Boolean).join(' ');
- app.innerHTML=utilityRail()+agentPanel()+`<section class="${wc}" aria-label="资产工作区">${workspaceTabs()}${navigator()}<main class="main" id="main">${main()}</main>${S.view==='delivery'?'':inspector()}<button class="workspace-backdrop" aria-label="关闭工作区侧栏" onclick="closePanels()"></button></section><button class="agent-backdrop" aria-label="关闭 Agent 面板" onclick="agentToggle()"></button>${workspaceStatus()}`;
+ app.innerHTML=utilityRail()+projectTopbar()+agentPanel()+`<section class="${wc}" aria-label="资产工作区">${navigator()}<main class="main" id="main">${main()}</main>${S.view==='delivery'?'':inspector()}<button class="workspace-backdrop" aria-label="关闭工作区侧栏" onclick="closePanels()"></button></section><button class="agent-backdrop" aria-label="关闭 Agent 面板" onclick="agentToggle()"></button>${workspaceStatus()}`;
  const next=document.querySelector('.workspace-body');if(next)next.scrollTop=scroll;
  const directory=document.querySelector('.navigator .nav-scroll');if(directory)directory.scrollTop=directoryScroll;
- document.querySelector('.nav-top')?.insertAdjacentHTML('beforeend','<button class="nav-dismiss icon-only" aria-label="关闭目录" onclick="closePanels()">×</button>');
  bindPreview();bindAgentPanel();bindAgentResize();
  animatePanelLayout(previousLayout);
  if(typeof bindDisclosureMotion==='function')bindDisclosureMotion();
@@ -20,14 +19,20 @@ function shell(librarySnapshot=null){
 }
 
 function workspaceSearch(){return `<label class="app-search workspace-search">${icon('search')}<input type="search" placeholder="搜索资产、标签…" aria-label="搜索资源" value="${esc(S.query)}" oncompositionstart="this.dataset.composing='true'" oncompositionend="delete this.dataset.composing;setQuery(this.value)" oninput="if(!this.dataset.composing)setQuery(this.value)"></label>`;}
-function workspaceStatus(){if(currentAssetLibrary().id!=='sylva')return `<footer class="global-status"><span>${esc(currentAssetLibrary().title)} · ${esc(currentAssetLibrary().detail)}</span><span class="spacer"></span><small class="prototype-status">本地素材库</small></footer>`;return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.12</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
+function workspaceStatus(){if(currentAssetLibrary().id!=='sylva')return `<footer class="global-status"><span>${esc(currentAssetLibrary().title)} · ${esc(currentAssetLibrary().detail)}</span><span class="spacer"></span><small class="prototype-status">本地素材库</small></footer>`;return `<footer class="global-status">${isStudio()?`<button aria-label="查看体验额度" onclick="openQuota()">体验额度 ${formatMiB(S.experience.bytes)} / 100 MiB · AI ${S.experience.aiUsed} / 3<span>${expiryLabel()}</span></button>`:'<span>DGX 私有工作区</span>'}<span class="spacer"></span><small class="prototype-status">交互原型 v0.10.18</small><select class="edition-select" aria-label="版本预览" title="部署预览" onchange="setEdition(this.value)"><option value="studio" ${isStudio()?'selected':''}>创空间 · 限额体验</option><option value="local" ${!isStudio()?'selected':''}>DGX · 私有部署</option></select></footer>`;}
 
 
 function agentRailControls(){
  const open=agentPanelOpen(),historyOpen=open&&agentState().historyOpen;
  const label=open?'收起 Agent 面板':'展开 Agent 面板';
+ const arrow=open?'M17 12h-5m2-2-2 2 2 2':'M12 12h5m-2-2 2 2-2 2';
+ const brand=`<button id="agent-rail-toggle" class="agent-rail-logo" type="button" aria-label="${label}" aria-expanded="${Boolean(open)}"
+   aria-controls="agent-panel" title="${label}" onclick="agentToggle()">${brandMark()}
+   <svg class="icon agent-rail-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14 ${arrow}" stroke-linecap="round" stroke-linejoin="round"/>
+   </svg></button>`;
  return `<div class="agent-rail">
-  <button id="agent-rail-toggle" class="agent-rail-logo" aria-label="${label}" aria-expanded="${open}" aria-controls="agent-panel" title="${label}" onclick="agentToggle()">${brandMark()}<span class="agent-rail-chevron">${icon('down')}</span></button>
+  ${brand}
   <div class="agent-rail-actions">
    <button id="agent-history-toggle" class="icon-only" aria-label="会话历史" aria-expanded="${historyOpen}" ${historyOpen?'aria-controls="agent-history"':''} title="会话历史" onclick="agentToggleHistory()">${icon('history')}</button>
    <button class="icon-only" aria-label="新建会话" title="新建会话" onclick="agentNewSession()">${icon('plus')}</button>
@@ -51,7 +56,8 @@ function capturePanelLayout(){
    panels.agent.scrollTop=panel.querySelector('.agent-messages,.agent-history')?.scrollTop||0;
   }
  }
- return {appColumns:getComputedStyle(app).gridTemplateColumns,workspaceColumns:getComputedStyle(workspace).gridTemplateColumns,panels,backdrop:!!app.querySelector('.agent-backdrop')?.getClientRects().length};
+ const projectWidth=app.querySelector('.project-controls')?.getBoundingClientRect().width;
+ return {projectWidth,topbarStacked:app.classList.contains('topbar-stacked'),appColumns:getComputedStyle(app).gridTemplateColumns,workspaceColumns:getComputedStyle(workspace).gridTemplateColumns,panels,backdrop:!!app.querySelector('.agent-backdrop')?.getClientRects().length};
 }
 
 let panelTransitionCleanup=()=>{};
@@ -96,6 +102,9 @@ function animatePanelLayout(previous){
    }else removeAfter(node,[{opacity:1,transform:'translateX(0)'},{opacity:0,transform:'translateX('+(direction*14)+'px)'}]);
   }
  }
+ if(innerWidth>1100&&!previous.topbarStacked&&!next.topbarStacked&&previous.projectWidth!==next.projectWidth&&Boolean(previous.panels.agent)!==Boolean(next.panels.agent)){
+  animate(app.querySelector('.project-controls'),[{flexBasis:previous.projectWidth+'px'},{flexBasis:next.projectWidth+'px'}]);
+ }
  if(!previous.backdrop&&next.backdrop)animate(app.querySelector('.agent-backdrop'),[{opacity:0},{opacity:1}]);
  if(previous.backdrop&&!next.backdrop){
   const backdrop=document.createElement('div');
@@ -103,6 +112,15 @@ function animatePanelLayout(previous){
   addGhost(backdrop);
   removeAfter(backdrop,[{opacity:1},{opacity:0}]);
  }
+}
+
+function projectTopbar(){
+ return `<header class="project-topbar" aria-label="项目工具栏">
+  <div class="project-controls">
+   <div class="project-menu-slot">${projectSwitchButton()}</div>
+  </div>
+  ${workspaceTabs()}
+ </header>`;
 }
 
 function workspaceTabs(){
@@ -186,8 +204,9 @@ function agentToggle(){
  const open=agentPanelOpen();
  if(!open)showAgentPanel();
  else{S.agentOverlay=false;S.agentCollapsed=innerWidth>1100;}
+ closePop();
  shell();
- document.getElementById('agent-rail-toggle').focus({preventScroll:true});
+ document.getElementById('agent-rail-toggle')?.focus({preventScroll:true});
 }
 
 function setScope(t){S.directoryMode='library';S.scope=t;S.view='library';S.preview=false;S.returnContext=null;if(innerWidth<=1399)uiPanels.details=false;uiPanels.navigation=false;closePop();shell();}
@@ -246,7 +265,10 @@ function applyPanelWidths(){
   app.style.setProperty(spec.css,widths[name]+'px');
   const handle=app.querySelector('.'+name+'-resizer');if(handle){const enabled=panelDocked(name);handle.hidden=!enabled;handle.tabIndex=enabled?0:-1;handle.setAttribute('aria-valuemin',bounds[name].min);handle.setAttribute('aria-valuemax',bounds[name].max);handle.setAttribute('aria-valuenow',widths[name]);handle.setAttribute('aria-valuetext',widths[name]+' 像素');}
  }
- app.style.setProperty('--layout-directory',panelDocked('directory')?widths.directory+'px':'0px');app.style.setProperty('--layout-detail',panelDocked('detail')?widths.detail+'px':'0px');
+ const agentDocked=panelDocked('agent'),directoryDocked=panelDocked('directory');
+ app.classList.toggle('topbar-stacked',!agentDocked&&!directoryDocked);
+ app.style.setProperty('--topbar-agent-width',agentDocked?widths.agent+'px':'0px');
+ app.style.setProperty('--layout-directory',directoryDocked?widths.directory+'px':'0px');app.style.setProperty('--layout-detail',panelDocked('detail')?widths.detail+'px':'0px');
 }
 function savePanelWidth(name){try{const key=panelWidthSpecs[name].storage;if(preferredPanelWidths[name]===null)localStorage.removeItem(key);else localStorage.setItem(key,String(preferredPanelWidths[name]));localStorage.setItem('gamesparker.panelFitPriority.v1',panelFitPriority);}catch{}}
 function bindAgentResize(){

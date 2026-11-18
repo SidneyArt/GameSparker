@@ -7,6 +7,14 @@ let currentLibraryId='sylva';
 
 function currentAssetLibrary(){return assetLibraries.get(currentLibraryId);}
 
+function projectSwitchButton(){
+ const projectName=esc(currentAssetLibrary().title);
+ return `<button id="project-switch" class="project-switch" type="button" data-library-switch
+  aria-label="切换资产库，当前 ${projectName}" aria-expanded="false" title="切换项目 · ${projectName}"
+  onclick="librarySwitchMenu(this)">${icon('folder')}<span class="project-name">${projectName}</span>
+  <span class="project-switch-chevron">${icon('down')}</span></button>`;
+}
+
 function librarySwitchMenu(anchor){
  if(S.pop?.mode==='asset-libraries'){closePop();return;}
  const list=[...assetLibraries.values()].map(library=>{
@@ -18,7 +26,7 @@ function librarySwitchMenu(anchor){
  }).join('');
  S.pop={mode:'asset-libraries',anchor};
  anchor.setAttribute('aria-expanded','true');
- mountPop(anchor,`<div class="popover-head">资产库<button class="icon-only" aria-label="关闭资产库切换" onclick="closePop()">×</button></div>
+ mountPop(anchor,`<div class="popover-head">切换项目<button class="icon-only" aria-label="关闭资产库切换" onclick="closePop()">×</button></div>
   <div class="library-switch-list">${list}</div>
   <button class="option library-switch-create" onclick="newAssetLibraryDialog()">${icon('plus')}新建资产库</button>`,260);
 }
@@ -58,8 +66,9 @@ function openAssetLibrary(id){
  tagGroups=next.tags;
  teamRows=id==='sylva'?sylvaReviews:library.catalog?.reviews||[];
  bindings=id==='sylva'?sylvaBindings:library.catalog?.bindings||[];
+ const {agentCollapsed,agentOverlay}=S;
  for(const key of Object.keys(S))delete S[key];
- Object.assign(S,next.state,{detailDockInitialized:true});
+ Object.assign(S,next.state,{agentCollapsed,agentOverlay,detailDockInitialized:true});
  Object.assign(uiPanels,next.panels);
  shell(next);
  const toggle=document.querySelector('[data-library-switch]');

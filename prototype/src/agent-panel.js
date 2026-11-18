@@ -11,10 +11,10 @@ function agentPanel(){
  const state=agentState(),chat=agentSession();
  return `<aside class="agent-panel" aria-label="Agent 对话面板">
  <div class="agent-panel-body">
-  <header class="agent-panel-head">
+  <div class="agent-session-heading">
    ${state.historyOpen?`<button class="icon-only agent-history-back" aria-label="返回会话" title="返回会话" onclick="agentToggleHistory()">${icon('arrow')}</button><h2>会话历史</h2>`:
    `${icon('chat')}<h2 title="${esc(chat.title)}">${esc(chat.title)}</h2>${chat.archived?'<span class="badge">已归档</span>':''}`}
-  </header>
+  </div>
   ${state.historyOpen?agentHistoryPanel(chat,state.sessions):agentConversation(chat)}
   ${chat.archived?`<div class="agent-archived-footer"><span>${icon('folder')} 已归档 · 只读</span><button class="outline" onclick="agentRestoreCurrent()">恢复会话</button></div>`:state.historyOpen?'':agentComposer(chat,state)}
  </div>
