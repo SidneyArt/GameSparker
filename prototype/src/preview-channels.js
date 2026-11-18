@@ -6,8 +6,7 @@ const previewChannels=[
  {mask:8,label:'A',name:'透明度通道 Alpha'},
 ];
 
-function canPreviewChannels(asset){
- const file=asset.localFile;
+function canPreviewChannels(asset,file=asset.localFile){
  return Boolean(file&&(file.previewUrl||['PNG','JPEG','WEBP'].includes(asset.format)));
 }
 

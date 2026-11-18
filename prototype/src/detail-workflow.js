@@ -14,7 +14,8 @@ function closePreview(){
 }
 
 function versionArtwork(asset,index,version,channelMask=null){
- return artwork(asset,index,['V2','V3'].includes(version)?3:4,channelMask);
+ const file=assetVersionFile(asset,version);
+ return artwork(file===asset.localFile?asset:{...asset,localFile:file},index,['V2','V3'].includes(version)?3:4,channelMask);
 }
 
 function previewHeading(asset,review){
@@ -39,9 +40,9 @@ function preview(){
  const marks=(seed?annotationPin(1)+annotationPin(2,null,'second'):'')+S.annotations.map((rect,i)=>annotationPin(seed+i+1,rect)).join('');
  const review=teamPreviewRow();
  const marking=S.annotationTool==='rect';
- const file=a.localFile;
+ const file=assetVersionFile(a,currentVersion());
  const aspect=file?.height?(file.previewWidth||file.width)/(file.previewHeight||file.height):null;
- const channelMask=canPreviewChannels(a)?currentPreviewChannels():null;
+ const channelMask=canPreviewChannels(a,file)?currentPreviewChannels():null;
  return previewHeading(a,review)+
  `<div class="preview-toolbar">
   <div class="preview-view-tools" role="group" aria-label="画布视图">
@@ -60,7 +61,7 @@ function preview(){
   <div class="preview-art" id="preview-art" style="${aspect?'--asset-aspect:'+aspect+';':''}transform:translate(${S.panX||0}px,${S.panY||0}px) scale(${S.zoom/100}) rotate(${S.rotation}deg)">
    ${versionArtwork(a,S.selected[0],currentVersion(),channelMask)}${channelMask===null?'':'<canvas class="preview-channel-canvas" aria-hidden="true"></canvas>'}${marks}${draft?`<div class="annotation region-draft" style="${regionStyle(draft.rect)}"></div>`:''}
   </div>${draft?regionEditor(draft):''}</div>
- <div class="preview-bottom"><span>${esc(a.dim)}</span><span>${S.annotationTool?'在素材上拖出要批注的区域':'滚轮缩放 · 拖动平移'}</span>
+ <div class="preview-bottom"><span>${esc(file?.width&&file?.height?file.width+' × '+file.height:a.dim)}</span><span>${S.annotationTool?'在素材上拖出要批注的区域':'滚轮缩放 · 拖动平移'}</span>
  ${channelMask===null?'':'<span id="preview-channel-status" role="status"></span>'}</div>`;
 }
 

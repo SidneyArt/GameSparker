@@ -104,13 +104,13 @@ async function commitLocalImport(){
 }
 
 function releaseLocalImages(list){
- const urls=new Set(list.filter(a=>a.localFile).map(a=>a.localFile.url));
+ const urls=new Set(list.flatMap(asset=>[asset.localFile?.url,...(asset.projectVersions||[]).map(version=>version.file?.url)]).filter(url=>url?.startsWith('blob:')));
  for(const url of urls)URL.revokeObjectURL(url);
 }
 
 function retrieveImportedFile(a){
- const file=a?.localFile;
- if(file?.ownerId!==a?.id||!file||currentVersion()!=='V1')return false;
+ const file=a&&assetVersionFile(a,currentVersion());
+ if(!file||file.ownerId!==a.id)return false;
  const link=document.createElement('a');link.href=file.url;link.download=file.name;link.click();
  return true;
 }
