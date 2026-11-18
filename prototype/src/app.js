@@ -330,13 +330,13 @@ function legacy_app_compareDetail(){const a=active();return toolbar(a.name+' / �
 function payloadEmpty(){return "";}
 function currentVersion(){if(S.preview)return S.previewVersion||active().version;if(S.view==='team')return teamSelected()?.version||active().version;return active().version;}
 function contextAsset(){const a=active();let out={...a,version:currentVersion()};if(S.view==='team'){const r=teamSelected();if(r)Object.assign(out,{status:r.status,author:r.owner,_check:r.check});}else if(S.preview){const r=resourceVersions().find(r=>r[0]===out.version);if(r)out.status=r[1]==='Godot 采用'||r[1]==='历史版本'?'历史版本':r[1];}return out;}
-function versionKey(){
- const asset=active(),version=currentVersion(),draft=asset.projectVersions?.find(item=>item.id===version)?.draftId;
+function assetVersionKey(asset,version){
+ const draft=asset.projectVersions?.find(item=>item.id===version)?.draftId;
  return asset.id+':'+version+(draft?':'+draft:'');
 }
+function versionKey(){return assetVersionKey(active(),currentVersion());}
 function loadAnnotations(){S.annotationSets||={};S.annotations=S.annotationSets[versionKey()]||=[];S.resolvedVersions||={};}
-function seededComments(){return active().id==='AST-0241'&&currentVersion()==='V4';}
-function commentCount(){return (seededComments()?2:0)+(S.annotationSets?.[versionKey()]?.length||0);}
+function seededComments(asset=active(),version=currentVersion()){return asset.id==='AST-0241'&&version==='V4';}
 function legacy_app_openPreview(i=S.selected[0]){if(!assets[i])return;const version=S.view==='team'?teamRows.find(r=>r[7]===i)?.[2]:assets[i].version;S.gridScroll=document.querySelector('#library-scroll')?.scrollTop||0;S.selected=[i];S.preview=true;S.view='library';S.insTab='info';S.zoom=100;S.rotation=0;S.panX=0;S.panY=0;S.previewVersion=version||active().version;S.compare=false;S.annotationTool='';loadAnnotations();closePop();shell();}
 function nextAsset(d){const ids=results().map(r=>r.i);if(!ids.length)return;const n=ids.indexOf(S.selected[0]);S.selected=[ids[(n+d+ids.length)%ids.length]];S.previewVersion=active().version;S.version=resourceVersions().find(r=>r[0]!==active().version)?.[0]||active().version;S.compare=false;S.annotationTool='';S.panX=0;S.panY=0;S.zoom=100;S.rotation=0;loadAnnotations();shell();}
 function openVersions(){if(!S.preview)openPreview(S.selected[0]);S.view='library';S.preview=true;S.insTab='versions';const older=resourceVersions().find(r=>r[0]!==active().version);S.version=active().id==='AST-0241'?'V3':older?.[0]||active().version;S.compare=false;closePop();shell();}

@@ -994,6 +994,8 @@ button.active { color: #b9d1f5; }
 .agent-context-chip .icon { width: 12px; height: 12px; }
 .agent-context-thumb { display: grid; place-items: center; flex: none; width: 23px; height: 21px; border-radius: 2px; }
 .agent-context-thumb :is(svg:not(.icon), img) { width: 100%; height: 100%; object-fit: contain; }
+.agent-context-chip .agent-context-comments { flex: none; gap: 4px; padding-inline: 6px; color: #becfe8; font-variant-numeric: tabular-nums; }
+.agent-context-chip .agent-context-comments.is-empty { color: var(--chat-muted); }
 .agent-context-chip .agent-context-remove { width: 24px; flex: none; color: var(--chat-muted); }
 .agent-composer textarea {
   width: 100%;
@@ -3038,13 +3040,13 @@ function legacy_app_compareDetail(){const a=active();return toolbar(a.name+' / �
 function payloadEmpty(){return "";}
 function currentVersion(){if(S.preview)return S.previewVersion||active().version;if(S.view==='team')return teamSelected()?.version||active().version;return active().version;}
 function contextAsset(){const a=active();let out={...a,version:currentVersion()};if(S.view==='team'){const r=teamSelected();if(r)Object.assign(out,{status:r.status,author:r.owner,_check:r.check});}else if(S.preview){const r=resourceVersions().find(r=>r[0]===out.version);if(r)out.status=r[1]==='Godot 采用'||r[1]==='历史版本'?'历史版本':r[1];}return out;}
-function versionKey(){
- const asset=active(),version=currentVersion(),draft=asset.projectVersions?.find(item=>item.id===version)?.draftId;
+function assetVersionKey(asset,version){
+ const draft=asset.projectVersions?.find(item=>item.id===version)?.draftId;
  return asset.id+':'+version+(draft?':'+draft:'');
 }
+function versionKey(){return assetVersionKey(active(),currentVersion());}
 function loadAnnotations(){S.annotationSets||={};S.annotations=S.annotationSets[versionKey()]||=[];S.resolvedVersions||={};}
-function seededComments(){return active().id==='AST-0241'&&currentVersion()==='V4';}
-function commentCount(){return (seededComments()?2:0)+(S.annotationSets?.[versionKey()]?.length||0);}
+function seededComments(asset=active(),version=currentVersion()){return asset.id==='AST-0241'&&version==='V4';}
 function legacy_app_openPreview(i=S.selected[0]){if(!assets[i])return;const version=S.view==='team'?teamRows.find(r=>r[7]===i)?.[2]:assets[i].version;S.gridScroll=document.querySelector('#library-scroll')?.scrollTop||0;S.selected=[i];S.preview=true;S.view='library';S.insTab='info';S.zoom=100;S.rotation=0;S.panX=0;S.panY=0;S.previewVersion=version||active().version;S.compare=false;S.annotationTool='';loadAnnotations();closePop();shell();}
 function nextAsset(d){const ids=results().map(r=>r.i);if(!ids.length)return;const n=ids.indexOf(S.selected[0]);S.selected=[ids[(n+d+ids.length)%ids.length]];S.previewVersion=active().version;S.version=resourceVersions().find(r=>r[0]!==active().version)?.[0]||active().version;S.compare=false;S.annotationTool='';S.panX=0;S.panY=0;S.zoom=100;S.rotation=0;loadAnnotations();shell();}
 function openVersions(){if(!S.preview)openPreview(S.selected[0]);S.view='library';S.preview=true;S.insTab='versions';const older=resourceVersions().find(r=>r[0]!==active().version);S.version=active().id==='AST-0241'?'V3':older?.[0]||active().version;S.compare=false;closePop();shell();}
@@ -3893,7 +3895,10 @@ function openPreview(i=S.selected[0],options={}){
  if(!assets[i])return;
  if(!S.preview&&!S.returnContext)S.returnContext={view:S.view,label:S.view==='team'?'返回评审':S.view==='godot'?'返回 Godot 桥接':'返回资产库',scroll:document.querySelector('.workspace-body')?.scrollTop||0};
  const version=options.version||(S.view==='team'&&teamSelected()?.index===i?teamSelected().version:assets[i].version);
- S.selected=[i];S.preview=true;S.view='library';S.insTab=options.tab||'info';S.zoom=100;S.rotation=0;S.panX=0;S.panY=0;S.previewVersion=version;S.compare=false;S.compareMode='side';S.annotationTool=options.tool||'';S.regionDraft=null;S.focusedAnnotation=null;S.commentError='';loadAnnotations();closePop();uiPanels.details=innerWidth>760;shell();
+ S.selected=[i];S.preview=true;S.view='library';S.insTab=options.tab||'info';S.zoom=100;S.rotation=0;S.panX=0;S.panY=0;S.previewVersion=version;S.compare=false;S.compareMode='side';S.annotationTool=options.tool||'';S.regionDraft=null;S.focusedAnnotation=null;S.commentError='';loadAnnotations();closePop();
+ if(options.showDetails)uiPanels.hidden=false;
+ uiPanels.details=Boolean(options.showDetails)||innerWidth>760;
+ shell();
 }
 
 function closePreview(){
@@ -4110,7 +4115,10 @@ function versionPanel(){
 }
 
 
-function commentCount(){return (seededComments()?2:0)+(S.annotationSets?.[versionKey()]?.length||0)+(S.reviewNotes?.[versionKey()]?.length||0);}
+function commentCount(asset=active(),version=currentVersion()){
+ const key=assetVersionKey(asset,version);
+ return (seededComments(asset,version)?2:0)+(S.annotationSets?.[key]?.length||0)+(S.reviewNotes?.[key]?.length||0);
+}
 
 function shell(){
  const old=document.querySelector('.workspace-body'),scroll=old?.scrollTop||0;
@@ -4567,7 +4575,15 @@ function agentState(){
  return S.agentWorkspace;
 }
 
-function agentAssetRef(index){const a=assets[index];return {id:a.id,name:a.name,version:S.preview&&index===S.selected[0]?currentVersion():a.version};}
+function agentAssetRef(index,version=S.preview&&index===S.selected[0]?currentVersion():assets[index].version){
+ const asset=assets[index];
+ return {id:asset.id,name:asset.name,version,versionKey:assetVersionKey(asset,version)};
+}
+
+function agentContextAsset(ref){
+ const asset=assets.find(asset=>asset.id===ref?.id);
+ if(asset&&(!ref.versionKey||ref.versionKey===assetVersionKey(asset,ref.version)))return asset;
+}
 
 function agentSession(){const state=agentState();return state.sessions.find(s=>s.id===state.current)||state.sessions.find(s=>!s.archived)||state.sessions[0];}
 
@@ -4606,14 +4622,16 @@ function agentEmptyState(chat){
 }
 
 function agentContextChip(context,index){
- const assetIndex=assets.findIndex(asset=>asset.id===context.id),asset=assets[assetIndex];
- const thumbnail=asset?versionArtwork(asset,assetIndex,context.version):icon('doc');
+ const asset=agentContextAsset(context);
+ const thumbnail=asset?versionArtwork(asset,assets.indexOf(asset),context.version):icon('doc');
  const label=esc('查看 '+[context.name,context.version].filter(Boolean).join(' '));
+ const count=asset?commentCount(asset,context.version):null;
  return `<span class="agent-context-chip">
   <button aria-label="${label}" title="${label}" onclick="agentOpenContext(${index})">
    <span class="agent-context-thumb" aria-hidden="true">${thumbnail}</span>
    <span>${esc(context.name)}</span><strong>${esc(context.version||"文件")}</strong>
   </button>
+  ${count===null?'':`<button class="agent-context-comments ${count?'':'is-empty'}" aria-label="${label} 的批注（${count} 条）" title="${count} 条批注" onclick="agentOpenContext(${index},'comments')">${icon('chat')}${count}</button>`}
   <button class="agent-context-remove" aria-label="移除上下文 ${esc(context.name)}" title="移除引用" onclick="agentRemoveContext(${index})">×</button>
  </span>`;
 }
@@ -4696,7 +4714,7 @@ function agentAttachSelection(){
 
 function agentRemoveContext(index){const chat=agentSession();if(chat.archived)return;chat.contexts.splice(index,1);shell();}
 
-async function agentOpenContext(index){
+async function agentOpenContext(index,tab){
  const chat=agentSession(),ref=chat.contexts[index];
  if(ref?.file){
   try{
@@ -4705,8 +4723,14 @@ async function agentOpenContext(index){
   }catch{toast('无法读取引用文件。');}
   return;
  }
- const i=assets.findIndex(a=>a.id===ref?.id);
- if(i>=0)openPreview(i,{version:ref.version});
+ const asset=agentContextAsset(ref);
+ if(!asset){toast('引用资源已不可用，请重新添加。');return;}
+ const i=assets.indexOf(asset);
+ if(tab){
+  S.agentOverlay=false;
+  if(S.preview&&!S.compare&&S.selected[0]===i&&currentVersion()===ref.version){showDetailTab(tab);return;}
+ }
+ openPreview(i,{version:ref.version,tab,showDetails:Boolean(tab)});
 }
 
 function agentSetProvider(value){if(!['builtin','codex','claude'].includes(value))return false;agentState().provider=value;agentSession().error='';shell();return true;}
@@ -4738,7 +4762,7 @@ function animateAgentFirstReply(welcome,top,height){
 }
 
 function agentSelectedContexts(){
- return (S.selected||[]).slice(0,6).filter(index=>assets[index]).map(agentAssetRef);
+ return (S.selected||[]).slice(0,6).filter(index=>assets[index]).map(index=>agentAssetRef(index));
 }
 
 function agentSend(){
@@ -4749,7 +4773,7 @@ function agentSend(){
  if(state.provider!=='builtin'||state.target==='ssh'){chat.error='此执行目标尚未连接，请先完成配置。';shell();return false;}
  const contexts=chat.contexts.length?[...chat.contexts]:agentSelectedContexts();
  if(!contexts.length){chat.error='选择资产或拖入文件后再发送。';shell();return false;}
- const inputs=contexts.map(ref=>ref.file?null:assets.find(asset=>asset.id===ref.id));
+ const inputs=contexts.map(ref=>ref.file?null:agentContextAsset(ref));
  if(contexts.some((ref,i)=>!ref.file&&!inputs[i])){chat.error='引用资源已不可用，请重新添加。';shell();return false;}
  const images=contexts.flatMap((ref,index)=>{
   const asset=inputs[index],file=asset&&assetVersionFile(asset,ref.version);
@@ -4922,7 +4946,7 @@ function dragAgentAsset(event,index){
  event.dataTransfer.effectAllowed='copy';
  event.dataTransfer.setData(agentAssetDragType,JSON.stringify({
   library:currentAssetLibrary().id,edition:instanceId(),
-  refs:selected.filter(i=>assets[i]).map(agentAssetRef)
+  refs:selected.filter(i=>assets[i]).map(i=>agentAssetRef(i))
  }));
  event.dataTransfer.setData('text/plain',assets[index].id);
 }
@@ -4935,7 +4959,7 @@ function agentAttachContexts(refs){
  if(agentSession().archived)agentNewSession();
  const chat=agentSession();
  for(const ref of refs){
-  const duplicate=chat.contexts.some(current=>(current.id===ref.id&&current.version===ref.version)||
+  const duplicate=chat.contexts.some(current=>(current.id===ref.id&&current.version===ref.version&&current.versionKey===ref.versionKey)||
    (ref.file&&ref.file===current.file));
   if(!duplicate)chat.contexts.push(ref);
  }
@@ -4979,8 +5003,8 @@ for(const type of ['dragover','dragleave','drop','dragend'])document.addEventLis
   const payload=JSON.parse(event.dataTransfer.getData(agentAssetDragType));
   if(payload.library!==currentAssetLibrary().id||payload.edition!==instanceId())return;
   agentAttachContexts(payload.refs.flatMap(ref=>{
-   const index=assets.findIndex(asset=>asset.id===ref.id);
-   return index<0?[]:[{...agentAssetRef(index),version:ref.version}];
+   const asset=agentContextAsset(ref);
+   return asset?[agentAssetRef(assets.indexOf(asset),ref.version)]:[];
   }));
  }catch{toast('这次拖入没有可引用的资源。');}
 });

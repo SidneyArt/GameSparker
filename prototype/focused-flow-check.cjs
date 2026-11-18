@@ -96,9 +96,19 @@ async function main(){
    await card.click({button:'right'});await click('预览');ok(await page.locator('#preview-stage').isVisible(),'Context preview missing');ok(await page.getByRole('button',{name:'返回资产库',exact:true}).isVisible(),'Preview return missing');
   });
   await test('Resource versions, version-specific comments and comparison stay reachable',async()=>{
-   await page.locator('.asset[data-id="AST-0241"]').dblclick();await page.locator('.info-tabs').getByRole('button',{name:'批注',exact:true}).click();await page.getByLabel('新增批注',{exact:true}).fill('精简版验收：当前版本意见');await click('发送批注');
+   const counts=page.locator('.agent-context-comments');
+   await page.locator('.asset[data-id="AST-0241"]').dblclick();await click('引用选中资源');
+   ok(await counts.first().innerText()==='2','Reference did not count existing comments');
+   await counts.first().click();await page.getByLabel('新增批注',{exact:true}).fill('精简版验收：当前版本意见');
+   ok(await counts.first().innerText()==='2','Unsent feedback changed the reference count');
+   await click('发送批注');
+   ok(await counts.first().innerText()==='3','Saved feedback did not update the reference count');
    await page.locator('.info-tabs').getByRole('button',{name:'版本',exact:true}).click();await click('查看V3版本');await page.locator('.info-tabs').getByRole('button',{name:'批注',exact:true}).click();ok(await page.locator('.comment').filter({hasText:'精简版验收：当前版本意见'}).count()===0,'Comments leaked into another version');
+   await click('引用选中资源');
+   ok((await counts.allInnerTexts()).join(',')==='3,0','References did not retain separate counts for their versions');
    await page.locator('.info-tabs').getByRole('button',{name:'版本',exact:true}).click();await click('与当前版对比');await click('叠加');await page.getByLabel('右侧透明度').fill('30');ok(await page.locator('.overlay-right').evaluate(e=>getComputedStyle(e).opacity)==='0.3','Comparison overlay broken');
+   await counts.first().click();
+   ok(await page.locator('.inspector .info-meta').getByText('V4 · 3 条批注',{exact:true}).isVisible(),'Count did not reopen the referenced version comments');
   });
   await test('Optional review keeps its history and leaves publication and delivery to explicit actions',async()=>{
    await click('评审');ok(await page.getByRole('button',{name:'协作看板',exact:true}).count()===0&&await page.getByLabel('协作类型筛选').count()===0,'Removed team controls remain');

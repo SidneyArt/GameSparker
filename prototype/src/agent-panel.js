@@ -3,7 +3,15 @@ function agentState(){
  return S.agentWorkspace;
 }
 
-function agentAssetRef(index){const a=assets[index];return {id:a.id,name:a.name,version:S.preview&&index===S.selected[0]?currentVersion():a.version};}
+function agentAssetRef(index,version=S.preview&&index===S.selected[0]?currentVersion():assets[index].version){
+ const asset=assets[index];
+ return {id:asset.id,name:asset.name,version,versionKey:assetVersionKey(asset,version)};
+}
+
+function agentContextAsset(ref){
+ const asset=assets.find(asset=>asset.id===ref?.id);
+ if(asset&&(!ref.versionKey||ref.versionKey===assetVersionKey(asset,ref.version)))return asset;
+}
 
 function agentSession(){const state=agentState();return state.sessions.find(s=>s.id===state.current)||state.sessions.find(s=>!s.archived)||state.sessions[0];}
 
@@ -42,14 +50,16 @@ function agentEmptyState(chat){
 }
 
 function agentContextChip(context,index){
- const assetIndex=assets.findIndex(asset=>asset.id===context.id),asset=assets[assetIndex];
- const thumbnail=asset?versionArtwork(asset,assetIndex,context.version):icon('doc');
+ const asset=agentContextAsset(context);
+ const thumbnail=asset?versionArtwork(asset,assets.indexOf(asset),context.version):icon('doc');
  const label=esc('查看 '+[context.name,context.version].filter(Boolean).join(' '));
+ const count=asset?commentCount(asset,context.version):null;
  return `<span class="agent-context-chip">
   <button aria-label="${label}" title="${label}" onclick="agentOpenContext(${index})">
    <span class="agent-context-thumb" aria-hidden="true">${thumbnail}</span>
    <span>${esc(context.name)}</span><strong>${esc(context.version||"文件")}</strong>
   </button>
+  ${count===null?'':`<button class="agent-context-comments ${count?'':'is-empty'}" aria-label="${label} 的批注（${count} 条）" title="${count} 条批注" onclick="agentOpenContext(${index},'comments')">${icon('chat')}${count}</button>`}
   <button class="agent-context-remove" aria-label="移除上下文 ${esc(context.name)}" title="移除引用" onclick="agentRemoveContext(${index})">×</button>
  </span>`;
 }
@@ -132,7 +142,7 @@ function agentAttachSelection(){
 
 function agentRemoveContext(index){const chat=agentSession();if(chat.archived)return;chat.contexts.splice(index,1);shell();}
 
-async function agentOpenContext(index){
+async function agentOpenContext(index,tab){
  const chat=agentSession(),ref=chat.contexts[index];
  if(ref?.file){
   try{
@@ -141,8 +151,14 @@ async function agentOpenContext(index){
   }catch{toast('无法读取引用文件。');}
   return;
  }
- const i=assets.findIndex(a=>a.id===ref?.id);
- if(i>=0)openPreview(i,{version:ref.version});
+ const asset=agentContextAsset(ref);
+ if(!asset){toast('引用资源已不可用，请重新添加。');return;}
+ const i=assets.indexOf(asset);
+ if(tab){
+  S.agentOverlay=false;
+  if(S.preview&&!S.compare&&S.selected[0]===i&&currentVersion()===ref.version){showDetailTab(tab);return;}
+ }
+ openPreview(i,{version:ref.version,tab,showDetails:Boolean(tab)});
 }
 
 function agentSetProvider(value){if(!['builtin','codex','claude'].includes(value))return false;agentState().provider=value;agentSession().error='';shell();return true;}
@@ -174,7 +190,7 @@ function animateAgentFirstReply(welcome,top,height){
 }
 
 function agentSelectedContexts(){
- return (S.selected||[]).slice(0,6).filter(index=>assets[index]).map(agentAssetRef);
+ return (S.selected||[]).slice(0,6).filter(index=>assets[index]).map(index=>agentAssetRef(index));
 }
 
 function agentSend(){
@@ -185,7 +201,7 @@ function agentSend(){
  if(state.provider!=='builtin'||state.target==='ssh'){chat.error='此执行目标尚未连接，请先完成配置。';shell();return false;}
  const contexts=chat.contexts.length?[...chat.contexts]:agentSelectedContexts();
  if(!contexts.length){chat.error='选择资产或拖入文件后再发送。';shell();return false;}
- const inputs=contexts.map(ref=>ref.file?null:assets.find(asset=>asset.id===ref.id));
+ const inputs=contexts.map(ref=>ref.file?null:agentContextAsset(ref));
  if(contexts.some((ref,i)=>!ref.file&&!inputs[i])){chat.error='引用资源已不可用，请重新添加。';shell();return false;}
  const images=contexts.flatMap((ref,index)=>{
   const asset=inputs[index],file=asset&&assetVersionFile(asset,ref.version);

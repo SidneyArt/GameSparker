@@ -5,7 +5,7 @@ function dragAgentAsset(event,index){
  event.dataTransfer.effectAllowed='copy';
  event.dataTransfer.setData(agentAssetDragType,JSON.stringify({
   library:currentAssetLibrary().id,edition:instanceId(),
-  refs:selected.filter(i=>assets[i]).map(agentAssetRef)
+  refs:selected.filter(i=>assets[i]).map(i=>agentAssetRef(i))
  }));
  event.dataTransfer.setData('text/plain',assets[index].id);
 }
@@ -18,7 +18,7 @@ function agentAttachContexts(refs){
  if(agentSession().archived)agentNewSession();
  const chat=agentSession();
  for(const ref of refs){
-  const duplicate=chat.contexts.some(current=>(current.id===ref.id&&current.version===ref.version)||
+  const duplicate=chat.contexts.some(current=>(current.id===ref.id&&current.version===ref.version&&current.versionKey===ref.versionKey)||
    (ref.file&&ref.file===current.file));
   if(!duplicate)chat.contexts.push(ref);
  }
@@ -62,8 +62,8 @@ for(const type of ['dragover','dragleave','drop','dragend'])document.addEventLis
   const payload=JSON.parse(event.dataTransfer.getData(agentAssetDragType));
   if(payload.library!==currentAssetLibrary().id||payload.edition!==instanceId())return;
   agentAttachContexts(payload.refs.flatMap(ref=>{
-   const index=assets.findIndex(asset=>asset.id===ref.id);
-   return index<0?[]:[{...agentAssetRef(index),version:ref.version}];
+   const asset=agentContextAsset(ref);
+   return asset?[agentAssetRef(assets.indexOf(asset),ref.version)]:[];
   }));
  }catch{toast('这次拖入没有可引用的资源。');}
 });
