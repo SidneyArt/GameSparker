@@ -130,7 +130,7 @@ const layouts = [];
     await check('metadata review charges only after confirmation without creating a file version', async () => {
       await fresh();
       const before = await snapshot();
-      await click('整理资源标签'); await click('发送 Agent 需求'); await click('演示检查');
+      await click('整理资源标签'); await click('发送 Agent 需求');
       await page.locator('.agent-suggestions summary').click();
       assert.match(await page.locator('.agent-suggestions').innerText(), /标签[\s\S]*描述/);
       assert.deepEqual(await snapshot(), before);
@@ -142,20 +142,100 @@ const layouts = [];
       assert.equal(after.quota.aiUsed,1); assert(after.quota.bytes>0&&after.quota.bytes<MiB);
     });
 
-    await check('visible AI task demo uses three tasks and fourth task rejects atomically', async () => {
+    await check('agent previews checked PNGs directly and limits saved tasks', async () => {
       await fresh();
       for (let i = 0; i < 3; i++) {
-        await page.getByLabel('Agent 需求',{exact:true}).fill('制作头像候选 '+(i+1));
-        await click('发送 Agent 需求'); await click('演示检查'); await click('按反馈修正方案'); await click('重新检查');
+        await page.getByLabel('Agent 需求',{exact:true}).fill('制作头像候选 '+(i+1)+'，输出 80 × 64 的透明 PNG');
+        await click('发送 Agent 需求');
+        const result = page.locator('.agent-result img').nth(i);
+        await result.waitFor();
+        await page.waitForFunction(index => document.querySelectorAll('.agent-result img')[index]?.naturalWidth === 80,i);
+        assert.deepEqual(await result.evaluate(img => [img.naturalWidth,img.naturalHeight]),[80,64]);
+        const log = page.locator('.agent-worklog').nth(i);
+        assert.equal(await log.getAttribute('open'),null);
+        await log.locator('summary').click();
+        assert.match(await log.innerText(), /自动缩放[\s\S]*复检通过/);
+        assert.equal(await page.getByRole('button',{ name:/按反馈修正方案|演示检查/ }).count(),0);
         assert.equal((await snapshot()).quota.aiUsed,i);
-        await click('确认保存候选');
+        await click('保存候选');
+        await page.waitForFunction(count => gs.quota().aiUsed === count,i+1);
       }
       const before = await snapshot();
       assert.equal(before.quota.aiUsed, 3);
-      assert.equal(before.quota.bytes, 6 * MiB);
+      assert.equal(before.quota.bytes,before.assets.filter(a => a.agentPortrait).reduce((sum,a) => sum+a.localFile.size,0));
       await page.getByLabel('Agent 需求',{exact:true}).fill('制作第四个头像'); await click('发送 Agent 需求');
       assert.deepEqual(await snapshot(), before);
       assert.match(await page.locator('.agent-error').innerText(), /3 次 AI/);
+    });
+
+    await check('agent accepts asset drags and reads local text and binary references', async () => {
+      await fresh();
+      const before = await snapshot();
+      const target = page.locator('#agent-panel .agent-panel-head');
+      for (const [layout, index] of [['grid',1],['list',2]]) {
+        await page.evaluate(layout => { S.layout=layout; shell(); },layout);
+        const data = await page.evaluateHandle(() => new DataTransfer());
+        await page.locator('[draggable="true"]').nth(index).dispatchEvent('dragstart',{dataTransfer:data});
+        await target.dispatchEvent('dragover',{dataTransfer:data});
+        assert.equal(await page.locator('#agent-panel.agent-drop-over').count(),1);
+        await target.dispatchEvent('drop',{dataTransfer:data});
+        assert.equal(await page.getByRole('button',{
+          name:'查看 '+before.assets[index].name+' '+before.assets[index].version,exact:true,
+        }).count(),1);
+      }
+      const files = await page.evaluateHandle(() => {
+        const data = new DataTransfer();
+        data.items.add(new File(['# 关卡目标\n找到入口'],'level.md',{type:'text/markdown'}));
+        data.items.add(new File([new Uint8Array([0,12,255])],'material.bin',{type:'application/octet-stream'}));
+        return data;
+      });
+      await click('收起 Agent 面板');
+      await page.locator('#agent-rail-toggle').dispatchEvent('drop',{dataTransfer:files});
+      await target.waitFor();
+      assert.equal(await page.locator('.agent-context-chip').count(),4);
+      await page.getByLabel('Agent 需求',{exact:true}).fill('读取这些文件');
+      await click('发送 Agent 需求');
+      await page.locator('.agent-reference-result pre').filter({hasText:'找到入口'}).waitFor();
+      assert.match(await page.locator('.agent-reference-result').filter({hasText:'material.bin'}).innerText(),/00 0c ff/);
+      assert.deepEqual(await snapshot(),before);
+    });
+
+    await check('agent processes a dropped PNG and sends the saved version to review', async () => {
+      await fresh();
+      const file = await page.evaluateHandle(async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width=96;
+        canvas.height=48;
+        const paint = canvas.getContext('2d');
+        paint.fillStyle='#ce2518';
+        paint.fillRect(0,0,96,48);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve));
+        const data = new DataTransfer();
+        data.items.add(new File([blob],'external.png',{type:'image/png'}));
+        return data;
+      });
+      await page.locator('#agent-prompt').dispatchEvent('drop',{dataTransfer:file});
+      await page.getByLabel('Agent 需求',{exact:true}).fill('处理为 40 × 32 的透明 PNG');
+      await click('发送 Agent 需求');
+      await page.waitForFunction(() => document.querySelector('.agent-result img')?.naturalWidth===40);
+      const pixels = await page.locator('.agent-result img').evaluate(img => {
+        const canvas = document.createElement('canvas');
+        canvas.width=img.naturalWidth;
+        canvas.height=img.naturalHeight;
+        const paint=canvas.getContext('2d');
+        paint.drawImage(img,0,0);
+        return [paint.getImageData(0,0,1,1).data[3],...paint.getImageData(20,16,1,1).data];
+      });
+      assert.deepEqual(pixels,[0,206,37,24,255]);
+      await click('保存候选');
+      await page.getByRole('button',{name:'查看候选',exact:true}).waitFor();
+      const asset = (await snapshot()).assets.at(-1);
+      assert.equal(asset.origin.asset,'external.png');
+      assert.equal(asset.projectVersions[0].file.width,40);
+      await click('送审');
+      await page.getByLabel('评审提交说明').fill('核对 PNG 尺寸和透明边缘');
+      await click('提交评审示例');
+      await page.waitForFunction(id => gs.state.teamWorkflow.reviews[id+'@V1']?.status==='待评审',asset.id);
     });
 
     await check('cross-instance manifest import, deduplication, invalid-batch rejection', async () => {
