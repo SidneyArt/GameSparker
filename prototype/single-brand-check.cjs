@@ -60,11 +60,11 @@ async function main(){
    await page.locator('#pop').getByRole('button',{name:/Sylva \/ GameProject/}).click();
    await click('展开 Agent 面板');await settle();
   });
-  await test('Relocated search, edition selector and project settings remain usable',async()=>{
+  await test('Shared search and private project settings remain usable',async()=>{
    const search=page.getByLabel('搜索资源',{exact:true});ok(await search.locator('xpath=ancestor::*[contains(@class,"project-topbar")]').count()===1,'Search is not in the shared bar');
    await search.fill('角色');await settle();ok(await page.locator('#app .asset').count()>0,'Search has no results');await search.fill('');await page.keyboard.press('Control+k');ok(await search.evaluate(n=>document.activeElement===n),'Search shortcut failed');
-   const edition=page.getByLabel('版本预览',{exact:true});ok(await edition.locator('xpath=ancestor::*[contains(@class,"global-status")]').count()===1,'Edition selector missing from footer');
-   await edition.selectOption('local');await settle();ok(await page.evaluate(()=>!isStudio()),'Local edition switch failed');await edition.selectOption('studio');await settle();
+   ok(await page.getByLabel('版本预览',{exact:true}).count()===0,'Old edition selector remains');
+   ok(await page.locator('.global-status').getByText('DGX 私有工作区',{exact:true}).isVisible(),'Private workspace status is missing');
    await click('运行配置');await click('项目设置');ok(await page.getByRole('heading',{name:'项目设置',exact:true}).isVisible(),'Project settings inaccessible');await page.evaluate(()=>closeDialog());
   });
   await test('Sidebar resize and memory survive the new header layout',async()=>{
@@ -79,7 +79,7 @@ async function main(){
    for(const width of [1600,1280,980,560]){
     await fresh(width);ok(await visibleMarks()===(width>1100?2:1),'Visible brand count at '+width);ok(await page.locator('#app>.appbar').count()===0,'Appbar at '+width);
     const workspace=await page.locator('.studio-workspace').boundingBox();ok(workspace.y===(await page.locator('.project-topbar').boundingBox()).height,'Workspace top gap at '+width);
-    const search=page.getByLabel('搜索资源',{exact:true}),edition=page.getByLabel('版本预览',{exact:true});ok(await inViewport(search)&&await inViewport(edition)&&await inViewport(page.getByRole('button',{name:'运行配置',exact:true})),'Control outside viewport at '+width);
+    const search=page.getByLabel('搜索资源',{exact:true});ok(await inViewport(search)&&await inViewport(page.getByRole('button',{name:'运行配置',exact:true})),'Control outside viewport at '+width);
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);ok(!overflow,'Page overflow at '+width);layouts.push({width,workspaceTop:workspace.y,overflow});
     if(width<=1100){await click('展开 Agent 面板');await settle();ok(await visibleMarks()===2,'Narrow drawer is missing its empty state brand');ok(await page.locator('.utility-rail .agent-rail-logo').isVisible(),'Opening the drawer moved the fixed brand control');ok((await page.locator('#app>.agent-panel').boundingBox()).y===workspace.y,'Narrow Agent covers the shared bar');if(width===560)await shot('mobile');await click('收起 Agent 面板');await settle();ok(await page.locator('.utility-rail .agent-rail-logo').isVisible(),'Narrow rail not restored');}
    }

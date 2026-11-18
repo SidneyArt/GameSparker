@@ -1,4 +1,4 @@
-// Team review workflow. All mutable review data stays inside the current edition's S state.
+// Team review workflow. All mutable review data stays inside the current project's S state.
 function teamState(){
  if(!S.teamWorkflow)S.teamWorkflow={filters:{status:'',owner:'',type:'',reviewer:''},layout:'list',versions:{},reviews:{},events:[],sequence:0};
  return S.teamWorkflow;
@@ -143,7 +143,7 @@ function teamCheckDialog(index){
 }
 
 function teamReviewDialog(index=S.selected[0],version=teamSelected()?.version){
- if(!allowProjectWrite())return;
+
  const r=teamSelected();if(!r||r.index!==index||r.version!==version||!teamCanSubmit(r))return;
  const members=['林青','陆川','周野','夏禾'];
  openExperienceDialog('发起版本评审',`<div class="team-decision-target"><strong>${esc(r.name)}</strong><span>${esc(version)} · ${esc(r.type)}</span></div>
@@ -154,7 +154,7 @@ function teamReviewDialog(index=S.selected[0],version=teamSelected()?.version){
 }
 
 function teamSubmitReview(index,version){
- if(!allowProjectWrite())return false;
+
  const r=teamSelected(),error=document.getElementById('team-form-error');
  const fail=message=>{if(error)error.textContent=message;return false;};
  if(!r||r.index!==index||r.version!==version||!teamCanSubmit(r))return fail('资源或版本状态已变化，请重新选择。');
@@ -202,7 +202,7 @@ function teamDecisionRegions(row){
 }
 
 function teamDecisionDialog(action){
- if(!allowProjectWrite())return;
+
  const previewRow=teamPreviewRow(),r=previewRow||(S.view==='team'?teamSelected():null);
  if(!r||r.status!=='待评审'){toast('请选择一个待评审版本');return;}
  if(previewRow&&S.regionDraft){toast('请先保存或取消正在编辑的标记');return;}
@@ -232,7 +232,7 @@ function teamContinueMarking(){
 }
 
 function teamConfirmDecision(action,key){
- if(!allowProjectWrite())return false;
+
  const rev=teamState().reviews[key],note=document.getElementById('team-decision-note')?.value.trim(),error=document.getElementById('team-form-error');
  const fail=message=>{if(error)error.textContent=message;return false;};
  if(!['approve','return'].includes(action)||!rev||rev.status!=='待评审')return fail('评审状态已变化，请关闭后重新查看。');

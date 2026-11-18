@@ -69,10 +69,6 @@ button.active { color: #b9d1f5; }
 .selection-bar { min-height: 48px; padding: 6px 16px; border-bottom: 1px solid #465873; background: #2b3542; flex-wrap: wrap; font-size: 13px; }
 .selection-bar > span:first-child { color: #d3e2f6; font-weight: 600; }
 .selection-bar button { min-height: 34px; height: 34px; }
-.quota-strip { min-height: 44px; padding: 6px 16px; gap: 8px 14px; background: #24282d; color: #a9b3c1; font-size: 12px; }
-.quota-strip button { height: 30px; min-height: 30px; padding: 3px 8px; font-size: 12px; border-color: #414b58; }
-.quota-strip .quota-meter { min-width: 174px; gap: 10px; background: #2b3038; }
-.quota-meter .usage-bar { flex-basis: 64px; width: 64px; }
 .main-foot { min-height: 36px; color: #9aa5b3; }
 
 /* Content remains readable; detailed tables scroll rather than truncate statuses. */
@@ -110,7 +106,6 @@ button.active { color: #b9d1f5; }
   #app, #app.inspector-hidden { grid-template-columns: var(--rail-width) var(--nav-width) minmax(0, 1fr); }
   .appbar .brand { width: 218px; min-width: 200px; flex-basis: 218px; }
   .appbar .app-search { min-width: 170px; flex: 1 1 280px; }
-  .appbar .edition-select { min-width: 166px; width: 178px; flex-basis: 178px; }
   #app > .inspector, #app.inspector-hidden > .inspector { display: none; position: fixed; top: 64px; right: 0; bottom: 28px; width: 352px; max-width: calc(100vw - 28px); z-index: 70; box-shadow: -12px 0 36px #0006; border-left: 1px solid #515b69; }
   #app.detail-open > .inspector { display: flex; }
   #app.detail-open > .panel-backdrop { display: block; position: fixed; inset: 64px 0 28px; border: 0; border-radius: 0; background: #090c1266; width: auto; height: auto; min-height: 0; padding: 0; z-index: 60; }
@@ -136,7 +131,6 @@ button.active { color: #b9d1f5; }
   .appbar { display: flex; flex-wrap: wrap; align-content: center; gap: 7px 10px; padding: 8px 12px; }
   .appbar .brand { order: 0; flex: 1 1 auto; width: auto; min-width: 170px; font-size: 19px; }
   .brand-mark { width: 30px; height: 30px; }
-  .appbar .edition-select { order: 1; flex: 0 0 172px; min-width: 172px; width: 172px; }
   .appbar > .spacer, .appbar .avatar { display: none; }
   .appbar .app-search { order: 5; flex: 1 1 calc(100% - 140px); min-width: 150px; width: auto; max-width: none; height: 36px; }
   .appbar > button { display: inline-flex; order: 6; }
@@ -156,7 +150,6 @@ button.active { color: #b9d1f5; }
   .filterbar { padding-left: 10px; padding-right: 10px; }
   .filterbar > button { padding-left: 7px; padding-right: 7px; }
   .grid { padding: 16px 14px; gap: 18px 14px; }
-  .quota-strip { padding-left: 14px; padding-right: 14px; gap: 7px 10px; }
   .global-status > span:last-child { display: none; }
   .global-status > span:not(.status-online):not(.spacer) { display: none; }
   .main-foot { gap: 8px; }
