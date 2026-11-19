@@ -1,0 +1,115 @@
+import { useId, useRef, useState, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
+
+// Shared with the icon language in prototype/src/artwork.js.
+const paths = {
+  image: 'M3 3h18v18H3z M3 17l5-6 4 4 4-7 5 9 M8 7h.01',
+  grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  team: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M20 21v-2a4 4 0 0 0-3-3.8 M16 3.2a4 4 0 1 1 0 7.6',
+  upload: 'M12 16V3 M7 8l5-5 5 5 M3 15v6h18v-6',
+  search: 'M21 21l-5-5 M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16',
+  folder: 'M3 7V5h6l2 2h10v13H3z',
+  split: 'M3 3h18v18H3z M12 3v18',
+  history: 'M3 11a9 9 0 1 0 3-6 M3 3v6h6 M12 7v5l3 2',
+  clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 7v5l3 2',
+  plus: 'M12 4v16 M4 12h16',
+  settings: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2',
+  chat: 'M3 3h18v14H9l-6 4z M7 7h10 M7 11h7',
+  spark: 'm12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z',
+  monitor: 'M3 3h18v14H3z M8 22h8 M12 17v5',
+  arrow: 'M5 12h14 M13 6l6 6-6 6',
+  up: 'M12 19V5 M6 11l6-6 6 6',
+  down: 'M6 9l6 6 6-6',
+  bookmark: 'M6 3h12v19l-6-4-6 4z',
+  tag: 'M3 3h8l10 10-8 8L3 11z M7 7h.01',
+  eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0',
+  list: 'M8 5h13 M8 12h13 M8 19h13 M3 5h.1 M3 12h.1 M3 19h.1',
+  link: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
+  check: 'm5 12 4 4L19 6',
+  square: 'M3 3h18v18H3z',
+  close: 'm6 6 12 12M6 18 18 6',
+  dots: 'M5 12h.1 M12 12h.1 M19 12h.1',
+  box: 'M12 3 3 8v9l9 5 9-5V8z M3 8l9 5 9-5 M12 13v9',
+};
+
+export type IconName = keyof typeof paths;
+
+export function Icon({ name, className = '' }: { name: IconName; className?: string }) {
+  return <svg className={'icon ' + className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={paths[name]} /></svg>;
+}
+
+function watchViewport(notify: () => void) {
+  window.addEventListener('resize', notify);
+  return () => window.removeEventListener('resize', notify);
+}
+export function useViewportWidth() { return useSyncExternalStore(watchViewport, () => window.innerWidth); }
+
+export function ToolPopover({ label, title, icon, selected, triggerClass = '', panelClass = '', children }: {
+  label: string;
+  title?: string;
+  icon?: IconName;
+  selected?: boolean;
+  triggerClass?: string;
+  panelClass?: string;
+  children(close: () => void): ReactNode;
+}) {
+  const id = useId();
+  const popup = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  return <div className="tool-popover">
+    <button type="button" className={'tool-trigger ' + triggerClass} aria-label={title} aria-expanded={open} aria-controls={id}
+      data-active={selected || undefined} popoverTarget={id} onClick={event => {
+        const anchor = event.currentTarget.getBoundingClientRect();
+        const panel = popup.current!;
+        panel.style.left = Math.max(8, Math.min(anchor.left, innerWidth - (panelClass ? 272 : 240))) + 'px';
+        panel.style.top = Math.min(anchor.bottom + 5, innerHeight - 168) + 'px';
+      }}>{icon && <Icon name={icon} />}{label && <span className="truncate">{label}</span>}{label && <Icon name="down" className="chevron" />}</button>
+    <div popover="auto" id={id} ref={popup} className={'tool-menu ' + panelClass} onToggle={event => setOpen(event.newState === 'open')}>
+      {children(() => popup.current?.hidePopover())}
+    </div>
+  </div>;
+}
+
+const panelNames = { agent: 'Agent', directory: '目录', details: '详情' };
+const panelIds = { agent: 'agent-panel', directory: 'asset-directory', details: 'workspace-inspector' };
+
+export function PanelResize({ side, width, min, max, update, commit, onDragging }: {
+  side: keyof typeof panelNames;
+  width: number;
+  min: number;
+  max: number;
+  update(width: number): void;
+  commit(width: number): void;
+  onDragging(dragging: boolean): void;
+}) {
+  const pointer = useRef<{ x: number; width: number; next: number } | null>(null);
+  const clamp = (value: number) => Math.max(min, Math.min(max, value));
+  const direction = side === 'details' ? -1 : 1;
+  function finish() {
+    if (!pointer.current) return;
+    commit(pointer.current.next);
+    pointer.current = null;
+    onDragging(false);
+  }
+  return <div className={'panel-resizer resizer-' + side} role="separator" tabIndex={0} aria-orientation="vertical"
+    aria-label={'调整 ' + panelNames[side] + ' 宽度'} aria-controls={panelIds[side]} aria-valuenow={width} aria-valuemin={min} aria-valuemax={max}
+    title="拖动调整宽度 · 双击恢复默认"
+    onPointerDown={event => {
+      if (event.button !== 0) return;
+      pointer.current = { x: event.clientX, width, next: width };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      onDragging(true);
+    }} onPointerMove={event => {
+      if (!pointer.current) return;
+      pointer.current.next = clamp(pointer.current.width + (event.clientX - pointer.current.x) * direction);
+      update(pointer.current.next);
+    }} onPointerUp={finish} onLostPointerCapture={finish} onDoubleClick={() => { update(0); commit(0); }} onKeyDown={event => {
+      const change = event.key === 'ArrowRight' ? 16 : event.key === 'ArrowLeft' ? -16 : 0;
+      if (!change) return;
+      event.preventDefault();
+      const next = clamp(width + change * direction);
+      update(next);
+      commit(next);
+    }} />;
+}

@@ -6,6 +6,7 @@ import { Brand } from './brand.tsx';
 import { FirstRun } from './setup.tsx';
 import { Workspace } from './workspace.tsx';
 import './styles.css';
+import './workspace.css';
 
 interface Bootstrap { setup: Setup; projects: Project[]; canCreate: boolean }
 
