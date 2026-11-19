@@ -39,13 +39,23 @@ CREATE TABLE IF NOT EXISTS tags (
 
 CREATE TABLE IF NOT EXISTS file_objects (
   sha256 text PRIMARY KEY CHECK (sha256 ~ '^[0-9a-f]{64}$'),
-  bytes bigint NOT NULL CHECK (bytes > 0),
+  bytes bigint NOT NULL,
   mime text NOT NULL,
-  width integer NOT NULL CHECK (width > 0),
-  height integer NOT NULL CHECK (height > 0),
+  width integer NOT NULL,
+  height integer NOT NULL,
   alpha boolean NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT file_objects_media_dimensions CHECK ((width > 0 AND height > 0) OR (width = 0 AND height = 0)),
+  CONSTRAINT file_objects_media_bytes CHECK (bytes > 0 OR (bytes = 0 AND mime = 'text/markdown'))
 );
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'file_objects'::regclass AND conname = 'file_objects_media_dimensions') THEN
+    ALTER TABLE file_objects DROP CONSTRAINT IF EXISTS file_objects_width_check,
+      DROP CONSTRAINT IF EXISTS file_objects_height_check, DROP CONSTRAINT IF EXISTS file_objects_bytes_check,
+      ADD CONSTRAINT file_objects_media_dimensions CHECK ((width > 0 AND height > 0) OR (width = 0 AND height = 0)),
+      ADD CONSTRAINT file_objects_media_bytes CHECK (bytes > 0 OR (bytes = 0 AND mime = 'text/markdown'));
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS assets (
   id uuid PRIMARY KEY,
@@ -76,6 +86,17 @@ CREATE TABLE IF NOT EXISTS asset_versions (
   UNIQUE (asset_id, ordinal)
 );
 CREATE INDEX IF NOT EXISTS versions_by_object ON asset_versions(sha256);
+
+CREATE TABLE IF NOT EXISTS model_previews (
+  version_id uuid PRIMARY KEY REFERENCES asset_versions(id) ON DELETE CASCADE,
+  views bytea[] NOT NULL CHECK (cardinality(views) BETWEEN 1 AND 4)
+);
+
+CREATE TABLE IF NOT EXISTS semantic_vectors (
+  version_id uuid PRIMARY KEY REFERENCES asset_versions(id) ON DELETE CASCADE,
+  fingerprint text NOT NULL,
+  vectors jsonb NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS asset_tags (
   asset_id uuid NOT NULL REFERENCES assets(id) ON DELETE CASCADE,

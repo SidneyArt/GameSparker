@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Asset, Project, Reference, Review, ReviewOutcome } from '../shared/contracts.ts';
+import { mediaKind } from '../shared/media.ts';
+import { MediaThumbnail } from './media-thumbnail.tsx';
 import { api, describeError, json, operationId } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
 
@@ -53,7 +55,7 @@ export function Reviews({ project, focusId, detailTarget, onInspect, onDelivery,
   }
   const detail = review ? <section className="review-history detail-scroll" key={review.versionId}>
       <button className="detail-preview review-preview" aria-label="查看素材与批注" onClick={() => onInspect(review)}>
-        <img src={review.version.fileUrl} alt="" /><span><Icon name="eye" />大图预览</span>
+        <MediaThumbnail version={review.version} /><span><Icon name="eye" />{mediaKind(review.version.mime) === 'image' ? '大图预览' : '预览素材'}</span>
       </button>
       <h3>{review.name}</h3><p className="muted">V{review.version.ordinal} · {reviewLabel[review.state]}</p>
       <strong className="detail-label">评审信息</strong>
@@ -97,7 +99,7 @@ export function Reviews({ project, focusId, detailTarget, onInspect, onDelivery,
         {layout === 'list' && visible.length > 0 && <div className="review-table-row review-table-head"><span>资源与版本</span><span>状态</span><span>负责人</span><span>评审人</span></div>}
         {visible.map(row => <button key={row.versionId} className="review-item review-table-row" data-active={row.versionId === review?.versionId}
           onClick={() => { setSelected(row.versionId); setNote(''); onShowDetails(); }} onDoubleClick={() => onInspect(row)}>
-          <span className="review-resource"><img src={row.version.fileUrl} alt="" /><span className="truncate"><strong>{row.name}</strong><small>V{row.version.ordinal}</small></span></span>
+          <span className="review-resource"><MediaThumbnail version={row.version} /><span className="truncate"><strong>{row.name}</strong><small>V{row.version.ordinal}</small></span></span>
           <span><span className="badge" data-review-state={row.state}>{reviewLabel[row.state]}</span></span>
           {layout === 'list' && <><span className="truncate" title={row.version.author}>{row.version.author}</span><span className="truncate" title={row.reviewer}>{row.reviewer}</span></>}
         </button>)}

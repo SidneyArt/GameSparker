@@ -11,7 +11,8 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { protect, requireProject } from './access.ts';
 import { AgentWorker, createConversation, enqueueRun, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
-import { AgentSettings, agentConnectionSchema, modelProbeSchema } from './agent-settings.ts';
+import { AgentSettings, agentConnectionSchema, imageConnectionSchema, modelProbeSchema, semanticConnectionSchema, visionConnectionSchema } from './agent-settings.ts';
+import { asepriteImage, asepriteInfo } from './aseprite.ts';
 import { maxDeliveryAssets, maxPackageInputBytes, planAssetPackage, readAssetPackage } from './asset-package.ts';
 import { AppError, readConfig } from './config.ts';
 import { openDatabase, transaction } from './database.ts';
@@ -19,21 +20,27 @@ import { createDelivery, deliveryFor, deliveryZip, godotVersion, listDeliveries,
 import { FileObjects, maxImageBytes } from './files.ts';
 import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-task.ts';
 import { addComment, commentsFor, createProject, folderPath, gallery, identifier, importAssetPackage, loadVersion, projectsFor,
-  recordFolders, regionSchema, replaceTags, saveImage, setAssetTag, updateAsset, versionsFor } from './library.ts';
+  recordFolders, regionSchema, replaceTags, saveAsset, saveImage, setAssetTag, updateAsset, versionsFor } from './library.ts';
+import { readByteRange } from './media.ts';
 import { checkModel, listModels } from './model.ts';
 import { listReviews, publishVersion, reviewAction } from './reviews.ts';
+import { checkEmbedding, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialPackageBytes, trialStatus, trialUploadBytes } from './trial-budget.ts';
 import { exampleProjectName } from '../shared/contracts.ts';
 import type { Capabilities, Capability, Role, Setup } from '../shared/contracts.ts';
+import { asepriteMime, imageMimes, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 
-const config = readConfig(process.env);
+const defaults = readConfig(process.env);
+const agentSettings = new AgentSettings(defaults);
+const config = { ...defaults, get vision() { return agentSettings.vision(); },
+  get imageLocalUrl() { return agentSettings.image().url || undefined; }, get codexImage() { return agentSettings.image().codex; } };
 await mkdir(config.dataDir, { recursive: true, mode: 0o700 });
 const files = new FileObjects(join(config.dataDir, 'objects'), Boolean(config.trial));
 const db = await openDatabase(config.databaseUrl);
-const agentSettings = new AgentSettings(config);
 await agentSettings.load();
+const semanticSearch = new SemanticSearch(db, files);
 const releaseTrialWorker = config.trial ? await holdTrialWorker(db) : undefined;
 const app = Fastify({ logger: true, disableRequestLogging: true, bodyLimit: 512 * 1024, trustProxy: false,
   ...(config.trial ? { requestTimeout: 45_000, connectionTimeout: 60_000 } : {}) });
@@ -52,7 +59,7 @@ if (config.trial) limitTrialTransfers(app);
 app.addHook('onSend', async (request, reply) => {
   reply.header('X-Content-Type-Options', 'nosniff');
   reply.header('Referrer-Policy', 'same-origin');
-  reply.header('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'");
+  reply.header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'");
   const route = request.routeOptions.url;
   if (route?.startsWith('/api/agent-settings') || (config.trial && route?.startsWith('/api/'))) reply.header('Cache-Control', 'private, no-store');
 });
@@ -140,6 +147,41 @@ function settingsOwner(request: FastifyRequest) {
 }
 
 app.get('/api/agent-settings', request => { settingsOwner(request); return agentSettings.publicSettings(); });
+app.get('/api/agent-settings/media-models', request => { settingsOwner(request); return agentSettings.mediaSettings(); });
+app.put('/api/agent-settings/media-models/vision', async request => {
+  settingsOwner(request);
+  const result = await agentSettings.changeVision(visionConnectionSchema.parse(request.body));
+  capabilities = undefined;
+  return result;
+});
+app.delete('/api/agent-settings/media-models/vision', async request => {
+  settingsOwner(request);
+  const result = await agentSettings.changeVision(null);
+  capabilities = undefined;
+  return result;
+});
+app.put('/api/agent-settings/media-models/image', async request => {
+  settingsOwner(request);
+  const result = await agentSettings.changeImage(imageConnectionSchema.parse(request.body));
+  capabilities = undefined;
+  return result;
+});
+app.delete('/api/agent-settings/media-models/image', async request => {
+  settingsOwner(request);
+  const result = await agentSettings.changeImage(null);
+  capabilities = undefined;
+  return result;
+});
+app.get('/api/agent-settings/semantic', request => { settingsOwner(request); return agentSettings.semantic(); });
+app.put('/api/agent-settings/semantic', request => { settingsOwner(request); return agentSettings.changeSemantic(semanticConnectionSchema.parse(request.body)); });
+app.delete('/api/agent-settings/semantic', request => { settingsOwner(request); return agentSettings.changeSemantic(null); });
+app.post('/api/agent-settings/semantic/test', async request => {
+  settingsOwner(request);
+  const model = agentSettings.semantic();
+  if (!model) throw new AppError(503, '尚未配置语义搜索模型。');
+  try { return await checkEmbedding(model); }
+  catch { throw new AppError(502, '无法取得语义向量，请检查服务地址、模型和连接。'); }
+});
 app.post('/api/agent-settings/:runner/models', async request => {
   settingsOwner(request);
   const { runner } = connectionParams.parse(request.params);
@@ -182,10 +224,10 @@ app.post('/api/projects', async (request, reply) => {
 app.get('/api/projects/:projectId/preview', async (request, reply) => {
   const { id } = await project(request);
   const { rows: [source] } = await db.query<{ sha256: string }>(`SELECT v.sha256
-    FROM assets a JOIN asset_versions v ON v.id=a.latest_id
-    WHERE a.project_id=$1
+    FROM assets a JOIN asset_versions v ON v.id=a.latest_id JOIN file_objects f ON f.sha256=v.sha256
+    WHERE a.project_id=$1 AND f.mime=ANY($2::text[])
     ORDER BY (lower(a.name) IN ('logo', 'project logo', 'project-logo', '项目logo', '项目 logo', '项目封面', 'cover')) DESC,
-      a.created_at, a.id LIMIT 1`, [id]);
+      a.created_at, a.id LIMIT 1`, [id, imageMimes]);
   reply.header('Cache-Control', 'private, no-store');
   if (!source) return reply.code(204).send();
   const image = await sharp(files.path(source.sha256)).rotate()
@@ -200,6 +242,20 @@ app.get('/api/projects/:projectId/gallery', async request => {
     const result = await gallery(tx, id);
     return config.trial ? { ...result, trial: await trialStatus(tx, id, config) } : result;
   });
+});
+
+app.post('/api/projects/:projectId/semantic-search', { bodyLimit: maxSearchImageBytes * 2 }, async request => {
+  const { id } = await project(request);
+  const model = agentSettings.semantic();
+  if (!model) throw new AppError(503, '尚未配置语义搜索模型。');
+  const input = z.object({ text: text(1500).optional(), image: z.string().min(1).max(Math.ceil(maxSearchImageBytes / 3) * 4).optional(),
+    kind: z.enum(['all', 'image', 'video', 'audio', 'model', 'markdown']).default('all'), folder: folderPath.optional(),
+  }).refine(value => value.text || value.image, '请输入搜索描述或添加图片。').parse(request.body);
+  const image = input.image && Buffer.from(input.image, 'base64');
+  if (image && image.length > maxSearchImageBytes) throw new AppError(413, '搜索图片上限为 4 MiB。');
+  const assets = (await transaction(db, tx => gallery(tx, id))).assets;
+  const candidates = input.folder ? assets.filter(item => item.folder === input.folder || item.folder.startsWith(input.folder + '/')) : assets;
+  return semanticSearch.search(model, candidates, { text: input.text, image: image || undefined, kind: input.kind }, agentSettings.model('pi-local'));
 });
 app.get('/api/projects/:projectId/members', async request => {
   const { id } = await project(request);
@@ -230,44 +286,97 @@ app.post('/api/projects/:projectId/tags', async request => {
   });
 });
 
-const upload = z.object({ operationId: identifier, filename: text(230), folder: folderPath.default(''), note: text(800).optional() });
+const upload = z.object({ operationId: identifier, filename: text(230), folder: folderPath.default(''), note: text(800).optional(),
+  preservePath: z.literal('1').transform(() => true).optional() });
 const path = '/api/projects/:projectId/assets/:assetId';
 const versionPath = path + '/versions/:versionId';
 
 app.post('/api/projects/:projectId/assets', { bodyLimit: uploadLimit }, async (request, reply) => {
   const { id } = await project(request, 'owner');
   const input = upload.parse(request.query);
-  if (!Buffer.isBuffer(request.body)) throw new AppError(400, '缺少图片内容。');
-  return reply.code(201).send(await saveImage(db, files, { ...input, projectId: id, actor: request.login, bytes: request.body, autoTag: Boolean(config.vision) }));
+  if (!Buffer.isBuffer(request.body)) throw new AppError(400, '缺少素材内容。');
+  return reply.code(201).send(await saveAsset(db, files, { ...input, projectId: id, actor: request.login, bytes: request.body, autoTag: Boolean(config.vision) }));
 });
 app.post(path + '/versions', { bodyLimit: uploadLimit }, async (request, reply) => {
   const { id } = await project(request, 'owner');
   const { baseVersionId, ...input } = upload.extend({ baseVersionId: identifier }).parse(request.query);
-  if (!Buffer.isBuffer(request.body)) throw new AppError(400, '缺少图片内容。');
+  if (!Buffer.isBuffer(request.body)) throw new AppError(400, '缺少素材内容。');
   const base = { assetId: idParam(request, 'assetId'), versionId: baseVersionId };
-  return reply.code(201).send(await saveImage(db, files, { ...input, projectId: id, actor: request.login, bytes: request.body, base, autoTag: Boolean(config.vision) }));
+  return reply.code(201).send(await saveAsset(db, files, { ...input, projectId: id, actor: request.login, bytes: request.body, base, autoTag: Boolean(config.vision) }));
 });
 app.get(path + '/versions', async request => versionsFor(db, (await project(request)).id, idParam(request, 'assetId')));
 app.get(versionPath + '/file', async (request, reply) => {
   const { id } = await project(request);
   const { version } = await loadVersion(db, id, reference.parse(request.params));
   const query = z.object({ download: z.enum(['1']).optional() }).parse(request.query);
-  reply.type(version.mime).header('Cache-Control', 'private, no-store').header('ETag', `"${version.sha256}"`);
+  const kind = mediaKind(version.mime);
+  reply.type(kind === 'markdown' ? version.mime + '; charset=utf-8' : version.mime)
+    .header('Cache-Control', 'private, no-store').header('ETag', `"${version.sha256}"`);
   if (query.download) reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(version.filename)}`);
+  if (kind === 'audio' || kind === 'video') {
+    reply.header('Accept-Ranges', 'bytes');
+    if (request.headers.range && (!request.headers['if-range'] || request.headers['if-range'] === `"${version.sha256}"`)) {
+      const range = readByteRange(request.headers.range, version.bytes);
+      if (!range) return reply.code(416).header('Content-Range', `bytes */${version.bytes}`).send();
+      return reply.code(206).header('Content-Range', `bytes ${range.start}-${range.end}/${version.bytes}`)
+        .header('Content-Length', range.end - range.start + 1).send(createReadStream(files.path(version.sha256), range));
+    }
+  }
+  reply.header('Content-Length', version.bytes);
   return reply.send(createReadStream(files.path(version.sha256)));
+});
+app.get(versionPath + '/thumbnail', async (request, reply) => {
+  const { id } = await project(request);
+  const { version } = await loadVersion(db, id, reference.parse(request.params));
+  const row = (await db.query<{ thumb: Buffer }>('SELECT views[1] AS thumb FROM model_previews WHERE version_id=$1', [version.id])).rows[0];
+  if (!row) throw new AppError(404, '此版本还没有预览图。');
+  return reply.type('image/jpeg').header('Cache-Control', 'private, max-age=3600').send(row.thumb);
+});
+app.post(versionPath + '/model-previews', { bodyLimit: 1024 * 1024 }, async request => {
+  const { id } = await project(request, 'owner');
+  const { version } = await loadVersion(db, id, reference.parse(request.params));
+  if (mediaKind(version.mime) !== 'model') throw new AppError(415, '此素材不是 3D 模型。');
+  const { views } = z.object({ views: z.array(z.string().min(1).max(245_760)).min(1).max(4) }).parse(request.body);
+  const images: Buffer[] = [];
+  try {
+    for (const view of views) {
+      const image = sharp(Buffer.from(view, 'base64'), { limitInputPixels: 1_048_576, failOn: 'warning' });
+      if ((await image.metadata()).format !== 'jpeg') throw new Error('Invalid thumbnail format.');
+      images.push(await image.resize(448, 448, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer());
+    }
+  } catch { throw new AppError(422, '无法读取 3D 预览图。'); }
+  await db.query('INSERT INTO model_previews (version_id,views) VALUES ($1,$2) ON CONFLICT DO NOTHING', [version.id, images]);
+  return { saved: true };
+});
+app.get(versionPath + '/sprite-info', async request => {
+  const { id } = await project(request);
+  const { version } = await loadVersion(db, id, reference.parse(request.params));
+  if (version.mime !== asepriteMime) throw new AppError(415, '此素材不是 Aseprite 文件。');
+  return (asepriteInfo(await files.read(version.sha256))).frames.map(frame => frame.duration);
+});
+app.get(versionPath + '/sprite-frames/:frame', async (request, reply) => {
+  const { id } = await project(request);
+  const frame = z.coerce.number().int().min(0).max(1999).parse((request.params as { frame: string }).frame);
+  const { version } = await loadVersion(db, id, reference.parse(request.params));
+  if (version.mime !== asepriteMime) throw new AppError(415, '此素材不是 Aseprite 文件。');
+  return reply.type('image/png').header('Cache-Control', 'private, max-age=3600').send(await asepriteImage(await files.read(version.sha256), frame));
 });
 app.get(versionPath + '/channels/:channel', async (request, reply) => {
   const { id } = await project(request);
   const { channel } = z.object({ channel: z.enum(['R', 'G', 'B', 'A']) }).parse(request.params);
   const { version } = await loadVersion(db, id, reference.parse(request.params));
-  const result = await sharp(await files.read(version.sha256)).toColourspace('srgb').ensureAlpha()
+  if (mediaKind(version.mime) !== 'image') throw new AppError(415, '此素材没有图像通道。');
+  const original = await files.read(version.sha256);
+  const result = await sharp(version.mime === asepriteMime ? await asepriteImage(original) : original).toColourspace('srgb').ensureAlpha()
     .extractChannel(({ R: 0, G: 1, B: 2, A: 3 } as const)[channel]).png().toBuffer();
   return reply.type('image/png').header('Cache-Control', 'private, no-store').send(result);
 });
 app.get(versionPath + '/palette', async request => {
   const { id } = await project(request);
   const { version } = await loadVersion(db, id, reference.parse(request.params));
-  const { data } = await sharp(await files.read(version.sha256)).resize(64, 64, { fit: 'inside', withoutEnlargement: true })
+  if (mediaKind(version.mime) !== 'image') return [];
+  const original = await files.read(version.sha256);
+  const { data } = await sharp(version.mime === asepriteMime ? await asepriteImage(original) : original).resize(64, 64, { fit: 'inside', withoutEnlargement: true })
     .toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const cells = new Map<number, { n: number; sums: number[] }>();
   for (let pos = 0; pos < data.length; pos += 4) {
@@ -286,7 +395,8 @@ app.post(versionPath + '/restore', async request => {
   const selected = reference.parse(request.params);
   const { operationId, baseVersionId } = z.object({ operationId: identifier, baseVersionId: identifier }).parse(request.body);
   const { version } = await loadVersion(db, id, selected);
-  return saveImage(db, files, { projectId: id, actor: request.login, operationId, filename: version.filename, folder: '',
+  const saveVersion = imageMimes.includes(version.mime) ? saveImage : saveAsset;
+  return saveVersion(db, files, { projectId: id, actor: request.login, operationId, filename: version.filename, folder: '',
     bytes: await files.read(version.sha256), base: { assetId: selected.assetId, versionId: baseVersionId },
     note: `由 V${version.ordinal} 恢复的草稿`, provenance: { restoredVersion: version.id } });
 });
@@ -447,7 +557,7 @@ app.post(deliveriesPath + '/:deliveryId/verify', async request => verifyDelivery
 if (config.trial) trialRoutes(app, db, files, config);
 await app.register(staticFiles, { root: fileURLToPath(new URL('../dist/', import.meta.url)) });
 await agents.start();
-const stopTags = config.vision ? await startTagWorker(db, files, config.vision, report) : null;
+const stopTags = await startTagWorker(db, files, () => config.vision, report);
 const stopTrial = config.trial ? startTrialSweep(db, files, agents, report) : undefined;
 app.addHook('onClose', async () => {
   await Promise.all([agents.stop(), stopTags?.(), stopTrial?.()]);

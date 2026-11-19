@@ -1,10 +1,11 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, session, shell } = require('electron');
 const { createHash } = require('node:crypto');
 const { mkdtempSync, readFileSync } = require('node:fs');
-const { realpath, rmdir, unlink } = require('node:fs/promises');
+const { mkdir, realpath, rmdir, unlink } = require('node:fs/promises');
 const path = require('node:path');
 const { assetDownloadUrl, isAssetDownload, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset } = require('./local-save.cjs');
 const { findPhotoshop, openPhotoshop } = require('./photoshop.cjs');
+const { VersionFolders } = require('./version-folders.cjs');
 
 const icon = path.join(__dirname, 'gamesparker.ico');
 const caption = light => ({ color: light ? '#f5f5f5' : '#28292d', symbolColor: light ? '#242529' : '#d5d8dd', height: 46 });
@@ -21,10 +22,15 @@ function configuredWorkspace() {
   return parseWorkspaceUrl('http://127.0.0.1:8770');
 }
 
-function openWorkspace(workspace) {
+async function openWorkspace(workspace) {
   let directory;
   let choosing = false;
-  const partition = 'persist:gamesparker-' + createHash('sha256').update(workspace.origin).digest('hex').slice(0, 16);
+  const workspaceKey = createHash('sha256').update(workspace.origin).digest('hex').slice(0, 16);
+  const partition = 'persist:gamesparker-' + workspaceKey;
+  const userData = app.getPath('userData');
+  await mkdir(userData, { recursive: true });
+  const versionFolders = new VersionFolders(path.join(userData, 'version-folders-' + workspaceKey + '.json'));
+  await versionFolders.load();
   const browserSession = session.fromPartition(partition);
   browserSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   browserSession.setPermissionCheckHandler(() => false);
@@ -60,6 +66,26 @@ function openWorkspace(workspace) {
     const frame = event.senderFrame;
     return event.sender === workspaceContents && frame === workspaceContents.mainFrame
       && frame && URL.canParse(frame.url) && new URL(frame.url).origin === workspace.origin;
+  }
+  const versionFolderActions = {
+    list: projectId => versionFolders.list(projectId),
+    choose: async () => {
+      const picked = await dialog.showOpenDialog(window, { title: '选择本机版本目录', properties: ['openDirectory'] });
+      return picked.canceled || !picked.filePaths[0] ? null : versionFolders.choose(picked.filePaths[0]);
+    },
+    create: data => versionFolders.create(data),
+    remove: id => versionFolders.remove(id),
+    scan: id => versionFolders.scan(id),
+    read: (id, relative) => versionFolders.read(id, relative),
+    download: (id, change) => versionFolders.download(id, change, workspace.origin,
+      url => browserSession.fetch(url, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(60_000) })),
+    finish: (id, baseline) => versionFolders.finish(id, baseline),
+  };
+  for (const [action, handler] of Object.entries(versionFolderActions)) {
+    ipcMain.handle('desktop:version-folder:' + action, (event, ...args) => {
+      if (!fromWorkspace(event)) throw new Error('无权访问本机版本目录。');
+      return handler(...args);
+    });
   }
   ipcMain.handle('desktop:choose-directory', event => fromWorkspace(event) ? chooseDirectory() : false);
   ipcMain.handle('desktop:open-in-photoshop', async (event, filePath) => {
@@ -122,7 +148,7 @@ function openWorkspace(workspace) {
 
   browserSession.on('will-download', (event, item, contents) => {
     const target = directory;
-    const mime = item.getMimeType();
+    const mime = item.getMimeType().split(';', 1)[0].trim().toLowerCase();
     if (!target || contents !== workspaceContents || !item.hasUserGesture() || item.getInitiatorOrigin() !== workspace.origin
         || !isAssetDownload(item.getURLChain(), mime, workspace.origin)) return;
     const original = item.getFilename();
@@ -143,7 +169,7 @@ function openWorkspace(workspace) {
         const filename = await saveLocalAsset(stagedFile, target, original, mime);
         if (!workspaceContents.isDestroyed()) workspaceContents.send('desktop:asset-saved', filename);
       } catch {
-        showError('未能保存原图。请检查连接和保存目录后重试。');
+        showError('未能保存原文件。请检查连接和保存目录后重试。');
       } finally {
         await Promise.allSettled([unlink(stagedFile), unlink(stagedFile + '.crdownload')]);
         await rmdir(staging).catch(() => {});
@@ -156,10 +182,10 @@ function openWorkspace(workspace) {
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   try {
     app.setAppUserModelId('com.gamesparker.desktop');
-    openWorkspace(configuredWorkspace());
+    await openWorkspace(configuredWorkspace());
   } catch (error) {
     dialog.showErrorBox('GameSparker 启动失败', error.message);
     app.quit();

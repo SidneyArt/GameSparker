@@ -127,6 +127,7 @@ export interface Version {
   source?: { projectId: string; assetId: string; versionId: string; packageSha256: string } | null;
   createdAt: string;
   fileUrl: string;
+  thumbnailUrl?: string;
 }
 
 export interface Asset {

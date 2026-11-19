@@ -7,6 +7,13 @@ const { pipeline } = require('node:stream/promises');
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const assetFilePath = new RegExp(`^/api/projects/${uuid}/assets/${uuid}/versions/${uuid}/file$`, 'i');
 const imageExtensions = { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/webp': ['.webp'] };
+const assetExtensions = {
+  ...imageExtensions,
+  'application/x-aseprite': ['.aseprite', '.ase'],
+  'model/gltf-binary': ['.glb'], 'model/gltf+json': ['.gltf'], 'model/fbx': ['.fbx'], 'model/obj': ['.obj'], 'model/stl': ['.stl'],
+  'audio/mpeg': ['.mp3'], 'audio/wav': ['.wav'], 'audio/ogg': ['.ogg', '.opus'], 'audio/flac': ['.flac'], 'audio/mp4': ['.m4a'],
+  'video/mp4': ['.mp4'], 'video/webm': ['.webm'], 'text/markdown': ['.md', '.markdown'],
+};
 const maxAssetBytes = 24 * 1024 * 1024;
 
 function parseWorkspaceUrl(value) {
@@ -25,13 +32,13 @@ function assetDownloadUrl(filePath, origin) {
 }
 
 function isAssetDownload(urls, mime, origin) {
-  if (urls.length !== 1 || !Object.hasOwn(imageExtensions, mime) || !URL.canParse(urls[0])) return false;
+  if (urls.length !== 1 || !Object.hasOwn(assetExtensions, mime) || !URL.canParse(urls[0])) return false;
   const url = new URL(urls[0]);
   return url.href === assetDownloadUrl(url.pathname, origin);
 }
 
-function imageFilename(original, mime) {
-  const supported = imageExtensions[mime];
+function assetFilename(original, mime) {
+  const supported = assetExtensions[mime];
   const name = path.win32.basename(original).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '');
   const originalExtension = path.extname(name);
   const extension = supported.includes(originalExtension.toLowerCase()) ? originalExtension : supported[0];
@@ -42,7 +49,7 @@ function imageFilename(original, mime) {
 
 async function saveLocalAsset(stagedFile, directory, original, mime) {
   if (await realpath(directory) !== directory) throw new Error('保存目录已变更，请重新选择。');
-  const { stem, extension } = imageFilename(original, mime);
+  const { stem, extension } = assetFilename(original, mime);
   for (let index = 1; index <= 1000; index++) {
     const filename = stem + (index === 1 ? '' : ` (${index})`) + extension;
     try {
@@ -81,4 +88,4 @@ async function saveDownloadedAsset(response, directory, tempRoot) {
   }
 }
 
-module.exports = { assetDownloadUrl, isAssetDownload, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset };
+module.exports = { assetDownloadUrl, assetExtensions, isAssetDownload, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset };

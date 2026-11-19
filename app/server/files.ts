@@ -14,7 +14,7 @@ export function sha256(bytes: Uint8Array | string) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-export interface ImageObject {
+export interface FileObject {
   sha256: string;
   bytes: number;
   mime: string;
@@ -22,6 +22,7 @@ export interface ImageObject {
   height: number;
   alpha: boolean;
 }
+export type ImageObject = FileObject;
 
 export async function inspectImage(buffer: Buffer): Promise<ImageObject> {
   if (!buffer.length || buffer.length > maxImageBytes) throw new AppError(413, '单张图片上限为 24 MiB。');
@@ -64,7 +65,7 @@ export class FileObjects {
 
   read(digest: string) { return readFile(this.path(digest)); }
 
-  async write(object: ImageObject, buffer: Buffer) {
+  async write(object: FileObject, buffer: Buffer) {
     const directory = join(this.root, object.sha256.slice(0, 2));
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const path = this.path(object.sha256);

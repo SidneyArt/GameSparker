@@ -14,7 +14,7 @@ test('workspace URLs permit HTTPS and private development addresses', () => {
   }
 });
 
-test('only direct downloads of original workspace images qualify for the selected directory', () => {
+test('only direct downloads of supported workspace assets qualify for the selected directory', () => {
   const origin = 'https://example.com';
   const id = 'f883ef70-1234-4321-beef-4346462e55ba';
   const pathname = `/api/projects/${id}/assets/${id}/versions/${id}/file`;
@@ -24,6 +24,8 @@ test('only direct downloads of original workspace images qualify for the selecte
     assert.equal(assetDownloadUrl(invalid, origin), null);
   }
   assert(isAssetDownload([source], 'image/png', origin));
+  assert(isAssetDownload([source], 'model/gltf-binary', origin));
+  assert(isAssetDownload([source], 'text/markdown', origin));
   assert(!isAssetDownload([source.replace('example.com', 'other.example')], 'image/png', origin));
   assert(!isAssetDownload([source, source], 'image/png', origin));
   assert(!isAssetDownload([source], 'application/zip', origin));

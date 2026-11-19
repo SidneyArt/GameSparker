@@ -114,7 +114,7 @@ function App() {
       themePreference={themePreference} onTheme={setThemePreference} /> :
       <main className="splash"><Brand name /><p>暂无可打开的项目。</p><div className="row">
         {bootstrap.canCreate && <button className="primary" onClick={() => setCreating(true)}>新建工程</button>}
-        {bootstrap.canCreate && !bootstrap.trial && <button onClick={() => setSettingsOpen(true)}>Agent 设置</button>}
+        {bootstrap.canCreate && !bootstrap.trial && <button onClick={() => setSettingsOpen(true)}>模型设置</button>}
         <button onClick={setup}>首次设置</button>
       </div></main>}
     {settingsOpen && <AgentSettingsDialog close={() => setSettingsOpen(false)} onChanged={refreshCapabilities} />}
