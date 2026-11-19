@@ -557,7 +557,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       <button ref={directoryToggle} type="button" className="directory-toggle" aria-label={directoryVisible ? '收起目录' : '展开目录'}
         title={directoryVisible ? '收起目录' : '展开目录'} aria-controls="asset-directory" aria-expanded={directoryVisible}
         inert={agentCompact && agentDrawer} onClick={directoryVisible ? collapseDirectory : expandDirectory}>
-        <Icon name={directoryVisible ? 'sidebarClose' : 'sidebarOpen'} />
+        <Icon name="down" />
       </button>
     </aside>
     <main className="workspace-main" aria-label={viewTabs.find(([key]) => key === view)?.[2]} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
