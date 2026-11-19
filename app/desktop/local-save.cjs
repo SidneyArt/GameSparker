@@ -1,10 +1,13 @@
-const { constants } = require('node:fs');
-const { copyFile, realpath } = require('node:fs/promises');
+const { constants, createWriteStream } = require('node:fs');
+const { copyFile, mkdtemp, realpath, rmdir, unlink } = require('node:fs/promises');
 const path = require('node:path');
+const { Readable, Transform } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const assetFilePath = new RegExp(`^/api/projects/${uuid}/assets/${uuid}/versions/${uuid}/file$`, 'i');
 const imageExtensions = { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/webp': ['.webp'] };
+const maxAssetBytes = 24 * 1024 * 1024;
 
 function parseWorkspaceUrl(value) {
   const url = new URL(value.trim());
@@ -17,11 +20,14 @@ function parseWorkspaceUrl(value) {
   return url;
 }
 
+function assetDownloadUrl(filePath, origin) {
+  return typeof filePath === 'string' && assetFilePath.test(filePath) ? origin + filePath + '?download=1' : null;
+}
+
 function isAssetDownload(urls, mime, origin) {
   if (urls.length !== 1 || !Object.hasOwn(imageExtensions, mime) || !URL.canParse(urls[0])) return false;
   const url = new URL(urls[0]);
-  return url.origin === origin && !url.username && !url.password && !url.hash
-    && url.search === '?download=1' && assetFilePath.test(url.pathname);
+  return url.href === assetDownloadUrl(url.pathname, origin);
 }
 
 function imageFilename(original, mime) {
@@ -49,4 +55,30 @@ async function saveLocalAsset(stagedFile, directory, original, mime) {
   throw new Error('此目录中同名副本过多，请换一个目录。');
 }
 
-module.exports = { isAssetDownload, parseWorkspaceUrl, saveLocalAsset };
+async function saveDownloadedAsset(response, directory, tempRoot) {
+  const mime = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+  if (!response.ok || !response.body || !Object.hasOwn(imageExtensions, mime)) {
+    await response.body?.cancel().catch(() => {});
+    throw new Error('无法读取选中版本的原图。');
+  }
+  const encoded = /^attachment;\s*filename\*=UTF-8''(\S+)$/i.exec(response.headers.get('content-disposition') ?? '');
+  const original = encoded ? decodeURIComponent(encoded[1]) : 'asset';
+  const staging = await mkdtemp(path.join(tempRoot, 'gamesparker-save-'));
+  const stagedFile = path.join(staging, 'asset');
+  let bytes = 0;
+  const limit = new Transform({ transform(chunk, _encoding, callback) {
+    bytes += chunk.length;
+    if (bytes > maxAssetBytes) return callback(new Error('原图超出 24 MiB。'));
+    callback(null, chunk);
+  } });
+  try {
+    await pipeline(Readable.fromWeb(response.body), limit, createWriteStream(stagedFile, { flags: 'wx' }));
+    if (bytes === 0) throw new Error('原图内容为空。');
+    return await saveLocalAsset(stagedFile, directory, original, mime);
+  } finally {
+    await unlink(stagedFile).catch(() => {});
+    await rmdir(staging).catch(() => {});
+  }
+}
+
+module.exports = { assetDownloadUrl, isAssetDownload, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset };

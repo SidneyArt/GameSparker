@@ -3,7 +3,11 @@ const { createHash } = require('node:crypto');
 const { mkdtempSync, readFileSync } = require('node:fs');
 const { realpath, rmdir, unlink } = require('node:fs/promises');
 const path = require('node:path');
-const { isAssetDownload, parseWorkspaceUrl, saveLocalAsset } = require('./local-save.cjs');
+const { assetDownloadUrl, isAssetDownload, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset } = require('./local-save.cjs');
+const { findPhotoshop, openPhotoshop } = require('./photoshop.cjs');
+
+const icon = path.join(__dirname, 'gamesparker.ico');
+const caption = light => ({ color: light ? '#f5f5f5' : '#28292d', symbolColor: light ? '#242529' : '#d5d8dd', height: 46 });
 
 function configuredWorkspace() {
   if (process.env.GAMESPARKER_DESKTOP_URL) return parseWorkspaceUrl(process.env.GAMESPARKER_DESKTOP_URL);
@@ -25,8 +29,8 @@ function openWorkspace(workspace) {
   browserSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   browserSession.setPermissionCheckHandler(() => false);
   Menu.setApplicationMenu(null);
-  const window = new BrowserWindow({ width: 1440, height: 900, minWidth: 420, minHeight: 320,
-    title: 'GameSparker', frame: false, backgroundColor: '#202124',
+  const window = new BrowserWindow({ width: 1440, height: 900, minWidth: 420, minHeight: 320, icon,
+    title: 'GameSparker', titleBarStyle: 'hidden', titleBarOverlay: caption(false), backgroundColor: '#202124',
     webPreferences: { session: browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: path.join(__dirname, 'preload.cjs') } });
   const workspaceContents = window.webContents;
@@ -58,10 +62,30 @@ function openWorkspace(workspace) {
       && frame && URL.canParse(frame.url) && new URL(frame.url).origin === workspace.origin;
   }
   ipcMain.handle('desktop:choose-directory', event => fromWorkspace(event) ? chooseDirectory() : false);
+  ipcMain.handle('desktop:open-in-photoshop', async (event, filePath) => {
+    if (!fromWorkspace(event)) return null;
+    const url = assetDownloadUrl(filePath, workspace.origin);
+    if (!url) return { error: '无法识别选中版本的原图地址。' };
+    let filename;
+    try {
+      const photoshop = await findPhotoshop();
+      if (!photoshop) return { error: '找不到 Photoshop。请确认本机已安装 Adobe Photoshop。' };
+      if (!directory && !(await chooseDirectory())) return null;
+      const target = directory;
+      const response = await browserSession.fetch(url, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(60_000) });
+      filename = await saveDownloadedAsset(response, target, app.getPath('temp'));
+      await openPhotoshop(photoshop, path.join(target, filename));
+      return { filename };
+    } catch {
+      return { error: filename ? `已保存 ${filename}。未能启动 Photoshop。`
+        : '未能保存原图。请检查连接和保存目录后重试。' };
+    }
+  });
   ipcMain.on('desktop:set-theme', (event, theme) => {
     if (!fromWorkspace(event) || (theme !== 'light' && theme !== 'dark')) return;
     nativeTheme.themeSource = theme;
-    window.setBackgroundColor(theme === 'light' ? '#eef1f6' : '#202124');
+    window.setBackgroundColor(theme === 'light' ? '#ffffff' : '#202124');
+    window.setTitleBarOverlay(caption(theme === 'light'));
   });
   workspaceContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || input.isAutoRepeat || !input.control || input.alt || input.meta) return;
@@ -127,6 +151,7 @@ function openWorkspace(workspace) {
 
 app.whenReady().then(() => {
   try {
+    app.setAppUserModelId('com.gamesparker.desktop');
     openWorkspace(configuredWorkspace());
   } catch (error) {
     dialog.showErrorBox('GameSparker 启动失败', error.message);

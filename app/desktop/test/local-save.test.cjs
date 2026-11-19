@@ -3,7 +3,7 @@ const { mkdtemp, readFile, readdir, realpath, rmdir, unlink, writeFile } = requi
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { isAssetDownload, parseWorkspaceUrl, saveLocalAsset } = require('../local-save.cjs');
+const { assetDownloadUrl, isAssetDownload, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset } = require('../local-save.cjs');
 
 test('workspace URLs permit HTTPS and private development addresses', () => {
   assert.equal(parseWorkspaceUrl(' https://example.com ').href, 'https://example.com/');
@@ -17,13 +17,36 @@ test('workspace URLs permit HTTPS and private development addresses', () => {
 test('only direct downloads of original workspace images qualify for the selected directory', () => {
   const origin = 'https://example.com';
   const id = 'f883ef70-1234-4321-beef-4346462e55ba';
-  const source = `${origin}/api/projects/${id}/assets/${id}/versions/${id}/file?download=1`;
+  const pathname = `/api/projects/${id}/assets/${id}/versions/${id}/file`;
+  const source = `${origin}${pathname}?download=1`;
+  assert.equal(assetDownloadUrl(pathname, origin), source);
+  for (const invalid of [source, '//example.com' + pathname, pathname + '?download=1', pathname + '/..', 'file:///C:/asset.png']) {
+    assert.equal(assetDownloadUrl(invalid, origin), null);
+  }
   assert(isAssetDownload([source], 'image/png', origin));
   assert(!isAssetDownload([source.replace('example.com', 'other.example')], 'image/png', origin));
   assert(!isAssetDownload([source, source], 'image/png', origin));
   assert(!isAssetDownload([source], 'application/zip', origin));
   assert(!isAssetDownload([source.replace('?download=1', '')], 'image/png', origin));
   assert(!isAssetDownload([source.replace('/file?', '/palette?')], 'image/png', origin));
+});
+
+test('editor export uses the original bytes and cleans up the stage on success or failure', async t => {
+  const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'gamesparker-photoshop-test-')));
+  t.after(async () => {
+    for (const file of await readdir(directory)) await unlink(path.join(directory, file));
+    await rmdir(directory);
+  });
+  const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+  const headers = { 'content-type': 'image/png', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent('新图.png')}` };
+  const filename = await saveDownloadedAsset(new Response(bytes, { headers }), directory, directory);
+  assert.equal(filename, '新图.png');
+  assert.deepEqual(await readFile(path.join(directory, filename)), bytes);
+  await assert.rejects(saveDownloadedAsset(new Response('access denied', { status: 403 }), directory, directory), /无法读取/);
+  await assert.rejects(saveDownloadedAsset(new Response('', { headers }), directory, directory), /原图内容为空/);
+  const oversized = new ReadableStream({ pull(controller) { controller.enqueue(new Uint8Array(1024 * 1024)); } });
+  await assert.rejects(saveDownloadedAsset(new Response(oversized, { headers }), directory, directory), /24 MiB/);
+  assert.deepEqual(await readdir(directory), [filename]);
 });
 
 test('saving exact bytes handles concurrent collisions and sanitizes Windows names', async t => {

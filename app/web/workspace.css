@@ -155,7 +155,13 @@
 .workspace-utilities:empty { display: none; }
 .topbar-stacked .topbar { display: grid; grid-template-rows: 48px 45px; }
 .topbar-stacked .project-controls { border-bottom: 1px solid var(--line); }
-:root[data-desktop] .topbar { app-region: drag; }
+:root[data-desktop] .topbar {
+  --caption-width: calc(100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px));
+  app-region: drag;
+  padding-right: var(--caption-width);
+}
+:root[data-desktop] .topbar-stacked .topbar { padding-right: 0; }
+:root[data-desktop] .topbar-stacked .project-controls { padding-right: calc(8px + var(--caption-width)); }
 :root[data-desktop] .topbar :is(button, .search-box, [popover]) { app-region: no-drag; }
 
 .studio-workspace {
