@@ -89,7 +89,14 @@
 }
 .utility-rail .logo-button { display: grid; place-items: center; width: 36px; height: 38px; padding: 0; background: transparent; }
 .utility-rail .logo-button:hover { background: #ffffff0b; }
-.utility-rail .brand svg { width: 25px; height: 25px; }
+.logo-button > :is(.brand, .icon) { grid-area: 1 / 1; }
+.logo-button .brand { opacity: calc(1 - var(--sidebar-icon-opacity, 0)); }
+.logo-button .brand svg { width: 33px; height: 33px; }
+.utility-rail .logo-button > .icon { width: 24px; height: 24px; opacity: var(--sidebar-icon-opacity, 0); }
+.logo-button:focus-visible { --sidebar-icon-opacity: 1; }
+@media (hover: hover) {
+  .logo-button:hover { --sidebar-icon-opacity: 1; }
+}
 .rail-conversation, .rail-footer { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .rail-conversation { border-top: 1px solid var(--line); padding-top: 7px; }
 .rail-footer { margin-top: auto; }

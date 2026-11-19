@@ -10,6 +10,8 @@ const paths = {
   search: 'M21 21l-5-5 M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16',
   folder: 'M3 7V5h6l2 2h10v13H3z',
   split: 'M3 3h18v18H3z M12 3v18',
+  sidebarOpen: 'M3 4.5h18v15H3z M9 4.5v15 M13 9l3 3-3 3',
+  sidebarClose: 'M3 4.5h18v15H3z M9 4.5v15 M16 9l-3 3 3 3',
   history: 'M3 11a9 9 0 1 0 3-6 M3 3v6h6 M12 7v5l3 2',
   sun: 'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
   moon: 'M20.5 14a8.5 8.5 0 0 1-10.6-10.6A8.5 8.5 0 1 0 20.5 14Z',
