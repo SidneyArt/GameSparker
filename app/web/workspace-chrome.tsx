@@ -7,6 +7,7 @@ const paths = {
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   team: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M20 21v-2a4 4 0 0 0-3-3.8 M16 3.2a4 4 0 1 1 0 7.6',
   upload: 'M12 16V3 M7 8l5-5 5 5 M3 15v6h18v-6',
+  import: 'M12 3v13 M7 11l5 5 5-5 M3 15v6h18v-6',
   search: 'M21 21l-5-5 M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16',
   folder: 'M3 7V5h6l2 2h10v13H3z',
   split: 'M3 3h18v18H3z M12 3v18',

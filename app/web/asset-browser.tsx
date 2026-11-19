@@ -211,7 +211,7 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, scop
   }
   return <div id="asset-directory" className="directory-content" inert={hidden}>
     {enabled && <div className="asset-actions">
-      <button className="primary" disabled={busy} onClick={onImport}><Icon name="upload" />导入素材</button>
+      <button className="primary" disabled={busy} onClick={onImport}><Icon name="import" />导入素材</button>
       <ToolPopover label="" title="更多导入方式" icon="down">{close =>
         <button disabled={busy} onClick={() => { close(); onImportPackage(); }}><Icon name="box" />导入交付 ZIP</button>
       }</ToolPopover>

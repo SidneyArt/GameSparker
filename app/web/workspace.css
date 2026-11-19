@@ -698,10 +698,11 @@
 .asset-list-name { display: flex; gap: 7px; align-items: center; min-width: 0; padding: 0; text-align: left; }
 .table-thumb {
   display: grid; place-items: center; flex: none;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden;
   width: calc(34px + (var(--thumb) - 104px) * .3); height: calc(22px + (var(--thumb) - 104px) * .3);
   background: var(--surface);
 }
-.table-thumb img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.table-thumb img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; image-rendering: pixelated; }
 .folder-list-button .table-thumb .icon { width: 18px; height: 18px; color: var(--muted); }
 
 .inspector {
