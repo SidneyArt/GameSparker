@@ -37,6 +37,8 @@ const paths = {
   link: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
   check: 'm5 12 4 4L19 6',
   square: 'M3 3h18v18H3z',
+  play: 'M7 4l14 8-14 8z',
+  pause: 'M9 5v14 M15 5v14',
   close: 'm6 6 12 12M6 18 18 6',
   dots: 'M5 12h.1 M12 12h.1 M19 12h.1',
   box: 'M12 3 3 8v9l9 5 9-5V8z M3 8l9 5 9-5 M12 13v9',

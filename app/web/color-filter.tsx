@@ -37,9 +37,14 @@ function toHex({ hue, saturation, brightness }: Color) {
   return '#' + channels.map(channel => Math.round((channel + brightness - chroma) * 255).toString(16).padStart(2, '0')).join('');
 }
 
-export function ColorFilter({ initialColor, apply }: { initialColor: string; apply(color: string): void }) {
+export function ColorFilter({ initialColor, initialAccuracy, apply }: {
+  initialColor: string;
+  initialAccuracy: number;
+  apply(color: string, accuracy: number): void;
+}) {
   const [text, setText] = useState(initialColor);
   const [color, setColor] = useState(() => fromHex(initialColor));
+  const [accuracy, setAccuracy] = useState(initialAccuracy);
   const hex = hexValue(text);
 
   function pick(next: Color) {
@@ -54,7 +59,7 @@ export function ColorFilter({ initialColor, apply }: { initialColor: string; app
 
   return <form className="color-filter" style={{ '--hue': color.hue } as CSSProperties} onSubmit={event => {
     event.preventDefault();
-    if (hex) apply(hex);
+    if (hex) apply(hex, accuracy);
   }}>
     <div className="color-plane" tabIndex={0} role="group" aria-label="饱和度和明度" title="方向键调整饱和度和明度"
       onPointerDown={event => {
@@ -85,6 +90,11 @@ export function ColorFilter({ initialColor, apply }: { initialColor: string; app
           setText(next);
           if (value) setColor(current => fromHex(value, current.hue));
         }} onBlur={() => { if (hex) setText(hex); }} />
+    </label>
+    <label className="color-accuracy">
+      <span>匹配准确度</span><small>{accuracy}%</small>
+      <input type="range" aria-label="匹配准确度" aria-valuetext={accuracy + '%'} min="0" max="100" value={accuracy}
+        onChange={event => setAccuracy(+event.target.value)} />
     </label>
     <button type="submit" className="primary" disabled={!hex}>应用</button>
   </form>;

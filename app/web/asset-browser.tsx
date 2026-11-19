@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref } from 'react';
 import type { Asset, Gallery, Tag, Version } from '../shared/contracts.ts';
-import { api } from './api.ts';
+import { api, describeError } from './api.ts';
 import { ColorFilter, toRgb } from './color-filter.tsx';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 import type { IconName } from './workspace-chrome.tsx';
 
 export type AssetScope = 'all' | 'favorites' | 'recent';
 export type AssetLayout = 'grid' | 'list';
+export type AssetSelectionMode = 'toggle' | 'replace' | 'add';
 export const scopeNames = { all: '全部资源', favorites: '我的收藏', recent: '最近添加' };
 const scopeIcons: Record<AssetScope, IconName> = { all: 'grid', favorites: 'bookmark', recent: 'clock' };
 const mimeNames: Record<string, string> = { 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/webp': 'WebP' };
@@ -28,6 +29,7 @@ const choices: Record<Exclude<FilterName, 'color' | 'tags' | 'size'>, Readonly<R
 };
 export interface AssetFilters {
   color: string;
+  colorAccuracy: number;
   tags: string[];
   size: Partial<Record<keyof typeof sizeFields, number>>;
   comment: string;
@@ -37,7 +39,7 @@ export interface AssetFilters {
   format: string;
   status: string;
 }
-export const blankFilters: AssetFilters = { color: '', tags: [], size: {}, comment: '', link: '', date: '', type: '', format: '', status: '' };
+export const blankFilters: AssetFilters = { color: '', colorAccuracy: 60, tags: [], size: {}, comment: '', link: '', date: '', type: '', format: '', status: '' };
 const filterKeys = Object.keys(filterNames) as FilterName[];
 const isActive = (filters: AssetFilters, key: FilterName) =>
   key === 'tags' ? filters.tags.length > 0 : key === 'size' ? Object.keys(filters.size).length > 0 : Boolean(filters[key]);
@@ -57,14 +59,15 @@ export function matchesAsset(item: Asset, filters: AssetFilters, term: string) {
     && (!term || [item.name, item.latest.filename, item.description, ...item.tags.map(tag => tag.name)].some(value => value.toLowerCase().includes(term)));
 }
 
-export function useColorFilter(candidates: Asset[], color: string, concurrency: number) {
+export function useColorFilter(candidates: Asset[], color: string, accuracy: number, concurrency: number) {
   const cache = useRef(new Map<string, string[]>());
-  const [batch, setBatch] = useState<{ items: Asset[]; color: string; rows: Asset[]; failures: number }>();
+  const [batch, setBatch] = useState<{ items: Asset[]; color: string; accuracy: number; rows: Asset[]; failures: number }>();
 
   useEffect(() => {
     if (!color) return;
     const request = new AbortController();
     const target = toRgb(color);
+    const maxDistance = 180 * (100 - accuracy) / 100;
     let cursor = 0, failures = 0;
     const matches = new Set<string>();
     async function scan() {
@@ -77,20 +80,20 @@ export function useColorFilter(candidates: Asset[], color: string, concurrency: 
             colors = await api<string[]>(fileUrl.slice('/api'.length).replace(/\/file$/, '/palette'), { signal: request.signal });
             cache.current.set(sha256, colors);
           }
-          if (colors.some(hex => toRgb(hex).reduce((sum, value, index) => sum + (value - target[index]) ** 2, 0) <= 72 ** 2)) matches.add(item.id);
+          if (colors.some(hex => toRgb(hex).reduce((sum, value, index) => sum + (value - target[index]) ** 2, 0) <= maxDistance ** 2)) matches.add(item.id);
         } catch {
           if (!request.signal.aborted) failures++;
         }
       }
     }
     void Promise.all(Array.from({ length: Math.min(candidates.length, concurrency) }, scan)).then(() => {
-      if (!request.signal.aborted) setBatch({ items: candidates, color, rows: candidates.filter(item => matches.has(item.id)), failures });
+      if (!request.signal.aborted) setBatch({ items: candidates, color, accuracy, rows: candidates.filter(item => matches.has(item.id)), failures });
     });
     return () => request.abort();
-  }, [candidates, color, concurrency]);
+  }, [candidates, color, accuracy, concurrency]);
 
   if (!color) return { rows: candidates, pending: false, failures: 0 };
-  if (batch?.items === candidates && batch.color === color) return { rows: batch.rows, pending: false, failures: batch.failures };
+  if (batch?.items === candidates && batch.color === color && batch.accuracy === accuracy) return { rows: batch.rows, pending: false, failures: batch.failures };
   return { rows: [], pending: true, failures: 0 };
 }
 
@@ -107,7 +110,7 @@ interface DirectoryProps {
   onFolder(path: string): void;
   onImport(): void;
   onImportPackage(): void;
-  onFolderAdd(): void;
+  onFolderAdd(path: string): Promise<void>;
   onTagAdd(): void;
   onTag(id: string): void;
 }
@@ -115,6 +118,8 @@ interface DirectoryProps {
 export function AssetDirectory({ gallery, favorites, recent, scope, folder, enabled, busy, hidden, onScope, onFolder, onImport,
   onImportPackage, onFolderAdd, onTagAdd, onTag }: DirectoryProps) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const [folderDraft, setFolderDraft] = useState<{ parent: string; name: string; error?: string }>();
+  const [creatingFolder, setCreatingFolder] = useState(false);
   const folders = new Map<string, string[]>();
   const counts = new Map<string, number>();
   for (const item of gallery.folders) {
@@ -132,20 +137,60 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, enab
     }
   }
   const navCounts = { all: gallery.assets.length, favorites, recent };
+  async function submitFolder() {
+    if (!folderDraft || creatingFolder) return;
+    const name = folderDraft.name.trim();
+    const path = folderDraft.parent ? folderDraft.parent + '/' + name : name;
+    const error = !/^[a-z0-9][a-z0-9_]*$/.test(name) || path.length > 160
+      ? '请使用小写字母、数字或下划线，开头须为字母或数字。'
+      : gallery.folders.includes(path) ? '已有同名文件夹。' : '';
+    if (error) { setFolderDraft({ ...folderDraft, error }); return; }
+    setCreatingFolder(true);
+    try {
+      await onFolderAdd(path);
+      setFolderDraft(undefined);
+    } catch (cause) { setFolderDraft({ ...folderDraft, error: describeError(cause) }); }
+    finally { setCreatingFolder(false); }
+  }
   function branch(path: string, depth: number) {
     const name = path.split('/').at(-1) || '项目根目录';
     const children = folders.get(path) ?? [];
-    const isClosed = closed[path] ?? (depth >= 2);
+    const addingHere = enabled && folderDraft?.parent === path;
+    const isClosed = !addingHere && (closed[path] ?? (depth >= 2));
     return <div key={path}>
       <div className="directory-row" data-active={scope === 'all' && folder === path} style={{ '--depth': depth } as CSSProperties}>
         {children.length > 0 ? <button className="directory-chevron" type="button" aria-expanded={!isClosed}
           aria-label={(isClosed ? '展开 ' : '收起 ') + name} onClick={() => setClosed({ ...closed, [path]: !isClosed })}><Icon name="down" /></button>
           : <span className="directory-chevron" />}
         <button className="directory-select" aria-current={scope === 'all' && folder === path ? 'true' : undefined}
-          title={path || name} onClick={() => onFolder(path)}><Icon name="folder" /><span className="truncate">{name}</span><small>{counts.get(path) ?? 0}</small></button>
+          title={path || name} onClick={() => onFolder(path)}><Icon name="folder" /><span className="truncate">{name}</span></button>
+        <span className="directory-row-end">
+          <small>{counts.get(path) ?? 0}</small>
+          {enabled && <button type="button" className="plain-icon directory-add" aria-label={`在 ${name} 下新建文件夹`}
+            title="新建子文件夹" disabled={busy || creatingFolder || path.length >= 159} onClick={() => {
+              setClosed(current => ({ ...current, [path]: false }));
+              setFolderDraft({ parent: path, name: '' });
+            }}><Icon name="plus" /></button>}
+        </span>
       </div>
-      {children.length > 0 && <div className="directory-branch" data-expanded={!isClosed} inert={isClosed}>
-        <div>{children.map(child => branch(child, depth + 1))}</div>
+      {(children.length > 0 || addingHere) && <div className="directory-branch" data-expanded={!isClosed} inert={isClosed}>
+        <div>
+          {addingHere && <form className="directory-folder-form" style={{ '--depth': depth + 1 } as CSSProperties}
+            onSubmit={event => { event.preventDefault(); void submitFolder(); }}
+            onKeyDown={event => {
+              if (event.key === 'Escape' && !creatingFolder) { event.preventDefault(); setFolderDraft(undefined); }
+            }}>
+            <div className="directory-folder-input"><input aria-label="新文件夹名称" placeholder="文件夹名称" autoFocus
+              value={folderDraft.name} disabled={creatingFolder} maxLength={160 - (path ? path.length + 1 : 0)}
+              onChange={event => setFolderDraft({ parent: path, name: event.target.value })} />
+              <button type="submit" className="plain-icon" aria-label="创建文件夹" disabled={creatingFolder || !folderDraft.name.trim()}><Icon name="check" /></button>
+              <button type="button" className="plain-icon" aria-label="取消新建文件夹" disabled={creatingFolder}
+                onClick={() => setFolderDraft(undefined)}><Icon name="close" /></button>
+            </div>
+            {folderDraft.error && <small className="error" role="alert">{folderDraft.error}</small>}
+          </form>}
+          {children.map(child => branch(child, depth + 1))}
+        </div>
       </div>}
     </div>;
   }
@@ -162,7 +207,6 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, enab
         <Icon name={scopeIcons[item]} /><span>{scopeNames[item]}</span><small>{navCounts[item]}</small>
       </button>)}
     </div>
-    <header className="directory-title"><strong>资产库目录</strong>{enabled && <button className="plain-icon" aria-label="新建文件夹" title="新建文件夹" onClick={onFolderAdd}><Icon name="plus" /></button>}</header>
     <div className="directory-tree">{branch('', 0)}</div>
     <details className="directory-tags disclosure">
       <summary>标签与整理</summary>
@@ -176,7 +220,9 @@ interface BrowserProps {
   scope: AssetScope;
   folder: string | null;
   folders: string[];
-  selection?: string;
+  selection: ReadonlySet<string>;
+  directoryVisible: boolean;
+  onOpenDirectory(): void;
   assets: Asset[];
   pending: boolean;
   failures: number;
@@ -189,6 +235,7 @@ interface BrowserProps {
   onFavorite(id: string): void;
   onOpenFolder(path: string): void;
   onPick(asset: Asset, large?: boolean): void;
+  onSelect(assets: Asset[], mode: AssetSelectionMode): void;
   onClearSelection(): void;
   layout: AssetLayout;
   onLayout(layout: AssetLayout): void;
@@ -198,15 +245,44 @@ interface BrowserProps {
   notices: ReactNode;
 }
 
-export function AssetBrowser({ scope, folder, folders, selection, assets, pending, failures, tags, query, clearQuery, filters, onFilters,
-  favorites, onFavorite, onOpenFolder, onPick, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
+export function AssetBrowser({ scope, folder, folders, selection, directoryVisible, onOpenDirectory, assets, pending, failures, tags, query,
+  clearQuery, filters, onFilters, favorites, onFavorite, onOpenFolder, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const folderPointerType = useRef('');
+  const selectionAnchor = useRef<string>(undefined);
   const active = filterKeys.filter(key => isActive(filters, key));
   const parts = folder ? folder.split('/') : [];
-  const breadcrumbs = folder === null ? [{ path: '', name: scopeNames[scope] }] : [
+  const breadcrumbs = [
     { path: '', name: '项目根目录' },
     ...parts.map((name, index) => ({ name, path: parts.slice(0, index + 1).join('/') })),
   ];
+  const count = <span className="badge">{pending ? '…' : assets.length}</span>;
+  const sizeLabel = layout === 'grid' ? '网格大小' : '列表行高';
+
+  function pickAsset(item: Asset, event: MouseEvent) {
+    const additive = event.ctrlKey || event.metaKey;
+    if (event.shiftKey) {
+      const index = assets.findIndex(asset => asset.id === item.id);
+      const anchor = selection.size ? assets.findIndex(asset => asset.id === selectionAnchor.current) : -1;
+      const start = anchor < 0 ? index : anchor;
+      if (anchor < 0) selectionAnchor.current = item.id;
+      onSelect(assets.slice(Math.min(start, index), Math.max(start, index) + 1), additive ? 'add' : 'replace');
+      return;
+    }
+    selectionAnchor.current = item.id;
+    if (additive) onSelect([item], 'toggle');
+    else onPick(item, event.detail === 0);
+  }
+
+  function selectionButton(item: Asset, className: string) {
+    const selected = selection.has(item.id);
+    const label = (selected ? '取消选择 ' : '选择 ') + item.name;
+    return <button type="button" className={className} aria-label={label} title={label} aria-pressed={selected}
+      onDoubleClick={event => event.stopPropagation()} onClick={event => {
+        event.stopPropagation();
+        selectionAnchor.current = item.id;
+        onSelect([item], 'toggle');
+      }}>{selected && <Icon name="check" />}</button>;
+  }
 
   function filterChip(key: string, label: string, removalLabel: string, remove: () => void, color?: string) {
     return <button key={key} type="button" className="filter-chip" aria-label={removalLabel} title={removalLabel} onClick={remove}>
@@ -236,7 +312,10 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
   }
 
   function clearOnBackground(event: MouseEvent<HTMLDivElement>) {
-    if (event.target === event.currentTarget) onClearSelection();
+    if (event.target === event.currentTarget) {
+      selectionAnchor.current = undefined;
+      onClearSelection();
+    }
   }
 
   function folderActivation(path: string) {
@@ -253,9 +332,10 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
   }
 
   function control(key: FilterName, close: () => void, open: boolean) {
-    if (key === 'color') return open && <ColorFilter initialColor={filters.color || '#7aa7ed'} apply={color => {
-      onFilters({ ...filters, color }); close();
-    }} />;
+    if (key === 'color') return open && <ColorFilter initialColor={filters.color || '#7aa7ed'} initialAccuracy={filters.colorAccuracy}
+      apply={(color, colorAccuracy) => {
+        onFilters({ ...filters, color, colorAccuracy }); close();
+      }} />;
     if (key === 'tags') return <div className="filter-options">
       {tags.map(tag => <label key={tag.id}><input type="checkbox" checked={filters.tags.includes(tag.id)} onChange={event => onFilters({
         ...filters, tags: event.target.checked ? [...filters.tags, tag.id] : filters.tags.filter(id => id !== tag.id),
@@ -279,24 +359,27 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
   return <>
     <header className="library-toolbar">
       <div className="library-crumb">
-        <nav className="library-path" aria-label="资源目录路径">{breadcrumbs.map(({ path, name }, index) =>
+        {folder === null ? <button type="button" className="plain library-scope" aria-label={scopeNames[scope]}
+          title="打开资产库目录" aria-controls="asset-directory" aria-expanded={directoryVisible} onClick={onOpenDirectory}>
+          <Icon name={scopeIcons[scope]} /><span className="truncate">{scopeNames[scope]}</span>{count}
+        </button> : <><nav className="library-path" aria-label="资源目录路径">{breadcrumbs.map(({ path, name }, index) =>
           <span className="library-path-segment" key={path}>
             {index > 0 && <span className="muted" aria-hidden="true">/</span>}
             {index === breadcrumbs.length - 1 ? <strong className="truncate" aria-current="page" title={path || name}>{name}</strong>
               : <button type="button" className="plain truncate" title={path || name} onClick={() => onOpenFolder(path)}>{name}</button>}
           </span>)}</nav>
-        <span className="badge">{pending ? '…' : assets.length}</span>
+        {count}</>}
       </div>
       <div className="filterbar" role="group" aria-label="资源筛选">
         {filterKeys.map(key => <ToolPopover key={key} label={filterNames[key]} title={'按' + filterNames[key] + '筛选'}
           selected={isActive(filters, key)} icon={key === 'color' ? 'eye' : undefined}>{(close, open) => control(key, close, open)}</ToolPopover>)}
       </div>
-      <div className="library-view"><ToolPopover label="视图" title="资源视图" icon="grid">{close => <>
+      <div className="library-view"><ToolPopover label="视图" title="资源视图" icon="grid">{() => <>
         <div className="row view-mode">
-          <button aria-pressed={layout === 'grid'} onClick={() => { onLayout('grid'); close(); }}><Icon name="grid" />网格</button>
-          <button aria-pressed={layout === 'list'} onClick={() => { onLayout('list'); close(); }}><Icon name="list" />列表</button>
+          <button aria-pressed={layout === 'grid'} onClick={() => onLayout('grid')}><Icon name="grid" />网格</button>
+          <button aria-pressed={layout === 'list'} onClick={() => onLayout('list')}><Icon name="list" />列表</button>
         </div>
-        <label className="field">缩略图大小<input aria-label="缩略图大小" type="range" min="104" max="272" step="8" value={thumb} onChange={event => onThumb(+event.target.value)} /></label>
+        <label className="field">{sizeLabel}<input aria-label={sizeLabel} type="range" min="104" max="272" step="8" value={thumb} onChange={event => onThumb(+event.target.value)} /></label>
       </>}</ToolPopover></div>
     </header>
     {(active.length > 0 || query.trim()) && <div className="selected-filters" role="group" aria-label="已选筛选条件">
@@ -305,24 +388,44 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
       <button className="clear-filters" onClick={() => { onFilters(blankFilters); clearQuery(); }}>清空筛选</button>
     </div>}
     {notices}
+    {selection.size > 1 && <div className="asset-selection-summary">
+      <span role="status">已选择 {selection.size} 项素材</span>
+      <button className="plain" onClick={() => { selectionAnchor.current = undefined; onClearSelection(); }}>取消多选</button>
+    </div>}
     {pending && <p className="empty-note" role="status">正在匹配主色…</p>}
     {failures > 0 && <p className="empty-note" role="status">{failures} 项素材暂时无法读取主色。</p>}
-    <div className="asset-scroll" ref={scrollRef} onClick={clearOnBackground}>
+    <div className="asset-scroll" ref={scrollRef} style={{ '--thumb': thumb + 'px' } as CSSProperties} onClick={clearOnBackground} onKeyDown={event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+        event.preventDefault();
+        onSelect(assets, 'replace');
+      }
+    }}>
       {layout === 'list' ? <table className="asset-table">
         <thead><tr><th>名称</th><th>格式</th><th>版本</th><th>状态</th><th>负责人</th></tr></thead>
         <tbody>
-          {folders.map(path => <tr key={path}><td colSpan={5}><button className="plain folder-list-button" type="button" {...folderActivation(path)}>
-            <Icon name="folder" />{path.split('/').at(-1)}
-          </button></td></tr>)}
-          {assets.map(item => <tr key={item.id} data-active={selection === item.id} onClick={() => onPick(item)} onDoubleClick={() => onPick(item, true)}>
-            <td><button className="plain asset-list-name" onClick={event => {
-              event.stopPropagation(); onPick(item, event.detail === 0);
-            }}><span className="table-thumb"><img src={item.latest.fileUrl} alt="" loading="lazy" /></span><span className="truncate">{item.name}</span></button></td>
+          {folders.map(path => <tr key={path}>
+            <td><div className="asset-list-controls">
+              <span className="asset-list-selection-spacer" aria-hidden="true" />
+              <button className="plain asset-list-name folder-list-button" type="button" {...folderActivation(path)}>
+                <span className="table-thumb"><Icon name="folder" /></span><span className="truncate">{path.split('/').at(-1)}</span>
+              </button>
+            </div></td>
+            <td colSpan={4} />
+          </tr>)}
+          {assets.map(item => <tr key={item.id} data-asset={item.id} data-active={selection.has(item.id)}
+            onClick={event => pickAsset(item, event)} onDoubleClick={event => {
+              if (!event.shiftKey && !event.ctrlKey && !event.metaKey) onPick(item, true);
+            }}>
+            <td><div className="asset-list-controls">{selectionButton(item, 'asset-selection')}
+              <button className="plain asset-list-name" onClick={event => {
+                event.stopPropagation(); pickAsset(item, event);
+              }}><span className="table-thumb"><img src={item.latest.fileUrl} alt="" loading="lazy" /></span><span className="truncate">{item.name}</span></button>
+            </div></td>
             <td>{mimeNames[item.latest.mime]}</td><td>V{item.latest.ordinal}</td><td><span className="badge">{assetStateLabel(item.latest)}</span></td>
             <td className="truncate" title={item.latest.author}>{item.latest.author}</td>
           </tr>)}
         </tbody>
-      </table> : <div className="asset-gallery" style={{ '--thumb': thumb + 'px' } as CSSProperties} onClick={clearOnBackground}>
+      </table> : <div className="asset-gallery" onClick={clearOnBackground}>
         {folders.map(path => {
           const name = path.split('/').at(-1);
           return <button className="folder-card" key={path} type="button" aria-label={'打开文件夹 ' + name} {...folderActivation(path)}>
@@ -331,16 +434,19 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
           </button>;
         })}
         {assets.map(item => {
-          const marked = favorites.includes(item.id), selected = item.id === selection;
+          const marked = favorites.includes(item.id), selected = selection.has(item.id);
           return <article className="asset-card" key={item.id} data-asset={item.id} data-active={selected} tabIndex={0} aria-label={item.name}
             draggable onDragStart={event => event.dataTransfer.setData('application/x-gamesparker-ref', JSON.stringify({ assetId: item.id, versionId: item.latest.id }))}
-            onClick={() => onPick(item)} onDoubleClick={() => onPick(item, true)} onKeyDown={event => {
-              if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onPick(item, true); }
+            onClick={event => pickAsset(item, event)} onDoubleClick={event => {
+              if (!event.shiftKey && !event.ctrlKey && !event.metaKey) onPick(item, true);
+            }} onKeyDown={event => {
+              if (event.target !== event.currentTarget) return;
+              if (event.key === 'Enter') { event.preventDefault(); onPick(item, true); }
+              if (event.key === ' ') { event.preventDefault(); selectionAnchor.current = item.id; onSelect([item], 'toggle'); }
             }}>
             <div className="thumbnail checker"><img src={item.latest.fileUrl} alt="" loading="lazy" draggable={false} />
               <small className="thumb-format">{mimeNames[item.latest.mime]}</small><small className="thumb-version">V{item.latest.ordinal}</small>
-              {selected && <button type="button" className="thumb-selection" aria-label="取消选择" title="取消选择"
-                onClick={event => { event.stopPropagation(); onClearSelection(); }}><Icon name="check" /></button>}
+              {selectionButton(item, 'asset-selection thumb-selection')}
               <div className="card-actions">
                 <button className="plain-icon" data-marked={marked} aria-pressed={marked} aria-label={marked ? '取消收藏' : '收藏'}
                   onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onFavorite(item.id); }}><Icon name="bookmark" /></button>

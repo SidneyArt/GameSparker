@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { Comment, Region, Version } from '../shared/contracts.ts';
+import { SequencePreview, sequenceFrameCounts } from './sequence-preview.tsx';
 import { Icon } from './workspace-chrome.tsx';
 
 interface Props {
@@ -69,6 +70,7 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
   const [draft, setDraft] = useState<Region | null>(null);
   const [channel, setChannel] = useState('RGBA');
   const [backdrop, setBackdrop] = useState('checker');
+  const [sequenceOpen, setSequenceOpen] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const drag = useRef<{ mode: 'draw' | 'pan'; x: number; y: number; moved: boolean } | null>(null);
@@ -76,7 +78,7 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
   const selectedComment = comments.find(comment => comment.id === highlighted && comment.region);
   const popup = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { setDrawing(false); setDraft(null); setChannel('RGBA'); setView(fittedView); }, [version.id]);
+  useEffect(() => { setDrawing(false); setDraft(null); setChannel('RGBA'); setView(fittedView); setSequenceOpen(false); }, [version.id]);
   useEffect(() => {
     const area = stage.current, panel = popup.current;
     const anchor = selectedComment && frame.current?.querySelector(`[data-comment-id="${selectedComment.id}"]`);
@@ -138,6 +140,7 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
       } };
     });
   }
+  const frameCounts = sequenceFrameCounts(version);
 
   if (comparing) return <VersionComparison key={version.id + comparing.id} left={version} right={comparing} versions={versions}
     exit={onExitCompare} restore={onRestoreVersion} busy={busy} />;
@@ -161,6 +164,9 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
         <div className="channel-buttons" role="group" aria-label="图像通道">{['RGBA', 'R', 'G', 'B', 'A'].map(item =>
           <button key={item} aria-label={item} data-channel={item} aria-pressed={channel === item} onClick={() => setChannel(item)}>
             {item === 'RGBA' ? <><span className="red">R</span><span className="green">G</span><span className="blue">B</span>A</> : item}</button>)}</div>
+        {frameCounts.length > 0 && <button type="button" className="outline-control" aria-haspopup="dialog" onClick={() => setSequenceOpen(true)}>
+          <Icon name="play" />序列帧预览
+        </button>}
       </div>
       {!readOnly && <button className="outline-control edge" aria-pressed={drawing} onClick={() => { setDrawing(!drawing); highlight(null); }}>
         <Icon name="square" />{drawing ? '退出框选' : '框选批注'}
@@ -187,5 +193,7 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
       {selectedComment && !drawing && <div ref={popup} role="tooltip" className="comment-tip" style={{ left: tip.x, top: Math.max(8, tip.y), visibility: tip.visible ? 'visible' : 'hidden' }}>{selectedComment.text}</div>}
     </div>
     <footer className="preview-foot">{version.width} × {version.height} <span>滚轮缩放 · 拖动平移</span></footer>
+    {sequenceOpen && frameCounts.length > 0 && <SequencePreview version={version} counts={frameCounts} backdrop={backdrop}
+      close={() => setSequenceOpen(false)} />}
   </>;
 }
