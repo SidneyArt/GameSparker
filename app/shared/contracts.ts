@@ -77,6 +77,7 @@ export interface Version {
   author: string;
   note: string;
   reviewState?: ReviewState | null;
+  source?: { projectId: string; assetId: string; versionId: string; packageSha256: string } | null;
   createdAt: string;
   fileUrl: string;
 }
@@ -117,6 +118,27 @@ export interface Comment {
 export interface Reference {
   assetId: string;
   versionId: string;
+}
+
+export interface PackagePlanEntry {
+  sourceVersionId: string;
+  sourceName: string;
+  name: string;
+  width: number;
+  height: number;
+}
+
+export interface PackagePlan {
+  sourceProjectId: string;
+  folder: string;
+  confirmation: string;
+  entries: PackagePlanEntry[];
+}
+
+export interface ImportedPackage {
+  sourceProjectId: string;
+  packageSha256: string;
+  drafts: Array<Reference & PackagePlanEntry>;
 }
 
 export interface ReviewOutcome {

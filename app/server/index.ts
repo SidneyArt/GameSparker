@@ -11,12 +11,13 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { protect, requireProject } from './access.ts';
 import { AgentWorker, createConversation, enqueueRun, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
+import { maxDeliveryAssets, maxPackageInputBytes, planAssetPackage, readAssetPackage } from './asset-package.ts';
 import { AppError, readConfig } from './config.ts';
 import { openDatabase, transaction } from './database.ts';
 import { createDelivery, deliveryFor, deliveryZip, godotVersion, listDeliveries, verifyDelivery } from './delivery.ts';
 import { FileObjects, maxImageBytes } from './files.ts';
 import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-task.ts';
-import { addComment, commentsFor, createProject, folderPath, gallery, identifier, loadVersion, projectsFor, publishVersion,
+import { addComment, commentsFor, createProject, folderPath, gallery, identifier, importAssetPackage, loadVersion, projectsFor, publishVersion,
   recordFolders, regionSchema, replaceTags, saveImage, versionsFor } from './library.ts';
 import { checkModel } from './model.ts';
 import { listReviews, reviewAction } from './reviews.ts';
@@ -52,6 +53,7 @@ app.setErrorHandler((error, _request, reply) => {
 app.addContentTypeParser(['image/png', 'image/jpeg', 'image/webp', 'application/octet-stream'], {
   parseAs: 'buffer', bodyLimit: maxImageBytes,
 }, (_request, body, done) => done(null, body));
+app.addContentTypeParser('application/zip', { parseAs: 'buffer', bodyLimit: maxPackageInputBytes }, (_request, body, done) => done(null, body));
 
 async function project(request: FastifyRequest, role?: Role) {
   const projectId = z.object({ projectId: identifier }).parse(request.params).projectId;
@@ -215,6 +217,7 @@ app.patch(path, async request => {
   const { id } = await project(request, 'owner');
   const update = z.object({ name: text(100).optional(), description: z.string().max(4000).optional(), folder: folderPath.optional() }).parse(request.body);
   await transaction(db, async tx => {
+    await tx.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [id]);
     if (update.folder) await recordFolders(tx, id, update.folder);
     const result = await tx.query(`UPDATE assets SET name=COALESCE($3,name),description=COALESCE($4,description),folder=COALESCE($5,folder),updated_at=now()
       WHERE id=$1 AND project_id=$2`, [idParam(request, 'assetId'), id, update.name, update.description, update.folder]);
@@ -324,10 +327,28 @@ app.post(runPath + '/save', async request => {
 });
 
 const deliveriesPath = '/api/projects/:projectId/deliveries';
+const packagePath = '/api/projects/:projectId/import-package';
+const packageQuery = z.object({ folder: folderPath.default('imports') });
+function packageBody(request: FastifyRequest) {
+  if (!Buffer.isBuffer(request.body) || request.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/zip') {
+    throw new AppError(415, '请选择 GameSparker 交付 ZIP。');
+  }
+  return readAssetPackage(request.body);
+}
+app.post(packagePath + '/check', { bodyLimit: maxPackageInputBytes }, async request => {
+  const { id } = await project(request, 'owner');
+  const { folder } = packageQuery.parse(request.query);
+  return planAssetPackage(db, id, folder, await packageBody(request));
+});
+app.post(packagePath, { bodyLimit: maxPackageInputBytes }, async (request, reply) => {
+  const { id } = await project(request, 'owner');
+  const { folder, operationId, confirmation } = packageQuery.extend({ operationId: identifier, confirmation: z.string().regex(/^[a-f0-9]{64}$/) }).parse(request.query);
+  return reply.code(201).send(await importAssetPackage(db, files, id, request.login, await packageBody(request), folder, operationId, confirmation, Boolean(config.vision)));
+});
 app.get(deliveriesPath, async request => listDeliveries(db, (await project(request)).id));
 app.post(deliveriesPath, async request => {
   const access = await project(request, 'owner');
-  const { id, references } = z.object({ id: identifier, references: z.array(reference).min(1).max(30) }).parse(request.body);
+  const { id, references } = z.object({ id: identifier, references: z.array(reference).min(1).max(maxDeliveryAssets) }).parse(request.body);
   return createDelivery(db, access.id, request.login, id, references);
 });
 app.get(deliveriesPath + '/:deliveryId/zip', async (request, reply) => {

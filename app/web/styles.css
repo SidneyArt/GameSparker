@@ -222,6 +222,9 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: 12px; }
 .receipt-list article[data-active='true'] { border-color: var(--blue); }
 .modal-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: #0a0b10b9; }
 .modal { width: min(440px, calc(100% - 24px)); border-radius: 13px; border: 1px solid var(--line); background: var(--panel); padding: 14px; }
+.package-preview { display: grid; gap: 6px; max-height: 40vh; overflow: auto; padding-left: 20px; }
+.package-preview li { overflow-wrap: anywhere; }
+.package-rename { display: block; }
 .project-options { display: grid; margin-block: 7px; gap: 5px; }
 .project-options button { text-align: left; }
 

@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { strToU8, zipSync } from 'fflate';
+import { deliverySchema, godotAssetPath, maxDeliveryBytes } from './asset-package.ts';
+import type { DeliveryManifest } from './asset-package.ts';
 import type { Config } from './config.ts';
 import { AppError } from './config.ts';
 import type { Executor } from './database.ts';
@@ -12,24 +14,6 @@ import type { FileObjects } from './files.ts';
 import type { Reference } from '../shared/contracts.ts';
 
 const exec = promisify(execFile);
-const maximumDeliveryBytes = 64 * 1024 ** 2;
-
-export interface DeliveryAsset extends Reference {
-  name: string;
-  ordinal: number;
-  path: string;
-  sha256: string;
-  bytes: number;
-  width: number;
-  height: number;
-}
-
-interface DeliveryManifest {
-  schema: 'gamesparker.godot.delivery.v1';
-  projectId: string;
-  assets: DeliveryAsset[];
-}
-
 interface Receipt {
   id: string;
   manifest: DeliveryManifest;
@@ -53,12 +37,12 @@ export async function createDelivery(db: Executor, projectId: string, actor: str
   const assets = await Promise.all(references.map(async ref => {
     const { name, version } = await loadVersion(db, projectId, ref);
     if (version.state !== 'published' || version.mime !== 'image/png') throw new AppError(409, '请选择已确认入库的 PNG 版本。');
-    return { ...ref, name, ordinal: version.ordinal, path: `assets/gamesparker/${ref.assetId}/texture.png`,
+    return { ...ref, name, ordinal: version.ordinal, path: godotAssetPath(ref.assetId),
       sha256: version.sha256, bytes: version.bytes, width: version.width, height: version.height };
   }));
   if (new Set(assets.map(asset => asset.path)).size !== assets.length) throw new AppError(400, '一次交付中，每个素材只能选择一个版本。');
-  if (assets.reduce((size, asset) => size + asset.bytes, 0) > maximumDeliveryBytes) throw new AppError(413, '一份交付包的原图合计上限为 64 MiB。');
-  const manifest: DeliveryManifest = { schema: 'gamesparker.godot.delivery.v1', projectId, assets };
+  if (assets.reduce((size, asset) => size + asset.bytes, 0) > maxDeliveryBytes) throw new AppError(413, '一份交付包的原图合计上限为 64 MiB。');
+  const manifest: DeliveryManifest = { schema: deliverySchema, projectId, assets };
   const inserted = await db.query<Receipt>(`INSERT INTO deliveries(id,project_id,actor,manifest) VALUES ($1,$2,$3,$4)
     ON CONFLICT (id) DO NOTHING RETURNING ${pickDelivery}`, [id, projectId, actor, manifest]);
   if (inserted.rows[0]) return inserted.rows[0];
@@ -68,7 +52,7 @@ export async function createDelivery(db: Executor, projectId: string, actor: str
   return replay;
 }
 
-async function readDeliveryImage(files: FileObjects, asset: DeliveryAsset) {
+async function readDeliveryImage(files: FileObjects, asset: DeliveryManifest['assets'][number]) {
   const bytes = await files.read(asset.sha256);
   if (sha256(bytes) !== asset.sha256) throw new AppError(409, '交付原图与记录的哈希不匹配。');
   return bytes;
@@ -98,7 +82,7 @@ export async function verifyDelivery(db: Executor, files: FileObjects, config: C
     }
     await writeFile(join(directory, 'manifest.json'), JSON.stringify(receipt.manifest));
     for (const asset of receipt.manifest.assets) {
-      if (asset.path !== `assets/gamesparker/${asset.assetId}/texture.png`) throw new Error('Invalid Godot delivery path.');
+      if (asset.path !== godotAssetPath(asset.assetId)) throw new Error('Invalid Godot delivery path.');
       const path = join(directory, asset.path);
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, await readDeliveryImage(files, asset));
