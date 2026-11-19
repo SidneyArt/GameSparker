@@ -281,7 +281,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
     setView(next); setLarge(false); setPreviewFromReview(false); setDirectoryDrawer(false); setDetailsDrawer(false);
   }
   function showReview(versionId: string) { setReviewFocus(versionId); navigate('reviews'); }
-  function showDelivery(id: string) {
+  function showDelivery(id?: string) {
     setDeliveryFocus(id); navigate('delivery');
     void refresh().catch(cause => setError(describeError(cause)));
   }
@@ -409,7 +409,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
         <div className="tabstrip">{viewTabs.map(([key, icon, label]) => {
           const active = (previewFromReview ? 'reviews' : view) === key;
           return <button key={key} aria-label={label} aria-current={active ? 'page' : undefined} data-active={active}
-            onClick={() => navigate(key)}><Icon name={icon} /><span>{label}</span></button>;
+            onClick={() => key === 'delivery' ? showDelivery() : navigate(key)}><Icon name={icon} /><span>{label}</span></button>;
         })}</div>
         <label className="search-box"><Icon name="search" /><input ref={searchInput} type="search" aria-label="搜索资源"
           placeholder="搜索资产、标签…" value={query} onChange={event => {
@@ -459,9 +459,9 @@ export function Workspace({ project, projects, runner, choose, create, help, can
       </div>}
       <div className="workspace-scene" key={view === 'assets' ? (large ? 'preview' : 'library') : view}>
       {view === 'reviews' ? <Reviews project={project} focusId={reviewFocus} detailTarget={reviewDetail} onShowDetails={showDetails} readOnly={readOnly}
-        onInspect={ref => open(ref, true, 'comments')} onDelivery={showDelivery} onRequestReview={canConfirm ? openReview : undefined} />
+        onInspect={ref => open(ref, true, 'comments')} onDelivery={showDelivery} onRequestReview={canConfirm && !version?.reviewState ? openReview : undefined} />
         : view === 'delivery' ? <Deliveries project={project} assets={gallery.assets} focusId={deliveryFocus} readOnly={readOnly}
-          onImport={editable ? () => packageInput.current?.click() : undefined} /> : large ? asset && version ? <>
+          onInspect={ref => open(ref, false, 'versions')} onImport={editable ? () => packageInput.current?.click() : undefined} /> : large ? asset && version ? <>
         <header className="gallery-heading">
           <button className="outline-control" onClick={closePreview}><Icon name="arrow" className="back-arrow" />{previewFromReview ? '返回评审' : '返回资产库'}</button>
           <div className="preview-identity"><strong className="truncate" title={asset.name}>{asset.name}</strong>

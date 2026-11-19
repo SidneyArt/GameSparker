@@ -155,7 +155,11 @@ try {
   assert.equal(history[1].sha256, sha(candidate));
   await owner.call(version(second) + '/review', { body: { action: 'pending', note: '已按反馈调整。', reviewer: reviewerLogin } });
   const approved = await reviewer.call(version(second) + '/review', { body: { action: 'approved', note: '确认通过。' } });
-  const delivery = root + '/deliveries/' + approved.deliveryId;
+  assert.equal(approved.deliveryId, null);
+  assert.equal((await owner.call(root + '/deliveries')).length, 0);
+  assert.equal((await owner.call(version(second) + '/publish', { body: {} })).version.state, 'published');
+  const [receipt] = await owner.call(root + '/deliveries');
+  const delivery = root + '/deliveries/' + receipt.id;
   const verified = await owner.call(delivery + '/verify', { body: {} });
   assert.equal(verified.engineCheck.count, 1);
   const zip = unzipSync(await reviewer.call(delivery + '/zip', { binary: true }));
