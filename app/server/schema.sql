@@ -169,8 +169,12 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_task jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_generation jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_model text;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_preferences jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_model text;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_codex_preferences jsonb;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_connection text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pi_session text;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pi_connection text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_thread text;
 
 DO $$

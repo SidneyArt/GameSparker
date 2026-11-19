@@ -11,6 +11,7 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { protect, requireProject } from './access.ts';
 import { AgentWorker, createConversation, enqueueRun, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
+import { AgentSettings, agentConnectionSchema, modelProbeSchema } from './agent-settings.ts';
 import { maxDeliveryAssets, maxPackageInputBytes, planAssetPackage, readAssetPackage } from './asset-package.ts';
 import { AppError, readConfig } from './config.ts';
 import { openDatabase, transaction } from './database.ts';
@@ -19,7 +20,7 @@ import { FileObjects, maxImageBytes } from './files.ts';
 import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-task.ts';
 import { addComment, commentsFor, createProject, folderPath, gallery, identifier, importAssetPackage, loadVersion, projectsFor,
   recordFolders, regionSchema, replaceTags, saveImage, updateAsset, versionsFor } from './library.ts';
-import { checkModel } from './model.ts';
+import { checkModel, listModels } from './model.ts';
 import { listReviews, publishVersion, reviewAction } from './reviews.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
@@ -31,13 +32,18 @@ const config = readConfig(process.env);
 await mkdir(config.dataDir, { recursive: true, mode: 0o700 });
 const files = new FileObjects(join(config.dataDir, 'objects'), Boolean(config.trial));
 const db = await openDatabase(config.databaseUrl);
+const agentSettings = new AgentSettings(config);
+await agentSettings.load();
 const releaseTrialWorker = config.trial ? await holdTrialWorker(db) : undefined;
 const app = Fastify({ logger: true, disableRequestLogging: true, bodyLimit: 512 * 1024, trustProxy: false,
   ...(config.trial ? { requestTimeout: 45_000, connectionTimeout: 60_000 } : {}) });
 const report = (error: unknown) => app.log.error({ err: error });
-const agents = new AgentWorker(db, files, config, report);
+const agents = new AgentWorker(db, files, config, agentSettings, report);
 const runner = z.enum(['pi', 'pi-local', 'codex']);
 const codexModel = z.string().trim().min(1).max(160).nullable();
+const codexOption = z.string().regex(/^[a-z0-9_-]{1,64}$/i).nullable();
+const codexPreferences = z.object({ effort: codexOption, serviceTier: codexOption }).nullable();
+const connectionParams = z.object({ runner: z.enum(['pi', 'pi-local']) });
 const text = (maximum: number) => z.string().trim().min(1).max(maximum);
 const reference = z.object({ assetId: identifier, versionId: identifier });
 
@@ -47,7 +53,8 @@ app.addHook('onSend', async (request, reply) => {
   reply.header('X-Content-Type-Options', 'nosniff');
   reply.header('Referrer-Policy', 'same-origin');
   reply.header('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'");
-  if (config.trial && request.routeOptions.url?.startsWith('/api/')) reply.header('Cache-Control', 'private, no-store');
+  const route = request.routeOptions.url;
+  if (route?.startsWith('/api/agent-settings') || (config.trial && route?.startsWith('/api/'))) reply.header('Cache-Control', 'private, no-store');
 });
 app.setErrorHandler((error, _request, reply) => {
   if (error instanceof z.ZodError) return reply.code(400).send({ error: `输入无效。${error.issues[0]?.message ?? ''}` });
@@ -102,7 +109,7 @@ function checkCapabilities() {
     try { if (probe && await probe()) return { available: true, detail: confirmed, model }; } catch { /* Reviewed independently. */ }
     return { available: false, detail: unavailable, model };
   };
-  const pi = config.pi, local = config.piLocal, vision = config.vision;
+  const pi = agentSettings.model('pi'), local = agentSettings.model('pi-local'), vision = config.vision;
   const imageModel = config.imageLocalUrl;
   const localImage = (imageModel ? checkImageWorker(imageModel).catch(() => null) : Promise.resolve(null))
     .then(model => ({ available: Boolean(model), detail: model ? '图像模型可用' : '图像模型未就绪', model: model ?? undefined }));
@@ -127,6 +134,44 @@ function checkCapabilities() {
   return value;
 }
 app.get('/api/capabilities', checkCapabilities);
+
+function settingsOwner(request: FastifyRequest) {
+  if (config.trial || request.login !== config.owner) throw new AppError(403, '只有私有工作区管理员可以配置 Agent 接入。');
+}
+
+app.get('/api/agent-settings', request => { settingsOwner(request); return agentSettings.publicSettings(); });
+app.post('/api/agent-settings/:runner/models', async request => {
+  settingsOwner(request);
+  const { runner } = connectionParams.parse(request.params);
+  return listModels(agentSettings.credentials(runner, modelProbeSchema.parse(request.body)));
+});
+app.put('/api/agent-settings/:runner', async request => {
+  settingsOwner(request);
+  const { runner } = connectionParams.parse(request.params);
+  const settings = await agentSettings.change(runner, agentConnectionSchema.parse(request.body));
+  capabilities = undefined;
+  return settings;
+});
+app.delete('/api/agent-settings/:runner', async request => {
+  settingsOwner(request);
+  const { runner } = connectionParams.parse(request.params);
+  const settings = await agentSettings.change(runner, null);
+  capabilities = undefined;
+  return settings;
+});
+app.get('/api/agent-settings/codex-login', request => {
+  settingsOwner(request);
+  capabilities = undefined;
+  return agents.codexBinding();
+});
+app.post('/api/agent-settings/codex-login', request => {
+  settingsOwner(request);
+  return agents.startCodexLogin();
+});
+app.delete('/api/agent-settings/codex-login', request => {
+  settingsOwner(request);
+  return agents.cancelCodexLogin();
+});
 
 app.post('/api/projects', async (request, reply) => {
   if (config.trial || request.login !== config.owner) throw new AppError(403, '当前账号无法新建项目。');
@@ -282,19 +327,21 @@ const conversations = '/api/projects/:projectId/conversations';
 app.get(conversations, async request => listConversations(db, (await project(request)).id, request.login));
 app.post(conversations, async request => {
   const { id } = await project(request, 'owner');
-  const input = z.object({ runner, codexModel: codexModel.optional() }).parse(request.body);
-  return createConversation(db, id, request.login, input.runner, input.codexModel);
+  const input = z.object({ runner, codexModel: codexModel.optional(), codexPreferences: codexPreferences.optional() }).parse(request.body);
+  return createConversation(db, id, request.login, input.runner, input.codexModel, input.codexPreferences);
 });
 app.patch(conversations + '/:conversationId', async request => {
   const { id } = await project(request, 'owner');
-  const patch = z.object({ runner: runner.optional(), codexModel: codexModel.optional(), draft: z.string().max(8000).optional(), archived: z.boolean().optional() }).parse(request.body);
+  const patch = z.object({ runner: runner.optional(), codexModel: codexModel.optional(), codexPreferences: codexPreferences.optional(),
+    draft: z.string().max(8000).optional(), archived: z.boolean().optional() }).parse(request.body);
   return updateConversation(db, id, request.login, idParam(request, 'conversationId'), patch);
 });
 app.get(conversations + '/:conversationId/runs', async request => listRuns(db, (await project(request)).id, request.login, idParam(request, 'conversationId')));
 app.post(conversations + '/:conversationId/runs', async (request, reply) => {
   const { id } = await project(request, 'owner');
   const input = z.object({ id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional() }).parse(request.body);
-  return reply.code(202).send(await enqueueRun(db, id, request.login, idParam(request, 'conversationId'), input.id, input.prompt, input.references, input.imageTask, config));
+  return reply.code(202).send(await enqueueRun(db, id, request.login, idParam(request, 'conversationId'), input.id, input.prompt,
+    input.references, input.imageTask, config, agentSettings));
 });
 const runPath = '/api/projects/:projectId/runs/:runId';
 app.get(runPath, async request => getRun(db, (await project(request)).id, request.login, idParam(request, 'runId')));

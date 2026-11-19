@@ -2,16 +2,23 @@ import { z } from 'zod';
 import { AppError } from './config.ts';
 import type { ModelConfig } from './config.ts';
 
-function headers(model: ModelConfig) {
+function headers(model: Pick<ModelConfig, 'key'>) {
   return { 'Content-Type': 'application/json', ...(model.key ? { Authorization: `Bearer ${model.key}` } : {}) };
 }
 
-export async function checkModel(model: ModelConfig) {
-  const response = await fetch(model.url + '/models', { headers: headers(model), signal: AbortSignal.timeout(5000) });
-  if (!response.ok) return false;
-  const listed = z.object({ data: z.array(z.object({ id: z.string() })) }).parse(await response.json());
-  return listed.data.some(item => item.id === model.model);
+export async function listModels(model: Pick<ModelConfig, 'url' | 'key'>) {
+  let response: Response;
+  try {
+    response = await fetch(model.url + '/models', { headers: headers(model), signal: AbortSignal.timeout(6000), redirect: 'error' });
+  } catch { throw new AppError(502, '无法连接模型服务，请检查 API 地址。'); }
+  if (response.status === 401 || response.status === 403) throw new AppError(400, '模型服务拒绝访问，请检查 API Key。');
+  if (!response.ok) throw new AppError(502, `模型列表请求失败（HTTP ${response.status}）。`);
+  const listed = z.object({ data: z.array(z.object({ id: z.string().min(1).max(240) })) }).safeParse(await response.json().catch(() => null));
+  if (!listed.success) throw new AppError(502, '模型服务未返回 OpenAI 兼容的模型列表。');
+  return [...new Set(listed.data.data.map(item => item.id))].sort();
 }
+
+export async function checkModel(model: ModelConfig) { return (await listModels(model)).includes(model.model); }
 
 export async function imagePromptInEnglish(model: ModelConfig, prompt: string, signal: AbortSignal) {
   const response = await fetch(model.url + '/chat/completions', {

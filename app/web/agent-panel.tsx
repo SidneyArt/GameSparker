@@ -1,9 +1,10 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
 import { iconTemplate } from '../shared/contracts.ts';
-import type { AgentRun, Capabilities, Conversation, ImageTask, Project, Reference, Runner, WorkspaceAction } from '../shared/contracts.ts';
+import type { AgentRun, Capabilities, CodexPreferences, Conversation, ImageTask, Project, Reference, Runner, WorkspaceAction } from '../shared/contracts.ts';
 import { api, describeError, json, operationId } from './api.ts';
 import { Brand } from './brand.tsx';
+import { effortNames } from './agent-settings.tsx';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 
 export interface ComposerReference extends Reference { name: string; ordinal: number; preview: string; count: number }
@@ -13,6 +14,7 @@ export interface AgentSessionControls { newSession(): void }
 interface Props {
   project: Project;
   defaultRunner: Runner;
+  capabilitiesRevision: number;
   references: ComposerReference[];
   selected: ComposerReference | null;
   onReference(ref: ComposerReference): void;
@@ -35,13 +37,15 @@ interface Props {
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
 const runnerNames: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '内置 Agent', codex: 'Codex' };
 const imageBackends = { codex: 'Codex Image', local: 'Stable Diffusion v1.5' };
+const speedNames: Record<string, string> = { fast: '快速', priority: '快速', ultrafast: '极速' };
 
-export function AgentPanel({ project, defaultRunner, references, selected, onReference, onRemove, onInspect, onSaved, onWorkspaceAction, folder, suggestion, onDropReference,
+export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, selected, onReference, onRemove, onInspect, onSaved, onWorkspaceAction, folder, suggestion, onDropReference,
   controls, history, setHistory, hidden, resizer, readOnly, trial }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
   const [runner, setRunner] = useState(defaultRunner);
   const [codexModel, setCodexModel] = useState<string | null>(null);
+  const [codexPreferences, setCodexPreferences] = useState<CodexPreferences | null>(null);
   const [draft, setDraft] = useState('');
   const [imageTask, setImageTask] = useState<ImageTask | null>(null);
   const [caps, setCaps] = useState<Capabilities>();
@@ -66,6 +70,9 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
   const piModels: Array<'pi' | 'pi-local'> = trial ? ['pi-local'] : ['pi', 'pi-local'];
   const defaultPi = caps?.pi.available ? 'pi' : caps?.['pi-local'].available ? 'pi-local' : defaultRunner === 'codex' ? 'pi' : defaultRunner;
   const codexModels = caps?.codex.models ?? [];
+  const codexChoice = codexModels.find(model => model.id === (codexModel ?? caps?.codex.model));
+  const codexEfforts = codexChoice?.efforts ?? [];
+  const codexTiers = (codexChoice?.serviceTiers ?? []).filter(tier => tier.id !== 'default');
 
   function openTemplate(mode: ImageTask['mode']) {
     setImageTask(current => ({
@@ -87,7 +94,7 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
     void api<Capabilities>('/capabilities', { signal: controller.signal }).then(setCaps)
       .catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); });
     return () => controller.abort();
-  }, [endpoint, project.role, readOnly]);
+  }, [endpoint, project.role, readOnly, capabilitiesRevision]);
   useEffect(() => {
     if (templateOpen && !disabled) composerInput.current?.focus();
   }, [templateOpen, disabled]);
@@ -99,7 +106,10 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
       if (!live) return;
       setConversations(list);
       const first = list.find(item => !item.archived);
-      if (first) { setConversation(first); setRunner(first.runner); setCodexModel(first.codexModel ?? null); setDraft(first.draft); }
+      if (first) {
+        setConversation(first); setRunner(first.runner); setCodexModel(first.codexModel ?? null);
+        setCodexPreferences(first.codexPreferences ?? null); setDraft(first.draft);
+      }
     }).catch(cause => { if (live) setError(describeError(cause)); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
@@ -141,12 +151,13 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
 
   function select(item: Conversation) {
     if (conversation?.id !== item.id) {
-      setRunner(item.runner); setCodexModel(item.codexModel ?? null); setDraft(item.draft); setRuns([]); setImageTask(null);
+      setRunner(item.runner); setCodexModel(item.codexModel ?? null); setCodexPreferences(item.codexPreferences ?? null);
+      setDraft(item.draft); setRuns([]); setImageTask(null);
     }
     setConversation(item); setHistory(false);
   }
   async function create() {
-    const item = await api<Conversation>(endpoint + '/conversations', json('POST', { runner, codexModel }));
+    const item = await api<Conversation>(endpoint + '/conversations', json('POST', { runner, codexModel, codexPreferences }));
     setConversations(rows => [item, ...rows]); select(item); return item;
   }
   async function createNew() {
@@ -157,15 +168,16 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
     finally { setBusy(false); }
   }
   useImperativeHandle(controls, () => ({ newSession: () => void createNew() }));
-  async function switchRunner(next: Runner, model = codexModel) {
-    if (!conversation) { setRunner(next); setCodexModel(model); return; }
+  async function switchRunner(next: Runner, model = codexModel, preferences = codexPreferences) {
+    if (!conversation) { setRunner(next); setCodexModel(model); setCodexPreferences(preferences); return; }
     setBusy(true); setError('');
     try {
-      const updated = await api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', { runner: next, codexModel: model }));
+      const updated = await api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', { runner: next, codexModel: model, codexPreferences: preferences }));
       setConversation(updated);
       setConversations(items => items.map(item => item.id === updated.id ? updated : item));
       setRunner(next);
       setCodexModel(updated.codexModel ?? null);
+      setCodexPreferences(updated.codexPreferences ?? null);
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
@@ -300,12 +312,25 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
               onChange={event => void switchRunner(event.target.value === 'codex' ? 'codex' : defaultPi)}>
               <option value="pi">内置 Agent</option>{!trial && <option value="codex" disabled={caps?.codex.available === false}>Codex</option>}
             </select>
-            {runner === 'codex' ? <select aria-label="模型" value={codexModel ?? ''} disabled={selectionDisabled || !caps?.codex.available}
-              onChange={event => void switchRunner('codex', event.target.value || null)}>
+            {runner === 'codex' ? <><select aria-label="模型" value={codexModel ?? ''} disabled={selectionDisabled || !caps?.codex.available}
+              onChange={event => void switchRunner('codex', event.target.value || null, { effort: null, serviceTier: null })}>
               <option value="">{caps?.codex.model ? `默认 · ${caps.codex.model}` : 'Codex 默认模型'}</option>
               {codexModel && !codexModels.some(model => model.id === codexModel) && <option value={codexModel} disabled>{codexModel}</option>}
               {codexModels.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
-            </select> : <select aria-label="模型" value={runner} disabled={selectionDisabled || !caps}
+            </select>
+            <select aria-label="Codex 推理强度" value={codexPreferences?.effort ?? ''} disabled={selectionDisabled || !codexEfforts.length}
+              onChange={event => void switchRunner('codex', codexModel, { effort: event.target.value || null, serviceTier: codexPreferences?.serviceTier ?? null })}>
+              <option value="">推理 · 默认</option>
+              {codexPreferences?.effort && !codexEfforts.includes(codexPreferences.effort) && <option value={codexPreferences.effort} disabled>推理 · 已不可用</option>}
+              {codexEfforts.map(effort => <option key={effort} value={effort}>推理 · {effortNames[effort] ?? effort}</option>)}
+            </select>
+            <select aria-label="Codex 速度" value={codexPreferences?.serviceTier ?? ''} disabled={selectionDisabled || !codexChoice}
+              onChange={event => void switchRunner('codex', codexModel, { effort: codexPreferences?.effort ?? null, serviceTier: event.target.value || null })}>
+              <option value="">速度 · 默认</option><option value="default">速度 · 标准</option>
+              {codexPreferences?.serviceTier && codexPreferences.serviceTier !== 'default' && !codexTiers.some(tier => tier.id === codexPreferences.serviceTier) &&
+                <option value={codexPreferences.serviceTier} disabled>速度 · 已不可用</option>}
+              {codexTiers.map(tier => <option key={tier.id} value={tier.id}>速度 · {speedNames[tier.id] ?? tier.name}</option>)}
+            </select></> : <select aria-label="模型" value={runner} disabled={selectionDisabled || !caps}
               onChange={event => void switchRunner(event.target.value as Runner)}>
               {piModels.filter(model => model === runner || caps?.[model].model).map(model =>
                 <option key={model} value={model} disabled={caps?.[model].available === false}>{caps?.[model].model ?? '默认模型'}</option>)}

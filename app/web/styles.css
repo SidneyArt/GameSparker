@@ -90,6 +90,27 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: 12px; }
 
 .modal-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: #0a0b10b9; }
 .modal { width: min(440px, calc(100% - 24px)); border-radius: 13px; border: 1px solid var(--line); background: var(--panel); padding: 14px; }
+.agent-settings-dialog { width: min(720px, calc(100% - 28px)); max-height: calc(100dvh - 36px); padding: 0;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); }
+.agent-settings-dialog::backdrop { background: #0a0b10b9; }
+.agent-settings-dialog > p { padding: 20px; }
+.agent-settings-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px;
+  border-bottom: 1px solid var(--line); background: var(--base); }
+.agent-settings-title button { min-width: 32px; }
+.agent-settings-content { display: grid; grid-template-columns: 156px minmax(0, 1fr); }
+.agent-settings-content nav { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 12px 10px;
+  border-right: 1px solid var(--line); background: #20242c; }
+.agent-settings-content nav button { text-align: left; background: transparent; }
+.agent-settings-content nav button[aria-current] { background: var(--active); }
+.agent-settings-panel { padding: 18px 20px 20px; }
+.connection-form { display: grid; gap: 12px; }
+.connection-form :is(input:not([type='checkbox']), select) { width: 100%; }
+.agent-setting-check { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+.model-setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.agent-setting-columns { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.agent-settings-actions { margin-top: 4px; }
+.agent-device { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.agent-device code { padding: 4px 8px; border-radius: 5px; background: var(--base); font-size: 16px; }
 .package-preview { display: grid; gap: 6px; max-height: 40vh; overflow: auto; padding-left: 20px; }
 .package-preview li { overflow-wrap: anywhere; }
 .package-rename { display: block; }
@@ -97,6 +118,9 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: 12px; }
 .project-options button { text-align: left; }
 
 @media (max-width: 630px) {
+  .agent-settings-content { grid-template-columns: 1fr; }
+  .agent-settings-content nav { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
+  .agent-settings-panel { padding: 16px; }
   .setup-card { grid-template-columns: 1fr; }
   .setup-art { min-height: 175px; grid-row: 1; }
   .setup-art .asset-illustration { transform: scale(.65); height: 220px; }

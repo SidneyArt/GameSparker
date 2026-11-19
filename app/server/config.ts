@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { z } from 'zod';
+import type { BuiltinEffort, ReasoningProtocol } from '../shared/contracts.ts';
 
 const url = z.url({ protocol: /^https?$/ });
 const localUrl = url.refine(value => {
@@ -37,7 +38,10 @@ const envSchema = z.object({
   GAMESPARKER_TRIAL_MODEL_CALLS: z.coerce.number().int().min(1).max(40).default(18),
 });
 
-export interface ModelConfig { url: string; model: string; key?: string; context: number; maxReferences?: number }
+export interface ModelConfig {
+  url: string; model: string; key?: string; context: number; maxReferences?: number;
+  protocol?: ReasoningProtocol; effort?: BuiltinEffort;
+}
 
 export function readConfig(env: NodeJS.ProcessEnv) {
   const options = envSchema.parse(env);
@@ -68,7 +72,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   return {
     databaseUrl: options.DATABASE_URL,
     host, port, origin,
-    trial,
+    trial, singleDgx,
     owner: options.GAMESPARKER_OWNER ?? 'local-owner',
     localMode: loopback && !options.GAMESPARKER_OWNER,
     adminToken: options.GAMESPARKER_ADMIN_TOKEN,

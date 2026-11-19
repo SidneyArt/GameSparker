@@ -1,16 +1,17 @@
-import { execFile } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
-import { promisify } from 'node:util';
-import { CodexRpc, codexEnvironment, scopedCodexConfig } from './codex-rpc.ts';
+import { CodexRpc, scopedCodexConfig } from './codex-rpc.ts';
 import { imageFromThread, type CodexImageItem } from './codex-image.ts';
 import { AppError, type Config } from './config.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
+import type { AgentModel, CodexBinding, CodexPreferences } from '../shared/contracts.ts';
 
-const exec = promisify(execFile);
 const prefix = 'gamesparker_';
 type Tools = ReturnType<typeof workspaceTools>;
-type Model = { id: string; model?: string; displayName?: string; isDefault?: boolean; hidden?: boolean };
+type Model = { id: string; model?: string; displayName?: string; isDefault?: boolean; hidden?: boolean;
+  supportedReasoningEfforts?: { reasoningEffort: string }[]; defaultReasoningEffort?: string;
+  serviceTiers?: { id: string; name: string }[]; additionalSpeedTiers?: string[] };
+type DeviceLogin = NonNullable<CodexBinding['device']> & { loginId: string; rpc: CodexRpc };
 type Thread = { thread: { id: string }; model?: string; sandbox?: { type?: string }; activePermissionProfile?: { id?: string } };
 type Turn = { id: string; status: string; error?: { message?: string } };
 type Event = { threadId?: string; turnId?: string; turn?: Turn; delta?: string; item?: CodexImageItem };
@@ -21,6 +22,10 @@ export class CodexRuntime {
   private idle?: ReturnType<typeof setTimeout>;
   private active = false;
   private probes = 0;
+  private device?: DeviceLogin;
+  private loginTimer?: ReturnType<typeof setTimeout>;
+  private starting?: Promise<void>;
+  private loginError?: string;
   private config: Config;
   private root: string;
 
@@ -32,6 +37,14 @@ export class CodexRuntime {
   private async start() {
     await mkdir(this.root, { recursive: true, mode: 0o700 });
     const rpc = new CodexRpc(this.config, this.root);
+    rpc.observe = (method, raw) => {
+      if (method !== 'account/login/completed' || !raw || typeof raw !== 'object') return;
+      const event = raw as { loginId?: string; success?: boolean };
+      if (this.device?.rpc === rpc && this.device.loginId === event.loginId) {
+        this.clearDevice(event.success ? undefined : 'Codex 绑定未完成，请重新获取设备代码。');
+        this.scheduleIdle();
+      }
+    };
     try { await rpc.initialize('gamesparker'); }
     catch (error) { rpc.close(); throw error; }
     return rpc;
@@ -53,39 +66,118 @@ export class CodexRuntime {
 
   private scheduleIdle() {
     clearTimeout(this.idle);
-    if (this.active || this.probes) return;
+    if (this.active || this.probes || this.device || this.starting) return;
     this.idle = setTimeout(() => this.close(), 10 * 60_000);
     this.idle.unref();
   }
 
   close() {
     clearTimeout(this.idle);
+    this.clearDevice();
     const pending = this.connection;
     this.connection = undefined;
     void pending?.then(rpc => rpc.close(), () => {});
   }
 
+  private clearDevice(error?: string) {
+    clearTimeout(this.loginTimer);
+    this.device = undefined;
+    this.loginError = error;
+  }
+
+  async binding(): Promise<CodexBinding> {
+    if (!this.config.codexChat) return { available: false, account: null };
+    this.probes++;
+    try {
+      if (this.device?.rpc.closed) this.clearDevice('Codex 连接已关闭，请重新获取设备代码。');
+      const rpc = await this.server();
+      const { account } = await rpc.request<{ account: CodexBinding['account'] }>('account/read', { refreshToken: false });
+      const device = this.device && { verificationUrl: this.device.verificationUrl, userCode: this.device.userCode };
+      return { available: true, account, device, error: this.loginError };
+    } catch { return { available: false, account: null, error: '无法连接 Codex App Server。' }; }
+    finally { this.probes--; this.scheduleIdle(); }
+  }
+
+  async startLogin() {
+    if (!this.config.codexChat) throw new AppError(403, '当前工作区未启用 Codex。');
+    if (this.active) throw new AppError(409, '请等当前 Codex 请求结束后再绑定。');
+    if (this.device?.rpc.closed) this.clearDevice();
+    if (!this.device) {
+      this.starting ??= (async () => {
+        this.clearDevice();
+        const rpc = await this.server();
+        const response = await rpc.request<NonNullable<CodexBinding['device']> & { type: string; loginId: string }>(
+          'account/login/start', { type: 'chatgptDeviceCode' });
+        const { type, loginId, userCode, verificationUrl } = response;
+        const url = URL.canParse(verificationUrl) && new URL(verificationUrl);
+        if (type !== 'chatgptDeviceCode' || !loginId || !userCode || !url || url.protocol !== 'https:' || url.hostname !== 'auth.openai.com') {
+          throw new AppError(502, 'Codex 未返回可用的设备登录地址。');
+        }
+        this.device = { rpc, loginId, verificationUrl, userCode };
+        this.loginTimer = setTimeout(() => void this.cancelLogin().catch(() => {}), 15 * 60_000);
+        this.loginTimer.unref();
+      })().finally(() => { this.starting = undefined; this.scheduleIdle(); });
+      try { await this.starting; }
+      catch (cause) {
+        if (cause instanceof AppError) throw cause;
+        throw new AppError(502, '无法获取设备代码。请检查 Codex 登录服务后重试。');
+      }
+    }
+    return this.binding();
+  }
+
+  async cancelLogin() {
+    await this.starting?.catch(() => {});
+    const device = this.device;
+    this.clearDevice();
+    if (device && !device.rpc.closed) {
+      await device.rpc.request('account/login/cancel', { loginId: device.loginId }, AbortSignal.timeout(5000));
+    }
+    return this.binding();
+  }
+
+  private async models(rpc: CodexRpc): Promise<{ current?: string; models: AgentModel[] }> {
+    const { data } = await rpc.request<{ data: Model[] }>('model/list', { limit: 100 });
+    const models = data.filter(model => !model.hidden && model.id);
+    return { current: models.find(model => model.isDefault)?.id ?? models[0]?.id,
+      models: models.map(model => ({ id: model.id, name: model.displayName || model.id,
+        efforts: model.supportedReasoningEfforts?.map(option => option.reasoningEffort), defaultEffort: model.defaultReasoningEffort,
+        serviceTiers: (model.serviceTiers?.length ? model.serviceTiers : model.additionalSpeedTiers?.map(id => ({ id, name: id })))
+          ?.map(({ id, name }) => ({ id, name })) })) };
+  }
+
   async probe() {
     this.probes++;
     try {
-      await exec(this.config.codexBin, ['login', 'status'], { timeout: 4000, env: codexEnvironment(), windowsHide: true });
       const rpc = await this.server();
-      const { data } = await rpc.request<{ data: Model[] }>('model/list', { limit: 100 });
-      const models = data.filter(model => !model.hidden && model.id);
-      return { current: models.find(model => model.isDefault)?.id ?? models[0]?.id,
-        models: models.map(model => ({ id: model.id, name: model.displayName || model.id })) };
+      const { account } = await rpc.request<{ account: unknown }>('account/read', { refreshToken: false }, AbortSignal.timeout(5000));
+      if (!account) return { models: [] };
+      return this.models(rpc);
     } finally { this.probes--; this.scheduleIdle(); }
   }
 
-  async run(options: { directory: string; stage: AgentStage; threadId?: string | null; model: string | null;
+  async run(options: { directory: string; stage: AgentStage; threadId?: string | null; model: string | null; preferences?: CodexPreferences | null;
     text: string; resumeText: string; instructions: string; tools: Tools; signal: AbortSignal; sink: TurnSink;
     rememberThread(id: string): Promise<void> }) {
     const { directory, text, resumeText, instructions, model, tools, signal, sink } = options;
+    if (this.device || this.starting) throw new AppError(409, '请先完成或取消 Codex 绑定。');
     this.active = true;
     try {
       await mkdir(directory, { recursive: true, mode: 0o700 });
       const rpc = await this.server();
       signal.throwIfAborted();
+      const preferences = options.preferences;
+      let effort: string | undefined;
+      if (preferences) {
+        const catalog = await this.models(rpc);
+        const selected = catalog.models.find(item => item.id === (model ?? catalog.current));
+        if (!selected) throw new AppError(400, '所选 Codex 模型已不可用，请重新选择。');
+        if (preferences.effort && !selected.efforts?.includes(preferences.effort)) throw new AppError(400, '所选 Codex 模型不支持该推理强度。');
+        if (preferences.serviceTier && preferences.serviceTier !== 'default' && !selected.serviceTiers?.some(tier => tier.id === preferences.serviceTier)) {
+          throw new AppError(400, '所选 Codex 模型不支持该速度。');
+        }
+        effort = preferences.effort ?? selected.defaultEffort;
+      }
       const settings = { cwd: directory, approvalPolicy: 'never', sandbox: 'read-only',
         ...(model ? { model } : {}), config: await scopedCodexConfig(rpc, directory, this.config.codexImage),
         developerInstructions: instructions };
@@ -159,7 +251,8 @@ export class CodexRuntime {
         return pending;
       };
       try {
-        const started = await rpc.request<{ turn: Turn }>('turn/start', { threadId, input, ...(model ? { model } : {}) },
+        const started = await rpc.request<{ turn: Turn }>('turn/start', { threadId, input, ...(model ? { model } : {}), effort,
+          serviceTierForTurn: preferences?.serviceTier ?? undefined },
           AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
         if (!started.turn?.id) throw new AppError(502, 'Codex 未返回任务编号。');
         turnId = started.turn.id;
