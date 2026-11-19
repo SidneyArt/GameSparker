@@ -52,9 +52,9 @@ systemctl --user status gamesparker.service
 
 私有部署可将默认 Pi 接到已有语言模型。DGX3 私有版连接 DGX1 的 `qwen3.8-flash-next`，地址、ID 和密钥分别由 `GAMESPARKER_PI_URL`、`GAMESPARKER_PI_MODEL` 和 `GAMESPARKER_PI_KEY` 设置。在会话里选择“内置 Agent”，再将执行位置设为“DGX3 · 本机”，即可使用同机 `127.0.0.1:8094/v1` 的 Qwen3.5 4B。它支持工具调用和每轮一张图。已部署实例可在 `production.env` 加入 `GAMESPARKER_PI_LOCAL_URL=http://127.0.0.1:8094/v1` 与 `GAMESPARKER_IMAGE_LOCAL_URL=http://127.0.0.1:7871` 后重启应用服务。
 
-Codex ACP 接收用户选择发送的原图和批注快照，并使用受限素材工具。Codex Image 通过已登录的 Codex CLI 调用图像工具。DGX3 本机图像后端在固定版本的 Stable Diffusion v1.5 上运行 CUDA 文生图及参考图编辑。上述公开镜像配置将生图容器固定到 PyTorch 2.13 CUDA 13.0。首次启动会下载权重，`/health` 在模型加载后返回就绪。 [Stable Diffusion v1.5 模型卡](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)
+Codex ACP 接收用户选择发送的原图和批注快照，并使用受限素材工具。Codex Image 通过已登录的 Codex CLI 调用图像工具。DGX3 本机图像后端在固定版本的 Stable Diffusion v1.5 上运行 CUDA 文生图及参考图编辑。首次启动会下载权重，`/health` 在模型加载后返回就绪。 [Stable Diffusion v1.5 模型卡](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)
 
-公开镜像配置已验收文生图。参考图编辑已在 DGX3 的现用图像容器通过实测，公开镜像配置的参考图编辑仍待验收。
+公开镜像配置使用 PyTorch 2.13 CUDA 13.0，并按版本和哈希安装实际加载的 CUDA 库。DGX3 上重新构建后，固定的文生图和参考图编辑用例均通过检查，生成原图的 SHA-256 与先前实测一致。 [图像依赖锁](image-worker/cuda-arm64.lock)
 
 单机验收时，在 `production.env` 设置 `GAMESPARKER_SINGLE_DGX=true` 后重启应用服务。内置 Agent 会使用 DGX3 本机 Qwen，标签识别和图像后端使用本机端点。在该模式下，Codex ACP 与 Codex Image 关闭。可以使用同机 Godot 验证本机模型生成的候选。
 
