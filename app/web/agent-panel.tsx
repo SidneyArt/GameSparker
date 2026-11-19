@@ -58,8 +58,7 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
   const activeId = runs.find(active)?.id;
   const templateOpen = imageTask !== null;
   const imageCapability = imageTask?.backend === 'local' ? caps?.localImage : caps?.codexImage;
-  const availableRefs = references.length ? references : selected ? [selected] : [];
-  const outgoingRefs = imageTask?.mode === 'generate' ? [] : availableRefs;
+  const outgoingRefs = imageTask?.mode === 'generate' ? [] : references;
   const missingReference = imageTask?.mode === 'edit' && outgoingRefs.length !== 1;
   const writable = !readOnly && project.role === 'owner';
   const disabled = loading || busy || !writable || Boolean(conversation?.archived);
@@ -259,13 +258,13 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
     {!history && !readOnly && (!trial || writable) && <div className="composer">
       {!runs.length && !imageTask && project.role === 'owner' && <>
         <div className="composer-intro"><span className="intro-symbol"><Icon name="spark" /></span><div>
-          <strong>{references.length ? '想怎么处理这些素材？' : '从素材开始'}</strong>
-          <p>{references.length ? '写下你的需求，或试试快捷建议。' : '选中素材直接发送，也可以从资源库把素材拖到这里。'}</p>
+          <strong>{references.length ? '想怎么处理这些素材？' : '开始对话'}</strong>
+          <p>{references.length ? '写下你的需求，或试试快捷建议。' : '从资源库拖入素材，或通过「＋」引用选中素材。'}</p>
         </div></div>
         <div className="composer-quick-actions" aria-label="快捷建议">
-          <button disabled={disabled} onClick={() => openTemplate(availableRefs.length === 1 ? 'edit' : 'generate')}><Icon name="image" />从模板创作</button>
-          <button disabled={disabled || !availableRefs.length} onClick={() => {
-            setDraft('整理所选资源的标签和描述，先给出建议。'); composerInput.current?.focus();
+          <button disabled={disabled} onClick={() => openTemplate(references.length === 1 ? 'edit' : 'generate')}><Icon name="image" />从模板创作</button>
+          <button disabled={disabled || !references.length} onClick={() => {
+            setDraft('整理引用素材的标签和描述，先给出建议。'); composerInput.current?.focus();
           }}><Icon name="tag" />整理资源标签</button>
         </div>
       </>}
@@ -318,7 +317,7 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
             {imageTask?.mode !== 'generate' && <button disabled={disabled || !selected || references.length >= (trial || imageTask || runner === 'pi-local' ? 1 : 6)}
               onClick={() => { if (selected) onReference(selected); close(); }}><Icon name="image" />引用选中素材</button>}
             {!imageTask && <button disabled={disabled || Boolean(activeId)} onClick={() => {
-              close(); openTemplate(availableRefs.length === 1 ? 'edit' : 'generate');
+              close(); openTemplate(references.length === 1 ? 'edit' : 'generate');
             }}><Icon name="spark" />从模板创作</button>}
           </>}</ToolPopover>
           {activeId ? <button className="edge" onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeId}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}>停止</button>
