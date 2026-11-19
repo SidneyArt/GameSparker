@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref } from 'react';
-import type { Asset, Gallery, Tag, Version } from '../shared/contracts.ts';
+import type { CSSProperties, DragEvent, MouseEvent, PointerEvent, ReactNode, Ref } from 'react';
+import type { Asset, Gallery, Reference, Tag, Version } from '../shared/contracts.ts';
 import { api, describeError } from './api.ts';
 import { ColorFilter, toRgb } from './color-filter.tsx';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
@@ -236,7 +236,7 @@ interface BrowserProps {
   scope: AssetScope;
   folder: string | null;
   folders: string[];
-  selection: ReadonlySet<string>;
+  selection: ReadonlyMap<string, Reference>;
   directoryVisible: boolean;
   onOpenDirectory(): void;
   assets: Asset[];
@@ -279,6 +279,13 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
   ];
   const count = <span className="badge">{pending ? '…' : assets.length}</span>;
   const sizeLabel = layout === 'grid' ? '网格大小' : '列表行高';
+
+  function dragAsset(item: Asset, event: DragEvent) {
+    const references = selection.size > 1 && selection.has(item.id) ? [...selection.values()]
+      : [{ assetId: item.id, versionId: item.latest.id }];
+    event.dataTransfer.effectAllowed = 'copy';
+    event.dataTransfer.setData('application/x-gamesparker-ref', JSON.stringify(references));
+  }
 
   function pickAsset(item: Asset, event: MouseEvent) {
     const additive = event.ctrlKey || event.metaKey;
@@ -448,13 +455,14 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
             <td colSpan={4} />
           </tr>)}
           {assets.map(item => <tr key={item.id} data-asset={item.id} data-active={selection.has(item.id)}
+            draggable onDragStart={event => dragAsset(item, event)}
             onClick={event => pickAsset(item, event)} onDoubleClick={event => {
               if (!event.shiftKey && !event.ctrlKey && !event.metaKey) onPick(item, true);
             }}>
             <td><div className="asset-list-controls">{selectionButton(item, 'asset-selection')}
               <button className="plain asset-list-name" onClick={event => {
                 event.stopPropagation(); pickAsset(item, event);
-              }}><span className="table-thumb"><img src={item.latest.fileUrl} alt="" loading="lazy" /></span><span className="truncate">{item.name}</span></button>
+              }}><span className="table-thumb"><img src={item.latest.fileUrl} alt="" loading="lazy" draggable={false} /></span><span className="truncate">{item.name}</span></button>
             </div></td>
             <td>{mimeNames[item.latest.mime]}</td><td>V{item.latest.ordinal}</td><td><span className="badge">{assetStateLabel(item.latest)}</span></td>
             <td className="truncate" title={item.latest.author}>{item.latest.author}</td>
@@ -471,7 +479,7 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
         {assets.map(item => {
           const marked = favorites.includes(item.id), selected = selection.has(item.id);
           return <article className="asset-card" key={item.id} data-asset={item.id} data-active={selected} tabIndex={0} aria-label={item.name}
-            draggable onDragStart={event => event.dataTransfer.setData('application/x-gamesparker-ref', JSON.stringify({ assetId: item.id, versionId: item.latest.id }))}
+            draggable onDragStart={event => dragAsset(item, event)}
             onClick={event => pickAsset(item, event)} onDoubleClick={event => {
               if (!event.shiftKey && !event.ctrlKey && !event.metaKey) onPick(item, true);
             }} onKeyDown={event => {

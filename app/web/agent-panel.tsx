@@ -26,7 +26,7 @@ interface Props {
   onWorkspaceAction(action: WorkspaceAction): void;
   folder: string;
   suggestion?: ComposerSuggestion;
-  onDropReference(ref: Reference): void;
+  onDropReferences(refs: Reference[], limit: number): void;
   history: boolean;
   setHistory(open: boolean): void;
   hidden: boolean;
@@ -44,7 +44,7 @@ function updateSource(run: AgentRun) {
   return run.references.find(ref => !ref.candidateRunId && (!pinned || ref.versionId === pinned));
 }
 
-export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, selected, onReference, onRemove, onInspect, onSaved, onWorkspaceAction, folder, suggestion, onDropReference,
+export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, selected, onReference, onRemove, onInspect, onSaved, onWorkspaceAction, folder, suggestion, onDropReferences,
   history, setHistory, hidden, resizer, readOnly, trial }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
@@ -75,6 +75,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const outgoingRefs = imageTask?.mode === 'generate' ? [] : references;
   const outgoingCandidate = imageTask?.mode === 'generate' ? undefined : candidateDraft;
   const referenceCount = outgoingRefs.length + Number(Boolean(outgoingCandidate));
+  const referenceLimit = trial || imageTask || runner === 'pi-local' ? 1 : 6;
   const missingReference = imageTask?.mode === 'edit' && referenceCount !== 1;
   const writable = !readOnly && project.role === 'owner';
   const disabled = loading || busy || !writable || Boolean(conversation?.archived);
@@ -267,12 +268,23 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
 
   return <aside id="agent-panel" className="assistant-panel" aria-label="Agent 对话" inert={hidden}
     onDragOver={event => {
-    if (event.dataTransfer.types.includes('application/x-gamesparker-ref')) event.preventDefault();
+    if (writable && event.dataTransfer.types.includes('application/x-gamesparker-ref')) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+    }
   }} onDrop={event => {
     const data = event.dataTransfer.getData('application/x-gamesparker-ref');
-    if (data) {
+    if (writable && data) {
       event.preventDefault();
-      try { onDropReference(JSON.parse(data) as Reference); }
+      try {
+        const parsed: unknown = JSON.parse(data);
+        const refs: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+        if (!refs.length || !refs.every((ref): ref is Reference => typeof ref === 'object' && ref !== null
+          && 'assetId' in ref && typeof ref.assetId === 'string' && 'versionId' in ref && typeof ref.versionId === 'string')) {
+          throw new Error('Invalid asset reference');
+        }
+        onDropReferences(refs, referenceLimit);
+      }
       catch { setError('无法读取这次拖入的素材引用。'); }
     }
   }}>
@@ -388,7 +400,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       <div className="composer-actions">
         {imageTask?.mode !== 'generate' && <ComposerMenu label="添加素材或模板" icon="plus" disabled={disabled} items={[
           { value: 'reference', label: '引用选中素材', icon: 'image', detail: selected?.name ?? '先在资源库选中一张素材',
-            disabled: !selected || references.length >= (trial || imageTask || runner === 'pi-local' ? 1 : 6) },
+            disabled: !selected || references.length >= referenceLimit },
           ...(!imageTask ? [{ value: 'template', label: '从模板创作', icon: 'spark' as const, detail: iconTemplate.name, disabled: Boolean(activeId) }] : []),
         ]} onPick={action => {
           if (action === 'reference' && selected) onReference(selected);

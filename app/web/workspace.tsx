@@ -59,7 +59,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   });
   const [selections, setSelections] = useState<Reference[]>([]);
   const selection = selections.length === 1 ? selections[0] : undefined;
-  const selectedIds = useMemo(() => new Set(selections.map(item => item.assetId)), [selections]);
+  const selectedReferences = useMemo(() => new Map(selections.map(item => [item.assetId, item])), [selections]);
   const [versions, setVersions] = useState<Version[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
   const [palette, setPalette] = useState<string[]>([]);
@@ -242,30 +242,45 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   useLayoutEffect(() => {
     if (isLibrary && assetScroll.current) assetScroll.current.scrollTop = previousScroll.current;
   }, [isLibrary]);
-  function attach(ref: ComposerReference) {
+  async function attachReferences(incoming: Reference[], limit = trial ? 1 : 6) {
     if (!editable) return;
-    if (trial && refs.length && refs[0].versionId !== ref.versionId) {
-      setNotice('试用每轮可引用一张素材。请先移除当前引用。');
-      showAgent(); setHistory(false);
-      return;
+    const byAsset = new Map(gallery.assets.map(item => [item.id, item]));
+    const unique = new Map(incoming.map(ref => [ref.versionId, ref]));
+    const results = await Promise.allSettled([...unique.values()].map(async ref => {
+      const item = byAsset.get(ref.assetId);
+      if (!item) throw new Error('素材已不在当前项目中。');
+      let version = item.latest;
+      let count = item.commentCount;
+      if (version.id !== ref.versionId) {
+        const source = `${prefix}/assets/${ref.assetId}/versions`;
+        const [rows, notes] = await Promise.all([api<Version[]>(source), api<Comment[]>(`${source}/${ref.versionId}/comments`)]);
+        const pinned = rows.find(entry => entry.id === ref.versionId);
+        if (!pinned) throw new Error('素材版本已不可用。');
+        version = pinned;
+        count = notes.length;
+      }
+      return { ...ref, name: item.name, ordinal: version.ordinal, preview: version.fileUrl, count };
+    }));
+    const loaded = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed) setError(`有素材未能引用。${describeError(failed.reason)}`);
+    if (!loaded.length) return;
+    const alreadyAttached = new Set(refs.map(item => item.versionId));
+    const added = loaded.filter(item => !alreadyAttached.has(item.versionId)).length;
+    const skipped = added - Math.max(0, limit - refs.length);
+    if (skipped > 0) {
+      setNotice(`当前每轮最多可引用 ${limit} 张素材，这次有 ${skipped} 张未添加。`);
     }
     showAgent(); setHistory(false);
     setRefs(old => {
-      if (old.some(item => item.versionId === ref.versionId)) return old.map(item => item.versionId === ref.versionId ? ref : item);
-      return old.length < (trial ? 1 : 6) ? [...old, ref] : old;
+      const next = new Map(old.map(item => [item.versionId, item]));
+      for (const ref of loaded) {
+        if (next.has(ref.versionId) || next.size < limit) next.set(ref.versionId, ref);
+      }
+      return [...next.values()];
     });
   }
-  async function attachRef(ref: Reference) {
-    if (!editable) return;
-    const item = gallery.assets.find(entry => entry.id === ref.assetId);
-    if (!item) return;
-    const source = `/projects/${project.id}/assets/${ref.assetId}/versions`;
-    try {
-      const [rows, notes] = await Promise.all([api<Version[]>(source), api<Comment[]>(`${source}/${ref.versionId}/comments`)]);
-      const selectedVersion = rows.find(entry => entry.id === ref.versionId);
-      if (selectedVersion) attach({ ...ref, name: item.name, ordinal: selectedVersion.ordinal, preview: selectedVersion.fileUrl, count: notes.length });
-    } catch (cause) { setError(describeError(cause)); }
-  }
+  function attachRef(ref: Reference) { return attachReferences([ref]); }
   const selected = asset && version && selection ? { ...selection, name: asset.name, ordinal: version.ordinal, preview: version.fileUrl, count: comments.length } : null;
 
   async function perform(work: () => Promise<void>) {
@@ -566,7 +581,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         if (action.type === 'openAsset') open(action.reference, true, action.tab);
         else void refresh().catch(cause => setError(describeError(cause)));
       }}
-      onDropReference={attachRef} />
+      onDropReferences={(incoming, limit) => void attachReferences(incoming, limit)} />
     <section className="studio-workspace" aria-label="项目工作区">
     <aside className="directory" aria-label="资产库目录" hidden={!isLibrary}>
       <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} recent={recent.length}
@@ -608,7 +623,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           }}
           onRestoreVersion={editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
       </> : <p className="empty-note" role="status">正在加载素材…</p>
-      : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selectedIds}
+      : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selectedReferences}
         directoryVisible={directoryVisible} onOpenDirectory={() => { expandDirectory(); setScopeHighlight(value => value + 1); }}
         assets={visible} pending={palettePending} failures={paletteFailures} tags={gallery.tags} query={query} clearQuery={() => setQuery('')}
         filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder}
