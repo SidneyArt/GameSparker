@@ -30,6 +30,12 @@ const envSchema = z.object({
   GAMESPARKER_CODEX_BIN: z.string().default('codex'),
   GAMESPARKER_ACP_BIN: z.string().optional(),
   GAMESPARKER_GODOT_BIN: z.string().optional(),
+  GAMESPARKER_TRIAL_SECRET: z.string().min(32).optional(),
+  GAMESPARKER_TRIAL_MINUTES: z.coerce.number().int().min(1).max(1440).default(1440),
+  GAMESPARKER_TRIAL_EXPORT_MINUTES: z.coerce.number().int().min(1).max(10080).default(1440),
+  GAMESPARKER_TRIAL_PROJECTS: z.coerce.number().int().min(1).max(20).default(8),
+  GAMESPARKER_TRIAL_VERSIONS: z.coerce.number().int().min(4).max(30).default(24),
+  GAMESPARKER_TRIAL_MODEL_CALLS: z.coerce.number().int().min(1).max(40).default(18),
 });
 
 export interface ModelConfig { url: string; model: string; key?: string; context: number; maxReferences?: number }
@@ -37,7 +43,18 @@ export interface ModelConfig { url: string; model: string; key?: string; context
 export function readConfig(env: NodeJS.ProcessEnv) {
   const options = envSchema.parse(env);
   const loopback = ['127.0.0.1', '::1'].includes(options.GAMESPARKER_BIND);
-  if (!loopback && !options.GAMESPARKER_OWNER) {
+  const trial = options.GAMESPARKER_TRIAL_SECRET ? {
+    secret: options.GAMESPARKER_TRIAL_SECRET,
+    activeMinutes: options.GAMESPARKER_TRIAL_MINUTES,
+    exportMinutes: options.GAMESPARKER_TRIAL_EXPORT_MINUTES,
+    maxProjects: options.GAMESPARKER_TRIAL_PROJECTS,
+    versions: options.GAMESPARKER_TRIAL_VERSIONS,
+    modelCalls: options.GAMESPARKER_TRIAL_MODEL_CALLS,
+  } : null;
+  const databaseName = URL.canParse(options.DATABASE_URL) ? new URL(options.DATABASE_URL).pathname.slice(1) : '';
+  const trialDatabase = /^gamesparker_trial(?:_[a-z0-9_]+)?$/.test(databaseName);
+  if (Boolean(trial) !== trialDatabase) throw new Error('The gamesparker_trial database is exclusive to trial mode.');
+  if (!trial && !loopback && !options.GAMESPARKER_OWNER) {
     throw new Error('GAMESPARKER_OWNER is required when serving a private network address.');
   }
   const host = options.GAMESPARKER_BIND;
@@ -47,15 +64,16 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     endpoint ? { url: endpoint.replace(/\/+$/, ''), model: name, key, context } : null;
   const local = model(options.GAMESPARKER_PI_LOCAL_URL, options.GAMESPARKER_PI_LOCAL_MODEL, undefined, 8192);
   const piLocal = local && { ...local, maxReferences: 1 };
-  const singleDgx = options.GAMESPARKER_SINGLE_DGX;
+  const singleDgx = Boolean(trial) || options.GAMESPARKER_SINGLE_DGX;
   const visionUrl = singleDgx ? localUrl.optional().parse(options.GAMESPARKER_VISION_URL) : options.GAMESPARKER_VISION_URL;
   return {
     databaseUrl: options.DATABASE_URL,
     host, port, origin,
+    trial,
     owner: options.GAMESPARKER_OWNER ?? 'local-owner',
     localMode: loopback && !options.GAMESPARKER_OWNER,
     adminToken: options.GAMESPARKER_ADMIN_TOKEN,
-    dataDir: resolve(options.GAMESPARKER_DATA_DIR),
+    dataDir: trial ? resolve(options.GAMESPARKER_DATA_DIR, 'trial-data', databaseName) : resolve(options.GAMESPARKER_DATA_DIR),
     quota: options.GAMESPARKER_PROJECT_BYTES,
     pi: singleDgx ? piLocal : model(options.GAMESPARKER_PI_URL, options.GAMESPARKER_PI_MODEL, options.GAMESPARKER_PI_KEY, options.GAMESPARKER_PI_CONTEXT),
     piLocal,

@@ -6,10 +6,12 @@ import { AppError } from './config.ts';
 import type { Config } from './config.ts';
 import type { Executor } from './database.ts';
 import type { Project, Role } from '../shared/contracts.ts';
+import { ownerLogin, readTrialSession, reviewerLogin } from './trial-auth.ts';
+import type { TrialSession } from './trial-auth.ts';
 
 const exec = promisify(execFile);
 declare module 'fastify' {
-  interface FastifyRequest { login: string }
+  interface FastifyRequest { login: string; trialSession: TrialSession | null }
 }
 
 function sameSecret(a: string, b: string) {
@@ -20,6 +22,7 @@ function sameSecret(a: string, b: string) {
 export function protect(app: FastifyInstance, db: Executor, config: Config) {
   const identities = new Map<string, { login: string; until: number }>();
   app.decorateRequest('login', '');
+  app.decorateRequest('trialSession', null);
   app.addHook('onRequest', async request => {
     const expected = config.origin.host;
     if (request.host !== expected) throw new AppError(403, '请从 GameSparker 的配置地址打开工作区。');
@@ -28,6 +31,23 @@ export function protect(app: FastifyInstance, db: Executor, config: Config) {
     }
     if (request.headers['sec-fetch-site'] === 'cross-site') {
       throw new AppError(403, '请在工作区页面内发起请求。');
+    }
+    if (config.trial) {
+      const route = request.routeOptions.url ?? '';
+      if (!route.startsWith('/api/')) return;
+      const session = await readTrialSession(db, request.headers.cookie);
+      request.trialSession = session;
+      if (session) request.login = session.role === 'owner' ? ownerLogin(session.id) : reviewerLogin(session.id);
+      if (route === '/api/bootstrap' || route === '/api/health' || route === '/api/trial/start' || route === '/api/trial/join') return;
+      if (!session) throw new AppError(401, '请先开始试用。');
+      if (!session.projectId || !['active', 'expired_readonly'].includes(session.state)) throw new AppError(410, '试用导出期限已结束。');
+      if (session.state === 'expired_readonly' && !['GET', 'HEAD'].includes(request.method)) {
+        throw new AppError(409, '试用已到期，导出期限内可继续查看和下载。');
+      }
+      if ((request.params as { projectId?: string })?.projectId && (request.params as { projectId: string }).projectId !== session.projectId) {
+        throw new AppError(404, '找不到该项目。');
+      }
+      return;
     }
     if (config.localMode || validAdmin(request, config)) {
       request.login = config.owner;

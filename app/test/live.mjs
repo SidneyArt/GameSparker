@@ -84,18 +84,20 @@ const runners = process.env.GAMESPARKER_TEST_RUNNERS?.split(',') ?? ['pi', 'code
 for (const runner of runners) {
   assert(caps[runner]?.available, `${runner} did not pass the live capability check`);
   const conversation = await request(`${prefix}/conversations`, 'POST', { runner });
-  const prompt = runner === 'pi'
-    ? '请必须实际调用工具。先读取这张素材的工具元数据。先用 run_action 真正生成 64×64，使用 validate_candidate 以 80×80、需要透明为目标检查，第一次应当失败。然后按同样的要求修正为 80×80 再检查，传入 4 像素留白。'
-    : '必须调用 GameSparker MCP 的 get_asset_version 核对这里引用的版本，再用 GameSparker MCP 的 run_action 生成 96×96、6 像素透明留白的 PNG，然后用 validate_candidate 检查尺寸和透明像素。请说明文件哈希的前六位。';
+  const builtIn = runner !== 'codex';
+  const prompt = builtIn
+    ? '请调用工具读取引用素材。最终 PNG 画布宽高各 80 像素，画布内部留 4 像素透明边距。请先生成 64×64 的初稿，用 80×80 且四周透明留白 4 像素作为目标检查，再把画布改成 80×80 并按同一规则复检。'
+    : '请通过 GameSparker MCP 读取指定版本。最终 PNG 画布宽高各 96 像素，内部有 6 像素透明边距。调用 run_action 处理并调用 validate_candidate 检查 96×96、透明和 6 像素边距。请说明文件哈希的前六位。';
   const run = await request(`${prefix}/conversations/${conversation.id}/runs`, 'POST', { id: randomUUID(), prompt, references: [sample] });
   assert(run.references[0].comments.some(item => item.id === comment.id));
   console.log('Started', runner, run.id);
   const result = await until(() => request(`${prefix}/runs/${run.id}`), item => !['queued', 'running'].includes(item.status), 255);
   console.log('Result', runner, result.status, { error: result.error, tools: result.tools.map(tool => tool.name), width: result.candidate?.width, answer: result.answer.slice(0, 180) });
   assert.equal(result.status, 'succeeded');
-  assert.equal(result.candidate.width, runner === 'pi' ? 80 : 96);
+  assert.equal(result.candidate.width, builtIn ? 80 : 96);
+  assert(result.candidate.checks.some(check => check.includes(builtIn ? '4 px' : '6 px')));
   if (runner === 'pi-local') assert.equal(result.model, caps['pi-local'].model);
-  if (runner === 'pi') assert(result.tools.filter(tool => tool.name === 'validate_candidate' && tool.phase === 'finished').length >= 2);
+  if (builtIn) assert(result.tools.some(tool => tool.name === 'validate_candidate' && tool.detail?.includes('需要调整后重新检查')));
   const source = await fetch(base + '/api' + prefix + `/runs/${run.id}/candidate`, { headers: auth });
   assert.equal(createHash('sha256').update(Buffer.from(await source.arrayBuffer())).digest('hex'), result.candidate.sha256);
   const saved = await request(`${prefix}/runs/${run.id}/save`, 'POST', { folder: 'verify/outputs', filename: `${runner}_candidate.png` });

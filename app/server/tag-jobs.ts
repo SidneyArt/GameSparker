@@ -6,25 +6,34 @@ import type { FileObjects } from './files.ts';
 import { transaction } from './database.ts';
 import { listTags } from './library.ts';
 import { classify } from './model.ts';
+import { chargeTrialModel } from './trial-budget.ts';
 
-interface TagJob { versionId: string; assetId: string; projectId: string; sha256: string; revision: number }
+interface TagJob { versionId: string; assetId: string; projectId: string; sha256: string; revision: number; expiresAt: Date | null }
 
 export async function runTagJob(pool: pg.Pool, files: FileObjects, model: ModelConfig, signal: AbortSignal) {
   const job = (await pool.query<TagJob>(`WITH next AS (
-    SELECT j.version_id FROM tag_jobs j WHERE j.state='queued' ORDER BY j.updated_at
-    FOR UPDATE SKIP LOCKED LIMIT 1
+    SELECT j.version_id FROM tag_jobs j JOIN asset_versions v ON v.id=j.version_id
+    JOIN assets a ON a.id=v.asset_id LEFT JOIN trial_workspaces t ON t.project_id=a.project_id
+    WHERE j.state='queued' AND (t.id IS NULL OR (t.status='active' AND t.expires_at>clock_timestamp())) ORDER BY j.updated_at
+    FOR UPDATE OF j SKIP LOCKED LIMIT 1
   ) UPDATE tag_jobs j SET state='running',error=NULL,updated_at=now()
-    FROM next,asset_versions v,assets a WHERE j.version_id=next.version_id AND v.id=j.version_id AND a.id=v.asset_id
-    RETURNING j.version_id AS "versionId",a.id AS "assetId",a.project_id AS "projectId",v.sha256,j.tag_revision AS revision`)).rows[0];
+    FROM next,asset_versions v,assets a LEFT JOIN trial_workspaces t ON t.project_id=a.project_id
+    WHERE j.version_id=next.version_id AND v.id=j.version_id AND a.id=v.asset_id
+    RETURNING j.version_id AS "versionId",a.id AS "assetId",a.project_id AS "projectId",v.sha256,j.tag_revision AS revision,t.expires_at AS "expiresAt"`)).rows[0];
   if (!job) return;
   try {
     const tags = (await listTags(pool, job.projectId)).slice(0, 100);
-    const matches = tags.length ? await classify(model,
-      await sharp(await files.read(job.sha256)).autoOrient().resize(512, 512, { fit: 'inside', withoutEnlargement: true }).png().toBuffer(),
-      tags, tag => `${tag.group}／${tag.name}`, signal) : [];
+    let matches: typeof tags = [];
+    if (tags.length) {
+      const image = await sharp(await files.read(job.sha256)).autoOrient().resize(512, 512, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+      if (files.trial) await chargeTrialModel(pool, job.projectId, 'tag');
+      const jobSignal = job.expiresAt
+        ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(0, Math.min(60_000, job.expiresAt.getTime() - Date.now())))]) : signal;
+      matches = await classify(model, image, tags, tag => `${tag.group}／${tag.name}`, jobSignal);
+    }
     await transaction(pool, async db => {
       const asset = (await db.query<{ latest_id: string; tag_revision: number }>('SELECT latest_id,tag_revision FROM assets WHERE id=$1 FOR UPDATE', [job.assetId])).rows[0];
-      if (asset.latest_id !== job.versionId || asset.tag_revision !== job.revision) {
+      if (!asset || asset.latest_id !== job.versionId || asset.tag_revision !== job.revision || (job.expiresAt && job.expiresAt.getTime() <= Date.now())) {
         await db.query("UPDATE tag_jobs SET state='superseded',updated_at=now() WHERE version_id=$1", [job.versionId]);
         return;
       }

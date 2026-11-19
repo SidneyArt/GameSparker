@@ -1,0 +1,59 @@
+import { useState } from 'react';
+import type { TrialStatus } from '../shared/contracts.ts';
+import { fileSize, operationId } from './api.ts';
+import { Brand } from './brand.tsx';
+
+function minutes(value: number) {
+  return value % 60 === 0 ? value / 60 + ' 小时' : value + ' 分钟';
+}
+
+export function TrialEntry({ trial, invite, error, enter }: {
+  trial: TrialStatus; invite: string | null; error: string; enter(id: string): Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const reclaiming = trial.state === 'cleanup_pending' || trial.state === 'reclaiming';
+  async function submit() {
+    setBusy(true);
+    const storageKey = invite ? 'gamesparker-review-operation' : 'gamesparker-trial-operation';
+    const id = sessionStorage.getItem(storageKey) ?? operationId();
+    sessionStorage.setItem(storageKey, id);
+    try { await enter(id); sessionStorage.removeItem(storageKey); }
+    catch (error) {
+      if (error instanceof Error && error.cause === 410) sessionStorage.removeItem(storageKey);
+    }
+    finally { setBusy(false); }
+  }
+  return <main className="splash trial-entry">
+    <section className="trial-card">
+    <Brand name />
+    <h1>{invite ? '试用项目评审' : '限额试用'}</h1>
+    {invite ? <p>加入邀请中的项目，查看素材、批注和交付记录。</p> : <>
+      <p>打开林地营地示例，试用图像创作、版本管理和 Godot 交付。</p>
+      <p className="muted">{fileSize(trial.bytes.limit)} · {trial.versions.limit} 个版本 · {trial.modelCalls.limit} 次 AI 调用</p>
+      <p className="muted">试用 {minutes(trial.activeMinutes)} · 到期后 {minutes(trial.exportMinutes)}内可导出</p>
+    </>}
+    {reclaiming && !invite && <p role="status">试用已结束，项目正在回收。</p>}
+    {trial.state === 'reclaimed' && !invite && <p role="status">上次试用项目已回收。</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+    <button className="primary" disabled={busy || (reclaiming && !invite)} onClick={() => void submit()}>
+      {invite ? '进入评审' : trial.state === 'reclaimed' ? '开始新试用' : '开始试用'}
+    </button>
+    </section>
+  </main>;
+}
+
+export function TrialFooter({ trial, projectId }: { trial: TrialStatus; projectId: string }) {
+  const readonly = trial.state !== 'active';
+  const date = readonly ? trial.exportUntil : trial.expiresAt;
+  return <>
+    <span className="trial-state">{readonly ? '试用已到期 · 只读' : 'deployment_host · 限额试用'}</span>
+    <span className="trial-usage" title={trial.modelCalls.reserved + ' 次 AI 排队预留'}>
+      {fileSize(trial.bytes.used)} / {fileSize(trial.bytes.limit)} · 版本 {trial.versions.used}/{trial.versions.limit} · AI {trial.modelCalls.used}/{trial.modelCalls.limit}
+      {trial.modelCalls.reserved > 0 && ' +' + trial.modelCalls.reserved + ' 排队'}
+    </span>
+    {date && <span className="trial-expiry">{readonly ? '可导出至' : '试用至'} {new Date(date).toLocaleString('zh-CN', {
+      month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+    })}</span>}
+    <a className="button trial-export" href={'/api/projects/' + projectId + '/trial-export'}>导出素材 ZIP</a>
+  </>;
+}

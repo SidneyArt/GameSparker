@@ -16,12 +16,12 @@ server.registerTool('get_asset_version', {
   return output({ name, width: version.width, height: version.height, sha256: version.sha256, ordinal: version.ordinal, comments });
 });
 server.registerTool('run_action', {
-  description: 'Resize a reference to an exact PNG canvas using nearest-neighbour sampling and transparent padding.',
+  description: 'Resize a reference to an exact PNG canvas using nearest-neighbour sampling. Width and height include the transparent padding.',
   inputSchema: { versionId: z.uuid(), width: size, height: size, padding: z.number().int().min(0).max(256) },
 }, async input => output(await stage.resize(input.versionId, input.width, input.height, input.padding)));
 server.registerTool('validate_candidate', {
-  description: 'Decode the staged PNG and test exact dimensions and whether the image has visible transparency.',
-  inputSchema: { width: size, height: size, requireTransparent: z.boolean() },
-}, async input => output(await stage.validate(input.width, input.height, input.requireTransparent)));
+  description: 'Check the staged PNG against the requested output specification. The first check fixes the target for this turn.',
+  inputSchema: { width: size, height: size, requireTransparent: z.boolean(), padding: z.number().int().min(0).max(256).optional() },
+}, async input => output(await stage.validate(input.width, input.height, input.requireTransparent, input.padding)));
 
 await server.connect(new StdioServerTransport());

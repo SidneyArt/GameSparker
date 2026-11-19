@@ -27,6 +27,8 @@ interface Props {
   setHistory(open: boolean): void;
   hidden: boolean;
   resizer?: ReactNode;
+  readOnly?: boolean;
+  trial?: boolean;
 }
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
@@ -34,7 +36,7 @@ const runnerNames: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '�
 const imageBackends = { codex: 'Codex Image', local: 'deployment_host 本机图像' };
 
 export function AgentPanel({ project, defaultRunner, references, selected, onReference, onRemove, onInspect, onSaved, folder, suggestion, onDropReference,
-  controls, history, setHistory, hidden, resizer }: Props) {
+  controls, history, setHistory, hidden, resizer, readOnly, trial }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
   const [runner, setRunner] = useState(defaultRunner);
@@ -54,12 +56,13 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
   const availableRefs = references.length ? references : selected ? [selected] : [];
   const outgoingRefs = imageTask?.mode === 'generate' ? [] : availableRefs;
   const missingReference = imageTask?.mode === 'edit' && outgoingRefs.length !== 1;
-  const disabled = loading || busy || project.role !== 'owner' || Boolean(conversation?.archived);
+  const writable = !readOnly && project.role === 'owner';
+  const disabled = loading || busy || !writable || Boolean(conversation?.archived);
 
   function openTemplate(mode: ImageTask['mode']) {
     setImageTask(current => ({
       template: iconTemplate.id, mode,
-      backend: current?.backend ?? (runner === 'pi-local' || (caps?.localImage.available && !caps.codexImage.available) ? 'local' : 'codex'),
+      backend: current?.backend ?? (trial || runner === 'pi-local' || (caps?.localImage.available && !caps.codexImage.available) ? 'local' : 'codex'),
     }));
     setHistory(false);
   }
@@ -118,12 +121,12 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
   }, [activeId, endpoint]);
 
   useEffect(() => {
-    if (!conversation || conversation.archived || draft === conversation.draft) return;
+    if (!writable || !conversation || conversation.archived || draft === conversation.draft) return;
     const timer = setTimeout(() => {
       void api(`${endpoint}/conversations/${conversation.id}`, json('PATCH', { draft })).catch(cause => setError(describeError(cause)));
     }, 350);
     return () => clearTimeout(timer);
-  }, [conversation, draft, endpoint]);
+  }, [conversation, draft, endpoint, writable]);
 
   function select(item: Conversation) { setConversation(item); setRunner(item.runner); setDraft(item.draft); setRuns([]); setImageTask(null); setHistory(false); }
   async function create() {
@@ -131,7 +134,7 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
     setConversations(rows => [item, ...rows]); select(item); return item;
   }
   async function createNew() {
-    if (loading || busy || project.role !== 'owner') return;
+    if (loading || busy || !writable) return;
     setBusy(true); setError('');
     try { await create(); }
     catch (cause) { setError(describeError(cause)); }
@@ -201,7 +204,7 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
       {conversations.map(item => <button key={item.id} data-active={conversation?.id === item.id} onClick={() => select(item)}>
         <span className="truncate">{item.title}</span><small>{item.archived ? '已归档' : new Date(item.updatedAt).toLocaleDateString('zh-CN')}</small>
       </button>)}
-      {conversation && project.role === 'owner' && <button className="archive-session" onClick={() => void api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', { archived: !conversation.archived }))
+      {conversation && writable && <button className="archive-session" onClick={() => void api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', { archived: !conversation.archived }))
         .then(next => { select(next); return loadConversations(); }).catch(cause => setError(describeError(cause)))}>{conversation.archived ? '恢复会话' : '归档当前会话'}</button>}
       {error && <p role="alert" className="error">{error}</p>}
     </div> : <div className="messages" ref={messages} aria-label="会话消息">
@@ -223,7 +226,7 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
           </details>}
           {run.candidate && <div className="candidate"><a href={run.candidate.fileUrl} target="_blank" rel="noreferrer"><img className="checker" src={run.candidate.fileUrl} alt="打开通过检查的候选 PNG" /></a><span>{run.candidate.width} × {run.candidate.height} · PNG</span>
             <small>{run.candidate.checks.join(' · ')}</small>
-            {run.candidate.saved ? <button onClick={() => onInspect(run.candidate!.saved!)}>查看已保存草稿</button> : <div className="row">
+            {run.candidate.saved ? <button onClick={() => onInspect(run.candidate!.saved!)}>查看已保存草稿</button> : writable && <div className="row">
               <button className="primary" disabled={busy} onClick={() => void save(run, false)}>保存草稿</button>
               {run.references.length > 0 && <button disabled={busy} onClick={() => void save(run, true)}>保存为更新草稿</button>}
             </div>}
@@ -231,7 +234,7 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
         </div>
       </article>)}
     </div>}
-    {!history && <div className="composer">
+    {!history && !readOnly && (!trial || writable) && <div className="composer">
       {!runs.length && !imageTask && project.role === 'owner' && <>
         <div className="composer-intro"><span className="intro-symbol"><Icon name="spark" /></span><div>
           <strong>{references.length ? '想怎么处理这些素材？' : '从素材开始'}</strong>
@@ -254,7 +257,7 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
             <option value="generate">文生图</option><option value="edit">参考图编辑</option>
           </select>
           <select aria-label="图像模型" value={imageTask.backend} disabled={disabled} onChange={event => setImageTask({ ...imageTask, backend: event.target.value as ImageTask['backend'] })}>
-            <option value="codex">{imageBackends.codex}</option><option value="local">{imageBackends.local}</option>
+            {!trial && <option value="codex">{imageBackends.codex}</option>}<option value="local">{imageBackends.local}</option>
           </select>
         </div>
         <small>{imageCapability?.detail ?? '正在检测图像模型'}</small>
@@ -271,18 +274,18 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
       <div className="composer-actions">
         <div className="composer-providers">
-          {!imageTask && <>
+          {!imageTask && (trial ? <span className="trial-runner">内置 Agent · deployment_host 本机</span> : <>
             <select aria-label="Agent" value={runner === 'codex' ? 'codex' : 'pi'} disabled={disabled || Boolean(activeId)}
               onChange={event => void switchRunner(event.target.value === 'codex' ? 'codex' : defaultRunner === 'codex' ? 'pi' : defaultRunner)}>
               <option value="pi">内置 Agent</option><option value="codex">Codex · ACP</option>
             </select>
             {runner === 'codex' ? <small>deployment_host · 本机</small> : <select aria-label="Agent 执行位置" value={runner} disabled={disabled || Boolean(activeId)}
               onChange={event => void switchRunner(event.target.value as Runner)}><option value="pi">服务默认</option><option value="pi-local">deployment_host · 本机</option></select>}
-          </>}
+          </>)}
         </div>
         <div className="composer-buttons">
           <ToolPopover label="" title="添加素材或模板" icon="plus">{close => <>
-            {imageTask?.mode !== 'generate' && <button disabled={disabled || !selected || references.length >= (imageTask || runner === 'pi-local' ? 1 : 6)}
+            {imageTask?.mode !== 'generate' && <button disabled={disabled || !selected || references.length >= (trial || imageTask || runner === 'pi-local' ? 1 : 6)}
               onClick={() => { if (selected) onReference(selected); close(); }}><Icon name="image" />引用选中素材</button>}
             {!imageTask && <button disabled={disabled || Boolean(activeId)} onClick={() => {
               close(); openTemplate(availableRefs.length === 1 ? 'edit' : 'generate');
@@ -296,7 +299,7 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
         </div>
       </div>
       </div>
-      <div className="composer-status"><span><Icon name="monitor" />私有工作区</span><span>{runnerNames[runner]}</span></div>
+      <div className="composer-status"><span><Icon name="monitor" />{trial ? '限额试用' : '私有工作区'}</span>{!trial && <span>{runnerNames[runner]}</span>}</div>
     </div>}
     </div>
     {resizer}

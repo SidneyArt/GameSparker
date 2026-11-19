@@ -1,8 +1,20 @@
 export type Runner = 'pi' | 'pi-local' | 'codex';
+export const trialExampleFilename = 'waystone.png';
 export type Role = 'owner' | 'reviewer';
 export type ReviewState = 'pending' | 'changes' | 'approved';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type TagStatus = 'queued' | 'running' | 'matched' | 'empty' | 'failed' | 'superseded';
+
+export interface TrialStatus {
+  state: 'ready' | 'active' | 'expired_readonly' | 'cleanup_pending' | 'reclaiming' | 'reclaimed';
+  activeMinutes: number;
+  exportMinutes: number;
+  expiresAt?: string;
+  exportUntil?: string;
+  bytes: { used: number; limit: number };
+  versions: { used: number; limit: number };
+  modelCalls: { used: number; reserved: number; limit: number };
+}
 
 export interface Setup {
   status: 'pending' | 'completed' | 'skipped';
@@ -103,6 +115,7 @@ export interface Gallery {
   tags: Tag[];
   folders: string[];
   quota: { used: number; limit: number };
+  trial?: TrialStatus;
 }
 
 export interface Region { x: number; y: number; w: number; h: number }
