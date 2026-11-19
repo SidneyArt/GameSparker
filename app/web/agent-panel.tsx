@@ -57,11 +57,13 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [archiving, setArchiving] = useState<string>();
   const [error, setError] = useState('');
   const [imagePreview, setImagePreview] = useState<CandidatePreview>();
   const [candidateDraft, setCandidateDraft] = useState<CandidatePreview>();
   const messages = useRef<HTMLDivElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const conversationRevision = useRef(0);
   const workspaceAction = useRef(onWorkspaceAction);
   const applied = useRef<{ runId: string; count: number } | undefined>(undefined);
   workspaceAction.current = onWorkspaceAction;
@@ -110,7 +112,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     if (templateOpen && !disabled) composerInput.current?.focus();
   }, [templateOpen, disabled]);
 
-  async function loadConversations() { const list = await api<Conversation[]>(endpoint + '/conversations'); setConversations(list); return list; }
+  async function loadConversations() {
+    const revision = ++conversationRevision.current;
+    const list = await api<Conversation[]>(endpoint + '/conversations');
+    if (revision === conversationRevision.current) setConversations(list);
+  }
   useEffect(() => {
     let live = true;
     void api<Conversation[]>(endpoint + '/conversations').then(list => {
@@ -167,6 +173,17 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       setCandidateDraft(undefined);
     }
     setConversation(item); setHistory(false);
+  }
+  async function toggleArchive(item: Conversation) {
+    if (archiving || busy || !writable) return;
+    setArchiving(item.id); setError('');
+    try {
+      const updated = await api<Conversation>(`${endpoint}/conversations/${item.id}`, json('PATCH', { archived: !item.archived }));
+      conversationRevision.current++;
+      setConversations(rows => rows.map(row => row.id === updated.id ? updated : row));
+      setConversation(current => current?.id === updated.id ? { ...current, archived: updated.archived, updatedAt: updated.updatedAt } : current);
+    } catch (cause) { setError(describeError(cause)); }
+    finally { setArchiving(undefined); }
   }
   async function create() {
     const item = await api<Conversation>(endpoint + '/conversations', json('POST', { runner, codexModel, codexPreferences }));
@@ -254,11 +271,19 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     </header>
     {history ? <div className="conversation-list" aria-label="会话记录">
       {!conversations.length && <p className="muted">暂无会话记录。</p>}
-      {conversations.map(item => <button key={item.id} data-active={conversation?.id === item.id} onClick={() => select(item)}>
-        <span className="truncate">{item.title}</span><small>{item.archived ? '已归档' : new Date(item.updatedAt).toLocaleDateString('zh-CN')}</small>
-      </button>)}
-      {conversation && writable && <button className="archive-session" onClick={() => void api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', { archived: !conversation.archived }))
-        .then(next => { select(next); return loadConversations(); }).catch(cause => setError(describeError(cause)))}>{conversation.archived ? '恢复会话' : '归档当前会话'}</button>}
+      {conversations.map(item => {
+        const action = item.archived ? '恢复会话' : '归档会话';
+        return <div key={item.id} className="conversation-row" data-active={conversation?.id === item.id}>
+          <button type="button" className="conversation-select" aria-current={conversation?.id === item.id || undefined}
+            title={item.title} onClick={() => select(item)}>
+            <span className="truncate">{item.title}</span><small>{item.archived ? '已归档' : new Date(item.updatedAt).toLocaleDateString('zh-CN')}</small>
+          </button>
+          {writable && <button type="button" className="plain-icon archive-session" aria-label={action + '：' + item.title}
+            title={action} aria-disabled={Boolean(archiving) || busy} aria-busy={archiving === item.id} onClick={() => void toggleArchive(item)}>
+            <Icon name={item.archived ? 'restoreArchive' : 'archive'} />
+          </button>}
+        </div>;
+      })}
       {error && <p role="alert" className="error">{error}</p>}
     </div> : <div className="messages" ref={messages} aria-label="会话消息">
       <div className="assistant-empty" aria-hidden="true" data-empty={runs.length === 0}><Brand name /></div>

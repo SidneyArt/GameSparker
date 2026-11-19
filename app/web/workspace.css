@@ -242,9 +242,16 @@
 .back-arrow { transform: rotate(180deg); }
 .messages, .conversation-list { flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 16px; }
 .conversation-list { display: grid; gap: 5px; align-content: start; padding-inline: 12px; }
-.conversation-list button { display: flex; justify-content: space-between; gap: 8px; text-align: left; background: transparent; }
-.conversation-list button[data-active='true'], .conversation-list button:hover { background: #ffffff08; }
-.conversation-list .archive-session { justify-content: flex-start; color: var(--muted); border-top-color: var(--line); }
+.conversation-row { display: flex; align-items: center; min-width: 0; border-radius: 7px; }
+.conversation-row:hover, .conversation-row[data-active='true'] { background: #ffffff08; }
+.conversation-select {
+  display: flex; justify-content: space-between; align-items: center; flex: 1; gap: 8px; min-width: 0;
+  background: transparent; text-align: start;
+}
+.conversation-select:hover:not(:disabled) { background: transparent; }
+.conversation-row .archive-session { width: 28px; min-width: 28px; margin-inline-end: 2px; color: var(--muted); }
+.archive-session[aria-disabled='true'] { opacity: .5; cursor: default; }
+.workspace .archive-session .icon { width: 15px; height: 15px; }
 .conversation-list small { flex: none; }
 .messages { position: relative; }
 .assistant-empty {
