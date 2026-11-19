@@ -42,6 +42,8 @@ export async function runCodexChatImage(config: Config, stage: AgentStage, reque
     request.height ? `Requested height: ${request.height} pixels.` : '',
     request.frames ? `Arrange ${request.frames} frames in one horizontal row.` : '',
     request.transparent !== undefined ? `Use ${request.transparent ? 'a transparent' : 'an opaque'} background.` : '',
+    ref?.candidateRunId ? 'User annotations with normalized rectangles: ' +
+      JSON.stringify(ref.comments.map(({ number, text, region }) => ({ number, text, region }))) : '',
     request.brief,
   ].filter(Boolean).join('\n');
   sink.tool({ name: 'Codex Image', phase: 'started' });
@@ -114,7 +116,8 @@ async function generateLocally(config: Config, mode: ImageTask['mode'], prompt: 
 async function localImagePrompt(config: Config, brief: string, source: AgentStage['references'][number] | undefined,
   signal: AbortSignal, charge?: ChargeModel) {
   const numbers = new Set([...brief.matchAll(/\d{1,3}/g)].map(match => Number(match[0])));
-  const notes = source?.comments.filter(note => note.number !== null && numbers.has(note.number) && /批注|annotation/i.test(brief)) ?? [];
+  const notes = source?.candidateRunId ? source.comments
+    : source?.comments.filter(note => note.number !== null && numbers.has(note.number) && /批注|annotation/i.test(brief)) ?? [];
   const input = [brief, ...notes.map(note => note.text)].join('\n');
   if (config.piLocal && /[^\u0000-\u007f]/.test(input)) {
     await charge?.('translation');

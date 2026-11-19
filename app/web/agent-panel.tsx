@@ -4,6 +4,8 @@ import { iconTemplate } from '../shared/contracts.ts';
 import type { AgentRun, Capabilities, CodexPreferences, Conversation, ImageTask, Project, Reference, Runner, WorkspaceAction } from '../shared/contracts.ts';
 import { api, describeError, json, operationId } from './api.ts';
 import { Brand } from './brand.tsx';
+import { CandidatePreviewDialog } from './candidate-preview.tsx';
+import type { CandidatePreview } from './candidate-preview.tsx';
 import { effortNames } from './agent-settings.tsx';
 import { ComposerMenu } from './composer-menu.tsx';
 import { Icon } from './workspace-chrome.tsx';
@@ -37,6 +39,10 @@ const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
 const runnerNames: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '内置 Agent', codex: 'Codex' };
 const imageBackends = { codex: 'Codex Image', local: 'Stable Diffusion v1.5' };
 const speedNames: Record<string, string> = { fast: '快速', priority: '快速', ultrafast: '极速' };
+function updateSource(run: AgentRun) {
+  const pinned = run.imageGeneration?.referenceVersionId;
+  return run.references.find(ref => !ref.candidateRunId && (!pinned || ref.versionId === pinned));
+}
 
 export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, selected, onReference, onRemove, onInspect, onSaved, onWorkspaceAction, folder, suggestion, onDropReference,
   history, setHistory, hidden, resizer, readOnly, trial }: Props) {
@@ -52,6 +58,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [imagePreview, setImagePreview] = useState<CandidatePreview>();
+  const [candidateDraft, setCandidateDraft] = useState<CandidatePreview>();
   const messages = useRef<HTMLDivElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const workspaceAction = useRef(onWorkspaceAction);
@@ -62,7 +70,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const templateOpen = imageTask !== null;
   const imageCapability = imageTask?.backend === 'local' ? caps?.localImage : caps?.codexImage;
   const outgoingRefs = imageTask?.mode === 'generate' ? [] : references;
-  const missingReference = imageTask?.mode === 'edit' && outgoingRefs.length !== 1;
+  const outgoingCandidate = imageTask?.mode === 'generate' ? undefined : candidateDraft;
+  const referenceCount = outgoingRefs.length + Number(Boolean(outgoingCandidate));
+  const missingReference = imageTask?.mode === 'edit' && referenceCount !== 1;
   const writable = !readOnly && project.role === 'owner';
   const disabled = loading || busy || !writable || Boolean(conversation?.archived);
   const selectionDisabled = disabled || Boolean(activeId);
@@ -154,6 +164,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     if (conversation?.id !== item.id) {
       setRunner(item.runner); setCodexModel(item.codexModel ?? null); setCodexPreferences(item.codexPreferences ?? null);
       setDraft(item.draft); setRuns([]); setImageTask(null);
+      setCandidateDraft(undefined);
     }
     setConversation(item); setHistory(false);
   }
@@ -190,9 +201,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       const run = await api<AgentRun>(`${endpoint}/conversations/${current.id}/runs`, json('POST', {
         id: operationId(), prompt, imageTask: imageTask ?? undefined,
         references: outgoingRefs.map(({ assetId, versionId }) => ({ assetId, versionId })),
+        candidateReference: outgoingCandidate && { runId: outgoingCandidate.runId, annotations: outgoingCandidate.annotations },
       }));
       setDraft('');
       setImageTask(null);
+      if (outgoingCandidate) setCandidateDraft(current => current === outgoingCandidate ? undefined : current);
       setRuns(previous => previous.some(item => item.id === run.id) ? previous : [...previous, run]);
       const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
       setTimeout(() => messages.current?.scrollTo({ top: messages.current.scrollHeight, behavior }), 0);
@@ -202,7 +215,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }
 
   async function save(run: AgentRun, replace: boolean) {
-    const source = run.references.find(ref => ref.versionId === run.imageGeneration?.referenceVersionId) ?? run.references[0];
+    const source = updateSource(run);
     const base = replace && source ? { assetId: source.assetId, versionId: source.versionId } : undefined;
     setBusy(true); setError('');
     try {
@@ -211,6 +224,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       onSaved(ref);
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
+  }
+
+  function showImage(preview: CandidatePreview) {
+    setImagePreview(candidateDraft?.runId === preview.runId ? candidateDraft : preview);
   }
 
   return <aside id="agent-panel" className="assistant-panel" aria-label="Agent 对话" inert={hidden}
@@ -246,7 +263,14 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     </div> : <div className="messages" ref={messages} aria-label="会话消息">
       <div className="assistant-empty" aria-hidden="true" data-empty={runs.length === 0}><Brand name /></div>
       {runs.map(run => <article className="run" key={run.id}>
-        <div className="user-message"><p>{run.prompt}</p>{run.references.length > 0 && <small>{run.references.map(ref => `${ref.name} V${ref.version.ordinal}`).join('、')}</small>}</div>
+        <div className="user-message"><p>{run.prompt}</p>
+          <small>{run.references.filter(ref => !ref.candidateRunId).map(ref => `${ref.name} V${ref.version.ordinal}`).join('、')}</small>
+          {run.references.map(ref => ref.candidateRunId && <button key={ref.versionId} className="candidate-sent-reference"
+            aria-haspopup="dialog" onClick={() => showImage({ runId: ref.candidateRunId!, image: ref.version,
+              annotations: ref.comments.flatMap(({ text, region }) => region ? [{ text, region }] : []) })}>
+            <Icon name="image" />候选图 · {ref.comments.length} 条临时批注
+          </button>)}
+        </div>
         <div className="assistant-message"><header><Icon name="spark" /><strong>{run.imageTask ? imageBackends[run.imageTask.backend] : runnerNames[run.runner]}</strong>
           {run.model && <small>{run.model}</small>}</header>
           {active(run) && <span className="run-status" role="status">{run.status === 'queued' ? '排队中' : '处理中'}</span>}
@@ -261,13 +285,18 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
               <a href={item.original.fileUrl} target="_blank" rel="noreferrer">第 {item.attempt} 次原图</a><small>{item.error}</small>
             </li>)}</ul>
           </details>}
-          {run.candidate && <div className="candidate"><a href={run.candidate.fileUrl} target="_blank" rel="noreferrer"><img className="checker" src={run.candidate.fileUrl} alt="打开通过检查的候选 PNG" /></a><span>{run.candidate.width} × {run.candidate.height} · PNG</span>
+          {run.candidate && <div className="candidate">
+            <button type="button" className="candidate-preview" aria-label="预览候选图片" aria-haspopup="dialog"
+              onClick={() => run.candidate && showImage({ runId: run.id, image: run.candidate, annotations: [] })}>
+              <img className="checker" src={run.candidate.fileUrl} alt="" />
+            </button>
+            <span>{run.candidate.width} × {run.candidate.height} · PNG</span>
             <small>{run.imageGeneration && !run.imageTask
               ? (run.candidate.transparentPixels ? 'PNG 文件已检查 · 存在透明像素' : 'PNG 文件已检查 · 全图不透明')
               : run.candidate.checks.join(' · ')}</small>
             {run.candidate.saved ? <button onClick={() => onInspect(run.candidate!.saved!)}>查看已保存草稿</button> : writable && <div className="row">
               <button className="primary" disabled={busy} onClick={() => void save(run, false)}>保存草稿</button>
-              {run.references.length > 0 && <button disabled={busy} onClick={() => void save(run, true)}>保存为更新草稿</button>}
+              {updateSource(run) && <button disabled={busy} onClick={() => void save(run, true)}>保存为更新草稿</button>}
             </div>}
           </div>}
         </div>
@@ -301,16 +330,23 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
             onPick={backend => setImageTask({ ...imageTask, backend: backend as ImageTask['backend'] })} />
         </div>
         <small>{imageCapability?.detail ?? '正在检测图像模型'}</small>
-        {imageTask.mode === 'edit' && <small>{missingReference ? '请选择并引用一张素材。' :
-          `将使用 ${outgoingRefs[0].name} V${outgoingRefs[0].ordinal}`}</small>}
+        {imageTask.mode === 'edit' && <small>{missingReference ? '请引用一张参考图。' : outgoingCandidate
+          ? '将使用带临时批注的候选图' : `将使用 ${outgoingRefs[0].name} V${outgoingRefs[0].ordinal}`}</small>}
       </div>}
-      {imageTask?.mode !== 'generate' && references.length > 0 && <div className="reference-list">{references.map(ref => <div className="reference-chip" key={ref.versionId}>
+      {referenceCount > 0 && <div className="reference-list">{outgoingRefs.map(ref => <div className="reference-chip" key={ref.versionId}>
         <button className="reference-name" onClick={() => onInspect(ref)} title={ref.name}><img src={ref.preview} alt="" /><span className="truncate">{ref.name}</span><strong>V{ref.ordinal}</strong></button>
         <button aria-label={`${ref.name} 的 ${ref.count} 条批注`} onClick={() => onInspect(ref)}><Icon name="chat" />{ref.count}</button>
         <button aria-label={`移除 ${ref.name}`} onClick={() => onRemove(ref.versionId)}><Icon name="close" /></button>
-      </div>)}</div>}
+      </div>)}
+        {outgoingCandidate && <div className="reference-chip">
+          <button className="reference-name" aria-label="编辑候选图临时批注" aria-haspopup="dialog" onClick={() => showImage(outgoingCandidate)}>
+            <img src={outgoingCandidate.image.fileUrl} alt="" /><span className="truncate">候选图</span><Icon name="chat" />{outgoingCandidate.annotations.length}
+          </button>
+          <button aria-label="移除候选图引用" onClick={() => setCandidateDraft(undefined)}><Icon name="close" /></button>
+        </div>}
+      </div>}
       <textarea ref={composerInput} aria-label="Agent 需求" placeholder={conversation?.archived ? '已归档的会话' : imageTask?.mode === 'generate'
-        ? '例如 黄铜提灯，青绿色灯芯，复古像素风' : references.length ? '描述想做的修改…' : '描述你的需求，或拖入素材…'} disabled={disabled} maxLength={8000} value={draft} onChange={event => setDraft(event.target.value)}
+        ? '例如 黄铜提灯，青绿色灯芯，复古像素风' : referenceCount ? '描述想做的修改…' : '描述你的需求，或拖入素材…'} disabled={disabled} maxLength={8000} value={draft} onChange={event => setDraft(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
       <div className="composer-actions">
         {imageTask?.mode !== 'generate' && <ComposerMenu label="添加素材或模板" icon="plus" disabled={disabled} items={[
@@ -360,6 +396,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       <div className="composer-status"><span><Icon name="monitor" />{trial ? '限额试用' : '私有工作区'}</span><span className="composer-shortcut">Shift + Enter 换行</span></div>
     </div>}
     </div>
+    {imagePreview && <CandidatePreviewDialog preview={imagePreview} close={() => setImagePreview(undefined)}
+      attach={writable && !conversation?.archived ? annotations => {
+        setCandidateDraft({ ...imagePreview, annotations });
+        setImageTask(task => task?.mode === 'generate' ? { ...task, mode: 'edit' } : task);
+        requestAnimationFrame(() => composerInput.current?.focus());
+      } : undefined} />}
     {resizer}
   </aside>;
 }

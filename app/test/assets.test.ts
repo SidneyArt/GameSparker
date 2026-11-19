@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { AgentStage } from '../server/agent-stage.ts';
+import { AgentStage, turnPrompt } from '../server/agent-stage.ts';
 import { FileObjects, inspectImage, resizePng } from '../server/files.ts';
 import { hasTransparentMargin, prepareIconPng } from '../server/icon.ts';
 import { iconTemplate } from '../shared/contracts.ts';
@@ -83,6 +83,33 @@ test('an agent sees the pinned object and must revalidate a changed candidate', 
     assert.equal((await stage.candidate())?.height, 64);
     await stage.resize(versionId, 48, 48, 4);
     assert.equal(await stage.candidate(), null);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a temporary annotation sends the checked candidate pixels and region without using the asset library', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gamesparker-candidate-'));
+  try {
+    const files = new FileObjects(join(root, 'objects'));
+    const bytes = await image();
+    const object = await inspectImage(bytes);
+    const runId = randomUUID();
+    const region = { x: .25, y: .125, w: .5, h: .25 };
+    const reference: ReferenceSnapshot = { assetId: runId, versionId: runId, candidateRunId: runId, name: '会话候选图',
+      comments: [{ id: randomUUID(), number: 1, text: '调整这里的颜色', region, resolved: false, author: 'test', createdAt: '' }],
+      version: { ...object, id: runId, ordinal: 1, baseId: null, state: 'draft', filename: 'candidate.png',
+        author: 'test', note: '', createdAt: '', fileUrl: '' } };
+    const stage = await AgentStage.prepare(join(root, 'turn'), [reference], files, undefined, async id => {
+      assert.equal(id, runId);
+      return bytes;
+    });
+    assert.deepEqual(await stage.images(), [{ mimeType: 'image/png', data: bytes.toString('base64') }]);
+    assert.deepEqual(stage.lookup(runId).comments[0].region, region);
+    const prompt = turnPrompt('参照批注调整', [reference], 0);
+    assert(prompt.includes('会话候选图（临时批注）') && prompt.includes(JSON.stringify(region)));
+    await assert.rejects(AgentStage.prepare(join(root, 'corrupt'), [reference], files, undefined,
+      async () => Buffer.from('changed')), /failed verification/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

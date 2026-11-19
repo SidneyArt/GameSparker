@@ -80,7 +80,7 @@ export function ToolPopover({ label, title, icon, selected, children }: {
 const panelNames = { agent: 'Agent', directory: '目录', details: '详情' };
 const panelIds = { agent: 'agent-panel', directory: 'asset-directory', details: 'workspace-inspector' };
 
-export function PanelResize({ side, width, min, max, update, commit, onDragging }: {
+export function PanelResize({ side, width, min, max, update, commit, onDragging, collapse }: {
   side: keyof typeof panelNames;
   width: number;
   min: number;
@@ -88,29 +88,42 @@ export function PanelResize({ side, width, min, max, update, commit, onDragging 
   update(width: number): void;
   commit(width: number): void;
   onDragging(dragging: boolean): void;
+  collapse?(): void;
 }) {
-  const pointer = useRef<{ x: number; width: number; next: number } | null>(null);
+  const pointer = useRef<{ x: number; width: number; next: number; moved: boolean } | null>(null);
   const clamp = (value: number) => Math.max(min, Math.min(max, value));
   const direction = side === 'details' ? -1 : 1;
-  function finish() {
-    if (!pointer.current) return;
-    commit(pointer.current.next);
+  function finish(x?: number) {
+    const drag = pointer.current;
+    if (!drag) return;
     pointer.current = null;
     onDragging(false);
+    const delta = x === undefined ? undefined : (x - drag.x) * direction;
+    if (collapse && delta !== undefined && ((!drag.moved && Math.abs(delta) < 4) || drag.width + delta < min - 28)) {
+      collapse();
+    } else commit(drag.next);
   }
   return <div className={'panel-resizer resizer-' + side} role="separator" tabIndex={0} aria-orientation="vertical"
     aria-label={'调整 ' + panelNames[side] + ' 宽度'} aria-controls={panelIds[side]} aria-valuenow={width} aria-valuemin={min} aria-valuemax={max}
-    title="拖动调整宽度 · 双击恢复默认"
+    title={collapse ? '拖动调整宽度 · 点击收起目录' : '拖动调整宽度 · 双击恢复默认'}
     onPointerDown={event => {
       if (event.button !== 0) return;
-      pointer.current = { x: event.clientX, width, next: width };
+      pointer.current = { x: event.clientX, width, next: width, moved: false };
       event.currentTarget.setPointerCapture(event.pointerId);
       onDragging(true);
     }} onPointerMove={event => {
       if (!pointer.current) return;
-      pointer.current.next = clamp(pointer.current.width + (event.clientX - pointer.current.x) * direction);
+      const delta = (event.clientX - pointer.current.x) * direction;
+      pointer.current.moved ||= Math.abs(delta) >= 4;
+      if (collapse && !pointer.current.moved) return;
+      pointer.current.next = clamp(pointer.current.width + delta);
       update(pointer.current.next);
-    }} onPointerUp={finish} onLostPointerCapture={finish} onDoubleClick={() => { update(0); commit(0); }} onKeyDown={event => {
+    }} onPointerUp={event => finish(event.clientX)} onLostPointerCapture={() => finish()} onDoubleClick={() => {
+      if (!collapse) { update(0); commit(0); }
+    }} onKeyDown={event => {
+      if (collapse && (event.key === 'Enter' || event.key === ' ' || (event.key === 'ArrowLeft' && width <= min))) {
+        event.preventDefault(); collapse(); return;
+      }
       const change = event.key === 'ArrowRight' ? 16 : event.key === 'ArrowLeft' ? -16 : 0;
       if (!change) return;
       event.preventDefault();
