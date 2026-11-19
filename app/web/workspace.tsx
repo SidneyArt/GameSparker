@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { Asset, Comment, Gallery, ImportedPackage, PackagePlan, Project, Reference, Region, Runner, TrialStatus, Version } from '../shared/contracts.ts';
+import type { Asset, Comment, Gallery, ImportedPackage, PackagePlan, Project, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename } from '../shared/contracts.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { AgentPanel } from './agent-panel.tsx';
@@ -129,6 +129,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const editable = project.role === 'owner' && !readOnly;
   const tagPickerOpen = editable && Boolean(asset && tagPickerAsset === asset.id);
   const availableTags = tagPickerOpen && asset ? gallery.tags.filter(tag => !asset.tags.some(item => item.id === tag.id)) : [];
+  const lastTag = asset?.tags.at(-1);
   const waiting = gallery.assets.some(item => item.tagStatus === 'queued' || item.tagStatus === 'running');
 
   async function refresh() {
@@ -251,6 +252,19 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         return next;
       });
     }
+  }
+
+  function appliedTagChip(tag: Tag, assetId: string) {
+    const pending = pendingTags.has(assetId + ':' + tag.id);
+    return <span className="asset-tag" key={tag.id}>
+      <button className="tag-chip" title="查找同标签素材" onClick={() => quickTag(tag.id)}>{tag.name}</button>
+      {editable && <button className="tag-remove" aria-label={`移除标签 ${tag.name}`} title={`移除标签 ${tag.name}`}
+        aria-disabled={pending} onClick={event => {
+          if (pending) return;
+          if (event.detail === 0) tagPickerButton.current?.focus();
+          void editAssetTag(tag.id, false);
+        }}><Icon name="close" /></button>}
+    </span>;
   }
 
   function restoreVersion(id: string) {
@@ -565,18 +579,13 @@ export function Workspace({ project, projects, runner, choose, create, help, set
             <div className="asset-tags" ref={tagRegion}>
               <strong className="detail-label">标签</strong>
               {(asset.tags.length > 0 || editable) && <div className="tag-list">
-                {asset.tags.map(tag => <span className="asset-tag" key={tag.id}>
-                  <button className="tag-chip" title="查找同标签素材" onClick={() => quickTag(tag.id)}>{tag.name}</button>
-                  {editable && <button className="tag-remove" aria-label={`移除标签 ${tag.name}`} title={`移除标签 ${tag.name}`}
-                    aria-disabled={pendingTags.has(asset.id + ':' + tag.id)} onClick={event => {
-                      if (pendingTags.has(asset.id + ':' + tag.id)) return;
-                      if (event.detail === 0) tagPickerButton.current?.focus();
-                      void editAssetTag(tag.id, false);
-                    }}><Icon name="close" /></button>}
-                </span>)}
-                {editable && <button ref={tagPickerButton} className="tag-add" aria-label="添加标签" title="添加标签"
-                  aria-expanded={tagPickerOpen} aria-controls="asset-tag-picker"
-                  onClick={() => setTagPickerAsset(tagPickerOpen ? undefined : asset.id)}><Icon name="plus" /></button>}
+                {(editable ? asset.tags.slice(0, -1) : asset.tags).map(tag => appliedTagChip(tag, asset.id))}
+                {editable && <div className="tag-list-tail">
+                  {lastTag && appliedTagChip(lastTag, asset.id)}
+                  <button ref={tagPickerButton} className="tag-add" aria-label="添加标签" title="添加标签"
+                    aria-expanded={tagPickerOpen} aria-controls="asset-tag-picker"
+                    onClick={() => setTagPickerAsset(tagPickerOpen ? undefined : asset.id)}><Icon name="plus" /></button>
+                </div>}
               </div>}
               {editable && <div id="asset-tag-picker" hidden={!tagPickerOpen}>
                 {availableTags.length > 0 && <div className="tag-picks" role="group" aria-label="可添加标签">{availableTags.map(tag =>
