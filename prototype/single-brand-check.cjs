@@ -64,7 +64,7 @@ async function main(){
    const search=page.getByLabel('搜索资源',{exact:true});ok(await search.locator('xpath=ancestor::*[contains(@class,"project-topbar")]').count()===1,'Search is not in the shared bar');
    await search.fill('角色');await settle();ok(await page.locator('#app .asset').count()>0,'Search has no results');await search.fill('');await page.keyboard.press('Control+k');ok(await search.evaluate(n=>document.activeElement===n),'Search shortcut failed');
    ok(await page.getByLabel('版本预览',{exact:true}).count()===0,'Old edition selector remains');
-   ok(await page.locator('.global-status').getByText('DGX 私有工作区',{exact:true}).isVisible(),'Private workspace status is missing');
+   ok(await page.locator('.global-status').getByText('私有工作区',{exact:true}).isVisible(),'Private workspace status is missing');
    await click('运行配置');await click('项目设置');ok(await page.getByRole('heading',{name:'项目设置',exact:true}).isVisible(),'Project settings inaccessible');await page.evaluate(()=>closeDialog());
   });
   await test('Sidebar resize and memory survive the new header layout',async()=>{

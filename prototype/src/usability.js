@@ -5,7 +5,7 @@ function legacy_usability_shell(){
   if(S.view==='library'&&!S.preview){const visible=new Set(results().map(r=>r.i));S.selected=S.selected.filter(i=>visible.has(i));}
   const app=document.getElementById('app');
   app.className=[uiPanels.details?'detail-open':'',uiPanels.hidden?'inspector-hidden':'',uiPanels.navigation?'nav-open':''].filter(Boolean).join(' ');
-  app.innerHTML=appbar()+rail()+navigator()+`<main class="main" id="main">${main()}</main>`+inspector()+`<button class="panel-backdrop" aria-label="关闭侧栏" onclick="closePanels()"></button><footer class="global-status"><span class="status-online"><i class="status-dot"></i>DGX 私有工作区</span><span>${instanceId()}</span><span class="spacer"></span><span>原型 v0.5 · AI、部署与引擎操作未执行</span></footer>`;
+  app.innerHTML=appbar()+rail()+navigator()+`<main class="main" id="main">${main()}</main>`+inspector()+`<button class="panel-backdrop" aria-label="关闭侧栏" onclick="closePanels()"></button><footer class="global-status"><span class="status-online"><i class="status-dot"></i>私有工作区</span><span>${instanceId()}</span><span class="spacer"></span><span>原型 v0.5 · AI、部署与引擎操作未执行</span></footer>`;
   const next=document.querySelector('.workspace-body');if(next)next.scrollTop=scroll;
   const navTop=document.querySelector('.nav-top');
   navTop?.insertAdjacentHTML('beforeend','<button class="nav-dismiss icon-only" aria-label="关闭目录" onclick="closePanels()">×</button>');

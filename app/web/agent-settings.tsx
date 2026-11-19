@@ -5,7 +5,7 @@ import { api, describeError, json } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
 
 const endpoint = '/agent-settings';
-const labels: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': 'DGX3 本机模型', codex: 'Codex' };
+const labels: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '本机模型', codex: 'Codex' };
 export const effortNames: Record<string, string> = {
   off: '关闭', none: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高', ultra: '超高',
 };
@@ -81,7 +81,7 @@ function ConnectionEditor({ runner, connection, onSaved }: {
   return <form className="connection-form" onSubmit={event => { event.preventDefault(); void persist(); }}>
     <h3>{labels[runner]}</h3>
     <label className="field">API 地址<input type="url" required maxLength={1000} value={draft.url} disabled={busy}
-      placeholder={runner === 'pi-local' ? 'http://127.0.0.1:8094/v1' : 'https://api.example.com/v1'}
+      placeholder={runner === 'pi-local' ? 'http://127.0.0.1:8000/v1' : 'https://api.example.com/v1'}
       onChange={event => { update({ url: event.target.value }); setModels(undefined); }} /></label>
     <label className="field">API Key<input type="password" autoComplete="new-password" maxLength={4096} value={draft.key ?? ''} disabled={busy}
       placeholder={retainedKey && draft.key !== null ? '已保存，留空继续使用' : '按服务要求填写'}

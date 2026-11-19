@@ -3,10 +3,12 @@ import { z } from 'zod';
 import type { BuiltinEffort, ReasoningProtocol } from '../shared/contracts.ts';
 
 const url = z.url({ protocol: /^https?$/ });
+const modelName = z.string().trim().min(1).max(240).optional();
+const contextWindow = z.coerce.number().int().min(4096).max(262144);
 const localUrl = url.refine(value => {
   const endpoint = new URL(value);
   return ['127.0.0.1', '[::1]'].includes(endpoint.hostname) && !endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash;
-}, 'A DGX3-local model endpoint must use loopback.');
+}, 'A local model endpoint must use a loopback address.');
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
   GAMESPARKER_BIND: z.string().default('127.0.0.1'),
@@ -17,16 +19,18 @@ const envSchema = z.object({
   GAMESPARKER_DATA_DIR: z.string().default('.data'),
   GAMESPARKER_PROJECT_BYTES: z.coerce.number().int().min(1024 * 1024).max(1024 ** 4).default(2 * 1024 ** 3),
   GAMESPARKER_PI_URL: url.optional(),
-  GAMESPARKER_PI_MODEL: z.string().default('qwen3.8-flash-next'),
+  GAMESPARKER_PI_MODEL: modelName,
   GAMESPARKER_PI_KEY: z.string().optional(),
-  GAMESPARKER_PI_CONTEXT: z.coerce.number().int().min(4096).max(262144).default(32768),
+  GAMESPARKER_PI_CONTEXT: contextWindow.default(32768),
   GAMESPARKER_PI_LOCAL_URL: localUrl.optional(),
-  GAMESPARKER_PI_LOCAL_MODEL: z.string().default('qwen3.5-4b-nvfp4'),
+  GAMESPARKER_PI_LOCAL_MODEL: modelName,
+  GAMESPARKER_PI_LOCAL_KEY: z.string().optional(),
+  GAMESPARKER_PI_LOCAL_CONTEXT: contextWindow.default(8192),
   GAMESPARKER_IMAGE_LOCAL_URL: localUrl.optional(),
   GAMESPARKER_CODEX_IMAGE: z.stringbool().default(true),
-  GAMESPARKER_SINGLE_DGX: z.stringbool().default(false),
+  GAMESPARKER_LOCAL_ONLY: z.stringbool().default(false),
   GAMESPARKER_VISION_URL: url.optional(),
-  GAMESPARKER_VISION_MODEL: z.string().default('qwen3.5-4b-nvfp4'),
+  GAMESPARKER_VISION_MODEL: modelName,
   GAMESPARKER_VISION_KEY: z.string().optional(),
   GAMESPARKER_CODEX_BIN: z.string().default('codex'),
   GAMESPARKER_GODOT_BIN: z.string().optional(),
@@ -63,27 +67,32 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   const host = options.GAMESPARKER_BIND;
   const port = options.GAMESPARKER_PORT;
   const origin = new URL(options.GAMESPARKER_ORIGIN ?? `http://${host === '::1' ? '[::1]' : host}:${port}`);
-  const model = (endpoint: string | undefined, name: string, key: string | undefined, context: number): ModelConfig | null =>
-    endpoint ? { url: endpoint.replace(/\/+$/, ''), model: name, key, context } : null;
-  const local = model(options.GAMESPARKER_PI_LOCAL_URL, options.GAMESPARKER_PI_LOCAL_MODEL, undefined, 8192);
+  const model = (prefix: 'GAMESPARKER_PI' | 'GAMESPARKER_PI_LOCAL' | 'GAMESPARKER_VISION', context: number): ModelConfig | null => {
+    const endpoint = options[`${prefix}_URL`];
+    if (!endpoint) return null;
+    const name = options[`${prefix}_MODEL`];
+    if (!name) throw new Error(`${prefix}_MODEL is required when ${prefix}_URL is configured.`);
+    return { url: endpoint.replace(/\/+$/, ''), model: name, key: options[`${prefix}_KEY`], context };
+  };
+  const local = model('GAMESPARKER_PI_LOCAL', options.GAMESPARKER_PI_LOCAL_CONTEXT);
   const piLocal = local && { ...local, maxReferences: 1 };
-  const singleDgx = Boolean(trial) || options.GAMESPARKER_SINGLE_DGX;
-  const visionUrl = singleDgx ? localUrl.optional().parse(options.GAMESPARKER_VISION_URL) : options.GAMESPARKER_VISION_URL;
+  const localOnly = Boolean(trial) || options.GAMESPARKER_LOCAL_ONLY;
+  if (localOnly) localUrl.optional().parse(options.GAMESPARKER_VISION_URL);
   return {
     databaseUrl: options.DATABASE_URL,
     host, port, origin,
-    trial, singleDgx,
+    trial, localOnly,
     owner: options.GAMESPARKER_OWNER ?? 'local-owner',
     localMode: loopback && !options.GAMESPARKER_OWNER,
     adminToken: options.GAMESPARKER_ADMIN_TOKEN,
     dataDir: trial ? resolve(options.GAMESPARKER_DATA_DIR, 'trial-data', databaseName) : resolve(options.GAMESPARKER_DATA_DIR),
     quota: options.GAMESPARKER_PROJECT_BYTES,
-    pi: singleDgx ? piLocal : model(options.GAMESPARKER_PI_URL, options.GAMESPARKER_PI_MODEL, options.GAMESPARKER_PI_KEY, options.GAMESPARKER_PI_CONTEXT),
+    pi: localOnly ? piLocal : model('GAMESPARKER_PI', options.GAMESPARKER_PI_CONTEXT),
     piLocal,
     imageLocalUrl: options.GAMESPARKER_IMAGE_LOCAL_URL?.replace(/\/+$/, ''),
-    codexChat: !singleDgx,
-    codexImage: !singleDgx && options.GAMESPARKER_CODEX_IMAGE,
-    vision: model(visionUrl, options.GAMESPARKER_VISION_MODEL, options.GAMESPARKER_VISION_KEY, 4096),
+    codexChat: !localOnly,
+    codexImage: !localOnly && options.GAMESPARKER_CODEX_IMAGE,
+    vision: model('GAMESPARKER_VISION', 4096),
     codexBin: options.GAMESPARKER_CODEX_BIN,
     godotBin: options.GAMESPARKER_GODOT_BIN,
   };

@@ -28,7 +28,7 @@ function normalizeUrl(runner: BuiltinRunner, input: string) {
     throw new AppError(400, '请填写不含账号、查询参数或片段的 HTTP 或 HTTPS API 地址。');
   }
   if (runner === 'pi-local' && !['127.0.0.1', '[::1]'].includes(url.hostname)) {
-    throw new AppError(400, 'DGX3 本机模型的 API 地址必须使用 127.0.0.1 或 [::1]。');
+    throw new AppError(400, '本机模型的 API 地址必须使用 127.0.0.1 或 [::1]。');
   }
   return url.href.replace(/\/+$/, '');
 }
@@ -50,7 +50,7 @@ export class AgentSettings {
 
   private builtIn(runner: Runner): BuiltinRunner | null {
     if (runner === 'codex') return null;
-    return this.config.singleDgx ? 'pi-local' : runner;
+    return this.config.localOnly ? 'pi-local' : runner;
   }
 
   private baseline(runner: BuiltinRunner) { return runner === 'pi' ? this.config.pi : this.config.piLocal; }
@@ -70,7 +70,7 @@ export class AgentSettings {
   }
 
   publicSettings(): AgentConnections {
-    const runners: BuiltinRunner[] = this.config.singleDgx ? ['pi-local'] : ['pi', 'pi-local'];
+    const runners: BuiltinRunner[] = this.config.localOnly ? ['pi-local'] : ['pi', 'pi-local'];
     return Object.fromEntries(runners.map(runner => {
       const config = this.model(runner);
       return [runner, { url: config?.url ?? '', model: config?.model ?? '', context: config?.context ?? (runner === 'pi-local' ? 8192 : 32768),
@@ -79,7 +79,7 @@ export class AgentSettings {
   }
 
   credentials(runner: BuiltinRunner, input: Pick<AgentConnectionInput, 'url' | 'key'>) {
-    if (this.config.singleDgx && runner === 'pi') throw new AppError(403, '当前只允许使用 DGX3 本机模型。');
+    if (this.config.localOnly && runner === 'pi') throw new AppError(403, '当前只允许使用本机模型。');
     const url = normalizeUrl(runner, input.url);
     const existing = this.model(runner);
     const key = input.key === undefined && existing && normalizeUrl(runner, existing.url) === url ? existing.key : input.key ?? undefined;
@@ -88,7 +88,7 @@ export class AgentSettings {
 
   change(runner: BuiltinRunner, input: AgentConnectionInput | null) {
     const work = this.updating.then(async () => {
-      if (this.config.singleDgx && runner === 'pi') throw new AppError(403, '当前只允许使用 DGX3 本机模型。');
+      if (this.config.localOnly && runner === 'pi') throw new AppError(403, '当前只允许使用本机模型。');
       const next = { ...this.saved };
       if (input) next[runner] = { ...input, ...this.credentials(runner, input) };
       else delete next[runner];

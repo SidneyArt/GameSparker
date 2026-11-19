@@ -1,4 +1,4 @@
-/* Independent, offline regression checks for the DGX workspace.
+/* Independent, offline regression checks for the private workspace.
  * Runs only its own headless Chromium process; never attaches to a user browser.
  * GAMESPARKER_PLAYWRIGHT must name the installed playwright package directory.
  */
@@ -10,7 +10,7 @@ const { pathToFileURL } = require('node:url');
 const { chromium } = require(process.env.GAMESPARKER_PLAYWRIGHT || 'playwright');
 const prototype = path.resolve(__dirname, 'GameSparker-ui.html');
 fs.mkdirSync(path.resolve(__dirname,'.qa'), {recursive:true});
-const resultPath = path.resolve(__dirname, '.qa', 'dgx-workspace-qa.json');
+const resultPath = path.resolve(__dirname, '.qa', 'private-workspace-qa.json');
 const MiB = 1024 * 1024;
 const results = [];
 const network = [];
@@ -42,10 +42,10 @@ const layouts = [];
     catch (error) { results.push({ name, status: 'failed', error: error.stack || String(error) }); }
   };
   try {
-    await check('legacy edition links open the DGX workspace', async () => {
+    await check('legacy edition links open the private workspace', async () => {
       for (const query of ['', '?edition=studio', '?edition=local']) {
         await fresh(query);
-        assert.match(await page.locator('.global-status').innerText(), /DGX 私有工作区/);
+        assert.match(await page.locator('.global-status').innerText(), /私有工作区/);
         assert.equal(await page.getByLabel('版本预览').count(), 0);
         assert.equal(await page.getByRole('button', {name:'查看体验额度'}).count(), 0);
         assert.equal(await page.evaluate(() => gs.state.target), 'local');
@@ -84,7 +84,7 @@ const layouts = [];
       assert.equal(duplicate.assets.length,after.assets.length);
     });
 
-    await check('DGX candidates keep history beyond the former preview limit', async () => {
+    await check('Private workspace candidates keep history beyond the former preview limit', async () => {
       await fresh();
       const sample = (await snapshot()).assets[0];
       for (let i = 0; i < 6; i++) {
@@ -207,7 +207,7 @@ const layouts = [];
       const imported = await snapshot();
       assert.equal(imported.assets.length, before.assets.length + 2);
       for (const asset of imported.assets.slice(-2)) {
-        assert.equal(asset.origin.instance, 'dgx-private');
+        assert.equal(asset.origin.instance, 'private-workspace');
         assert.equal(asset.projectVersions.length, 1);
         assert.equal(asset.version, 'V1');
       }

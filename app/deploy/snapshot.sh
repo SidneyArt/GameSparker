@@ -4,7 +4,7 @@ umask 077
 export PATH="$HOME/.local/bin:$PATH"
 
 if [[ "$#" -lt 2 ]]; then
-  echo "Usage: snapshot-dgx3.sh backup DIRECTORY | restore DIRECTORY NEW_DATABASE NEW_DATA_DIRECTORY" >&2
+  echo "Usage: snapshot.sh backup DIRECTORY | restore DIRECTORY NEW_DATABASE NEW_DATA_DIRECTORY" >&2
   exit 2
 fi
 

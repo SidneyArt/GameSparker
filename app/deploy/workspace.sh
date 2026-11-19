@@ -11,29 +11,35 @@ systemd_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 mkdir -p "$settings_dir" "$data_dir" "$systemd_dir"
 
 if [[ ! -e "$settings" ]]; then
-  bind="$(tailscale ip -4 | head -n 1)"
-  owner="$(tailscale status --json | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d["User"][str(d["Self"]["UserID"])]["LoginName"])')"
+  bind="${GAMESPARKER_BIND:-127.0.0.1}"
   password="$(node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))')"
   admin="$(node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))')"
-  godot="${GAMESPARKER_GODOT_BIN:-$HOME/.local/opt/gamesparker-godot-4.7.2/Godot_v4.7.2-stable_linux.arm64}"
+  godot="${GAMESPARKER_GODOT_BIN:-$(command -v godot || command -v godot4 || true)}"
   codex="${GAMESPARKER_CODEX_BIN:-$(command -v codex || printf '%s' codex)}"
   cat > "$settings" <<ENV
 DATABASE_URL=postgresql://gamesparker:$password@127.0.0.1:55432/gamesparker
 GAMESPARKER_DB_PASSWORD=$password
 GAMESPARKER_BIND=$bind
-GAMESPARKER_PORT=8770
-GAMESPARKER_OWNER=$owner
+GAMESPARKER_PORT=${GAMESPARKER_PORT:-8770}
+${GAMESPARKER_ORIGIN:+GAMESPARKER_ORIGIN=$GAMESPARKER_ORIGIN}
+${GAMESPARKER_OWNER:+GAMESPARKER_OWNER=$GAMESPARKER_OWNER}
 GAMESPARKER_ADMIN_TOKEN=$admin
 GAMESPARKER_DATA_DIR=$data_dir
 ${GAMESPARKER_PI_URL:+GAMESPARKER_PI_URL=$GAMESPARKER_PI_URL}
-GAMESPARKER_PI_MODEL=${GAMESPARKER_PI_MODEL:-qwen3.8-flash-next}
-GAMESPARKER_PI_LOCAL_URL=http://127.0.0.1:8094/v1
-GAMESPARKER_IMAGE_LOCAL_URL=http://127.0.0.1:7871
-GAMESPARKER_SINGLE_DGX=${GAMESPARKER_SINGLE_DGX:-false}
-GAMESPARKER_VISION_URL=http://127.0.0.1:8092/v1
-GAMESPARKER_VISION_MODEL=qwen3.5-4b-nvfp4
+${GAMESPARKER_PI_MODEL:+GAMESPARKER_PI_MODEL=$GAMESPARKER_PI_MODEL}
+${GAMESPARKER_PI_KEY:+GAMESPARKER_PI_KEY=$GAMESPARKER_PI_KEY}
+${GAMESPARKER_PI_CONTEXT:+GAMESPARKER_PI_CONTEXT=$GAMESPARKER_PI_CONTEXT}
+${GAMESPARKER_PI_LOCAL_URL:+GAMESPARKER_PI_LOCAL_URL=$GAMESPARKER_PI_LOCAL_URL}
+${GAMESPARKER_PI_LOCAL_MODEL:+GAMESPARKER_PI_LOCAL_MODEL=$GAMESPARKER_PI_LOCAL_MODEL}
+${GAMESPARKER_PI_LOCAL_KEY:+GAMESPARKER_PI_LOCAL_KEY=$GAMESPARKER_PI_LOCAL_KEY}
+${GAMESPARKER_PI_LOCAL_CONTEXT:+GAMESPARKER_PI_LOCAL_CONTEXT=$GAMESPARKER_PI_LOCAL_CONTEXT}
+${GAMESPARKER_IMAGE_LOCAL_URL:+GAMESPARKER_IMAGE_LOCAL_URL=$GAMESPARKER_IMAGE_LOCAL_URL}
+GAMESPARKER_LOCAL_ONLY=${GAMESPARKER_LOCAL_ONLY:-false}
+${GAMESPARKER_VISION_URL:+GAMESPARKER_VISION_URL=$GAMESPARKER_VISION_URL}
+${GAMESPARKER_VISION_MODEL:+GAMESPARKER_VISION_MODEL=$GAMESPARKER_VISION_MODEL}
+${GAMESPARKER_VISION_KEY:+GAMESPARKER_VISION_KEY=$GAMESPARKER_VISION_KEY}
 GAMESPARKER_CODEX_BIN=$codex
-GAMESPARKER_GODOT_BIN=$godot
+${godot:+GAMESPARKER_GODOT_BIN=$godot}
 ENV
 fi
 
@@ -55,7 +61,7 @@ After=network-online.target
 WorkingDirectory=$app_dir
 EnvironmentFile=$settings
 Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=$node_bin $app_dir/server/index.ts
+ExecStart="$node_bin" "$app_dir/server/index.ts"
 Restart=on-failure
 RestartSec=3
 UMask=0077
