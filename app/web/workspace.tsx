@@ -462,7 +462,10 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         aria-label={agentVisible ? '收起 Agent' : '展开 Agent'} title={agentVisible ? '收起 Agent' : '展开 Agent'} onClick={() => {
           if (agentVisible) { if (agentCompact) setAgentDrawer(false); else toggleAgent(true); }
           else showAgent();
-        }}><Brand /></button>
+        }}>
+        <Brand />
+        <Icon name={agentVisible ? 'sidebarClose' : 'sidebarOpen'} />
+      </button>
       <div className="rail-conversation">
         <button className="plain-icon" aria-label="会话历史" title="会话历史" aria-pressed={history && agentVisible}
           onClick={() => { showAgent(); setHistory(!agentVisible || !history); }}><Icon name="history" /></button>
