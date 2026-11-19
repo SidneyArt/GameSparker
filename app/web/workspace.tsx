@@ -547,11 +547,6 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         if (directoryCanDock) setDirectoryCollapsed(false);
         else { setDirectoryDrawer(true); setAgentDrawer(false); setDetailsDrawer(false); }
       }} />}
-    {view !== 'delivery' && <button type="button" className="plain-icon details-toggle" aria-label="切换详情面板"
-      title={detailsVisible ? '收起详情面板' : '展开详情面板'} aria-controls="workspace-inspector"
-      aria-expanded={detailsVisible} inert={otherDrawerVisible} onClick={detailsVisible ? closeDetails : showDetails}>
-      <Icon name="sidebarOpen" className="details-open-icon" /><Icon name="sidebarClose" className="details-close-icon" />
-    </button>}
     <main className="workspace-main" aria-label={viewTabs.find(([key]) => key === view)?.[2]} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
       onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); void importImages(Array.from(event.dataTransfer.files)); } }}>
         {error && !packageImport && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
@@ -596,9 +591,16 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         scrollRef={assetScroll} />}
       </div>
     </main>
-    <aside id="workspace-inspector" className="inspector" aria-label={view === 'reviews' ? '版本评审' : '资源详情'} inert={!detailsVisible}>
+    <aside className="inspector" aria-label={view === 'reviews' ? '版本评审' : '资源详情'} hidden={view === 'delivery'}>
       <div className="inspector-body">
-      <header className="inspector-heading"><strong>{view === 'reviews' ? '版本评审' : '资源详情'}</strong><span className="edge" />
+      <header className="inspector-heading">
+        <button type="button" className="plain-icon details-toggle" aria-label="切换详情面板"
+          title={detailsVisible ? '收起详情面板' : '展开详情面板'} aria-controls="workspace-inspector"
+          aria-expanded={detailsVisible} inert={otherDrawerVisible} onClick={detailsVisible ? closeDetails : showDetails}>
+          <Icon name="sidebarOpen" className="details-open-icon" /><Icon name="sidebarClose" className="details-close-icon" />
+        </button>
+        <div className="inspector-heading-content" inert={!detailsVisible}>
+        <strong>{view === 'reviews' ? '版本评审' : '资源详情'}</strong><span className="edge" />
         {view === 'assets' && asset && version && <ToolPopover label="" title="资源操作" icon="dots">{close => <>
           <a href={version.fileUrl + '?download=1'}><Icon name="image" />下载原图</a>
           {desktop?.openInPhotoshop && <button disabled={busy} onClick={() => { close(); void openInPhotoshop(version.fileUrl); }}>
@@ -608,7 +610,9 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           {editable && <button onClick={() => { close(); versionInput.current?.click(); }}><Icon name="upload" />导入更新草稿</button>}
           {canConfirm && <button onClick={() => { close(); openReview(); }}><Icon name="team" />发起评审</button>}
         </>}</ToolPopover>}
+        </div>
       </header>
+      <div id="workspace-inspector" className="inspector-content" inert={!detailsVisible}>
       {view === 'reviews' ? <div className="review-detail-target" ref={setReviewDetail} />
         : !asset || !version ? <p className="empty-note">选中素材查看详情。</p> : <>
         <nav className="detail-tabs" aria-label="资源详情页签">{(['info', 'comments', 'versions'] as const).map((item, index) => <button key={item}
@@ -709,6 +713,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           }}><Icon name="spark" />AI 创作</button>}
         </footer>
       </>}
+      </div>
       </div>
       {detailsDocked && <PanelResize side="details" width={detailSize} min={280} max={maxDetail}
         update={setDetailWidth} commit={width => storeWidth('details', width)} onDragging={setResizing} />}

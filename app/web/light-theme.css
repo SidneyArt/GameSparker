@@ -66,7 +66,7 @@
   :is(.account-avatar, .detail-tabs, .channel-buttons, .workspace .badge, .directory-title,
     .reference-chip, .image-task, .image-task-selects .composer-trigger, .composer-picker[data-action] .composer-trigger,
     .composer-quick-actions button, .intro-symbol) { background: var(--surface); border-color: var(--line); }
-  :is(.composer-actions, .composer-menu-heading, .inspector, .utility-rail) { border-color: var(--line); }
+  :is(.composer-actions, .composer-menu-heading, .utility-rail) { border-color: var(--line); }
   :is(.user-message, .main-alert, .tour, .comment[data-active='true']) { background: var(--surface); }
   .workspace :is(.directory-content, .asset-scroll, .detail-scroll, .work-section, .messages, .conversation-list, .composer) {
     scrollbar-color: #b6b6b6 transparent;
