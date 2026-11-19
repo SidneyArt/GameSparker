@@ -87,7 +87,7 @@
     background: var(--active); color: #234b80;
   }
   :is(.workspace .composer-trigger, .detail-tabs button) { color: var(--muted); }
-  :is(.workspace .plain[aria-pressed='true'], .workspace .plain-icon[aria-expanded='true'],
+  :is(.workspace .plain[aria-pressed='true'], .workspace .plain-icon[aria-expanded='true']:not(.details-toggle),
     .workspace .plain-icon[aria-pressed='true'],
     .directory-scope[data-active='true'] .icon, .workspace .tool-trigger[aria-expanded='true'],
     .workspace .tool-trigger[data-active='true'], .workspace .composer-trigger[data-emphasis='true'],

@@ -98,7 +98,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const versionInput = useRef<HTMLInputElement>(null);
   const reviewRow = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const directoryRail = useRef<HTMLButtonElement>(null);
+  const directoryToggle = useRef<HTMLButtonElement>(null);
   const assetScroll = useRef<HTMLDivElement>(null);
   const previousScroll = useRef(0);
   const galleryRequests = useRef({ sent: 0, applied: 0 });
@@ -118,7 +118,6 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const directoryCanDock = !directoryCompact && !(detailsDocked && directoryCrowded);
   const directoryDocked = isLibrary && directoryCanDock && !directoryCollapsed;
   const directoryVisible = isLibrary && (directoryDocked || directoryDrawer);
-  const directoryRailVisible = isLibrary && directoryCollapsed && !directoryVisible;
   const maxAgent = fitWidth(viewportWidth - 832, 280, 640);
   const agentSize = fitWidth(agentWidth || (wide ? 360 : viewportWidth < 1440 ? 300 : 320), 280, maxAgent);
   const panelBudget = viewportWidth - 52 - (agentDocked ? agentSize : 0) - 320;
@@ -197,7 +196,13 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     setDirectoryWidth(loadWidth('directory'));
     setDirectoryDrawer(false);
     setDirectoryCollapsed(true);
-    requestAnimationFrame(() => directoryRail.current?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => directoryToggle.current?.focus({ preventScroll: true }));
+  }
+  function expandDirectory() {
+    setDirectoryCollapsed(false);
+    if (!directoryCanDock) {
+      setDirectoryDrawer(true); setAgentDrawer(false); setDetailsDrawer(false);
+    }
   }
   function open(ref: Reference, preview = true, details: typeof tab = 'info', revealDetails = true) {
     if (view === 'reviews') { setPreviewFromReview(true); setReviewFocus(ref.versionId); }
@@ -464,11 +469,25 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const shellClasses = ['workspace', trial && 'trial-workspace',
     agentDocked && 'agent-docked', agentVisible && 'agent-visible', detailsDocked && 'details-docked',
     detailsVisible && 'details-visible', directoryDocked && 'directory-docked', directoryVisible && 'directory-visible',
-    directoryRailVisible && 'directory-rail-visible',
     resizing && 'panel-resizing'].filter(Boolean).join(' ');
+  const notices = <>
+    {error && !packageImport && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
+    {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
+    {tour > 0 && editable && <div className="tour" role="region" aria-label="示例工程引导">
+      <strong>{['预览一张素材', '交给 Agent', '检查 Godot 交付'][tour - 1]}</strong>
+      <span>{[tourSample ? `打开${tourSample.name}，查看源文件与版本。` : '加载示例素材。', '将图标固定到会话，试做透明道具。', '已入库的素材可以生成 ZIP，并检查 Godot 导入。'][tour - 1]}</span>
+      <button disabled={tour <= 2 && !tourSample} onClick={() => {
+        if (tour === 1 && tourSample) pick(tourSample, true);
+        if (tour === 2 && tourSample) { void attachRef({ assetId: tourSample.id, versionId: tourSample.latest.id }); suggest({ id: operationId(), text: spritePrompt }); }
+        if (tour === 3) { navigate('delivery'); localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }
+        else setTour(tour + 1);
+      }}>{['打开素材', '引用示例', '打开交付'][tour - 1]}</button>
+      <button aria-label="结束引导" onClick={() => { localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }}>×</button>
+    </div>}
+  </>;
 
   return <div className={shellClasses} style={{
-    '--agent-panel': agentSize + 'px', '--directory-width': directorySize + 'px', '--detail-panel': detailSize + 'px',
+    '--agent-panel': agentSize + 'px', '--directory-width': (directoryCanDock ? directorySize : 236) + 'px', '--detail-panel': detailSize + 'px',
   } as CSSProperties}>
     <aside className="utility-rail" aria-label="快捷栏">
       <button className="logo-button" aria-controls="agent-panel" aria-expanded={agentVisible}
@@ -514,12 +533,6 @@ export function Workspace({ project, projects, runner, choose, create, help, set
             setQuery(event.target.value);
             if (!isLibrary) navigate('assets');
           }} /></label>
-        <div className="workspace-utilities">
-          {isLibrary && !directoryDocked && !directoryRailVisible && <button className="plain-icon" aria-label="打开目录" title="打开目录"
-            aria-controls="asset-directory" aria-expanded={directoryVisible} onClick={() => {
-              setDirectoryDrawer(!directoryDrawer); setAgentDrawer(false); setDetailsDrawer(false);
-            }}><Icon name="folder" /></button>}
-        </div>
       </nav>
     </header>
     <AgentPanel project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision} references={refs} selected={selected} onReference={attachRef}
@@ -534,34 +547,22 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       }}
       onDropReference={attachRef} />
     <section className="studio-workspace" aria-label="项目工作区">
-    <aside id="asset-directory" className="directory" aria-label="资产库目录" inert={!directoryVisible}>
+    <aside className="directory" aria-label="资产库目录" hidden={!isLibrary}>
       <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} recent={recent.length}
-        scope={scope} folder={folder} enabled={editable} busy={busy} onScope={changeScope} onFolder={changeFolder}
+        scope={scope} folder={folder} enabled={editable} busy={busy} hidden={!directoryVisible} onScope={changeScope} onFolder={changeFolder}
         onImport={() => uploadInput.current?.click()} onImportPackage={() => packageInput.current?.click()}
-        onFolderAdd={() => newDialog('folder')} onTagAdd={() => newDialog('tags')} onTag={quickTag} onClose={() => setDirectoryDrawer(false)} />
+        onFolderAdd={() => newDialog('folder')} onTagAdd={() => newDialog('tags')} onTag={quickTag} />
       {directoryDocked && <PanelResize side="directory" width={directorySize} min={180} max={maxDirectory}
         update={setDirectoryWidth} commit={width => storeWidth('directory', width)} onDragging={setResizing} collapse={collapseDirectory} />}
+      <button ref={directoryToggle} type="button" className="directory-toggle" aria-label={directoryVisible ? '收起目录' : '展开目录'}
+        title={directoryVisible ? '收起目录' : '展开目录'} aria-controls="asset-directory" aria-expanded={directoryVisible}
+        inert={agentCompact && agentDrawer} onClick={directoryVisible ? collapseDirectory : expandDirectory}>
+        <Icon name={directoryVisible ? 'sidebarClose' : 'sidebarOpen'} />
+      </button>
     </aside>
-    {directoryRailVisible && <button ref={directoryRail} type="button" className="directory-rail" aria-label="展开目录" title="展开目录"
-      aria-controls="asset-directory" aria-expanded={false} onClick={() => {
-        if (directoryCanDock) setDirectoryCollapsed(false);
-        else { setDirectoryDrawer(true); setAgentDrawer(false); setDetailsDrawer(false); }
-      }} />}
     <main className="workspace-main" aria-label={viewTabs.find(([key]) => key === view)?.[2]} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
       onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); void importImages(Array.from(event.dataTransfer.files)); } }}>
-        {error && !packageImport && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
-        {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
-        {tour > 0 && editable && <div className="tour" role="region" aria-label="示例工程引导">
-          <strong>{['预览一张素材', '交给 Agent', '检查 Godot 交付'][tour - 1]}</strong>
-          <span>{[tourSample ? `打开${tourSample.name}，查看源文件与版本。` : '加载示例素材。', '将图标固定到会话，试做透明道具。', '已入库的素材可以生成 ZIP，并检查 Godot 导入。'][tour - 1]}</span>
-          <button disabled={tour <= 2 && !tourSample} onClick={() => {
-            if (tour === 1 && tourSample) pick(tourSample, true);
-            if (tour === 2 && tourSample) { void attachRef({ assetId: tourSample.id, versionId: tourSample.latest.id }); suggest({ id: operationId(), text: spritePrompt }); }
-            if (tour === 3) { navigate('delivery'); localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }
-            else setTour(tour + 1);
-          }}>{['打开素材', '引用示例', '打开交付'][tour - 1]}</button>
-          <button aria-label="结束引导" onClick={() => { localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }}>×</button>
-        </div>}
+      {!isLibrary && notices}
       <div className="workspace-scene" key={view === 'assets' ? (large ? 'preview' : 'library') : view}>
       {view === 'reviews' ? <Reviews project={project} focusId={reviewFocus} detailTarget={reviewDetail} onShowDetails={showDetails} readOnly={readOnly}
         onInspect={ref => open(ref, true, 'comments')} onDelivery={showDelivery} onRequestReview={canConfirm && !version?.reviewState ? openReview : undefined} />
@@ -588,7 +589,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         assets={visible} pending={palettePending} failures={paletteFailures} tags={gallery.tags} query={query} clearQuery={() => setQuery('')}
         filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder}
         onPick={pick} onClearSelection={() => select(undefined)} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
-        scrollRef={assetScroll} />}
+        scrollRef={assetScroll} notices={notices} />}
       </div>
     </main>
     <aside className="inspector" aria-label={view === 'reviews' ? '版本评审' : '资源详情'} hidden={view === 'delivery'}>

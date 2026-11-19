@@ -62,6 +62,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const [imagePreview, setImagePreview] = useState<CandidatePreview>();
   const [candidateDraft, setCandidateDraft] = useState<CandidatePreview>();
   const messages = useRef<HTMLDivElement>(null);
+  const archiveSummary = useRef<HTMLElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const conversationRevision = useRef(0);
   const workspaceAction = useRef(onWorkspaceAction);
@@ -174,12 +175,13 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     }
     setConversation(item); setHistory(false);
   }
-  async function toggleArchive(item: Conversation) {
+  async function toggleArchive(item: Conversation, button: HTMLButtonElement) {
     if (archiving || busy || !writable) return;
     setArchiving(item.id); setError('');
     try {
       const updated = await api<Conversation>(`${endpoint}/conversations/${item.id}`, json('PATCH', { archived: !item.archived }));
       conversationRevision.current++;
+      if (document.activeElement === button) archiveSummary.current?.focus({ preventScroll: true });
       setConversations(rows => rows.map(row => row.id === updated.id ? updated : row));
       setConversation(current => current?.id === updated.id ? { ...current, archived: updated.archived, updatedAt: updated.updatedAt } : current);
     } catch (cause) { setError(describeError(cause)); }
@@ -247,6 +249,22 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     setImagePreview(candidateDraft?.runId === preview.runId ? candidateDraft : preview);
   }
 
+  function conversationRow(item: Conversation) {
+    const action = item.archived ? '恢复会话' : '归档会话';
+    return <div key={item.id} className="conversation-row" data-active={conversation?.id === item.id}>
+      <button type="button" className="conversation-select" aria-current={conversation?.id === item.id || undefined}
+        title={item.title} onClick={() => select(item)}>
+        <span className="truncate">{item.title}</span><small>{new Date(item.updatedAt).toLocaleDateString('zh-CN')}</small>
+      </button>
+      {writable && <button type="button" className="plain-icon archive-session" aria-label={action + '：' + item.title}
+        title={action} aria-disabled={Boolean(archiving) || busy} aria-busy={archiving === item.id} onClick={event => void toggleArchive(item, event.currentTarget)}>
+        <Icon name={item.archived ? 'restoreArchive' : 'archive'} />
+      </button>}
+    </div>;
+  }
+  const currentSessions = conversations.filter(item => !item.archived);
+  const archivedSessions = conversations.filter(item => item.archived);
+
   return <aside id="agent-panel" className="assistant-panel" aria-label="Agent 对话" inert={hidden}
     onDragOver={event => {
     if (event.dataTransfer.types.includes('application/x-gamesparker-ref')) event.preventDefault();
@@ -270,20 +288,14 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       </div>
     </header>
     {history ? <div className="conversation-list" aria-label="会话记录">
-      {!conversations.length && <p className="muted">暂无会话记录。</p>}
-      {conversations.map(item => {
-        const action = item.archived ? '恢复会话' : '归档会话';
-        return <div key={item.id} className="conversation-row" data-active={conversation?.id === item.id}>
-          <button type="button" className="conversation-select" aria-current={conversation?.id === item.id || undefined}
-            title={item.title} onClick={() => select(item)}>
-            <span className="truncate">{item.title}</span><small>{item.archived ? '已归档' : new Date(item.updatedAt).toLocaleDateString('zh-CN')}</small>
-          </button>
-          {writable && <button type="button" className="plain-icon archive-session" aria-label={action + '：' + item.title}
-            title={action} aria-disabled={Boolean(archiving) || busy} aria-busy={archiving === item.id} onClick={() => void toggleArchive(item)}>
-            <Icon name={item.archived ? 'restoreArchive' : 'archive'} />
-          </button>}
-        </div>;
-      })}
+      {!currentSessions.length && <p className="muted">暂无会话记录。</p>}
+      {currentSessions.map(conversationRow)}
+      <details className="conversation-archives">
+        <summary ref={archiveSummary}><Icon name="archive" /><span>已归档</span><Icon name="down" className="chevron edge" /></summary>
+        <div className="conversation-archived-rows">
+          {archivedSessions.length ? archivedSessions.map(conversationRow) : <p className="muted">暂无归档会话。</p>}
+        </div>
+      </details>
       {error && <p role="alert" className="error">{error}</p>}
     </div> : <div className="messages" ref={messages} aria-label="会话消息">
       <div className="assistant-empty" aria-hidden="true" data-empty={runs.length === 0}><Brand name /></div>
