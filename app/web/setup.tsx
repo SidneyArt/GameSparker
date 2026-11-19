@@ -54,6 +54,7 @@ export function FirstRun({ setup, canCreate, save, finish }: SetupProps) {
           <p>检测 deployment_host 已配置的连接。进入工作区后也可以切换。</p>
           <div className="provider-choices" role="group" aria-label="选择 Agent">
             <button aria-pressed={runner === 'pi'} onClick={() => setRunner('pi')}><Connection name="内置 Agent · Pi" status={caps?.pi} /></button>
+            <button aria-pressed={runner === 'pi-local'} onClick={() => setRunner('pi-local')}><Connection name="内置 Agent · deployment_host 本机" status={caps?.['pi-local']} /></button>
             <button aria-pressed={runner === 'codex'} onClick={() => setRunner('codex')}><Connection name="Codex CLI · ACP" status={caps?.codex} /></button>
           </div>
           <Connection name="导入图片时匹配标签" status={caps?.vision} />

@@ -102,7 +102,7 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: 12px; }
 .directory > button { width: 100%; text-align: left; background: transparent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .directory > button[data-active='true'] { background: var(--active); }
 .directory > button small { float: right; }
-.directory .import { background: var(--blue); margin-bottom: 8px; text-align: center; }
+.asset-actions { display: grid; gap: 5px; margin-bottom: 8px; }
 .workspace-main { position: relative; grid-column: 3; grid-row: 2; display: flex; flex-direction: column; overflow: auto; }
 .workspace-main.wide { grid-column: 2 / 4; }
 .inspector { grid-column: 4; grid-row: 2; display: flex; flex-direction: column; border-left: 1px solid var(--line); overflow: hidden; }
@@ -192,7 +192,12 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: 12px; }
 .tool-log code { display: block; color: var(--muted); overflow-wrap: anywhere; padding-bottom: 4px; }
 .candidate { display: grid; gap: 5px; border-top: 1px solid var(--line); padding-top: 7px; }
 .candidate img { width: 100%; height: 150px; border-radius: 7px; object-fit: contain; image-rendering: pixelated; }
+.original-image { display: inline-block; margin-block: 5px; font-size: 12px; }
 .composer { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; margin: 8px; background: var(--surface); }
+.image-task { display: grid; gap: 5px; padding: 5px 6px 7px; border-bottom: 1px solid var(--line); }
+.image-task .row { flex-wrap: wrap; }
+.image-task-selects { display: grid; gap: 4px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.image-task-selects select { min-width: 0; }
 .composer textarea { resize: vertical; min-height: 65px; max-height: 25vh; background: transparent; border-color: transparent; }
 .composer-actions, .reference-list, .reference-chip { display: flex; gap: 4px; align-items: center; }
 .composer-actions, .reference-list { flex-wrap: wrap; }
@@ -228,7 +233,9 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: 12px; }
   .topbar { flex-wrap: wrap; padding-block: 5px; }
   .global-search { width: 100%; flex: 1 1 160px; }
   .directory { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: center; gap: 5px; overflow-x: auto; }
-  .directory > button { flex: none; width: auto; margin: 0; }
+  .directory > * { flex: none; white-space: nowrap; }
+  .directory > button { width: auto; margin: 0; }
+  .asset-actions { display: flex; margin: 0; }
   .directory .pane-heading { margin: 0; }
   .directory .tag-list { flex-wrap: nowrap; }
   .assistant-panel { grid-column: 1; grid-row: 3; max-height: 75vh; }

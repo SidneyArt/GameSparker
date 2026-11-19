@@ -2,6 +2,10 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 
 const url = z.url({ protocol: /^https?$/ });
+const localUrl = url.refine(value => {
+  const endpoint = new URL(value);
+  return ['127.0.0.1', '[::1]'].includes(endpoint.hostname) && !endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash;
+}, 'A deployment_host-local model endpoint must use loopback.');
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
   GAMESPARKER_BIND: z.string().default('127.0.0.1'),
@@ -15,6 +19,10 @@ const envSchema = z.object({
   GAMESPARKER_PI_MODEL: z.string().default('qwen3.8-flash-next'),
   GAMESPARKER_PI_KEY: z.string().optional(),
   GAMESPARKER_PI_CONTEXT: z.coerce.number().int().min(4096).max(262144).default(32768),
+  GAMESPARKER_PI_LOCAL_URL: localUrl.optional(),
+  GAMESPARKER_PI_LOCAL_MODEL: z.string().default('qwen3.5-4b-nvfp4'),
+  GAMESPARKER_IMAGE_LOCAL_URL: localUrl.optional(),
+  GAMESPARKER_CODEX_IMAGE: z.stringbool().default(true),
   GAMESPARKER_VISION_URL: url.optional(),
   GAMESPARKER_VISION_MODEL: z.string().default('qwen3.5-4b-nvfp4'),
   GAMESPARKER_VISION_KEY: z.string().optional(),
@@ -23,7 +31,7 @@ const envSchema = z.object({
   GAMESPARKER_GODOT_BIN: z.string().optional(),
 });
 
-export interface ModelConfig { url: string; model: string; key?: string; context: number }
+export interface ModelConfig { url: string; model: string; key?: string; context: number; maxReferences?: number }
 
 export function readConfig(env: NodeJS.ProcessEnv) {
   const options = envSchema.parse(env);
@@ -36,6 +44,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   const origin = new URL(options.GAMESPARKER_ORIGIN ?? `http://${host === '::1' ? '[::1]' : host}:${port}`);
   const model = (endpoint: string | undefined, name: string, key: string | undefined, context: number): ModelConfig | null =>
     endpoint ? { url: endpoint.replace(/\/+$/, ''), model: name, key, context } : null;
+  const piLocal = model(options.GAMESPARKER_PI_LOCAL_URL, options.GAMESPARKER_PI_LOCAL_MODEL, undefined, 8192);
   return {
     databaseUrl: options.DATABASE_URL,
     host, port, origin,
@@ -45,6 +54,9 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     dataDir: resolve(options.GAMESPARKER_DATA_DIR),
     quota: options.GAMESPARKER_PROJECT_BYTES,
     pi: model(options.GAMESPARKER_PI_URL, options.GAMESPARKER_PI_MODEL, options.GAMESPARKER_PI_KEY, options.GAMESPARKER_PI_CONTEXT),
+    piLocal: piLocal && { ...piLocal, maxReferences: 1 },
+    imageLocalUrl: options.GAMESPARKER_IMAGE_LOCAL_URL?.replace(/\/+$/, ''),
+    codexImage: options.GAMESPARKER_CODEX_IMAGE,
     vision: model(options.GAMESPARKER_VISION_URL, options.GAMESPARKER_VISION_MODEL, options.GAMESPARKER_VISION_KEY, 4096),
     codexBin: options.GAMESPARKER_CODEX_BIN,
     acpBin: options.GAMESPARKER_ACP_BIN,

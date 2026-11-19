@@ -94,6 +94,7 @@ for (const runner of runners) {
   console.log('Result', runner, result.status, { error: result.error, tools: result.tools.map(tool => tool.name), width: result.candidate?.width, answer: result.answer.slice(0, 180) });
   assert.equal(result.status, 'succeeded');
   assert.equal(result.candidate.width, runner === 'pi' ? 80 : 96);
+  if (runner === 'pi-local') assert.equal(result.model, caps['pi-local'].model);
   if (runner === 'pi') assert(result.tools.filter(tool => tool.name === 'validate_candidate' && tool.phase === 'finished').length >= 2);
   const source = await fetch(base + '/api' + prefix + `/runs/${run.id}/candidate`, { headers: auth });
   assert.equal(createHash('sha256').update(Buffer.from(await source.arrayBuffer())).digest('hex'), result.candidate.sha256);

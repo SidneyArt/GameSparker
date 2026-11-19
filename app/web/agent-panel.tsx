@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AgentRun, Conversation, Project, Reference, Runner } from '../shared/contracts.ts';
+import { iconTemplate } from '../shared/contracts.ts';
+import type { AgentRun, Capabilities, Conversation, ImageTask, Project, Reference, Runner } from '../shared/contracts.ts';
 import { api, describeError, json, operationId } from './api.ts';
 import { Brand } from './brand.tsx';
 
 export interface ComposerReference extends Reference { name: string; ordinal: number; preview: string; count: number }
+export interface ComposerSuggestion { id: string; text?: string; templateMode?: ImageTask['mode'] }
 
 interface Props {
   project: Project;
@@ -15,26 +17,61 @@ interface Props {
   onInspect(ref: Reference): void;
   onSaved(ref: Reference): void;
   folder: string;
-  suggestion?: { id: string; text: string };
+  suggestion?: ComposerSuggestion;
   onDropReference(ref: Reference): void;
 }
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
+const runnerNames: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '内置 Agent · deployment_host', codex: 'Codex CLI · ACP' };
+const imageBackends = { codex: 'Codex Image', local: 'deployment_host 本机图像' };
 
 export function AgentPanel({ project, defaultRunner, references, selected, onReference, onRemove, onInspect, onSaved, folder, suggestion, onDropReference }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
   const [runner, setRunner] = useState(defaultRunner);
   const [draft, setDraft] = useState('');
+  const [imageTask, setImageTask] = useState<ImageTask | null>(null);
+  const [caps, setCaps] = useState<Capabilities>();
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [history, toggleHistory] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const messages = useRef<HTMLDivElement>(null);
+  const composerInput = useRef<HTMLTextAreaElement>(null);
   const endpoint = `/projects/${project.id}`;
   const activeId = runs.find(active)?.id;
-  useEffect(() => { if (suggestion) { setDraft(suggestion.text); toggleHistory(false); } }, [suggestion]);
+  const templateOpen = imageTask !== null;
+  const imageCapability = imageTask?.backend === 'local' ? caps?.localImage : caps?.codexImage;
+  const availableRefs = references.length ? references : selected ? [selected] : [];
+  const outgoingRefs = imageTask?.mode === 'generate' ? [] : availableRefs;
+  const missingReference = imageTask?.mode === 'edit' && outgoingRefs.length !== 1;
+  const disabled = loading || busy || project.role !== 'owner' || Boolean(conversation?.archived);
+
+  function openTemplate(mode: ImageTask['mode']) {
+    setImageTask(current => ({
+      template: iconTemplate.id, mode,
+      backend: current?.backend ?? (runner === 'pi-local' || (caps?.localImage.available && !caps.codexImage.available) ? 'local' : 'codex'),
+    }));
+    toggleHistory(false);
+  }
+  useEffect(() => {
+    if (!suggestion) return;
+    if (suggestion.text !== undefined) setDraft(suggestion.text);
+    if (suggestion.templateMode) openTemplate(suggestion.templateMode);
+    else { setImageTask(null); toggleHistory(false); }
+  }, [suggestion]);
+
+  useEffect(() => {
+    if (!templateOpen) return;
+    const controller = new AbortController();
+    void api<Capabilities>('/capabilities', { signal: controller.signal }).then(setCaps)
+      .catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); });
+    return () => controller.abort();
+  }, [templateOpen]);
+  useEffect(() => {
+    if (templateOpen && !disabled) composerInput.current?.focus();
+  }, [templateOpen, disabled]);
 
   async function loadConversations() { const list = await api<Conversation[]>(endpoint + '/conversations'); setConversations(list); return list; }
   useEffect(() => {
@@ -80,7 +117,7 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
     return () => clearTimeout(timer);
   }, [conversation, draft, endpoint]);
 
-  function select(item: Conversation) { setConversation(item); setRunner(item.runner); setDraft(item.draft); setRuns([]); toggleHistory(false); }
+  function select(item: Conversation) { setConversation(item); setRunner(item.runner); setDraft(item.draft); setRuns([]); setImageTask(null); toggleHistory(false); }
   async function create() {
     const item = await api<Conversation>(endpoint + '/conversations', json('POST', { runner }));
     setConversations(rows => [item, ...rows]); select(item); return item;
@@ -103,19 +140,20 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
   }
   async function send() {
     const prompt = draft.trim();
-    if (!prompt || busy || loading || activeId) return;
+    if (!prompt || disabled || activeId || missingReference || (imageTask && imageCapability?.available === false)) return;
     setBusy(true); setError('');
     try {
       const current = conversation ?? await create();
-      const refs = references.length ? references : selected ? [selected] : [];
       const run = await api<AgentRun>(`${endpoint}/conversations/${current.id}/runs`, json('POST', {
-        id: operationId(), prompt, references: refs.map(({ assetId, versionId }) => ({ assetId, versionId })),
+        id: operationId(), prompt, imageTask: imageTask ?? undefined,
+        references: outgoingRefs.map(({ assetId, versionId }) => ({ assetId, versionId })),
       }));
       setDraft('');
+      setImageTask(null);
       setRuns(previous => previous.some(item => item.id === run.id) ? previous : [...previous, run]);
       setTimeout(() => messages.current?.scrollTo({ top: messages.current.scrollHeight, behavior: 'smooth' }), 0);
       void loadConversations().catch(() => {});
-    } catch (cause) { setDraft(prompt); setError(describeError(cause)); }
+    } catch (cause) { setDraft(prompt); setImageTask(imageTask); setError(describeError(cause)); }
     finally { setBusy(false); }
   }
 
@@ -153,12 +191,20 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
       {!runs.length && <div className="assistant-empty"><Brand name /><p>选中素材后，描述想做的处理。</p></div>}
       {runs.map(run => <article className="run" key={run.id}>
         <div className="user-message"><p>{run.prompt}</p>{run.references.length > 0 && <small>{run.references.map(ref => `${ref.name} V${ref.version.ordinal}`).join('、')}</small>}</div>
-        <div className="assistant-message"><strong>{run.runner === 'pi' ? '内置 Agent' : 'Codex CLI'}</strong>
+        <div className="assistant-message"><strong>{run.imageTask ? imageBackends[run.imageTask.backend] : runnerNames[run.runner]}</strong>
           {active(run) && <span className="run-status" role="status">{run.status === 'queued' ? '排队中' : '处理中'}</span>}
           {run.answer && <p className="preserve">{run.answer}</p>}
           {run.error && <p className="error">{run.error}</p>}{run.status === 'cancelled' && <p>已停止</p>}
           {run.tools.length > 0 && <details><summary>工具记录 · {run.tools.length}</summary><ul className="tool-log">{run.tools.map((event, index) => <li key={index}>{event.name} · {event.phase === 'started' ? '开始' : '完成'}{event.detail && <code>{event.detail}</code>}</li>)}</ul></details>}
-          {run.candidate && <div className="candidate"><img src={run.candidate.fileUrl} alt="通过检查的候选 PNG" /><span>{run.candidate.width} × {run.candidate.height} · PNG</span>
+          {run.imageGeneration && <a className="original-image" href={run.imageGeneration.original.fileUrl} target="_blank" rel="noreferrer">
+            查看模型原图 · {run.imageGeneration.original.width} × {run.imageGeneration.original.height}
+          </a>}
+          {Boolean(run.imageGeneration?.previous?.length) && <details><summary>重试原图</summary>
+            <ul className="tool-log">{run.imageGeneration?.previous?.map(item => <li key={item.attempt}>
+              <a href={item.original.fileUrl} target="_blank" rel="noreferrer">第 {item.attempt} 次原图</a><small>{item.error}</small>
+            </li>)}</ul>
+          </details>}
+          {run.candidate && <div className="candidate"><a href={run.candidate.fileUrl} target="_blank" rel="noreferrer"><img className="checker" src={run.candidate.fileUrl} alt="打开通过检查的候选 PNG" /></a><span>{run.candidate.width} × {run.candidate.height} · PNG</span>
             <small>{run.candidate.checks.join(' · ')}</small>
             {run.candidate.saved ? <button onClick={() => onInspect(run.candidate!.saved!)}>查看已保存草稿</button> : <div className="row">
               <button className="primary" disabled={busy} onClick={() => void save(run, false)}>保存草稿</button>
@@ -169,18 +215,40 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
       </article>)}
     </div>}
     {!history && <div className="composer">
-      {references.length > 0 && <div className="reference-list">{references.map(ref => <div className="reference-chip" key={ref.versionId}>
+      {imageTask && <div className="image-task">
+        <div className="row"><strong>{iconTemplate.name}</strong><small>{iconTemplate.size} × {iconTemplate.size} · RGBA PNG</small>
+          <button className="edge" aria-label="关闭图像模板" onClick={() => setImageTask(null)}>×</button></div>
+        <div className="image-task-selects">
+          <select aria-label="生成方式" value={imageTask.mode} disabled={disabled} onChange={event => setImageTask({ ...imageTask, mode: event.target.value as ImageTask['mode'] })}>
+            <option value="generate">文生图</option><option value="edit">参考图编辑</option>
+          </select>
+          <select aria-label="图像模型" value={imageTask.backend} disabled={disabled} onChange={event => setImageTask({ ...imageTask, backend: event.target.value as ImageTask['backend'] })}>
+            <option value="codex">{imageBackends.codex}</option><option value="local">{imageBackends.local}</option>
+          </select>
+        </div>
+        <small>{imageCapability?.detail ?? '正在检测图像模型'}</small>
+        {imageTask.mode === 'edit' && <small>{missingReference ? '请选择并引用一张素材。' :
+          `将使用 ${outgoingRefs[0].name} V${outgoingRefs[0].ordinal}`}</small>}
+      </div>}
+      {imageTask?.mode !== 'generate' && references.length > 0 && <div className="reference-list">{references.map(ref => <div className="reference-chip" key={ref.versionId}>
         <img src={ref.preview} alt="" /><button onClick={() => onInspect(ref)} title={ref.name}>{ref.name} V{ref.ordinal}</button>
         <button aria-label={`${ref.name} 的 ${ref.count} 条批注`} onClick={() => onInspect(ref)}>▤ {ref.count}</button>
         <button aria-label={`移除 ${ref.name}`} onClick={() => onRemove(ref.versionId)}>×</button>
       </div>)}</div>}
       {error && <p role="alert" className="error">{error}</p>}
-      <textarea aria-label="Agent 需求" placeholder={conversation?.archived ? '已归档的会话' : '描述想做的修改…'} disabled={loading || busy || project.role !== 'owner' || conversation?.archived} maxLength={8000} value={draft} onChange={event => setDraft(event.target.value)}
+      <textarea ref={composerInput} aria-label="Agent 需求" placeholder={conversation?.archived ? '已归档的会话' : imageTask?.mode === 'generate'
+        ? '例如 黄铜提灯，青绿色灯芯，复古像素风' : '描述想做的修改…'} disabled={disabled} maxLength={8000} value={draft} onChange={event => setDraft(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
-      <div className="composer-actions"><button disabled={!selected || references.length >= 6} onClick={() => selected && onReference(selected)}>＋ 引用素材</button>
-        <select aria-label="Agent" value={runner} disabled={loading || busy || Boolean(activeId) || conversation?.archived} onChange={event => void switchRunner(event.target.value as Runner)}><option value="pi">内置 Agent</option><option value="codex">Codex · ACP</option></select>
+      <div className="composer-actions">
+        {imageTask?.mode !== 'generate' && <button disabled={disabled || !selected || references.length >= (imageTask || runner === 'pi-local' ? 1 : 6)} onClick={() => selected && onReference(selected)}>＋ 引用素材</button>}
+        {!imageTask && <>
+          <button disabled={disabled || Boolean(activeId)} onClick={() => openTemplate(availableRefs.length === 1 ? 'edit' : 'generate')}>＋ 模板</button>
+          <select aria-label="Agent" value={runner} disabled={disabled || Boolean(activeId)} onChange={event => void switchRunner(event.target.value as Runner)}>
+            <option value="pi">内置 Agent</option><option value="pi-local">内置 Agent · deployment_host</option><option value="codex">Codex · ACP</option>
+          </select>
+        </>}
         {activeId ? <button className="edge" onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeId}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}>停止</button>
-          : <button className="primary edge" disabled={loading || busy || !draft.trim() || conversation?.archived || project.role !== 'owner'} onClick={() => void send()}>发送</button>}
+          : <button className="primary edge" disabled={disabled || !draft.trim() || missingReference || Boolean(imageTask && imageCapability?.available === false)} onClick={() => void send()}>{imageTask ? '开始创作' : '发送'}</button>}
       </div>
     </div>}
   </aside>;

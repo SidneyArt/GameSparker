@@ -1,4 +1,4 @@
-export type Runner = 'pi' | 'codex';
+export type Runner = 'pi' | 'pi-local' | 'codex';
 export type Role = 'owner' | 'reviewer';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type TagStatus = 'queued' | 'running' | 'matched' | 'empty' | 'failed' | 'superseded';
@@ -17,9 +17,34 @@ export interface Capability {
 
 export interface Capabilities {
   pi: Capability;
+  'pi-local': Capability;
   codex: Capability;
+  codexImage: Capability;
+  localImage: Capability;
   vision: Capability;
   godot: Capability;
+}
+
+export const iconTemplate = { id: 'item-icon-v1', name: '像素道具图标', size: 256, padding: 12 } as const;
+
+export interface ImageTask {
+  template: typeof iconTemplate.id;
+  mode: 'generate' | 'edit';
+  backend: 'codex' | 'local';
+}
+
+export interface ImageAttempt {
+  attempt?: number;
+  model: string;
+  revision?: string;
+  seed?: number;
+  providerRef?: string;
+  prompt: string;
+  original: Pick<Version, 'mime' | 'width' | 'height' | 'alpha' | 'sha256' | 'bytes' | 'fileUrl'>;
+}
+
+export interface ImageGeneration extends ImageAttempt {
+  previous?: Array<ImageAttempt & { error: string }>;
 }
 
 export interface Project {
@@ -132,6 +157,9 @@ export interface AgentRun {
   status: JobStatus;
   prompt: string;
   references: ReferenceSnapshot[];
+  imageTask: ImageTask | null;
+  imageGeneration: ImageGeneration | null;
+  model: string | null;
   answer: string;
   tools: ToolEvent[];
   candidate: Candidate | null;

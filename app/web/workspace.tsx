@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Asset, Comment, Gallery, Project, Reference, Region, Runner, Version } from '../shared/contracts.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { AgentPanel } from './agent-panel.tsx';
-import type { ComposerReference } from './agent-panel.tsx';
+import type { ComposerReference, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { Deliveries, Reviews } from './project-panels.tsx';
 import { Brand } from './brand.tsx';
@@ -41,7 +41,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
   const [region, setRegion] = useState<Region | null>(null);
   const [feedback, setFeedback] = useState('');
   const [refs, setRefs] = useState<ComposerReference[]>([]);
-  const [suggestion, suggest] = useState<{ id: string; text: string }>();
+  const [suggestion, suggest] = useState<ComposerSuggestion>();
   const [collapseAgent, toggleAgent] = useState(false);
   const [collapseDetail, toggleDetail] = useState(false);
   const [pane, setPane] = useState<'projects' | 'tags' | 'folder' | 'member' | 'review' | null>(null);
@@ -188,7 +188,10 @@ export function Workspace({ project, projects, runner, choose, create, help, can
       onSaved={ref => { void refresh().then(() => open(ref, true, 'versions')); }} folder={folder ?? ''} suggestion={suggestion}
       onDropReference={ref => void attachRef(ref).catch(cause => setError(describeError(cause)))} />
     {view === 'assets' && !large && <aside className="directory" aria-label="资产库目录">
-      {editable && <button className="primary import" disabled={busy} onClick={() => uploadInput.current?.click()}>↑　导入素材</button>}
+      {editable && <div className="asset-actions">
+        <button className="primary" disabled={busy} onClick={() => uploadInput.current?.click()}>↑　导入素材</button>
+        <button disabled={busy} onClick={() => { toggleAgent(false); suggest({ id: operationId(), templateMode: 'generate' }); }}>从模板创作</button>
+      </div>}
       <button data-active={folder === null} onClick={() => changeFolder(null)}>全部资源 <small>{gallery.assets.length}</small></button>
       <header className="pane-heading"><strong>目录</strong>{editable && <button aria-label="新建文件夹" onClick={() => newDialog('folder')}>＋</button>}</header>
       <button data-active={folder === ''} onClick={() => changeFolder('')}>▱　项目根目录</button>
@@ -283,7 +286,11 @@ export function Workspace({ project, projects, runner, choose, create, help, can
           {editable && version.id === asset.latest.id && version.state === 'draft' && <button className="primary" disabled={busy} onClick={() => void perform(async () => {
             await api(versionPath! + '/publish', json('POST', {})); await refresh(); setVersions(await api<Version[]>(assetPath! + '/versions')); setNotice('已确认提交资源库。');
           })}>确认提交资源库</button>}
-          {editable && <button onClick={() => { if (selected) attach(selected); suggest({ id: operationId(), text: spritePrompt }); }}>像素道具模板</button>}
+          {editable && <button onClick={() => {
+            if (!selected) return;
+            setRefs([selected]); toggleAgent(false);
+            suggest({ id: operationId(), templateMode: 'edit' });
+          }}>像素道具模板</button>}
         </footer>
       </>}
     </aside>}

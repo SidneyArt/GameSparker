@@ -13,6 +13,23 @@ export async function checkModel(model: ModelConfig) {
   return listed.data.some(item => item.id === model.model);
 }
 
+export async function imagePromptInEnglish(model: ModelConfig, prompt: string, signal: AbortSignal) {
+  const response = await fetch(model.url + '/chat/completions', {
+    method: 'POST', headers: headers(model), signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
+    body: JSON.stringify({
+      model: model.model, max_tokens: 180, temperature: 0,
+      chat_template_kwargs: { enable_thinking: false },
+      messages: [
+        { role: 'system', content: 'Translate the art brief into a short English Stable Diffusion prompt. Preserve the object, requested edits, materials and colors. Reply only with the English prompt.' },
+        { role: 'user', content: prompt.slice(0, 4000) },
+      ],
+    }),
+  });
+  if (!response.ok) throw new AppError(502, 'deployment_host 本机模型未能翻译绘图需求。');
+  const result = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string().trim().min(1) }) })).min(1) }).parse(await response.json());
+  return result.choices[0].message.content.slice(0, 1000);
+}
+
 export async function classify<T>(model: ModelConfig, image: Buffer, candidates: T[], label: (candidate: T) => string, signal: AbortSignal) {
   const list = candidates.map((candidate, index) => `${index + 1}. ${label(candidate)}`).join('\n');
   const response = await fetch(model.url + '/chat/completions', {

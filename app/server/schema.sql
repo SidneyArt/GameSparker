@@ -2,7 +2,7 @@ CREATE TABLE IF NOT EXISTS onboarding (
   login text PRIMARY KEY,
   status text NOT NULL CHECK (status IN ('pending', 'completed', 'skipped')),
   step text NOT NULL CHECK (step IN ('welcome', 'connect', 'start')),
-  runner text NOT NULL CHECK (runner IN ('pi', 'codex'))
+  runner text NOT NULL CHECK (runner IN ('pi', 'pi-local', 'codex'))
 );
 
 CREATE TABLE IF NOT EXISTS projects (
@@ -138,7 +138,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   login text NOT NULL,
   title text NOT NULL DEFAULT '新会话',
-  runner text NOT NULL CHECK (runner IN ('pi', 'codex')),
+  runner text NOT NULL CHECK (runner IN ('pi', 'pi-local', 'codex')),
   draft text NOT NULL DEFAULT '',
   archived boolean NOT NULL DEFAULT false,
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -148,19 +148,41 @@ CREATE INDEX IF NOT EXISTS conversations_by_project ON conversations(project_id,
 CREATE TABLE IF NOT EXISTS agent_runs (
   id uuid PRIMARY KEY,
   conversation_id uuid NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-  runner text NOT NULL CHECK (runner IN ('pi', 'codex')),
+  runner text NOT NULL CHECK (runner IN ('pi', 'pi-local', 'codex')),
   state text NOT NULL CHECK (state IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
   prompt text NOT NULL,
   references_snapshot jsonb NOT NULL,
   answer text NOT NULL DEFAULT '',
   tools jsonb NOT NULL DEFAULT '[]',
   candidate jsonb,
+  image_task jsonb,
+  image_generation jsonb,
+  model text,
   error text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_active_run_per_conversation ON agent_runs(conversation_id)
   WHERE state IN ('queued', 'running');
+
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_task jsonb;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_generation jsonb;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS model text;
+
+DO $$
+DECLARE
+  relation text;
+  constraint_name text;
+BEGIN
+  FOREACH relation IN ARRAY ARRAY['onboarding', 'conversations', 'agent_runs'] LOOP
+    constraint_name := relation || '_runner_check';
+    IF EXISTS (SELECT FROM pg_constraint WHERE conrelid = relation::regclass AND conname = constraint_name
+        AND strpos(pg_get_constraintdef(oid), 'pi-local') = 0) THEN
+      EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I, ADD CONSTRAINT %I CHECK (runner IN (%L,%L,%L))',
+        relation, constraint_name, constraint_name, 'pi', 'pi-local', 'codex');
+    END IF;
+  END LOOP;
+END $$;
 
 CREATE TABLE IF NOT EXISTS deliveries (
   id uuid PRIMARY KEY,
