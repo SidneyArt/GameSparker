@@ -32,6 +32,7 @@
 }
 .workspace.agent-docked { --agent-track: var(--agent-panel); }
 .workspace.directory-docked { --directory-track: var(--directory-width); }
+.workspace.directory-rail-visible { --directory-track: 14px; }
 .workspace.details-docked { --detail-track: var(--detail-panel); }
 .workspace h2, .workspace h3 { font-size: 14px; color: #e5e7eb; }
 .workspace :is(input:not([type='checkbox'], [type='file'], [type='range'], [type='color']), textarea, select) {
@@ -188,6 +189,13 @@
 .panel-resizer::after { content: ''; position: absolute; inset: 0 2px; transition: background 120ms; }
 .panel-resizer:is(:hover, :focus-visible)::after, .panel-resizing .panel-resizer:focus::after { background: #7ca7e6; }
 .resizer-details::before { content: ''; position: absolute; top: calc(50% - 9px); left: 0; width: 3px; height: 18px; border-radius: 2px; background: #687180; }
+.directory-rail {
+  grid-column: 1; grid-row: 1; display: grid; place-items: center;
+  min-width: 0; overflow: hidden; padding: 0; border: 0; border-inline-end: 1px solid var(--line);
+  border-radius: 0; background: var(--panel); color: var(--muted);
+}
+.directory-rail::before { content: ''; width: 3px; height: 30px; border-radius: 2px; background: currentColor; }
+.workspace .directory-rail:is(:hover, :focus-visible) { background: var(--active); color: var(--blue); outline-offset: -2px; }
 .workspace-backdrop {
   position: absolute;
   inset: var(--topbar-height) 0 var(--status-height) var(--rail-width);
@@ -262,7 +270,29 @@
 .tool-log { padding-left: 17px; margin: 4px 0 0; }
 .tool-log code { display: block; color: var(--muted); overflow-wrap: anywhere; }
 .candidate { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
-.candidate img { width: 100%; height: 150px; border-radius: 7px; object-fit: contain; image-rendering: pixelated; }
+.candidate-preview { display: block; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+.candidate-preview img { display: block; width: 100%; height: 150px; border-radius: 7px; object-fit: contain; image-rendering: pixelated; }
+.agent-image-dialog {
+  width: min(920px, calc(100vw - 28px)); max-width: none; max-height: calc(100dvh - 28px);
+  padding: 0; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--panel); color: var(--text);
+}
+.agent-image-dialog::backdrop { background: #101316b8; }
+.agent-image-content > header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 42px; padding: 4px 8px 4px 14px; color: var(--muted);
+}
+.agent-image-stage { display: grid; place-items: center; container-type: size; height: min(64dvh, 680px); }
+.candidate-image-frame { position: relative; width: min(96cqw, calc(94cqh * var(--aspect))); aspect-ratio: var(--aspect); }
+.candidate-image-frame[data-marking='true'] { cursor: crosshair; touch-action: none; }
+.candidate-image-frame img { display: block; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
+.candidate-image-frame .annotation { pointer-events: none; }
+.candidate-annotations { display: grid; gap: 8px; padding: 10px 14px 12px; }
+.candidate-annotations ol { display: grid; gap: 4px; max-height: 120px; overflow: auto; margin: 0; padding-inline-start: 24px; }
+.candidate-annotations li > .plain { max-width: calc(100% - 32px); white-space: pre-wrap; overflow-wrap: anywhere; text-align: start; }
+.candidate-annotations form { display: grid; gap: 6px; }
+.candidate-annotations > button { justify-self: end; display: inline-flex; align-items: center; gap: 6px; }
+.candidate-sent-reference { display: flex; align-items: center; gap: 6px; margin-block-start: 4px; }
 .original-image { font-size: 12px; }
 .composer { flex: none; max-height: calc(100% - 78px); overflow: auto; padding: 8px 12px 7px; }
 .composer > .error { margin: 4px 2px 7px; font-size: 12px; }
@@ -434,21 +464,36 @@
 .directory-tags .tag-list { padding-top: 6px; }
 
 .workspace-main { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }
-.workspace-notices { flex: none; }
 .workspace-scene { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .library-toolbar {
   display: grid;
   align-items: center;
-  grid-template: 'folder view' 27px 'filters filters' auto / minmax(0, 1fr) auto;
+  grid-template: 'folder view' minmax(27px, auto) 'filters filters' auto / minmax(0, 1fr) auto;
   column-gap: 8px;
   flex: none;
   padding: 5px var(--gutter);
   border-bottom: 1px solid var(--line);
 }
 .library-crumb { grid-area: folder; display: flex; align-items: center; gap: 6px; min-width: 0; color: #eceef1; }
+.library-path { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; min-width: 0; }
+.library-path-segment { display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 100%; }
+.library-path-segment button { min-height: 24px; padding: 0 2px; color: var(--muted); }
+.library-path-segment button:hover { color: var(--text); }
+.library-crumb .badge { flex: none; }
 .library-view { grid-area: view; display: flex; align-items: center; gap: 4px; color: var(--muted); }
+.studio-workspace { --details-toggle-width: 32px; }
+.studio-workspace:has(> .details-toggle) :is(.library-toolbar, .gallery-heading, .project-section-toolbar, .main-alert, .tour) {
+  padding-inline-end: calc(var(--details-toggle-width) + 4px);
+}
+.workspace .details-toggle {
+  grid-column: 2; grid-row: 1; justify-self: end; align-self: start;
+  margin-block-start: 8px; width: var(--details-toggle-width); z-index: 6;
+  border-start-end-radius: 0; border-end-end-radius: 0; color: var(--muted);
+}
+.details-toggle[inert] { visibility: hidden; }
 .details-toggle > .icon {
   grid-area: 1 / 1;
+  transform: scaleX(-1);
   transition: opacity var(--motion), scale var(--motion);
 }
 .details-toggle[aria-expanded='true'] .details-open-icon,
@@ -566,10 +611,9 @@
   border-left: 1px solid #ffffff13;
   visibility: hidden;
   opacity: 0;
-  transform: translateX(14px);
-  transition: opacity var(--motion), transform var(--motion), visibility 0s 220ms;
+  transition: opacity var(--motion), visibility 0s 220ms;
 }
-.details-visible .inspector { visibility: visible; opacity: 1; transform: none; transition: opacity var(--motion), transform var(--motion); }
+.details-visible .inspector { visibility: visible; opacity: 1; transition: opacity var(--motion); }
 .inspector-body { display: flex; flex-direction: column; width: var(--detail-panel); height: 100%; min-height: 0; }
 .inspector-heading { display: flex; align-items: center; flex: none; gap: 5px; min-height: 48px; padding: 0 14px 0 16px; color: #e4e7ed; }
 .inspector-heading .tool-trigger { color: #cad3df; }
@@ -814,6 +858,7 @@
 }
 @container (min-width: 756px) {
   .library-toolbar { grid-template: 'folder filters view' minmax(37px, auto) / minmax(90px, auto) minmax(0, 1fr) auto; }
+  .library-crumb { max-width: 42cqw; }
 }
 @container (max-width: 495px) {
   .resource-navigation button span { display: none; }
@@ -836,9 +881,18 @@
 }
 @media (max-width: 760px) {
   .workspace { --rail-width: 44px; }
-  .inspector { position: absolute; grid-area: auto; inset: 0 0 0 auto; width: min(320px, calc(100% - 12px)); z-index: 6; box-shadow: -12px 0 26px #0005; }
-  .library-workspace .inspector { inset-block-start: var(--library-header-height, 0px); }
-  .workspace-backdrop[data-below-library-toolbar='true'] { inset-block-start: calc(var(--topbar-height) + var(--library-header-height, 0px)); }
+  .studio-workspace { --details-drawer-width: min(320px, calc(100% - var(--details-toggle-width))); }
+  .inspector {
+    position: absolute; grid-area: auto; inset: 0 0 0 auto; width: var(--details-drawer-width);
+    z-index: 6; box-shadow: -12px 0 26px #0005; transform: translateX(100%);
+    transition: opacity var(--motion), transform var(--motion), visibility 0s 220ms;
+  }
+  .details-visible .inspector { transform: translateX(0); transition: opacity var(--motion), transform var(--motion); }
+  .workspace .details-toggle {
+    position: absolute; grid-area: auto; inset-block-start: 0; inset-inline-end: 0;
+    transition: inset-inline-end var(--motion), background-color 130ms ease, color 130ms ease;
+  }
+  .details-visible .details-toggle { inset-inline-end: var(--details-drawer-width); }
   .inspector-body { width: 100%; }
   .workspace-tabs { padding-right: 6px; }
   .tabstrip, .workspace-utilities { gap: 2px; }

@@ -359,9 +359,13 @@ app.patch(conversations + '/:conversationId', async request => {
 app.get(conversations + '/:conversationId/runs', async request => listRuns(db, (await project(request)).id, request.login, idParam(request, 'conversationId')));
 app.post(conversations + '/:conversationId/runs', async (request, reply) => {
   const { id } = await project(request, 'owner');
-  const input = z.object({ id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional() }).parse(request.body);
+  const candidateReference = z.object({ runId: identifier, annotations: z.array(z.object({ text: text(1000), region: regionSchema })).min(1).max(12) });
+  const input = z.object({
+    id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional(),
+    candidateReference: candidateReference.optional(),
+  }).parse(request.body);
   return reply.code(202).send(await enqueueRun(db, id, request.login, idParam(request, 'conversationId'), input.id, input.prompt,
-    input.references, input.imageTask, config, agentSettings));
+    input.references, input.imageTask, config, agentSettings, input.candidateReference));
 });
 const runPath = '/api/projects/:projectId/runs/:runId';
 app.get(runPath, async request => getRun(db, (await project(request)).id, request.login, idParam(request, 'runId')));

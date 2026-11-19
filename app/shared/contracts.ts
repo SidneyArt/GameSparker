@@ -210,7 +210,11 @@ export interface ReferenceSnapshot extends Reference {
   name: string;
   version: Version;
   comments: Comment[];
+  candidateRunId?: string;
 }
+
+export interface TemporaryAnnotation { text: string; region: Region }
+export interface CandidateReference { runId: string; annotations: TemporaryAnnotation[] }
 
 export interface Conversation {
   id: string;
