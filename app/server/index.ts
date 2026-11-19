@@ -256,12 +256,11 @@ app.patch(versionPath + '/comments/:commentId', async request => {
   return { saved: true };
 });
 
-app.get('/api/projects/:projectId/reviews', async request => listReviews(db, (await project(request)).id));
+app.get('/api/projects/:projectId/reviews', async request => listReviews(db, (await project(request)).id, request.login));
 app.post(versionPath + '/review', async request => {
   const { id } = await project(request);
   const { action, note, reviewer } = z.object({ action: z.enum(['pending', 'changes', 'approved']), note: text(4000), reviewer: text(160).optional() }).parse(request.body);
-  await reviewAction(db, id, request.login, reference.parse(request.params), action, note, reviewer);
-  return { saved: true };
+  return { saved: true, ...await reviewAction(db, id, request.login, reference.parse(request.params), action, note, reviewer) };
 });
 
 const conversations = '/api/projects/:projectId/conversations';

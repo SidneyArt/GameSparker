@@ -27,7 +27,7 @@ Codex ACP 接收用户选择发送的原图和批注快照，并使用受限素�
 - 可以在预览中框选并保存意见。引用给 Agent 时可查看批注数。发送的消息固定原图、版本与批注快照。
 - Pi 和 Codex ACP 可处理授权图片、检查尺寸和透明区域，并保留工具记录。保存候选时可新建素材，也可基于未发生变化的引用版本保存更新草稿。
 - 选择“从模板创作”，使用像素道具图标模板。文生图从描述生成素材，参考图编辑固定选中版本。任务保存模型原图、提示词、模型和检查记录。通过检查的候选是 256 × 256 RGBA PNG，四周有至少 12 px 透明留白。本机模型生成的底色无法可靠去除时，最多再生成两次，并保留每次原图和失败原因。
-- 评审按版本发起，由项目里的评审人处理。入库由素材所有者确认。交付页可打包已入库的 PNG，并在 DGX3 的临时 Godot 工程中运行导入检查。
+- 作者可以直接确认草稿入库，也可以把指定版本送给项目评审人。退回后保存新草稿重提。通过时确认该版本入库，并自动生成固定版本的 Godot 交付包。交付页可下载 ZIP，并在 DGX3 的临时 Godot 工程中运行导入检查。
 
 首次配置的步骤保存、连接检测和起点选择参考了 [OhMyGame 首次配置源码](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/renderer/onboarding.tsx) 与 [状态存储源码](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/daemon/onboarding.ts)。
 
@@ -41,3 +41,5 @@ npm test
 ```
 
 `test/live.mjs` 用真实模型、图片、数据库和 Godot 验证导入、标签识别和 Agent 候选的交付。可用 `GAMESPARKER_TEST_RUNNERS=pi-local` 验证单机内置 Agent。`test/image-live.mjs` 用两个图像后端各做一次文生图和参考图编辑，并核对原图、透明边界、版本、ZIP 哈希和 Godot 加载。请将 `GAMESPARKER_TEST_URL` 指向独立验收数据库的应用实例。这些检查会调用真实模型并提交验收素材。
+
+`test/review-live.mjs` 用作者和评审人两个身份验收退回、更新后重提及自动交付。为隔离验收实例传入作者的 `GAMESPARKER_TEST_TOKEN` 和评审人 `GAMESPARKER_TEST_REVIEWER`。评审请求走该实例的登录校验。
