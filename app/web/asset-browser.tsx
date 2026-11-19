@@ -190,11 +190,12 @@ interface BrowserProps {
   thumb: number;
   onThumb(thumb: number): void;
   detailsToggle: ReactNode;
+  toolbarRef: Ref<HTMLElement>;
   scrollRef: Ref<HTMLDivElement>;
 }
 
 export function AssetBrowser({ scope, folder, folders, selection, assets, pending, failures, tags, query, clearQuery, filters, onFilters,
-  favorites, onFavorite, onOpenFolder, onPick, onClearSelection, layout, onLayout, thumb, onThumb, detailsToggle, scrollRef }: BrowserProps) {
+  favorites, onFavorite, onOpenFolder, onPick, onClearSelection, layout, onLayout, thumb, onThumb, detailsToggle, toolbarRef, scrollRef }: BrowserProps) {
   const [colorInput, setColorInput] = useState('#7aa7ed');
   const folderPointerType = useRef('');
   const active = filterKeys.filter(key => isActive(filters, key));
@@ -251,7 +252,7 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
   }
 
   return <>
-    <header className="library-toolbar">
+    <header className="library-toolbar" ref={toolbarRef}>
       <div className="library-crumb"><strong className="truncate" title={title}>{title}</strong><span className="badge">{pending ? '…' : assets.length}</span></div>
       <div className="filterbar" role="group" aria-label="资源筛选">
         {filterKeys.map(key => <ToolPopover key={key} label={filterNames[key]} title={'按' + filterNames[key] + '筛选'}

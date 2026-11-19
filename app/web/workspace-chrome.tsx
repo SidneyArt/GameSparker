@@ -53,27 +53,25 @@ function watchViewport(notify: () => void) {
 }
 export function useViewportWidth() { return useSyncExternalStore(watchViewport, () => window.innerWidth); }
 
-export function ToolPopover({ label, title, icon, selected, triggerClass = '', panelClass = '', children }: {
+export function ToolPopover({ label, title, icon, selected, children }: {
   label: string;
   title?: string;
   icon?: IconName;
   selected?: boolean;
-  triggerClass?: string;
-  panelClass?: string;
   children(close: () => void): ReactNode;
 }) {
   const id = useId();
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   return <div className="tool-popover">
-    <button type="button" className={'tool-trigger ' + triggerClass} aria-label={title} aria-expanded={open} aria-controls={id}
+    <button type="button" className="tool-trigger" aria-label={title} aria-expanded={open} aria-controls={id}
       data-active={selected || undefined} popoverTarget={id} onClick={event => {
         const anchor = event.currentTarget.getBoundingClientRect();
         const panel = popup.current!;
-        panel.style.left = Math.max(8, Math.min(anchor.left, innerWidth - (panelClass ? 272 : 240))) + 'px';
+        panel.style.left = Math.max(8, Math.min(anchor.left, innerWidth - 240)) + 'px';
         panel.style.top = Math.min(anchor.bottom + 5, innerHeight - 168) + 'px';
       }}>{icon && <Icon name={icon} />}{label && <span className="truncate">{label}</span>}{label && <Icon name="down" className="chevron" />}</button>
-    <div popover="auto" id={id} ref={popup} className={'tool-menu ' + panelClass} onToggle={event => setOpen(event.newState === 'open')}>
+    <div popover="auto" id={id} ref={popup} className="tool-menu" onToggle={event => setOpen(event.newState === 'open')}>
       {children(() => popup.current?.hidePopover())}
     </div>
   </div>;
