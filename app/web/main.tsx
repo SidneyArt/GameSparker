@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { exampleProjectName } from '../shared/contracts.ts';
 import type { Project, Setup, TrialStatus } from '../shared/contracts.ts';
@@ -8,12 +8,16 @@ import { FirstRun } from './setup.tsx';
 import { AgentSettingsDialog } from './agent-settings.tsx';
 import { Workspace } from './workspace.tsx';
 import { TrialEntry } from './trial.tsx';
+import { desktop } from './desktop.ts';
+import type { Theme } from './desktop.ts';
 import './styles.css';
 import './workspace.css';
+import './light-theme.css';
 
 interface Bootstrap { setup: Setup; projects: Project[]; canCreate: boolean; trial?: TrialStatus }
 
 function App() {
+  const [theme, setTheme] = useState<Theme>(() => localStorage.getItem('gamesparker-theme') === 'light' ? 'light' : 'dark');
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [projectId, setProjectId] = useState(localStorage.getItem('gamesparker-project') ?? '');
   const [error, setError] = useState('');
@@ -26,6 +30,13 @@ function App() {
   const [invite, setInvite] = useState(() => new URLSearchParams(location.hash.slice(1)).get('review'));
   const admission = useRef(0);
   const project = bootstrap?.projects.find(item => item.id === projectId) ?? bootstrap?.projects[0];
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.toggleAttribute('data-desktop', Boolean(desktop));
+    localStorage.setItem('gamesparker-theme', theme);
+    desktop?.setTheme(theme);
+  }, [theme]);
 
   function load() {
     setError('');
@@ -85,7 +96,8 @@ function App() {
   return <>
     {project ? <Workspace key={project.id} project={project} projects={bootstrap.projects} runner={bootstrap.setup.runner} choose={choose}
       create={() => { setName(''); setCreating(true); }} help={setup} settings={bootstrap.canCreate && !bootstrap.trial ? () => setSettingsOpen(true) : undefined}
-      canCreate={bootstrap.canCreate} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision} /> :
+      canCreate={bootstrap.canCreate} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision} theme={theme}
+      switchTheme={() => setTheme(current => current === 'dark' ? 'light' : 'dark')} /> :
       <main className="splash"><Brand name /><p>暂无可打开的项目。</p><div className="row">
         {bootstrap.canCreate && <button className="primary" onClick={() => setCreating(true)}>新建工程</button>}
         {bootstrap.canCreate && !bootstrap.trial && <button onClick={() => setSettingsOpen(true)}>Agent 设置</button>}
