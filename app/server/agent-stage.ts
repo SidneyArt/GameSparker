@@ -48,6 +48,10 @@ interface Validation {
 export interface ImageRequest {
   brief: string;
   versionId?: string;
+  width?: number;
+  height?: number;
+  transparent?: boolean;
+  frames?: number;
 }
 
 export async function stageSize(directory: string): Promise<number> {

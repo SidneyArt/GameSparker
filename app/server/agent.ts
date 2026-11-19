@@ -13,7 +13,7 @@ import type { FileObjects } from './files.ts';
 import { AgentStage, stageSize, turnPrompt, workspaceInstructions } from './agent-stage.ts';
 import { CodexRuntime } from './codex-runtime.ts';
 import { workspaceTools } from './agent-tools.ts';
-import { recordConversationImage, runCodexChatImage, runImageTask } from './image-task.ts';
+import { recordConversationImage, runCodexChatImage, runImageTask, runLocalChatImage } from './image-task.ts';
 import { runPi } from './pi.ts';
 import { chargeTrialModel, reserveTrialRun, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
 import type { ModelCallKind } from './trial-budget.ts';
@@ -293,10 +293,7 @@ export class AgentWorker {
           if (this.config.codexImage && (!model || !this.config.imageLocalUrl)) {
             await save(await runCodexChatImage(this.config, stage, request, originalUrl, signal, sink));
           } else {
-            const imageStage = new AgentStage(stage.directory, request.versionId ? [stage.lookup(request.versionId)] : [], stage.byteLimit);
-            await runImageTask(this.config, { template: 'item-icon-v1', mode: request.versionId ? 'edit' : 'generate', backend: 'local' },
-              request.brief, imageStage, originalUrl, signal, sink,
-              image => save({ ...image, backend: 'local', referenceVersionId: request.versionId }), charge);
+            await runLocalChatImage(this.config, stage, request, originalUrl, signal, sink, save, charge);
           }
         }
       }

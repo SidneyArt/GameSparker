@@ -4,7 +4,7 @@ import { AppError } from './config.ts';
 
 const { size: iconSize, padding: iconPadding } = iconTemplate;
 
-function removeFlatMatte(rgba: Buffer, width: number, height: number) {
+export function removeFlatMatte(rgba: Buffer, width: number, height: number, reduceMagentaSpill = false) {
   const edge: number[] = [];
   for (let x = 0; x < width; x++) edge.push(x, (height - 1) * width + x);
   for (let y = 1; y < height - 1; y++) edge.push(y * width, y * width + width - 1);
@@ -49,6 +49,18 @@ function removeFlatMatte(rgba: Buffer, width: number, height: number) {
   const exact = (magenta ? 34 : 20) ** 2;
   for (let pixel = 0; pixel < width * height; pixel++) {
     if (distanceSquared(pixel) <= exact) rgba[pixel * 4 + 3] = 0;
+  }
+  if (!magenta || !reduceMagentaSpill) return;
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const i = (y * width + x) * 4;
+      if (!rgba[i + 3]) continue;
+      const adjacentAlpha = Math.min(rgba[i - 1], rgba[i + 7], rgba[i - width * 4 + 3], rgba[i + width * 4 + 3]);
+      if (adjacentAlpha) continue;
+      const spill = Math.max(0, Math.min(rgba[i], rgba[i + 2]) - rgba[i + 1]);
+      rgba[i] -= spill;
+      rgba[i + 2] -= spill;
+    }
   }
 }
 
