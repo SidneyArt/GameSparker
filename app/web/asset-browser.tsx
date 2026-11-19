@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent, PointerEvent, Ref } from 'react';
 import type { Asset, Gallery, Tag, Version } from '../shared/contracts.ts';
 import { api } from './api.ts';
+import { ColorFilter, toRgb } from './color-filter.tsx';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 import type { IconName } from './workspace-chrome.tsx';
 
@@ -17,6 +18,14 @@ export const assetStateLabel = (v: Version) => states[assetState(v)];
 const sizeFields = { minWidth: '最小宽度', maxWidth: '最大宽度', minHeight: '最小高度', maxHeight: '最大高度' };
 const filterNames = { color: '颜色', tags: '标签', size: '尺寸', comment: '批注', link: '链接', date: '日期', type: '类型', format: '格式', status: '状态' };
 type FilterName = keyof typeof filterNames;
+const choices: Record<Exclude<FilterName, 'color' | 'tags' | 'size'>, Readonly<Record<string, string>>> = {
+  comment: { with: '有批注', without: '无批注' },
+  link: { with: '来自交付包', without: '无交付来源' },
+  date: { '1': '过去 24 小时', '7': '最近七天', '30': '最近一个月', '90': '最近 90 天' },
+  type: { alpha: '带透明通道', opaque: '无透明通道' },
+  format: mimeNames,
+  status: states,
+};
 export interface AssetFilters {
   color: string;
   tags: string[];
@@ -47,8 +56,6 @@ export function matchesAsset(item: Asset, filters: AssetFilters, term: string) {
     && filters.tags.every(id => item.tags.some(tag => tag.id === id))
     && (!term || [item.name, item.latest.filename, item.description, ...item.tags.map(tag => tag.name)].some(value => value.toLowerCase().includes(term)));
 }
-
-const toRgb = (hex: string) => [1, 3, 5].map(start => parseInt(hex.slice(start, start + 2), 16));
 
 export function useColorFilter(candidates: Asset[], color: string, concurrency: number) {
   const cache = useRef(new Map<string, string[]>());
@@ -194,7 +201,6 @@ interface BrowserProps {
 
 export function AssetBrowser({ scope, folder, folders, selection, assets, pending, failures, tags, query, clearQuery, filters, onFilters,
   favorites, onFavorite, onOpenFolder, onPick, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef }: BrowserProps) {
-  const [colorInput, setColorInput] = useState('#7aa7ed');
   const folderPointerType = useRef('');
   const active = filterKeys.filter(key => isActive(filters, key));
   const parts = folder ? folder.split('/') : [];
@@ -202,14 +208,33 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
     { path: '', name: '项目根目录' },
     ...parts.map((name, index) => ({ name, path: parts.slice(0, index + 1).join('/') })),
   ];
-  const choices = {
-    comment: { with: '有批注', without: '无批注' },
-    link: { with: '来自交付包', without: '无交付来源' },
-    date: { '1': '过去 24 小时', '7': '最近七天', '30': '最近一个月', '90': '最近 90 天' },
-    type: { alpha: '带透明通道', opaque: '无透明通道' },
-    format: mimeNames,
-    status: states,
-  };
+
+  function filterChip(key: string, label: string, removalLabel: string, remove: () => void, color?: string) {
+    return <button key={key} type="button" className="filter-chip" aria-label={removalLabel} title={removalLabel} onClick={remove}>
+      {color && <span className="filter-swatch" style={{ background: color }} />}
+      <span>{label}</span><Icon name="close" />
+    </button>;
+  }
+
+  function selectedChips(key: FilterName) {
+    if (key === 'tags') return filters.tags.map(id => {
+      const name = tags.find(tag => tag.id === id)?.name ?? '已删除的标签';
+      return filterChip('tag-' + id, name, '清除标签 ' + name,
+        () => onFilters({ ...filters, tags: filters.tags.filter(item => item !== id) }));
+    });
+    if (key === 'size') return (Object.keys(sizeFields) as Array<keyof typeof sizeFields>).flatMap(field => {
+      const value = filters.size[field];
+      if (value === undefined) return [];
+      return filterChip(field, `${sizeFields[field]} · ${value} px`, '清除' + sizeFields[field], () => {
+        const size = { ...filters.size };
+        delete size[field];
+        onFilters({ ...filters, size });
+      });
+    });
+    const value = key === 'color' ? filters.color : choices[key][filters[key]] ?? filters[key];
+    return filterChip(key, `${filterNames[key]} · ${value}`, '清除' + filterNames[key],
+      () => onFilters({ ...filters, [key]: '' }), key === 'color' ? value : undefined);
+  }
 
   function clearOnBackground(event: MouseEvent<HTMLDivElement>) {
     if (event.target === event.currentTarget) onClearSelection();
@@ -228,11 +253,10 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
     };
   }
 
-  function control(key: FilterName, close: () => void) {
-    if (key === 'color') return <form className="filter-form" onSubmit={event => {
-      event.preventDefault(); onFilters({ ...filters, color: colorInput }); close();
-    }}><label>相近颜色<input type="color" aria-label="相近颜色" value={colorInput} onChange={event => setColorInput(event.target.value)} /></label>
-      <button type="submit" className="primary">应用</button></form>;
+  function control(key: FilterName, close: () => void, open: boolean) {
+    if (key === 'color') return open && <ColorFilter initialColor={filters.color || '#7aa7ed'} apply={color => {
+      onFilters({ ...filters, color }); close();
+    }} />;
     if (key === 'tags') return <div className="filter-options">
       {tags.map(tag => <label key={tag.id}><input type="checkbox" checked={filters.tags.includes(tag.id)} onChange={event => onFilters({
         ...filters, tags: event.target.checked ? [...filters.tags, tag.id] : filters.tags.filter(id => id !== tag.id),
@@ -266,7 +290,7 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
       </div>
       <div className="filterbar" role="group" aria-label="资源筛选">
         {filterKeys.map(key => <ToolPopover key={key} label={filterNames[key]} title={'按' + filterNames[key] + '筛选'}
-          selected={isActive(filters, key)} icon={key === 'color' ? 'eye' : undefined}>{close => control(key, close)}</ToolPopover>)}
+          selected={isActive(filters, key)} icon={key === 'color' ? 'eye' : undefined}>{(close, open) => control(key, close, open)}</ToolPopover>)}
       </div>
       <div className="library-view"><ToolPopover label="视图" title="资源视图" icon="grid">{close => <>
         <div className="row view-mode">
@@ -276,12 +300,9 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
         <label className="field">缩略图大小<input aria-label="缩略图大小" type="range" min="104" max="272" step="8" value={thumb} onChange={event => onThumb(+event.target.value)} /></label>
       </>}</ToolPopover></div>
     </header>
-    {(active.length > 0 || query.trim()) && <div className="selected-filters">
-      {active.map(key => <button key={key} aria-label={'清除' + filterNames[key]} onClick={() => onFilters({ ...filters, [key]: blankFilters[key] })}>
-        {key === 'color' && <span className="filter-swatch" style={{ background: filters.color }} />}
-        {filterNames[key]}{key === 'tags' && ' · ' + filters.tags.length}<Icon name="close" />
-      </button>)}
-      {query.trim() && <button aria-label="清除搜索" onClick={clearQuery}>搜索 · {query.trim()}<Icon name="close" /></button>}
+    {(active.length > 0 || query.trim()) && <div className="selected-filters" role="group" aria-label="已选筛选条件">
+      {active.flatMap(selectedChips)}
+      {query.trim() && filterChip('query', '搜索 · ' + query.trim(), '清除搜索', clearQuery)}
       <button className="clear-filters" onClick={() => { onFilters(blankFilters); clearQuery(); }}>清空筛选</button>
     </div>}
     {pending && <p className="empty-note" role="status">正在匹配主色…</p>}

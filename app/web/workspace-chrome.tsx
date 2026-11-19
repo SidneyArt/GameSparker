@@ -1,4 +1,4 @@
-import { useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 
 // Shared with the icon language in prototype/src/artwork.js.
@@ -58,11 +58,17 @@ export function ToolPopover({ label, title, icon, selected, children }: {
   title?: string;
   icon?: IconName;
   selected?: boolean;
-  children(close: () => void): ReactNode;
+  children(close: () => void, open: boolean): ReactNode;
 }) {
   const id = useId();
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const panel = popup.current;
+    if (!open || !panel) return;
+    const top = parseFloat(panel.style.top);
+    panel.style.top = Math.max(8, Math.min(top, innerHeight - panel.offsetHeight - 8)) + 'px';
+  }, [open]);
   return <div className="tool-popover">
     <button type="button" className="tool-trigger" aria-label={title} aria-expanded={open} aria-controls={id}
       data-active={selected || undefined} popoverTarget={id} onClick={event => {
@@ -72,7 +78,7 @@ export function ToolPopover({ label, title, icon, selected, children }: {
         panel.style.top = Math.min(anchor.bottom + 5, innerHeight - 168) + 'px';
       }}>{icon && <Icon name={icon} />}{label && <span className="truncate">{label}</span>}{label && <Icon name="down" className="chevron" />}</button>
     <div popover="auto" id={id} ref={popup} className="tool-menu" onToggle={event => setOpen(event.newState === 'open')}>
-      {children(() => popup.current?.hidePopover())}
+      {children(() => popup.current?.hidePopover(), open)}
     </div>
   </div>;
 }
