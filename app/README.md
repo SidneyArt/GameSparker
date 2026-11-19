@@ -61,7 +61,7 @@ DATABASE_URL=postgresql://user:password@127.0.0.1:5432/gamesparker
 
 ## Windows 客户端试用
 
-Windows 客户端在独立窗口打开同一个 GameSparker 网页，使用同一套登录、项目和版本。点击顶栏的「本机保存」选择保存目录，选中素材与版本后，从「资源操作」点击「下载原图」。原图会写入选中的目录，顶栏显示保存结果。同名文件会按顺序另存为 `素材 (2).png` 等副本。保存目录在一次运行中有效，重启后可重新选择。
+Windows 客户端在独立窗口打开同一个 GameSparker 网页，使用同一套登录、项目和版本。选中素材与版本，在「资源操作」中选择「选择本机保存目录」，再点「下载原图」。同名文件会按顺序另存为 `素材 (2).png` 等副本。保存目录在一次运行中有效，重启后可重新选择。网页和客户端均可从左下角切换浅色和深色。客户端可以拖动项目栏的空白区域移动窗口，也可以按 `Alt+F4` 关闭。
 
 在 Windows 上用 Node.js 24 构建和测试两端。把示例地址改成要连接的工作区根地址。
 
@@ -73,7 +73,7 @@ npm --prefix app run build:all
 npm --prefix app run test:all
 ```
 
-桌面包位于 `app/desktop/dist/GameSparker-win32-x64`。保留该目录里的文件，双击 `GameSparker.exe` 启动。可编辑同目录的 `workspace-url.txt` 切换工作区。这个试用包支持 HTTPS、本机回环地址和 Tailscale IPv4 地址。未设置地址时连接 `http://127.0.0.1:8770`。
+桌面包位于 `app/desktop/dist/<版本>/GameSparker-win32-x64`。保留该目录里的文件，双击 `GameSparker.exe` 启动。可编辑同目录的 `workspace-url.txt` 切换工作区。这个试用包支持 HTTPS、本机回环地址和 Tailscale IPv4 地址。未设置地址时连接 `http://127.0.0.1:8770`。
 
 ## 工作流
 

@@ -1,0 +1,111 @@
+:root[data-theme='light'] {
+  color-scheme: light;
+  --base: #eef1f6;
+  --panel: #f9fafc;
+  --surface: #e9edf3;
+  --raised: #dde5ee;
+  --line: #ccd5e0;
+  --text: #243044;
+  --muted: #506074;
+  --blue: #285fa6;
+  --active: #dce9fa;
+  --green: #126a50;
+  --brand-mark: #344764;
+
+  .workspace {
+    --base: #eef1f6;
+    --panel: #f9fafc;
+    --surface: #e9edf3;
+    --raised: #dde5ee;
+    --line: #d3dbe5;
+    --text: #243044;
+    --muted: #506074;
+    --blue: #285fa6;
+    --active: #dce9fa;
+  }
+
+  :is(.workspace h2, .workspace h3, .asset-card-title strong, .library-crumb, .inspector-heading,
+    .preview-identity strong, .version-label b, .detail-label, .directory-scope, .tool-menu,
+    .composer-menu, .trial-card) { color: var(--text); }
+  :is(.badge, .workspace .badge, .workspace .tool-trigger, .inspector-heading .plain-icon,
+    .inspector-heading .tool-trigger, .project-switch .icon, .rail-conversation button, .rail-footer .plain-icon,
+    .directory-scope .icon, .directory-select .icon, .directory-chevron, .folder-card .thumbnail .icon,
+    .search-box, .account-avatar, .agent-session-heading .icon, .composer-intro p, .composer-quick-actions .icon,
+    .composer-status, .composer-trigger .composer-caret, .composer-menu-heading, .composer-menu-copy small,
+    .reference-chip strong, .project-menu-list .icon, .project-section-controls, .delivery-list code,
+    .preview-zoom output, .tour span, .statusbar, .statusbar button, .trial-runner) { color: var(--muted); }
+
+  input:not([type='checkbox'], [type='file'], [type='range']), textarea, select,
+  .workspace :is(input:not([type='checkbox'], [type='file'], [type='range'], [type='color']), textarea, select) {
+    background: #ffffff;
+    border-color: var(--line);
+  }
+  .workspace :is(.search-box input[type='search'], .composer textarea) { background: transparent; border-color: transparent; }
+  :is(.search-box input, .composer textarea)::placeholder { color: #637187; }
+  :is(button.primary, .workspace button.primary, .workspace .asset-actions .tool-trigger) {
+    background: var(--blue); border-color: var(--blue); color: #ffffff;
+  }
+  :is(button.primary, .workspace button.primary):hover:not(:disabled) { background: #1c4e90; }
+  .outline-control { border-color: var(--line); }
+  .error { color: #9c2923; }
+
+  :is(.utility-rail, .assistant-panel, .agent-settings-content nav, .statusbar,
+    .preview-tools, .trial-entry) { background: #f0f3f7; border-color: var(--line); }
+  .assistant-panel { color: var(--text); }
+  :is(.search-box, .composer-surface, .tool-menu, .composer-menu, .trial-card, .annotation-tip) {
+    background: #ffffff; border-color: var(--line);
+  }
+  :is(.tool-menu, .composer-menu, .annotation-tip) { box-shadow: 0 9px 22px #26344826; }
+  .composer-surface { box-shadow: 0 3px 12px #26344815; }
+  .composer-surface:focus-within { border-color: #648abc; box-shadow: 0 0 0 2px #4c78bc26; }
+  :is(.account-avatar, .detail-tabs, .channel-buttons, .workspace .badge, .directory-title,
+    .reference-chip, .image-task, .image-task-selects .composer-trigger, .composer-picker[data-action] .composer-trigger,
+    .composer-quick-actions button, .intro-symbol) { background: var(--surface); border-color: var(--line); }
+  :is(.composer-actions, .composer-menu-heading, .inspector, .utility-rail) { border-color: var(--line); }
+  :is(.user-message, .main-alert, .tour, .comment[data-active='true']) { background: #e4edf9; }
+
+  :is(.utility-rail .logo-button:hover, .workspace .plain:hover:not(:disabled), .workspace .plain-icon:hover:not(:disabled),
+    .outline-control:hover:not(:disabled), .project-switch:hover, .tabstrip button:hover:not([data-active='true']),
+    .conversation-list button:hover, .directory-row:hover, .tool-menu > :is(button, a):hover,
+    .reference-chip button:hover, .asset-table tr[data-active]:hover, .delivery-list label:hover) { background: var(--raised); }
+  :is(.tabstrip button[data-active='true'], .detail-tabs button[data-active='true'], .directory-row[data-active='true']:hover,
+    .conversation-list button[data-active='true'], .workspace .composer-trigger:hover:not(:disabled),
+    .workspace .composer-trigger[aria-expanded='true'], .workspace .composer-menu-item[aria-checked='true'],
+    .workspace .composer-menu-item:focus-visible, .workspace .composer-menu-item:hover:not(:disabled),
+    .asset-card[data-active='true'], .asset-table tr[data-active='true'], .review-item[data-active='true'],
+    .review-items.grid .review-item[data-active='true'], .channel-buttons button[aria-pressed='true']) {
+    background: var(--active); color: #234b80;
+  }
+  :is(.workspace .composer-trigger, .detail-tabs button) { color: var(--muted); }
+  :is(.workspace .plain[aria-pressed='true'], .workspace .plain-icon[aria-expanded='true'],
+    .workspace .plain-icon[aria-pressed='true'], .tabstrip button[data-active='true'] .icon,
+    .directory-scope[data-active='true'] .icon, .workspace .tool-trigger[aria-expanded='true'],
+    .workspace .tool-trigger[data-active='true'], .workspace .composer-trigger[data-emphasis='true'],
+    .composer-menu-check, .intro-symbol, .assistant-message header .icon, .run-status, .asset-info-title .plain-icon) { color: var(--blue); }
+  .workspace .agent-send { background: var(--blue); color: #ffffff; }
+  .workspace .agent-send:hover:not(:disabled) { background: #1c4e90; }
+  .workspace .agent-send:disabled { background: var(--surface); color: #6a788b; }
+  .workspace .agent-stop { background: var(--raised); color: var(--text); }
+  .workspace .agent-stop:hover:not(:disabled) { background: #ced9e9; }
+  .workspace .asset-actions .tool-trigger:is(:hover, [aria-expanded='true']) { background: #1c4e90; color: #ffffff; }
+
+  :is(.asset-card, .folder-card, .review-items.grid .review-item, .delivery-list label, .delivery-pending) { background: #f9fafc; }
+  :is(.asset-card:hover, .asset-gallery .folder-card:hover) { background: #e5edf8; }
+  .asset-card[data-active='true']:hover { background: var(--active); }
+  :is(.thumbnail, .thumbnail.checker, .review-resource img, .detail-preview) { background: #e2e7ed; }
+  .detail-preview:hover:not(:disabled) { background: #d9e2ef; }
+  .checker { background: repeating-conic-gradient(#e4e8ed 0% 25%, #cfd7e1 0% 50%) 0 0 / 18px 18px; }
+  .review-preview span { color: #e7edf6; }
+  .detail-scroll .tag-chip { background: var(--surface); }
+  .detail-scroll .tag-chip:hover { background: var(--raised); }
+  .detail-scroll .asset-tag .tag-chip { background: #d6e7fd; border-color: #5a88c3; color: #1c457c; }
+  .detail-scroll .asset-tag .tag-chip:hover { background: #c7defc; }
+  .detail-scroll .tag-remove { background: #526683; color: #ffffff; }
+  .detail-scroll .tag-remove:hover { background: #a52d2d; }
+  .tag-picker-actions .tag-new:hover { color: var(--blue); }
+  .review-item [data-review-state='changes'] { color: #7a4f14; }
+  :is(.channel-buttons [data-channel='R'], .channel-buttons .red) { color: #a32835; }
+  :is(.channel-buttons [data-channel='G'], .channel-buttons .green) { color: #166744; }
+  :is(.channel-buttons [data-channel='B'], .channel-buttons .blue) { color: #235ba2; }
+  .setup-art { --brand-mark: #d9dde3; }
+}

@@ -155,6 +155,8 @@
 .workspace-utilities:empty { display: none; }
 .topbar-stacked .topbar { display: grid; grid-template-rows: 48px 45px; }
 .topbar-stacked .project-controls { border-bottom: 1px solid var(--line); }
+:root[data-desktop] .topbar { app-region: drag; }
+:root[data-desktop] .topbar :is(button, .search-box, [popover]) { app-region: no-drag; }
 
 .studio-workspace {
   grid-column: 3;

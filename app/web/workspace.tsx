@@ -12,6 +12,8 @@ import { AssetBrowser, AssetDirectory, assetStateLabel, blankFilters, hasAssetFi
 import type { AssetFilters, AssetLayout, AssetScope } from './asset-browser.tsx';
 import { Icon, PanelResize, ToolPopover, useViewportWidth } from './workspace-chrome.tsx';
 import { TrialFooter } from './trial.tsx';
+import { desktop } from './desktop.ts';
+import type { Theme } from './desktop.ts';
 
 interface Props {
   project: Project;
@@ -22,6 +24,8 @@ interface Props {
   help(): void;
   settings?: () => void;
   capabilitiesRevision: number;
+  theme: Theme;
+  switchTheme(): void;
   canCreate: boolean;
   trial?: TrialStatus;
 }
@@ -35,7 +39,7 @@ const loadWidth = (panel: string) => Number(localStorage.getItem('gamesparker-ui
 const storeWidth = (panel: string, width: number) => localStorage.setItem('gamesparker-ui-width:' + panel, String(width));
 const fitWidth = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
-export function Workspace({ project, projects, runner, choose, create, help, settings, canCreate, trial, capabilitiesRevision }: Props) {
+export function Workspace({ project, projects, runner, choose, create, help, settings, canCreate, trial, capabilitiesRevision, theme, switchTheme }: Props) {
   const [gallery, setGallery] = useState<Gallery>(empty);
   const [view, setView] = useState<'assets' | 'reviews' | 'delivery'>('assets');
   const [reviewFocus, setReviewFocus] = useState<string>();
@@ -144,6 +148,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   useEffect(() => {
     void refresh().catch(cause => setError(describeError(cause)));
   }, [prefix]);
+  useEffect(() => desktop?.onAssetSaved(filename => setNotice(`已保存 ${filename}`)), []);
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => void refresh().catch(cause => setError(describeError(cause))), 1200);
@@ -233,6 +238,12 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   async function perform(work: () => Promise<void>) {
     setError(''); setNotice(''); setBusy(true);
     try { await work(); } catch (cause) { setError(describeError(cause)); } finally { setBusy(false); }
+  }
+
+  async function chooseSaveDirectory() {
+    try {
+      if (await desktop?.chooseSaveDirectory()) setNotice('保存目录已选择');
+    } catch (cause) { setError(describeError(cause)); }
   }
 
   async function editAssetTag(tagId: string, selected: boolean) {
@@ -448,6 +459,10 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           onClick={() => { showAgent(); agentControls.current?.newSession(); }}><Icon name="plus" /></button>
       </div>
       <div className="rail-footer">
+        <button className="plain-icon" aria-label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
+          title={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'} onClick={switchTheme}>
+          <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
+        </button>
         {settings && <button className="plain-icon" aria-label="设置" title="Agent 设置" aria-haspopup="dialog" onClick={settings}><Icon name="settings" /></button>}
         <button className="account-avatar" aria-label="项目与成员" title="项目与成员" onClick={() => newDialog('projects')}>{project.role === 'reviewer' ? '评' : trial ? '访' : '管'}</button>
       </div>
@@ -553,6 +568,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       <header className="inspector-heading"><strong>{view === 'reviews' ? '版本评审' : '资源详情'}</strong><span className="edge" />
         {view === 'assets' && asset && version && <ToolPopover label="" title="资源操作" icon="dots">{close => <>
           <a href={version.fileUrl + '?download=1'}><Icon name="image" />下载原图</a>
+          {desktop && <button onClick={() => { close(); void chooseSaveDirectory(); }}><Icon name="folder" />选择本机保存目录</button>}
           {editable && <button onClick={() => { close(); versionInput.current?.click(); }}><Icon name="upload" />导入更新草稿</button>}
           {canConfirm && <button onClick={() => { close(); openReview(); }}><Icon name="team" />发起评审</button>}
         </>}</ToolPopover>}
