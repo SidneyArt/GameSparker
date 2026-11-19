@@ -23,6 +23,7 @@ const envSchema = z.object({
   GAMESPARKER_PI_LOCAL_MODEL: z.string().default('qwen3.5-4b-nvfp4'),
   GAMESPARKER_IMAGE_LOCAL_URL: localUrl.optional(),
   GAMESPARKER_CODEX_IMAGE: z.stringbool().default(true),
+  GAMESPARKER_SINGLE_DGX: z.stringbool().default(false),
   GAMESPARKER_VISION_URL: url.optional(),
   GAMESPARKER_VISION_MODEL: z.string().default('qwen3.5-4b-nvfp4'),
   GAMESPARKER_VISION_KEY: z.string().optional(),
@@ -44,7 +45,10 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   const origin = new URL(options.GAMESPARKER_ORIGIN ?? `http://${host === '::1' ? '[::1]' : host}:${port}`);
   const model = (endpoint: string | undefined, name: string, key: string | undefined, context: number): ModelConfig | null =>
     endpoint ? { url: endpoint.replace(/\/+$/, ''), model: name, key, context } : null;
-  const piLocal = model(options.GAMESPARKER_PI_LOCAL_URL, options.GAMESPARKER_PI_LOCAL_MODEL, undefined, 8192);
+  const local = model(options.GAMESPARKER_PI_LOCAL_URL, options.GAMESPARKER_PI_LOCAL_MODEL, undefined, 8192);
+  const piLocal = local && { ...local, maxReferences: 1 };
+  const singleDgx = options.GAMESPARKER_SINGLE_DGX;
+  const visionUrl = singleDgx ? localUrl.optional().parse(options.GAMESPARKER_VISION_URL) : options.GAMESPARKER_VISION_URL;
   return {
     databaseUrl: options.DATABASE_URL,
     host, port, origin,
@@ -53,11 +57,12 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     adminToken: options.GAMESPARKER_ADMIN_TOKEN,
     dataDir: resolve(options.GAMESPARKER_DATA_DIR),
     quota: options.GAMESPARKER_PROJECT_BYTES,
-    pi: model(options.GAMESPARKER_PI_URL, options.GAMESPARKER_PI_MODEL, options.GAMESPARKER_PI_KEY, options.GAMESPARKER_PI_CONTEXT),
-    piLocal: piLocal && { ...piLocal, maxReferences: 1 },
+    pi: singleDgx ? piLocal : model(options.GAMESPARKER_PI_URL, options.GAMESPARKER_PI_MODEL, options.GAMESPARKER_PI_KEY, options.GAMESPARKER_PI_CONTEXT),
+    piLocal,
     imageLocalUrl: options.GAMESPARKER_IMAGE_LOCAL_URL?.replace(/\/+$/, ''),
-    codexImage: options.GAMESPARKER_CODEX_IMAGE,
-    vision: model(options.GAMESPARKER_VISION_URL, options.GAMESPARKER_VISION_MODEL, options.GAMESPARKER_VISION_KEY, 4096),
+    codexAcp: !singleDgx,
+    codexImage: !singleDgx && options.GAMESPARKER_CODEX_IMAGE,
+    vision: model(visionUrl, options.GAMESPARKER_VISION_MODEL, options.GAMESPARKER_VISION_KEY, 4096),
     codexBin: options.GAMESPARKER_CODEX_BIN,
     acpBin: options.GAMESPARKER_ACP_BIN,
     godotBin: options.GAMESPARKER_GODOT_BIN,

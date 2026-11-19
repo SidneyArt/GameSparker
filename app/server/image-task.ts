@@ -76,6 +76,7 @@ function localBrief(brief: string, stage: AgentStage) {
 
 export async function runImageTask(config: Config, task: ImageTask, brief: string, stage: AgentStage, fileUrl: string,
   signal: AbortSignal, sink: TurnSink, record: (image: ImageGeneration) => Promise<void>) {
+  if (task.backend === 'codex' && !config.codexImage) throw new AppError(503, 'Codex Image 未启用。');
   const ref = stage.references[0];
   const source = ref ? { mime: ref.version.mime, bytes: await stage.source(ref.versionId) } : null;
   const backend = task.backend === 'codex' ? 'Codex Image' : 'deployment_host 本机图像';

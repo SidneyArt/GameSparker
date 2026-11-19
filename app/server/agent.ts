@@ -15,6 +15,7 @@ import { probeCodex, runCodex } from './acp.ts';
 import { runImageTask } from './image-task.ts';
 import { runPi } from './pi.ts';
 
+const localReferenceLimit = 'deployment_host 本机 Agent 每轮支持一张原图引用。';
 const conversationFields = 'id,title,runner,draft,archived,updated_at AS "updatedAt"';
 const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.references_snapshot AS references,
   r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,
@@ -76,10 +77,12 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       if (imageTask.mode === 'edit' && references.length !== 1) throw new AppError(400, '参考图编辑需要一张素材，并固定到所选版本。');
       if (imageTask.backend === 'codex' && !config.codexImage) throw new AppError(503, 'Codex Image 未启用。');
       if (imageTask.backend === 'local' && !config.imageLocalUrl) throw new AppError(503, 'deployment_host 本机图像模型尚未配置。');
-    } else if (conversation.runner !== 'codex') {
+    } else if (conversation.runner === 'codex') {
+      if (!config.codexAcp) throw new AppError(503, '单机模式已关闭 Codex ACP。');
+    } else {
       const model = languageModel(config, conversation.runner);
       if (!model) throw new AppError(503, '选择的内置 Agent 尚未配置语言模型。');
-      if (model.maxReferences && references.length > model.maxReferences) throw new AppError(400, 'deployment_host 本机 Agent 每轮支持一张原图引用。');
+      if (model.maxReferences && references.length > model.maxReferences) throw new AppError(400, localReferenceLimit);
     }
     if ((await db.query("SELECT 1 FROM agent_runs WHERE conversation_id=$1 AND state IN ('queued','running')", [conversationId])).rowCount) {
       throw new AppError(409, '会话中的任务还在执行。');
@@ -212,18 +215,21 @@ export class AgentWorker {
           await this.db.query("UPDATE agent_runs SET image_generation=$2,model=$3 WHERE id=$1 AND state='running'", [item.id, image, image.model]);
         });
       } else {
-        const compact = item.runner === 'pi-local';
+        const model = languageModel(this.config, item.runner);
+        const compact = Boolean(model?.maxReferences);
+        if (model?.maxReferences && item.references.length > model.maxReferences) throw new AppError(400, localReferenceLimit);
         const history = (await this.db.query<{ prompt: string; answer: string }>(`SELECT prompt,answer FROM agent_runs
           WHERE conversation_id=$1 AND id<>$2 AND state='succeeded' ORDER BY created_at DESC LIMIT $3`,
         [item.conversationId, item.id, compact ? 2 : 6])).rows.reverse()
           .map(entry => ({ prompt: entry.prompt.slice(0, compact ? 600 : 2000), answer: entry.answer.slice(0, compact ? 700 : 2600) }));
         const prompt = turnPrompt(item.prompt, item.references, history);
-        const model = languageModel(this.config, item.runner);
         if (model) {
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, model.model]);
           await runPi(model, stage, prompt, signal, sink);
-        } else if (item.runner === 'codex') await runCodex(this.config, stage, prompt, signal, sink);
-        else throw new AppError(503, '内置模型配置不可用。');
+        } else if (item.runner === 'codex') {
+          if (!this.config.codexAcp) throw new AppError(503, '单机模式已关闭 Codex ACP。');
+          await runCodex(this.config, stage, prompt, signal, sink);
+        } else throw new AppError(503, '内置模型配置不可用。');
       }
       signal.throwIfAborted();
       const report = await stage.candidate();

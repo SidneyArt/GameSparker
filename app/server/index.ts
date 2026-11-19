@@ -98,7 +98,8 @@ function checkCapabilities() {
   const value = Promise.all([
     check(pi && (() => checkModel(pi)), '模型可用', '配置的语言模型未就绪', pi?.model),
     check(local && (() => checkModel(local)), 'deployment_host 本机模型可用', 'deployment_host 本机语言模型未就绪', local?.model),
-    check(() => agents.probe(), 'ACP 握手成功，Codex 已登录', '无法连接 Codex ACP 或 CLI 尚未登录'),
+    check(config.codexAcp ? () => agents.probe() : null, 'ACP 握手成功，Codex 已登录',
+      config.codexAcp ? '无法连接 Codex ACP 或 CLI 尚未登录' : '单机模式已关闭 Codex ACP'),
     check(vision && (() => checkModel(vision)), '图像标签模型可用', '图像标签模型未就绪', vision?.model),
     check(() => godotVersion(config), 'Godot 可以执行导入验证', '尚未找到可用的 Godot'),
     localImage,
