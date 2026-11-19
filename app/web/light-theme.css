@@ -30,12 +30,12 @@
   :is(.workspace h2, .workspace h3, .asset-card-title strong, .library-crumb, .inspector-heading,
     .preview-identity strong, .version-label b, .detail-label, .directory-scope, .tool-menu,
     .composer-menu, .trial-card) { color: var(--text); }
-  :is(.badge, .workspace .badge, .workspace .tool-trigger, .inspector-heading .plain-icon,
-    .inspector-heading .tool-trigger, .project-switch .icon, .rail-conversation button, .rail-footer .plain-icon,
+  :is(.badge, .workspace .badge, .workspace .tool-trigger,
+    .inspector-heading .tool-trigger, .rail-footer .plain-icon,
     .directory-scope .icon, .directory-select .icon, .directory-chevron, .folder-card .thumbnail .icon,
     .search-box, .account-avatar, .agent-session-heading .icon, .composer-intro p, .composer-quick-actions .icon,
     .composer-status, .composer-trigger .composer-caret, .composer-menu-heading, .composer-menu-copy small,
-    .reference-chip strong, .project-menu-list .icon, .project-section-controls, .delivery-list code,
+    .reference-chip strong, .project-section-controls, .delivery-list code,
     .preview-zoom output, .tour span, .statusbar, .statusbar button, .trial-runner) { color: var(--muted); }
 
   input:not([type='checkbox'], [type='file'], [type='range']), textarea, select,
@@ -73,7 +73,7 @@
   }
 
   :is(.utility-rail .logo-button:hover, .workspace .plain:hover:not(:disabled), .workspace .plain-icon:hover:not(:disabled),
-    .outline-control:hover:not(:disabled), .project-switch:hover, .tabstrip button:hover:not([data-active='true']),
+    .outline-control:hover:not(:disabled), .tabstrip button:hover:not([data-active='true']),
     .conversation-list button:hover, .directory-row:hover, .tool-menu > :is(button, a):hover,
     .reference-chip button:hover, .asset-table tr[data-active]:hover, .delivery-list label:hover) { background: var(--raised); }
   :is(.tabstrip button[data-active='true'], .detail-tabs button[data-active='true'],
@@ -109,6 +109,7 @@
   :is(.thumbnail, .detail-preview) { border-radius: 9px; }
   .detail-preview:hover:not(:disabled) { background: var(--raised); filter: none; }
   .checker { background: repeating-conic-gradient(#f7f7f7 0% 25%, #e9e9e9 0% 50%) 0 0 / 18px 18px; }
+  .preview-canvas.checker { --image-boundary: #24252940; }
   :is(.thumbnail small, .card-actions > button.plain-icon) {
     background: #ffffffe8; color: var(--muted);
   }

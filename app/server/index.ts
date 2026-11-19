@@ -179,6 +179,20 @@ app.post('/api/projects', async (request, reply) => {
   return reply.code(201).send(await createProject(db, files, request.login, name, config.quota, tutorial));
 });
 
+app.get('/api/projects/:projectId/preview', async (request, reply) => {
+  const { id } = await project(request);
+  const { rows: [source] } = await db.query<{ sha256: string }>(`SELECT v.sha256
+    FROM assets a JOIN asset_versions v ON v.id=a.latest_id
+    WHERE a.project_id=$1
+    ORDER BY (lower(a.name) IN ('logo', 'project logo', 'project-logo', '项目logo', '项目 logo', '项目封面', 'cover')) DESC,
+      a.created_at, a.id LIMIT 1`, [id]);
+  reply.header('Cache-Control', 'private, no-store');
+  if (!source) return reply.code(204).send();
+  const image = await sharp(files.path(source.sha256)).rotate()
+    .resize(96, 96, { fit: 'inside', withoutEnlargement: true }).webp().toBuffer();
+  return reply.type('image/webp').send(image);
+});
+
 app.get('/api/projects/:projectId/gallery', async request => {
   const { id } = await project(request);
   return transaction(db, async tx => {

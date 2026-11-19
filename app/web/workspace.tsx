@@ -4,7 +4,7 @@ import type { Asset, Comment, Gallery, ImportedPackage, PackagePlan, Project, Re
 import { exampleAssetFilename } from '../shared/contracts.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { AgentPanel } from './agent-panel.tsx';
-import type { AgentSessionControls, ComposerReference, ComposerSuggestion } from './agent-panel.tsx';
+import type { ComposerReference, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { Deliveries, Reviews } from './project-panels.tsx';
 import { Brand } from './brand.tsx';
@@ -96,8 +96,10 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const packageInput = useRef<HTMLInputElement>(null);
   const versionInput = useRef<HTMLInputElement>(null);
   const reviewRow = useRef<HTMLDivElement>(null);
-  const agentControls = useRef<AgentSessionControls>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const workspaceRoot = useRef<HTMLDivElement>(null);
+  const workspaceNotices = useRef<HTMLDivElement>(null);
+  const libraryToolbar = useRef<HTMLElement>(null);
   const assetScroll = useRef<HTMLDivElement>(null);
   const previousScroll = useRef(0);
   const galleryRequests = useRef({ sent: 0, applied: 0 });
@@ -112,7 +114,6 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const isLibrary = view === 'assets' && !large;
   const agentDocked = !agentCompact && !collapseAgent;
   const agentVisible = agentCompact ? agentDrawer : agentDocked;
-  const tabsFirst = !agentDocked && !directoryCompact;
   const detailsDocked = view !== 'delivery' && !detailCompact && !collapseDetail;
   const detailsVisible = view !== 'delivery' && (detailCompact ? detailsDrawer : detailsDocked);
   const directoryDocked = isLibrary && !directoryCompact && !(detailsDocked && directoryCrowded);
@@ -210,6 +211,24 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   useLayoutEffect(() => {
     if (isLibrary && assetScroll.current) assetScroll.current.scrollTop = previousScroll.current;
   }, [isLibrary]);
+  useLayoutEffect(() => {
+    const root = workspaceRoot.current;
+    const notices = workspaceNotices.current;
+    const toolbar = libraryToolbar.current;
+    if (!detailCompact || !isLibrary || !root || !notices || !toolbar) return;
+    // The floating inspector begins below the toolbar so its toggle stays reachable.
+    const positionDrawer = () => {
+      root.style.setProperty('--library-header-height', `${notices.offsetHeight + toolbar.offsetHeight}px`);
+    };
+    const observer = new ResizeObserver(positionDrawer);
+    observer.observe(notices);
+    observer.observe(toolbar);
+    positionDrawer();
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--library-header-height');
+    };
+  }, [detailCompact, isLibrary]);
   function attach(ref: ComposerReference) {
     if (!editable) return;
     if (trial && refs.length && refs[0].versionId !== ref.versionId) {
@@ -450,25 +469,18 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const assetAfter = previewIndex >= 0 ? browseAssets[previewIndex + 1] : undefined;
   const tourSample = tour > 0 ? gallery.assets.find(item => item.latest.filename === exampleAssetFilename)
     ?? gallery.assets.find(item => item.latest.filename === 'regular_07.png') : undefined;
-  const showBackdrop = (agentCompact && agentDrawer) || (directoryVisible && !directoryDocked) || (detailCompact && detailsVisible);
-  const shellClasses = ['workspace', trial && 'trial-workspace', agentDocked && 'agent-docked', agentVisible && 'agent-visible', detailsDocked && 'details-docked',
+  const otherDrawerVisible = (agentCompact && agentDrawer) || (directoryVisible && !directoryDocked);
+  const showBackdrop = otherDrawerVisible || (detailCompact && detailsVisible);
+  const shellClasses = ['workspace', isLibrary && 'library-workspace', trial && 'trial-workspace',
+    agentDocked && 'agent-docked', agentVisible && 'agent-visible', detailsDocked && 'details-docked',
     detailsVisible && 'details-visible', directoryDocked && 'directory-docked', directoryVisible && 'directory-visible',
-    !agentDocked && !tabsFirst && 'topbar-stacked', resizing && 'panel-resizing'].filter(Boolean).join(' ');
-  const detailsToggle = <button className="plain-icon" aria-label="切换详情面板" title={detailsVisible ? '收起详情面板' : '展开详情面板'}
-    aria-controls="workspace-inspector" aria-expanded={detailsVisible} onClick={detailsVisible ? closeDetails : showDetails}><Icon name="split" /></button>;
-  const projectControls = <div className="project-controls">
-    <ToolPopover label={project.name} title={'切换项目，当前 ' + project.name} icon="folder" triggerClass="project-switch" panelClass="project-menu">{close => <>
-      <div className="menu-heading"><strong>切换项目</strong><button className="plain-icon" aria-label="关闭项目菜单" onClick={close}><Icon name="close" /></button></div>
-      <div className="project-menu-list">{projects.map(item => <button key={item.id} aria-current={item.id === project.id ? 'true' : undefined}
-        onClick={() => { close(); choose(item.id); }}><Icon name="folder" /><span className="truncate">{item.name}</span>
-        {item.id === project.id && <Icon name="check" className="edge" />}</button>)}</div>
-      {canCreate && <button onClick={() => { close(); create(); }}><Icon name="plus" />新建工程</button>}
-      {editable && <button onClick={() => { close(); if (trial) void inviteReviewer(); else newDialog('member'); }}>
-        <Icon name="team" />{trial ? '生成评审邀请' : '添加评审人'}</button>}
-    </>}</ToolPopover>
-  </div>;
+    resizing && 'panel-resizing'].filter(Boolean).join(' ');
+  const detailsToggle = <button className="plain-icon details-toggle" aria-label="切换详情面板" title={detailsVisible ? '收起详情面板' : '展开详情面板'}
+    aria-controls="workspace-inspector" aria-expanded={detailsVisible} onClick={detailsVisible ? closeDetails : showDetails}>
+    <Icon name="split" className="details-open-icon" /><Icon name="close" className="details-close-icon" />
+  </button>;
 
-  return <div className={shellClasses} style={{
+  return <div ref={workspaceRoot} className={shellClasses} style={{
     '--agent-panel': agentSize + 'px', '--directory-width': directorySize + 'px', '--detail-panel': detailSize + 'px',
   } as CSSProperties}>
     <aside className="utility-rail" aria-label="快捷栏">
@@ -480,12 +492,20 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         <Brand />
         <Icon name={agentVisible ? 'sidebarClose' : 'sidebarOpen'} />
       </button>
-      <div className="rail-conversation">
-        <button className="plain-icon" aria-label="会话历史" title="会话历史" aria-pressed={history && agentVisible}
-          onClick={() => { showAgent(); setHistory(!agentVisible || !history); }}><Icon name="history" /></button>
-        <button className="plain-icon" aria-label="新建会话" title="新建会话" disabled={!editable}
-          onClick={() => { showAgent(); agentControls.current?.newSession(); }}><Icon name="plus" /></button>
-      </div>
+      <nav className="project-rail" aria-label="项目">
+        {projects.map(item => {
+          const current = item.id === project.id;
+          const latest = current ? gallery.assets[0]?.latest.id : undefined;
+          const preview = `/api/projects/${item.id}/preview${latest ? '?v=' + latest : ''}`;
+          return <button key={item.id} className="project-tile" aria-label={item.name} title={item.name}
+            aria-current={current ? 'page' : undefined} onClick={() => choose(item.id)}>
+            <span aria-hidden="true">{Array.from(item.name.trim())[0] ?? '·'}</span>
+            {(!current || latest) && <img key={preview} src={preview} alt="" decoding="async" loading="lazy" draggable={false}
+              onError={event => { event.currentTarget.hidden = true; }} />}
+          </button>;
+        })}
+      </nav>
+      {canCreate && <button className="plain-icon rail-create-project" title="新建工程" aria-label="新建工程" onClick={create}><Icon name="plus" /></button>}
       <div className="rail-footer">
         <button className="plain-icon" aria-label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
           title={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'} onClick={switchTheme}>
@@ -496,14 +516,12 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       </div>
     </aside>
     <header className="topbar" aria-label="项目工具栏">
-      {!tabsFirst && projectControls}
       <nav className="workspace-tabs" aria-label="工作区页面">
         <div className="tabstrip">{viewTabs.map(([key, icon, label]) => {
           const active = (previewFromReview ? 'reviews' : view) === key;
           return <button key={key} aria-label={label} aria-current={active ? 'page' : undefined} data-active={active}
             onClick={() => key === 'delivery' ? showDelivery() : navigate(key)}><Icon name={icon} /><span>{label}</span></button>;
         })}</div>
-        {tabsFirst && projectControls}
         <label className="search-box"><Icon name="search" /><input ref={searchInput} type="search" aria-label="搜索资源"
           placeholder="搜索资产、标签…" value={query} onChange={event => {
             setQuery(event.target.value);
@@ -518,7 +536,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         </div>
       </nav>
     </header>
-    <AgentPanel project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision} references={refs} selected={selected} onReference={attachRef} controls={agentControls}
+    <AgentPanel project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision} references={refs} selected={selected} onReference={attachRef}
       hidden={!agentVisible} history={history} setHistory={setHistory} readOnly={readOnly} trial={Boolean(trial)}
       resizer={agentDocked && <PanelResize side="agent" width={agentSize} min={280} max={maxAgent}
         update={setAgentWidth} commit={width => storeWidth('agent', width)} onDragging={setResizing} />}
@@ -540,19 +558,21 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     </aside>
     <main className="workspace-main" aria-label={viewTabs.find(([key]) => key === view)?.[2]} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
       onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); void importImages(Array.from(event.dataTransfer.files)); } }}>
-      {error && !packageImport && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
-      {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
-      {tour > 0 && editable && <div className="tour" role="region" aria-label="示例工程引导">
-        <strong>{['预览一张素材', '交给 Agent', '检查 Godot 交付'][tour - 1]}</strong>
-        <span>{[tourSample ? `打开${tourSample.name}，查看源文件与版本。` : '加载示例素材。', '将图标固定到会话，试做透明道具。', '已入库的素材可以生成 ZIP，并检查 Godot 导入。'][tour - 1]}</span>
-        <button disabled={tour <= 2 && !tourSample} onClick={() => {
-          if (tour === 1 && tourSample) pick(tourSample, true);
-          if (tour === 2 && tourSample) { void attachRef({ assetId: tourSample.id, versionId: tourSample.latest.id }); suggest({ id: operationId(), text: spritePrompt }); }
-          if (tour === 3) { navigate('delivery'); localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }
-          else setTour(tour + 1);
-        }}>{['打开素材', '引用示例', '打开交付'][tour - 1]}</button>
-        <button aria-label="结束引导" onClick={() => { localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }}>×</button>
-      </div>}
+      <div className="workspace-notices" ref={workspaceNotices}>
+        {error && !packageImport && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
+        {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
+        {tour > 0 && editable && <div className="tour" role="region" aria-label="示例工程引导">
+          <strong>{['预览一张素材', '交给 Agent', '检查 Godot 交付'][tour - 1]}</strong>
+          <span>{[tourSample ? `打开${tourSample.name}，查看源文件与版本。` : '加载示例素材。', '将图标固定到会话，试做透明道具。', '已入库的素材可以生成 ZIP，并检查 Godot 导入。'][tour - 1]}</span>
+          <button disabled={tour <= 2 && !tourSample} onClick={() => {
+            if (tour === 1 && tourSample) pick(tourSample, true);
+            if (tour === 2 && tourSample) { void attachRef({ assetId: tourSample.id, versionId: tourSample.latest.id }); suggest({ id: operationId(), text: spritePrompt }); }
+            if (tour === 3) { navigate('delivery'); localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }
+            else setTour(tour + 1);
+          }}>{['打开素材', '引用示例', '打开交付'][tour - 1]}</button>
+          <button aria-label="结束引导" onClick={() => { localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }}>×</button>
+        </div>}
+      </div>
       <div className="workspace-scene" key={view === 'assets' ? (large ? 'preview' : 'library') : view}>
       {view === 'reviews' ? <Reviews project={project} focusId={reviewFocus} detailTarget={reviewDetail} onShowDetails={showDetails} readOnly={readOnly}
         onInspect={ref => open(ref, true, 'comments')} onDelivery={showDelivery} onRequestReview={canConfirm && !version?.reviewState ? openReview : undefined} />
@@ -579,7 +599,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         assets={visible} pending={palettePending} failures={paletteFailures} tags={gallery.tags} query={query} clearQuery={() => setQuery('')}
         filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder}
         onPick={pick} onClearSelection={() => select(undefined)} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
-        detailsToggle={detailsToggle} scrollRef={assetScroll} />}
+        detailsToggle={detailsToggle} toolbarRef={libraryToolbar} scrollRef={assetScroll} />}
       </div>
     </main>
     <aside id="workspace-inspector" className="inspector" aria-label={view === 'reviews' ? '版本评审' : '资源详情'} inert={!detailsVisible}>
@@ -594,7 +614,6 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           {editable && <button onClick={() => { close(); versionInput.current?.click(); }}><Icon name="upload" />导入更新草稿</button>}
           {canConfirm && <button onClick={() => { close(); openReview(); }}><Icon name="team" />发起评审</button>}
         </>}</ToolPopover>}
-        <button className="plain-icon" aria-label="关闭详情" title="关闭详情" onClick={closeDetails}><Icon name="close" /></button>
       </header>
       {view === 'reviews' ? <div className="review-detail-target" ref={setReviewDetail} />
         : !asset || !version ? <p className="empty-note">选中素材查看详情。</p> : <>
@@ -702,6 +721,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     </aside>
     </section>
     <button className="workspace-backdrop" aria-label="关闭浮动面板" data-visible={showBackdrop} inert={!showBackdrop}
+      data-below-library-toolbar={isLibrary && !otherDrawerVisible}
       onClick={() => { setAgentDrawer(false); setDirectoryDrawer(false); setDetailsDrawer(false); }} />
     <footer className="statusbar">{trial ? <TrialFooter trial={trial} projectId={project.id} /> : <>
       <span>私有工作区</span><span className="edge">{fileSize(gallery.quota.used)} / {fileSize(gallery.quota.limit)}</span>

@@ -23,7 +23,7 @@ const canRead = (state: TrialSession['state']) => state === 'active' || state ==
 
 export function limitTrialTransfers(app: FastifyInstance) {
   const isTransfer = (url: string, method: string) => url.startsWith('/api/projects/') &&
-    (/\/(?:trial-export|zip|verify|palette|channels\/:channel|import-package(?:\/check)?|restore|save)$/.test(url) ||
+    (/\/(?:trial-export|zip|verify|preview|palette|channels\/:channel|import-package(?:\/check)?|restore|save)$/.test(url) ||
       (method === 'POST' && /\/(?:assets|versions)$/.test(url)));
   type Transfer = { handling: boolean; ended: boolean; release: () => void };
   const requests = new WeakMap<FastifyRequest, Transfer>();

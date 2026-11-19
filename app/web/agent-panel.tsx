@@ -1,5 +1,5 @@
-import { useEffect, useImperativeHandle, useRef, useState } from 'react';
-import type { ReactNode, Ref } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { iconTemplate } from '../shared/contracts.ts';
 import type { AgentRun, Capabilities, CodexPreferences, Conversation, ImageTask, Project, Reference, Runner, WorkspaceAction } from '../shared/contracts.ts';
 import { api, describeError, json, operationId } from './api.ts';
@@ -10,7 +10,6 @@ import { Icon } from './workspace-chrome.tsx';
 
 export interface ComposerReference extends Reference { name: string; ordinal: number; preview: string; count: number }
 export interface ComposerSuggestion { id: string; text?: string; templateMode?: ImageTask['mode'] }
-export interface AgentSessionControls { newSession(): void }
 
 interface Props {
   project: Project;
@@ -26,7 +25,6 @@ interface Props {
   folder: string;
   suggestion?: ComposerSuggestion;
   onDropReference(ref: Reference): void;
-  controls: Ref<AgentSessionControls>;
   history: boolean;
   setHistory(open: boolean): void;
   hidden: boolean;
@@ -41,7 +39,7 @@ const imageBackends = { codex: 'Codex Image', local: 'Stable Diffusion v1.5' };
 const speedNames: Record<string, string> = { fast: '快速', priority: '快速', ultrafast: '极速' };
 
 export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, selected, onReference, onRemove, onInspect, onSaved, onWorkspaceAction, folder, suggestion, onDropReference,
-  controls, history, setHistory, hidden, resizer, readOnly, trial }: Props) {
+  history, setHistory, hidden, resizer, readOnly, trial }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
   const [runner, setRunner] = useState(defaultRunner);
@@ -170,7 +168,6 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
-  useImperativeHandle(controls, () => ({ newSession: () => void createNew() }));
   async function switchRunner(next: Runner, model = codexModel, preferences = codexPreferences) {
     if (!conversation) { setRunner(next); setCodexModel(model); setCodexPreferences(preferences); return; }
     setBusy(true); setError('');
@@ -229,8 +226,14 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }}>
     <div className="agent-panel-body">
     <header className="agent-session-heading">
-      {history ? <button className="plain-icon" aria-label="返回会话" onClick={() => setHistory(false)}><Icon name="arrow" className="back-arrow" /></button> : <Icon name="chat" />}
+      <Icon name={history ? 'history' : 'chat'} />
       <strong>{history ? '会话历史' : conversation?.title ?? '新会话'}</strong>
+      <div className="agent-session-actions">
+        <button className="plain-icon" aria-label={history ? '返回会话' : '会话历史'} title={history ? '返回会话' : '会话历史'}
+          aria-expanded={history} onClick={() => setHistory(!history)}><Icon name={history ? 'arrow' : 'history'} className={history ? 'back-arrow' : ''} /></button>
+        <button className="plain-icon" aria-label="新建会话" title="新建会话" disabled={!writable || loading || busy}
+          onClick={() => void createNew()}><Icon name="plus" /></button>
+      </div>
     </header>
     {history ? <div className="conversation-list" aria-label="会话记录">
       {!conversations.length && <p className="muted">暂无会话记录。</p>}
