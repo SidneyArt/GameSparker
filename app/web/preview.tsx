@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { Comment, Region, Version } from '../shared/contracts.ts';
+import { Icon } from './workspace-chrome.tsx';
 
 interface Props {
   version: Version;
@@ -79,7 +80,7 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
   const changeZoom = (by: number) => setZoom(value => Math.max(30, Math.min(300, value + by)));
 
   if (comparing) return <>
-    <div className="preview-tools"><button onClick={() => onCompare(null)}>退出对比</button><button aria-pressed={!overlay} onClick={() => setOverlay(false)}>并排</button><button aria-pressed={overlay} onClick={() => setOverlay(true)}>叠加</button>
+    <div className="preview-tools"><button className="outline-control" onClick={() => onCompare(null)}>退出对比</button><button className="plain" aria-pressed={!overlay} onClick={() => setOverlay(false)}>并排</button><button className="plain" aria-pressed={overlay} onClick={() => setOverlay(true)}>叠加</button>
       {overlay && <label>叠加透明度 <input type="range" min="0" max="100" value={opacity} onChange={event => setOpacity(+event.target.value)} /></label>}
     </div>
     <div className={`comparison ${overlay ? 'overlay' : ''}`}>
@@ -91,18 +92,28 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
 
   return <>
     <div className="preview-tools">
-      <button onClick={() => { setZoom(100); setPan({ x: 0, y: 0 }); }}>适应画布</button>
-      <button aria-label="缩小" onClick={() => changeZoom(-10)}>−</button><span>{zoom}%</span><button aria-label="放大" onClick={() => changeZoom(10)}>＋</button>
-      <label>背景 <select value={backdrop} onChange={event => setBackdrop(event.target.value)}><option value="checker">棋盘</option><option value="dark">深色</option><option value="light">浅色</option></select></label>
-      <div className="channel-buttons" aria-label="图像通道">{['RGBA', 'R', 'G', 'B', 'A'].map(item => <button key={item} aria-pressed={channel === item} onClick={() => setChannel(item)}>{item}</button>)}</div>
-      <button className="edge" aria-pressed={drawing} onClick={() => { setDrawing(!drawing); highlight(null); }}>{drawing ? '退出框选' : '框选批注'}</button>
+      <div className="preview-view-tools">
+        <button className="plain" onClick={() => { setZoom(100); setPan({ x: 0, y: 0 }); }}>适应窗口</button>
+        <div className="preview-zoom">
+          <button className="plain-icon" aria-label="缩小" onClick={() => changeZoom(-10)}>−</button>
+          <output aria-label="缩放比例">{zoom}%</output>
+          <button className="plain-icon" aria-label="放大" onClick={() => changeZoom(10)}>＋</button>
+        </div>
+        <label>背景 <select aria-label="预览背景" value={backdrop} onChange={event => setBackdrop(event.target.value)}><option value="checker">棋盘</option><option value="dark">深色</option><option value="light">浅色</option></select></label>
+        <div className="channel-buttons" role="group" aria-label="图像通道">{['RGBA', 'R', 'G', 'B', 'A'].map(item =>
+          <button key={item} aria-label={item} data-channel={item} aria-pressed={channel === item} onClick={() => setChannel(item)}>
+            {item === 'RGBA' ? <><span className="red">R</span><span className="green">G</span><span className="blue">B</span>A</> : item}</button>)}</div>
+      </div>
+      <button className="outline-control edge" aria-pressed={drawing} onClick={() => { setDrawing(!drawing); highlight(null); }}>
+        <Icon name="square" />{drawing ? '退出框选' : '框选批注'}
+      </button>
     </div>
     <div ref={stage} className={`preview-canvas ${backdrop} ${drawing ? 'drawing' : ''}`} onPointerDown={start} onPointerMove={move}
       onPointerUp={finish} onPointerCancel={() => { drag.current = null; setDraft(null); }} onWheel={event => changeZoom(event.deltaY < 0 ? 10 : -10)}>
       <div className="image-frame" ref={frame} style={{ transform, '--aspect': version.width / version.height } as React.CSSProperties}>
         <img src={src} alt={version.filename} draggable={false} />
         {comments.map(comment => comment.region && <button key={comment.id} className="annotation" type="button" data-comment-id={comment.id} style={regionStyle(comment.region)}
-          data-highlighted={highlighted === comment.id} aria-label={`查看区域 ${comment.number} 的批注`} onClick={() => locate(comment.id)}
+          data-highlighted={highlighted === comment.id} data-resolved={comment.resolved} aria-label={`查看区域 ${comment.number} 的批注`} onClick={() => locate(comment.id)}
           onPointerEnter={() => !drawing && highlight(comment.id)} onPointerLeave={() => highlight(null)} onFocus={() => highlight(comment.id)} onBlur={() => highlight(null)}>
           <span>{comment.number}</span>
         </button>)}

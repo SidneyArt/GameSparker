@@ -93,7 +93,9 @@ export interface Asset {
   publishedId: string | null;
   tagStatus: TagStatus | null;
   tagError: string | null;
+  createdAt: string;
   updatedAt: string;
+  commentCount: number;
 }
 
 export interface Gallery {

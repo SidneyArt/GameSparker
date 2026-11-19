@@ -17,7 +17,7 @@ systemctl --user status gamesparker.service
 
 视觉运行器在 deployment_host 的 `127.0.0.1:8092/v1` 接收图片。脚本使用本地准备好的 ARM64 vLLM 镜像与 Qwen3.5 4B NVFP4 权重。权重路径和镜像可通过 `GAMESPARKER_VISION_WEIGHTS`、`GAMESPARKER_VLLM_IMAGE` 配置。第一次启动可能需要编译 GPU 内核；以 `/v1/models` 和一条实际图片请求为就绪依据。
 
-Pi 默认使用既有的 deployment_host `qwen3.8-flash-next`。模型地址、ID 和密钥分别由 `GAMESPARKER_PI_URL`、`GAMESPARKER_PI_MODEL` 和 `GAMESPARKER_PI_KEY` 设置。选择“内置 Agent · deployment_host”会使用同机 `127.0.0.1:8094/v1` 的 Qwen3.5 4B，支持工具调用和每轮一张图。已部署实例可在 `production.env` 加入 `GAMESPARKER_PI_LOCAL_URL=http://127.0.0.1:8094/v1` 与 `GAMESPARKER_IMAGE_LOCAL_URL=http://127.0.0.1:7871` 后重启应用服务。
+Pi 默认使用既有的 deployment_host `qwen3.8-flash-next`。模型地址、ID 和密钥分别由 `GAMESPARKER_PI_URL`、`GAMESPARKER_PI_MODEL` 和 `GAMESPARKER_PI_KEY` 设置。在会话里选择“内置 Agent”，再将执行位置设为“deployment_host · 本机”，即可使用同机 `127.0.0.1:8094/v1` 的 Qwen3.5 4B。它支持工具调用和每轮一张图。已部署实例可在 `production.env` 加入 `GAMESPARKER_PI_LOCAL_URL=http://127.0.0.1:8094/v1` 与 `GAMESPARKER_IMAGE_LOCAL_URL=http://127.0.0.1:7871` 后重启应用服务。
 
 Codex ACP 接收用户选择发送的原图和批注快照，并使用受限素材工具。Codex Image 通过已登录的 Codex CLI 调用图像工具。deployment_host 本机图像后端在固定版本的 Stable Diffusion v1.5 上运行 CUDA 文生图及参考图编辑。首次启动本机图像后端会下载权重，`/health` 在模型加载后返回就绪。模型条款见 [Stable Diffusion v1.5 模型卡](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)。
 

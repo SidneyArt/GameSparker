@@ -114,7 +114,8 @@ export async function loadVersion(db: Executor, projectId: string, reference: Re
 
 type AssetRow = Omit<Asset, 'latest' | 'tags'> & { latestId: string };
 const selectAsset = `SELECT a.id,a.project_id AS "projectId",a.name,a.folder,a.description,a.latest_id AS "latestId",
-  a.published_id AS "publishedId",a.updated_at AS "updatedAt",j.state AS "tagStatus",j.error AS "tagError"
+  a.published_id AS "publishedId",a.created_at AS "createdAt",a.updated_at AS "updatedAt",j.state AS "tagStatus",j.error AS "tagError",
+  (SELECT COUNT(*)::int FROM comments c WHERE c.version_id=a.latest_id) AS "commentCount"
   FROM assets a LEFT JOIN tag_jobs j ON j.version_id=a.latest_id`;
 
 export async function gallery(db: Executor, projectId: string): Promise<Gallery> {
