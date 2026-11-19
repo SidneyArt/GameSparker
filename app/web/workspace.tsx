@@ -97,6 +97,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const assetScroll = useRef<HTMLDivElement>(null);
   const previousScroll = useRef(0);
   const galleryRequests = useRef({ sent: 0, applied: 0 });
+  const tagRegion = useRef<HTMLDivElement>(null);
   const tagPickerButton = useRef<HTMLButtonElement>(null);
   const viewportWidth = useViewportWidth();
   const agentCompact = viewportWidth <= 1100;
@@ -147,6 +148,14 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     const timer = setInterval(() => void refresh().catch(cause => setError(describeError(cause))), 1200);
     return () => clearInterval(timer);
   }, [prefix, waiting]);
+  useEffect(() => {
+    if (!tagPickerOpen || pane === 'tags') return;
+    function closeTagPickerOutside(event: MouseEvent) {
+      if (tagRegion.current && !event.composedPath().includes(tagRegion.current)) setTagPickerAsset(undefined);
+    }
+    document.addEventListener('click', closeTagPickerOutside, true);
+    return () => document.removeEventListener('click', closeTagPickerOutside, true);
+  }, [tagPickerOpen, pane]);
   useEffect(() => {
     if (!selection) { setVersions([]); return; }
     const controller = new AbortController();
@@ -553,9 +562,9 @@ export function Workspace({ project, projects, runner, choose, create, help, set
                 aria-pressed={favorites.includes(asset.id)} onClick={() => favorite(asset.id)}><Icon name="bookmark" /></button></div>
             <div className="asset-info-meta"><small>{version.mime.split('/').at(-1)?.toUpperCase()} · {versionLabel(version)}</small>
               <span className="badge">{assetStateLabel(version)}</span></div>
-            <strong className="detail-label">标签</strong>
-            {(asset.tags.length > 0 || editable) && <div className="asset-tags">
-              <div className="tag-list">
+            <div className="asset-tags" ref={tagRegion}>
+              <strong className="detail-label">标签</strong>
+              {(asset.tags.length > 0 || editable) && <div className="tag-list">
                 {asset.tags.map(tag => <span className="asset-tag" key={tag.id}>
                   <button className="tag-chip" title="查找同标签素材" onClick={() => quickTag(tag.id)}>{tag.name}</button>
                   {editable && <button className="tag-remove" aria-label={`移除标签 ${tag.name}`} title={`移除标签 ${tag.name}`}
@@ -568,8 +577,8 @@ export function Workspace({ project, projects, runner, choose, create, help, set
                 {editable && <button ref={tagPickerButton} className="tag-add" aria-label="添加标签" title="添加标签"
                   aria-expanded={tagPickerOpen} aria-controls="asset-tag-picker"
                   onClick={() => setTagPickerAsset(tagPickerOpen ? undefined : asset.id)}><Icon name="plus" /></button>}
-              </div>
-              {editable && <div id="asset-tag-picker" className="tag-picker" hidden={!tagPickerOpen}>
+              </div>}
+              {editable && <div id="asset-tag-picker" hidden={!tagPickerOpen}>
                 {availableTags.length > 0 && <div className="tag-picks" role="group" aria-label="可添加标签">{availableTags.map(tag =>
                   <button key={tag.id} className="tag-chip" aria-disabled={pendingTags.has(asset.id + ':' + tag.id)} onClick={event => {
                     if (pendingTags.has(asset.id + ':' + tag.id)) return;
@@ -580,7 +589,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
                   <button className="tag-new" onClick={() => newDialog('tags')}><Icon name="plus" />新建项目标签</button>
                 </div>
               </div>}
-            </div>}
+            </div>
             {asset.tagStatus && <p className="muted" role="status">{tagStatus[asset.tagStatus]}{asset.tagError ? ` · ${asset.tagError}` : ''}</p>}
             {asset.tagStatus === 'failed' && editable && <button onClick={() => void perform(async () => { await api(assetPath! + '/match-tags', json('POST', {})); await refresh(); })}>重新匹配标签</button>}
             <label className="detail-label" htmlFor="asset-description">描述</label>
