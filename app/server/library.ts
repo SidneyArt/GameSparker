@@ -327,13 +327,22 @@ export async function updateAsset(pool: pg.Pool, projectId: string, assetId: str
 }
 
 export async function replaceTags(pool: pg.Pool, projectId: string, assetId: string, tags: string[]) {
+  await writeAssetTags(pool, projectId, assetId, tags, 'replace');
+}
+
+export async function setAssetTag(pool: pg.Pool, projectId: string, assetId: string, tagId: string, selected: boolean) {
+  await writeAssetTags(pool, projectId, assetId, [tagId], selected ? 'add' : 'remove');
+}
+
+async function writeAssetTags(pool: pg.Pool, projectId: string, assetId: string, tags: string[], action: 'replace' | 'add' | 'remove') {
   await transaction(pool, async db => {
     const asset = await db.query('SELECT id FROM assets WHERE project_id=$1 AND id=$2 FOR UPDATE', [projectId, assetId]);
     if (!asset.rowCount) throw new AppError(404, '找不到该素材。');
     const valid = await db.query('SELECT id FROM tags WHERE project_id=$1 AND id=ANY($2::uuid[])', [projectId, tags]);
     if (valid.rowCount !== new Set(tags).size) throw new AppError(400, '请选择当前项目已有的标签。');
-    await db.query('DELETE FROM asset_tags WHERE asset_id=$1', [assetId]);
-    await db.query('INSERT INTO asset_tags (asset_id,tag_id) SELECT $1,unnest($2::uuid[]) ON CONFLICT DO NOTHING', [assetId, tags]);
+    if (action === 'replace') await db.query('DELETE FROM asset_tags WHERE asset_id=$1', [assetId]);
+    if (action === 'remove') await db.query('DELETE FROM asset_tags WHERE asset_id=$1 AND tag_id=ANY($2::uuid[])', [assetId, tags]);
+    else await db.query('INSERT INTO asset_tags (asset_id,tag_id) SELECT $1,unnest($2::uuid[]) ON CONFLICT DO NOTHING', [assetId, tags]);
     await db.query('UPDATE assets SET tag_revision=tag_revision+1,updated_at=now() WHERE id=$1', [assetId]);
   });
 }
