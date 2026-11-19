@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Asset, Comment, Gallery, Project, Reference, Region, Runner, Version } from '../shared/contracts.ts';
+import type { Asset, Comment, Gallery, ImportedPackage, PackagePlan, Project, Reference, Region, Runner, Version } from '../shared/contracts.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { AgentPanel } from './agent-panel.tsx';
 import type { ComposerReference, ComposerSuggestion } from './agent-panel.tsx';
@@ -47,6 +47,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
   const [collapseAgent, toggleAgent] = useState(false);
   const [collapseDetail, toggleDetail] = useState(false);
   const [pane, setPane] = useState<'projects' | 'tags' | 'folder' | 'member' | 'review' | null>(null);
+  const [packageImport, setPackageImport] = useState<{ file: File; plan: PackagePlan; operation: string }>();
   const [formText, setFormText] = useState('');
   const [formAux, setFormAux] = useState('');
   const [members, setMembers] = useState<{ login: string; role: string }[]>([]);
@@ -55,6 +56,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
   const [notice, setNotice] = useState('');
   const [tour, setTour] = useState(project.tutorial && !localStorage.getItem(`gamesparker-tour:${project.id}`) ? 1 : 0);
   const uploadInput = useRef<HTMLInputElement>(null);
+  const packageInput = useRef<HTMLInputElement>(null);
   const versionInput = useRef<HTMLInputElement>(null);
   const reviewRow = useRef<HTMLDivElement>(null);
   const prefix = `/projects/${project.id}`;
@@ -139,6 +141,33 @@ export function Workspace({ project, projects, runner, choose, create, help, can
     });
   }
 
+  async function inspectPackage(file: File, target = folder ?? 'imports') {
+    if (!editable || busy) return;
+    await perform(async () => {
+      const params = new URLSearchParams({ folder: target });
+      const plan = await api<PackagePlan>(prefix + '/import-package/check?' + params, {
+        method: 'POST', body: file, headers: { 'Content-Type': 'application/zip' },
+      });
+      setPackageImport({ file, plan, operation: operationId() });
+    });
+  }
+
+  async function confirmPackage() {
+    if (!packageImport || busy) return;
+    const { file, plan, operation } = packageImport;
+    await perform(async () => {
+      const params = new URLSearchParams({ folder: plan.folder, confirmation: plan.confirmation, operationId: operation });
+      const receipt = await api<ImportedPackage>(prefix + '/import-package?' + params, {
+        method: 'POST', body: file, headers: { 'Content-Type': 'application/zip' },
+      });
+      await refresh();
+      setPackageImport(undefined);
+      changeFolder(plan.folder);
+      open(receipt.drafts[0], false, 'versions');
+      setNotice('已导入 ' + receipt.drafts.length + ' 项草稿');
+    });
+  }
+
   function changeFolder(next: string | null) { setFolder(next); setLarge(false); select(undefined); }
   function newDialog(next: typeof pane) { setFormText(''); setFormAux(''); setPane(next); }
   function navigate(next: typeof view) { setView(next); setLarge(false); }
@@ -200,6 +229,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
       {editable && <div className="asset-actions">
         <button className="primary" disabled={busy} onClick={() => uploadInput.current?.click()}>↑　导入素材</button>
         <button disabled={busy} onClick={() => { toggleAgent(false); suggest({ id: operationId(), templateMode: 'generate' }); }}>从模板创作</button>
+        <button disabled={busy} onClick={() => packageInput.current?.click()}>导入交付 ZIP</button>
       </div>}
       <button data-active={folder === null} onClick={() => changeFolder(null)}>全部资源 <small>{gallery.assets.length}</small></button>
       <header className="pane-heading"><strong>目录</strong>{editable && <button aria-label="新建文件夹" onClick={() => newDialog('folder')}>＋</button>}</header>
@@ -210,7 +240,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
     </aside>}
     <main className={`workspace-main ${view !== 'assets' || large ? 'wide' : ''}`} aria-label="资产工作区" onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
       onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); void importImages(Array.from(event.dataTransfer.files)); } }}>
-      {error && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
+      {error && !packageImport && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
       {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
       {tour > 0 && <div className="tour" role="region" aria-label="示例工程引导">
         <strong>{['预览一张素材', '交给 Agent', '检查 Godot 交付'][tour - 1]}</strong>
@@ -282,6 +312,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
           </>}
           {tab === 'versions' && <>
             <h3>{asset.name}</h3>
+            {version.source && <p className="muted" title={version.source.versionId}>来自交付包 · 源版本 {version.source.versionId.slice(0, 8)}</p>}
             {editable && <button disabled={busy} onClick={() => versionInput.current?.click()}>导入更新草稿</button>}
             <div className="version-list">{versions.map(item => <div key={item.id} className="version-item" data-active={version.id === item.id}>
               <button onClick={() => open({ assetId: asset.id, versionId: item.id }, true, 'versions')}><img src={item.fileUrl} alt="" /><span>{versionLabel(item)} <small>{item.id === asset.publishedId ? '库内当前版' : item.state === 'draft' ? '草稿' : '历史版'}</small></span></button>
@@ -307,7 +338,27 @@ export function Workspace({ project, projects, runner, choose, create, help, can
     </aside>}
     <footer className="statusbar"><span>DGX3 · 私有工作区</span><span className="edge">{fileSize(gallery.quota.used)} / {fileSize(gallery.quota.limit)}</span><button onClick={help}>首次设置与帮助</button></footer>
     <input ref={uploadInput} type="file" accept="image/png,image/jpeg,image/webp" hidden multiple onChange={event => { void importImages(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
+    <input ref={packageInput} type="file" aria-label="选择交付 ZIP" accept=".zip,application/zip" hidden onChange={event => {
+      const file = event.target.files?.[0];
+      if (file) void inspectPackage(file);
+      event.target.value = '';
+    }} />
     <input ref={versionInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={event => { if (asset) void importImages(Array.from(event.target.files ?? []), { assetId: asset.id, versionId: asset.latest.id }); event.target.value = ''; }} />
+    {packageImport && <div className="modal-backdrop" onClick={event => { if (!busy && event.currentTarget === event.target) setPackageImport(undefined); }}>
+      <section className="modal" role="dialog" aria-modal="true" aria-label="预检交付包">
+        <header className="section-heading"><h3>预检交付包</h3><button aria-label="关闭" disabled={busy} onClick={() => setPackageImport(undefined)}>×</button></header>
+        <p className="muted">目标目录 {packageImport.plan.folder || '项目根目录'}</p>
+        <ul className="package-preview">{packageImport.plan.entries.map(entry => <li key={entry.sourceVersionId}>
+          <strong>{entry.name}</strong> <small>{entry.width} × {entry.height}</small>
+          {entry.sourceName !== entry.name && <small className="package-rename">原名 {entry.sourceName} · 同名已重命名</small>}
+        </li>)}</ul>
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="row">
+          <button className="primary" disabled={busy} onClick={() => void confirmPackage()}>导入为草稿</button>
+          <button disabled={busy} onClick={() => void inspectPackage(packageImport.file, packageImport.plan.folder)}>重新检查</button>
+        </div>
+      </section>
+    </div>}
     {pane && <div className="modal-backdrop" onClick={event => { if (event.currentTarget === event.target) setPane(null); }}>
       <section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <header className="section-heading"><h3 id="modal-title">{{ projects: '项目', tags: '新建标签', folder: '新建文件夹', member: '添加评审人', review: '提交评审' }[pane]}</h3><button aria-label="关闭" onClick={() => setPane(null)}>×</button></header>

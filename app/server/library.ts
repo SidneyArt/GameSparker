@@ -3,8 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import { z } from 'zod';
 import type pg from 'pg';
-import type { Asset, Comment, Gallery, Project, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
+import type { Asset, Comment, Gallery, ImportedPackage, Project, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
 import { requireProject } from './access.ts';
+import { planAssetPackage } from './asset-package.ts';
+import type { AssetPackage } from './asset-package.ts';
 import { AppError } from './config.ts';
 import { transaction } from './database.ts';
 import type { Executor } from './database.ts';
@@ -83,7 +85,11 @@ type VersionRow = Omit<Version, 'fileUrl'> & { assetId: string };
 const selectVersion = `SELECT v.id,v.asset_id AS "assetId",v.ordinal,v.base_id AS "baseId",
   CASE WHEN v.published_at IS NULL THEN 'draft' ELSE 'published' END AS state,
   v.filename,f.mime,f.sha256,f.bytes::float8,f.width,f.height,f.alpha,
-  v.author,v.note,v.created_at AS "createdAt",r.state AS "reviewState"
+  v.author,v.note,v.created_at AS "createdAt",r.state AS "reviewState",
+  CASE WHEN v.provenance ? 'packageSha256' THEN jsonb_build_object(
+    'projectId',v.provenance->>'sourceProject','assetId',v.provenance->>'sourceAsset',
+    'versionId',v.provenance->>'sourceVersion','packageSha256',v.provenance->>'packageSha256'
+  ) END AS source
   FROM asset_versions v JOIN file_objects f USING (sha256) JOIN assets a ON a.id=v.asset_id
   LEFT JOIN reviews r ON r.version_id=v.id`;
 
@@ -229,6 +235,52 @@ export async function saveImage(pool: pg.Pool, files: FileObjects, input: Upload
     const result = { ...ref, deduplicated };
     await db.query(`INSERT INTO operations (project_id,id,actor,kind,fingerprint,result) VALUES ($1,$2,$3,'save_image',$4,$5)`,
       [input.projectId, input.operationId, input.actor, fingerprint, result]);
+    return result;
+  });
+}
+
+export async function importAssetPackage(pool: pg.Pool, files: FileObjects, projectId: string, actor: string,
+  bundle: AssetPackage, folder: string, operationId: string, confirmation: string, autoTag: boolean) {
+  const fingerprint = sha256(JSON.stringify([bundle.packageSha256, folder, confirmation]));
+  const kind = 'import_delivery_package';
+  return transaction(pool, async db => {
+    await requireProject(db, projectId, actor, 'owner');
+    await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
+    const replay = (await db.query<{ actor: string; kind: string; fingerprint: string; result: ImportedPackage }>(
+      'SELECT actor,kind,fingerprint,result FROM operations WHERE project_id=$1 AND id=$2', [projectId, operationId])).rows[0];
+    if (replay) {
+      if (replay.actor !== actor || replay.kind !== kind || replay.fingerprint !== fingerprint) throw new AppError(409, '操作编号已用于另一次提交。');
+      return replay.result;
+    }
+    const plan = await planAssetPackage(db, projectId, folder, bundle);
+    if (plan.confirmation !== confirmation) throw new AppError(409, '目录内容或交付包已变化，请重新检查并确认。');
+
+    const objects = new Map(bundle.entries.map(({ object }) => [object.sha256, object]));
+    const stored = await db.query<{ sha256: string }>(`SELECT DISTINCT v.sha256 FROM asset_versions v
+      JOIN assets a ON a.id=v.asset_id WHERE a.project_id=$1 AND v.sha256=ANY($2::text[])`, [projectId, [...objects.keys()]]);
+    const quota = (await db.query<{ used: number; limit: number }>(
+      `SELECT (${usedBytes})::float8 AS used,quota_bytes::float8 AS limit FROM projects WHERE id=$1`, [projectId])).rows[0];
+    for (const { sha256 } of stored.rows) objects.delete(sha256);
+    const extra = [...objects.values()].reduce((sum, object) => sum + object.bytes, 0);
+    if (quota.used + extra > quota.limit) throw new AppError(409, '项目空间不足，无法导入整份交付包。');
+
+    const drafts: ImportedPackage['drafts'] = [];
+    for (const [index, entry] of bundle.entries.entries()) {
+      const planned = plan.entries[index];
+      const { object, bytes, asset } = entry;
+      await files.write(object, bytes);
+      await recordObject(db, object);
+      const provenance = {
+        sourceProject: bundle.sourceProjectId, sourceAsset: asset.assetId, sourceVersion: asset.versionId,
+        sourceSha256: asset.sha256, packageSha256: bundle.packageSha256,
+      };
+      const filename = 'texture-' + asset.assetId.slice(0, 8) + '.png';
+      const ref = await insertInitial(db, projectId, actor, planned.name, folder, filename, object.sha256, autoTag, false, provenance);
+      drafts.push({ ...ref, ...planned });
+    }
+    const result = { sourceProjectId: bundle.sourceProjectId, packageSha256: bundle.packageSha256, drafts };
+    await db.query('INSERT INTO operations(project_id,id,actor,kind,fingerprint,result) VALUES ($1,$2,$3,$4,$5,$6)',
+      [projectId, operationId, actor, kind, fingerprint, result]);
     return result;
   });
 }
