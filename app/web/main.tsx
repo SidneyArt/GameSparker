@@ -9,7 +9,7 @@ import { AgentSettingsDialog } from './agent-settings.tsx';
 import { Workspace } from './workspace.tsx';
 import { TrialEntry } from './trial.tsx';
 import { desktop } from './desktop.ts';
-import type { Theme } from './desktop.ts';
+import type { Theme, ThemePreference } from './desktop.ts';
 import './styles.css';
 import './workspace.css';
 import './light-theme.css';
@@ -17,7 +17,12 @@ import './light-theme.css';
 interface Bootstrap { setup: Setup; projects: Project[]; canCreate: boolean; trial?: TrialStatus }
 
 function App() {
-  const [theme, setTheme] = useState<Theme>(() => localStorage.getItem('gamesparker-theme') === 'light' ? 'light' : 'dark');
+  const [themePreference, setThemePreference] = useState<ThemePreference>(() => {
+    const saved = localStorage.getItem('gamesparker-theme');
+    return saved === 'light' || saved === 'system' ? saved : 'dark';
+  });
+  const [systemTheme, setSystemTheme] = useState<Theme>(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  const theme = themePreference === 'system' ? systemTheme : themePreference;
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [projectId, setProjectId] = useState(localStorage.getItem('gamesparker-project') ?? '');
   const [error, setError] = useState('');
@@ -34,9 +39,18 @@ function App() {
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.toggleAttribute('data-desktop', Boolean(desktop));
-    localStorage.setItem('gamesparker-theme', theme);
-    desktop?.setTheme(theme);
   }, [theme]);
+  useEffect(() => {
+    const preference = matchMedia('(prefers-color-scheme: dark)');
+    const sync = () => setSystemTheme(preference.matches ? 'dark' : 'light');
+    preference.addEventListener('change', sync);
+    sync();
+    return () => preference.removeEventListener('change', sync);
+  }, []);
+  useLayoutEffect(() => {
+    localStorage.setItem('gamesparker-theme', themePreference);
+    desktop?.setTheme(themePreference);
+  }, [themePreference]);
 
   function load() {
     setError('');
@@ -96,8 +110,8 @@ function App() {
   return <>
     {project ? <Workspace key={project.id} project={project} projects={bootstrap.projects} runner={bootstrap.setup.runner} choose={choose}
       create={() => { setName(''); setCreating(true); }} help={setup} settings={bootstrap.canCreate && !bootstrap.trial ? () => setSettingsOpen(true) : undefined}
-      canCreate={bootstrap.canCreate} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision} theme={theme}
-      switchTheme={() => setTheme(current => current === 'dark' ? 'light' : 'dark')} /> :
+      canCreate={bootstrap.canCreate} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
+      themePreference={themePreference} onTheme={setThemePreference} /> :
       <main className="splash"><Brand name /><p>暂无可打开的项目。</p><div className="row">
         {bootstrap.canCreate && <button className="primary" onClick={() => setCreating(true)}>新建工程</button>}
         {bootstrap.canCreate && !bootstrap.trial && <button onClick={() => setSettingsOpen(true)}>Agent 设置</button>}
