@@ -168,6 +168,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_active_run_per_conversation ON agent_runs(
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_task jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_generation jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS model text;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_model text;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_model text;
 
 DO $$
 DECLARE

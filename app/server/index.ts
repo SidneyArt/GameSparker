@@ -37,6 +37,7 @@ const app = Fastify({ logger: true, disableRequestLogging: true, bodyLimit: 512 
 const report = (error: unknown) => app.log.error({ err: error });
 const agents = new AgentWorker(db, files, config, report);
 const runner = z.enum(['pi', 'pi-local', 'codex']);
+const codexModel = z.string().trim().min(1).max(160).nullable();
 const text = (maximum: number) => z.string().trim().min(1).max(maximum);
 const reference = z.object({ assetId: identifier, versionId: identifier });
 
@@ -104,12 +105,16 @@ function checkCapabilities() {
   const pi = config.pi, local = config.piLocal, vision = config.vision;
   const imageModel = config.imageLocalUrl;
   const localImage = (imageModel ? checkImageWorker(imageModel).catch(() => null) : Promise.resolve(null))
-    .then(model => ({ available: Boolean(model), detail: model ? '本机推理可用' : '本机图像模型未就绪', model: model ?? undefined }));
+    .then(model => ({ available: Boolean(model), detail: model ? '图像模型可用' : '图像模型未就绪', model: model ?? undefined }));
+  const codex = (config.codexAcp ? agents.probe().catch(() => null) : Promise.resolve(null))
+    .then((probe): Capability => ({
+      available: Boolean(probe), detail: probe ? 'ACP 握手成功，Codex 已登录' : 'Codex ACP 未就绪',
+      model: probe?.selection?.current, models: probe?.selection?.models,
+    }));
   const value = Promise.all([
     check(pi && (() => checkModel(pi)), '模型可用', '配置的语言模型未就绪', pi?.model),
-    check(local && (() => checkModel(local)), 'deployment_host 本机模型可用', 'deployment_host 本机语言模型未就绪', local?.model),
-    check(config.codexAcp ? () => agents.probe() : null, 'ACP 握手成功，Codex 已登录',
-      config.codexAcp ? '无法连接 Codex ACP 或 CLI 尚未登录' : '单机模式已关闭 Codex ACP'),
+    check(local && (() => checkModel(local)), '模型可用', '语言模型未就绪', local?.model),
+    codex,
     check(vision && (() => checkModel(vision)), '图像标签模型可用', '图像标签模型未就绪', vision?.model),
     check(() => godotVersion(config), 'Godot 可以执行导入验证', '尚未找到可用的 Godot'),
     localImage,
@@ -281,11 +286,14 @@ app.post(versionPath + '/review', async request => {
 
 const conversations = '/api/projects/:projectId/conversations';
 app.get(conversations, async request => listConversations(db, (await project(request)).id, request.login));
-app.post(conversations, async request => createConversation(db, (await project(request, 'owner')).id,
-  request.login, z.object({ runner }).parse(request.body).runner));
+app.post(conversations, async request => {
+  const { id } = await project(request, 'owner');
+  const input = z.object({ runner, codexModel: codexModel.optional() }).parse(request.body);
+  return createConversation(db, id, request.login, input.runner, input.codexModel);
+});
 app.patch(conversations + '/:conversationId', async request => {
   const { id } = await project(request, 'owner');
-  const patch = z.object({ runner: runner.optional(), draft: z.string().max(8000).optional(), archived: z.boolean().optional() }).parse(request.body);
+  const patch = z.object({ runner: runner.optional(), codexModel: codexModel.optional(), draft: z.string().max(8000).optional(), archived: z.boolean().optional() }).parse(request.body);
   return updateConversation(db, id, request.login, idParam(request, 'conversationId'), patch);
 });
 app.get(conversations + '/:conversationId/runs', async request => listRuns(db, (await project(request)).id, request.login, idParam(request, 'conversationId')));

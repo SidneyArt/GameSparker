@@ -448,7 +448,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
       {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
       {tour > 0 && editable && <div className="tour" role="region" aria-label="示例工程引导">
         <strong>{['预览一张素材', '交给 Agent', '检查 Godot 交付'][tour - 1]}</strong>
-        <span>{[tourSample ? `打开${tourSample.name}，查看源文件与版本。` : '加载示例素材。', '将图标固定到会话，试做透明道具。', '已入库的素材可以生成 ZIP，并在 deployment_host 检查导入。'][tour - 1]}</span>
+        <span>{[tourSample ? `打开${tourSample.name}，查看源文件与版本。` : '加载示例素材。', '将图标固定到会话，试做透明道具。', '已入库的素材可以生成 ZIP，并检查 Godot 导入。'][tour - 1]}</span>
         <button disabled={tour <= 2 && !tourSample} onClick={() => {
           if (tour === 1 && tourSample) pick(tourSample, true);
           if (tour === 2 && tourSample) { void attachRef({ assetId: tourSample.id, versionId: tourSample.latest.id }); suggest({ id: operationId(), text: spritePrompt }); }
@@ -585,7 +585,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
     <button className="workspace-backdrop" aria-label="关闭浮动面板" data-visible={showBackdrop} inert={!showBackdrop}
       onClick={() => { setAgentDrawer(false); setDirectoryDrawer(false); setDetailsDrawer(false); }} />
     <footer className="statusbar">{trial ? <TrialFooter trial={trial} projectId={project.id} /> : <>
-      <span>deployment_host · 私有工作区</span><span className="edge">{fileSize(gallery.quota.used)} / {fileSize(gallery.quota.limit)}</span>
+      <span>私有工作区</span><span className="edge">{fileSize(gallery.quota.used)} / {fileSize(gallery.quota.limit)}</span>
       <button onClick={help}>首次设置与帮助</button>
     </>}</footer>
     <input ref={uploadInput} type="file" accept="image/png,image/jpeg,image/webp" hidden multiple onChange={event => { void importImages(Array.from(event.target.files ?? [])); event.target.value = ''; }} />

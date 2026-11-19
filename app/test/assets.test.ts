@@ -63,6 +63,12 @@ test('an agent sees the pinned object and must revalidate a changed candidate', 
       version: { id: versionId, ordinal: 1, baseId: null, state: 'published', filename: 'icon.png', author: 'test', note: '', createdAt: '', fileUrl: '', ...object } };
     const stage = await AgentStage.prepare(join(root, 'job'), [reference], files);
     assert.throws(() => stage.lookup(randomUUID()), /未授权/);
+    await assert.rejects(stage.requestImage({ brief: '重绘道具', versionId: randomUUID() }), /未授权/);
+    assert.equal(await stage.imageRequest(), null);
+    const redraw = { brief: '重绘道具', versionId };
+    await stage.requestImage(redraw);
+    await assert.rejects(stage.requestImage({ brief: '覆盖本轮需求' }), /已有图像任务/);
+    assert.deepEqual(await (await AgentStage.load(stage.directory)).imageRequest(), redraw);
     await stage.resize(versionId, 32, 32, 4);
     const mismatch = await stage.validate(64, 64, true);
     assert.equal(mismatch.matched, false);

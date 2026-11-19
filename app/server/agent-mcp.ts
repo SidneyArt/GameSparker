@@ -24,4 +24,14 @@ server.registerTool('validate_candidate', {
   inputSchema: { width: size, height: size, requireTransparent: z.boolean(), padding: z.number().int().min(0).max(256).optional() },
 }, async input => output(await stage.validate(input.width, input.height, input.requireTransparent, input.padding)));
 
+if (process.argv[3] === '--image-generation') {
+  server.registerTool('generate_image', {
+    description: 'Request a new game image or redraw for the current turn. Optionally use one authorized image as reference. In the brief include the requested visual changes, canvas, sprite frames and transparency. GameSparker generates, checks and displays the image after this turn.',
+    inputSchema: { brief: z.string().trim().min(1).max(4000), versionId: z.uuid().optional() },
+  }, async input => {
+    await stage.requestImage(input);
+    return output({ status: 'queued', referenceVersion: input.versionId });
+  });
+}
+
 await server.connect(new StdioServerTransport());
