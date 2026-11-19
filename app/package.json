@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "build:all": "npm run build && npm --prefix desktop run build",
@@ -13,15 +15,18 @@
     "dev": "vite --host 127.0.0.1"
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.5.2",
     "@earendil-works/pi-ai": "1.5.2",
+    "@earendil-works/pi-coding-agent": "1.5.2",
     "@fastify/static": "10.1.11",
     "fastify": "5.12.8",
     "fflate": "0.8.3",
     "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
     "sharp": "0.35.5",
+    "three": "0.187.0",
     "typebox": "1.4.7",
     "yauzl": "3.4.0",
     "zod": "4.6.7"
@@ -31,6 +36,7 @@
     "@types/pg": "^8.15.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/three": "0.187.0",
     "@types/yauzl": "3.4.0",
     "typescript": "5.9.3",
     "vite": "8.3.8"

@@ -6,6 +6,8 @@ import { Icon } from './workspace-chrome.tsx';
 
 const endpoint = '/agent-settings';
 const labels: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '本机模型', codex: 'Codex' };
+const mediaTabs = { vision: '图片识别与标签', image: '图像生成与编辑', semantic: '语义搜索' } as const;
+type MediaTab = keyof typeof mediaTabs;
 export const effortNames: Record<string, string> = {
   off: '关闭', none: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高', ultra: '超高',
 };
@@ -13,7 +15,7 @@ export const effortNames: Record<string, string> = {
 export function AgentSettingsDialog({ close, onChanged }: { close(): void; onChanged(): void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [connections, setConnections] = useState<AgentConnections>();
-  const [tab, setTab] = useState<Runner>();
+  const [tab, setTab] = useState<Runner | MediaTab>();
   const [error, setError] = useState('');
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
@@ -27,18 +29,127 @@ export function AgentSettingsDialog({ close, onChanged }: { close(): void; onCha
   function saved(next: AgentConnections) { setConnections(next); onChanged(); }
   return <dialog className="agent-settings-dialog" ref={dialog} aria-labelledby="agent-settings-title"
     onCancel={event => { event.preventDefault(); close(); }}>
-    <header className="agent-settings-title"><h2 id="agent-settings-title">Agent 设置</h2>
+    <header className="agent-settings-title"><h2 id="agent-settings-title">模型设置</h2>
       <button type="button" className="plain-icon" aria-label="关闭设置" onClick={close}><Icon name="close" /></button></header>
     {connections && tab ? <div className="agent-settings-content">
-      <nav aria-label="Agent 接入方式">{(['pi', 'pi-local', 'codex'] as const).filter(runner => runner === 'codex' || connections[runner])
+      <nav aria-label="模型设置类型">{(['pi', 'pi-local', 'codex'] as const).filter(runner => runner === 'codex' || connections[runner])
         .map(runner => <button key={runner} type="button" aria-current={tab === runner ? 'page' : undefined}
-          onClick={() => setTab(runner)}>{labels[runner]}</button>)}</nav>
+          onClick={() => setTab(runner)}>{labels[runner]}</button>)}
+        {(Object.keys(mediaTabs) as MediaTab[]).map(item => <button type="button" key={item}
+          aria-current={tab === item ? 'page' : undefined} onClick={() => setTab(item)}>{mediaTabs[item]}</button>)}
+      </nav>
       <div className="agent-settings-panel">
-        {tab === 'codex' ? <CodexLogin onChanged={onChanged} /> : connections[tab] &&
+        {tab === 'semantic' ? <SemanticConnection onChanged={onChanged} />
+          : tab === 'vision' || tab === 'image' ? <MediaConnection key={tab} kind={tab} onChanged={onChanged} />
+          : tab === 'codex' ? <CodexLogin onChanged={onChanged} /> : connections[tab] &&
           <ConnectionEditor key={tab} runner={tab} connection={connections[tab]} onSaved={saved} />}
       </div>
     </div> : <p className={error ? 'error' : 'muted'} role={error ? 'alert' : 'status'}>{error || '正在读取接入设置…'}</p>}
   </dialog>;
+}
+
+interface MediaSettings {
+  vision: { url: string; model: string; hasKey: boolean };
+  image: { url: string; codex: boolean };
+}
+
+function MediaConnection({ kind, onChanged }: { kind: 'vision' | 'image'; onChanged(): void }) {
+  const path = endpoint + '/media-models';
+  const [view, setView] = useState<MediaSettings>();
+  const [url, setUrl] = useState('');
+  const [model, setModel] = useState('');
+  const [key, setKey] = useState('');
+  const [codex, setCodex] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  function fill(next: MediaSettings) {
+    setView(next); setUrl(next[kind].url); setModel(next.vision.model); setCodex(next.image.codex); setKey('');
+  }
+  useEffect(() => {
+    const request = new AbortController();
+    void api<MediaSettings>(path, { signal: request.signal }).then(fill)
+      .catch(cause => { if (!request.signal.aborted) setError(describeError(cause)); })
+      .finally(() => { if (!request.signal.aborted) setBusy(false); });
+    return () => request.abort();
+  }, [kind, path]);
+  async function save(reset = false) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const data = kind === 'vision' ? { url, model, key: key.trim() || undefined } : { url, codex };
+      fill(await api<MediaSettings>(path + '/' + kind, reset ? { method: 'DELETE' } : json('PUT', data)));
+      onChanged();
+      setNotice(reset ? '已恢复服务器配置。' : '模型设置已保存。');
+    } catch (cause) { setError(describeError(cause)); }
+    finally { setBusy(false); }
+  }
+  return <form className="connection-form" onSubmit={event => { event.preventDefault(); void save(); }}>
+    <h3>{mediaTabs[kind]}</h3>
+    <label className="field">{kind === 'vision' ? '视觉 API 地址' : '本机图像服务'}<input type="url" value={url} disabled={busy} required={kind === 'vision'}
+      placeholder={kind === 'vision' ? 'http://127.0.0.1:8000/v1' : 'http://127.0.0.1:7871'} onChange={event => setUrl(event.target.value)} /></label>
+    {kind === 'vision' ? <>
+      <label className="field">模型 ID<input required value={model} disabled={busy} onChange={event => setModel(event.target.value)} /></label>
+      <label className="field">API Key<input type="password" autoComplete="new-password" value={key} disabled={busy}
+        placeholder={view?.vision.hasKey && url === view.vision.url ? '已保存，留空继续使用' : '按服务要求填写'} onChange={event => setKey(event.target.value)} /></label>
+    </> : <label className="agent-setting-check"><input type="checkbox" checked={codex} disabled={busy}
+      onChange={event => setCodex(event.target.checked)} />允许使用 Codex Image</label>}
+    <div className="row">
+      <button className="primary" disabled={busy}>保存</button>
+      <button type="button" disabled={busy} onClick={() => void save(true)}>恢复服务器配置</button>
+    </div>
+    {notice && <p className="success" role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
+  </form>;
+}
+
+function SemanticConnection({ onChanged }: { onChanged(): void }) {
+  const path = endpoint + '/semantic';
+  const empty = { url: '', model: 'gamesparker-qwen3-vl-embedding', audioUrl: '' };
+  type Connection = Omit<typeof empty, 'audioUrl'> & { audioUrl?: string };
+  const [values, setValues] = useState(empty);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(true);
+  const [saved, setSaved] = useState<Connection | null>(null);
+  useEffect(() => {
+    const request = new AbortController();
+    void api<Connection | null>(path, { signal: request.signal }).then(connection => {
+      setSaved(connection); setValues({ ...empty, ...connection });
+    }).catch(cause => { if (!request.signal.aborted) setError(describeError(cause)); })
+      .finally(() => { if (!request.signal.aborted) setBusy(false); });
+    return () => request.abort();
+  }, [path]);
+
+  async function action(kind: 'save' | 'reset' | 'test') {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      if (kind === 'test') {
+        const result = await api<{ dimensions: number; model: string; audioDimensions: number }>(path + '/test', json('POST', {}));
+        setNotice(`连接成功，Qwen ${result.dimensions} 维${result.audioDimensions ? `，CLAP ${result.audioDimensions} 维` : ''}。`);
+      } else {
+        const connection = await api<Connection | null>(path, kind === 'reset' ? { method: 'DELETE' }
+          : json('PUT', { ...values, audioUrl: values.audioUrl.trim() || undefined }));
+        setValues({ ...empty, ...connection }); setSaved(connection); onChanged();
+        setNotice(kind === 'reset' ? '已恢复服务器配置。' : '已保存语义搜索模型。');
+      }
+    } catch (cause) { setError(describeError(cause)); }
+    finally { setBusy(false); }
+  }
+
+  return <form className="connection-form" onSubmit={event => { event.preventDefault(); void action('save'); }}>
+    <h3>语义搜索模型</h3>
+    <label className="field">本机 API 地址<input type="url" required placeholder="http://127.0.0.1:8782/v1" value={values.url}
+      disabled={busy} onChange={event => setValues({ ...values, url: event.target.value })} /></label>
+    <label className="field">模型 ID<input required value={values.model} disabled={busy} onChange={event => setValues({ ...values, model: event.target.value })} /></label>
+    <label className="field">CLAP 音频服务<input type="url" placeholder="http://127.0.0.1:8783" value={values.audioUrl}
+      disabled={busy} onChange={event => setValues({ ...values, audioUrl: event.target.value })} /></label>
+    <div className="row">
+      <button className="primary" disabled={busy}>保存</button>
+      <button type="button" disabled={busy || saved?.url !== values.url || saved?.model !== values.model || (saved?.audioUrl ?? '') !== values.audioUrl}
+        onClick={() => void action('test')}>测试连接</button>
+      <button type="button" disabled={busy} onClick={() => void action('reset')}>恢复服务器配置</button>
+    </div>
+    {notice && <p role="status" className="success">{notice}</p>}{error && <p role="alert" className="error">{error}</p>}
+  </form>;
 }
 
 function ConnectionEditor({ runner, connection, onSaved }: {

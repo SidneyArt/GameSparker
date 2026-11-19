@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, DragEvent, MouseEvent, PointerEvent, ReactNode, Ref } from 'react';
 import type { Asset, Gallery, Reference, Tag, Version } from '../shared/contracts.ts';
+import { mediaKind, mediaLabels, mimeNames } from '../shared/media.ts';
 import { api, describeError } from './api.ts';
 import { ColorFilter, toRgb } from './color-filter.tsx';
+import { MediaThumbnail } from './media-thumbnail.tsx';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 import type { IconName } from './workspace-chrome.tsx';
 
@@ -11,7 +13,6 @@ export type AssetLayout = 'grid' | 'list';
 export type AssetSelectionMode = 'toggle' | 'replace' | 'add';
 export const scopeNames = { all: '全部资源', favorites: '我的收藏', recent: '最近添加' };
 const scopeIcons: Record<AssetScope, IconName> = { all: 'grid', favorites: 'bookmark', recent: 'clock' };
-const mimeNames: Record<string, string> = { 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/webp': 'WebP' };
 const states = { draft: '草稿', published: '已入库', pending: '待评审', changes: '待修改' } as const;
 export const assetState = (v: Version) => v.reviewState === 'pending' || v.reviewState === 'changes' ? v.reviewState : v.state;
 export const assetStateLabel = (v: Version) => states[assetState(v)];
@@ -23,7 +24,7 @@ const choices: Record<Exclude<FilterName, 'color' | 'tags' | 'size'>, Readonly<R
   comment: { with: '有批注', without: '无批注' },
   link: { with: '来自交付包', without: '无交付来源' },
   date: { '1': '过去 24 小时', '7': '最近七天', '30': '最近一个月', '90': '最近 90 天' },
-  type: { alpha: '带透明通道', opaque: '无透明通道' },
+  type: { ...mediaLabels, alpha: '带透明通道', opaque: '无透明通道' },
   format: mimeNames,
   status: states,
 };
@@ -48,14 +49,15 @@ export function hasAssetFilters(filters: AssetFilters) { return filterKeys.some(
 
 export function matchesAsset(item: Asset, filters: AssetFilters, term: string) {
   const { width, height, alpha, mime, source } = item.latest;
+  const kind = mediaKind(mime);
   const { minWidth = 0, maxWidth = Infinity, minHeight = 0, maxHeight = Infinity } = filters.size;
   return (!filters.format || mime === filters.format)
     && (!filters.status || assetState(item.latest) === filters.status)
-    && (!filters.type || alpha === (filters.type === 'alpha'))
+    && (!filters.type || filters.type === kind || (kind === 'image' && filters.type === (alpha ? 'alpha' : 'opaque')))
     && (!filters.comment || (item.commentCount > 0) === (filters.comment === 'with'))
     && (!filters.link || Boolean(source) === (filters.link === 'with'))
     && (!filters.date || Date.parse(item.updatedAt) >= Date.now() - Number(filters.date) * 86400000)
-    && width >= minWidth && width <= maxWidth && height >= minHeight && height <= maxHeight
+    && (!Object.keys(filters.size).length || (kind === 'image' && width >= minWidth && width <= maxWidth && height >= minHeight && height <= maxHeight))
     && filters.tags.every(id => item.tags.some(tag => tag.id === id))
     && (!term || [item.name, item.latest.filename, item.description, ...item.tags.map(tag => tag.name)].some(value => value.toLowerCase().includes(term)));
 }
@@ -74,6 +76,7 @@ export function useColorFilter(candidates: Asset[], color: string, accuracy: num
     async function scan() {
       while (cursor < candidates.length && !request.signal.aborted) {
         const item = candidates[cursor++];
+        if (mediaKind(item.latest.mime) !== 'image') continue;
         try {
           const { sha256, fileUrl } = item.latest;
           let colors = cache.current.get(sha256);
@@ -111,14 +114,16 @@ interface DirectoryProps {
   onScope(scope: AssetScope): void;
   onFolder(path: string): void;
   onImport(): void;
+  onImportFolder(): void;
   onImportPackage(): void;
+  onVersionFolders?(): void;
   onFolderAdd(path: string): Promise<void>;
   onTagAdd(): void;
   onTag(id: string): void;
 }
 
-export function AssetDirectory({ gallery, favorites, recent, scope, folder, scopeHighlight, enabled, busy, hidden, onScope, onFolder, onImport,
-  onImportPackage, onFolderAdd, onTagAdd, onTag }: DirectoryProps) {
+export function AssetDirectory({ gallery, favorites, recent, scope, folder, scopeHighlight, enabled, busy, hidden, onScope, onFolder, onImport, onImportFolder,
+  onImportPackage, onVersionFolders, onFolderAdd, onTagAdd, onTag }: DirectoryProps) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [folderDraft, setFolderDraft] = useState<{ parent: string; name: string; error?: string }>();
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -156,8 +161,8 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, scop
     if (!folderDraft || creatingFolder) return;
     const name = folderDraft.name.trim();
     const path = folderDraft.parent ? folderDraft.parent + '/' + name : name;
-    const error = !/^[a-z0-9][a-z0-9_]*$/.test(name) || path.length > 160
-      ? '请使用小写字母、数字或下划线，开头须为字母或数字。'
+    const error = !/^[a-z0-9][a-z0-9_-]*$/.test(name) || path.length > 160
+      ? '请使用小写字母、数字、下划线或连字符，开头须为字母或数字。'
       : gallery.folders.includes(path) ? '已有同名文件夹。' : '';
     if (error) { setFolderDraft({ ...folderDraft, error }); return; }
     setCreatingFolder(true);
@@ -212,9 +217,11 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, scop
   return <div id="asset-directory" className="directory-content" inert={hidden}>
     {enabled && <div className="asset-actions">
       <button className="primary" disabled={busy} onClick={onImport}><Icon name="import" />导入素材</button>
-      <ToolPopover label="" title="更多导入方式" icon="down">{close =>
+      <ToolPopover label="" title="更多导入方式" icon="down">{close => <>
+        <button disabled={busy} onClick={() => { close(); onImportFolder(); }}><Icon name="folder" />导入文件夹</button>
         <button disabled={busy} onClick={() => { close(); onImportPackage(); }}><Icon name="box" />导入交付 ZIP</button>
-      }</ToolPopover>
+        {onVersionFolders && <button disabled={busy} onClick={() => { close(); onVersionFolders(); }}><Icon name="link" />本机版本目录</button>}
+      </>}</ToolPopover>
     </div>}
     <div className="directory-scopes">
       {(Object.keys(scopeNames) as AssetScope[]).map(item => <button className="directory-scope" key={item}
@@ -462,7 +469,7 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
             <td><div className="asset-list-controls">{selectionButton(item, 'asset-selection')}
               <button className="plain asset-list-name" onClick={event => {
                 event.stopPropagation(); pickAsset(item, event);
-              }}><span className="table-thumb"><img src={item.latest.fileUrl} alt="" loading="lazy" draggable={false} /></span><span className="truncate">{item.name}</span></button>
+              }}><span className="table-thumb"><MediaThumbnail version={item.latest} /></span><span className="truncate">{item.name}</span></button>
             </div></td>
             <td>{mimeNames[item.latest.mime]}</td><td>V{item.latest.ordinal}</td><td><span className="badge">{assetStateLabel(item.latest)}</span></td>
             <td className="truncate" title={item.latest.author}>{item.latest.author}</td>
@@ -487,25 +494,25 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
               if (event.key === 'Enter') { event.preventDefault(); onPick(item, true); }
               if (event.key === ' ') { event.preventDefault(); selectionAnchor.current = item.id; onSelect([item], 'toggle'); }
             }}>
-            <div className="thumbnail checker"><img src={item.latest.fileUrl} alt="" loading="lazy" draggable={false} />
+            <div className="thumbnail checker"><MediaThumbnail version={item.latest} />
               <small className="thumb-format">{mimeNames[item.latest.mime]}</small><small className="thumb-version">V{item.latest.ordinal}</small>
               {selectionButton(item, 'asset-selection thumb-selection')}
               <div className="card-actions">
                 <button className="plain-icon" data-marked={marked} aria-pressed={marked} aria-label={marked ? '取消收藏' : '收藏'}
                   onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onFavorite(item.id); }}><Icon name="bookmark" /></button>
-                <button className="plain-icon" aria-label="大图预览" onDoubleClick={event => event.stopPropagation()}
+                <button className="plain-icon" aria-label={mediaKind(item.latest.mime) === 'image' ? '大图预览' : '预览素材'} onDoubleClick={event => event.stopPropagation()}
                   onClick={event => { event.stopPropagation(); onPick(item, true); }}><Icon name="eye" /></button>
               </div>
             </div>
             <div className="asset-card-title"><strong className="truncate" title={item.name}>{item.name}</strong>
-              <div className="asset-caption-meta"><small>{item.latest.width} × {item.latest.height}</small>
+              <div className="asset-caption-meta"><small>{mediaKind(item.latest.mime) === 'image' ? `${item.latest.width} × ${item.latest.height}` : mediaLabels[mediaKind(item.latest.mime) ?? 'image']}</small>
                 <i className="status-dot" data-state={assetState(item.latest)} title={assetStateLabel(item.latest)} /></div>
             </div>
           </article>;
         })}
       </div>}
       {!pending && !assets.length && !folders.length && <p className="empty-note">{active.length || query.trim() ? '没有找到匹配的素材。'
-        : scope === 'favorites' ? '还没有收藏的素材。' : '将 PNG、JPEG 或 WebP 拖到这里，或点击导入素材。'}</p>}
+        : scope === 'favorites' ? '还没有收藏的素材。' : '将素材拖到这里，或点击导入素材。'}</p>}
     </div>
   </>;
 }

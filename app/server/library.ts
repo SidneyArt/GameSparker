@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type pg from 'pg';
 import type { Asset, Comment, Gallery, ImportedPackage, Project, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename } from '../shared/contracts.ts';
+import { asepriteMime, imageMimes, mediaKind } from '../shared/media.ts';
 import { requireProject } from './access.ts';
 import { planAssetPackage } from './asset-package.ts';
 import type { AssetPackage } from './asset-package.ts';
@@ -12,11 +13,12 @@ import { AppError } from './config.ts';
 import { transaction } from './database.ts';
 import type { Executor } from './database.ts';
 import { inspectImage, sha256 } from './files.ts';
-import type { FileObjects, ImageObject } from './files.ts';
+import type { FileObject, FileObjects, ImageObject } from './files.ts';
+import { inspectMedia } from './media.ts';
 import { requireTrialVersions, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
 
 export const identifier = z.uuid();
-export const folderPath = z.string().max(160).regex(/^(?:[a-z0-9][a-z0-9_]*(?:\/[a-z0-9][a-z0-9_]*)*)?$/, '目录请使用小写英文、数字和下划线。');
+export const folderPath = z.string().max(160).regex(/^(?:[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*)?$/, '目录请使用小写英文、数字、下划线和连字符。');
 export const regionSchema = z.strictObject({
   x: z.number().min(0).max(1), y: z.number().min(0).max(1),
   w: z.number().positive().max(1), h: z.number().positive().max(1),
@@ -87,11 +89,12 @@ export async function recordFolders(db: Executor, projectId: string, folder: str
   }
 }
 
-type VersionRow = Omit<Version, 'fileUrl'> & { assetId: string };
+type VersionRow = Omit<Version, 'fileUrl' | 'thumbnailUrl'> & { assetId: string; hasPreview: boolean };
 const selectVersion = `SELECT v.id,v.asset_id AS "assetId",v.ordinal,v.base_id AS "baseId",
   CASE WHEN v.published_at IS NULL THEN 'draft' ELSE 'published' END AS state,
   v.filename,f.mime,f.sha256,f.bytes::float8,f.width,f.height,f.alpha,
   v.author,v.note,v.created_at AS "createdAt",r.state AS "reviewState",
+  EXISTS(SELECT 1 FROM model_previews mp WHERE mp.version_id=v.id) AS "hasPreview",
   CASE WHEN v.provenance ? 'packageSha256' THEN jsonb_build_object(
     'projectId',v.provenance->>'sourceProject','assetId',v.provenance->>'sourceAsset',
     'versionId',v.provenance->>'sourceVersion','packageSha256',v.provenance->>'packageSha256'
@@ -100,8 +103,10 @@ const selectVersion = `SELECT v.id,v.asset_id AS "assetId",v.ordinal,v.base_id A
   LEFT JOIN reviews r ON r.version_id=v.id`;
 
 function toVersion(projectId: string, row: VersionRow): Version {
-  const { assetId, ...version } = row;
-  return { ...version, fileUrl: `/api/projects/${projectId}/assets/${assetId}/versions/${row.id}/file` };
+  const { assetId, hasPreview, ...version } = row;
+  const prefix = `/api/projects/${projectId}/assets/${assetId}/versions/${row.id}`;
+  const thumbnailUrl = hasPreview ? prefix + '/thumbnail' : row.mime === asepriteMime ? prefix + '/sprite-frames/0' : undefined;
+  return { ...version, fileUrl: prefix + '/file', ...(thumbnailUrl ? { thumbnailUrl } : {}) };
 }
 
 export async function versionsFor(db: Executor, projectId: string, assetId: string) {
@@ -191,18 +196,27 @@ export interface Upload {
   folder: string;
   bytes: Buffer;
   autoTag?: boolean;
+  preservePath?: boolean;
   base?: Reference;
   note?: string;
   provenance?: Record<string, string>;
 }
 
 export async function saveImage(pool: pg.Pool, files: FileObjects, input: Upload) {
-  const object = await inspectImage(input.bytes);
+  return saveFileVersion(pool, files, input, await inspectImage(input.bytes));
+}
+
+export async function saveAsset(pool: pg.Pool, files: FileObjects, input: Upload) {
+  return saveFileVersion(pool, files, input, await inspectMedia(input.bytes, input.filename.trim()));
+}
+
+async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload, object: FileObject) {
   const filename = input.filename.normalize('NFC').trim();
   if (!filename || filename.length > 230 || /[\\/\u0000-\u001f\u007f]/.test(filename) || ['.', '..'].includes(filename)) {
     throw new AppError(400, '文件名无效。');
   }
-  const fingerprint = sha256(JSON.stringify([object.sha256, filename, input.folder, input.base, input.note, input.provenance]));
+  const autoTag = Boolean(input.autoTag) && imageMimes.includes(object.mime);
+  const fingerprint = sha256(JSON.stringify([object.sha256, filename, input.folder, input.base, input.note, input.provenance, ...(input.preservePath ? [true] : [])]));
   return transaction(pool, async db => {
     await requireProject(db, input.projectId, input.actor, 'owner');
     await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [input.projectId]);
@@ -216,18 +230,24 @@ export async function saveImage(pool: pg.Pool, files: FileObjects, input: Upload
     let ref: Reference | undefined;
     if (!input.base && !input.provenance) {
       ref = (await db.query<Reference>(`SELECT a.id AS "assetId",v.id AS "versionId" FROM assets a
-        JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND v.sha256=$2 LIMIT 1`, [input.projectId, object.sha256])).rows[0];
+        JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND v.sha256=$2
+          AND (NOT $3::boolean OR (a.folder=$4 AND v.filename=$5)) LIMIT 1`, [input.projectId, object.sha256, Boolean(input.preservePath), input.folder, filename])).rows[0];
     }
     const deduplicated = Boolean(ref);
+    if (!input.base && input.preservePath && !ref && (await db.query(`SELECT 1 FROM assets a
+      JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.folder=$2 AND lower(v.filename)=lower($3) LIMIT 1`,
+    [input.projectId, input.folder, filename])).rowCount) throw new AppError(409, '工作区已有同名文件，请更新现有素材的版本。');
     if (files.trial) await requireTrialVersions(db, input.projectId, deduplicated ? 0 : 1);
     if (!ref) {
       const base = input.base;
       let ordinal = 1;
       if (base) {
-        const current = (await db.query<{ id: string; ordinal: number }>(`SELECT v.id,v.ordinal FROM assets a
-          JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.id=$2 FOR UPDATE OF a`, [input.projectId, base.assetId])).rows[0];
+        const current = (await db.query<{ id: string; ordinal: number; mime: string }>(`SELECT v.id,v.ordinal,f.mime FROM assets a
+          JOIN asset_versions v ON v.id=a.latest_id JOIN file_objects f ON f.sha256=v.sha256
+          WHERE a.project_id=$1 AND a.id=$2 FOR UPDATE OF a`, [input.projectId, base.assetId])).rows[0];
         if (!current) throw new AppError(404, '找不到该素材。');
         if (base.versionId !== current.id) throw new AppError(409, '素材已有更新。请查看最新版本后，重新确认基础版本。');
+        if (mediaKind(current.mime) !== mediaKind(object.mime)) throw new AppError(422, '更新版本必须与素材类型一致。');
         ordinal = current.ordinal + 1;
       }
       await files.lockWrites(db);
@@ -239,11 +259,11 @@ export async function saveImage(pool: pg.Pool, files: FileObjects, input: Upload
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [ref.versionId, ref.assetId, ordinal, base.versionId, object.sha256, filename, input.actor, input.note ?? '', input.provenance ?? {}]);
         await db.query('UPDATE assets SET latest_id=$2,updated_at=now() WHERE id=$1', [ref.assetId, ref.versionId]);
-        if (input.autoTag) await db.query(`INSERT INTO tag_jobs(version_id,tag_revision,state)
+        if (autoTag) await db.query(`INSERT INTO tag_jobs(version_id,tag_revision,state)
           SELECT $2,tag_revision,'queued' FROM assets WHERE id=$1`, [ref.assetId, ref.versionId]);
       } else {
         ref = await insertInitial(db, input.projectId, input.actor, basename(filename, extname(filename)), input.folder,
-          filename, object.sha256, Boolean(input.autoTag), false, input.provenance);
+          filename, object.sha256, autoTag, false, input.provenance);
       }
     }
     const result = { ...ref, deduplicated };
@@ -364,5 +384,9 @@ export async function addComment(pool: pg.Pool, ref: Reference, login: string, t
 }
 
 export async function snapshotReferences(db: Executor, projectId: string, refs: Reference[]): Promise<ReferenceSnapshot[]> {
-  return Promise.all(refs.map(async ref => ({ ...ref, ...await loadVersion(db, projectId, ref), comments: await commentsFor(db, ref.versionId) })));
+  return Promise.all(refs.map(async ref => {
+    const source = await loadVersion(db, projectId, ref);
+    if (!imageMimes.includes(source.version.mime)) throw new AppError(415, 'Agent 的素材引用支持 PNG、JPEG 和 WebP。');
+    return { ...ref, ...source, comments: await commentsFor(db, ref.versionId) };
+  }));
 }

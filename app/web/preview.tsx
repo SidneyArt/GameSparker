@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { Comment, Region, Version } from '../shared/contracts.ts';
-import { SequencePreview, sequenceFrameCounts } from './sequence-preview.tsx';
+import { asepriteMime } from '../shared/media.ts';
+import { AsepritePreview, SequencePreview, sequenceFrameCounts } from './sequence-preview.tsx';
 import { Icon } from './workspace-chrome.tsx';
 
 interface Props {
@@ -53,7 +54,7 @@ function VersionComparison({ left, right, versions, exit, restore, busy }: {
     <div className={`comparison ${overlay ? 'overlay' : ''}`}>
       {[leftVersion, rightVersion].map((item, index) => <figure key={item.id}>
         <figcaption>V{item.ordinal} · {index === 0 ? '左侧' : '右侧'} · {item.width} × {item.height}</figcaption>
-        <img src={item.fileUrl} alt={`V${item.ordinal}`} style={overlay && index ? { opacity: opacity / 100 } : undefined} />
+        <img src={item.thumbnailUrl ?? item.fileUrl} alt={`V${item.ordinal}`} style={overlay && index ? { opacity: opacity / 100 } : undefined} />
       </figure>)}
     </div>
     <footer className="preview-foot">V{leftVersion.ordinal} ↔ V{rightVersion.ordinal}</footer>
@@ -127,7 +128,7 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
   }
   const transform = `translate(${pan.x}px, ${pan.y}px) scale(var(--preview-scale))`;
   const regionStyle = (rect: Region) => ({ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.w * 100}%`, height: `${rect.h * 100}%` });
-  const src = channel === 'RGBA' ? version.fileUrl : version.fileUrl.replace(/\/file$/, `/channels/${channel}`);
+  const src = channel === 'RGBA' ? version.thumbnailUrl ?? version.fileUrl : version.fileUrl.replace(/\/file$/, `/channels/${channel}`);
   function changeZoom(by: number, pivot?: { x: number; y: number }) {
     setView(current => {
       const zoom = Math.max(30, Math.min(300, current.zoom + by));
@@ -140,7 +141,8 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
       } };
     });
   }
-  const frameCounts = sequenceFrameCounts(version);
+  const aseprite = version.mime === asepriteMime;
+  const frameCounts = aseprite ? [] : sequenceFrameCounts(version);
 
   if (comparing) return <VersionComparison key={version.id + comparing.id} left={version} right={comparing} versions={versions}
     exit={onExitCompare} restore={onRestoreVersion} busy={busy} />;
@@ -164,7 +166,7 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
         <div className="channel-buttons" role="group" aria-label="图像通道">{['RGBA', 'R', 'G', 'B', 'A'].map(item =>
           <button key={item} aria-label={item} data-channel={item} aria-pressed={channel === item} onClick={() => setChannel(item)}>
             {item === 'RGBA' ? <><span className="red">R</span><span className="green">G</span><span className="blue">B</span>A</> : item}</button>)}</div>
-        {frameCounts.length > 0 && <button type="button" className="outline-control" aria-haspopup="dialog" onClick={() => setSequenceOpen(true)}>
+        {(aseprite || frameCounts.length > 0) && <button type="button" className="outline-control" aria-haspopup="dialog" onClick={() => setSequenceOpen(true)}>
           <Icon name="play" />序列帧预览
         </button>}
       </div>
@@ -193,7 +195,7 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
       {selectedComment && !drawing && <div ref={popup} role="tooltip" className="comment-tip" style={{ left: tip.x, top: Math.max(8, tip.y), visibility: tip.visible ? 'visible' : 'hidden' }}>{selectedComment.text}</div>}
     </div>
     <footer className="preview-foot">{version.width} × {version.height} <span>滚轮缩放 · 拖动平移</span></footer>
-    {sequenceOpen && frameCounts.length > 0 && <SequencePreview version={version} counts={frameCounts} backdrop={backdrop}
-      close={() => setSequenceOpen(false)} />}
+    {sequenceOpen && (aseprite ? <AsepritePreview version={version} backdrop={backdrop} close={() => setSequenceOpen(false)} />
+      : <SequencePreview version={version} counts={frameCounts} backdrop={backdrop} close={() => setSequenceOpen(false)} />)}
   </>;
 }

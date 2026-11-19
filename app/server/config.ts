@@ -32,6 +32,9 @@ const envSchema = z.object({
   GAMESPARKER_VISION_URL: url.optional(),
   GAMESPARKER_VISION_MODEL: modelName,
   GAMESPARKER_VISION_KEY: z.string().optional(),
+  GAMESPARKER_EMBEDDING_URL: localUrl.optional(),
+  GAMESPARKER_EMBEDDING_MODEL: z.string().trim().min(1).max(240).default('gamesparker-qwen3-vl-embedding'),
+  GAMESPARKER_AUDIO_EMBEDDING_URL: localUrl.optional(),
   GAMESPARKER_CODEX_BIN: z.string().default('codex'),
   GAMESPARKER_GODOT_BIN: z.string().optional(),
   GAMESPARKER_TRIAL_SECRET: z.string().min(32).optional(),
@@ -93,6 +96,10 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     codexChat: !localOnly,
     codexImage: !localOnly && options.GAMESPARKER_CODEX_IMAGE,
     vision: model('GAMESPARKER_VISION', 4096),
+    semantic: options.GAMESPARKER_EMBEDDING_URL ? {
+      url: options.GAMESPARKER_EMBEDDING_URL.replace(/\/+$/, ''), model: options.GAMESPARKER_EMBEDDING_MODEL,
+      audioUrl: options.GAMESPARKER_AUDIO_EMBEDDING_URL?.replace(/\/+$/, ''),
+    } : null,
     codexBin: options.GAMESPARKER_CODEX_BIN,
     godotBin: options.GAMESPARKER_GODOT_BIN,
   };

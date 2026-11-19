@@ -4,11 +4,14 @@ import type { ReactNode } from 'react';
 // Shared with the icon language in prototype/src/artwork.js.
 const paths = {
   image: 'M3 3h18v18H3z M3 17l5-6 4 4 4-7 5 9 M8 7h.01',
+  document: 'M5 3h9l5 5v13H5z M14 3v5h5 M8 12h8 M8 16h6',
+  music: 'M9 18V5l12-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   team: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M20 21v-2a4 4 0 0 0-3-3.8 M16 3.2a4 4 0 1 1 0 7.6',
   upload: 'M12 16V3 M7 8l5-5 5 5 M3 15v6h18v-6',
   import: 'M12 3v13 M7 11l5 5 5-5 M3 15v6h18v-6',
   search: 'M21 21l-5-5 M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16',
+  semantic: 'M20 20l-4-4 M16.5 12.5a6.5 6.5 0 1 1-6-9.5 M17 2v7 M13.5 5.5h7 M8 9h.01 M11 13h.01',
   folder: 'M3 7V5h6l2 2h10v13H3z',
   split: 'M3 3h18v18H3z M12 3v18',
   sidebarOpen: 'M3 4.5h18v15H3z M9 4.5v15 M13 9l3 3-3 3',
@@ -37,6 +40,7 @@ const paths = {
   list: 'M8 5h13 M8 12h13 M8 19h13 M3 5h.1 M3 12h.1 M3 19h.1',
   link: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
   check: 'm5 12 4 4L19 6',
+  refresh: 'M20 7a9 9 0 0 0-15-2L2 8 M2 2v6h6 M4 17a9 9 0 0 0 15 2l3-3 M16 16h6v6',
   square: 'M3 3h18v18H3z',
   play: 'M7 4l14 8-14 8z',
   pause: 'M9 5v14 M15 5v14',

@@ -7,6 +7,7 @@ import { transaction } from './database.ts';
 import { listTags } from './library.ts';
 import { classify } from './model.ts';
 import { chargeTrialModel } from './trial-budget.ts';
+import { imageMimes } from '../shared/media.ts';
 
 interface TagJob { versionId: string; assetId: string; projectId: string; sha256: string; revision: number; expiresAt: Date | null }
 
@@ -50,18 +51,24 @@ export async function runTagJob(pool: pg.Pool, files: FileObjects, model: ModelC
 
 export async function retryTags(pool: pg.Pool, projectId: string, assetId: string) {
   const result = await pool.query(`INSERT INTO tag_jobs(version_id,tag_revision,state)
-    SELECT latest_id,tag_revision,'queued' FROM assets WHERE project_id=$1 AND id=$2
+    SELECT a.latest_id,a.tag_revision,'queued' FROM assets a JOIN asset_versions v ON v.id=a.latest_id
+    JOIN file_objects f ON f.sha256=v.sha256 WHERE a.project_id=$1 AND a.id=$2 AND f.mime=ANY($3::text[])
     ON CONFLICT (version_id) DO UPDATE SET state='queued',tag_revision=EXCLUDED.tag_revision,error=NULL,updated_at=now()
-    WHERE tag_jobs.state NOT IN ('queued','running')`, [projectId, assetId]);
+    WHERE tag_jobs.state NOT IN ('queued','running')`, [projectId, assetId, imageMimes]);
   if (!result.rowCount) throw new AppError(409, '素材不存在或已在匹配队列中。');
 }
 
-export async function startTagWorker(pool: pg.Pool, files: FileObjects, model: ModelConfig, onError: (error: unknown) => void) {
+export async function startTagWorker(pool: pg.Pool, files: FileObjects, currentModel: () => ModelConfig | null, onError: (error: unknown) => void) {
   await pool.query("UPDATE tag_jobs SET state='queued' WHERE state='running'");
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout>;
   let active: Promise<void> = Promise.resolve();
   const poll = () => {
+    const model = currentModel();
+    if (!model) {
+      if (!controller.signal.aborted) timer = setTimeout(poll, 1500);
+      return;
+    }
     active = runTagJob(pool, files, model, controller.signal).catch(onError).finally(() => {
       if (!controller.signal.aborted) timer = setTimeout(poll, 750);
     });

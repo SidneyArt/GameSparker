@@ -14,7 +14,13 @@ export const agentConnectionSchema = modelProbeSchema.extend({
   model: z.string().trim().min(1).max(240), context: z.number().int().min(4096).max(262144),
   protocol: z.enum(reasoningProtocols), effort: z.enum(builtinEfforts),
 });
-const savedSchema = z.object({ pi: agentConnectionSchema.optional(), 'pi-local': agentConnectionSchema.optional() });
+export const semanticConnectionSchema = z.object({ url: endpoint, model: z.string().trim().min(1).max(240), audioUrl: endpoint.optional() });
+export const visionConnectionSchema = modelProbeSchema.extend({ model: z.string().trim().min(1).max(240) });
+export const imageConnectionSchema = z.object({ url: z.string().trim().max(1000), codex: z.boolean() });
+const savedSchema = z.object({
+  pi: agentConnectionSchema.optional(), 'pi-local': agentConnectionSchema.optional(), semantic: semanticConnectionSchema.optional(),
+  vision: visionConnectionSchema.optional(), image: imageConnectionSchema.optional(),
+});
 type Saved = z.infer<typeof savedSchema>;
 
 export function connectionRevision(model: ModelConfig) {
@@ -78,6 +84,52 @@ export class AgentSettings {
     }));
   }
 
+  semantic() { return this.saved.semantic ?? this.config.semantic; }
+
+  changeSemantic(input: z.infer<typeof semanticConnectionSchema> | null) {
+    return this.update(saved => {
+      if (input) saved.semantic = { ...input, url: normalizeUrl('pi-local', input.url),
+        audioUrl: input.audioUrl && normalizeUrl('pi-local', input.audioUrl) };
+      else delete saved.semantic;
+    }).then(() => this.semantic());
+  }
+
+  vision(): ModelConfig | null {
+    const saved = !this.config.trial && this.saved.vision;
+    return saved ? { ...saved, key: saved.key ?? undefined, context: 4096 } : this.config.vision;
+  }
+
+  image() {
+    const saved = !this.config.trial && this.saved.image;
+    return { url: saved ? saved.url : this.config.imageLocalUrl ?? '', codex: !this.config.localOnly && (saved ? saved.codex : this.config.codexImage) };
+  }
+
+  mediaSettings() {
+    const vision = this.vision();
+    return {
+      vision: { url: vision?.url ?? '', model: vision?.model ?? '', hasKey: Boolean(vision?.key) },
+      image: this.image(),
+    };
+  }
+
+  changeVision(input: z.infer<typeof visionConnectionSchema> | null) {
+    return this.update(saved => {
+      if (!input) { delete saved.vision; return; }
+      const normalize = (url: string) => normalizeUrl(this.config.localOnly ? 'pi-local' : 'pi', url);
+      const url = normalize(input.url);
+      const current = this.vision();
+      const retained = current && normalize(current.url) === url ? current.key : undefined;
+      saved.vision = { ...input, url, key: input.key === undefined ? retained : input.key };
+    }).then(() => this.mediaSettings());
+  }
+
+  changeImage(input: z.infer<typeof imageConnectionSchema> | null) {
+    return this.update(saved => {
+      if (input) saved.image = { url: input.url && normalizeUrl('pi-local', input.url), codex: input.codex && !this.config.localOnly };
+      else delete saved.image;
+    }).then(() => this.mediaSettings());
+  }
+
   credentials(runner: BuiltinRunner, input: Pick<AgentConnectionInput, 'url' | 'key'>) {
     if (this.config.localOnly && runner === 'pi') throw new AppError(403, '当前只允许使用本机模型。');
     const url = normalizeUrl(runner, input.url);
@@ -87,18 +139,23 @@ export class AgentSettings {
   }
 
   change(runner: BuiltinRunner, input: AgentConnectionInput | null) {
-    const work = this.updating.then(async () => {
+    return this.update(next => {
       if (this.config.localOnly && runner === 'pi') throw new AppError(403, '当前只允许使用本机模型。');
-      const next = { ...this.saved };
       if (input) next[runner] = { ...input, ...this.credentials(runner, input) };
       else delete next[runner];
+    }).then(() => this.publicSettings());
+  }
+
+  private update(mutate: (settings: Saved) => void) {
+    const work = this.updating.then(async () => {
+      const next = { ...this.saved };
+      mutate(next);
       const temporary = this.path + '.' + randomUUID();
       try {
         await writeFile(temporary, JSON.stringify(next), { flag: 'wx', mode: 0o600 });
         await rename(temporary, this.path);
       } finally { await rm(temporary, { force: true }); }
       this.saved = next;
-      return this.publicSettings();
     });
     this.updating = work.then(() => {}, () => {});
     return work;
