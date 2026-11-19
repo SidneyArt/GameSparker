@@ -17,6 +17,11 @@ PNG_LIMIT = 24 * 1024**2
 REQUEST_LIMIT = 24 * 1024**2
 STYLE = "one game inventory item, 2D retro pixel art, isolated sprite, plain solid bright magenta background, centered, no text"
 NEGATIVE = "text, logo, signature, frame, multiple objects, checkerboard, textured background, landscape"
+CHAT_STYLES = {
+    "image": "game art, no lettering or watermark",
+    "transparent": "game art on a flat bright magenta background, no lettering or watermark",
+    "sprite-sheet": "pixel art animation contact sheet, aligned cells in reading order, flat bright magenta background, no lettering or grid lines",
+}
 
 
 def load_pipelines():
@@ -33,14 +38,14 @@ def load_pipelines():
     return text, edit
 
 
-def source_image(encoded):
+def source_image(encoded, bound):
     data = base64.b64decode(encoded, validate=True)
     if not data or len(data) > PNG_LIMIT:
         raise ValueError("reference exceeds the image limit")
     with Image.open(io.BytesIO(data), formats=["PNG", "JPEG", "WEBP"]) as image:
         if image.width * image.height > 32 * 1024**2:
             raise ValueError("reference dimensions exceed the image limit")
-        source = ImageOps.contain(ImageOps.exif_transpose(image).convert("RGBA"), (464, 464), Image.Resampling.NEAREST)
+        source = ImageOps.contain(ImageOps.exif_transpose(image).convert("RGBA"), (bound, bound), Image.Resampling.NEAREST)
     background = Image.new("RGB", (512, 512), (255, 0, 255))
     background.paste(source, ((512 - source.width) // 2, (512 - source.height) // 2), source)
     return background
@@ -73,13 +78,16 @@ class Request(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length))
             prompt, seed = payload["prompt"], payload["seed"]
             mode = payload["mode"]
+            style = payload.get("style", "icon")
             if not isinstance(prompt, str) or not 0 < len(prompt.strip()) <= 1600:
                 raise ValueError("invalid prompt")
             if type(seed) is not int or not 0 <= seed < 2**32:
                 raise ValueError("invalid seed")
             if mode not in ("generate", "edit") or (mode == "edit") != isinstance(payload.get("reference"), str):
                 raise ValueError("expected a reference only for edit")
-            reference = source_image(payload["reference"]) if mode == "edit" else None
+            if style != "icon" and style not in CHAT_STYLES:
+                raise ValueError("invalid image style")
+            reference = source_image(payload["reference"], 464 if style == "icon" else 512) if mode == "edit" else None
         except (binascii.Error, KeyError, TypeError, ValueError, OSError, Image.DecompressionBombError):
             self.respond(400, {"error": "Invalid image task"})
             return
@@ -88,11 +96,13 @@ class Request(BaseHTTPRequestHandler):
             return
         try:
             arguments = {
-                "prompt": f"{prompt.strip()}, {STYLE}", "negative_prompt": NEGATIVE, "num_inference_steps": 20,
+                "prompt": f"{prompt.strip()}, {STYLE}" if style == "icon" else f"{CHAT_STYLES[style]}, {prompt.strip()}",
+                "negative_prompt": NEGATIVE if style == "icon" else "text, logo, watermark, checkerboard",
+                "num_inference_steps": 20,
                 "guidance_scale": 6.5, "generator": torch.Generator(device="cuda").manual_seed(seed),
             }
             with torch.inference_mode():
-                result = (edit(**arguments, image=reference, strength=0.55) if reference
+                result = (edit(**arguments, image=reference, strength=0.35 if style == "sprite-sheet" else 0.55) if reference
                           else text(**arguments, width=512, height=512))
             if result.nsfw_content_detected and result.nsfw_content_detected[0]:
                 self.respond(422, {"error": "The model rejected this generated image"})

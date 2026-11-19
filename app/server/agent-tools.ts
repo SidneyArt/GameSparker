@@ -93,8 +93,10 @@ export function workspaceTools(pool: pg.Pool, projectId: string, login: string, 
       }),
   ];
   if (canGenerate) tools.push(tool('generate_image', '生成或重绘图片',
-    'Submit one new game image request. Use versionId for an attached reference. Include requested shape, layout and transparency in the brief. The workspace generates the candidate after this turn.',
-    Type.Object({ brief: Type.String({ minLength: 1, maxLength: 4000 }), versionId: Type.Optional(id) }, object),
+    'Submit one game image request. Use versionId for an attached reference. Keep the brief short and describe the visuals. Pass the requested width, height and transparency as separate fields. For a horizontal sprite strip, set frames to its frame count, using the reference dimensions when they show square frames. The workspace generates the candidate after this turn.',
+    Type.Object({ brief: Type.String({ minLength: 1, maxLength: 4000 }), versionId: Type.Optional(id),
+      width: Type.Optional(size), height: Type.Optional(size), transparent: Type.Optional(Type.Boolean()),
+      frames: Type.Optional(Type.Integer({ minimum: 2, maximum: 16 })) }, object),
     async input => {
       await stage.requestImage(input);
       return { value: { status: 'queued', referenceVersion: input.versionId } };

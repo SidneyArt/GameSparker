@@ -9,6 +9,7 @@ import { AppError } from './config.ts';
 import type { Config } from './config.ts';
 import { inspectImage } from './files.ts';
 import { prepareIconPng } from './icon.ts';
+import { localImageLayout, packLocalReference, restoreLocalCanvas } from './image-layout.ts';
 import { imagePromptInEnglish } from './model.ts';
 import type { TurnSink } from './agent-tools.ts';
 import type { ChargeModel } from './trial-budget.ts';
@@ -21,6 +22,7 @@ export const imageTaskSchema = z.object({
 
 export const maxImageAttempts = 3;
 const localIdentity = z.object({ model: z.string().min(1), revision: z.string().min(1) });
+const localBackend = 'Stable Diffusion v1.5';
 
 export async function checkImageWorker(url: string) {
   const response = await fetch(url + '/health', { signal: AbortSignal.timeout(4000), redirect: 'error' });
@@ -36,8 +38,12 @@ export async function runCodexChatImage(config: Config, stage: AgentStage, reque
   const prompt = [
     ref ? 'Use the attached game asset as visual reference. Follow the requested differences in the brief.' : 'Create an original game image.',
     'Return one image. Respect requested layout, transparency and frame order. Do not draw a checkerboard for transparency.',
+    request.width ? `Requested width: ${request.width} pixels.` : '',
+    request.height ? `Requested height: ${request.height} pixels.` : '',
+    request.frames ? `Arrange ${request.frames} frames in one horizontal row.` : '',
+    request.transparent !== undefined ? `Use ${request.transparent ? 'a transparent' : 'an opaque'} background.` : '',
     request.brief,
-  ].join('\n');
+  ].filter(Boolean).join('\n');
   sink.tool({ name: 'Codex Image', phase: 'started' });
   const { bytes, model, providerRef } = await createCodexImage(config, stage.directory, prompt, reference, signal);
   return await recordConversationImage(stage, { bytes, model, providerRef }, prompt, ref?.versionId, fileUrl, signal, sink);
@@ -80,21 +86,24 @@ function formatBrief(task: ImageTask, brief: string, stage: AgentStage) {
   ].join('\n');
 }
 
-async function generateLocally(config: Config, task: ImageTask, prompt: string, reference: Buffer | null, signal: AbortSignal) {
+type LocalStyle = 'image' | 'transparent' | 'sprite-sheet';
+
+async function generateLocally(config: Config, mode: ImageTask['mode'], prompt: string, reference: Buffer | null,
+  signal: AbortSignal, style?: LocalStyle) {
   if (!config.imageLocalUrl) throw new AppError(503, '图像模型尚未配置。');
   const seed = randomInt(2 ** 32);
   let response: Response;
   try {
     response = await fetch(config.imageLocalUrl + '/image', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal, redirect: 'error',
-      body: JSON.stringify({ mode: task.mode, prompt, seed, ...(reference ? { reference: reference.toString('base64') } : {}) }),
+      body: JSON.stringify({ mode, style, prompt, seed, ...(reference ? { reference: reference.toString('base64') } : {}) }),
     });
   } catch {
     signal.throwIfAborted();
     throw new AppError(503, '无法连接图像模型。');
   }
   if (!response.ok) {
-    if (response.status === 422) throw new AppError(422, '图像模型的内容检查拦截了这张图。请改写需求后重试。');
+    if (response.status === 422) throw new AppError(422, '图像模型的内容检查拦截了生成结果。可以重新生成。');
     if (response.status === 429) throw new AppError(503, '图像模型正在处理上一张图。');
     throw new AppError(502, '图像模型运行失败。');
   }
@@ -102,10 +111,44 @@ async function generateLocally(config: Config, task: ImageTask, prompt: string, 
   return { bytes: decodeImageBytes(result.image), model: result.model, seed, revision: result.revision };
 }
 
-function localBrief(brief: string, stage: AgentStage) {
+async function localImagePrompt(config: Config, brief: string, source: AgentStage['references'][number] | undefined,
+  signal: AbortSignal, charge?: ChargeModel) {
   const numbers = new Set([...brief.matchAll(/\d{1,3}/g)].map(match => Number(match[0])));
-  const notes = stage.references[0]?.comments.filter(note => note.number !== null && numbers.has(note.number) && /批注|annotation/i.test(brief)) ?? [];
-  return [brief, ...notes.map(note => note.text)].join('\n');
+  const notes = source?.comments.filter(note => note.number !== null && numbers.has(note.number) && /批注|annotation/i.test(brief)) ?? [];
+  const input = [brief, ...notes.map(note => note.text)].join('\n');
+  if (config.piLocal && /[^\u0000-\u007f]/.test(input)) {
+    await charge?.('translation');
+    return imagePromptInEnglish(config.piLocal, input, signal);
+  }
+  return input.slice(0, 1000);
+}
+
+export async function runLocalChatImage(config: Config, stage: AgentStage, request: ImageRequest, fileUrl: string,
+  signal: AbortSignal, sink: TurnSink, record: (image: ImageGeneration) => Promise<void>, charge?: ChargeModel) {
+  const ref = request.versionId ? stage.lookup(request.versionId) : undefined;
+  const layout = localImageLayout(request, ref?.version);
+  const source = ref ? await packLocalReference(await stage.source(ref.versionId), layout) : null;
+  const style = layout.transparent ? (layout.tiles.length > 1 ? 'sprite-sheet' : 'transparent') : 'image';
+  const brief = await localImagePrompt(config, request.brief, ref, signal, charge);
+  const prompt = layout.tiles.length === 1 ? brief :
+    `${layout.columns} columns by ${layout.rows} rows, ${layout.tiles.length} animation frames. ${brief}`;
+  sink.tool({ name: 'run_image_task', phase: 'started', detail: localBackend });
+  await charge?.('image');
+  const { bytes, ...provenance } = await generateLocally(config, source ? 'edit' : 'generate', prompt, source, signal, style);
+  const original = await inspectImage(bytes);
+  signal.throwIfAborted();
+  await stage.writeOriginal(1, bytes);
+  await record({ ...provenance, backend: 'local', attempt: 1, prompt, referenceVersionId: ref?.versionId,
+    original: { ...original, fileUrl: fileUrl + '?attempt=1' } });
+  sink.tool({ name: 'run_image_task', phase: 'finished', detail: `${provenance.model} · 原图 ${original.width} × ${original.height}` });
+  const png = await restoreLocalCanvas(bytes, layout);
+  signal.throwIfAborted();
+  await stage.replaceCandidate(png);
+  const result = await stage.validate(layout.width, layout.height, layout.transparent);
+  sink.tool({ name: 'validate_candidate', phase: 'finished', detail: result.checks.join(' · ') });
+  if (!result.matched) throw new AppError(422, '生成图未通过 PNG、尺寸或透明度检查。');
+  const frames = layout.tiles.length > 1 ? ` · 横向 ${layout.tiles.length} 帧` : '';
+  sink.text(`\n\n已生成 ${layout.width} × ${layout.height} 的候选 PNG${frames}。可预览并保存为草稿。`);
 }
 
 export async function runImageTask(config: Config, task: ImageTask, brief: string, stage: AgentStage, fileUrl: string,
@@ -113,19 +156,9 @@ export async function runImageTask(config: Config, task: ImageTask, brief: strin
   if (task.backend === 'codex' && !config.codexImage) throw new AppError(503, 'Codex Image 未启用。');
   const ref = stage.references[0];
   const source = ref ? { mime: ref.version.mime, bytes: await stage.source(ref.versionId) } : null;
-  const backend = task.backend === 'codex' ? 'Codex Image' : 'Stable Diffusion v1.5';
+  const backend = task.backend === 'codex' ? 'Codex Image' : localBackend;
   sink.tool({ name: 'run_image_task', phase: 'started', detail: backend });
-  let prompt: string;
-  if (task.backend === 'codex') {
-    prompt = formatBrief(task, brief, stage);
-  } else {
-    const input = localBrief(brief, stage);
-    const languageModel = config.piLocal;
-    if (languageModel && /[^\u0000-\u007f]/.test(input)) {
-      await charge?.('translation');
-      prompt = await imagePromptInEnglish(languageModel, input, signal);
-    } else prompt = input.slice(0, 1000);
-  }
+  const prompt = task.backend === 'codex' ? formatBrief(task, brief, stage) : await localImagePrompt(config, brief, ref, signal, charge);
   const attempts = task.backend === 'local' ? maxImageAttempts : 1;
   const previous: Array<ImageAttempt & { error: string }> = [];
   for (let attempt = 1; attempt <= attempts; attempt++) {
@@ -134,7 +167,7 @@ export async function runImageTask(config: Config, task: ImageTask, brief: strin
     await charge?.('image');
     const generated = task.backend === 'codex'
       ? await createCodexImage(config, stage.directory, prompt, source, signal)
-      : await generateLocally(config, task, prompt, source?.bytes ?? null, signal);
+      : await generateLocally(config, task.mode, prompt, source?.bytes ?? null, signal);
     const { bytes, ...provenance } = generated;
     const original = await inspectImage(bytes);
     signal.throwIfAborted();
