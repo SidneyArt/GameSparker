@@ -24,6 +24,7 @@ import { listReviews, reviewAction } from './reviews.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialPackageBytes, trialStatus, trialUploadBytes } from './trial-budget.ts';
+import { exampleProjectName } from '../shared/contracts.ts';
 import type { Capabilities, Capability, Role, Setup } from '../shared/contracts.ts';
 
 const config = readConfig(process.env);
@@ -124,7 +125,7 @@ app.get('/api/capabilities', checkCapabilities);
 
 app.post('/api/projects', async (request, reply) => {
   if (config.trial || request.login !== config.owner) throw new AppError(403, '当前账号无法新建项目。');
-  const { name, tutorial } = z.object({ name: text(80).default('Tiny Swords · 入门工程'), tutorial: z.boolean().optional() }).parse(request.body);
+  const { name, tutorial } = z.object({ name: text(80).default(exampleProjectName), tutorial: z.boolean().optional() }).parse(request.body);
   return reply.code(201).send(await createProject(db, files, request.login, name, config.quota, tutorial));
 });
 

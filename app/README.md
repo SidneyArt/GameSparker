@@ -1,25 +1,60 @@
 # GameSparker 正式版
 
-应用入口是 deployment_host 的 `8770` 端口。此前的原型也可从 deployment_host 的 `8765` 端口打开。正式版使用同一台机器上的 PostgreSQL、不可变图片对象库、标签识别队列、Agent 任务和 Godot 校验。首次进入可检测两个 Pi 连接、Codex ACP 和图像标签服务，或直接打开 Tiny Swords 示例工程。首次设置可从工作区底部重新打开。
+应用入口是 deployment_host 的 `8770` 端口。此前的原型也可从 deployment_host 的 `8765` 端口打开。正式版使用同一台机器上的 PostgreSQL、不可变图片对象库、标签识别队列、Agent 任务和 Godot 校验。首次进入可检测 Pi、Codex ACP 和图像标签服务，或直接打开林地营地示例工程。首次设置可从工作区底部重新打开。
+
+## 从源码包复现
+
+从仓库导出 `app` 即可获得独立源码包。包内有部署脚本、道具制作模板、Godot 校验工程以及项目原创的三张像素素材。首次配置、试用和验证脚本都使用 `app/examples` 中的素材。
+
+```sh
+git archive --format=zip --prefix=GameSparker/ -o GameSparker-source.zip HEAD app
+```
+
+在同一台 DGX Spark 上解压后，进入 `GameSparker` 并准备 Node.js 24、Docker Compose、NVIDIA Container Toolkit、已登录的 Tailscale、`curl`、`unzip` 和 Hugging Face CLI。按以下版本下载 Qwen 权重和 Godot ARM64。模型目录须包含 tokenizer 和图像处理配置。 [Qwen3.5 4B NVFP4](https://huggingface.co/LostGentoo/Qwen3.5-4B-NVFP4/tree/15ee6967ae92b3f71ebc362858952595734a2265) · [Godot 4.7.2](https://github.com/godotengine/godot-builds/releases/tag/4.7.2-stable)
+
+```sh
+export GAMESPARKER_VISION_WEIGHTS="$HOME/.local/opt/gamesparker-qwen"
+hf download LostGentoo/Qwen3.5-4B-NVFP4 \
+  --revision 15ee6967ae92b3f71ebc362858952595734a2265 \
+  --local-dir "$GAMESPARKER_VISION_WEIGHTS"
+printf '%s  %s\n' d8573c8126bd1ac4c748e9bf8878b303b57d69c2cd62035a4d9931870950ef95 \
+  "$GAMESPARKER_VISION_WEIGHTS/model.safetensors" | sha256sum -c -
+
+godot_dir="$HOME/.local/opt/gamesparker-godot-4.7.2"
+godot_zip="$godot_dir/Godot_v4.7.2-stable_linux.arm64.zip"
+mkdir -p "$godot_dir"
+curl -fL -o "$godot_zip" \
+  https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.arm64.zip
+printf '%s  %s\n' 5dd0d86405cf7e8adf79fb6377b38ba682a2846cb378ffe5364f38c01ad29b9d \
+  "$godot_zip" | sha256sum -c -
+unzip -o "$godot_zip" -d "$godot_dir"
+export GAMESPARKER_GODOT_BIN="$godot_dir/Godot_v4.7.2-stable_linux.arm64"
+```
+
+按下节启动本机服务，随后从同一台机器的 Tailscale 地址打开 `8770` 端口。依次点击「开始设置」「继续」「打开示例工程」，用工作区的引导打开路标晶石、引用素材和进入交付。
 
 ## 在 deployment_host 启动
 
-需要 Node.js 24、Docker Compose、Tailscale 和已安装的 Godot 4。Codex CLI 使用 deployment_host 上运行服务的账号和该账号的本地登录。模型网络配置、数据库口令和管理员令牌保存在 `~/.config/gamesparker/production.env`，数据库在 Docker 命名卷，素材、候选与检查数据在 `~/.local/state/gamesparker/production`。
+需要 Node.js 24、Docker Compose、Tailscale 和已安装的 Godot 4。Codex CLI 使用 deployment_host 上运行服务的账号和该账号的本地登录。模型网络配置、数据库口令和管理员令牌保存在 `~/.config/gamesparker/production.env`，数据库在 Docker 命名卷，素材、候选与检查数据在 `~/.local/state/gamesparker/production`。以下命令使用 NVIDIA vLLM 26.05.post1 的 ARM64 镜像。 [NVIDIA DGX Spark 镜像说明](https://docs.nvidia.com/nemoclaw/latest/user-guide/hermes/inference/local-inference/set-up-vllm)
 
 ```sh
-export GAMESPARKER_VISION_WEIGHTS=/path/to/qwen3.5-4b-nvfp4
+export GAMESPARKER_VISION_WEIGHTS="${GAMESPARKER_VISION_WEIGHTS:-$HOME/.local/opt/gamesparker-qwen}"
+export GAMESPARKER_VLLM_IMAGE=nvcr.io/nvidia/vllm@sha256:9204569b17ee4c0eff75194b8e6e458479c8aee18953b5ab9cf359fcdac659e2
+docker pull "$GAMESPARKER_VLLM_IMAGE"
 bash app/deploy/vision-deployment_host.sh
 GAMESPARKER_QWEN_PROFILE=pi-local bash app/deploy/vision-deployment_host.sh
-bash app/deploy/image-deployment_host.sh
-bash app/deploy/deployment_host.sh
+GAMESPARKER_IMAGE_TORCH_CU130=true bash app/deploy/image-deployment_host.sh
+GAMESPARKER_SINGLE_DGX=true bash app/deploy/deployment_host.sh
 systemctl --user status gamesparker.service
 ```
 
 视觉运行器在 deployment_host 的 `127.0.0.1:8092/v1` 接收图片。脚本使用本地准备好的 ARM64 vLLM 镜像与 Qwen3.5 4B NVFP4 权重。权重路径和镜像可通过 `GAMESPARKER_VISION_WEIGHTS`、`GAMESPARKER_VLLM_IMAGE` 配置。第一次启动可能需要编译 GPU 内核；以 `/v1/models` 和一条实际图片请求为就绪依据。
 
-Pi 默认使用既有的 deployment_host `qwen3.8-flash-next`。模型地址、ID 和密钥分别由 `GAMESPARKER_PI_URL`、`GAMESPARKER_PI_MODEL` 和 `GAMESPARKER_PI_KEY` 设置。在会话里选择“内置 Agent”，再将执行位置设为“deployment_host · 本机”，即可使用同机 `127.0.0.1:8094/v1` 的 Qwen3.5 4B。它支持工具调用和每轮一张图。已部署实例可在 `production.env` 加入 `GAMESPARKER_PI_LOCAL_URL=http://127.0.0.1:8094/v1` 与 `GAMESPARKER_IMAGE_LOCAL_URL=http://127.0.0.1:7871` 后重启应用服务。
+私有部署可将默认 Pi 接到已有语言模型。deployment_host 私有版连接 deployment_host 的 `qwen3.8-flash-next`，地址、ID 和密钥分别由 `GAMESPARKER_PI_URL`、`GAMESPARKER_PI_MODEL` 和 `GAMESPARKER_PI_KEY` 设置。在会话里选择“内置 Agent”，再将执行位置设为“deployment_host · 本机”，即可使用同机 `127.0.0.1:8094/v1` 的 Qwen3.5 4B。它支持工具调用和每轮一张图。已部署实例可在 `production.env` 加入 `GAMESPARKER_PI_LOCAL_URL=http://127.0.0.1:8094/v1` 与 `GAMESPARKER_IMAGE_LOCAL_URL=http://127.0.0.1:7871` 后重启应用服务。
 
-Codex ACP 接收用户选择发送的原图和批注快照，并使用受限素材工具。Codex Image 通过已登录的 Codex CLI 调用图像工具。deployment_host 本机图像后端在固定版本的 Stable Diffusion v1.5 上运行 CUDA 文生图及参考图编辑。首次启动本机图像后端会下载权重，`/health` 在模型加载后返回就绪。模型条款见 [Stable Diffusion v1.5 模型卡](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)。
+Codex ACP 接收用户选择发送的原图和批注快照，并使用受限素材工具。Codex Image 通过已登录的 Codex CLI 调用图像工具。deployment_host 本机图像后端在固定版本的 Stable Diffusion v1.5 上运行 CUDA 文生图及参考图编辑。上述公开镜像配置将生图容器固定到 PyTorch 2.13 CUDA 13.0。首次启动会下载权重，`/health` 在模型加载后返回就绪。 [Stable Diffusion v1.5 模型卡](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)
+
+公开镜像配置已验收文生图。参考图编辑已在 deployment_host 的现用图像容器通过实测，公开镜像配置的参考图编辑仍待验收。
 
 单机验收时，在 `production.env` 设置 `GAMESPARKER_SINGLE_DGX=true` 后重启应用服务。内置 Agent 会使用 deployment_host 本机 Qwen，标签识别和图像后端使用本机端点。在该模式下，Codex ACP 与 Codex Image 关闭。可以使用同机 Godot 验证本机模型生成的候选。
 
@@ -72,10 +107,10 @@ npm run build
 npm test
 ```
 
-`test/live.mjs` 用真实模型、图片、数据库和 Godot 验证导入、标签识别和 Agent 候选的交付。可用 `GAMESPARKER_TEST_RUNNERS=pi-local` 验证单机内置 Agent。`test/image-live.mjs` 用两个图像后端各做一次文生图和参考图编辑，并核对原图、透明边界、版本、ZIP 哈希和 Godot 加载。请将 `GAMESPARKER_TEST_URL` 指向独立验收数据库的应用实例。这些检查会调用真实模型并提交验收素材。
+`test/live.mjs` 用真实模型、图片、数据库和 Godot 验证导入、标签识别和 Agent 候选的交付。用 `GAMESPARKER_TEST_RUNNERS=pi-local` 验证单机内置 Agent，加上 `GAMESPARKER_TEST_REQUIRE_REPAIR=true` 核对实际失败、修正和复检记录。`test/image-live.mjs` 用两个图像后端各做一次文生图和参考图编辑，并核对原图、透明边界、版本、ZIP 哈希和 Godot 加载。用 `GAMESPARKER_TEST_IMAGE_BACKENDS=local` 验证单机图像后端。请将 `GAMESPARKER_TEST_URL` 指向独立验收数据库的应用实例。这些检查会调用真实模型并提交验收素材。
 
 `test/review-live.mjs` 用作者和评审人两个身份验收退回、更新后重提及自动交付。为隔离验收实例传入作者的 `GAMESPARKER_TEST_TOKEN` 和评审人 `GAMESPARKER_TEST_REVIEWER`。评审请求走该实例的登录校验。
 
 `test/package-live.mjs` 将实际导出的两张 PNG 连同清单导回另一个工程，检查同名预检、全包登记、来源、哈希和重试。
 
-在 deployment_host 的单机配置中，`test/live.mjs` 用 Pi 读取 Tiny Swords 的指定版本，发现 64 × 64 不符合目标后修正为 80 × 80 并复检。`test/image-live.mjs` 的本机后端实测了 256 × 256 道具生成、固定版本编辑和 Godot 4.7.2 加载。两个验收都使用 deployment_host 本机模型。
+在 deployment_host 的单机配置中，`test/live.mjs` 用 Pi 读取路标晶石的指定版本，检查 64 × 64 的初稿，修正为 80 × 80 并复检。`test/image-live.mjs` 的本机后端实测了 256 × 256 道具生成、固定版本编辑和 Godot 4.7.2 加载。两个验收都使用 deployment_host 本机模型。

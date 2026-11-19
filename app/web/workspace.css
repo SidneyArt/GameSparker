@@ -592,11 +592,17 @@
 }
 @keyframes tip-in { from { opacity: .35; } to { opacity: 1; } }
 .preview-foot { display: flex; align-items: center; justify-content: center; flex: none; gap: 13px; min-height: 38px; color: var(--muted); background: var(--panel); font-size: 12px; }
+.compare-tools { flex-wrap: wrap; }
+.compare-tools select { min-width: 92px; margin-left: 0; }
+.compare-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-left: auto; }
+.comparison-opacity { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 3px 12px; color: var(--muted); font-size: 12px; }
 .comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1; align-items: stretch; min-height: 0; }
-.comparison figure { display: grid; grid-template-rows: minmax(0, 1fr) auto; place-items: center; gap: 7px; padding: 12px; border: 1px solid var(--line); }
+.comparison figure { display: grid; grid-template-rows: auto minmax(0, 1fr); place-items: center; gap: 7px; min-width: 0; min-height: 0; margin: 0; padding: 12px; border: 1px solid var(--line); }
 .comparison img { min-height: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .comparison.overlay { grid-template-columns: 1fr; }
 .comparison.overlay figure { grid-area: 1 / 1; }
+.comparison.overlay figure:first-child figcaption { justify-self: start; }
+.comparison.overlay figure:last-child figcaption { justify-self: end; }
 
 .project-section-toolbar { flex: none; padding: 0 var(--gutter) 8px; border-bottom: 1px solid var(--line); }
 .project-section-heading, .project-section-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 54px; }
@@ -670,6 +676,7 @@
 .trial-runner { color: #a7adb7; padding: 5px 4px; font-size: 12px; }
 
 @media (max-width: 740px) {
+  .comparison:not(.overlay) { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); }
   .trial-workspace { --status-height: 57px; }
   .trial-workspace .statusbar {
     display: grid; grid-template-areas: 'state expiry' 'usage export'; grid-template-columns: minmax(0, 1fr) auto;

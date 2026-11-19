@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { exampleProjectName } from '../shared/contracts.ts';
 import type { Project, Setup, TrialStatus } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
 import { Brand } from './brand.tsx';
@@ -66,7 +67,7 @@ function App() {
     choose(item.id);
   }
   async function finish(setup: Setup, choice: 'sample' | 'blank' | 'skip', name?: string) {
-    if (choice === 'sample') await createProject('Tiny Swords · 入门工程', true);
+    if (choice === 'sample') await createProject(exampleProjectName, true);
     if (choice === 'blank' && name) await createProject(name);
     await saveSetup(setup);
   }
