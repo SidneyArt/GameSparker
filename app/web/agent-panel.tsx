@@ -28,6 +28,7 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
   const [draft, setDraft] = useState('');
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [history, toggleHistory] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const messages = useRef<HTMLDivElement>(null);
@@ -43,7 +44,8 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
       setConversations(list);
       const first = list.find(item => !item.archived);
       if (first) { setConversation(first); setRunner(first.runner); setDraft(first.draft); }
-    }).catch(cause => { if (live) setError(describeError(cause)); });
+    }).catch(cause => { if (live) setError(describeError(cause)); })
+      .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [endpoint]);
 
@@ -83,15 +85,25 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
     const item = await api<Conversation>(endpoint + '/conversations', json('POST', { runner }));
     setConversations(rows => [item, ...rows]); select(item); return item;
   }
+  async function createNew() {
+    setBusy(true); setError('');
+    try { await create(); }
+    catch (cause) { setError(describeError(cause)); }
+    finally { setBusy(false); }
+  }
   async function switchRunner(next: Runner) {
-    setRunner(next);
-    if (!conversation) return;
-    const updated = await api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', { runner: next }));
-    setConversation(updated);
+    if (!conversation) { setRunner(next); return; }
+    setBusy(true); setError('');
+    try {
+      const updated = await api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', { runner: next }));
+      setConversation(updated);
+      setRunner(next);
+    } catch (cause) { setError(describeError(cause)); }
+    finally { setBusy(false); }
   }
   async function send() {
     const prompt = draft.trim();
-    if (!prompt || busy || activeId) return;
+    if (!prompt || busy || loading || activeId) return;
     setBusy(true); setError('');
     try {
       const current = conversation ?? await create();
@@ -131,7 +143,7 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
   }}>
     <header className="pane-heading"><strong>{conversation?.title ?? '新会话'}</strong><span className="edge" />
       <button aria-label="会话历史" aria-pressed={history} onClick={() => toggleHistory(!history)}>历史</button>
-      <button aria-label="新建会话" disabled={project.role !== 'owner'} onClick={() => void create().catch(cause => setError(describeError(cause)))}>＋</button>
+      <button aria-label="新建会话" disabled={loading || busy || project.role !== 'owner'} onClick={() => void createNew()}>＋</button>
     </header>
     {history ? <div className="conversation-list">
       {conversations.map(item => <button key={item.id} data-active={conversation?.id === item.id} onClick={() => select(item)}>{item.title}{item.archived && <small>已归档</small>}</button>)}
@@ -163,12 +175,12 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
         <button aria-label={`移除 ${ref.name}`} onClick={() => onRemove(ref.versionId)}>×</button>
       </div>)}</div>}
       {error && <p role="alert" className="error">{error}</p>}
-      <textarea aria-label="Agent 需求" placeholder={conversation?.archived ? '已归档的会话' : '描述想做的修改…'} disabled={project.role !== 'owner' || conversation?.archived} maxLength={8000} value={draft} onChange={event => setDraft(event.target.value)}
+      <textarea aria-label="Agent 需求" placeholder={conversation?.archived ? '已归档的会话' : '描述想做的修改…'} disabled={loading || busy || project.role !== 'owner' || conversation?.archived} maxLength={8000} value={draft} onChange={event => setDraft(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
       <div className="composer-actions"><button disabled={!selected || references.length >= 6} onClick={() => selected && onReference(selected)}>＋ 引用素材</button>
-        <select aria-label="Agent" value={runner} disabled={Boolean(activeId) || conversation?.archived} onChange={event => void switchRunner(event.target.value as Runner).catch(cause => setError(describeError(cause)))}><option value="pi">内置 Agent</option><option value="codex">Codex · ACP</option></select>
+        <select aria-label="Agent" value={runner} disabled={loading || busy || Boolean(activeId) || conversation?.archived} onChange={event => void switchRunner(event.target.value as Runner)}><option value="pi">内置 Agent</option><option value="codex">Codex · ACP</option></select>
         {activeId ? <button className="edge" onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeId}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}>停止</button>
-          : <button className="primary edge" disabled={busy || !draft.trim() || conversation?.archived || project.role !== 'owner'} onClick={() => void send()}>发送</button>}
+          : <button className="primary edge" disabled={loading || busy || !draft.trim() || conversation?.archived || project.role !== 'owner'} onClick={() => void send()}>发送</button>}
       </div>
     </div>}
   </aside>;
