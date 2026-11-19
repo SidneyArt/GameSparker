@@ -59,10 +59,11 @@ function VersionComparison({ left, right, versions, exit, restore, busy }: {
   </>;
 }
 
+const fittedView = { zoom: 100, pan: { x: 0, y: 0 } };
+
 export function Preview({ version, comments, highlighted, highlight, locate, region, onRegion, comparing, versions,
   onExitCompare, onRestoreVersion, busy, readOnly }: Props) {
-  const [zoom, setZoom] = useState(100);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [{ zoom, pan }, setView] = useState(fittedView);
   const [marking, setDrawing] = useState(false);
   const drawing = marking && !readOnly;
   const [draft, setDraft] = useState<Region | null>(null);
@@ -75,7 +76,7 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
   const selectedComment = comments.find(comment => comment.id === highlighted && comment.region);
   const popup = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { setDrawing(false); setDraft(null); setChannel('RGBA'); setPan({ x: 0, y: 0 }); setZoom(100); }, [version.id]);
+  useEffect(() => { setDrawing(false); setDraft(null); setChannel('RGBA'); setView(fittedView); }, [version.id]);
   useEffect(() => {
     const area = stage.current, panel = popup.current;
     const anchor = selectedComment && frame.current?.querySelector(`[data-comment-id="${selectedComment.id}"]`);
@@ -110,7 +111,11 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
     const origin = drag.current;
     if (!origin) return;
     origin.moved = true;
-    if (origin.mode === 'pan') { setPan({ x: event.clientX - origin.x, y: event.clientY - origin.y }); return; }
+    if (origin.mode === 'pan') {
+      const pan = { x: event.clientX - origin.x, y: event.clientY - origin.y };
+      setView(current => ({ ...current, pan }));
+      return;
+    }
     const end = point(event);
     setDraft({ x: Math.min(end.x, origin.x), y: Math.min(end.y, origin.y), w: Math.abs(end.x - origin.x), h: Math.abs(end.y - origin.y) });
   }
@@ -121,7 +126,18 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
   const transform = `translate(${pan.x}px, ${pan.y}px) scale(var(--preview-scale))`;
   const regionStyle = (rect: Region) => ({ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.w * 100}%`, height: `${rect.h * 100}%` });
   const src = channel === 'RGBA' ? version.fileUrl : version.fileUrl.replace(/\/file$/, `/channels/${channel}`);
-  const changeZoom = (by: number) => setZoom(value => Math.max(30, Math.min(300, value + by)));
+  function changeZoom(by: number, pivot?: { x: number; y: number }) {
+    setView(current => {
+      const zoom = Math.max(30, Math.min(300, current.zoom + by));
+      if (zoom === current.zoom) return current;
+      if (!pivot) return { ...current, zoom };
+      const ratio = zoom / current.zoom;
+      return { zoom, pan: {
+        x: pivot.x - (pivot.x - current.pan.x) * ratio,
+        y: pivot.y - (pivot.y - current.pan.y) * ratio,
+      } };
+    });
+  }
 
   if (comparing) return <VersionComparison key={version.id + comparing.id} left={version} right={comparing} versions={versions}
     exit={onExitCompare} restore={onRestoreVersion} busy={busy} />;
@@ -129,7 +145,7 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
   return <>
     <div className="preview-tools">
       <div className="preview-view-tools">
-        <button className="plain" onClick={() => { setZoom(100); setPan({ x: 0, y: 0 }); }}>适应窗口</button>
+        <button className="plain" onClick={() => setView(fittedView)}>适应窗口</button>
         <div className="preview-zoom">
           <button className="plain-icon" aria-label="缩小" onClick={() => changeZoom(-10)}>−</button>
           <output aria-label="缩放比例">{zoom}%</output>
@@ -151,7 +167,14 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
       </button>}
     </div>
     <div ref={stage} className={`preview-canvas ${backdrop} ${drawing ? 'drawing' : ''}`} onPointerDown={start} onPointerMove={move}
-      onPointerUp={finish} onPointerCancel={() => { drag.current = null; setDraft(null); }} onWheel={event => changeZoom(event.deltaY < 0 ? 10 : -10)}>
+      onPointerUp={finish} onPointerCancel={() => { drag.current = null; setDraft(null); }} onWheel={event => {
+        if (!event.deltaY || drag.current) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        changeZoom(event.deltaY < 0 ? 10 : -10, {
+          x: event.clientX - bounds.left - bounds.width / 2,
+          y: event.clientY - bounds.top - bounds.height / 2,
+        });
+      }}>
       <div className="image-frame" ref={frame} style={{ transform, '--preview-scale': zoom / 100, '--aspect': version.width / version.height } as React.CSSProperties}>
         <img src={src} alt={version.filename} draggable={false} />
         {comments.map(comment => comment.region && <button key={comment.id} className="annotation" type="button" data-comment-id={comment.id} style={regionStyle(comment.region)}
