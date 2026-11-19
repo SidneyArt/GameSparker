@@ -8,11 +8,11 @@ import type { Config } from './config.ts';
 import type { Executor } from './database.ts';
 import { transaction } from './database.ts';
 import { saveImage, snapshotReferences } from './library.ts';
-import { sha256 } from './files.ts';
+import { originalImageName, sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
 import { AgentStage, turnPrompt } from './agent-stage.ts';
 import { probeCodex, runCodex } from './acp.ts';
-import { originalImageName, runImageTask } from './image-task.ts';
+import { runImageTask } from './image-task.ts';
 import { runPi } from './pi.ts';
 
 const conversationFields = 'id,title,runner,draft,archived,updated_at AS "updatedAt"';

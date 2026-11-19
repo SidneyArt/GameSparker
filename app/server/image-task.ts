@@ -8,7 +8,7 @@ import type { AgentStage } from './agent-stage.ts';
 import { createCodexImage, decodeImageBytes } from './codex-image.ts';
 import { AppError } from './config.ts';
 import type { Config } from './config.ts';
-import { inspectImage } from './files.ts';
+import { inspectImage, originalImageName } from './files.ts';
 import { prepareIconPng } from './icon.ts';
 import { imagePromptInEnglish } from './model.ts';
 import type { TurnSink } from './pi.ts';
@@ -20,7 +20,6 @@ export const imageTaskSchema = z.object({
 });
 
 export const maxImageAttempts = 3;
-export const originalImageName = (attempt?: number) => attempt ? 'original-image-' + attempt : 'original-image';
 const localIdentity = z.object({ model: z.string().min(1), revision: z.string().min(1) });
 
 export async function checkImageWorker(url: string) {

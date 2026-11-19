@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { AppError } from './config.ts';
 
 export const maxImageBytes = 24 * 1024 ** 2;
+export const originalImageName = (attempt?: number) => attempt ? 'original-image-' + attempt : 'original-image';
 const limitInputPixels = 33_554_432;
 const mimeTypes: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' };
 
