@@ -30,13 +30,13 @@ const manifestSchema = z.strictObject({
 export type DeliveryAsset = z.infer<typeof assetEntry>;
 export type DeliveryManifest = z.infer<typeof manifestSchema>;
 
-function packageEntry(entry: Entry) {
+function packageEntry(entry: Entry, imageLimit: number) {
   const mode = (entry.externalFileAttributes >>> 16) & 0xf000;
   if (entry.fileName.endsWith('/')) {
     if ((mode && mode !== 0x4000) || entry.uncompressedSize !== 0) throw new AppError(422, 'ZIP 中包含无效目录。');
     return { directory: true, bytes: 0 };
   }
-  const max = entry.fileName === 'manifest.json' ? maxManifestBytes : maxImageBytes;
+  const max = entry.fileName === 'manifest.json' ? maxManifestBytes : imageLimit;
   if (mode && mode !== 0x8000) throw new AppError(422, 'ZIP 只支持普通文件与目录。');
   if (entry.uncompressedSize <= 0 || entry.uncompressedSize > max) throw new AppError(413, 'ZIP 中的文件超过尺寸限制。');
   return { directory: false, bytes: entry.uncompressedSize };
@@ -56,8 +56,8 @@ async function readEntry(zip: ZipFile, entry: Entry) {
   return part;
 }
 
-export async function readAssetPackage(bytes: Buffer) {
-  if (bytes.length > maxPackageInputBytes) throw new AppError(413, '交付包超过上传限制。');
+export async function readAssetPackage(bytes: Buffer, limit = maxDeliveryBytes, imageLimit = maxImageBytes) {
+  if (bytes.length > limit + 256 * 1024) throw new AppError(413, '交付包超过上传限制。');
   try {
     const zip = await yauzl.fromBufferPromise(bytes, { strictFileNames: true, validateEntrySizes: true });
     try {
@@ -67,19 +67,19 @@ export async function readAssetPackage(bytes: Buffer) {
       for await (const entry of zip.eachEntry()) {
         const path = entry.fileName;
         if (files.has(path) || directories.has(path)) throw new AppError(422, '交付包存在重复文件路径。');
-        const candidate = packageEntry(entry);
+        const candidate = packageEntry(entry, imageLimit);
         if (candidate.directory) directories.add(path);
         else {
           totalBytes += candidate.bytes;
-          if (totalBytes > maxDeliveryBytes + maxManifestBytes) throw new AppError(413, '交付包解压后的文件总量超过限制。');
+          if (totalBytes > limit + maxManifestBytes) throw new AppError(413, '交付包解压后的文件总量超过限制。');
           files.set(path, entry);
         }
       }
       const manifestFile = files.get('manifest.json');
       if (!manifestFile) throw new AppError(422, '交付包缺少 manifest.json。');
       const manifest = manifestSchema.parse(JSON.parse((await readEntry(zip, manifestFile)).toString('utf8')));
-      if (manifest.assets.reduce((sum, asset) => sum + asset.bytes, 0) > maxDeliveryBytes) {
-        throw new AppError(413, '交付包中的原图合计上限为 64 MiB。');
+      if (manifest.assets.reduce((sum, asset) => sum + asset.bytes, 0) > limit) {
+        throw new AppError(413, '交付包中的原图合计上限为 ' + limit / 1024 ** 2 + ' MiB。');
       }
       const expected = new Set(manifest.assets.map(asset => godotAssetPath(asset.assetId)));
       if (expected.size !== manifest.assets.length || files.size !== expected.size + 1

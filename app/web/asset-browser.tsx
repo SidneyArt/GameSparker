@@ -50,7 +50,7 @@ export function matchesAsset(item: Asset, filters: AssetFilters, term: string) {
 
 const toRgb = (hex: string) => [1, 3, 5].map(start => parseInt(hex.slice(start, start + 2), 16));
 
-export function useColorFilter(candidates: Asset[], color: string) {
+export function useColorFilter(candidates: Asset[], color: string, concurrency: number) {
   const cache = useRef(new Map<string, string[]>());
   const [batch, setBatch] = useState<{ items: Asset[]; color: string; rows: Asset[]; failures: number }>();
 
@@ -76,11 +76,11 @@ export function useColorFilter(candidates: Asset[], color: string) {
         }
       }
     }
-    void Promise.all(Array.from({ length: Math.min(candidates.length, 4) }, scan)).then(() => {
+    void Promise.all(Array.from({ length: Math.min(candidates.length, concurrency) }, scan)).then(() => {
       if (!request.signal.aborted) setBatch({ items: candidates, color, rows: candidates.filter(item => matches.has(item.id)), failures });
     });
     return () => request.abort();
-  }, [candidates, color]);
+  }, [candidates, color, concurrency]);
 
   if (!color) return { rows: candidates, pending: false, failures: 0 };
   if (batch?.items === candidates && batch.color === color) return { rows: batch.rows, pending: false, failures: batch.failures };

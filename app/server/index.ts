@@ -22,13 +22,17 @@ import { addComment, commentsFor, createProject, folderPath, gallery, identifier
 import { checkModel } from './model.ts';
 import { listReviews, reviewAction } from './reviews.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
+import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
+import { trialPackageBytes, trialStatus, trialUploadBytes } from './trial-budget.ts';
 import type { Capabilities, Capability, Role, Setup } from '../shared/contracts.ts';
 
 const config = readConfig(process.env);
 await mkdir(config.dataDir, { recursive: true, mode: 0o700 });
-const files = new FileObjects(join(config.dataDir, 'objects'));
+const files = new FileObjects(join(config.dataDir, 'objects'), Boolean(config.trial));
 const db = await openDatabase(config.databaseUrl);
-const app = Fastify({ logger: true, disableRequestLogging: true, bodyLimit: 512 * 1024, trustProxy: false });
+const releaseTrialWorker = config.trial ? await holdTrialWorker(db) : undefined;
+const app = Fastify({ logger: true, disableRequestLogging: true, bodyLimit: 512 * 1024, trustProxy: false,
+  ...(config.trial ? { requestTimeout: 45_000, connectionTimeout: 60_000 } : {}) });
 const report = (error: unknown) => app.log.error({ err: error });
 const agents = new AgentWorker(db, files, config, report);
 const runner = z.enum(['pi', 'pi-local', 'codex']);
@@ -36,10 +40,12 @@ const text = (maximum: number) => z.string().trim().min(1).max(maximum);
 const reference = z.object({ assetId: identifier, versionId: identifier });
 
 protect(app, db, config);
-app.addHook('onSend', async (_request, reply) => {
+if (config.trial) limitTrialTransfers(app);
+app.addHook('onSend', async (request, reply) => {
   reply.header('X-Content-Type-Options', 'nosniff');
   reply.header('Referrer-Policy', 'same-origin');
   reply.header('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'");
+  if (config.trial && request.routeOptions.url?.startsWith('/api/')) reply.header('Cache-Control', 'private, no-store');
 });
 app.setErrorHandler((error, _request, reply) => {
   if (error instanceof z.ZodError) return reply.code(400).send({ error: `输入无效。${error.issues[0]?.message ?? ''}` });
@@ -50,10 +56,12 @@ app.setErrorHandler((error, _request, reply) => {
   report(error);
   return reply.code(500).send({ error: '服务未能完成操作，请稍后重试。' });
 });
+const uploadLimit = config.trial ? trialUploadBytes : maxImageBytes;
+const packageLimit = config.trial ? trialPackageBytes + 256 * 1024 : maxPackageInputBytes;
 app.addContentTypeParser(['image/png', 'image/jpeg', 'image/webp', 'application/octet-stream'], {
-  parseAs: 'buffer', bodyLimit: maxImageBytes,
+  parseAs: 'buffer', bodyLimit: uploadLimit,
 }, (_request, body, done) => done(null, body));
-app.addContentTypeParser('application/zip', { parseAs: 'buffer', bodyLimit: maxPackageInputBytes }, (_request, body, done) => done(null, body));
+app.addContentTypeParser('application/zip', { parseAs: 'buffer', bodyLimit: packageLimit }, (_request, body, done) => done(null, body));
 
 async function project(request: FastifyRequest, role?: Role) {
   const projectId = z.object({ projectId: identifier }).parse(request.params).projectId;
@@ -69,6 +77,7 @@ function idParam(request: FastifyRequest, name: string) {
 app.get('/api/health', async () => { await db.query('SELECT 1'); return { status: 'ok', version: '1.0.0' }; });
 
 app.get('/api/bootstrap', async request => {
+  if (config.trial) return trialBootstrap(db, request.trialSession, config);
   const [setup, projects] = await Promise.all([
     db.query<Setup>('SELECT status,step,runner FROM onboarding WHERE login=$1', [request.login]),
     projectsFor(db, request.login),
@@ -114,7 +123,7 @@ function checkCapabilities() {
 app.get('/api/capabilities', checkCapabilities);
 
 app.post('/api/projects', async (request, reply) => {
-  if (request.login !== config.owner) throw new AppError(403, '当前账号无法新建项目。');
+  if (config.trial || request.login !== config.owner) throw new AppError(403, '当前账号无法新建项目。');
   const { name, tutorial } = z.object({ name: text(80).default('Tiny Swords · 入门工程'), tutorial: z.boolean().optional() }).parse(request.body);
   return reply.code(201).send(await createProject(db, files, request.login, name, config.quota, tutorial));
 });
@@ -123,7 +132,8 @@ app.get('/api/projects/:projectId/gallery', async request => {
   const { id } = await project(request);
   return transaction(db, async tx => {
     await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    return gallery(tx, id);
+    const result = await gallery(tx, id);
+    return config.trial ? { ...result, trial: await trialStatus(tx, id, config) } : result;
   });
 });
 app.get('/api/projects/:projectId/members', async request => {
@@ -131,6 +141,7 @@ app.get('/api/projects/:projectId/members', async request => {
   return (await db.query('SELECT login,role FROM project_members WHERE project_id=$1 ORDER BY role,login', [id])).rows;
 });
 app.post('/api/projects/:projectId/members', async request => {
+  if (config.trial) throw new AppError(403, '请通过试用评审邀请添加评审人。');
   const { id } = await project(request, 'owner');
   const { login } = z.object({ login: text(160) }).parse(request.body);
   if (login === request.login) throw new AppError(400, '请填写另一个 Tailscale 账号名。');
@@ -158,13 +169,13 @@ const upload = z.object({ operationId: identifier, filename: text(230), folder: 
 const path = '/api/projects/:projectId/assets/:assetId';
 const versionPath = path + '/versions/:versionId';
 
-app.post('/api/projects/:projectId/assets', { bodyLimit: maxImageBytes }, async (request, reply) => {
+app.post('/api/projects/:projectId/assets', { bodyLimit: uploadLimit }, async (request, reply) => {
   const { id } = await project(request, 'owner');
   const input = upload.parse(request.query);
   if (!Buffer.isBuffer(request.body)) throw new AppError(400, '缺少图片内容。');
   return reply.code(201).send(await saveImage(db, files, { ...input, projectId: id, actor: request.login, bytes: request.body, autoTag: Boolean(config.vision) }));
 });
-app.post(path + '/versions', { bodyLimit: maxImageBytes }, async (request, reply) => {
+app.post(path + '/versions', { bodyLimit: uploadLimit }, async (request, reply) => {
   const { id } = await project(request, 'owner');
   const { baseVersionId, ...input } = upload.extend({ baseVersionId: identifier }).parse(request.query);
   if (!Buffer.isBuffer(request.body)) throw new AppError(400, '缺少图片内容。');
@@ -334,14 +345,14 @@ function packageBody(request: FastifyRequest) {
   if (!Buffer.isBuffer(request.body) || request.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/zip') {
     throw new AppError(415, '请选择 GameSparker 交付 ZIP。');
   }
-  return readAssetPackage(request.body);
+  return config.trial ? readAssetPackage(request.body, trialPackageBytes, trialUploadBytes) : readAssetPackage(request.body);
 }
-app.post(packagePath + '/check', { bodyLimit: maxPackageInputBytes }, async request => {
+app.post(packagePath + '/check', { bodyLimit: packageLimit }, async request => {
   const { id } = await project(request, 'owner');
   const { folder } = packageQuery.parse(request.query);
   return planAssetPackage(db, id, folder, await packageBody(request));
 });
-app.post(packagePath, { bodyLimit: maxPackageInputBytes }, async (request, reply) => {
+app.post(packagePath, { bodyLimit: packageLimit }, async (request, reply) => {
   const { id } = await project(request, 'owner');
   const { folder, operationId, confirmation } = packageQuery.extend({ operationId: identifier, confirmation: z.string().regex(/^[a-f0-9]{64}$/) }).parse(request.query);
   return reply.code(201).send(await importAssetPackage(db, files, id, request.login, await packageBody(request), folder, operationId, confirmation, Boolean(config.vision)));
@@ -359,9 +370,15 @@ app.get(deliveriesPath + '/:deliveryId/zip', async (request, reply) => {
 app.post(deliveriesPath + '/:deliveryId/verify', async request => verifyDelivery(db, files, config,
   (await project(request, 'owner')).id, idParam(request, 'deliveryId')));
 
+if (config.trial) trialRoutes(app, db, files, config);
 await app.register(staticFiles, { root: fileURLToPath(new URL('../dist/', import.meta.url)) });
 await agents.start();
 const stopTags = config.vision ? await startTagWorker(db, files, config.vision, report) : null;
-app.addHook('onClose', async () => { await Promise.all([agents.stop(), stopTags?.()]); await db.end(); });
+const stopTrial = config.trial ? startTrialSweep(db, files, agents, report) : undefined;
+app.addHook('onClose', async () => {
+  await Promise.all([agents.stop(), stopTags?.(), stopTrial?.()]);
+  releaseTrialWorker?.();
+  await db.end();
+});
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void app.close(); });
 await app.listen({ host: config.host, port: config.port });

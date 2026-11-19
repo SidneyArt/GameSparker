@@ -68,6 +68,10 @@ test('an agent sees the pinned object and must revalidate a changed candidate', 
     assert.equal(mismatch.matched, false);
     assert.equal(mismatch.width, 32);
     assert.equal(await stage.candidate(), null);
+    const changedTarget = await (await AgentStage.load(stage.directory)).validate(32, 32, false);
+    assert.equal(changedTarget.matched, false);
+    assert.equal(changedTarget.expected?.width, 64);
+    assert.equal(await stage.candidate(), null);
     await stage.resize(versionId, 64, 64, 4);
     assert.equal((await stage.validate(64, 64, true)).matched, true);
     assert.equal((await stage.candidate())?.height, 64);

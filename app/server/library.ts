@@ -4,6 +4,7 @@ import { basename, extname } from 'node:path';
 import { z } from 'zod';
 import type pg from 'pg';
 import type { Asset, Comment, Gallery, ImportedPackage, Project, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
+import { trialExampleFilename } from '../shared/contracts.ts';
 import { requireProject } from './access.ts';
 import { planAssetPackage } from './asset-package.ts';
 import type { AssetPackage } from './asset-package.ts';
@@ -12,6 +13,7 @@ import { transaction } from './database.ts';
 import type { Executor } from './database.ts';
 import { inspectImage, sha256 } from './files.ts';
 import type { FileObjects, ImageObject } from './files.ts';
+import { requireTrialVersions, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
 
 export const identifier = z.uuid();
 export const folderPath = z.string().max(160).regex(/^(?:[a-z0-9][a-z0-9_]*(?:\/[a-z0-9][a-z0-9_]*)*)?$/, '目录请使用小写英文、数字和下划线。');
@@ -30,6 +32,11 @@ const tutorialPngs = [
   ['fire_01.png', '火焰特效', 'source/vfx', ['像素画', '透明背景', '特效']],
   ['dust_01.png', '扬尘特效', 'source/vfx', ['像素画', '透明背景', '特效']],
 ] as const;
+const trialTutorialPngs = [
+  [trialExampleFilename, '路标晶石', 'source/icons', ['像素画', '透明背景', '道具', '图标']],
+  ['trail_ember.png', '营火余烬', 'source/vfx', ['像素画', '透明背景', '特效']],
+  ['forest_leaf.png', '林地羽叶', 'source/icons', ['像素画', '透明背景', '道具']],
+] as const;
 
 export async function projectsFor(db: Executor, login: string) {
   return (await db.query<Project>(`SELECT p.id, p.name, p.tutorial, m.role, p.created_at AS "createdAt"
@@ -37,37 +44,50 @@ export async function projectsFor(db: Executor, login: string) {
     ORDER BY p.tutorial DESC, p.created_at DESC`, [login])).rows;
 }
 
-export async function createProject(pool: pg.Pool, files: FileObjects, login: string, name: string, quota: number, tutorial = false) {
+async function tutorialImages(trial: boolean) {
+  if (trial) return Promise.all(trialTutorialPngs.map(async ([filename, label, folder, names]) => {
+    const bytes = await readFile(new URL('../examples/' + filename, import.meta.url));
+    return { object: await inspectImage(bytes), bytes, filename, label, folder, names };
+  }));
   const fixtureUrl = new URL('../../test-projects/tiny-swords/catalog.json', import.meta.url);
-  const examples = tutorial ? await Promise.all(tutorialPngs.map(async ([filename, label, folder, names]) => {
-    const catalog = JSON.parse(await readFile(fixtureUrl, 'utf8')) as { assets: { localFile: { name: string; url: string } }[] };
+  const catalog = JSON.parse(await readFile(fixtureUrl, 'utf8')) as { assets: { localFile: { name: string; url: string } }[] };
+  return Promise.all(tutorialPngs.map(async ([filename, label, folder, names]) => {
     const sample = catalog.assets.find(asset => asset.localFile.name.toLowerCase() === filename);
     if (!sample) throw new Error(`Tutorial image ${filename} is missing.`);
     const bytes = await readFile(new URL(sample.localFile.url, fixtureUrl));
     const object = await inspectImage(bytes);
-    await files.write(object, bytes);
-    return { object, filename, label, folder, names };
-  })) : [];
-  return transaction(pool, async db => {
-    if (tutorial) {
-      await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`tutorial:${login}`]);
-      const existing = (await projectsFor(db, login)).find(project => project.tutorial);
-      if (existing) return existing;
-    }
-    const id = randomUUID();
-    await db.query('INSERT INTO projects (id,name,created_by,tutorial,quota_bytes) VALUES ($1,$2,$3,$4,$5)', [id, name, login, tutorial, quota]);
-    await db.query("INSERT INTO project_members (project_id,login,role) VALUES ($1,$2,'owner')", [id, login]);
-    for (const [tag, group] of defaultTags) {
-      await db.query('INSERT INTO tags (id,project_id,name,group_name) VALUES ($1,$2,$3,$4)', [randomUUID(), id, tag, group]);
-    }
-    for (const sample of examples) {
-      await recordObject(db, sample.object);
-      const ref = await insertInitial(db, id, login, sample.label, sample.folder, sample.filename, sample.object.sha256, false, true);
-      await db.query(`INSERT INTO asset_tags (asset_id,tag_id)
-        SELECT $1,id FROM tags WHERE project_id=$2 AND name=ANY($3::text[])`, [ref.assetId, id, sample.names]);
-    }
-    return requireProject(db, id, login);
-  });
+    return { object, bytes, filename, label, folder, names };
+  }));
+}
+
+export async function createProjectRecord(db: Executor, files: FileObjects, login: string, name: string, quota: number, tutorial: boolean) {
+  if (tutorial) {
+    await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`tutorial:${login}`]);
+    const existing = (await projectsFor(db, login)).find(project => project.tutorial);
+    if (existing) return existing;
+  }
+  const examples = tutorial ? await tutorialImages(files.trial) : [];
+  if (examples.reduce((bytes, item) => bytes + item.object.bytes, 0) > quota) throw new AppError(409, '项目额度不足以放入示例素材。');
+  await files.lockWrites(db);
+  const id = randomUUID();
+  await db.query('INSERT INTO projects (id,name,created_by,tutorial,quota_bytes) VALUES ($1,$2,$3,$4,$5)', [id, name, login, tutorial, quota]);
+  await db.query("INSERT INTO project_members (project_id,login,role) VALUES ($1,$2,'owner')", [id, login]);
+  for (const [tag, group] of defaultTags) {
+    await db.query('INSERT INTO tags (id,project_id,name,group_name) VALUES ($1,$2,$3,$4)', [randomUUID(), id, tag, group]);
+  }
+  for (const sample of examples) {
+    await files.write(sample.object, sample.bytes);
+    await recordObject(db, sample.object);
+    if (files.trial) await db.query('INSERT INTO trial_baseline_objects(sha256) VALUES ($1) ON CONFLICT DO NOTHING', [sample.object.sha256]);
+    const ref = await insertInitial(db, id, login, sample.label, sample.folder, sample.filename, sample.object.sha256, false, true);
+    await db.query(`INSERT INTO asset_tags (asset_id,tag_id)
+      SELECT $1,id FROM tags WHERE project_id=$2 AND name=ANY($3::text[])`, [ref.assetId, id, sample.names]);
+  }
+  return requireProject(db, id, login);
+}
+
+export async function createProject(pool: pg.Pool, files: FileObjects, login: string, name: string, quota: number, tutorial = false) {
+  return transaction(pool, db => createProjectRecord(db, files, login, name, quota, tutorial));
 }
 
 export async function listTags(db: Executor, projectId: string) {
@@ -144,8 +164,7 @@ export async function gallery(db: Executor, projectId: string): Promise<Gallery>
   };
 }
 
-const usedBytes = `COALESCE((SELECT SUM(f.bytes) FROM file_objects f WHERE EXISTS (
-  SELECT 1 FROM asset_versions v JOIN assets a ON a.id=v.asset_id WHERE v.sha256=f.sha256 AND a.project_id=$1)),0)`;
+const usedBytes = `${versionObjectBytes} + ${reservedStageBytes}`;
 
 async function checkQuota(db: Executor, projectId: string, object: ImageObject) {
   const row = (await db.query<{ limit: number; used: number; already: boolean }>(`SELECT quota_bytes::float8 AS limit,
@@ -208,6 +227,7 @@ export async function saveImage(pool: pg.Pool, files: FileObjects, input: Upload
         JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND v.sha256=$2 LIMIT 1`, [input.projectId, object.sha256])).rows[0];
     }
     const deduplicated = Boolean(ref);
+    if (files.trial) await requireTrialVersions(db, input.projectId, deduplicated ? 0 : 1);
     if (!ref) {
       const base = input.base;
       let ordinal = 1;
@@ -218,6 +238,7 @@ export async function saveImage(pool: pg.Pool, files: FileObjects, input: Upload
         if (base.versionId !== current.id) throw new AppError(409, '素材已有更新。请查看最新版本后，重新确认基础版本。');
         ordinal = current.ordinal + 1;
       }
+      await files.lockWrites(db);
       await files.write(object, input.bytes);
       await recordObject(db, object);
       if (base) {
@@ -264,6 +285,8 @@ export async function importAssetPackage(pool: pg.Pool, files: FileObjects, proj
     for (const { sha256 } of stored.rows) objects.delete(sha256);
     const extra = [...objects.values()].reduce((sum, object) => sum + object.bytes, 0);
     if (quota.used + extra > quota.limit) throw new AppError(409, '项目空间不足，无法导入整份交付包。');
+    if (files.trial) await requireTrialVersions(db, projectId, bundle.entries.length);
+    await files.lockWrites(db);
 
     const drafts: ImportedPackage['drafts'] = [];
     for (const [index, entry] of bundle.entries.entries()) {

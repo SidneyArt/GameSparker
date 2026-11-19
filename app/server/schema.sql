@@ -195,3 +195,35 @@ CREATE TABLE IF NOT EXISTS deliveries (
 
 ALTER TABLE reviews ADD COLUMN IF NOT EXISTS delivery_id uuid REFERENCES deliveries(id) ON DELETE SET NULL;
 ALTER TABLE reviews ADD COLUMN IF NOT EXISTS delivery_error text;
+
+CREATE TABLE IF NOT EXISTS trial_workspaces (
+  id uuid PRIMARY KEY,
+  project_id uuid UNIQUE REFERENCES projects(id) ON DELETE SET NULL,
+  owner_key text NOT NULL UNIQUE,
+  reviewer_key text UNIQUE,
+  invite_key text UNIQUE,
+  join_id uuid,
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','expired_readonly','cleanup_pending','reclaiming','reclaimed')),
+  expires_at timestamptz NOT NULL,
+  export_until timestamptz NOT NULL CHECK (export_until > expires_at),
+  version_limit integer NOT NULL CHECK (version_limit > 0),
+  model_limit integer NOT NULL CHECK (model_limit > 0),
+  cleanup_files jsonb NOT NULL DEFAULT '{"runs":[],"objects":[]}',
+  cleanup_after timestamptz,
+  reclaimed_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS trial_workspaces_cleanup ON trial_workspaces (status,export_until,cleanup_after);
+
+CREATE TABLE IF NOT EXISTS trial_model_calls (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  run_id uuid REFERENCES agent_runs(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('pi','translation','image','tag')),
+  started_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS trial_calls_by_project ON trial_model_calls(project_id,run_id);
+
+CREATE TABLE IF NOT EXISTS trial_baseline_objects (
+  sha256 text PRIMARY KEY REFERENCES file_objects(sha256)
+);
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS stage_bytes bigint NOT NULL DEFAULT 0 CHECK (stage_bytes >= 0);

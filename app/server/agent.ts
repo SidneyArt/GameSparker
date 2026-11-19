@@ -10,10 +10,12 @@ import { transaction } from './database.ts';
 import { saveImage, snapshotReferences } from './library.ts';
 import { originalImageName, sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
-import { AgentStage, turnPrompt } from './agent-stage.ts';
+import { AgentStage, stageSize, turnPrompt } from './agent-stage.ts';
 import { probeCodex, runCodex } from './acp.ts';
 import { runImageTask } from './image-task.ts';
 import { runPi } from './pi.ts';
+import { chargeTrialModel, reserveTrialRun } from './trial-budget.ts';
+import type { ModelCallKind } from './trial-budget.ts';
 
 const localReferenceLimit = 'DGX3 本机 Agent 每轮支持一张原图引用。';
 const conversationFields = 'id,title,runner,draft,archived,updated_at AS "updatedAt"';
@@ -57,6 +59,7 @@ function languageModel(config: Config, runner: Runner) {
 export async function enqueueRun(pool: pg.Pool, projectId: string, login: string, conversationId: string, id: string,
   prompt: string, references: Reference[], imageTask: ImageTask | undefined, config: Config) {
   return transaction(pool, async db => {
+    if (config.trial) await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
     const conversation = (await db.query<Conversation>(`SELECT ${conversationFields} FROM conversations WHERE id=$1 AND login=$2 AND project_id=$3 FOR UPDATE`,
       [conversationId, login, projectId])).rows[0];
     if (!conversation) throw new AppError(404, '找不到该会话。');
@@ -88,15 +91,16 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       throw new AppError(409, '会话中的任务还在执行。');
     }
     const snapshot = await snapshotReferences(db, projectId, references);
-    await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task)
-      VALUES ($1,$2,$3,'queued',$4,$5,$6)`, [id, conversationId, conversation.runner, prompt, JSON.stringify(snapshot), imageTask]);
+    const stageBytes = config.trial ? await reserveTrialRun(db, projectId, snapshot) : 0;
+    await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes)
+      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7)`, [id, conversationId, conversation.runner, prompt, JSON.stringify(snapshot), imageTask, stageBytes]);
     await db.query("UPDATE conversations SET draft='',title=(CASE WHEN title='新会话' THEN $2 ELSE title END),updated_at=now() WHERE id=$1",
       [conversationId, [...prompt].slice(0, 24).join('')]);
     return getRun(db, projectId, login, id);
   });
 }
 
-interface WorkItem extends AgentRun { projectId: string; login: string }
+interface WorkItem extends AgentRun { projectId: string; login: string; expiresAt: Date | null; stageBytes: number }
 
 export class AgentWorker {
   readonly db: pg.Pool;
@@ -116,9 +120,14 @@ export class AgentWorker {
   }
 
   directory(id: string) { return join(this.config.dataDir, 'agent-runs', id); }
+  isActive(id: string) { return this.active.has(id); }
 
   async start() {
     await this.db.query("UPDATE agent_runs SET state='failed',error='服务重启中断了任务。请重新发送。',updated_at=now() WHERE state='running'");
+    if (this.config.trial) {
+      const interrupted = await this.db.query<{ id: string }>("SELECT id FROM agent_runs WHERE stage_bytes>0 AND state<>'queued'");
+      for (const { id } of interrupted.rows) await this.measureStage(id);
+    }
     const poll = () => {
       this.work = this.executeNext().catch(this.onError).finally(() => {
         if (!this.stopping) this.timer = setTimeout(poll, 500);
@@ -135,8 +144,13 @@ export class AgentWorker {
   }
 
   async cancel(id: string) {
-    await this.db.query("UPDATE agent_runs SET state='cancelled',updated_at=now() WHERE id=$1 AND state IN ('queued','running')", [id]);
+    await this.db.query(`UPDATE agent_runs SET state='cancelled',updated_at=now(),
+      stage_bytes=CASE WHEN state='queued' THEN 0 ELSE stage_bytes END WHERE id=$1 AND state IN ('queued','running')`, [id]);
     this.active.get(id)?.abort();
+  }
+
+  private async measureStage(id: string) {
+    await this.db.query('UPDATE agent_runs SET stage_bytes=$2 WHERE id=$1', [id, await stageSize(this.directory(id))]);
   }
 
   async probe() {
@@ -185,13 +199,21 @@ export class AgentWorker {
   private async executeNext() {
     if (this.stopping) return;
     const item = (await this.db.query<WorkItem>(`WITH next AS (
-      SELECT id FROM agent_runs WHERE state='queued' ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1
-    ) UPDATE agent_runs r SET state='running',updated_at=now() FROM next,conversations c
-      WHERE r.id=next.id AND c.id=r.conversation_id RETURNING ${runFields}, c.project_id AS "projectId",c.login`)).rows[0];
+      SELECT r.id FROM agent_runs r JOIN conversations c ON c.id=r.conversation_id
+      LEFT JOIN trial_workspaces t ON t.project_id=c.project_id
+      WHERE r.state='queued' AND (t.id IS NULL OR (t.status='active' AND t.expires_at>clock_timestamp()))
+      ORDER BY r.created_at FOR UPDATE OF r SKIP LOCKED LIMIT 1
+    ) UPDATE agent_runs r SET state='running',updated_at=now() FROM next,
+      conversations c LEFT JOIN trial_workspaces t ON t.project_id=c.project_id
+      WHERE r.id=next.id AND c.id=r.conversation_id
+      RETURNING ${runFields},c.project_id AS "projectId",c.login,t.expires_at AS "expiresAt",r.stage_bytes::float8 AS "stageBytes"`)).rows[0];
     if (!item) return;
     const controller = new AbortController();
     this.active.set(item.id, controller);
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(item.imageTask ? 360_000 : 180_000)]);
+    const duration = item.imageTask ? 360_000 : 180_000;
+    const expires = item.expiresAt?.getTime();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(expires ? Math.max(0, Math.min(duration, expires - Date.now())) : duration)]);
+    const charge = this.config.trial ? (kind: ModelCallKind) => chargeTrialModel(this.db, item.projectId, kind, item.id) : undefined;
     let answer = '', tools: ToolEvent[] = [], status: 'succeeded' | 'failed' | 'cancelled' = 'succeeded', error: string | null = null;
     let candidate: Candidate | null = null, pending = Promise.resolve(), nextUpdateAt = 0;
     const flush = (force = false) => {
@@ -205,7 +227,7 @@ export class AgentWorker {
     try {
       if (this.stopping || (await getRun(this.db, item.projectId, item.login, item.id)).status !== 'running') controller.abort();
       signal.throwIfAborted();
-      const stage = await AgentStage.prepare(this.directory(item.id), item.references, this.files);
+      const stage = await AgentStage.prepare(this.directory(item.id), item.references, this.files, this.config.trial ? item.stageBytes : undefined);
       const sink = {
         text(delta: string) { answer = (answer + delta).slice(0, 60_000); flush(); },
         tool(event: ToolEvent) { if (tools.length < 120) tools.push(event); flush(true); },
@@ -213,7 +235,7 @@ export class AgentWorker {
       if (item.imageTask) {
         await runImageTask(this.config, item.imageTask, item.prompt, stage, `/api/projects/${item.projectId}/runs/${item.id}/original`, signal, sink, async image => {
           await this.db.query("UPDATE agent_runs SET image_generation=$2,model=$3 WHERE id=$1 AND state='running'", [item.id, image, image.model]);
-        });
+        }, charge);
       } else {
         const model = languageModel(this.config, item.runner);
         const compact = Boolean(model?.maxReferences);
@@ -225,7 +247,7 @@ export class AgentWorker {
         const prompt = turnPrompt(item.prompt, item.references, history);
         if (model) {
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, model.model]);
-          await runPi(model, stage, prompt, signal, sink);
+          await runPi(model, stage, prompt, signal, sink, charge);
         } else if (item.runner === 'codex') {
           if (!this.config.codexAcp) throw new AppError(503, '单机模式已关闭 Codex ACP。');
           await runCodex(this.config, stage, prompt, signal, sink);
@@ -234,14 +256,16 @@ export class AgentWorker {
       signal.throwIfAborted();
       const report = await stage.candidate();
       if (report) candidate = { ...report, fileUrl: `/api/projects/${item.projectId}/runs/${item.id}/candidate` };
+      if (!candidate && await stage.hasOutput()) throw new AppError(422, '候选未通过本轮规格检查。请查看工具记录后重试。');
       if (!answer && !candidate) throw new Error('Agent finished without a reply or a verified candidate.');
     } catch (cause) {
       status = controller.signal.aborted ? 'cancelled' : 'failed';
-      error = status === 'cancelled' ? null : signal.aborted ? 'Agent 达到运行时限。' :
+      error = status === 'cancelled' ? null : expires && Date.now() >= expires ? '试用已到期，任务已停止。' : signal.aborted ? 'Agent 达到运行时限。' :
         cause instanceof AppError ? cause.message : 'Agent 未完成请求。请检查运行状态后重试。';
       if (status === 'failed') this.onError(cause);
     } finally {
       await pending;
+      if (this.config.trial) await this.measureStage(item.id).catch(this.onError);
       await this.db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,updated_at=now()
         WHERE id=$1 AND state='running'`, [item.id, status, answer, JSON.stringify(tools), candidate, error]);
       this.active.delete(item.id);

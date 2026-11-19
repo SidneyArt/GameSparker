@@ -3,6 +3,7 @@ import { link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { AppError } from './config.ts';
+import type { Executor } from './database.ts';
 
 export const maxImageBytes = 24 * 1024 ** 2;
 export const originalImageName = (attempt?: number) => attempt ? 'original-image-' + attempt : 'original-image';
@@ -45,8 +46,16 @@ export async function inspectImage(buffer: Buffer): Promise<ImageObject> {
 
 export class FileObjects {
   readonly root: string;
+  readonly trial: boolean;
 
-  constructor(root: string) { this.root = root; }
+  constructor(root: string, trial = false) {
+    this.root = root;
+    this.trial = trial;
+  }
+
+  async lockWrites(db: Executor) {
+    if (this.trial) await db.query("SELECT pg_advisory_xact_lock(hashtext('gamesparker-trial-file-objects'))");
+  }
 
   path(digest: string) {
     if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('Invalid file object digest.');

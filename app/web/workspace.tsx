@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { Asset, Comment, Gallery, ImportedPackage, PackagePlan, Project, Reference, Region, Runner, Version } from '../shared/contracts.ts';
+import type { Asset, Comment, Gallery, ImportedPackage, PackagePlan, Project, Reference, Region, Runner, TrialStatus, Version } from '../shared/contracts.ts';
+import { trialExampleFilename } from '../shared/contracts.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { AgentPanel } from './agent-panel.tsx';
 import type { AgentSessionControls, ComposerReference, ComposerSuggestion } from './agent-panel.tsx';
@@ -10,6 +11,7 @@ import { Brand } from './brand.tsx';
 import { AssetBrowser, AssetDirectory, assetStateLabel, blankFilters, hasAssetFilters, matchesAsset, useColorFilter } from './asset-browser.tsx';
 import type { AssetFilters, AssetLayout, AssetScope } from './asset-browser.tsx';
 import { Icon, PanelResize, ToolPopover, useViewportWidth } from './workspace-chrome.tsx';
+import { TrialFooter } from './trial.tsx';
 
 interface Props {
   project: Project;
@@ -19,6 +21,7 @@ interface Props {
   create(): void;
   help(): void;
   canCreate: boolean;
+  trial?: TrialStatus;
 }
 
 const empty: Gallery = { assets: [], tags: [], folders: [], quota: { limit: 1, used: 0 } };
@@ -30,7 +33,7 @@ const loadWidth = (panel: string) => Number(localStorage.getItem('gamesparker-ui
 const storeWidth = (panel: string, width: number) => localStorage.setItem('gamesparker-ui-width:' + panel, String(width));
 const fitWidth = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
-export function Workspace({ project, projects, runner, choose, create, help, canCreate }: Props) {
+export function Workspace({ project, projects, runner, choose, create, help, canCreate, trial }: Props) {
   const [gallery, setGallery] = useState<Gallery>(empty);
   const [view, setView] = useState<'assets' | 'reviews' | 'delivery'>('assets');
   const [reviewFocus, setReviewFocus] = useState<string>();
@@ -76,6 +79,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
   const [formText, setFormText] = useState('');
   const [formAux, setFormAux] = useState('');
   const [members, setMembers] = useState<{ login: string; role: string }[]>([]);
+  const [reviewInvite, setReviewInvite] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -114,7 +118,8 @@ export function Workspace({ project, projects, runner, choose, create, help, can
   const version = asset?.latest.id === selection?.versionId ? asset?.latest : versions.find(item => item.id === selection?.versionId);
   const assetPath = asset && `${prefix}/assets/${asset.id}`;
   const versionPath = version && `${assetPath}/versions/${version.id}`;
-  const editable = project.role === 'owner';
+  const readOnly = Boolean(trial && trial.state !== 'active');
+  const editable = project.role === 'owner' && !readOnly;
   const waiting = gallery.assets.some(item => item.tagStatus === 'queued' || item.tagStatus === 'running');
 
   async function refresh() { const next = await api<Gallery>(prefix + '/gallery'); setGallery(next); return next; }
@@ -173,10 +178,17 @@ export function Workspace({ project, projects, runner, choose, create, help, can
     if (isLibrary && assetScroll.current) assetScroll.current.scrollTop = previousScroll.current;
   }, [isLibrary]);
   function attach(ref: ComposerReference) {
+    if (!editable) return;
+    if (trial && refs.length && refs[0].versionId !== ref.versionId) {
+      setNotice('试用每轮可引用一张素材。请先移除当前引用。');
+      showAgent(); setHistory(false);
+      return;
+    }
     showAgent(); setHistory(false);
     setRefs(old => old.some(item => item.versionId === ref.versionId) || old.length >= 6 ? old : [...old, ref]);
   }
   async function attachRef(ref: Reference) {
+    if (!editable) return;
     const item = gallery.assets.find(entry => entry.id === ref.assetId);
     if (!item) return;
     const source = `/projects/${project.id}/assets/${ref.assetId}/versions`;
@@ -228,7 +240,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
   }
 
   async function confirmPackage() {
-    if (!packageImport || busy) return;
+    if (!packageImport || busy || !editable) return;
     const { file, plan, operation } = packageImport;
     await perform(async () => {
       const params = new URLSearchParams({ folder: plan.folder, confirmation: plan.confirmation, operationId: operation });
@@ -261,6 +273,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
     void refresh().catch(cause => setError(describeError(cause)));
   }
   async function saveDialog() {
+    if (!editable) return;
     await perform(async () => {
       if (pane === 'folder') await api(prefix + '/folders', json('POST', { folder: [folder, formText.trim()].filter(Boolean).join('/') }));
       if (pane === 'tags') await api(prefix + '/tags', json('POST', { name: formText, group: formAux || '用途' }));
@@ -271,12 +284,21 @@ export function Workspace({ project, projects, runner, choose, create, help, can
     });
   }
   function openReview() {
+    if (!editable) return;
     void api<typeof members>(prefix + '/members').then(rows => { setMembers(rows.filter(member => member.role === 'reviewer')); newDialog('review'); })
       .catch(cause => setError(describeError(cause)));
   }
+  async function inviteReviewer() {
+    if (!trial || !editable || busy) return;
+    newDialog('projects');
+    await perform(async () => {
+      const result = await api<{ invite: string }>('/trial/review-invite', json('POST', {}));
+      setReviewInvite(location.origin + '/#review=' + result.invite);
+    });
+  }
   function locate(id: string) { setTab('comments'); showDetails(); setHighlight(id); setTimeout(() => reviewRow.current?.scrollIntoView({ block: 'nearest' }), 0); }
   async function saveComment() {
-    if (!versionPath || !feedback.trim()) return;
+    if (!versionPath || !feedback.trim() || readOnly) return;
     const url = versionPath;
     await perform(async () => {
       const note = await api<Comment>(url + '/comments', json('POST', { text: feedback, region }));
@@ -325,14 +347,14 @@ export function Workspace({ project, projects, runner, choose, create, help, can
     const inFolder = folder === null || item.folder === folder || (searching && (!folder || item.folder.startsWith(folder + '/')));
     return inFolder && matchesAsset(item, filters, query.trim().toLowerCase());
   }), [baseAssets, filters, folder, query, searching]);
-  const { rows: visible, pending: palettePending, failures: paletteFailures } = useColorFilter(candidates, filters.color);
+  const { rows: visible, pending: palettePending, failures: paletteFailures } = useColorFilter(candidates, filters.color, trial ? 1 : 4);
   const childFolders = folder === null || searching ? [] : gallery.folders.filter(item => item && item.split('/').slice(0, -1).join('/') === folder);
   const browseAssets = previewFromReview ? [] : visible.some(item => item.id === asset?.id) ? visible : baseAssets;
   const previewIndex = browseAssets.findIndex(item => item.id === asset?.id);
   const assetBefore = previewIndex > 0 ? browseAssets[previewIndex - 1] : undefined;
   const assetAfter = previewIndex >= 0 ? browseAssets[previewIndex + 1] : undefined;
   const showBackdrop = (agentCompact && agentDrawer) || (directoryVisible && !directoryDocked) || (detailCompact && detailsVisible);
-  const shellClasses = ['workspace', agentDocked && 'agent-docked', agentVisible && 'agent-visible', detailsDocked && 'details-docked',
+  const shellClasses = ['workspace', trial && 'trial-workspace', agentDocked && 'agent-docked', agentVisible && 'agent-visible', detailsDocked && 'details-docked',
     detailsVisible && 'details-visible', directoryDocked && 'directory-docked', directoryVisible && 'directory-visible',
     !agentDocked && !directoryDocked && 'topbar-stacked', resizing && 'panel-resizing'].filter(Boolean).join(' ');
 
@@ -352,8 +374,8 @@ export function Workspace({ project, projects, runner, choose, create, help, can
           onClick={() => { showAgent(); agentControls.current?.newSession(); }}><Icon name="plus" /></button>
       </div>
       <div className="rail-footer">
-        <button className="plain-icon" aria-label="运行配置" title="运行配置" onClick={help}><Icon name="settings" /></button>
-        <button className="account-avatar" aria-label="项目与成员" title="项目与成员" onClick={() => newDialog('projects')}>{editable ? '管' : '评'}</button>
+        {!trial && <button className="plain-icon" aria-label="运行配置" title="运行配置" onClick={help}><Icon name="settings" /></button>}
+        <button className="account-avatar" aria-label="项目与成员" title="项目与成员" onClick={() => newDialog('projects')}>{project.role === 'reviewer' ? '评' : trial ? '访' : '管'}</button>
       </div>
     </aside>
     <header className="topbar" aria-label="项目工具栏">
@@ -364,7 +386,8 @@ export function Workspace({ project, projects, runner, choose, create, help, can
             onClick={() => { close(); choose(item.id); }}><Icon name="folder" /><span className="truncate">{item.name}</span>
             {item.id === project.id && <Icon name="check" className="edge" />}</button>)}</div>
           {canCreate && <button onClick={() => { close(); create(); }}><Icon name="plus" />新建工程</button>}
-          {editable && <button onClick={() => { close(); newDialog('member'); }}><Icon name="team" />添加评审人</button>}
+          {editable && <button onClick={() => { close(); if (trial) void inviteReviewer(); else newDialog('member'); }}>
+            <Icon name="team" />{trial ? '生成评审邀请' : '添加评审人'}</button>}
         </>}</ToolPopover>
       </div>
       <nav className="workspace-tabs" aria-label="工作区页面">
@@ -389,7 +412,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
       </nav>
     </header>
     <AgentPanel project={project} defaultRunner={runner} references={refs} selected={selected} onReference={attach} controls={agentControls}
-      hidden={!agentVisible} history={history} setHistory={setHistory}
+      hidden={!agentVisible} history={history} setHistory={setHistory} readOnly={readOnly} trial={Boolean(trial)}
       resizer={agentDocked && <PanelResize side="agent" width={agentSize} min={280} max={maxAgent}
         update={setAgentWidth} commit={width => storeWidth('agent', width)} onDragging={setResizing} />}
       onRemove={id => setRefs(items => items.filter(item => item.versionId !== id))} onInspect={ref => open(ref, true, 'comments')}
@@ -408,11 +431,11 @@ export function Workspace({ project, projects, runner, choose, create, help, can
       onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); void importImages(Array.from(event.dataTransfer.files)); } }}>
       {error && !packageImport && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
       {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
-      {tour > 0 && <div className="tour" role="region" aria-label="示例工程引导">
+      {tour > 0 && editable && <div className="tour" role="region" aria-label="示例工程引导">
         <strong>{['预览一张素材', '交给 Agent', '检查 Godot 交付'][tour - 1]}</strong>
-        <span>{['打开购物车图标，查看源文件与版本。', '将图标固定到会话，试做透明道具。', '已入库的素材可以生成 ZIP，并在 DGX3 检查导入。'][tour - 1]}</span>
+        <span>{[trial ? '打开路标晶石，查看源文件与版本。' : '打开购物车图标，查看源文件与版本。', '将图标固定到会话，试做透明道具。', '已入库的素材可以生成 ZIP，并在 DGX3 检查导入。'][tour - 1]}</span>
         <button onClick={() => {
-          const sample = gallery.assets.find(item => item.latest.filename === 'regular_07.png');
+          const sample = gallery.assets.find(item => item.latest.filename === (trial ? trialExampleFilename : 'regular_07.png'));
           if (tour === 1 && sample) pick(sample, true);
           if (tour === 2 && sample) { void attachRef({ assetId: sample.id, versionId: sample.latest.id }); suggest({ id: operationId(), text: spritePrompt }); }
           if (tour === 3) { navigate('delivery'); localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }
@@ -421,9 +444,9 @@ export function Workspace({ project, projects, runner, choose, create, help, can
         <button aria-label="结束引导" onClick={() => { localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }}>×</button>
       </div>}
       <div className="workspace-scene" key={view === 'assets' ? (large ? 'preview' : 'library') : view}>
-      {view === 'reviews' ? <Reviews project={project} focusId={reviewFocus} detailTarget={reviewDetail} onShowDetails={showDetails}
+      {view === 'reviews' ? <Reviews project={project} focusId={reviewFocus} detailTarget={reviewDetail} onShowDetails={showDetails} readOnly={readOnly}
         onInspect={ref => open(ref, true, 'comments')} onDelivery={showDelivery} onRequestReview={canConfirm ? openReview : undefined} />
-        : view === 'delivery' ? <Deliveries project={project} assets={gallery.assets} focusId={deliveryFocus}
+        : view === 'delivery' ? <Deliveries project={project} assets={gallery.assets} focusId={deliveryFocus} readOnly={readOnly}
           onImport={editable ? () => packageInput.current?.click() : undefined} /> : large ? asset && version ? <>
         <header className="gallery-heading">
           <button className="outline-control" onClick={closePreview}><Icon name="arrow" className="back-arrow" />{previewFromReview ? '返回评审' : '返回资产库'}</button>
@@ -434,7 +457,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
             <button className="outline-control" aria-label="下一个资源" disabled={!assetAfter} onClick={() => assetAfter && pick(assetAfter, true)}><span>下一个资源</span><Icon name="arrow" /></button>
           </div>
         </header>
-        <Preview version={version} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate} region={region}
+        <Preview version={version} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate} region={readOnly ? null : region} readOnly={readOnly}
           onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} comparing={compare} onCompare={setCompare} />
       </> : <p className="empty-note" role="status">正在加载素材…</p>
       : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selection?.assetId}
@@ -501,14 +524,14 @@ export function Workspace({ project, projects, runner, choose, create, help, can
               onPointerEnter={() => comment.region && setHighlight(comment.id)} onPointerLeave={() => setHighlight(null)}>
               <header>{comment.number && <b>{comment.number}</b>}<strong>{comment.author}</strong><small>{comment.resolved ? '已解决' : '待处理'}</small></header><p className="preserve">{comment.text}</p>
               <div className="row">{comment.region && <button className="plain" onClick={() => { setLarge(true); locate(comment.id); }}>定位标记</button>}
-                <button className="plain" onClick={() => void perform(async () => { await api(`${versionPath}/comments/${comment.id}`, json('PATCH', { resolved: !comment.resolved })); setComments(rows => rows.map(row => row.id === comment.id ? { ...row, resolved: !row.resolved } : row)); })}>{comment.resolved ? '重新打开' : '标记已解决'}</button></div>
+                {!readOnly && <button className="plain" onClick={() => void perform(async () => { await api(`${versionPath}/comments/${comment.id}`, json('PATCH', { resolved: !comment.resolved })); setComments(rows => rows.map(row => row.id === comment.id ? { ...row, resolved: !row.resolved } : row)); })}>{comment.resolved ? '重新打开' : '标记已解决'}</button>}</div>
             </div>)}
-            <div className="comment-editor">
+            {!readOnly && <div className="comment-editor">
               <label className="field">{region ? '填写区域意见' : '新增批注 · ' + versionLabel(version)}<textarea aria-label={region ? '区域意见' : '新增批注'}
                 placeholder="给这个版本留意见…" value={feedback} onChange={event => setFeedback(event.target.value)} maxLength={4000} /></label>
               <button className="primary" disabled={!feedback.trim() || busy} onClick={() => void saveComment()}>{region ? '保存标记与意见' : '发送批注'}</button>
               {region && <button onClick={() => setRegion(null)}>取消框选</button>}
-            </div>
+            </div>}
           </>}
           {tab === 'versions' && <>
             <h3>{asset.name}</h3>
@@ -542,8 +565,10 @@ export function Workspace({ project, projects, runner, choose, create, help, can
     </section>
     <button className="workspace-backdrop" aria-label="关闭浮动面板" data-visible={showBackdrop} inert={!showBackdrop}
       onClick={() => { setAgentDrawer(false); setDirectoryDrawer(false); setDetailsDrawer(false); }} />
-    <footer className="statusbar"><span>DGX3 · 私有工作区</span><span className="edge">{fileSize(gallery.quota.used)} / {fileSize(gallery.quota.limit)}</span>
-      <button onClick={help}>首次设置与帮助</button></footer>
+    <footer className="statusbar">{trial ? <TrialFooter trial={trial} projectId={project.id} /> : <>
+      <span>DGX3 · 私有工作区</span><span className="edge">{fileSize(gallery.quota.used)} / {fileSize(gallery.quota.limit)}</span>
+      <button onClick={help}>首次设置与帮助</button>
+    </>}</footer>
     <input ref={uploadInput} type="file" accept="image/png,image/jpeg,image/webp" hidden multiple onChange={event => { void importImages(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
     <input ref={packageInput} type="file" aria-label="选择交付 ZIP" accept=".zip,application/zip" hidden onChange={event => {
       const file = event.target.files?.[0];
@@ -551,7 +576,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
       event.target.value = '';
     }} />
     <input ref={versionInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={event => { if (asset) void importImages(Array.from(event.target.files ?? []), { assetId: asset.id, versionId: asset.latest.id }); event.target.value = ''; }} />
-    {packageImport && <div className="modal-backdrop" onClick={event => { if (!busy && event.currentTarget === event.target) setPackageImport(undefined); }}>
+    {packageImport && editable && <div className="modal-backdrop" onClick={event => { if (!busy && event.currentTarget === event.target) setPackageImport(undefined); }}>
       <section className="modal" role="dialog" aria-modal="true" aria-label="预检交付包">
         <header className="section-heading"><h3>预检交付包</h3><button aria-label="关闭" disabled={busy} onClick={() => setPackageImport(undefined)}>×</button></header>
         <p className="muted">目标目录 {packageImport.plan.folder || '项目根目录'}</p>
@@ -566,17 +591,27 @@ export function Workspace({ project, projects, runner, choose, create, help, can
         </div>
       </section>
     </div>}
-    {pane && <div className="modal-backdrop" onClick={event => { if (event.currentTarget === event.target) setPane(null); }}>
+    {pane && (pane === 'projects' || editable) && <div className="modal-backdrop" onClick={event => { if (event.currentTarget === event.target) setPane(null); }}>
       <section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <header className="section-heading"><h3 id="modal-title">{{ projects: '项目', tags: '新建标签', folder: '新建文件夹', member: '添加评审人', review: '提交评审' }[pane]}</h3><button aria-label="关闭" onClick={() => setPane(null)}>×</button></header>
         {pane === 'projects' ? <>
           <div className="project-options">{projects.map(item => <button key={item.id} data-active={project.id === item.id} onClick={() => { setPane(null); choose(item.id); }}>{item.name}</button>)}</div>
-          {canCreate && <button className="primary" onClick={create}>新建工程</button>}{editable && <button onClick={() => newDialog('member')}>添加评审人</button>}
+          {canCreate && <button className="primary" onClick={create}>新建工程</button>}
+          {editable && (trial
+            ? <button disabled={busy} onClick={() => void inviteReviewer()}>{reviewInvite ? '更新评审邀请' : '生成评审邀请'}</button>
+            : <button onClick={() => newDialog('member')}>添加评审人</button>)}
+          {editable && trial && reviewInvite && <label className="field">评审邀请链接
+            <input readOnly value={reviewInvite} onFocus={event => event.currentTarget.select()} />
+            <small>用另一个浏览器或隐私窗口打开，链接可加入一位评审人。</small>
+          </label>}
+          {error && <p className="error" role="alert">{error}</p>}
         </> : <form onSubmit={event => { event.preventDefault(); void saveDialog(); }}>
           <label className="field">{{ tags: '标签名称', folder: '目录名（小写英文）', member: 'Tailscale 登录名', review: '评审说明' }[pane]}<input value={formText} onChange={event => setFormText(event.target.value)} required /></label>
           {pane === 'tags' && <label className="field">分组<input placeholder="用途" value={formAux} onChange={event => setFormAux(event.target.value)} /></label>}
           {pane === 'review' && <label className="field">评审人<select required value={formAux} onChange={event => setFormAux(event.target.value)}><option value="">选择评审人</option>{members.map(item => <option key={item.login}>{item.login}</option>)}</select>
-            {members.length === 0 && <button type="button" onClick={() => newDialog('member')}>先添加评审人</button>}
+            {members.length === 0 && (trial
+              ? <button type="button" disabled={busy} onClick={() => void inviteReviewer()}>生成评审邀请</button>
+              : <button type="button" onClick={() => newDialog('member')}>先添加评审人</button>)}
           </label>}
           {error && <p className="error" role="alert">{error}</p>}
           <button className="primary" disabled={busy || (pane === 'review' && !formAux)}>确认</button>

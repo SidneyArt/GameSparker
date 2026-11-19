@@ -1,6 +1,4 @@
 import { randomInt } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { z } from 'zod';
 import { iconTemplate } from '../shared/contracts.ts';
 import type { ImageAttempt, ImageGeneration, ImageTask } from '../shared/contracts.ts';
@@ -8,10 +6,11 @@ import type { AgentStage } from './agent-stage.ts';
 import { createCodexImage, decodeImageBytes } from './codex-image.ts';
 import { AppError } from './config.ts';
 import type { Config } from './config.ts';
-import { inspectImage, originalImageName } from './files.ts';
+import { inspectImage } from './files.ts';
 import { prepareIconPng } from './icon.ts';
 import { imagePromptInEnglish } from './model.ts';
 import type { TurnSink } from './pi.ts';
+import type { ChargeModel } from './trial-budget.ts';
 
 export const imageTaskSchema = z.object({
   template: z.literal(iconTemplate.id),
@@ -75,7 +74,7 @@ function localBrief(brief: string, stage: AgentStage) {
 }
 
 export async function runImageTask(config: Config, task: ImageTask, brief: string, stage: AgentStage, fileUrl: string,
-  signal: AbortSignal, sink: TurnSink, record: (image: ImageGeneration) => Promise<void>) {
+  signal: AbortSignal, sink: TurnSink, record: (image: ImageGeneration) => Promise<void>, charge?: ChargeModel) {
   if (task.backend === 'codex' && !config.codexImage) throw new AppError(503, 'Codex Image 未启用。');
   const ref = stage.references[0];
   const source = ref ? { mime: ref.version.mime, bytes: await stage.source(ref.versionId) } : null;
@@ -87,20 +86,24 @@ export async function runImageTask(config: Config, task: ImageTask, brief: strin
   } else {
     const input = localBrief(brief, stage);
     const languageModel = config.piLocal;
-    prompt = languageModel && /[^\u0000-\u007f]/.test(input) ? await imagePromptInEnglish(languageModel, input, signal) : input.slice(0, 1000);
+    if (languageModel && /[^\u0000-\u007f]/.test(input)) {
+      await charge?.('translation');
+      prompt = await imagePromptInEnglish(languageModel, input, signal);
+    } else prompt = input.slice(0, 1000);
   }
   const attempts = task.backend === 'local' ? maxImageAttempts : 1;
   const previous: Array<ImageAttempt & { error: string }> = [];
   for (let attempt = 1; attempt <= attempts; attempt++) {
     signal.throwIfAborted();
     if (attempt > 1) sink.tool({ name: 'run_image_task', phase: 'started', detail: backend + ' · 第 ' + attempt + ' 次生成' });
+    await charge?.('image');
     const generated = task.backend === 'codex'
       ? await createCodexImage(config, stage.directory, prompt, source, signal)
       : await generateLocally(config, task, prompt, source?.bytes ?? null, signal);
     const { bytes, ...provenance } = generated;
     const original = await inspectImage(bytes);
     signal.throwIfAborted();
-    await writeFile(join(stage.directory, originalImageName(attempt)), bytes, { mode: 0o600, flag: 'wx' });
+    await stage.writeOriginal(attempt, bytes);
     const snapshot: ImageAttempt = { ...provenance, attempt, prompt, original: { ...original, fileUrl: fileUrl + '?attempt=' + attempt } };
     await record({ ...snapshot, previous: [...previous] });
     sink.tool({ name: 'run_image_task', phase: 'finished', detail: generated.model + ' · 原图 ' + original.width + ' × ' + original.height + ' · ' + original.sha256 });

@@ -13,12 +13,14 @@ interface Props {
   onRegion(region: Region): void;
   comparing: Version | null;
   onCompare(version: Version | null): void;
+  readOnly?: boolean;
 }
 
-export function Preview({ version, comments, highlighted, highlight, locate, region, onRegion, comparing, onCompare }: Props) {
+export function Preview({ version, comments, highlighted, highlight, locate, region, onRegion, comparing, onCompare, readOnly }: Props) {
   const [zoom, setZoom] = useState(100);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [drawing, setDrawing] = useState(false);
+  const [marking, setDrawing] = useState(false);
+  const drawing = marking && !readOnly;
   const [draft, setDraft] = useState<Region | null>(null);
   const [channel, setChannel] = useState('RGBA');
   const [backdrop, setBackdrop] = useState('checker');
@@ -71,7 +73,7 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
     setDraft({ x: Math.min(end.x, origin.x), y: Math.min(end.y, origin.y), w: Math.abs(end.x - origin.x), h: Math.abs(end.y - origin.y) });
   }
   function finish() {
-    if (drag.current?.mode === 'draw' && draft && draft.w > 0.005 && draft.h > 0.005) { onRegion(draft); setDrawing(false); }
+    if (drawing && drag.current?.mode === 'draw' && draft && draft.w > 0.005 && draft.h > 0.005) { onRegion(draft); setDrawing(false); }
     drag.current = null; setDraft(null);
   }
   const transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom / 100})`;
@@ -104,9 +106,9 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
           <button key={item} aria-label={item} data-channel={item} aria-pressed={channel === item} onClick={() => setChannel(item)}>
             {item === 'RGBA' ? <><span className="red">R</span><span className="green">G</span><span className="blue">B</span>A</> : item}</button>)}</div>
       </div>
-      <button className="outline-control edge" aria-pressed={drawing} onClick={() => { setDrawing(!drawing); highlight(null); }}>
+      {!readOnly && <button className="outline-control edge" aria-pressed={drawing} onClick={() => { setDrawing(!drawing); highlight(null); }}>
         <Icon name="square" />{drawing ? '退出框选' : '框选批注'}
-      </button>
+      </button>}
     </div>
     <div ref={stage} className={`preview-canvas ${backdrop} ${drawing ? 'drawing' : ''}`} onPointerDown={start} onPointerMove={move}
       onPointerUp={finish} onPointerCancel={() => { drag.current = null; setDraft(null); }} onWheel={event => changeZoom(event.deltaY < 0 ? 10 : -10)}>

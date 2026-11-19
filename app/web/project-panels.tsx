@@ -13,7 +13,7 @@ interface DeliveryReceipt {
 
 const reviewLabel = { pending: '待评审', changes: '待修改', approved: '已通过' };
 
-export function Reviews({ project, focusId, detailTarget, onInspect, onDelivery, onShowDetails, onRequestReview }: {
+export function Reviews({ project, focusId, detailTarget, onInspect, onDelivery, onShowDetails, onRequestReview, readOnly }: {
   project: Project;
   focusId?: string;
   detailTarget: HTMLElement | null;
@@ -21,6 +21,7 @@ export function Reviews({ project, focusId, detailTarget, onInspect, onDelivery,
   onDelivery(id: string): void;
   onShowDetails(): void;
   onRequestReview?: () => void;
+  readOnly?: boolean;
 }) {
   const [rows, setRows] = useState<Review[]>([]);
   const [selected, setSelected] = useState(focusId);
@@ -62,7 +63,7 @@ export function Reviews({ project, focusId, detailTarget, onInspect, onDelivery,
       {review.deliveryId && <button onClick={() => onDelivery(review.deliveryId!)}>查看该版本交付包</button>}
       {review.deliveryError && <p className="error">{review.deliveryError}</p>}
       {review.state === 'pending' && !review.current && <p className="muted">该素材已有更新草稿。</p>}
-      {review.state === 'pending' && review.assignedToYou && project.role === 'reviewer' && <>
+      {review.state === 'pending' && review.assignedToYou && project.role === 'reviewer' && !readOnly && <>
         <textarea aria-label="评审意见" placeholder="填写评审意见" value={note} onChange={event => setNote(event.target.value)} />
         <div className="row">
           <button disabled={busy || !note.trim()} onClick={() => void decide('changes')}>退回修改</button>
@@ -103,7 +104,9 @@ export function Reviews({ project, focusId, detailTarget, onInspect, onDelivery,
   </>;
 }
 
-export function Deliveries({ project, assets, focusId, onImport }: { project: Project; assets: Asset[]; focusId?: string; onImport?: () => void }) {
+export function Deliveries({ project, assets, focusId, onImport, readOnly }: {
+  project: Project; assets: Asset[]; focusId?: string; onImport?: () => void; readOnly?: boolean;
+}) {
   const [selected, setSelected] = useState<string[]>([]);
   const [tab, setTab] = useState<'waiting' | 'receipts'>(focusId ? 'receipts' : 'waiting');
   const [rows, setRows] = useState<DeliveryReceipt[]>([]);
@@ -127,7 +130,7 @@ export function Deliveries({ project, assets, focusId, onImport }: { project: Pr
   return <>
     <header className="project-section-toolbar delivery-toolbar">
       <div className="project-section-heading"><h2>交付</h2>
-        {project.role === 'owner' && tab === 'waiting' && <button className="primary edge" disabled={busy || !checked.length}
+        {project.role === 'owner' && !readOnly && tab === 'waiting' && <button className="primary edge" disabled={busy || !checked.length}
           onClick={() => void work(() => api(prefix, json('POST', {
             id: operationId(), references: checked.map(item => ({ assetId: item.id, versionId: item.publishedId })),
           })))}>生成交付包</button>}</div>
@@ -144,7 +147,7 @@ export function Deliveries({ project, assets, focusId, onImport }: { project: Pr
         <p className="muted">选择已入库的图片，生成固定版本、文件哈希与工程路径的交付包。</p>
         {published.length === 0 && <p className="empty-note">从资源详情确认提交 PNG 后，即可在这里交付。</p>}
         <div className="delivery-list">{published.map(item => <label key={item.id}>
-          <input type="checkbox" checked={selected.includes(item.id)} onChange={event => setSelected(values => event.target.checked ? [...values, item.id] : values.filter(id => id !== item.id))} />
+          <input type="checkbox" disabled={readOnly || project.role !== 'owner'} checked={selected.includes(item.id)} onChange={event => setSelected(values => event.target.checked ? [...values, item.id] : values.filter(id => id !== item.id))} />
           <span><strong>{item.name}</strong><small>{item.latest.id === item.publishedId ? `V${item.latest.ordinal} · ` : ''}已入库</small></span>
           <code>res://assets/gamesparker/{item.id}/texture.png</code>
         </label>)}</div>
@@ -156,7 +159,7 @@ export function Deliveries({ project, assets, focusId, onImport }: { project: Pr
       <ul>{row.manifest.assets.map(item => <li key={item.assetId}>{item.name} V{item.ordinal} <small>{item.sha256.slice(0, 12)}</small></li>)}</ul>
       <div className="row"><a className="button" href={`/api${prefix}/${row.id}/zip`}>下载 ZIP</a>
         {row.engineCheck ? <span className="success" role="status">Godot 已加载 {row.engineCheck.count} 张 PNG</span>
-          : project.role === 'owner' && <button disabled={busy} onClick={() => void work(() => api(`${prefix}/${row.id}/verify`, json('POST', {})))}>在 DGX3 验证 Godot 导入</button>}
+          : project.role === 'owner' && !readOnly && <button disabled={busy} onClick={() => void work(() => api(`${prefix}/${row.id}/verify`, json('POST', {})))}>在 DGX3 验证 Godot 导入</button>}
       </div>
       {row.engineCheck && <details className="disclosure"><summary>查看导入记录</summary><pre>{row.engineCheck.output}</pre></details>}
     </article>)}</div>}
