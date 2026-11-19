@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import sharp from 'sharp';
-import { localImageLayout, packLocalReference, restoreLocalCanvas } from '../server/image-layout.ts';
+import { localImageLayout, packLocalReference, restoreLocalCanvas, visibleLocalFrames } from '../server/image-layout.ts';
 
 test('round-trips a wide transparent effect strip through a contact sheet in frame order', async () => {
   const background = { r: 0, g: 0, b: 0, alpha: 0 };
@@ -31,4 +31,12 @@ test('keeps a panorama whole and rejects a strip with unequal cell widths', () =
   assert.equal(layout.tiles.length, 1);
   assert.equal(layout.transparent, false);
   assert.throws(() => localImageLayout({ brief: 'Animation strip', width: 510, frames: 8 }), /帧数整除/);
+});
+
+test('detects sparse particles and fully transparent frames separately', async () => {
+  const pixels = Buffer.alloc(12 * 4 * 4);
+  pixels[(12 + 3) * 4 + 3] = 200;
+  pixels[(2 * 12 + 11) * 4 + 3] = 25;
+  const strip = await sharp(pixels, { raw: { width: 12, height: 4, channels: 4 } }).png().toBuffer();
+  assert.deepEqual(await visibleLocalFrames(strip, 3), [true, false, true]);
 });

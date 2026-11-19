@@ -9,7 +9,7 @@ import { AppError } from './config.ts';
 import type { Config } from './config.ts';
 import { inspectImage } from './files.ts';
 import { prepareIconPng } from './icon.ts';
-import { localImageLayout, packLocalReference, restoreLocalCanvas } from './image-layout.ts';
+import { localImageLayout, packLocalReference, restoreLocalCanvas, visibleLocalFrames } from './image-layout.ts';
 import { imagePromptInEnglish } from './model.ts';
 import type { TurnSink } from './agent-tools.ts';
 import type { ChargeModel } from './trial-budget.ts';
@@ -127,28 +127,51 @@ export async function runLocalChatImage(config: Config, stage: AgentStage, reque
   signal: AbortSignal, sink: TurnSink, record: (image: ImageGeneration) => Promise<void>, charge?: ChargeModel) {
   const ref = request.versionId ? stage.lookup(request.versionId) : undefined;
   const layout = localImageLayout(request, ref?.version);
-  const source = ref ? await packLocalReference(await stage.source(ref.versionId), layout) : null;
-  const style = layout.transparent ? (layout.tiles.length > 1 ? 'sprite-sheet' : 'transparent') : 'image';
+  const frames = layout.tiles.length;
+  const input = ref ? await stage.source(ref.versionId) : null;
+  const source = input ? await packLocalReference(input, layout) : null;
+  const pinnedFrames = input && frames > 1 && layout.transparent && ref?.version.width === layout.width && ref.version.height === layout.height
+    ? await visibleLocalFrames(input, frames) : null;
+  const style = layout.transparent ? (frames > 1 ? 'sprite-sheet' : 'transparent') : 'image';
   const brief = await localImagePrompt(config, request.brief, ref, signal, charge);
-  const prompt = layout.tiles.length === 1 ? brief :
-    `${layout.columns} columns by ${layout.rows} rows, ${layout.tiles.length} animation frames. ${brief}`;
-  sink.tool({ name: 'run_image_task', phase: 'started', detail: localBackend });
-  await charge?.('image');
-  const { bytes, ...provenance } = await generateLocally(config, source ? 'edit' : 'generate', prompt, source, signal, style);
-  const original = await inspectImage(bytes);
-  signal.throwIfAborted();
-  await stage.writeOriginal(1, bytes);
-  await record({ ...provenance, backend: 'local', attempt: 1, prompt, referenceVersionId: ref?.versionId,
-    original: { ...original, fileUrl: fileUrl + '?attempt=1' } });
-  sink.tool({ name: 'run_image_task', phase: 'finished', detail: `${provenance.model} · 原图 ${original.width} × ${original.height}` });
-  const png = await restoreLocalCanvas(bytes, layout);
-  signal.throwIfAborted();
-  await stage.replaceCandidate(png);
-  const result = await stage.validate(layout.width, layout.height, layout.transparent);
-  sink.tool({ name: 'validate_candidate', phase: 'finished', detail: result.checks.join(' · ') });
-  if (!result.matched) throw new AppError(422, '生成图未通过 PNG、尺寸或透明度检查。');
-  const frames = layout.tiles.length > 1 ? ` · 横向 ${layout.tiles.length} 帧` : '';
-  sink.text(`\n\n已生成 ${layout.width} × ${layout.height} 的候选 PNG${frames}。可预览并保存为草稿。`);
+  const prompt = frames === 1 ? brief : `${layout.columns} columns by ${layout.rows} rows, ${frames} animation frames. ${brief}`;
+  const previous: Array<ImageAttempt & { error: string }> = [];
+  const attempts = pinnedFrames ? maxImageAttempts : 1;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    signal.throwIfAborted();
+    sink.tool({ name: 'run_image_task', phase: 'started', detail: attempt === 1 ? localBackend : `${localBackend} · 第 ${attempt} 次生成` });
+    await charge?.('image');
+    const { bytes, ...provenance } = await generateLocally(config, source ? 'edit' : 'generate', prompt, source, signal, style);
+    const original = await inspectImage(bytes);
+    signal.throwIfAborted();
+    await stage.writeOriginal(attempt, bytes);
+    const snapshot: ImageAttempt = { ...provenance, attempt, prompt, original: { ...original, fileUrl: fileUrl + '?attempt=' + attempt } };
+    await record({ ...snapshot, backend: 'local', referenceVersionId: ref?.versionId, previous: [...previous] });
+    sink.tool({ name: 'run_image_task', phase: 'finished', detail: `${provenance.model} · 原图 ${original.width} × ${original.height}` });
+    let png: Buffer;
+    try {
+      png = await restoreLocalCanvas(bytes, layout);
+      if (pinnedFrames) {
+        const visible = await visibleLocalFrames(png, frames);
+        const missing = pinnedFrames.flatMap((present, index) => present && !visible[index] ? [index + 1] : []);
+        if (missing.length) throw new AppError(422, `序列图的第 ${missing.join('、')} 帧缺少可见内容。`);
+      }
+    } catch (error) {
+      if (!(error instanceof AppError) || error.statusCode !== 422) throw error;
+      sink.tool({ name: 'validate_candidate', phase: 'finished', detail: error.message });
+      if (attempt === attempts) throw error;
+      previous.push({ ...snapshot, error: error.message });
+      continue;
+    }
+    signal.throwIfAborted();
+    await stage.replaceCandidate(png);
+    const result = await stage.validate(layout.width, layout.height, layout.transparent);
+    sink.tool({ name: 'validate_candidate', phase: 'finished', detail: result.checks.join(' · ') });
+    if (!result.matched) throw new AppError(422, '生成图未通过 PNG、尺寸或透明度检查。');
+    const strip = frames > 1 ? ` · 横向 ${frames} 帧` : '';
+    sink.text(`\n\n已生成 ${layout.width} × ${layout.height} 的候选 PNG${strip}。可预览并保存为草稿。`);
+    return;
+  }
 }
 
 export async function runImageTask(config: Config, task: ImageTask, brief: string, stage: AgentStage, fileUrl: string,
