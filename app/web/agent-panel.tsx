@@ -5,7 +5,8 @@ import type { AgentRun, Capabilities, CodexPreferences, Conversation, ImageTask,
 import { api, describeError, json, operationId } from './api.ts';
 import { Brand } from './brand.tsx';
 import { effortNames } from './agent-settings.tsx';
-import { Icon, ToolPopover } from './workspace-chrome.tsx';
+import { ComposerMenu } from './composer-menu.tsx';
+import { Icon } from './workspace-chrome.tsx';
 
 export interface ComposerReference extends Reference { name: string; ordinal: number; preview: string; count: number }
 export interface ComposerSuggestion { id: string; text?: string; templateMode?: ImageTask['mode'] }
@@ -73,6 +74,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const codexChoice = codexModels.find(model => model.id === (codexModel ?? caps?.codex.model));
   const codexEfforts = codexChoice?.efforts ?? [];
   const codexTiers = (codexChoice?.serviceTiers ?? []).filter(tier => tier.id !== 'default');
+  const effort = codexPreferences?.effort ?? '';
+  const speed = codexPreferences?.serviceTier ?? '';
 
   function openTemplate(mode: ImageTask['mode']) {
     setImageTask(current => ({
@@ -286,12 +289,13 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         <div className="row"><strong>{iconTemplate.name}</strong><small>{iconTemplate.size} × {iconTemplate.size} · RGBA PNG</small>
           <button className="edge" aria-label="关闭图像模板" onClick={() => setImageTask(null)}>×</button></div>
         <div className="image-task-selects">
-          <select aria-label="生成方式" value={imageTask.mode} disabled={disabled} onChange={event => setImageTask({ ...imageTask, mode: event.target.value as ImageTask['mode'] })}>
-            <option value="generate">文生图</option><option value="edit">参考图编辑</option>
-          </select>
-          <select aria-label="图像模型" value={imageTask.backend} disabled={disabled} onChange={event => setImageTask({ ...imageTask, backend: event.target.value as ImageTask['backend'] })}>
-            {!trial && <option value="codex">{imageBackends.codex}</option>}<option value="local">{imageBackends.local}</option>
-          </select>
+          <ComposerMenu label="生成方式" icon="image" value={imageTask.mode} disabled={disabled} items={[
+            { value: 'generate', label: '文生图', detail: '根据文字描述生成新图像' },
+            { value: 'edit', label: '参考图编辑', detail: '在一张引用素材的基础上修改' },
+          ]} onPick={mode => setImageTask({ ...imageTask, mode: mode as ImageTask['mode'] })} />
+          <ComposerMenu label="图像模型" icon="chip" value={imageTask.backend} disabled={disabled}
+            items={(trial ? ['local'] as const : ['codex', 'local'] as const).map(backend => ({ value: backend, label: imageBackends[backend] }))}
+            onPick={backend => setImageTask({ ...imageTask, backend: backend as ImageTask['backend'] })} />
         </div>
         <small>{imageCapability?.detail ?? '正在检测图像模型'}</small>
         {imageTask.mode === 'edit' && <small>{missingReference ? '请选择并引用一张素材。' :
@@ -306,54 +310,51 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         ? '例如 黄铜提灯，青绿色灯芯，复古像素风' : references.length ? '描述想做的修改…' : '描述你的需求，或拖入素材…'} disabled={disabled} maxLength={8000} value={draft} onChange={event => setDraft(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
       <div className="composer-actions">
-        <div className="composer-providers">
+        {imageTask?.mode !== 'generate' && <ComposerMenu label="添加素材或模板" icon="plus" disabled={disabled} items={[
+          { value: 'reference', label: '引用选中素材', icon: 'image', detail: selected?.name ?? '先在资源库选中一张素材',
+            disabled: !selected || references.length >= (trial || imageTask || runner === 'pi-local' ? 1 : 6) },
+          ...(!imageTask ? [{ value: 'template', label: '从模板创作', icon: 'spark' as const, detail: iconTemplate.name, disabled: Boolean(activeId) }] : []),
+        ]} onPick={action => {
+          if (action === 'reference' && selected) onReference(selected);
+          if (action === 'template') openTemplate(references.length === 1 ? 'edit' : 'generate');
+        }} />}
+        <div className="composer-providers" aria-label="Agent 配置">
           {!imageTask && <>
-            <select aria-label="Agent" value={runner === 'codex' ? 'codex' : 'pi'} disabled={selectionDisabled}
-              onChange={event => void switchRunner(event.target.value === 'codex' ? 'codex' : defaultPi)}>
-              <option value="pi">内置 Agent</option>{!trial && <option value="codex" disabled={caps?.codex.available === false}>Codex</option>}
-            </select>
-            {runner === 'codex' ? <><select aria-label="模型" value={codexModel ?? ''} disabled={selectionDisabled || !caps?.codex.available}
-              onChange={event => void switchRunner('codex', event.target.value || null, { effort: null, serviceTier: null })}>
-              <option value="">{caps?.codex.model ? `默认 · ${caps.codex.model}` : 'Codex 默认模型'}</option>
-              {codexModel && !codexModels.some(model => model.id === codexModel) && <option value={codexModel} disabled>{codexModel}</option>}
-              {codexModels.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
-            </select>
-            <select aria-label="Codex 推理强度" value={codexPreferences?.effort ?? ''} disabled={selectionDisabled || !codexEfforts.length}
-              onChange={event => void switchRunner('codex', codexModel, { effort: event.target.value || null, serviceTier: codexPreferences?.serviceTier ?? null })}>
-              <option value="">推理 · 默认</option>
-              {codexPreferences?.effort && !codexEfforts.includes(codexPreferences.effort) && <option value={codexPreferences.effort} disabled>推理 · 已不可用</option>}
-              {codexEfforts.map(effort => <option key={effort} value={effort}>推理 · {effortNames[effort] ?? effort}</option>)}
-            </select>
-            <select aria-label="Codex 速度" value={codexPreferences?.serviceTier ?? ''} disabled={selectionDisabled || !codexChoice}
-              onChange={event => void switchRunner('codex', codexModel, { effort: codexPreferences?.effort ?? null, serviceTier: event.target.value || null })}>
-              <option value="">速度 · 默认</option><option value="default">速度 · 标准</option>
-              {codexPreferences?.serviceTier && codexPreferences.serviceTier !== 'default' && !codexTiers.some(tier => tier.id === codexPreferences.serviceTier) &&
-                <option value={codexPreferences.serviceTier} disabled>速度 · 已不可用</option>}
-              {codexTiers.map(tier => <option key={tier.id} value={tier.id}>速度 · {speedNames[tier.id] ?? tier.name}</option>)}
-            </select></> : <select aria-label="模型" value={runner} disabled={selectionDisabled || !caps}
-              onChange={event => void switchRunner(event.target.value as Runner)}>
-              {piModels.filter(model => model === runner || caps?.[model].model).map(model =>
-                <option key={model} value={model} disabled={caps?.[model].available === false}>{caps?.[model].model ?? '默认模型'}</option>)}
-            </select>}
+            {!trial && <ComposerMenu label="Agent" icon="agent" value={runner === 'codex' ? 'codex' : 'pi'} disabled={selectionDisabled} items={[
+              { value: 'pi', label: '内置 Agent', detail: '使用 GameSparker 配置的模型' },
+              { value: 'codex', label: 'Codex', detail: caps?.codex.available === false ? '当前连接不可用' : '使用 Codex App Server', disabled: caps?.codex.available === false },
+            ]} onPick={provider => void switchRunner(provider === 'codex' ? 'codex' : defaultPi)} />}
+            {runner === 'codex' ? <>
+              <ComposerMenu label="模型" icon="chip" emphasis value={codexModel ?? ''} disabled={selectionDisabled || !caps?.codex.available} items={[
+                { value: '', label: caps?.codex.model ?? '默认模型', detail: '跟随 Codex 默认配置' },
+                ...(codexModel && !codexModels.some(model => model.id === codexModel) ? [{ value: codexModel, label: codexModel, detail: '当前不可用', disabled: true }] : []),
+                ...codexModels.map(model => ({ value: model.id, label: model.name })),
+              ]} onPick={model => void switchRunner('codex', model || null, { effort: null, serviceTier: null })} />
+              <ComposerMenu label="推理强度" icon="layers" compact value={effort} disabled={selectionDisabled || !codexEfforts.length} items={[
+                { value: '', label: '默认', detail: '跟随所选模型的推理设置' },
+                ...(effort && !codexEfforts.includes(effort) ? [{ value: effort, label: effortNames[effort] ?? effort, detail: '当前不可用', disabled: true }] : []),
+                ...codexEfforts.map(option => ({ value: option, label: effortNames[option] ?? option })),
+              ]} onPick={option => void switchRunner('codex', codexModel, { effort: option || null, serviceTier: speed || null })} />
+              <ComposerMenu label="速度" icon="bolt" compact value={speed} disabled={selectionDisabled || !codexChoice} items={[
+                { value: '', label: '默认', detail: '跟随 Codex 默认配置' }, { value: 'default', label: '标准' },
+                ...(speed && speed !== 'default' && !codexTiers.some(tier => tier.id === speed) ? [{ value: speed, label: speedNames[speed] ?? speed, detail: '当前不可用', disabled: true }] : []),
+                ...codexTiers.map(tier => ({ value: tier.id, label: speedNames[tier.id] ?? tier.name })),
+              ]} onPick={option => void switchRunner('codex', codexModel, { effort: effort || null, serviceTier: option || null })} />
+            </> : <ComposerMenu label="模型" icon="chip" emphasis value={runner} disabled={selectionDisabled || !caps}
+              items={piModels.filter(model => model === runner || caps?.[model].model).map(model => ({
+                value: model, label: caps?.[model].model ?? '默认模型', detail: model === 'pi-local' ? '本机模型' : '已配置的模型服务',
+                disabled: caps?.[model].available === false,
+              }))} onPick={model => void switchRunner(model as Runner)} />}
           </>}
         </div>
-        <div className="composer-buttons">
-          <ToolPopover label="" title="添加素材或模板" icon="plus">{close => <>
-            {imageTask?.mode !== 'generate' && <button disabled={disabled || !selected || references.length >= (trial || imageTask || runner === 'pi-local' ? 1 : 6)}
-              onClick={() => { if (selected) onReference(selected); close(); }}><Icon name="image" />引用选中素材</button>}
-            {!imageTask && <button disabled={disabled || Boolean(activeId)} onClick={() => {
-              close(); openTemplate(references.length === 1 ? 'edit' : 'generate');
-            }}><Icon name="spark" />从模板创作</button>}
-          </>}</ToolPopover>
-          {activeId ? <button className="edge" onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeId}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}>停止</button>
-            : <button className={imageTask ? 'primary edge' : 'agent-send edge'} aria-label={imageTask ? '开始创作' : '发送 Agent 需求'} title="发送 · Enter"
+          {activeId ? <button className="agent-send agent-stop" aria-label="停止" title="停止任务" onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeId}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}><Icon name="square" /></button>
+            : <button className={imageTask ? 'agent-send agent-create' : 'agent-send'} aria-label={imageTask ? '开始创作' : '发送 Agent 需求'} title="发送 · Enter"
               disabled={disabled || !draft.trim() || missingReference || Boolean(imageTask && imageCapability?.available === false)} onClick={() => void send()}>
-              {imageTask ? '开始创作' : <Icon name="up" />}
+              <Icon name={imageTask ? 'spark' : 'up'} />{imageTask && '开始创作'}
             </button>}
-        </div>
       </div>
       </div>
-      <div className="composer-status"><span><Icon name="monitor" />{trial ? '限额试用' : '私有工作区'}</span>{!trial && <span>{runnerNames[runner]}</span>}</div>
+      <div className="composer-status"><span><Icon name="monitor" />{trial ? '限额试用' : '私有工作区'}</span><span className="composer-shortcut">Shift + Enter 换行</span></div>
     </div>}
     </div>
     {resizer}
