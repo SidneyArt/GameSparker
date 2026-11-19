@@ -107,13 +107,13 @@ export function PanelResize({ side, width, min, max, update, commit, onDragging,
     pointer.current = null;
     onDragging(false);
     const delta = x === undefined ? undefined : (x - drag.x) * direction;
-    if (collapse && delta !== undefined && ((!drag.moved && Math.abs(delta) < 4) || drag.width + delta < min - 28)) {
+    if (collapse && delta !== undefined && drag.width + delta < min - 28) {
       collapse();
     } else commit(drag.next);
   }
   return <div className={'panel-resizer resizer-' + side} role="separator" tabIndex={0} aria-orientation="vertical"
     aria-label={'调整 ' + panelNames[side] + ' 宽度'} aria-controls={panelIds[side]} aria-valuenow={width} aria-valuemin={min} aria-valuemax={max}
-    title={collapse ? '拖动调整宽度 · 点击收起目录' : '拖动调整宽度 · 双击恢复默认'}
+    title={collapse ? '拖动调整目录宽度' : '拖动调整宽度 · 双击恢复默认'}
     onPointerDown={event => {
       if (event.button !== 0) return;
       pointer.current = { x: event.clientX, width, next: width, moved: false };

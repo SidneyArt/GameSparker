@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties, MouseEvent, PointerEvent, Ref } from 'react';
+import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref } from 'react';
 import type { Asset, Gallery, Tag, Version } from '../shared/contracts.ts';
 import { api } from './api.ts';
 import { ColorFilter, toRgb } from './color-filter.tsx';
@@ -102,6 +102,7 @@ interface DirectoryProps {
   folder: string | null;
   enabled: boolean;
   busy: boolean;
+  hidden: boolean;
   onScope(scope: AssetScope): void;
   onFolder(path: string): void;
   onImport(): void;
@@ -109,11 +110,10 @@ interface DirectoryProps {
   onFolderAdd(): void;
   onTagAdd(): void;
   onTag(id: string): void;
-  onClose(): void;
 }
 
-export function AssetDirectory({ gallery, favorites, recent, scope, folder, enabled, busy, onScope, onFolder, onImport,
-  onImportPackage, onFolderAdd, onTagAdd, onTag, onClose }: DirectoryProps) {
+export function AssetDirectory({ gallery, favorites, recent, scope, folder, enabled, busy, hidden, onScope, onFolder, onImport,
+  onImportPackage, onFolderAdd, onTagAdd, onTag }: DirectoryProps) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const folders = new Map<string, string[]>();
   const counts = new Map<string, number>();
@@ -149,9 +149,7 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, enab
       </div>}
     </div>;
   }
-  return <div className="directory-content">
-    <header className="directory-drawer-heading pane-heading"><strong>资产库目录</strong>
-      <button className="plain-icon edge" aria-label="关闭目录" onClick={onClose}><Icon name="close" /></button></header>
+  return <div id="asset-directory" className="directory-content" inert={hidden}>
     {enabled && <div className="asset-actions">
       <button className="primary" disabled={busy} onClick={onImport}><Icon name="upload" />导入素材</button>
       <ToolPopover label="" title="更多导入方式" icon="down">{close =>
@@ -197,10 +195,11 @@ interface BrowserProps {
   thumb: number;
   onThumb(thumb: number): void;
   scrollRef: Ref<HTMLDivElement>;
+  notices: ReactNode;
 }
 
 export function AssetBrowser({ scope, folder, folders, selection, assets, pending, failures, tags, query, clearQuery, filters, onFilters,
-  favorites, onFavorite, onOpenFolder, onPick, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef }: BrowserProps) {
+  favorites, onFavorite, onOpenFolder, onPick, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const folderPointerType = useRef('');
   const active = filterKeys.filter(key => isActive(filters, key));
   const parts = folder ? folder.split('/') : [];
@@ -305,6 +304,7 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
       {query.trim() && filterChip('query', '搜索 · ' + query.trim(), '清除搜索', clearQuery)}
       <button className="clear-filters" onClick={() => { onFilters(blankFilters); clearQuery(); }}>清空筛选</button>
     </div>}
+    {notices}
     {pending && <p className="empty-note" role="status">正在匹配主色…</p>}
     {failures > 0 && <p className="empty-note" role="status">{failures} 项素材暂时无法读取主色。</p>}
     <div className="asset-scroll" ref={scrollRef} onClick={clearOnBackground}>
