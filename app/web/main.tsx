@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { exampleProjectName } from '../shared/contracts.ts';
 import type { Project, Setup, TrialStatus } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
 import { Brand } from './brand.tsx';
 import { FirstRun } from './setup.tsx';
+import { AgentSettingsDialog } from './agent-settings.tsx';
 import { Workspace } from './workspace.tsx';
 import { TrialEntry } from './trial.tsx';
 import './styles.css';
@@ -18,6 +19,9 @@ function App() {
   const [error, setError] = useState('');
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [capabilitiesRevision, setCapabilitiesRevision] = useState(0);
+  const refreshCapabilities = useCallback(() => setCapabilitiesRevision(value => value + 1), []);
   const [busy, setBusy] = useState(false);
   const [invite, setInvite] = useState(() => new URLSearchParams(location.hash.slice(1)).get('review'));
   const admission = useRef(0);
@@ -80,10 +84,14 @@ function App() {
   if (bootstrap.setup.status === 'pending') return <FirstRun setup={bootstrap.setup} save={saveSetup} finish={finish} canCreate={bootstrap.canCreate} />;
   return <>
     {project ? <Workspace key={project.id} project={project} projects={bootstrap.projects} runner={bootstrap.setup.runner} choose={choose}
-      create={() => { setName(''); setCreating(true); }} help={setup} canCreate={bootstrap.canCreate} trial={bootstrap.trial} /> :
+      create={() => { setName(''); setCreating(true); }} help={setup} settings={bootstrap.canCreate && !bootstrap.trial ? () => setSettingsOpen(true) : undefined}
+      canCreate={bootstrap.canCreate} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision} /> :
       <main className="splash"><Brand name /><p>暂无可打开的项目。</p><div className="row">
-        {bootstrap.canCreate && <button className="primary" onClick={() => setCreating(true)}>新建工程</button>}<button onClick={setup}>首次设置</button>
+        {bootstrap.canCreate && <button className="primary" onClick={() => setCreating(true)}>新建工程</button>}
+        {bootstrap.canCreate && !bootstrap.trial && <button onClick={() => setSettingsOpen(true)}>Agent 设置</button>}
+        <button onClick={setup}>首次设置</button>
       </div></main>}
+    {settingsOpen && <AgentSettingsDialog close={() => setSettingsOpen(false)} onChanged={refreshCapabilities} />}
     {creating && <div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label="新建工程">
       <header className="section-heading"><h3>新建工程</h3><button aria-label="关闭" onClick={() => setCreating(false)}>×</button></header>
       <form onSubmit={event => {

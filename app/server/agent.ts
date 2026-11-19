@@ -2,7 +2,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type pg from 'pg';
-import type { AgentRun, Candidate, Conversation, ImageGeneration, ImageTask, Reference, Runner, ToolEvent } from '../shared/contracts.ts';
+import type { AgentRun, Candidate, CodexPreferences, Conversation, ImageGeneration, ImageTask, Reference, Runner, ToolEvent } from '../shared/contracts.ts';
 import { AppError } from './config.ts';
 import type { Config } from './config.ts';
 import type { Executor } from './database.ts';
@@ -11,6 +11,8 @@ import { projectAssetCount, saveImage, snapshotReferences } from './library.ts';
 import { originalImageName, sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
 import { AgentStage, stageSize, turnPrompt, workspaceInstructions } from './agent-stage.ts';
+import { connectionRevision } from './agent-settings.ts';
+import type { AgentSettings } from './agent-settings.ts';
 import { CodexRuntime } from './codex-runtime.ts';
 import { workspaceTools } from './agent-tools.ts';
 import { recordConversationImage, runCodexChatImage, runImageTask, runLocalChatImage } from './image-task.ts';
@@ -19,7 +21,7 @@ import { chargeTrialModel, reserveTrialRun, reservedStageBytes, versionObjectByt
 import type { ModelCallKind } from './trial-budget.ts';
 
 const localReferenceLimit = '所选模型每轮支持一张原图引用。';
-const conversationFields = 'id,title,runner,codex_model AS "codexModel",draft,archived,updated_at AS "updatedAt"';
+const conversationFields = 'id,title,runner,codex_model AS "codexModel",codex_preferences AS "codexPreferences",draft,archived,updated_at AS "updatedAt"';
 const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.references_snapshot AS references,
   r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,
   r.answer,r.tools,r.candidate,r.error,r.created_at AS "createdAt"`;
@@ -28,16 +30,21 @@ export async function listConversations(db: Executor, projectId: string, login: 
   return (await db.query<Conversation>(`SELECT ${conversationFields} FROM conversations WHERE project_id=$1 AND login=$2 ORDER BY updated_at DESC`, [projectId, login])).rows;
 }
 
-export async function createConversation(db: Executor, projectId: string, login: string, runner: Runner, codexModel?: string | null) {
-  return (await db.query<Conversation>(`INSERT INTO conversations(id,project_id,login,runner,codex_model) VALUES ($1,$2,$3,$4,$5) RETURNING ${conversationFields}`,
-    [randomUUID(), projectId, login, runner, codexModel])).rows[0];
+export async function createConversation(db: Executor, projectId: string, login: string, runner: Runner, codexModel?: string | null,
+  codexPreferences?: CodexPreferences | null) {
+  return (await db.query<Conversation>(`INSERT INTO conversations(id,project_id,login,runner,codex_model,codex_preferences)
+    VALUES ($1,$2,$3,$4,$5,$6) RETURNING ${conversationFields}`,
+  [randomUUID(), projectId, login, runner, codexModel, codexPreferences])).rows[0];
 }
 
-export async function updateConversation(db: Executor, projectId: string, login: string, id: string, patch: { runner?: Runner; codexModel?: string | null; draft?: string; archived?: boolean }) {
+export async function updateConversation(db: Executor, projectId: string, login: string, id: string,
+  patch: { runner?: Runner; codexModel?: string | null; codexPreferences?: CodexPreferences | null; draft?: string; archived?: boolean }) {
   const next = (await db.query<Conversation>(`UPDATE conversations SET runner=COALESCE($4,runner),draft=COALESCE($5,draft),
     archived=COALESCE($6,archived),codex_model=CASE WHEN $7 THEN $8 ELSE codex_model END,
+    codex_preferences=CASE WHEN $9 THEN $10 ELSE codex_preferences END,
     updated_at=now() WHERE id=$1 AND project_id=$2 AND login=$3 RETURNING ${conversationFields}`,
-  [id, projectId, login, patch.runner, patch.draft, patch.archived, patch.codexModel !== undefined, patch.codexModel])).rows[0];
+  [id, projectId, login, patch.runner, patch.draft, patch.archived, patch.codexModel !== undefined, patch.codexModel,
+    patch.codexPreferences !== undefined, patch.codexPreferences])).rows[0];
   if (!next) throw new AppError(404, '找不到该会话。');
   return next;
 }
@@ -54,12 +61,8 @@ export async function getRun(db: Executor, projectId: string, login: string, id:
   return run;
 }
 
-function languageModel(config: Config, runner: Runner) {
-  return runner === 'pi' ? config.pi : runner === 'pi-local' ? config.piLocal : null;
-}
-
 export async function enqueueRun(pool: pg.Pool, projectId: string, login: string, conversationId: string, id: string,
-  prompt: string, references: Reference[], imageTask: ImageTask | undefined, config: Config) {
+  prompt: string, references: Reference[], imageTask: ImageTask | undefined, config: Config, settings: AgentSettings) {
   return transaction(pool, async db => {
     if (config.trial) await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
     const conversation = (await db.query<Conversation>(`SELECT ${conversationFields} FROM conversations WHERE id=$1 AND login=$2 AND project_id=$3 FOR UPDATE`,
@@ -77,6 +80,7 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       }
       return getRun(db, projectId, login, id);
     }
+    const model = imageTask ? null : settings.model(conversation.runner);
     if (imageTask) {
       if (imageTask.mode === 'generate' && references.length) throw new AppError(400, '文生图无需引用，请切换参考图编辑或移除素材引用。');
       if (imageTask.mode === 'edit' && references.length !== 1) throw new AppError(400, '参考图编辑需要一张素材，并固定到所选版本。');
@@ -85,7 +89,6 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
     } else if (conversation.runner === 'codex') {
       if (!config.codexChat) throw new AppError(503, '当前工作区未启用 Codex。');
     } else {
-      const model = languageModel(config, conversation.runner);
       if (!model) throw new AppError(503, '选择的内置 Agent 尚未配置语言模型。');
       if (model.maxReferences && references.length > model.maxReferences) throw new AppError(400, localReferenceLimit);
     }
@@ -94,8 +97,10 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
     }
     const snapshot = await snapshotReferences(db, projectId, references);
     const stageBytes = config.trial ? await reserveTrialRun(db, projectId, snapshot) : 0;
-    await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes,requested_model)
-      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8)`, [id, conversationId, conversation.runner, prompt, JSON.stringify(snapshot), imageTask, stageBytes, conversation.codexModel]);
+    await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes,
+      requested_model,requested_codex_preferences,requested_connection) VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10)`,
+    [id, conversationId, conversation.runner, prompt, JSON.stringify(snapshot), imageTask, stageBytes, conversation.codexModel,
+      conversation.codexPreferences, model ? connectionRevision(model) : null]);
     await db.query("UPDATE conversations SET draft='',title=(CASE WHEN title='新会话' THEN $2 ELSE title END),updated_at=now() WHERE id=$1",
       [conversationId, [...prompt].slice(0, 24).join('')]);
     return getRun(db, projectId, login, id);
@@ -104,7 +109,8 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
 
 interface WorkItem extends AgentRun {
   projectId: string; login: string; expiresAt: Date | null; stageBytes: number; requestedModel: string | null;
-  piSession: string | null; codexThread: string | null;
+  piSession: string | null; codexThread: string | null; piConnection: string | null;
+  requestedCodexPreferences: CodexPreferences | null; requestedConnection: string | null;
 }
 
 export class AgentWorker {
@@ -112,16 +118,18 @@ export class AgentWorker {
   readonly files: FileObjects;
   readonly config: Config;
   readonly onError: (error: unknown) => void;
+  private readonly settings: AgentSettings;
   private active = new Map<string, AbortController>();
   private stopping = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private work: Promise<void> = Promise.resolve();
   private codex: CodexRuntime;
 
-  constructor(db: pg.Pool, files: FileObjects, config: Config, onError: (error: unknown) => void) {
+  constructor(db: pg.Pool, files: FileObjects, config: Config, settings: AgentSettings, onError: (error: unknown) => void) {
     this.db = db;
     this.files = files;
     this.config = config;
+    this.settings = settings;
     this.onError = onError;
     this.codex = new CodexRuntime(config, join(config.dataDir, 'agent-sessions'));
   }
@@ -162,6 +170,9 @@ export class AgentWorker {
   }
 
   probe() { return this.codex.probe(); }
+  codexBinding() { return this.codex.binding(); }
+  startCodexLogin() { return this.codex.startLogin(); }
+  cancelCodexLogin() { return this.codex.cancelLogin(); }
 
   async readCandidate(run: AgentRun) {
     if (run.status !== 'succeeded' || !run.candidate) throw new AppError(404, '没有可用的候选图片。');
@@ -213,7 +224,9 @@ export class AgentWorker {
       conversations c LEFT JOIN trial_workspaces t ON t.project_id=c.project_id
       WHERE r.id=next.id AND c.id=r.conversation_id
       RETURNING ${runFields},c.project_id AS "projectId",c.login,t.expires_at AS "expiresAt",r.stage_bytes::float8 AS "stageBytes",
-        r.requested_model AS "requestedModel",c.pi_session AS "piSession",c.codex_thread AS "codexThread"`)).rows[0];
+        r.requested_model AS "requestedModel",r.requested_codex_preferences AS "requestedCodexPreferences",
+        r.requested_connection AS "requestedConnection",c.pi_session AS "piSession",c.pi_connection AS "piConnection",
+        c.codex_thread AS "codexThread"`)).rows[0];
     if (!item) return;
     const controller = new AbortController();
     this.active.set(item.id, controller);
@@ -224,6 +237,7 @@ export class AgentWorker {
     const charge = this.config.trial ? (kind: ModelCallKind) => chargeTrialModel(this.db, item.projectId, kind, item.id) : undefined;
     let answer = '', tools: ToolEvent[] = [], status: 'succeeded' | 'failed' | 'cancelled' = 'succeeded', error: string | null = null;
     let candidate: Candidate | null = null, pending = Promise.resolve(), nextUpdateAt = 0, piSession: string | undefined;
+    let revision: string | undefined;
     const flush = (force = false) => {
       if (!force && Date.now() < nextUpdateAt) return;
       nextUpdateAt = Date.now() + 220;
@@ -246,7 +260,10 @@ export class AgentWorker {
           await this.db.query("UPDATE agent_runs SET image_generation=$2,model=$3 WHERE id=$1 AND state='running'", [item.id, image, image.model]);
         }, charge);
       } else {
-        const model = languageModel(this.config, item.runner);
+        const model = this.settings.model(item.runner);
+        const custom = this.settings.isCustom(item.runner);
+        revision = model ? connectionRevision(model) : undefined;
+        if (item.requestedConnection && item.requestedConnection !== revision) throw new AppError(409, 'Agent 接入已更新，请重新发送。');
         const compact = Boolean(model?.maxReferences);
         if (model?.maxReferences && item.references.length > model.maxReferences) throw new AppError(400, localReferenceLimit);
         const recent = (await this.db.query<{ prompt: string; answer: string; runner: Runner }>(`SELECT prompt,answer,runner FROM agent_runs
@@ -262,13 +279,15 @@ export class AgentWorker {
         let madeImage = false;
         if (model) {
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, model.model]);
-          const prompt = turnPrompt(item.prompt, item.references, assetCount, item.piSession ? transfer : history(recent));
-          piSession = await runPi(model, stage, prompt, signal, sink, tools, instructions, item.piSession, charge);
+          const compatible = item.piConnection ? item.piConnection === revision : !custom;
+          const transcript = compatible ? item.piSession : null;
+          const prompt = turnPrompt(item.prompt, item.references, assetCount, transcript ? transfer : history(recent));
+          piSession = await runPi(model, stage, prompt, signal, sink, tools, instructions, transcript, charge);
         } else if (item.runner === 'codex') {
           if (!this.config.codexChat) throw new AppError(503, '当前工作区未启用 Codex。');
           const result = await this.codex.run({
             directory: join(this.config.dataDir, 'agent-sessions', item.conversationId), stage,
-            threadId: item.codexThread, model: item.requestedModel, signal, sink, tools, instructions,
+            threadId: item.codexThread, model: item.requestedModel, preferences: item.requestedCodexPreferences, signal, sink, tools, instructions,
             text: turnPrompt(item.prompt, item.references, assetCount, history(recent)),
             resumeText: turnPrompt(item.prompt, item.references, assetCount, transfer),
             rememberThread: async id => {
@@ -323,7 +342,7 @@ export class AgentWorker {
           const finished = await db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,updated_at=now()
             WHERE id=$1 AND state='running'`, [item.id, status, answer, JSON.stringify(tools), candidate, error]);
           if (finished.rowCount && status === 'succeeded' && piSession) {
-            await db.query('UPDATE conversations SET pi_session=$2 WHERE id=$1', [item.conversationId, piSession]);
+            await db.query('UPDATE conversations SET pi_session=$2,pi_connection=$3 WHERE id=$1', [item.conversationId, piSession, revision]);
           }
         });
       } finally { this.active.delete(item.id); }

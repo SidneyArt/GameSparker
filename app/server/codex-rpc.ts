@@ -21,6 +21,7 @@ export class CodexRpc {
   private sequence = 0;
   closed = false;
   notify?: (method: string, params: unknown) => void;
+  observe?: (method: string, params: unknown) => void;
   handle?: Handler;
 
   constructor(config: Config, cwd: string) {
@@ -52,6 +53,7 @@ export class CodexRpc {
           error => this.send({ id: message.id, error: { code: -32601, message: String(error).slice(0, 300) } }),
         );
       } else if (message.method) {
+        this.observe?.(message.method, message.params);
         this.notify?.(message.method, message.params);
       } else if (typeof message.id === 'number') {
         const pending = this.pending.get(message.id);

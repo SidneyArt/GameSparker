@@ -20,6 +20,8 @@ interface Props {
   choose(id: string): void;
   create(): void;
   help(): void;
+  settings?: () => void;
+  capabilitiesRevision: number;
   canCreate: boolean;
   trial?: TrialStatus;
 }
@@ -33,7 +35,7 @@ const loadWidth = (panel: string) => Number(localStorage.getItem('gamesparker-ui
 const storeWidth = (panel: string, width: number) => localStorage.setItem('gamesparker-ui-width:' + panel, String(width));
 const fitWidth = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
-export function Workspace({ project, projects, runner, choose, create, help, canCreate, trial }: Props) {
+export function Workspace({ project, projects, runner, choose, create, help, settings, canCreate, trial, capabilitiesRevision }: Props) {
   const [gallery, setGallery] = useState<Gallery>(empty);
   const [view, setView] = useState<'assets' | 'reviews' | 'delivery'>('assets');
   const [reviewFocus, setReviewFocus] = useState<string>();
@@ -328,7 +330,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault(); searchInput.current?.focus();
       }
-      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector(':popover-open')) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector(':popover-open, dialog[open]')) return;
       if (packageImport && !busy) setPackageImport(undefined);
       else if (pane) setPane(null);
       else if (agentCompact && agentDrawer) setAgentDrawer(false);
@@ -389,7 +391,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
           onClick={() => { showAgent(); agentControls.current?.newSession(); }}><Icon name="plus" /></button>
       </div>
       <div className="rail-footer">
-        {!trial && <button className="plain-icon" aria-label="运行配置" title="运行配置" onClick={help}><Icon name="settings" /></button>}
+        {settings && <button className="plain-icon" aria-label="设置" title="Agent 设置" aria-haspopup="dialog" onClick={settings}><Icon name="settings" /></button>}
         <button className="account-avatar" aria-label="项目与成员" title="项目与成员" onClick={() => newDialog('projects')}>{project.role === 'reviewer' ? '评' : trial ? '访' : '管'}</button>
       </div>
     </aside>
@@ -426,7 +428,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
         </div>
       </nav>
     </header>
-    <AgentPanel project={project} defaultRunner={runner} references={refs} selected={selected} onReference={attachRef} controls={agentControls}
+    <AgentPanel project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision} references={refs} selected={selected} onReference={attachRef} controls={agentControls}
       hidden={!agentVisible} history={history} setHistory={setHistory} readOnly={readOnly} trial={Boolean(trial)}
       resizer={agentDocked && <PanelResize side="agent" width={agentSize} min={280} max={maxAgent}
         update={setAgentWidth} commit={width => storeWidth('agent', width)} onDragging={setResizing} />}

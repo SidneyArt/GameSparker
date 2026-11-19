@@ -25,17 +25,22 @@ export async function runPi(config: ModelConfig, stage: AgentStage, prompt: stri
   tools: ReturnType<typeof workspaceTools>, instructions: string, transcript: string | null, charge?: ChargeModel) {
   const journal = join(stage.directory, 'pi-session.jsonl');
   const singleImage = config.maxReferences === 1;
+  const protocol = config.protocol ?? 'default';
+  const effort = config.effort ?? 'off';
   if (transcript) await writeFile(journal, singleImage ? withoutImageHistory(transcript) : transcript, { mode: 0o600 });
   const agentDir = join(stage.directory, '.pi');
   const provider = 'gamesparker-qwen';
+  // Pi provider config values support interpolation. Credentials from settings are literal.
+  const providerKey = (config.key || 'local-inference').replaceAll('$', () => '$$').replace(/^!/, () => '$!');
   const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, 'auth.json'), modelsPath: null,
     modelsStorePath: join(agentDir, 'models-cache.json'), refreshOnCreate: false });
   modelRuntime.registerProvider(provider, {
-    baseUrl: config.url, api: 'openai-completions', apiKey: config.key || 'local-inference',
+    baseUrl: config.url, api: 'openai-completions', apiKey: providerKey,
     models: [{
-      id: config.model, name: config.model, input: ['text', 'image'], reasoning: false,
+      id: config.model, name: config.model, input: ['text', 'image'], reasoning: protocol !== 'default',
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, maxTokens: Math.min(4096, config.context / 4),
-      contextWindow: config.context, compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: 'max_tokens' },
+      contextWindow: config.context, compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false,
+        thinkingFormat: 'openai', maxTokensField: 'max_tokens' },
     }],
   });
   const model = modelRuntime.getModel(provider, config.model);
@@ -53,7 +58,7 @@ export async function runPi(config: ModelConfig, stage: AgentStage, prompt: stri
   });
   await resourceLoader.reload();
   const { session } = await createAgentSession({
-    cwd: stage.directory, agentDir, modelRuntime, model, thinkingLevel: 'off',
+    cwd: stage.directory, agentDir, modelRuntime, model, thinkingLevel: protocol === 'default' ? 'off' : effort,
     sessionManager: SessionManager.open(journal, stage.directory, stage.directory), settingsManager: settings,
     resourceLoader, noTools: 'builtin', customTools: tools.map(tool => defineTool({
       name: tool.name, label: tool.label, description: tool.description, parameters: tool.schema,
@@ -65,7 +70,7 @@ export async function runPi(config: ModelConfig, stage: AgentStage, prompt: stri
     })),
   });
   let limitError: unknown;
-  if (charge || singleImage) {
+  if (charge || singleImage || protocol !== 'default') {
     const stream = session.agent.streamFunction;
     session.agent.streamFunction = async (model, context, options) => {
       signal.throwIfAborted();
@@ -74,14 +79,18 @@ export async function runPi(config: ModelConfig, stage: AgentStage, prompt: stri
       return stream(model, context, {
         ...options,
         ...(charge ? { maxRetries: 0 } : {}),
-        ...(singleImage ? {
-          async onPayload(payload, activeModel) {
-            const request = await options?.onPayload?.(payload, activeModel) ?? payload;
-            // vLLM clamps output to its measured room. Pi's generic safety margin
-            // can leave just one output token before this model is actually full.
-            return { ...(request as Record<string, unknown>), max_tokens: Math.min(options?.maxTokens ?? activeModel.maxTokens, activeModel.maxTokens) };
-          },
-        } : {}),
+        async onPayload(payload, activeModel) {
+          const request = await options?.onPayload?.(payload, activeModel) ?? payload;
+          const body = { ...(request as Record<string, unknown>) };
+          // The local vLLM server also limits output to the room in its context window.
+          if (singleImage) body.max_tokens = Math.min(options?.maxTokens ?? activeModel.maxTokens, activeModel.maxTokens);
+          if (protocol === 'openai') body.reasoning_effort = effort === 'off' ? 'none' : effort;
+          if (protocol === 'vllm') {
+            body.chat_template_kwargs = { enable_thinking: effort !== 'off' };
+            if (effort !== 'off') body.thinking_token_budget = { low: 256, medium: 768, high: 1536 }[effort];
+          }
+          return body;
+        },
       });
     };
   }

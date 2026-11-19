@@ -1,4 +1,35 @@
 export type Runner = 'pi' | 'pi-local' | 'codex';
+export type BuiltinRunner = Exclude<Runner, 'codex'>;
+export const reasoningProtocols = ['default', 'openai', 'vllm'] as const;
+export const builtinEfforts = ['off', 'low', 'medium', 'high'] as const;
+export type ReasoningProtocol = typeof reasoningProtocols[number];
+export type BuiltinEffort = typeof builtinEfforts[number];
+
+export interface AgentConnectionInput {
+  url: string;
+  model: string;
+  context: number;
+  protocol: ReasoningProtocol;
+  effort: BuiltinEffort;
+  key?: string | null;
+}
+export interface AgentConnection extends Omit<AgentConnectionInput, 'key'> { hasKey: boolean; custom: boolean }
+export type AgentConnections = Partial<Record<BuiltinRunner, AgentConnection>>;
+
+export interface CodexPreferences { effort: string | null; serviceTier: string | null }
+export interface AgentModel {
+  id: string;
+  name: string;
+  efforts?: string[];
+  defaultEffort?: string;
+  serviceTiers?: { id: string; name: string }[];
+}
+export interface CodexBinding {
+  available: boolean;
+  account: { type: string; email?: string | null } | null;
+  device?: { verificationUrl: string; userCode: string };
+  error?: string;
+}
 export const exampleProjectName = '林地营地 · 入门工程';
 export const exampleAssetFilename = 'waystone.png';
 export type Role = 'owner' | 'reviewer';
@@ -27,7 +58,7 @@ export interface Capability {
   available: boolean;
   detail: string;
   model?: string;
-  models?: Array<{ id: string; name: string }>;
+  models?: AgentModel[];
 }
 
 export interface Capabilities {
@@ -186,6 +217,7 @@ export interface Conversation {
   title: string;
   runner: Runner;
   codexModel?: string | null;
+  codexPreferences?: CodexPreferences | null;
   draft: string;
   archived: boolean;
   updatedAt: string;
