@@ -1,0 +1,16 @@
+config_version=5
+
+[application]
+
+config/name="GameSparker 素材验收"
+run/main_scene="res://preview.tscn"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+textures/default_filters/use_nearest_mipmap_filter=false

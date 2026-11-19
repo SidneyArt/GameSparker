@@ -3,3 +3,6 @@ Thumbs.db
 node_modules/
 prototype/.qa/
 .local-preview/
+app/dist/
+app/.data/
+app/.env

@@ -1,0 +1,48 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { AgentStage } from '../server/agent-stage.ts';
+import { FileObjects, inspectImage, resizePng } from '../server/files.ts';
+import type { ReferenceSnapshot } from '../shared/contracts.ts';
+
+const image = () => sharp({ create: { width: 12, height: 8, channels: 3, background: '#c69e4d' } }).png().toBuffer();
+
+test('image inspection detects corrupt bytes and resize validates the actual alpha channel', async () => {
+  await assert.rejects(inspectImage(Buffer.from('not a PNG')), /解码/);
+  const resized = await resizePng(await image(), 64, 64, 6);
+  const object = await inspectImage(resized);
+  assert.equal(object.mime, 'image/png');
+  assert.equal(object.width, 64);
+  assert.equal(object.height, 64);
+  assert.equal((await sharp(resized).stats()).isOpaque, false);
+});
+
+test('an agent sees the pinned object and must revalidate a changed candidate', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gamesparker-stage-'));
+  try {
+    const files = new FileObjects(join(root, 'objects'));
+    const bytes = await image(), object = await inspectImage(bytes);
+    await Promise.all([files.write(object, bytes), files.write(object, bytes)]);
+    const versionId = randomUUID();
+    const reference: ReferenceSnapshot = { name: '道具', assetId: randomUUID(), versionId, comments: [],
+      version: { id: versionId, ordinal: 1, baseId: null, state: 'published', filename: 'icon.png', author: 'test', note: '', createdAt: '', fileUrl: '', ...object } };
+    const stage = await AgentStage.prepare(join(root, 'job'), [reference], files);
+    assert.throws(() => stage.lookup(randomUUID()), /未授权/);
+    await stage.resize(versionId, 32, 32, 4);
+    const mismatch = await stage.validate(64, 64, true);
+    assert.equal(mismatch.matched, false);
+    assert.equal(mismatch.width, 32);
+    assert.equal(await stage.candidate(), null);
+    await stage.resize(versionId, 64, 64, 4);
+    assert.equal((await stage.validate(64, 64, true)).matched, true);
+    assert.equal((await stage.candidate())?.height, 64);
+    await stage.resize(versionId, 48, 48, 4);
+    assert.equal(await stage.candidate(), null);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

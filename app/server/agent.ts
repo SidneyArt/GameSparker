@@ -1,0 +1,196 @@
+import { mkdir, readFile, rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import type pg from 'pg';
+import type { AgentRun, Candidate, Conversation, Reference, Runner, ToolEvent } from '../shared/contracts.ts';
+import { AppError } from './config.ts';
+import type { Config } from './config.ts';
+import type { Executor } from './database.ts';
+import { transaction } from './database.ts';
+import { saveImage, snapshotReferences } from './library.ts';
+import { sha256 } from './files.ts';
+import type { FileObjects } from './files.ts';
+import { AgentStage, turnPrompt } from './agent-stage.ts';
+import { probeCodex, runCodex } from './acp.ts';
+import { runPi } from './pi.ts';
+
+const conversationFields = 'id,title,runner,draft,archived,updated_at AS "updatedAt"';
+const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.references_snapshot AS references,
+  r.answer,r.tools,r.candidate,r.error,r.created_at AS "createdAt"`;
+
+export async function listConversations(db: Executor, projectId: string, login: string) {
+  return (await db.query<Conversation>(`SELECT ${conversationFields} FROM conversations WHERE project_id=$1 AND login=$2 ORDER BY updated_at DESC`, [projectId, login])).rows;
+}
+
+export async function createConversation(db: Executor, projectId: string, login: string, runner: Runner) {
+  return (await db.query<Conversation>(`INSERT INTO conversations(id,project_id,login,runner) VALUES ($1,$2,$3,$4) RETURNING ${conversationFields}`,
+    [randomUUID(), projectId, login, runner])).rows[0];
+}
+
+export async function updateConversation(db: Executor, projectId: string, login: string, id: string, patch: { runner?: Runner; draft?: string; archived?: boolean }) {
+  const next = (await db.query<Conversation>(`UPDATE conversations SET runner=COALESCE($4,runner),draft=COALESCE($5,draft),
+    archived=COALESCE($6,archived),updated_at=now() WHERE id=$1 AND project_id=$2 AND login=$3 RETURNING ${conversationFields}`,
+  [id, projectId, login, patch.runner, patch.draft, patch.archived])).rows[0];
+  if (!next) throw new AppError(404, '找不到该会话。');
+  return next;
+}
+
+export async function listRuns(db: Executor, projectId: string, login: string, conversationId: string) {
+  return (await db.query<AgentRun>(`SELECT ${runFields} FROM agent_runs r JOIN conversations c ON c.id=r.conversation_id
+    WHERE c.project_id=$1 AND c.login=$2 AND c.id=$3 ORDER BY r.created_at,r.id`, [projectId, login, conversationId])).rows;
+}
+
+export async function getRun(db: Executor, projectId: string, login: string, id: string) {
+  const run = (await db.query<AgentRun>(`SELECT ${runFields} FROM agent_runs r JOIN conversations c ON c.id=r.conversation_id
+    WHERE c.project_id=$1 AND c.login=$2 AND r.id=$3`, [projectId, login, id])).rows[0];
+  if (!run) throw new AppError(404, '找不到该任务。');
+  return run;
+}
+
+export async function enqueueRun(pool: pg.Pool, projectId: string, login: string, conversationId: string, id: string,
+  prompt: string, references: Reference[], config: Config) {
+  return transaction(pool, async db => {
+    const conversation = (await db.query<Conversation>(`SELECT ${conversationFields} FROM conversations WHERE id=$1 AND login=$2 AND project_id=$3 FOR UPDATE`,
+      [conversationId, login, projectId])).rows[0];
+    if (!conversation) throw new AppError(404, '找不到该会话。');
+    if (conversation.archived) throw new AppError(409, '请先恢复会话。');
+    if (conversation.runner === 'pi' && !config.pi) throw new AppError(503, '内置 Agent 尚未配置语言模型。');
+    const replay = (await db.query<{ conversation_id: string; prompt: string; references_snapshot: Reference[] }>(
+      'SELECT conversation_id,prompt,references_snapshot FROM agent_runs WHERE id=$1', [id])).rows[0];
+    if (replay) {
+      const previous = replay.references_snapshot.map(({ assetId, versionId }) => ({ assetId, versionId }));
+      if (replay.conversation_id !== conversationId || replay.prompt !== prompt || JSON.stringify(previous) !== JSON.stringify(references)) {
+        throw new AppError(409, '任务编号已使用。');
+      }
+      return getRun(db, projectId, login, id);
+    }
+    if ((await db.query("SELECT 1 FROM agent_runs WHERE conversation_id=$1 AND state IN ('queued','running')", [conversationId])).rowCount) {
+      throw new AppError(409, '会话中的任务还在执行。');
+    }
+    const snapshot = await snapshotReferences(db, projectId, references);
+    await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot)
+      VALUES ($1,$2,$3,'queued',$4,$5)`, [id, conversationId, conversation.runner, prompt, JSON.stringify(snapshot)]);
+    await db.query("UPDATE conversations SET draft='',title=(CASE WHEN title='新会话' THEN $2 ELSE title END),updated_at=now() WHERE id=$1",
+      [conversationId, [...prompt].slice(0, 24).join('')]);
+    return getRun(db, projectId, login, id);
+  });
+}
+
+interface WorkItem extends AgentRun { projectId: string; login: string }
+
+export class AgentWorker {
+  readonly db: pg.Pool;
+  readonly files: FileObjects;
+  readonly config: Config;
+  readonly onError: (error: unknown) => void;
+  private active = new Map<string, AbortController>();
+  private stopping = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private work: Promise<void> = Promise.resolve();
+
+  constructor(db: pg.Pool, files: FileObjects, config: Config, onError: (error: unknown) => void) {
+    this.db = db;
+    this.files = files;
+    this.config = config;
+    this.onError = onError;
+  }
+
+  directory(id: string) { return join(this.config.dataDir, 'agent-runs', id); }
+
+  async start() {
+    await this.db.query("UPDATE agent_runs SET state='failed',error='服务重启中断了任务。请重新发送。',updated_at=now() WHERE state='running'");
+    const poll = () => {
+      this.work = this.executeNext().catch(this.onError).finally(() => {
+        if (!this.stopping) this.timer = setTimeout(poll, 500);
+      });
+    };
+    poll();
+  }
+
+  async stop() {
+    this.stopping = true;
+    clearTimeout(this.timer);
+    for (const controller of this.active.values()) controller.abort();
+    await this.work;
+  }
+
+  async cancel(id: string) {
+    await this.db.query("UPDATE agent_runs SET state='cancelled',updated_at=now() WHERE id=$1 AND state IN ('queued','running')", [id]);
+    this.active.get(id)?.abort();
+  }
+
+  async probe() {
+    const directory = this.directory(randomUUID());
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    try { return await probeCodex(this.config, directory); }
+    finally { await rm(directory, { recursive: true, force: true }); }
+  }
+
+  async readCandidate(run: AgentRun) {
+    if (run.status !== 'succeeded' || !run.candidate) throw new AppError(404, '没有可用的候选图片。');
+    const bytes = await readFile(join(this.directory(run.id), 'candidate.png'));
+    if (sha256(bytes) !== run.candidate.sha256) throw new AppError(409, '候选图片的哈希不匹配。');
+    return bytes;
+  }
+
+  async saveCandidate(run: AgentRun, projectId: string, login: string, folder: string, filename: string, base?: Reference) {
+    const bytes = await this.readCandidate(run);
+    if (base && !run.references.some(ref => ref.assetId === base.assetId)) throw new AppError(400, '请选择本轮引用中的素材作为更新目标。');
+    const result = await saveImage(this.db, this.files, { projectId, actor: login, operationId: run.id, filename, folder, bytes, base,
+      note: 'Agent 检查通过的候选', provenance: { runId: run.id }, autoTag: Boolean(this.config.vision) });
+    await this.db.query("UPDATE agent_runs SET candidate=jsonb_set(candidate,'{saved}',$2::jsonb) WHERE id=$1", [run.id, JSON.stringify(result)]);
+    return result;
+  }
+
+  private async executeNext() {
+    if (this.stopping) return;
+    const item = (await this.db.query<WorkItem>(`WITH next AS (
+      SELECT id FROM agent_runs WHERE state='queued' ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1
+    ) UPDATE agent_runs r SET state='running',updated_at=now() FROM next,conversations c
+      WHERE r.id=next.id AND c.id=r.conversation_id RETURNING ${runFields}, c.project_id AS "projectId",c.login`)).rows[0];
+    if (!item) return;
+    const controller = new AbortController();
+    this.active.set(item.id, controller);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]);
+    let answer = '', tools: ToolEvent[] = [], status: 'succeeded' | 'failed' | 'cancelled' = 'succeeded', error: string | null = null;
+    let candidate: Candidate | null = null, pending = Promise.resolve(), nextUpdateAt = 0;
+    const flush = (force = false) => {
+      if (!force && Date.now() < nextUpdateAt) return;
+      nextUpdateAt = Date.now() + 220;
+      const text = answer, events = JSON.stringify(tools);
+      pending = pending.then(async () => {
+        await this.db.query("UPDATE agent_runs SET answer=$2, tools=$3,updated_at=now() WHERE id=$1 AND state='running'", [item.id, text, events]);
+      }).catch(this.onError);
+    };
+    try {
+      if (this.stopping || (await getRun(this.db, item.projectId, item.login, item.id)).status !== 'running') controller.abort();
+      signal.throwIfAborted();
+      const history = (await this.db.query<{ prompt: string; answer: string }>(`SELECT prompt,answer FROM agent_runs
+        WHERE conversation_id=$1 AND id<>$2 AND state='succeeded' ORDER BY created_at DESC LIMIT 6`, [item.conversationId, item.id])).rows.reverse()
+        .map(entry => ({ prompt: entry.prompt.slice(0, 2000), answer: entry.answer.slice(0, 2600) }));
+      const stage = await AgentStage.prepare(this.directory(item.id), item.references, this.files);
+      const prompt = turnPrompt(item.prompt, item.references, history);
+      const sink = {
+        text(delta: string) { answer = (answer + delta).slice(0, 60_000); flush(); },
+        tool(event: ToolEvent) { if (tools.length < 120) tools.push(event); flush(true); },
+      };
+      if (item.runner === 'pi' && this.config.pi) await runPi(this.config.pi, stage, prompt, signal, sink);
+      else if (item.runner === 'codex') await runCodex(this.config, stage, prompt, signal, sink);
+      else throw new AppError(503, '内置模型配置不可用。');
+      signal.throwIfAborted();
+      const report = await stage.candidate();
+      if (report) candidate = { ...report, fileUrl: `/api/projects/${item.projectId}/runs/${item.id}/candidate` };
+      if (!answer && !candidate) throw new Error('Agent finished without a reply or a verified candidate.');
+    } catch (cause) {
+      status = controller.signal.aborted ? 'cancelled' : 'failed';
+      error = status === 'cancelled' ? null : signal.aborted ? 'Agent 达到运行时限。' :
+        cause instanceof AppError ? cause.message : 'Agent 未完成请求。请检查运行状态后重试。';
+      if (status === 'failed') this.onError(cause);
+    } finally {
+      await pending;
+      await this.db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,updated_at=now()
+        WHERE id=$1 AND state='running'`, [item.id, status, answer, JSON.stringify(tools), candidate, error]);
+      this.active.delete(item.id);
+    }
+  }
+}

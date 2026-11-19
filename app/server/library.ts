@@ -1,0 +1,280 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { basename, extname } from 'node:path';
+import { z } from 'zod';
+import type pg from 'pg';
+import type { Asset, Comment, Gallery, Project, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
+import { requireProject } from './access.ts';
+import { AppError } from './config.ts';
+import { transaction } from './database.ts';
+import type { Executor } from './database.ts';
+import { inspectImage, sha256 } from './files.ts';
+import type { FileObjects, ImageObject } from './files.ts';
+
+export const identifier = z.uuid();
+export const folderPath = z.string().max(160).regex(/^(?:[a-z0-9][a-z0-9_]*(?:\/[a-z0-9][a-z0-9_]*)*)?$/, '目录请使用小写英文、数字和下划线。');
+export const regionSchema = z.strictObject({
+  x: z.number().min(0).max(1), y: z.number().min(0).max(1),
+  w: z.number().positive().max(1), h: z.number().positive().max(1),
+}).refine(r => r.x + r.w <= 1.000001 && r.y + r.h <= 1.000001, '框选区域必须在图片内。');
+
+const defaultTags: ReadonlyArray<[string, string]> = [
+  ['像素画', '风格'], ['透明背景', '属性'], ['UI', '用途'], ['图标', '用途'], ['按钮', '用途'],
+  ['角色', '用途'], ['道具', '用途'], ['地形', '用途'], ['场景', '用途'], ['特效', '用途'], ['建筑', '用途'],
+];
+
+const tutorialPngs = [
+  ['regular_07.png', '商店图标', 'source/ui', ['像素画', '透明背景', 'UI', '图标']],
+  ['fire_01.png', '火焰特效', 'source/vfx', ['像素画', '透明背景', '特效']],
+  ['dust_01.png', '扬尘特效', 'source/vfx', ['像素画', '透明背景', '特效']],
+] as const;
+
+export async function projectsFor(db: Executor, login: string) {
+  return (await db.query<Project>(`SELECT p.id, p.name, p.tutorial, m.role, p.created_at AS "createdAt"
+    FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.login=$1
+    ORDER BY p.tutorial DESC, p.created_at DESC`, [login])).rows;
+}
+
+export async function createProject(pool: pg.Pool, files: FileObjects, login: string, name: string, quota: number, tutorial = false) {
+  const fixtureUrl = new URL('../../test-projects/tiny-swords/catalog.json', import.meta.url);
+  const examples = tutorial ? await Promise.all(tutorialPngs.map(async ([filename, label, folder, names]) => {
+    const catalog = JSON.parse(await readFile(fixtureUrl, 'utf8')) as { assets: { localFile: { name: string; url: string } }[] };
+    const sample = catalog.assets.find(asset => asset.localFile.name.toLowerCase() === filename);
+    if (!sample) throw new Error(`Tutorial image ${filename} is missing.`);
+    const bytes = await readFile(new URL(sample.localFile.url, fixtureUrl));
+    const object = await inspectImage(bytes);
+    await files.write(object, bytes);
+    return { object, filename, label, folder, names };
+  })) : [];
+  return transaction(pool, async db => {
+    if (tutorial) {
+      await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`tutorial:${login}`]);
+      const existing = (await projectsFor(db, login)).find(project => project.tutorial);
+      if (existing) return existing;
+    }
+    const id = randomUUID();
+    await db.query('INSERT INTO projects (id,name,created_by,tutorial,quota_bytes) VALUES ($1,$2,$3,$4,$5)', [id, name, login, tutorial, quota]);
+    await db.query("INSERT INTO project_members (project_id,login,role) VALUES ($1,$2,'owner')", [id, login]);
+    for (const [tag, group] of defaultTags) {
+      await db.query('INSERT INTO tags (id,project_id,name,group_name) VALUES ($1,$2,$3,$4)', [randomUUID(), id, tag, group]);
+    }
+    for (const sample of examples) {
+      await recordObject(db, sample.object);
+      const ref = await insertInitial(db, id, login, sample.label, sample.folder, sample.filename, sample.object.sha256, false, true);
+      await db.query(`INSERT INTO asset_tags (asset_id,tag_id)
+        SELECT $1,id FROM tags WHERE project_id=$2 AND name=ANY($3::text[])`, [ref.assetId, id, sample.names]);
+    }
+    return requireProject(db, id, login);
+  });
+}
+
+export async function listTags(db: Executor, projectId: string) {
+  return (await db.query<Tag>('SELECT id,name,group_name AS "group" FROM tags WHERE project_id=$1 ORDER BY group_name,name', [projectId])).rows;
+}
+
+export async function recordFolders(db: Executor, projectId: string, folder: string) {
+  const segments = folder.split('/').filter(Boolean);
+  for (let count = 1; count <= segments.length; count++) {
+    await db.query('INSERT INTO folders (project_id,path) VALUES ($1,$2) ON CONFLICT DO NOTHING', [projectId, segments.slice(0, count).join('/')]);
+  }
+}
+
+type VersionRow = Omit<Version, 'fileUrl'> & { assetId: string };
+const selectVersion = `SELECT v.id,v.asset_id AS "assetId",v.ordinal,v.base_id AS "baseId",
+  CASE WHEN v.published_at IS NULL THEN 'draft' ELSE 'published' END AS state,
+  v.filename,f.mime,f.sha256,f.bytes::float8,f.width,f.height,f.alpha,
+  v.author,v.note,v.created_at AS "createdAt"
+  FROM asset_versions v JOIN file_objects f USING (sha256) JOIN assets a ON a.id=v.asset_id`;
+
+function toVersion(projectId: string, row: VersionRow): Version {
+  const { assetId, ...version } = row;
+  return { ...version, fileUrl: `/api/projects/${projectId}/assets/${assetId}/versions/${row.id}/file` };
+}
+
+export async function versionsFor(db: Executor, projectId: string, assetId: string) {
+  const rows = (await db.query<VersionRow>(`${selectVersion} WHERE a.project_id=$1 AND a.id=$2 ORDER BY v.ordinal DESC`, [projectId, assetId])).rows;
+  if (!rows.length) throw new AppError(404, '找不到该素材。');
+  return rows.map(row => toVersion(projectId, row));
+}
+
+export async function loadVersion(db: Executor, projectId: string, reference: Reference) {
+  const row = (await db.query<VersionRow & { name: string }>(`${selectVersion.replace('SELECT v.id', 'SELECT a.name,v.id')}
+    WHERE a.project_id=$1 AND a.id=$2 AND v.id=$3`, [projectId, reference.assetId, reference.versionId])).rows[0];
+  if (!row) throw new AppError(404, '找不到该素材版本。');
+  const { name, ...fields } = row;
+  return { name, version: toVersion(projectId, fields) };
+}
+
+type AssetRow = Omit<Asset, 'latest' | 'tags'> & { latestId: string };
+const selectAsset = `SELECT a.id,a.project_id AS "projectId",a.name,a.folder,a.description,a.latest_id AS "latestId",
+  a.published_id AS "publishedId",a.updated_at AS "updatedAt",j.state AS "tagStatus",j.error AS "tagError"
+  FROM assets a LEFT JOIN tag_jobs j ON j.version_id=a.latest_id`;
+
+export async function gallery(db: Executor, projectId: string): Promise<Gallery> {
+  const [assets, versions, selectedTags, tags, folders, budget] = await Promise.all([
+    db.query<AssetRow>(`${selectAsset} WHERE a.project_id=$1 ORDER BY a.updated_at DESC,a.name,a.id`, [projectId]),
+    db.query<VersionRow>(`${selectVersion} WHERE a.project_id=$1 AND v.id=a.latest_id`, [projectId]),
+    db.query<Tag & { assetId: string }>(`SELECT at.asset_id AS "assetId", t.id,t.name,t.group_name AS "group"
+      FROM asset_tags at JOIN tags t ON t.id=at.tag_id WHERE t.project_id=$1 ORDER BY t.name`, [projectId]),
+    listTags(db, projectId),
+    db.query<{ path: string }>('SELECT path FROM folders WHERE project_id=$1 ORDER BY path', [projectId]),
+    db.query<{ used: number; limit: number }>(`SELECT (${usedBytes})::float8 AS used,quota_bytes::float8 AS limit
+      FROM projects WHERE id=$1`, [projectId]),
+  ]);
+  const latest = new Map(versions.rows.map(row => [row.id, toVersion(projectId, row)]));
+  const tagsByAsset = new Map<string, Tag[]>();
+  for (const { assetId, ...tag } of selectedTags.rows) {
+    if (!tagsByAsset.has(assetId)) tagsByAsset.set(assetId, []);
+    tagsByAsset.get(assetId)!.push(tag);
+  }
+  return {
+    assets: assets.rows.flatMap(({ latestId, ...asset }) => {
+      const version = latest.get(latestId);
+      return version ? [{ ...asset, latest: version, tags: tagsByAsset.get(asset.id) ?? [] }] : [];
+    }),
+    tags, folders: folders.rows.map(row => row.path), quota: budget.rows[0],
+  };
+}
+
+const usedBytes = `COALESCE((SELECT SUM(f.bytes) FROM file_objects f WHERE EXISTS (
+  SELECT 1 FROM asset_versions v JOIN assets a ON a.id=v.asset_id WHERE v.sha256=f.sha256 AND a.project_id=$1)),0)`;
+
+async function checkQuota(db: Executor, projectId: string, object: ImageObject) {
+  const row = (await db.query<{ limit: number; used: number; already: boolean }>(`SELECT quota_bytes::float8 AS limit,
+    (${usedBytes})::float8 AS used,EXISTS(SELECT 1 FROM asset_versions v JOIN assets a ON a.id=v.asset_id
+    WHERE a.project_id=$1 AND v.sha256=$2) AS already FROM projects WHERE id=$1 FOR UPDATE`, [projectId, object.sha256])).rows[0];
+  if (!row) throw new AppError(404, '找不到该项目。');
+  if (!row.already && row.used + object.bytes > row.limit) throw new AppError(409, '项目空间不足。请释放空间或调整额度后重试。');
+}
+
+async function recordObject(db: Executor, image: ImageObject) {
+  await db.query(`INSERT INTO file_objects (sha256,bytes,mime,width,height,alpha) VALUES ($1,$2,$3,$4,$5,$6)
+    ON CONFLICT DO NOTHING`, [image.sha256, image.bytes, image.mime, image.width, image.height, image.alpha]);
+}
+
+async function insertInitial(db: Executor, projectId: string, actor: string, name: string, folder: string, filename: string,
+  digest: string, autoTag: boolean, published: boolean, provenance: Record<string, string> = {}): Promise<Reference> {
+  const assetId = randomUUID(), versionId = randomUUID();
+  await recordFolders(db, projectId, folder);
+  await db.query('INSERT INTO assets (id,project_id,name,folder) VALUES ($1,$2,$3,$4)', [assetId, projectId, name, folder]);
+  await db.query(`INSERT INTO asset_versions (id,asset_id,ordinal,sha256,filename,author,published_at,provenance)
+    VALUES ($1,$2,1,$3,$4,$5,CASE WHEN $6 THEN now() END,$7)`, [versionId, assetId, digest, filename, actor, published, provenance]);
+  await db.query('UPDATE assets SET latest_id=$2::uuid,published_id=CASE WHEN $3 THEN $2::uuid END WHERE id=$1', [assetId, versionId, published]);
+  if (autoTag) await db.query("INSERT INTO tag_jobs (version_id,tag_revision,state) VALUES ($1,0,'queued')", [versionId]);
+  return { assetId, versionId };
+}
+
+export interface Upload {
+  projectId: string;
+  actor: string;
+  operationId: string;
+  filename: string;
+  folder: string;
+  bytes: Buffer;
+  autoTag?: boolean;
+  base?: Reference;
+  note?: string;
+  provenance?: Record<string, string>;
+}
+
+export async function saveImage(pool: pg.Pool, files: FileObjects, input: Upload) {
+  const object = await inspectImage(input.bytes);
+  const filename = input.filename.normalize('NFC').trim();
+  if (!filename || filename.length > 230 || /[\\/\u0000-\u001f\u007f]/.test(filename) || ['.', '..'].includes(filename)) {
+    throw new AppError(400, '文件名无效。');
+  }
+  const fingerprint = sha256(JSON.stringify([object.sha256, filename, input.folder, input.base, input.note, input.provenance]));
+  return transaction(pool, async db => {
+    await requireProject(db, input.projectId, input.actor, 'owner');
+    await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [input.projectId]);
+    const replay = (await db.query<{ actor: string; fingerprint: string; result: Reference & { deduplicated: boolean } }>(
+      'SELECT actor,fingerprint,result FROM operations WHERE project_id=$1 AND id=$2', [input.projectId, input.operationId])).rows[0];
+    if (replay) {
+      if (replay.actor !== input.actor || replay.fingerprint !== fingerprint) throw new AppError(409, '操作编号已用于另一次提交。');
+      return replay.result;
+    }
+    await checkQuota(db, input.projectId, object);
+    let ref: Reference | undefined;
+    if (!input.base && !input.provenance) {
+      ref = (await db.query<Reference>(`SELECT a.id AS "assetId",v.id AS "versionId" FROM assets a
+        JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND v.sha256=$2 LIMIT 1`, [input.projectId, object.sha256])).rows[0];
+    }
+    const deduplicated = Boolean(ref);
+    if (!ref) {
+      const base = input.base;
+      let ordinal = 1;
+      if (base) {
+        const current = (await db.query<{ id: string; ordinal: number }>(`SELECT v.id,v.ordinal FROM assets a
+          JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.id=$2 FOR UPDATE OF a`, [input.projectId, base.assetId])).rows[0];
+        if (!current) throw new AppError(404, '找不到该素材。');
+        if (base.versionId !== current.id) throw new AppError(409, '素材已有更新。请查看最新版本后，重新确认基础版本。');
+        ordinal = current.ordinal + 1;
+      }
+      await files.write(object, input.bytes);
+      await recordObject(db, object);
+      if (base) {
+        ref = { assetId: base.assetId, versionId: randomUUID() };
+        await db.query(`INSERT INTO asset_versions (id,asset_id,ordinal,base_id,sha256,filename,author,note,provenance)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [ref.versionId, ref.assetId, ordinal, base.versionId, object.sha256, filename, input.actor, input.note ?? '', input.provenance ?? {}]);
+        await db.query('UPDATE assets SET latest_id=$2,updated_at=now() WHERE id=$1', [ref.assetId, ref.versionId]);
+        if (input.autoTag) await db.query(`INSERT INTO tag_jobs(version_id,tag_revision,state)
+          SELECT $2,tag_revision,'queued' FROM assets WHERE id=$1`, [ref.assetId, ref.versionId]);
+      } else {
+        ref = await insertInitial(db, input.projectId, input.actor, basename(filename, extname(filename)), input.folder,
+          filename, object.sha256, Boolean(input.autoTag), false, input.provenance);
+      }
+    }
+    const result = { ...ref, deduplicated };
+    await db.query(`INSERT INTO operations (project_id,id,actor,kind,fingerprint,result) VALUES ($1,$2,$3,'save_image',$4,$5)`,
+      [input.projectId, input.operationId, input.actor, fingerprint, result]);
+    return result;
+  });
+}
+
+export async function publishVersion(pool: pg.Pool, projectId: string, login: string, ref: Reference) {
+  await transaction(pool, async db => {
+    await requireProject(db, projectId, login, 'owner');
+    await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
+    const asset = (await db.query<{ latest_id: string; published_id: string | null }>(
+      'SELECT latest_id,published_id FROM assets WHERE project_id=$1 AND id=$2 FOR UPDATE', [projectId, ref.assetId])).rows[0];
+    if (!asset) throw new AppError(404, '找不到该素材。');
+    if (asset.published_id === ref.versionId) return;
+    if (asset.latest_id !== ref.versionId) throw new AppError(409, '当前草稿已变化，请刷新后重试。');
+    await db.query('UPDATE asset_versions SET published_at=now() WHERE id=$1', [ref.versionId]);
+    await db.query('UPDATE assets SET published_id=$2,updated_at=now() WHERE id=$1', [ref.assetId, ref.versionId]);
+  });
+  return loadVersion(pool, projectId, ref);
+}
+
+export async function replaceTags(pool: pg.Pool, projectId: string, assetId: string, tags: string[]) {
+  await transaction(pool, async db => {
+    const asset = await db.query('SELECT id FROM assets WHERE project_id=$1 AND id=$2 FOR UPDATE', [projectId, assetId]);
+    if (!asset.rowCount) throw new AppError(404, '找不到该素材。');
+    const valid = await db.query('SELECT id FROM tags WHERE project_id=$1 AND id=ANY($2::uuid[])', [projectId, tags]);
+    if (valid.rowCount !== new Set(tags).size) throw new AppError(400, '请选择当前项目已有的标签。');
+    await db.query('DELETE FROM asset_tags WHERE asset_id=$1', [assetId]);
+    await db.query('INSERT INTO asset_tags (asset_id,tag_id) SELECT $1,unnest($2::uuid[]) ON CONFLICT DO NOTHING', [assetId, tags]);
+    await db.query('UPDATE assets SET tag_revision=tag_revision+1,updated_at=now() WHERE id=$1', [assetId]);
+  });
+}
+
+const commentFields = 'id,number,author,text,region,resolved,created_at AS "createdAt"';
+
+export async function commentsFor(db: Executor, versionId: string) {
+  return (await db.query<Comment>(`SELECT ${commentFields} FROM comments WHERE version_id=$1 ORDER BY created_at,id`, [versionId])).rows;
+}
+
+export async function addComment(pool: pg.Pool, ref: Reference, login: string, text: string, region: Region | null) {
+  return transaction(pool, async db => {
+    await db.query('SELECT id FROM asset_versions WHERE id=$1 FOR UPDATE', [ref.versionId]);
+    const id = randomUUID();
+    return (await db.query<Comment>(`INSERT INTO comments (id,version_id,number,author,text,region)
+      VALUES ($1,$2,CASE WHEN $5::jsonb IS NOT NULL THEN (SELECT COALESCE(MAX(number),0)+1 FROM comments WHERE version_id=$2) END,$3,$4,$5)
+      RETURNING ${commentFields}`, [id, ref.versionId, login, text, region])).rows[0];
+  });
+}
+
+export async function snapshotReferences(db: Executor, projectId: string, refs: Reference[]): Promise<ReferenceSnapshot[]> {
+  return Promise.all(refs.map(async ref => ({ ...ref, ...await loadVersion(db, projectId, ref), comments: await commentsFor(db, ref.versionId) })));
+}

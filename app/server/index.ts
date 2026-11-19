@@ -1,0 +1,330 @@
+import { createReadStream } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import Fastify from 'fastify';
+import type { FastifyRequest } from 'fastify';
+import staticFiles from '@fastify/static';
+import sharp from 'sharp';
+import { z } from 'zod';
+import { protect, requireProject } from './access.ts';
+import { AgentWorker, createConversation, enqueueRun, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
+import { AppError, readConfig } from './config.ts';
+import { openDatabase, transaction } from './database.ts';
+import { createDelivery, deliveryFor, deliveryZip, godotVersion, listDeliveries, verifyDelivery } from './delivery.ts';
+import { FileObjects, maxImageBytes } from './files.ts';
+import { addComment, commentsFor, createProject, folderPath, gallery, identifier, loadVersion, projectsFor, publishVersion,
+  recordFolders, regionSchema, replaceTags, saveImage, versionsFor } from './library.ts';
+import { checkModel } from './model.ts';
+import { listReviews, reviewAction } from './reviews.ts';
+import { retryTags, startTagWorker } from './tag-jobs.ts';
+import type { Capabilities, Capability, Role, Setup } from '../shared/contracts.ts';
+
+const config = readConfig(process.env);
+await mkdir(config.dataDir, { recursive: true, mode: 0o700 });
+const files = new FileObjects(join(config.dataDir, 'objects'));
+const db = await openDatabase(config.databaseUrl);
+const app = Fastify({ logger: true, disableRequestLogging: true, bodyLimit: 512 * 1024, trustProxy: false });
+const report = (error: unknown) => app.log.error({ err: error });
+const agents = new AgentWorker(db, files, config, report);
+const runner = z.enum(['pi', 'codex']);
+const text = (maximum: number) => z.string().trim().min(1).max(maximum);
+const reference = z.object({ assetId: identifier, versionId: identifier });
+
+protect(app, db, config);
+app.addHook('onSend', async (_request, reply) => {
+  reply.header('X-Content-Type-Options', 'nosniff');
+  reply.header('Referrer-Policy', 'same-origin');
+  reply.header('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'");
+});
+app.setErrorHandler((error, _request, reply) => {
+  if (error instanceof z.ZodError) return reply.code(400).send({ error: `输入无效。${error.issues[0]?.message ?? ''}` });
+  if (error instanceof AppError) return reply.code(error.statusCode).send({ error: error.message });
+  if ((error as { code?: string }).code === '23505') return reply.code(409).send({ error: '已有同名记录或相同操作。' });
+  const status = (error as { statusCode?: number }).statusCode;
+  if (status && status < 500) return reply.code(status).send({ error: status === 413 ? '上传内容超出大小限制。' : '请求格式暂不支持。' });
+  report(error);
+  return reply.code(500).send({ error: '服务未能完成操作，请稍后重试。' });
+});
+app.addContentTypeParser(['image/png', 'image/jpeg', 'image/webp', 'application/octet-stream'], {
+  parseAs: 'buffer', bodyLimit: maxImageBytes,
+}, (_request, body, done) => done(null, body));
+
+async function project(request: FastifyRequest, role?: Role) {
+  const projectId = z.object({ projectId: identifier }).parse(request.params).projectId;
+  return requireProject(db, projectId, request.login, role);
+}
+
+const referencesSchema = z.array(reference).max(6).refine(items => new Set(items.map(item => item.versionId)).size === items.length, '请避免重复引用同一版本。');
+
+function idParam(request: FastifyRequest, name: string) {
+  return identifier.parse((request.params as Record<string, string>)[name]);
+}
+
+app.get('/api/health', async () => { await db.query('SELECT 1'); return { status: 'ok', version: '1.0.0' }; });
+
+app.get('/api/bootstrap', async request => {
+  const [setup, projects] = await Promise.all([
+    db.query<Setup>('SELECT status,step,runner FROM onboarding WHERE login=$1', [request.login]),
+    projectsFor(db, request.login),
+  ]);
+  return { setup: setup.rows[0] ?? { status: 'pending', step: 'welcome', runner: 'pi' }, projects, canCreate: request.login === config.owner };
+});
+
+app.put('/api/onboarding', async request => {
+  const setup = z.object({ status: z.enum(['pending', 'completed', 'skipped']), step: z.enum(['welcome', 'connect', 'start']), runner }).parse(request.body);
+  await db.query(`INSERT INTO onboarding(login,status,step,runner) VALUES ($1,$2,$3,$4)
+    ON CONFLICT (login) DO UPDATE SET status=EXCLUDED.status,step=EXCLUDED.step,runner=EXCLUDED.runner`,
+  [request.login, setup.status, setup.step, setup.runner]);
+  return setup;
+});
+
+let capabilities: { until: number; value: Promise<Capabilities> } | undefined;
+function checkCapabilities() {
+  if (capabilities && capabilities.until > Date.now()) return capabilities.value;
+  const check = async (probe: (() => Promise<unknown>) | null, confirmed: string, unavailable: string, model?: string): Promise<Capability> => {
+    try { if (probe && await probe()) return { available: true, detail: confirmed, model }; } catch { /* Reviewed independently. */ }
+    return { available: false, detail: unavailable, model };
+  };
+  const pi = config.pi, vision = config.vision;
+  const value = Promise.all([
+    check(pi && (() => checkModel(pi)), '模型可用', '配置的语言模型未就绪', pi?.model),
+    check(() => agents.probe(), 'ACP 握手成功，Codex 已登录', '无法连接 Codex ACP 或 CLI 尚未登录'),
+    check(vision && (() => checkModel(vision)), '图像标签模型可用', '图像标签模型未就绪', vision?.model),
+    check(() => godotVersion(config), 'Godot 可以执行导入验证', '尚未找到可用的 Godot'),
+  ]).then(([pi, codex, vision, godot]) => ({ pi, codex, vision, godot }));
+  capabilities = { until: Date.now() + 15_000, value };
+  return value;
+}
+app.get('/api/capabilities', checkCapabilities);
+
+app.post('/api/projects', async (request, reply) => {
+  if (request.login !== config.owner) throw new AppError(403, '当前账号无法新建项目。');
+  const { name, tutorial } = z.object({ name: text(80).default('Tiny Swords · 入门工程'), tutorial: z.boolean().optional() }).parse(request.body);
+  return reply.code(201).send(await createProject(db, files, request.login, name, config.quota, tutorial));
+});
+
+app.get('/api/projects/:projectId/gallery', async request => {
+  const { id } = await project(request);
+  return transaction(db, async tx => {
+    await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    return gallery(tx, id);
+  });
+});
+app.get('/api/projects/:projectId/members', async request => {
+  const { id } = await project(request);
+  return (await db.query('SELECT login,role FROM project_members WHERE project_id=$1 ORDER BY role,login', [id])).rows;
+});
+app.post('/api/projects/:projectId/members', async request => {
+  const { id } = await project(request, 'owner');
+  const { login } = z.object({ login: text(160) }).parse(request.body);
+  if (login === request.login) throw new AppError(400, '请填写另一个 Tailscale 账号名。');
+  await db.query("INSERT INTO project_members(project_id,login,role) VALUES ($1,$2,'reviewer') ON CONFLICT DO NOTHING", [id, login]);
+  return { login, role: 'reviewer' };
+});
+app.post('/api/projects/:projectId/folders', async request => {
+  const { id } = await project(request, 'owner');
+  const { folder } = z.object({ folder: folderPath.min(1) }).parse(request.body);
+  await recordFolders(db, id, folder);
+  return { folder };
+});
+app.post('/api/projects/:projectId/tags', async request => {
+  const { id } = await project(request, 'owner');
+  const { name, group } = z.object({ name: text(36), group: text(30) }).parse(request.body);
+  return transaction(db, async tx => {
+    await tx.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [id]);
+    if (Number((await tx.query('SELECT count(*) FROM tags WHERE project_id=$1', [id])).rows[0].count) >= 100) throw new AppError(409, '每个项目最多 100 个标签。');
+    return (await tx.query('INSERT INTO tags(id,project_id,name,group_name) VALUES ($1,$2,$3,$4) RETURNING id,name,group_name AS "group"',
+      [randomUUID(), id, name, group])).rows[0];
+  });
+});
+
+const upload = z.object({ operationId: identifier, filename: text(230), folder: folderPath.default(''), note: text(800).optional() });
+const path = '/api/projects/:projectId/assets/:assetId';
+const versionPath = path + '/versions/:versionId';
+
+app.post('/api/projects/:projectId/assets', { bodyLimit: maxImageBytes }, async (request, reply) => {
+  const { id } = await project(request, 'owner');
+  const input = upload.parse(request.query);
+  if (!Buffer.isBuffer(request.body)) throw new AppError(400, '缺少图片内容。');
+  return reply.code(201).send(await saveImage(db, files, { ...input, projectId: id, actor: request.login, bytes: request.body, autoTag: Boolean(config.vision) }));
+});
+app.post(path + '/versions', { bodyLimit: maxImageBytes }, async (request, reply) => {
+  const { id } = await project(request, 'owner');
+  const { baseVersionId, ...input } = upload.extend({ baseVersionId: identifier }).parse(request.query);
+  if (!Buffer.isBuffer(request.body)) throw new AppError(400, '缺少图片内容。');
+  const base = { assetId: idParam(request, 'assetId'), versionId: baseVersionId };
+  return reply.code(201).send(await saveImage(db, files, { ...input, projectId: id, actor: request.login, bytes: request.body, base, autoTag: Boolean(config.vision) }));
+});
+app.get(path + '/versions', async request => versionsFor(db, (await project(request)).id, idParam(request, 'assetId')));
+app.get(versionPath + '/file', async (request, reply) => {
+  const { id } = await project(request);
+  const { version } = await loadVersion(db, id, reference.parse(request.params));
+  const query = z.object({ download: z.enum(['1']).optional() }).parse(request.query);
+  reply.type(version.mime).header('Cache-Control', 'private, no-store').header('ETag', `"${version.sha256}"`);
+  if (query.download) reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(version.filename)}`);
+  return reply.send(createReadStream(files.path(version.sha256)));
+});
+app.get(versionPath + '/channels/:channel', async (request, reply) => {
+  const { id } = await project(request);
+  const { channel } = z.object({ channel: z.enum(['R', 'G', 'B', 'A']) }).parse(request.params);
+  const { version } = await loadVersion(db, id, reference.parse(request.params));
+  const result = await sharp(await files.read(version.sha256)).toColourspace('srgb').ensureAlpha()
+    .extractChannel(({ R: 0, G: 1, B: 2, A: 3 } as const)[channel]).png().toBuffer();
+  return reply.type('image/png').header('Cache-Control', 'private, no-store').send(result);
+});
+app.get(versionPath + '/palette', async request => {
+  const { id } = await project(request);
+  const { version } = await loadVersion(db, id, reference.parse(request.params));
+  const { data } = await sharp(await files.read(version.sha256)).resize(64, 64, { fit: 'inside', withoutEnlargement: true })
+    .toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const cells = new Map<number, { n: number; sums: number[] }>();
+  for (let pos = 0; pos < data.length; pos += 4) {
+    if (data[pos + 3] < 96) continue;
+    const rgb = [data[pos], data[pos + 1], data[pos + 2]];
+    const key = ((rgb[0] >> 5) << 6) | ((rgb[1] >> 5) << 3) | (rgb[2] >> 5);
+    const cell = cells.get(key) ?? { n: 0, sums: [0, 0, 0] };
+    cell.n++; rgb.forEach((value, i) => { cell.sums[i] += value; }); cells.set(key, cell);
+  }
+  return [...cells.values()].sort((a, b) => b.n - a.n).slice(0, 5)
+    .map(cell => '#' + cell.sums.map(sum => Math.round(sum / cell.n).toString(16).padStart(2, '0')).join(''));
+});
+app.post(versionPath + '/publish', async request => publishVersion(db, (await project(request, 'owner')).id, request.login, reference.parse(request.params)));
+app.post(versionPath + '/restore', async request => {
+  const { id } = await project(request, 'owner');
+  const selected = reference.parse(request.params);
+  const { operationId, baseVersionId } = z.object({ operationId: identifier, baseVersionId: identifier }).parse(request.body);
+  const { version } = await loadVersion(db, id, selected);
+  return saveImage(db, files, { projectId: id, actor: request.login, operationId, filename: version.filename, folder: '',
+    bytes: await files.read(version.sha256), base: { assetId: selected.assetId, versionId: baseVersionId },
+    note: `由 V${version.ordinal} 恢复的草稿`, provenance: { restoredVersion: version.id } });
+});
+app.patch(path, async request => {
+  const { id } = await project(request, 'owner');
+  const update = z.object({ name: text(100).optional(), description: z.string().max(4000).optional(), folder: folderPath.optional() }).parse(request.body);
+  await transaction(db, async tx => {
+    if (update.folder) await recordFolders(tx, id, update.folder);
+    const result = await tx.query(`UPDATE assets SET name=COALESCE($3,name),description=COALESCE($4,description),folder=COALESCE($5,folder),updated_at=now()
+      WHERE id=$1 AND project_id=$2`, [idParam(request, 'assetId'), id, update.name, update.description, update.folder]);
+    if (!result.rowCount) throw new AppError(404, '找不到该素材。');
+  });
+  return { saved: true };
+});
+app.put(path + '/tags', async request => {
+  const { id } = await project(request, 'owner');
+  const { tags } = z.object({ tags: z.array(identifier).max(100) }).parse(request.body);
+  await replaceTags(db, id, idParam(request, 'assetId'), tags);
+  return { saved: true };
+});
+app.post(path + '/match-tags', async request => {
+  const { id } = await project(request, 'owner');
+  if (!config.vision) throw new AppError(503, '尚未配置图像识别服务。');
+  await retryTags(db, id, idParam(request, 'assetId'));
+  return { queued: true };
+});
+
+app.get(versionPath + '/comments', async request => {
+  const ref = reference.parse(request.params);
+  await loadVersion(db, (await project(request)).id, ref);
+  return commentsFor(db, ref.versionId);
+});
+app.post(versionPath + '/comments', async request => {
+  const ref = reference.parse(request.params);
+  await loadVersion(db, (await project(request)).id, ref);
+  const { text: message, region } = z.object({ text: text(4000), region: regionSchema.nullish() }).parse(request.body);
+  return addComment(db, ref, request.login, message, region ?? null);
+});
+app.patch(versionPath + '/comments/:commentId', async request => {
+  const ref = reference.parse(request.params), access = await project(request);
+  await loadVersion(db, access.id, ref);
+  const { resolved } = z.object({ resolved: z.boolean() }).parse(request.body);
+  const result = await db.query(`UPDATE comments SET resolved=$3 WHERE version_id=$1 AND id=$2 AND ($4 OR author=$5)`,
+    [ref.versionId, idParam(request, 'commentId'), resolved, access.role === 'owner', request.login]);
+  if (!result.rowCount) throw new AppError(404, '找不到可编辑的批注。');
+  return { saved: true };
+});
+
+app.get('/api/projects/:projectId/reviews', async request => listReviews(db, (await project(request)).id));
+app.post(versionPath + '/review', async request => {
+  const { id } = await project(request);
+  const { action, note, reviewer } = z.object({ action: z.enum(['pending', 'changes', 'approved']), note: text(4000), reviewer: text(160).optional() }).parse(request.body);
+  await reviewAction(db, id, request.login, reference.parse(request.params), action, note, reviewer);
+  return { saved: true };
+});
+
+const conversations = '/api/projects/:projectId/conversations';
+app.get(conversations, async request => listConversations(db, (await project(request)).id, request.login));
+app.post(conversations, async request => createConversation(db, (await project(request, 'owner')).id,
+  request.login, z.object({ runner }).parse(request.body).runner));
+app.patch(conversations + '/:conversationId', async request => {
+  const { id } = await project(request, 'owner');
+  const patch = z.object({ runner: runner.optional(), draft: z.string().max(8000).optional(), archived: z.boolean().optional() }).parse(request.body);
+  return updateConversation(db, id, request.login, idParam(request, 'conversationId'), patch);
+});
+app.get(conversations + '/:conversationId/runs', async request => listRuns(db, (await project(request)).id, request.login, idParam(request, 'conversationId')));
+app.post(conversations + '/:conversationId/runs', async (request, reply) => {
+  const { id } = await project(request, 'owner');
+  const input = z.object({ id: identifier, prompt: text(8000), references: referencesSchema }).parse(request.body);
+  return reply.code(202).send(await enqueueRun(db, id, request.login, idParam(request, 'conversationId'), input.id, input.prompt, input.references, config));
+});
+const runPath = '/api/projects/:projectId/runs/:runId';
+app.get(runPath, async request => getRun(db, (await project(request)).id, request.login, idParam(request, 'runId')));
+app.get(runPath + '/events', async (request, reply) => {
+  const { id } = await project(request);
+  let run = await getRun(db, id, request.login, idParam(request, 'runId'));
+  const abort = new AbortController();
+  reply.raw.once('close', () => abort.abort());
+  reply.hijack();
+  reply.raw.writeHead(200, { 'Content-Type': 'text/event-stream;charset=utf-8', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
+  let previous = '';
+  try {
+    while (!abort.signal.aborted) {
+      const snapshot = JSON.stringify(run);
+      if (previous !== snapshot) reply.raw.write(`data: ${snapshot}\n\n`);
+      previous = snapshot;
+      if (!['queued', 'running'].includes(run.status)) break;
+      await delay(420, null, { signal: abort.signal });
+      run = await getRun(db, id, request.login, run.id);
+    }
+  } catch (error) { if (!abort.signal.aborted) report(error); }
+  finally { reply.raw.end(); }
+});
+app.post(runPath + '/cancel', async request => {
+  const { id } = await project(request, 'owner');
+  const run = await getRun(db, id, request.login, idParam(request, 'runId'));
+  await agents.cancel(run.id);
+  return getRun(db, id, request.login, run.id);
+});
+app.get(runPath + '/candidate', async (request, reply) => {
+  const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
+  return reply.type('image/png').header('Cache-Control', 'private, no-store').send(await agents.readCandidate(run));
+});
+app.post(runPath + '/save', async request => {
+  const { id } = await project(request, 'owner');
+  const run = await getRun(db, id, request.login, idParam(request, 'runId'));
+  const { folder, filename, base } = z.object({ folder: folderPath, filename: text(230), base: reference.optional() }).parse(request.body);
+  return agents.saveCandidate(run, id, request.login, folder, filename, base);
+});
+
+const deliveriesPath = '/api/projects/:projectId/deliveries';
+app.get(deliveriesPath, async request => listDeliveries(db, (await project(request)).id));
+app.post(deliveriesPath, async request => {
+  const access = await project(request, 'owner');
+  const { id, references } = z.object({ id: identifier, references: z.array(reference).min(1).max(30) }).parse(request.body);
+  return createDelivery(db, access.id, request.login, id, references);
+});
+app.get(deliveriesPath + '/:deliveryId/zip', async (request, reply) => {
+  const receipt = await deliveryFor(db, (await project(request)).id, idParam(request, 'deliveryId'));
+  return reply.type('application/zip').header('Content-Disposition', `attachment; filename="gamesparker-${receipt.id}.zip"`).send(await deliveryZip(files, receipt));
+});
+app.post(deliveriesPath + '/:deliveryId/verify', async request => verifyDelivery(db, files, config,
+  (await project(request, 'owner')).id, idParam(request, 'deliveryId')));
+
+await app.register(staticFiles, { root: fileURLToPath(new URL('../dist/', import.meta.url)) });
+await agents.start();
+const stopTags = config.vision ? await startTagWorker(db, files, config.vision, report) : null;
+app.addHook('onClose', async () => { await Promise.all([agents.stop(), stopTags?.()]); await db.end(); });
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void app.close(); });
+await app.listen({ host: config.host, port: config.port });
