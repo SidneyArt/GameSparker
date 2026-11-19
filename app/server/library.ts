@@ -4,7 +4,7 @@ import { basename, extname } from 'node:path';
 import { z } from 'zod';
 import type pg from 'pg';
 import type { Asset, Comment, Gallery, ImportedPackage, Project, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
-import { trialExampleFilename } from '../shared/contracts.ts';
+import { exampleAssetFilename } from '../shared/contracts.ts';
 import { requireProject } from './access.ts';
 import { planAssetPackage } from './asset-package.ts';
 import type { AssetPackage } from './asset-package.ts';
@@ -28,12 +28,7 @@ const defaultTags: ReadonlyArray<[string, string]> = [
 ];
 
 const tutorialPngs = [
-  ['regular_07.png', '商店图标', 'source/ui', ['像素画', '透明背景', 'UI', '图标']],
-  ['fire_01.png', '火焰特效', 'source/vfx', ['像素画', '透明背景', '特效']],
-  ['dust_01.png', '扬尘特效', 'source/vfx', ['像素画', '透明背景', '特效']],
-] as const;
-const trialTutorialPngs = [
-  [trialExampleFilename, '路标晶石', 'source/icons', ['像素画', '透明背景', '道具', '图标']],
+  [exampleAssetFilename, '路标晶石', 'source/icons', ['像素画', '透明背景', '道具', '图标']],
   ['trail_ember.png', '营火余烬', 'source/vfx', ['像素画', '透明背景', '特效']],
   ['forest_leaf.png', '林地羽叶', 'source/icons', ['像素画', '透明背景', '道具']],
 ] as const;
@@ -44,19 +39,10 @@ export async function projectsFor(db: Executor, login: string) {
     ORDER BY p.tutorial DESC, p.created_at DESC`, [login])).rows;
 }
 
-async function tutorialImages(trial: boolean) {
-  if (trial) return Promise.all(trialTutorialPngs.map(async ([filename, label, folder, names]) => {
+async function tutorialImages() {
+  return Promise.all(tutorialPngs.map(async ([filename, label, folder, names]) => {
     const bytes = await readFile(new URL('../examples/' + filename, import.meta.url));
     return { object: await inspectImage(bytes), bytes, filename, label, folder, names };
-  }));
-  const fixtureUrl = new URL('../../test-projects/tiny-swords/catalog.json', import.meta.url);
-  const catalog = JSON.parse(await readFile(fixtureUrl, 'utf8')) as { assets: { localFile: { name: string; url: string } }[] };
-  return Promise.all(tutorialPngs.map(async ([filename, label, folder, names]) => {
-    const sample = catalog.assets.find(asset => asset.localFile.name.toLowerCase() === filename);
-    if (!sample) throw new Error(`Tutorial image ${filename} is missing.`);
-    const bytes = await readFile(new URL(sample.localFile.url, fixtureUrl));
-    const object = await inspectImage(bytes);
-    return { object, bytes, filename, label, folder, names };
   }));
 }
 
@@ -66,7 +52,7 @@ export async function createProjectRecord(db: Executor, files: FileObjects, logi
     const existing = (await projectsFor(db, login)).find(project => project.tutorial);
     if (existing) return existing;
   }
-  const examples = tutorial ? await tutorialImages(files.trial) : [];
+  const examples = tutorial ? await tutorialImages() : [];
   if (examples.reduce((bytes, item) => bytes + item.object.bytes, 0) > quota) throw new AppError(409, '项目额度不足以放入示例素材。');
   await files.lockWrites(db);
   const id = randomUUID();

@@ -29,9 +29,7 @@ const root = '/projects/' + project.id;
 await call(root + '/members', { body: { login: reviewerLogin } });
 assert.equal((await call('/bootstrap', { reviewer: true })).projects.find(item => item.id === project.id).role, 'reviewer');
 
-const catalog = new URL('../../test-projects/tiny-swords/catalog.json', import.meta.url);
-const sample = JSON.parse(await readFile(catalog, 'utf8')).assets.find(row => row.localFile.name === 'regular_07.png');
-const source = await readFile(new URL(sample.localFile.url, catalog));
+const source = await readFile(new URL('../examples/waystone.png', import.meta.url));
 const revised = await sharp(source).resize(80, 80, { kernel: 'nearest' }).png().toBuffer();
 const query = extras => '?' + new URLSearchParams({ operationId: randomUUID(), filename: 'shop.png', folder: 'verify/review', ...extras });
 const version = ref => root + '/assets/' + ref.assetId + '/versions/' + ref.versionId;

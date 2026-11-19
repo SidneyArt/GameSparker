@@ -9,7 +9,8 @@ name=gamesparker-image
 mkdir -p "$cache"
 
 if [[ "${1:-}" == "--rebuild" ]] || ! docker container inspect "$name" >/dev/null 2>&1; then
-  docker build --build-arg "BASE_IMAGE=$base" -t "$image" "$root/image-worker"
+  docker build --build-arg "BASE_IMAGE=$base" --build-arg "TORCH_CU130=${GAMESPARKER_IMAGE_TORCH_CU130:-false}" \
+    -t "$image" "$root/image-worker"
 fi
 
 if docker container inspect "$name" >/dev/null 2>&1; then

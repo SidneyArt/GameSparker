@@ -128,7 +128,12 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
     return () => clearTimeout(timer);
   }, [conversation, draft, endpoint, writable]);
 
-  function select(item: Conversation) { setConversation(item); setRunner(item.runner); setDraft(item.draft); setRuns([]); setImageTask(null); setHistory(false); }
+  function select(item: Conversation) {
+    if (conversation?.id !== item.id) {
+      setRunner(item.runner); setDraft(item.draft); setRuns([]); setImageTask(null);
+    }
+    setConversation(item); setHistory(false);
+  }
   async function create() {
     const item = await api<Conversation>(endpoint + '/conversations', json('POST', { runner }));
     setConversations(rows => [item, ...rows]); select(item); return item;

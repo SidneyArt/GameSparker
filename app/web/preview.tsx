@@ -12,11 +12,55 @@ interface Props {
   region: Region | null;
   onRegion(region: Region): void;
   comparing: Version | null;
-  onCompare(version: Version | null): void;
+  versions: Version[];
+  onExitCompare(id: string): void;
+  onRestoreVersion?(id: string): void;
+  busy: boolean;
   readOnly?: boolean;
 }
 
-export function Preview({ version, comments, highlighted, highlight, locate, region, onRegion, comparing, onCompare, readOnly }: Props) {
+function VersionComparison({ left, right, versions, exit, restore, busy }: {
+  left: Version; right: Version; versions: Version[]; exit(id: string): void; restore?(id: string): void; busy: boolean;
+}) {
+  const [[leftVersion, rightVersion], setPair] = useState<[Version, Version]>([left, right]);
+  const [overlay, setOverlay] = useState(false);
+  const [opacity, setOpacity] = useState(50);
+  const options = (exclude: string) => versions.map(item =>
+    <option key={item.id} value={item.id} disabled={item.id === exclude}>V{item.ordinal} · {item.state === 'draft' ? '草稿' : '已入库'}</option>);
+  function select(id: string, side: 'left' | 'right') {
+    const selected = versions.find(item => item.id === id);
+    if (!selected) return;
+    setPair(([previousLeft, previousRight]) => {
+      if (side === 'left' && id !== previousRight.id) return [selected, previousRight];
+      if (side === 'right' && id !== previousLeft.id) return [previousLeft, selected];
+      return [previousLeft, previousRight];
+    });
+  }
+  return <>
+    <div className="preview-tools compare-tools">
+      <select aria-label="左侧版本" value={leftVersion.id} onChange={event => select(event.target.value, 'left')}>{options(rightVersion.id)}</select>
+      <button className="plain-icon" aria-label="交换版本" title="交换版本" onClick={() => setPair(([first, second]) => [second, first])}>⇄</button>
+      <select aria-label="右侧版本" value={rightVersion.id} onChange={event => select(event.target.value, 'right')}>{options(leftVersion.id)}</select>
+      <div className="compare-actions">
+        <button className="plain" aria-pressed={!overlay} onClick={() => setOverlay(false)}>并排</button>
+        <button className="plain" aria-pressed={overlay} onClick={() => setOverlay(true)}>叠加</button>
+        {restore && <button className="outline-control" disabled={busy} onClick={() => restore(leftVersion.id)}>基于左侧恢复</button>}
+        <button className="outline-control" onClick={() => exit(leftVersion.id)}>返回预览</button>
+      </div>
+    </div>
+    {overlay && <label className="comparison-opacity">右侧透明度 <input aria-label="右侧透明度" type="range" min="0" max="100" value={opacity} onChange={event => setOpacity(+event.target.value)} /></label>}
+    <div className={`comparison ${overlay ? 'overlay' : ''}`}>
+      {[leftVersion, rightVersion].map((item, index) => <figure key={item.id}>
+        <figcaption>V{item.ordinal} · {index === 0 ? '左侧' : '右侧'} · {item.width} × {item.height}</figcaption>
+        <img src={item.fileUrl} alt={`V${item.ordinal}`} style={overlay && index ? { opacity: opacity / 100 } : undefined} />
+      </figure>)}
+    </div>
+    <footer className="preview-foot">V{leftVersion.ordinal} ↔ V{rightVersion.ordinal}</footer>
+  </>;
+}
+
+export function Preview({ version, comments, highlighted, highlight, locate, region, onRegion, comparing, versions,
+  onExitCompare, onRestoreVersion, busy, readOnly }: Props) {
   const [zoom, setZoom] = useState(100);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [marking, setDrawing] = useState(false);
@@ -24,8 +68,6 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
   const [draft, setDraft] = useState<Region | null>(null);
   const [channel, setChannel] = useState('RGBA');
   const [backdrop, setBackdrop] = useState('checker');
-  const [overlay, setOverlay] = useState(false);
-  const [opacity, setOpacity] = useState(50);
   const frame = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const drag = useRef<{ mode: 'draw' | 'pan'; x: number; y: number; moved: boolean } | null>(null);
@@ -81,16 +123,8 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
   const src = channel === 'RGBA' ? version.fileUrl : version.fileUrl.replace(/\/file$/, `/channels/${channel}`);
   const changeZoom = (by: number) => setZoom(value => Math.max(30, Math.min(300, value + by)));
 
-  if (comparing) return <>
-    <div className="preview-tools"><button className="outline-control" onClick={() => onCompare(null)}>退出对比</button><button className="plain" aria-pressed={!overlay} onClick={() => setOverlay(false)}>并排</button><button className="plain" aria-pressed={overlay} onClick={() => setOverlay(true)}>叠加</button>
-      {overlay && <label>叠加透明度 <input type="range" min="0" max="100" value={opacity} onChange={event => setOpacity(+event.target.value)} /></label>}
-    </div>
-    <div className={`comparison ${overlay ? 'overlay' : ''}`}>
-      {[version, comparing].map((item, index) => <figure key={item.id} style={overlay && index ? { opacity: opacity / 100 } : undefined}>
-        <img src={item.fileUrl} alt={`V${item.ordinal}`} /><figcaption>V{item.ordinal} · {item.width} × {item.height}</figcaption>
-      </figure>)}
-    </div>
-  </>;
+  if (comparing) return <VersionComparison key={version.id + comparing.id} left={version} right={comparing} versions={versions}
+    exit={onExitCompare} restore={onRestoreVersion} busy={busy} />;
 
   return <>
     <div className="preview-tools">

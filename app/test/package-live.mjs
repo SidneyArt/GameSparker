@@ -21,13 +21,8 @@ async function request(path, { body, mime, status = 200, binary = false } = {}) 
   return value;
 }
 
-const catalog = new URL('../../test-projects/tiny-swords/catalog.json', import.meta.url);
-const examples = JSON.parse(await readFile(catalog, 'utf8')).assets;
-async function sample(name) {
-  return readFile(new URL(examples.find(row => row.localFile.name === name).localFile.url, catalog));
-}
-const pngs = await Promise.all([sample('regular_07.png'), sample('fire_02.png')]);
-const names = ['商店图标', '火焰特效'];
+const pngs = await Promise.all(['waystone.png', 'trail_ember.png'].map(name => readFile(new URL('../examples/' + name, import.meta.url))));
+const names = ['路标晶石', '营火余烬'];
 const source = await request('/projects', { body: { name: '交付包源工程 ' + new Date().toISOString() }, status: 201 });
 const target = await request('/projects', { body: { name: '交付包接收工程 ' + new Date().toISOString() }, status: 201 });
 const root = project => '/projects/' + project.id;

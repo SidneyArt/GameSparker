@@ -1,5 +1,6 @@
 export type Runner = 'pi' | 'pi-local' | 'codex';
-export const trialExampleFilename = 'waystone.png';
+export const exampleProjectName = '林地营地 · 入门工程';
+export const exampleAssetFilename = 'waystone.png';
 export type Role = 'owner' | 'reviewer';
 export type ReviewState = 'pending' | 'changes' | 'approved';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';

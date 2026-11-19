@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Asset, Comment, Gallery, ImportedPackage, PackagePlan, Project, Reference, Region, Runner, TrialStatus, Version } from '../shared/contracts.ts';
-import { trialExampleFilename } from '../shared/contracts.ts';
+import { exampleAssetFilename } from '../shared/contracts.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { AgentPanel } from './agent-panel.tsx';
 import type { AgentSessionControls, ComposerReference, ComposerSuggestion } from './agent-panel.tsx';
@@ -185,22 +185,35 @@ export function Workspace({ project, projects, runner, choose, create, help, can
       return;
     }
     showAgent(); setHistory(false);
-    setRefs(old => old.some(item => item.versionId === ref.versionId) || old.length >= 6 ? old : [...old, ref]);
+    setRefs(old => {
+      if (old.some(item => item.versionId === ref.versionId)) return old.map(item => item.versionId === ref.versionId ? ref : item);
+      return old.length < (trial ? 1 : 6) ? [...old, ref] : old;
+    });
   }
   async function attachRef(ref: Reference) {
     if (!editable) return;
     const item = gallery.assets.find(entry => entry.id === ref.assetId);
     if (!item) return;
     const source = `/projects/${project.id}/assets/${ref.assetId}/versions`;
-    const [rows, notes] = await Promise.all([api<Version[]>(source), api<Comment[]>(`${source}/${ref.versionId}/comments`)]);
-    const selectedVersion = rows.find(entry => entry.id === ref.versionId);
-    if (selectedVersion) attach({ ...ref, name: item.name, ordinal: selectedVersion.ordinal, preview: selectedVersion.fileUrl, count: notes.length });
+    try {
+      const [rows, notes] = await Promise.all([api<Version[]>(source), api<Comment[]>(`${source}/${ref.versionId}/comments`)]);
+      const selectedVersion = rows.find(entry => entry.id === ref.versionId);
+      if (selectedVersion) attach({ ...ref, name: item.name, ordinal: selectedVersion.ordinal, preview: selectedVersion.fileUrl, count: notes.length });
+    } catch (cause) { setError(describeError(cause)); }
   }
   const selected = asset && version && selection ? { ...selection, name: asset.name, ordinal: version.ordinal, preview: version.fileUrl, count: comments.length } : null;
 
   async function perform(work: () => Promise<void>) {
     setError(''); setNotice(''); setBusy(true);
     try { await work(); } catch (cause) { setError(describeError(cause)); } finally { setBusy(false); }
+  }
+
+  function restoreVersion(id: string) {
+    if (!asset || !assetPath || !editable) return;
+    void perform(async () => {
+      const ref = await api<Reference>(`${assetPath}/versions/${id}/restore`, json('POST', { operationId: operationId(), baseVersionId: asset.latest.id }));
+      await refresh(); open(ref, true, 'versions');
+    });
   }
 
   async function importImages(files: File[], updated?: Reference) {
@@ -353,6 +366,8 @@ export function Workspace({ project, projects, runner, choose, create, help, can
   const previewIndex = browseAssets.findIndex(item => item.id === asset?.id);
   const assetBefore = previewIndex > 0 ? browseAssets[previewIndex - 1] : undefined;
   const assetAfter = previewIndex >= 0 ? browseAssets[previewIndex + 1] : undefined;
+  const tourSample = tour > 0 ? gallery.assets.find(item => item.latest.filename === exampleAssetFilename)
+    ?? gallery.assets.find(item => item.latest.filename === 'regular_07.png') : undefined;
   const showBackdrop = (agentCompact && agentDrawer) || (directoryVisible && !directoryDocked) || (detailCompact && detailsVisible);
   const shellClasses = ['workspace', trial && 'trial-workspace', agentDocked && 'agent-docked', agentVisible && 'agent-visible', detailsDocked && 'details-docked',
     detailsVisible && 'details-visible', directoryDocked && 'directory-docked', directoryVisible && 'directory-visible',
@@ -411,13 +426,13 @@ export function Workspace({ project, projects, runner, choose, create, help, can
         </div>
       </nav>
     </header>
-    <AgentPanel project={project} defaultRunner={runner} references={refs} selected={selected} onReference={attach} controls={agentControls}
+    <AgentPanel project={project} defaultRunner={runner} references={refs} selected={selected} onReference={attachRef} controls={agentControls}
       hidden={!agentVisible} history={history} setHistory={setHistory} readOnly={readOnly} trial={Boolean(trial)}
       resizer={agentDocked && <PanelResize side="agent" width={agentSize} min={280} max={maxAgent}
         update={setAgentWidth} commit={width => storeWidth('agent', width)} onDragging={setResizing} />}
       onRemove={id => setRefs(items => items.filter(item => item.versionId !== id))} onInspect={ref => open(ref, true, 'comments')}
       onSaved={ref => { void refresh().then(() => open(ref, true, 'versions')); }} folder={folder ?? ''} suggestion={suggestion}
-      onDropReference={ref => void attachRef(ref).catch(cause => setError(describeError(cause)))} />
+      onDropReference={attachRef} />
     <section className="studio-workspace" aria-label="项目工作区">
     <aside id="asset-directory" className="directory" aria-label="资产库目录" inert={!directoryVisible}>
       <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} recent={recent.length}
@@ -433,11 +448,10 @@ export function Workspace({ project, projects, runner, choose, create, help, can
       {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
       {tour > 0 && editable && <div className="tour" role="region" aria-label="示例工程引导">
         <strong>{['预览一张素材', '交给 Agent', '检查 Godot 交付'][tour - 1]}</strong>
-        <span>{[trial ? '打开路标晶石，查看源文件与版本。' : '打开购物车图标，查看源文件与版本。', '将图标固定到会话，试做透明道具。', '已入库的素材可以生成 ZIP，并在 DGX3 检查导入。'][tour - 1]}</span>
-        <button onClick={() => {
-          const sample = gallery.assets.find(item => item.latest.filename === (trial ? trialExampleFilename : 'regular_07.png'));
-          if (tour === 1 && sample) pick(sample, true);
-          if (tour === 2 && sample) { void attachRef({ assetId: sample.id, versionId: sample.latest.id }); suggest({ id: operationId(), text: spritePrompt }); }
+        <span>{[tourSample ? `打开${tourSample.name}，查看源文件与版本。` : '加载示例素材。', '将图标固定到会话，试做透明道具。', '已入库的素材可以生成 ZIP，并在 DGX3 检查导入。'][tour - 1]}</span>
+        <button disabled={tour <= 2 && !tourSample} onClick={() => {
+          if (tour === 1 && tourSample) pick(tourSample, true);
+          if (tour === 2 && tourSample) { void attachRef({ assetId: tourSample.id, versionId: tourSample.latest.id }); suggest({ id: operationId(), text: spritePrompt }); }
           if (tour === 3) { navigate('delivery'); localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }
           else setTour(tour + 1);
         }}>{['打开素材', '引用示例', '打开交付'][tour - 1]}</button>
@@ -451,14 +465,19 @@ export function Workspace({ project, projects, runner, choose, create, help, can
         <header className="gallery-heading">
           <button className="outline-control" onClick={closePreview}><Icon name="arrow" className="back-arrow" />{previewFromReview ? '返回评审' : '返回资产库'}</button>
           <div className="preview-identity"><strong className="truncate" title={asset.name}>{asset.name}</strong>
-            <span className="badge version-label">查看版本 <b>{versionLabel(version)}</b></span></div>
+            {compare ? <span className="badge version-label">版本对比</span>
+              : <span className="badge version-label">查看版本 <b>{versionLabel(version)}</b></span>}</div>
           <div className="resource-navigation">
             <button className="outline-control" aria-label="上一个资源" disabled={!assetBefore} onClick={() => assetBefore && pick(assetBefore, true)}><Icon name="arrow" className="back-arrow" /><span>上一个资源</span></button>
             <button className="outline-control" aria-label="下一个资源" disabled={!assetAfter} onClick={() => assetAfter && pick(assetAfter, true)}><span>下一个资源</span><Icon name="arrow" /></button>
           </div>
         </header>
-        <Preview version={version} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate} region={readOnly ? null : region} readOnly={readOnly}
-          onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} comparing={compare} onCompare={setCompare} />
+        <Preview version={version} versions={versions} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate}
+          region={readOnly ? null : region} readOnly={readOnly} busy={busy} comparing={compare} onExitCompare={id => {
+            setCompare(null);
+            if (id !== version.id) open({ assetId: asset.id, versionId: id }, true, tab);
+          }}
+          onRestoreVersion={editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
       </> : <p className="empty-note" role="status">正在加载素材…</p>
       : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selection?.assetId}
         assets={visible} pending={palettePending} failures={paletteFailures} tags={gallery.tags} query={query} clearQuery={() => setQuery('')}
@@ -515,7 +534,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
             <details className="disclosure detail-section"><summary>来源与引用</summary>
               {version.source && <p className="muted">来自交付包 · 源版本 {version.source.versionId.slice(0, 8)}</p>}
               <a className="button outline-control" href={`${version.fileUrl}?download=1`}>下载原图</a>
-              {selected && editable && <button className="outline-control" onClick={() => attach(selected)}>引用给 Agent</button>}
+              {selected && editable && <button className="outline-control" onClick={() => void attachRef(selected)}>引用给 Agent</button>}
             </details>
           </>}
           {tab === 'comments' && <>
@@ -540,7 +559,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
             <div className="version-list">{versions.map(item => <div key={item.id} className="version-item" data-active={version.id === item.id}>
               <button onClick={() => open({ assetId: asset.id, versionId: item.id }, true, 'versions')}><img src={item.fileUrl} alt="" /><span>{versionLabel(item)} <small>{item.id === asset.publishedId ? '库内当前版' : item.state === 'draft' ? '草稿' : '历史版'}</small></span></button>
               {item.note && <p>{item.note}</p>}{item.id !== version.id && <div className="row"><button onClick={() => { setLarge(true); setCompare(item); }}>与当前选中对比</button>
-                {editable && <button onClick={() => void perform(async () => { const ref = await api<Reference>(`${assetPath}/versions/${item.id}/restore`, json('POST', { operationId: operationId(), baseVersionId: asset.latest.id })); await refresh(); open(ref, true, 'versions'); })}>恢复为草稿</button>}</div>}
+                {editable && <button disabled={busy} onClick={() => restoreVersion(item.id)}>恢复为草稿</button>}</div>}
             </div>)}</div>
           </>}
         </div>
@@ -550,7 +569,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
           {canConfirm && <button className="primary" disabled={busy} onClick={() => void perform(async () => {
             await api(versionPath! + '/publish', json('POST', {})); await refresh(); setVersions(await api<Version[]>(assetPath! + '/versions')); setNotice('已确认提交资源库。');
           })}>确认提交资源库</button>}
-          {selected && editable && <button className="outline-control" onClick={() => attach(selected)}>引用给 Agent</button>}
+          {selected && editable && <button className="outline-control" onClick={() => void attachRef(selected)}>引用给 Agent</button>}
           {editable && <button className="primary creative-action" title="使用像素道具模板" onClick={() => {
             if (!selected) return;
             setRefs([selected]); showAgent(); setHistory(false);

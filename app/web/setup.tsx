@@ -66,7 +66,7 @@ export function FirstRun({ setup, canCreate, save, finish }: SetupProps) {
         </>}
         {setup.step === 'start' && <>
           <h1>选择起点</h1>
-          <p>可以先用 Tiny Swords 示例熟悉素材引用、批注和 Godot 交付。</p>
+          <p>可以先用林地营地示例熟悉素材引用、批注和 Godot 交付。</p>
           {canCreate && <div className="start-choices">
             <button className="primary" disabled={busy} onClick={() => void open('sample')}>打开示例工程</button>
             <button disabled={busy} onClick={() => setMakingBlank(!makingBlank)}>新建空白工程</button>
