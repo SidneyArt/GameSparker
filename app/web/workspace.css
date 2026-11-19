@@ -173,7 +173,7 @@
   --details-toggle-width: 32px;
   --details-toggle-gap: 6px;
   --details-toggle-space: calc(var(--details-toggle-width) + 2 * var(--details-toggle-gap));
-  --directory-toggle-width: 18px;
+  --directory-toggle-width: 12px;
   grid-column: 3;
   grid-row: 2;
   position: relative;
@@ -436,14 +436,14 @@
 .directory-visible .directory-content { opacity: 1; visibility: visible; transition: opacity var(--motion); }
 .directory-visible:not(.directory-docked) .directory-content { box-shadow: 12px 0 26px #0004; }
 .directory-toggle {
-  position: absolute; inset: 10px auto auto 100%; display: grid; place-items: center;
-  width: var(--directory-toggle-width); height: 30px; min-height: 30px; padding: 0;
+  position: absolute; inset: 3px auto auto 100%; display: grid; place-items: center;
+  width: var(--directory-toggle-width); height: 44px; min-height: 44px; padding: 0;
   background: var(--panel); color: var(--muted); border-color: var(--line);
   border-inline-start: 0; border-start-start-radius: 0; border-end-start-radius: 0; pointer-events: auto;
 }
 .directory-toggle[inert] { visibility: hidden; }
 .directory-toggle:focus-visible { outline-offset: -2px; }
-.workspace .directory-toggle .icon { width: 14px; height: 14px; }
+.workspace .directory-toggle .icon { width: 10px; height: 10px; }
 .asset-actions { display: flex; padding: 9px 10px 6px; }
 .asset-actions > .primary { display: flex; align-items: center; justify-content: center; gap: 7px; flex: 1; border-radius: 8px 0 0 8px; }
 .workspace .asset-actions .tool-trigger { min-height: 32px; padding-inline: 5px; border: 1px solid #90b5ea; border-left-color: #638dc8; background: var(--blue); border-radius: 0 8px 8px 0; color: #142640; }
