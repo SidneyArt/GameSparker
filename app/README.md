@@ -59,6 +59,22 @@ DATABASE_URL=postgresql://user:password@127.0.0.1:5432/gamesparker
 
 图像工作进程使用固定版本的 Stable Diffusion v1.5。在有兼容 CUDA 运行时的机器上，向 `GAMESPARKER_IMAGE_BASE` 提供带 Python 与 PyTorch 的容器镜像，再运行 `bash app/deploy/image-worker.sh`。默认发布在回环端口 7871，可用 `GAMESPARKER_IMAGE_PORT` 覆盖。首次启动下载权重，`/health` 在模型加载后返回就绪。可选的 `GAMESPARKER_IMAGE_TORCH_CU130=true` 仅用于与锁定依赖相匹配的 ARM64 CUDA 13.0 环境。 [Stable Diffusion v1.5 模型卡](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5) · [图像依赖锁](image-worker/cuda-arm64.lock)
 
+## Windows 客户端试用
+
+Windows 客户端在独立窗口打开同一个 GameSparker 网页，使用同一套登录、项目和版本。打开「本机保存 → 选择保存目录」，选中素材与版本后，从「资源操作」点击「下载原图」。原图会写入选中的目录，窗口标题显示保存结果。同名文件会按顺序另存为 `素材 (2).png` 等副本。保存目录在一次运行中有效，重启后可重新选择。
+
+在 Windows 上用 Node.js 24 构建和测试两端。把示例地址改成要连接的工作区根地址。
+
+```powershell
+npm --prefix app ci
+npm --prefix app/desktop ci
+$env:GAMESPARKER_DESKTOP_URL = 'https://gamesparker.example.com'
+npm --prefix app run build:all
+npm --prefix app run test:all
+```
+
+桌面包位于 `app/desktop/dist/GameSparker-win32-x64`。保留该目录里的文件，双击 `GameSparker.exe` 启动。可编辑同目录的 `workspace-url.txt` 切换工作区。这个试用包支持 HTTPS、本机回环地址和 Tailscale IPv4 地址。未设置地址时连接 `http://127.0.0.1:8770`。
+
 ## 工作流
 
 - 导入 PNG、JPEG 或 WebP 后先生成草稿。图片识别从项目的现有标签中选择匹配项，用户可编辑结果。确认提交会移动资源库版本指针。
