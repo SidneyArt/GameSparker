@@ -32,6 +32,19 @@ Codex ACP 接收用户选择发送的原图和批注快照，并使用受限素�
 
 首次配置的步骤保存、连接检测和起点选择参考了 [OhMyGame 首次配置源码](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/renderer/onboarding.tsx) 与 [状态存储源码](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/daemon/onboarding.ts)。
 
+## 在 deployment_host 备份与恢复
+
+备份会检查模型任务是否空闲。备份期间暂时停止对应的 GameSparker 应用服务，完成后恢复运行。快照包含 PostgreSQL、图片对象、候选、模型原图和文件哈希清单。部署配置与登录凭据由管理员单独保管。
+
+```sh
+mkdir -p "$HOME/.local/state/gamesparker/backups"
+bash app/deploy/snapshot-deployment_host.sh backup "$HOME/.local/state/gamesparker/backups/example"
+bash app/deploy/snapshot-deployment_host.sh restore "$HOME/.local/state/gamesparker/backups/example" \
+  gamesparker_recovered "$HOME/.local/state/gamesparker/recovered"
+```
+
+恢复使用新数据库和新数据目录。脚本会检查快照哈希、当前版本及发布指针。验证通过后，可用指向新数据库和目录的配置启动验收实例。
+
 ## 验证
 
 ```sh
