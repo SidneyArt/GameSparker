@@ -246,6 +246,17 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     } catch (cause) { setError(describeError(cause)); }
   }
 
+  async function openInPhotoshop(filePath: string) {
+    const open = desktop?.openInPhotoshop;
+    if (!open || busy) return;
+    await perform(async () => {
+      const result = await open(filePath);
+      if (!result) return;
+      if ('error' in result) setError(result.error);
+      else setNotice(`已保存 ${result.filename} 并发送到 Photoshop。`);
+    });
+  }
+
   async function editAssetTag(tagId: string, selected: boolean) {
     if (!asset || !assetPath || !editable) return;
     const key = asset.id + ':' + tagId;
@@ -568,6 +579,9 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       <header className="inspector-heading"><strong>{view === 'reviews' ? '版本评审' : '资源详情'}</strong><span className="edge" />
         {view === 'assets' && asset && version && <ToolPopover label="" title="资源操作" icon="dots">{close => <>
           <a href={version.fileUrl + '?download=1'}><Icon name="image" />下载原图</a>
+          {desktop?.openInPhotoshop && <button disabled={busy} onClick={() => { close(); void openInPhotoshop(version.fileUrl); }}>
+            <Icon name="image" />用 Photoshop 打开
+          </button>}
           {desktop && <button onClick={() => { close(); void chooseSaveDirectory(); }}><Icon name="folder" />选择本机保存目录</button>}
           {editable && <button onClick={() => { close(); versionInput.current?.click(); }}><Icon name="upload" />导入更新草稿</button>}
           {canConfirm && <button onClick={() => { close(); openReview(); }}><Icon name="team" />发起评审</button>}
