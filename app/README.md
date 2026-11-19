@@ -1,6 +1,6 @@
 # GameSparker 正式版
 
-应用入口是 DGX3 的 `8770` 端口。此前的原型也可从 DGX3 的 `8765` 端口打开。正式版使用同一台机器上的 PostgreSQL、不可变图片对象库、标签识别队列、Agent 任务和 Godot 校验。首次进入可检测 Pi、Codex ACP 和图像标签服务，或直接打开 Tiny Swords 示例工程。首次设置可从工作区底部重新打开。
+应用入口是 DGX3 的 `8770` 端口。此前的原型也可从 DGX3 的 `8765` 端口打开。正式版使用同一台机器上的 PostgreSQL、不可变图片对象库、标签识别队列、Agent 任务和 Godot 校验。首次进入可检测两个 Pi 连接、Codex ACP 和图像标签服务，或直接打开 Tiny Swords 示例工程。首次设置可从工作区底部重新打开。
 
 ## 在 DGX3 启动
 
@@ -9,19 +9,24 @@
 ```sh
 export GAMESPARKER_VISION_WEIGHTS=/path/to/qwen3.5-4b-nvfp4
 bash app/deploy/vision-dgx3.sh
+GAMESPARKER_QWEN_PROFILE=pi-local bash app/deploy/vision-dgx3.sh
+bash app/deploy/image-dgx3.sh
 bash app/deploy/dgx3.sh
 systemctl --user status gamesparker.service
 ```
 
 视觉运行器在 DGX3 的 `127.0.0.1:8092/v1` 接收图片。脚本使用本地准备好的 ARM64 vLLM 镜像与 Qwen3.5 4B NVFP4 权重。权重路径和镜像可通过 `GAMESPARKER_VISION_WEIGHTS`、`GAMESPARKER_VLLM_IMAGE` 配置。第一次启动可能需要编译 GPU 内核；以 `/v1/models` 和一条实际图片请求为就绪依据。
 
-Pi 目前使用既有的 DGX1 `qwen3.8-flash-next` 服务。模型地址、模型 ID 和所需的服务密钥通过 `GAMESPARKER_PI_URL`、`GAMESPARKER_PI_MODEL`、`GAMESPARKER_PI_KEY` 设置。应用服务由 DGX3 运行。Codex 接收用户选择发送的图片和已保存批注快照，通过 ACP 调用同一套受限素材工具。模型端点、自检和工具输出都会按运行结果显示。
+Pi 默认使用既有的 DGX1 `qwen3.8-flash-next`。模型地址、ID 和密钥分别由 `GAMESPARKER_PI_URL`、`GAMESPARKER_PI_MODEL` 和 `GAMESPARKER_PI_KEY` 设置。选择“内置 Agent · DGX3”会使用同机 `127.0.0.1:8094/v1` 的 Qwen3.5 4B，支持工具调用和每轮一张图。已部署实例可在 `production.env` 加入 `GAMESPARKER_PI_LOCAL_URL=http://127.0.0.1:8094/v1` 与 `GAMESPARKER_IMAGE_LOCAL_URL=http://127.0.0.1:7871` 后重启应用服务。
+
+Codex ACP 接收用户选择发送的原图和批注快照，并使用受限素材工具。Codex Image 通过已登录的 Codex CLI 调用图像工具。DGX3 本机图像后端在固定版本的 Stable Diffusion v1.5 上运行 CUDA 文生图及参考图编辑。首次启动本机图像后端会下载权重，`/health` 在模型加载后返回就绪。模型条款见 [Stable Diffusion v1.5 模型卡](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)。
 
 ## 工作流
 
 - 导入 PNG、JPEG 或 WebP 后先生成草稿。图片识别从项目的现有标签中选择匹配项，用户可编辑结果。确认提交会移动资源库版本指针。
 - 可以在预览中框选并保存意见。引用给 Agent 时可查看批注数。发送的消息固定原图、版本与批注快照。
 - Pi 和 Codex ACP 可处理授权图片、检查尺寸和透明区域，并保留工具记录。保存候选时可新建素材，也可基于未发生变化的引用版本保存更新草稿。
+- 选择“从模板创作”，使用像素道具图标模板。文生图从描述生成素材，参考图编辑固定选中版本。任务保存模型原图、提示词、模型和检查记录。通过检查的候选是 256 × 256 RGBA PNG，四周有至少 12 px 透明留白。本机模型生成的底色无法可靠去除时，最多再生成两次，并保留每次原图和失败原因。
 - 评审按版本发起，由项目里的评审人处理。入库由素材所有者确认。交付页可打包已入库的 PNG，并在 DGX3 的临时 Godot 工程中运行导入检查。
 
 首次配置的步骤保存、连接检测和起点选择参考了 [OhMyGame 首次配置源码](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/renderer/onboarding.tsx) 与 [状态存储源码](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/daemon/onboarding.ts)。
@@ -35,4 +40,4 @@ npm run build
 npm test
 ```
 
-`test/live.mjs` 用真实模型、真实 PNG、数据库和 Godot 连接验证导入、标签识别和 Agent 候选的交付。请将 `GAMESPARKER_TEST_URL` 指向独立验收数据库的应用实例。此检查会新增验收工程、调用两个 Agent 并提交验收草稿。
+`test/live.mjs` 用真实模型、图片、数据库和 Godot 验证导入、标签识别和 Agent 候选的交付。可用 `GAMESPARKER_TEST_RUNNERS=pi-local` 验证单机内置 Agent。`test/image-live.mjs` 用两个图像后端各做一次文生图和参考图编辑，并核对原图、透明边界、版本、ZIP 哈希和 Godot 加载。请将 `GAMESPARKER_TEST_URL` 指向独立验收数据库的应用实例。这些检查会调用真实模型并提交验收素材。

@@ -7,9 +7,40 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { AgentStage } from '../server/agent-stage.ts';
 import { FileObjects, inspectImage, resizePng } from '../server/files.ts';
+import { hasTransparentMargin, prepareIconPng } from '../server/icon.ts';
+import { iconTemplate } from '../shared/contracts.ts';
 import type { ReferenceSnapshot } from '../shared/contracts.ts';
 
 const image = () => sharp({ create: { width: 12, height: 8, channels: 3, background: '#c69e4d' } }).png().toBuffer();
+
+test('icon template clears a matte and verifies the full transparent margins', async () => {
+  const source = await sharp({ create: { width: 48, height: 40, channels: 3, background: '#ff00ff' } })
+    .composite([{ input: await image(), left: 18, top: 16 }]).png().toBuffer();
+  const icon = await prepareIconPng(source);
+  const { size, padding } = iconTemplate;
+  const object = await inspectImage(icon.bytes);
+  assert.deepEqual([object.width, object.height, object.alpha], [size, size, true]);
+  assert.equal(await hasTransparentMargin(icon.bytes, padding), true);
+  const { data } = await sharp(icon.bytes).raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual([...data.subarray((128 * size + 128) * 4, (128 * size + 128) * 4 + 4)], [198, 158, 77, 255]);
+  assert.equal(await hasTransparentMargin(source, 2), false);
+  await assert.rejects(prepareIconPng(await image()), /没有足够的可见主体/);
+});
+
+test('icon template removes matte inside a handle and preserves the foreground violet', async () => {
+  const tile = (color: string) => sharp({ create: { width: 6, height: 6, channels: 3, background: color } }).png().toBuffer();
+  const source = await sharp({ create: { width: 40, height: 40, channels: 3, background: '#ff00ff' } })
+    .composite([
+      { input: await sharp({ create: { width: 24, height: 24, channels: 3, background: '#c69e4d' } }).png().toBuffer(), left: 8, top: 8 },
+      { input: await tile('#ff00ff'), left: 12, top: 12 },
+      { input: await tile('#a030ee'), left: 21, top: 21 },
+    ]).png().toBuffer();
+  const { bytes } = await prepareIconPng(source);
+  const { data, info } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
+  const pixel = (x: number, y: number) => [...data.subarray((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)];
+  assert.equal(pixel(80, 80)[3], 0);
+  assert.deepEqual(pixel(171, 171), [160, 48, 238, 255]);
+});
 
 test('image inspection detects corrupt bytes and resize validates the actual alpha channel', async () => {
   await assert.rejects(inspectImage(Buffer.from('not a PNG')), /解码/);

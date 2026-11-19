@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+base="${GAMESPARKER_VLLM_IMAGE:-omniecho-benchmark-vllm:20261014}"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/gamesparker/diffusers"
+image=gamesparker-diffusers:sd15
+name=gamesparker-image
+mkdir -p "$cache"
+
+if [[ "${1:-}" == "--rebuild" ]] || ! docker container inspect "$name" >/dev/null 2>&1; then
+  docker build --build-arg "BASE_IMAGE=$base" -t "$image" "$root/image-worker"
+fi
+
+if docker container inspect "$name" >/dev/null 2>&1; then
+  if [[ "$(docker inspect --format '{{.Image}}' "$name")" != "$(docker image inspect --format '{{.Id}}' "$image")" ]]; then
+    docker stop "$name" >/dev/null
+    docker rm "$name"
+  fi
+fi
+
+if docker container inspect "$name" >/dev/null 2>&1; then
+  docker start "$name" >/dev/null
+else
+  docker run -d --pull never --name "$name" --restart unless-stopped --gpus all \
+    --user "$(id -u):$(id -g)" --shm-size 1g -p 127.0.0.1:7871:7871 \
+    -e HOME=/models -e HF_HOME=/models -e HF_HUB_DISABLE_TELEMETRY=1 -e HF_HUB_DISABLE_XET=1 \
+    --mount "type=bind,source=$cache,target=/models" "$image"
+fi
+
+docker ps --filter "name=^/$name$" --format '{{.Names}} {{.Status}} {{.Ports}}'

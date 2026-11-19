@@ -15,6 +15,7 @@ import { AppError, readConfig } from './config.ts';
 import { openDatabase, transaction } from './database.ts';
 import { createDelivery, deliveryFor, deliveryZip, godotVersion, listDeliveries, verifyDelivery } from './delivery.ts';
 import { FileObjects, maxImageBytes } from './files.ts';
+import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-task.ts';
 import { addComment, commentsFor, createProject, folderPath, gallery, identifier, loadVersion, projectsFor, publishVersion,
   recordFolders, regionSchema, replaceTags, saveImage, versionsFor } from './library.ts';
 import { checkModel } from './model.ts';
@@ -29,7 +30,7 @@ const db = await openDatabase(config.databaseUrl);
 const app = Fastify({ logger: true, disableRequestLogging: true, bodyLimit: 512 * 1024, trustProxy: false });
 const report = (error: unknown) => app.log.error({ err: error });
 const agents = new AgentWorker(db, files, config, report);
-const runner = z.enum(['pi', 'codex']);
+const runner = z.enum(['pi', 'pi-local', 'codex']);
 const text = (maximum: number) => z.string().trim().min(1).max(maximum);
 const reference = z.object({ assetId: identifier, versionId: identifier });
 
@@ -88,13 +89,22 @@ function checkCapabilities() {
     try { if (probe && await probe()) return { available: true, detail: confirmed, model }; } catch { /* Reviewed independently. */ }
     return { available: false, detail: unavailable, model };
   };
-  const pi = config.pi, vision = config.vision;
+  const pi = config.pi, local = config.piLocal, vision = config.vision;
+  const imageModel = config.imageLocalUrl;
+  const localImage = (imageModel ? checkImageWorker(imageModel).catch(() => null) : Promise.resolve(null))
+    .then(model => ({ available: Boolean(model), detail: model ? '本机推理可用' : '本机图像模型未就绪', model: model ?? undefined }));
   const value = Promise.all([
     check(pi && (() => checkModel(pi)), '模型可用', '配置的语言模型未就绪', pi?.model),
+    check(local && (() => checkModel(local)), 'DGX3 本机模型可用', 'DGX3 本机语言模型未就绪', local?.model),
     check(() => agents.probe(), 'ACP 握手成功，Codex 已登录', '无法连接 Codex ACP 或 CLI 尚未登录'),
     check(vision && (() => checkModel(vision)), '图像标签模型可用', '图像标签模型未就绪', vision?.model),
     check(() => godotVersion(config), 'Godot 可以执行导入验证', '尚未找到可用的 Godot'),
-  ]).then(([pi, codex, vision, godot]) => ({ pi, codex, vision, godot }));
+    localImage,
+  ]).then(([pi, local, codex, vision, godot, localImage]) => ({
+    pi, 'pi-local': local, codex, vision, godot, localImage,
+    codexImage: { available: config.codexImage && codex.available,
+      detail: config.codexImage ? (codex.available ? 'Codex 已连接，提交后运行图像工具' : 'Codex 尚未连接') : 'Codex Image 已关闭' },
+  }));
   capabilities = { until: Date.now() + 15_000, value };
   return value;
 }
@@ -266,8 +276,8 @@ app.patch(conversations + '/:conversationId', async request => {
 app.get(conversations + '/:conversationId/runs', async request => listRuns(db, (await project(request)).id, request.login, idParam(request, 'conversationId')));
 app.post(conversations + '/:conversationId/runs', async (request, reply) => {
   const { id } = await project(request, 'owner');
-  const input = z.object({ id: identifier, prompt: text(8000), references: referencesSchema }).parse(request.body);
-  return reply.code(202).send(await enqueueRun(db, id, request.login, idParam(request, 'conversationId'), input.id, input.prompt, input.references, config));
+  const input = z.object({ id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional() }).parse(request.body);
+  return reply.code(202).send(await enqueueRun(db, id, request.login, idParam(request, 'conversationId'), input.id, input.prompt, input.references, input.imageTask, config));
 });
 const runPath = '/api/projects/:projectId/runs/:runId';
 app.get(runPath, async request => getRun(db, (await project(request)).id, request.login, idParam(request, 'runId')));
@@ -300,6 +310,12 @@ app.post(runPath + '/cancel', async request => {
 app.get(runPath + '/candidate', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
   return reply.type('image/png').header('Cache-Control', 'private, no-store').send(await agents.readCandidate(run));
+});
+app.get(runPath + '/original', async (request, reply) => {
+  const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
+  const { attempt } = z.object({ attempt: z.coerce.number().int().min(1).max(maxImageAttempts).optional() }).parse(request.query);
+  const { bytes, mime } = await agents.readOriginal(run, attempt);
+  return reply.type(mime).header('Cache-Control', 'private, no-store').send(bytes);
 });
 app.post(runPath + '/save', async request => {
   const { id } = await project(request, 'owner');

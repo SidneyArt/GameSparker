@@ -2,7 +2,7 @@ import { mkdir, readFile, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type pg from 'pg';
-import type { AgentRun, Candidate, Conversation, Reference, Runner, ToolEvent } from '../shared/contracts.ts';
+import type { AgentRun, Candidate, Conversation, ImageTask, Reference, Runner, ToolEvent } from '../shared/contracts.ts';
 import { AppError } from './config.ts';
 import type { Config } from './config.ts';
 import type { Executor } from './database.ts';
@@ -12,10 +12,12 @@ import { sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
 import { AgentStage, turnPrompt } from './agent-stage.ts';
 import { probeCodex, runCodex } from './acp.ts';
+import { originalImageName, runImageTask } from './image-task.ts';
 import { runPi } from './pi.ts';
 
 const conversationFields = 'id,title,runner,draft,archived,updated_at AS "updatedAt"';
 const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.references_snapshot AS references,
+  r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,
   r.answer,r.tools,r.candidate,r.error,r.created_at AS "createdAt"`;
 
 export async function listConversations(db: Executor, projectId: string, login: string) {
@@ -47,29 +49,44 @@ export async function getRun(db: Executor, projectId: string, login: string, id:
   return run;
 }
 
+function languageModel(config: Config, runner: Runner) {
+  return runner === 'pi' ? config.pi : runner === 'pi-local' ? config.piLocal : null;
+}
+
 export async function enqueueRun(pool: pg.Pool, projectId: string, login: string, conversationId: string, id: string,
-  prompt: string, references: Reference[], config: Config) {
+  prompt: string, references: Reference[], imageTask: ImageTask | undefined, config: Config) {
   return transaction(pool, async db => {
     const conversation = (await db.query<Conversation>(`SELECT ${conversationFields} FROM conversations WHERE id=$1 AND login=$2 AND project_id=$3 FOR UPDATE`,
       [conversationId, login, projectId])).rows[0];
     if (!conversation) throw new AppError(404, '找不到该会话。');
     if (conversation.archived) throw new AppError(409, '请先恢复会话。');
-    if (conversation.runner === 'pi' && !config.pi) throw new AppError(503, '内置 Agent 尚未配置语言模型。');
-    const replay = (await db.query<{ conversation_id: string; prompt: string; references_snapshot: Reference[] }>(
-      'SELECT conversation_id,prompt,references_snapshot FROM agent_runs WHERE id=$1', [id])).rows[0];
+    const replay = (await db.query<{ conversation_id: string; prompt: string; references_snapshot: Reference[]; image_task: ImageTask | null }>(
+      'SELECT conversation_id,prompt,references_snapshot,image_task FROM agent_runs WHERE id=$1', [id])).rows[0];
     if (replay) {
       const previous = replay.references_snapshot.map(({ assetId, versionId }) => ({ assetId, versionId }));
-      if (replay.conversation_id !== conversationId || replay.prompt !== prompt || JSON.stringify(previous) !== JSON.stringify(references)) {
+      const sameTask = replay.image_task?.template === imageTask?.template && replay.image_task?.mode === imageTask?.mode
+        && replay.image_task?.backend === imageTask?.backend;
+      if (replay.conversation_id !== conversationId || replay.prompt !== prompt || JSON.stringify(previous) !== JSON.stringify(references) || !sameTask) {
         throw new AppError(409, '任务编号已使用。');
       }
       return getRun(db, projectId, login, id);
+    }
+    if (imageTask) {
+      if (imageTask.mode === 'generate' && references.length) throw new AppError(400, '文生图无需引用，请切换参考图编辑或移除素材引用。');
+      if (imageTask.mode === 'edit' && references.length !== 1) throw new AppError(400, '参考图编辑需要一张素材，并固定到所选版本。');
+      if (imageTask.backend === 'codex' && !config.codexImage) throw new AppError(503, 'Codex Image 未启用。');
+      if (imageTask.backend === 'local' && !config.imageLocalUrl) throw new AppError(503, 'DGX3 本机图像模型尚未配置。');
+    } else if (conversation.runner !== 'codex') {
+      const model = languageModel(config, conversation.runner);
+      if (!model) throw new AppError(503, '选择的内置 Agent 尚未配置语言模型。');
+      if (model.maxReferences && references.length > model.maxReferences) throw new AppError(400, 'DGX3 本机 Agent 每轮支持一张原图引用。');
     }
     if ((await db.query("SELECT 1 FROM agent_runs WHERE conversation_id=$1 AND state IN ('queued','running')", [conversationId])).rowCount) {
       throw new AppError(409, '会话中的任务还在执行。');
     }
     const snapshot = await snapshotReferences(db, projectId, references);
-    await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot)
-      VALUES ($1,$2,$3,'queued',$4,$5)`, [id, conversationId, conversation.runner, prompt, JSON.stringify(snapshot)]);
+    await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task)
+      VALUES ($1,$2,$3,'queued',$4,$5,$6)`, [id, conversationId, conversation.runner, prompt, JSON.stringify(snapshot), imageTask]);
     await db.query("UPDATE conversations SET draft='',title=(CASE WHEN title='新会话' THEN $2 ELSE title END),updated_at=now() WHERE id=$1",
       [conversationId, [...prompt].slice(0, 24).join('')]);
     return getRun(db, projectId, login, id);
@@ -133,11 +150,31 @@ export class AgentWorker {
     return bytes;
   }
 
+  async readOriginal(run: AgentRun, attempt?: number) {
+    const generated = run.imageGeneration;
+    const selected = attempt === undefined || attempt === generated?.attempt
+      ? generated : generated?.previous?.find(item => item.attempt === attempt);
+    const image = selected?.original;
+    if (!image) throw new AppError(404, '此任务还没有模型原图。');
+    const bytes = await readFile(join(this.directory(run.id), originalImageName(selected.attempt)));
+    if (sha256(bytes) !== image.sha256) throw new AppError(409, '模型原图的哈希不匹配。');
+    return { bytes, mime: image.mime };
+  }
+
   async saveCandidate(run: AgentRun, projectId: string, login: string, folder: string, filename: string, base?: Reference) {
     const bytes = await this.readCandidate(run);
-    if (base && !run.references.some(ref => ref.assetId === base.assetId)) throw new AppError(400, '请选择本轮引用中的素材作为更新目标。');
+    if (base && !run.references.some(ref => ref.assetId === base.assetId && (!run.imageTask || ref.versionId === base.versionId))) {
+      throw new AppError(400, '请选择本轮引用的素材作为更新目标。');
+    }
+    const image = run.imageGeneration;
+    const provenance = {
+      runId: run.id,
+      ...(run.imageTask && image ? { template: run.imageTask.template, backend: run.imageTask.backend, originalSha256: image.original.sha256 } : {}),
+      ...(run.model ? { model: run.model } : {}),
+      ...(run.imageTask && run.references[0] ? { referenceVersion: run.references[0].versionId } : {}),
+    };
     const result = await saveImage(this.db, this.files, { projectId, actor: login, operationId: run.id, filename, folder, bytes, base,
-      note: 'Agent 检查通过的候选', provenance: { runId: run.id }, autoTag: Boolean(this.config.vision) });
+      note: 'Agent 检查通过的候选', provenance, autoTag: Boolean(this.config.vision) });
     await this.db.query("UPDATE agent_runs SET candidate=jsonb_set(candidate,'{saved}',$2::jsonb) WHERE id=$1", [run.id, JSON.stringify(result)]);
     return result;
   }
@@ -151,7 +188,7 @@ export class AgentWorker {
     if (!item) return;
     const controller = new AbortController();
     this.active.set(item.id, controller);
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(item.imageTask ? 360_000 : 180_000)]);
     let answer = '', tools: ToolEvent[] = [], status: 'succeeded' | 'failed' | 'cancelled' = 'succeeded', error: string | null = null;
     let candidate: Candidate | null = null, pending = Promise.resolve(), nextUpdateAt = 0;
     const flush = (force = false) => {
@@ -165,18 +202,29 @@ export class AgentWorker {
     try {
       if (this.stopping || (await getRun(this.db, item.projectId, item.login, item.id)).status !== 'running') controller.abort();
       signal.throwIfAborted();
-      const history = (await this.db.query<{ prompt: string; answer: string }>(`SELECT prompt,answer FROM agent_runs
-        WHERE conversation_id=$1 AND id<>$2 AND state='succeeded' ORDER BY created_at DESC LIMIT 6`, [item.conversationId, item.id])).rows.reverse()
-        .map(entry => ({ prompt: entry.prompt.slice(0, 2000), answer: entry.answer.slice(0, 2600) }));
       const stage = await AgentStage.prepare(this.directory(item.id), item.references, this.files);
-      const prompt = turnPrompt(item.prompt, item.references, history);
       const sink = {
         text(delta: string) { answer = (answer + delta).slice(0, 60_000); flush(); },
         tool(event: ToolEvent) { if (tools.length < 120) tools.push(event); flush(true); },
       };
-      if (item.runner === 'pi' && this.config.pi) await runPi(this.config.pi, stage, prompt, signal, sink);
-      else if (item.runner === 'codex') await runCodex(this.config, stage, prompt, signal, sink);
-      else throw new AppError(503, '内置模型配置不可用。');
+      if (item.imageTask) {
+        await runImageTask(this.config, item.imageTask, item.prompt, stage, `/api/projects/${item.projectId}/runs/${item.id}/original`, signal, sink, async image => {
+          await this.db.query("UPDATE agent_runs SET image_generation=$2,model=$3 WHERE id=$1 AND state='running'", [item.id, image, image.model]);
+        });
+      } else {
+        const compact = item.runner === 'pi-local';
+        const history = (await this.db.query<{ prompt: string; answer: string }>(`SELECT prompt,answer FROM agent_runs
+          WHERE conversation_id=$1 AND id<>$2 AND state='succeeded' ORDER BY created_at DESC LIMIT $3`,
+        [item.conversationId, item.id, compact ? 2 : 6])).rows.reverse()
+          .map(entry => ({ prompt: entry.prompt.slice(0, compact ? 600 : 2000), answer: entry.answer.slice(0, compact ? 700 : 2600) }));
+        const prompt = turnPrompt(item.prompt, item.references, history);
+        const model = languageModel(this.config, item.runner);
+        if (model) {
+          await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, model.model]);
+          await runPi(model, stage, prompt, signal, sink);
+        } else if (item.runner === 'codex') await runCodex(this.config, stage, prompt, signal, sink);
+        else throw new AppError(503, '内置模型配置不可用。');
+      }
       signal.throwIfAborted();
       const report = await stage.candidate();
       if (report) candidate = { ...report, fileUrl: `/api/projects/${item.projectId}/runs/${item.id}/candidate` };

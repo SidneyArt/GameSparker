@@ -6,6 +6,7 @@ import type { ReferenceSnapshot } from '../shared/contracts.ts';
 import { AppError } from './config.ts';
 import { inspectImage, resizePng, sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
+import { hasTransparentMargin } from './icon.ts';
 
 const maxReferences = 16 * 1024 ** 2;
 const promptRules = `你是 GameSparker 美术工作区的助手。只能使用这次消息中授权的素材与 GameSparker 工具。
@@ -107,15 +108,18 @@ export class AgentStage {
     await rename(temporary, this.candidatePath());
   }
 
-  validate(width: number, height: number, requireTransparent: boolean) {
+  validate(width: number, height: number, requireTransparent: boolean, padding = 0) {
     return this.serialize(async () => {
       const bytes = await readFile(this.candidatePath());
       const object = await inspectImage(bytes);
       const transparentPixels = object.alpha && !(await sharp(bytes).stats()).isOpaque;
-      const matched = object.mime === 'image/png' && object.width === width && object.height === height && (!requireTransparent || transparentPixels);
+      const margin = padding > 0 && transparentPixels && await hasTransparentMargin(bytes, padding);
+      const matched = object.mime === 'image/png' && object.width === width && object.height === height
+        && (!requireTransparent || transparentPixels) && (!padding || margin);
       const report: Validation = { ...object, transparentPixels, matched, checks: [
         `PNG · ${object.width} × ${object.height} / 目标 ${width} × ${height}`,
         transparentPixels ? '存在透明像素' : '全图不透明',
+        ...(padding ? [margin ? `四周有 ${padding} px 透明留白` : '透明留白不足'] : []),
         matched ? '检查通过' : '需要调整后重新检查',
       ] };
       await writeFile(join(this.directory, 'validation.json'), JSON.stringify(report), { mode: 0o600 });

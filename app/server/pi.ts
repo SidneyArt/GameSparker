@@ -45,7 +45,7 @@ export async function runPi(config: ModelConfig, stage: AgentStage, prompt: stri
     baseUrl: config.url, api: 'openai-completions', apiKey: config.key || 'local-inference',
     models: [{
       id: config.model, name: config.model, input: ['text', 'image'], reasoning: false,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, maxTokens: Math.min(4096, config.context / 2),
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, maxTokens: Math.min(4096, config.context / 4),
       contextWindow: config.context, compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: 'max_tokens' },
     }],
   });
