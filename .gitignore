@@ -4,5 +4,6 @@ node_modules/
 prototype/.qa/
 .local-preview/
 app/dist/
+app/desktop/dist/
 app/.data/
 app/.env

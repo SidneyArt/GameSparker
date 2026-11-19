@@ -6,8 +6,10 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "build": "tsc --noEmit && vite build",
+    "build:all": "npm run build && npm --prefix desktop run build",
     "start": "node server/index.ts",
     "test": "node --test test/*.test.ts",
+    "test:all": "npm test && npm --prefix desktop test",
     "dev": "vite --host 127.0.0.1"
   },
   "dependencies": {
