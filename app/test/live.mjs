@@ -41,7 +41,7 @@ if (tutorial.name === exampleProjectName) {
 } else {
   assert(tutorialGallery.assets.some(item => item.latest.filename === 'regular_07.png'));
 }
-const project = await request('/projects', 'POST', { name: `deployment_host 验证 ${new Date().toISOString()}` });
+const project = await request('/projects', 'POST', { name: `集成验证 ${new Date().toISOString()}` });
 const prefix = `/projects/${project.id}`;
 const existingTags = new Set((await request(prefix + '/gallery')).tags.map(tag => tag.id));
 

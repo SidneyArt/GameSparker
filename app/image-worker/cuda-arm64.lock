@@ -1,4 +1,4 @@
-# NVIDIA runtime wheels used for the DGX Spark CUDA 13.0 image-worker profile.
+# NVIDIA runtime wheels used for the ARM64 CUDA 13.0 image-worker profile.
 nvidia-cublas==13.1.1.3 --hash=sha256:b7a210458267ac818974c53038fbec2e969d5c99f305ab15c72522fa9f001dd5
 nvidia-cuda-cupti==13.0.85 --hash=sha256:796bd679890ee55fb14a94629b698b6db54bcfd833d391d5e94017dd9d7d3151
 nvidia-cuda-nvrtc==13.0.88 --hash=sha256:d27f20a0ca67a4bb34268a5e951033496c5b74870b868bacd046b1b8e0c3267b

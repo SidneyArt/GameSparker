@@ -9,7 +9,7 @@ import { unzipSync } from 'fflate';
 import pg from 'pg';
 import sharp from 'sharp';
 
-// This suite advances clocks and restarts the isolated deployment_host acceptance instance.
+// This suite advances clocks and restarts the isolated trial acceptance instance.
 const base = process.env.GAMESPARKER_TEST_URL ?? 'http://127.0.0.1:18975';
 const databaseUrl = process.env.DATABASE_URL;
 assert.equal(new URL(databaseUrl).pathname, '/gamesparker_trial_acceptance');

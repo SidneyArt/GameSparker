@@ -41,7 +41,7 @@ export function FirstRun({ setup, canCreate, save, finish }: SetupProps) {
   const next = (step: Setup['step']) => action(() => save({ ...setup, status: 'pending', runner, step }));
   const open = (choice: 'sample' | 'blank' | 'skip') => action(() => finish({ ...setup, runner, step: 'start', status: choice === 'skip' ? 'skipped' : 'completed' }, choice, name.trim()));
   return <main className="setup-shell">
-    <header className="setup-header"><Brand name /><span>DGX 工作区</span></header>
+    <header className="setup-header"><Brand name /></header>
     <div className="setup-card">
       <section className="setup-content" key={setup.step}>
         {setup.step === 'welcome' && <>
@@ -54,7 +54,7 @@ export function FirstRun({ setup, canCreate, save, finish }: SetupProps) {
           <p>选择起始 Agent 和模型。进入工作区后也可以切换。</p>
           <div className="provider-choices" role="group" aria-label="选择 Agent">
             <button aria-pressed={runner === 'pi'} onClick={() => setRunner('pi')}><Connection name="内置 Agent" status={caps?.pi} /></button>
-            <button aria-pressed={runner === 'pi-local'} onClick={() => setRunner('pi-local')}><Connection name="内置 Agent" status={caps?.['pi-local']} /></button>
+            <button aria-pressed={runner === 'pi-local'} onClick={() => setRunner('pi-local')}><Connection name="本机模型" status={caps?.['pi-local']} /></button>
             <button aria-pressed={runner === 'codex'} disabled={caps?.codex.available === false} onClick={() => setRunner('codex')}><Connection name="Codex" status={caps?.codex} /></button>
           </div>
           <Connection name="导入图片时匹配标签" status={caps?.vision} />

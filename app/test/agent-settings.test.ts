@@ -13,11 +13,30 @@ import { runPi } from '../server/pi.ts';
 
 const testConfig = { DATABASE_URL: 'postgresql://localhost/test' };
 
+test('model connections are unconfigured by default and local-only mode keeps its loopback restriction', () => {
+  const defaults = new AgentSettings(readConfig(testConfig));
+  for (const connection of Object.values(defaults.publicSettings())) {
+    assert.equal(connection.url, '');
+    assert.equal(connection.model, '');
+  }
+  assert.throws(() => readConfig({ ...testConfig, GAMESPARKER_PI_URL: 'https://example.test/v1' }), /GAMESPARKER_PI_MODEL is required/);
+  const env = { ...testConfig, GAMESPARKER_LOCAL_ONLY: 'true', GAMESPARKER_PI_LOCAL_URL: 'http://[::1]:8123/v1/',
+    GAMESPARKER_PI_LOCAL_MODEL: 'custom-local', GAMESPARKER_PI_LOCAL_KEY: 'test-local', GAMESPARKER_PI_LOCAL_CONTEXT: '16384' };
+  const config = readConfig(env);
+  assert.equal(config.codexChat, false);
+  assert.equal(config.codexImage, false);
+  assert.deepEqual(config.pi, { url: 'http://[::1]:8123/v1', model: 'custom-local', key: 'test-local', context: 16384, maxReferences: 1 });
+  const settings = new AgentSettings(config);
+  assert.deepEqual(Object.keys(settings.publicSettings()), ['pi-local']);
+  assert.throws(() => settings.credentials('pi', { url: 'https://example.test/v1' }), /本机模型/);
+  assert.throws(() => readConfig({ ...env, GAMESPARKER_VISION_URL: 'https://example.test/v1' }), /loopback/);
+});
+
 test('Agent connection settings persist and keep credentials scoped to the original URL', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'gamesparker-settings-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const config = readConfig({ ...testConfig, GAMESPARKER_DATA_DIR: directory,
-    GAMESPARKER_PI_URL: 'http://localhost:8000/v1', GAMESPARKER_PI_KEY: 'test-baseline' });
+    GAMESPARKER_PI_URL: 'http://localhost:8000/v1', GAMESPARKER_PI_MODEL: 'test-model', GAMESPARKER_PI_KEY: 'test-baseline' });
   const settings = new AgentSettings(config);
   const input = { url: 'https://example.test/v1', key: 'test-replacement', model: 'example', context: 8192,
     protocol: 'openai', effort: 'high' } as const;

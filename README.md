@@ -1,13 +1,13 @@
 # GameSparker
 
-GameSparker 是面向游戏制作的 AI 素材工作区。正式版在 deployment_host 上运行，支持导入与标签识别、Agent 创作、历史版本、可选评审和 Godot 交付。
+GameSparker 是面向游戏制作的 AI 素材工作区。支持导入与标签识别、Agent 创作、历史版本、可选评审和 Godot 交付。
 
-- [正式版启动与单机复现](app/README.md) · [deployment_host 实测记录](docs/deployment_host%20验收记录.md) · [素材与依赖来源](app/素材与依赖来源.md)
+- [正式版启动与单机复现](app/README.md) · [部署验收记录](docs/部署验收记录.md) · [素材与依赖来源](app/素材与依赖来源.md)
 - [v0.15.14 设计文档](docs/GameSparker%20设计文档.md) · [v0.10.19 交互原型](prototype/GameSparker-ui.html)
 - [v0.8 存档](archive/2026-11-18-v0.8/README.md)与 [v0.7 存档](archive/2026-11-17-v0.7/README.md)：保留供赛后改造。
 - [Tiny Swords 本机测试工程](prototype/test-projects/README.md)。可用自己下载的素材生成独立测试工程，预览 PNG 和 Aseprite 源文件，验证评审与 Godot 交付。
 
-共享顶栏中的项目名可打开菜单，切换 Sylva 示例、Tiny Swords 测试工程或新建本机库。Agent 收起后仍可从顶栏切换项目。“导入素材”位于资产目录的“全部资源”上方。deployment_host 的个人预览已预置 Tiny Swords。官方素材保存在私有仓库的 test-projects/tiny-swords。项目状态保存在当前页面会话。
+共享顶栏中的项目名可打开菜单，切换 Sylva 示例、Tiny Swords 测试工程或新建本机库。Agent 收起后仍可从顶栏切换项目。“导入素材”位于资产目录的“全部资源”上方。配置测试素材后，预览服务会提供 Tiny Swords 测试工程。项目状态保存在当前页面会话。
 
 ## 设计范围
 
@@ -25,17 +25,17 @@ Agent 支持选中或拖入引用。浏览器读取文件，按需求调整图�
 
 资产库是草稿和确认提交的入口。评审可选，结果跟随具体草稿版本。交付按已入库版本选择。Tiny Swords 的一张 PNG 已接入真实 SVN 提交和 Godot 手动同步，其他工作区的交付方案和 Unity、Unreal 入口用于预览。代码及设计文档使用 Git。
 
-DGX 私有部署的设计包含长期版本库、本机与 SSH 模型安装、项目权限、ACP 和 Godot 插件。手动交付包用于在项目间交换资源。
+私有部署的设计包含长期版本库、本机与 SSH 模型安装、项目权限、ACP 和 Godot 插件。手动交付包用于在项目间交换资源。
 
-可直接拖入 PNG、JPEG 或 WebP，在当前页面会话内查重、查看原图和批注。普通原型素材按页面会话保存。Tiny Swords SVN 试点的草稿与提交保存在 deployment_host。
+可直接拖入 PNG、JPEG 或 WebP，在当前页面会话内查重、查看原图和批注。普通原型素材按页面会话保存。Tiny Swords SVN 试点的草稿与提交保存在配置的 SVN 试点目录。
 
 ### Tiny Swords 单机 SVN 试点
 
-在 deployment_host 的个人预览点项目名，选择 **Tiny Swords · SVN 试点**。从 `Regular_07.png` 的资源详情选择「保存 PNG 草稿」，提交说明填写后再点「确认提交资产库」。通过 Agent 处理这张图也可以保存为 SVN 草稿。评审可选，页面会话中的批注跟随草稿。入库后可在详情或交付页确认同步到 Godot，并取得工程 SVN 提交号。
+在启用 SVN 试点的预览中点击项目名，选择 **Tiny Swords · SVN 试点**。从 `Regular_07.png` 的资源详情选择「保存 PNG 草稿」，提交说明填写后再点「确认提交资产库」。通过 Agent 处理这张图也可以保存为 SVN 草稿。评审可选，页面会话中的批注跟随草稿。入库后可在详情或交付页确认同步到 Godot，并取得工程 SVN 提交号。
 
-预览服务在 deployment_host 使用两个独立的 SVN 仓库。状态目录由 `GAMESPARKER_SVN_PILOT_ROOT` 指定，使用 `GAMESPARKER_SVN`、`GAMESPARKER_SVNADMIN` 和 `GAMESPARKER_GODOT` 配置可执行文件。当前试点目录是 `~/.local/state/gamesparker/svn-pilot`，含 `assets.svn` 和 `godot.svn`。同步在独立工作副本中校验同一版 PNG、Godot 场景引用和导入配置，只在验证通过后提交工程。源图路径和工程采用版本可在已链接项目中查看。
+预览服务使用两个独立的 SVN 仓库。状态目录由 `GAMESPARKER_SVN_PILOT_ROOT` 指定，使用 `GAMESPARKER_SVN`、`GAMESPARKER_SVNADMIN` 和 `GAMESPARKER_GODOT` 配置可执行文件。例如将试点目录设为 `~/.local/state/gamesparker/svn-pilot`，含 `assets.svn` 和 `godot.svn`。同步在独立工作副本中校验同一版 PNG、Godot 场景引用和导入配置，只在验证通过后提交工程。源图路径和工程采用版本可在已链接项目中查看。
 
-需要在 deployment_host 检查工程时，可用 SVN 检出 `file://$HOME/.local/state/gamesparker/svn-pilot/godot.svn/trunk` 并打开 `project.godot`。后续更新使用同一工作副本的 `svn update`。
+需要在部署机检查工程时，可用 SVN 检出 `file://$HOME/.local/state/gamesparker/svn-pilot/godot.svn/trunk` 并打开 `project.godot`。后续更新使用同一工作副本的 `svn update`。
 
 ## 维护与验证
 
@@ -46,23 +46,19 @@ node prototype/build.mjs
 node prototype/qa.cjs
 node prototype/workspace-check.cjs
 node prototype/focused-flow-check.cjs
-node prototype/dgx-workspace-check.cjs
+node prototype/private-workspace-check.cjs
 node prototype/single-brand-check.cjs
 ```
 
 验证需 Playwright 与 Chrome，可用 `GAMESPARKER_PLAYWRIGHT` 指定已安装的 Playwright 包目录。结果写入 `prototype/.qa/`。
 
-`prototype/svn-pilot-check.cjs` 通过浏览器提交一版 PNG 并手动同步。运行时为 `GAMESPARKER_SVN_TEST_URL` 指定 deployment_host 上准备验收的试点预览地址。
+`prototype/svn-pilot-check.cjs` 通过浏览器提交一版 PNG 并手动同步。运行时为 `GAMESPARKER_SVN_TEST_URL` 指定待验收的试点预览地址。
 
-当前界面截图见 [设计文档](docs/GameSparker%20设计文档.md)。回归检查覆盖素材导入、候选与评审、Godot 交付、模型安装计划及桌面和窄屏布局。
+界面设计截图见 [设计文档](docs/GameSparker%20设计文档.md)。回归检查覆盖素材导入、候选与评审、Godot 交付、模型安装计划及桌面和窄屏布局。
 
 ## 存档与同步
 
-deployment_host 是开发、部署与单台 DGX Spark 验证节点。通过 `ssh deployment_host` 进入后，在 `/home/operator/Projects/GameSparker` 下开发，`main` 跟踪 GitHub 私有仓库的 `origin/main`。
-
-在 deployment_host 上运行 `~/.local/bin/node prototype/build.mjs` 构建原型。预览由用户服务 `gamesparker-prototype-preview.service` 提供，监听 deployment_host 的 Tailscale 地址和 8765 端口。原型和 Tiny Swords 测试资源均由 deployment_host 提供。
-
-首轮原型验证覆盖 ARM64 构建、HTTP 预览、素材读取与 NVIDIA GB10 的 CUDA 数据读写。正式服务的 Agent、图像推理、版本库和 Godot 交付均已在 deployment_host 验收。 [deployment_host 实测记录](docs/deployment_host%20验收记录.md)
+从任意检出目录运行 `node prototype/build.mjs` 后，可以直接打开 `prototype/GameSparker-ui.html`。需要 HTTP 预览时，可运行 `python -m http.server 8765 --bind 127.0.0.1 --directory prototype`。需要 Tiny Swords 测试素材或 SVN 试点时，使用 `prototype/serve_preview.py --help` 查看专用预览服务的参数。
 
 - `design-v0.11-before-agent-workspace` 保留 Agent 工作区调整前的 `0dcd38e`。
 - `design-v0.12-before-docked-details` 保留固定详情栏与 Agent 调宽前的 `f3cf250`。
@@ -78,7 +74,7 @@ deployment_host 是开发、部署与单台 DGX Spark 验证节点。通过 `ssh
 - `design-v0.15.3-before-agent-composer` 保留输入框与快捷栏调整前的 `bd9f969`。
 - `design-v0.15.4-before-agent-chat` 保留本轮 Agent 对话调整前的 `755d437`。
 - 既有归档与标签继续保留。
-- 发布清单记录各文件 SHA-256；既有存档保留原始校验信息。
+- 发布和归档清单记录所收录文件的 SHA-256。
 - `design-v0.15.5-before-review-delivery` 保留调整评审视图与自动交付前的 `2056fd3`。
 - `design-v0.15.6-before-directory-expand` 保留目录双击展开前的 `e892c47`。
 - `design-v0.15.7-before-directory-filter` 保留启用子目录筛选前的 `2b16692`。

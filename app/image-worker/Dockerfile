@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=omniecho-benchmark-vllm:20261014
+ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 
 RUN python3 -m pip install --no-cache-dir --no-deps --target /opt/gamesparker-image/python \

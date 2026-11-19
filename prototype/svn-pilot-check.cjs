@@ -1,4 +1,4 @@
-// Run against an explicitly selected deployment_host pilot with no saved draft.
+// Run against an explicitly selected SVN pilot with no saved draft.
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const { chromium } = require(process.env.GAMESPARKER_PLAYWRIGHT || 'playwright');
@@ -70,7 +70,7 @@ async function run() {
   await page.keyboard.press('Escape');
   assert.equal((await state()).versions[0].revision,baseline.revision,'Opening the confirmation changed the repository.');
   await click('提交资产库');
-  await page.getByLabel('提交说明').fill('deployment_host 单机验收：更新 Tiny Swords PNG 测试素材');
+  await page.getByLabel('提交说明').fill('单机验收：更新 Tiny Swords PNG 测试素材');
   const committed=await submit('确认提交资产库','commit');
   const source=committed.versions[0];
   assert.equal(source.version,baseline.version+1);

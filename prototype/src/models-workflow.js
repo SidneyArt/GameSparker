@@ -1,12 +1,12 @@
-const MODEL_CATALOG=[{name:'FLUX.1-schnell',use:'图像生成 · 首版安装方案示例',download:24,reserve:80},{name:'Qwen-Image-Edit',use:'图像编辑 · Pipeline 与 ARM64 配置待验证',download:40,reserve:120},{name:'Qwen3-VL-8B',use:'图片描述与标签建议 · 多模态配置待验证',download:16,reserve:48}];
+const MODEL_CATALOG=[{name:'FLUX.1-schnell',use:'图像生成 · 首版安装方案示例',download:24,reserve:80},{name:'Qwen-Image-Edit',use:'图像编辑 · 目标环境配置待验证',download:40,reserve:120},{name:'Qwen3-VL-8B',use:'图片描述与标签建议 · 多模态配置待验证',download:16,reserve:48}];
 function modelFlow(){
- if(!S.modelFlow)S.modelFlow={targets:{local:{model:0,budget:80,free:286,scenario:'success',phase:'plan',step:0,logs:[]},ssh:{model:0,budget:80,free:1200,scenario:'success',phase:'plan',step:0,logs:[]}},ssh:{name:'团队 DGX Spark',host:'team-node.example',port:22,directory:'/home/team/GameSparker/models'}};
+ if(!S.modelFlow)S.modelFlow={targets:{local:{model:0,budget:80,free:286,scenario:'success',phase:'plan',step:0,logs:[]},ssh:{model:0,budget:80,free:1200,scenario:'success',phase:'plan',step:0,logs:[]}},ssh:{name:'团队节点',host:'team-node.example',port:22,directory:'/opt/gamesparker/models'}};
  return S.modelFlow;
 }
 
 function modelCurrent(){const f=modelFlow();return f.targets[S.target==='ssh'?'ssh':'local'];}
 
-function modelTargetName(){return S.target==='ssh'?modelFlow().ssh.name:'DGX Spark · 本机';}
+function modelTargetName(){return S.target==='ssh'?modelFlow().ssh.name:'本机';}
 
 function modelSelectTarget(target){if(!['local','ssh'].includes(target))return false;S.target=target;closePop();shell();return true;}
 
@@ -14,7 +14,7 @@ function modelSelect(index){const m=modelCurrent();m.model=index;if(m.phase==='p
 
 function modelNavigator(){
  const f=modelFlow();
- return `<div class="nav-top">${icon('cpu')}执行目标</div><div class="nav-section">选择安装位置</div>${navlink('DGX Spark · 本机','monitor',undefined,"modelSelectTarget('local')",false,S.target==='local')}${navlink(f.ssh.name,'server',undefined,"modelSelectTarget('ssh')",false,S.target==='ssh')}<div class="nav-section">节点管理</div>${navlink('编辑 SSH 配置','settings',undefined,'modelSSHDialog()')}${navlink('部署能力说明','doc',undefined,"featureDetail('models')")}<div class="nav-section">当前节点</div>${navlink('安装计划','list',undefined,'modelShowPlan()')}${navlink('流程记录','clock',modelCurrent().logs.length,'modelTaskLog()')}`;
+ return `<div class="nav-top">${icon('cpu')}执行目标</div><div class="nav-section">选择安装位置</div>${navlink('本机','monitor',undefined,"modelSelectTarget('local')",false,S.target==='local')}${navlink(f.ssh.name,'server',undefined,"modelSelectTarget('ssh')",false,S.target==='ssh')}<div class="nav-section">节点管理</div>${navlink('编辑 SSH 配置','settings',undefined,'modelSSHDialog()')}${navlink('部署能力说明','doc',undefined,"featureDetail('models')")}<div class="nav-section">当前节点</div>${navlink('安装计划','list',undefined,'modelShowPlan()')}${navlink('流程记录','clock',modelCurrent().logs.length,'modelTaskLog()')}`;
 }
 
 function models(){
@@ -36,7 +36,7 @@ function modelPhaseLabel(phase){return ({plan:'待核对',steps:'步骤演示',f
 function modelInspector(){
  const f=modelFlow();
  const m=modelCurrent(),catalog=MODEL_CATALOG[m.model],ssh=S.target==='ssh';
- const content=m.phase==='steps'||m.phase==='failed'||m.phase==='complete'?modelStepContent():`<div class="model-plan-grid"><span>下载预算示例</span><strong>${catalog.download} GiB</strong><span>目录</span><strong>${esc(ssh?f.ssh.directory:'/home/operator/GameSparker/models')}</strong><span>运行环境</span><strong>ARM64 · 待实测</strong><span>磁盘预留</span><strong>${m.budget} GiB</strong></div><details class="detail-group"><summary>演示选项</summary><label class="model-field">预留磁盘（GiB，演示）<input type="number" min="1" max="10000" aria-label="预留磁盘" value="${m.budget}" onchange="modelSetBudget('budget',this.value)"></label><label class="model-field">可用磁盘（GiB，演示）<input type="number" min="0" max="10000" aria-label="可用磁盘" value="${m.free}" onchange="modelSetBudget('free',this.value)"></label><label class="model-field">演示场景<select aria-label="安装演示场景" onchange="modelCurrent().scenario=this.value"><option value="success" ${m.scenario==='success'?'selected':''}>完整走通</option><option value="network" ${m.scenario==='network'?'selected':''}>下载中断后重试</option></select></label><p class="model-help">这里只检查示例磁盘预算；能通过预算检查不表示该模型已适配 DGX。真实下载量须从固定权重清单计算。</p><button class="small-link" onclick="modelTaskLog()">查看流程记录</button></details>${m.phase==='cancelled'?'<div class="model-message">上一轮演示已取消，可修改计划后重新开始。</div>':''}`;
+ const content=m.phase==='steps'||m.phase==='failed'||m.phase==='complete'?modelStepContent():`<div class="model-plan-grid"><span>下载预算示例</span><strong>${catalog.download} GiB</strong><span>目录</span><strong>${esc(ssh?f.ssh.directory:'./models')}</strong><span>运行环境</span><strong>由目标主机决定</strong><span>磁盘预留</span><strong>${m.budget} GiB</strong></div><details class="detail-group"><summary>演示选项</summary><label class="model-field">预留磁盘（GiB，演示）<input type="number" min="1" max="10000" aria-label="预留磁盘" value="${m.budget}" onchange="modelSetBudget('budget',this.value)"></label><label class="model-field">可用磁盘（GiB，演示）<input type="number" min="0" max="10000" aria-label="可用磁盘" value="${m.free}" onchange="modelSetBudget('free',this.value)"></label><label class="model-field">演示场景<select aria-label="安装演示场景" onchange="modelCurrent().scenario=this.value"><option value="success" ${m.scenario==='success'?'selected':''}>完整走通</option><option value="network" ${m.scenario==='network'?'selected':''}>下载中断后重试</option></select></label><p class="model-help">这里只检查示例磁盘预算；能通过预算检查不表示该模型已适配目标主机。真实下载量须从固定权重清单计算。</p><button class="small-link" onclick="modelTaskLog()">查看流程记录</button></details>${m.phase==='cancelled'?'<div class="model-message">上一轮演示已取消，可修改计划后重新开始。</div>':''}`;
  return `<aside class="inspector" tabindex="-1"><header class="info-head"><span>安装计划</span><span class="badge">${modelPhaseLabel(m.phase)}</span></header><div class="info-scroll"><span class="eyebrow">${esc(modelTargetName())}</span><h2>${catalog.name}</h2>${content}</div><footer class="info-actions">${modelPlanActions()}</footer></aside>`;
 }
 
@@ -92,7 +92,7 @@ function modelTaskLog(){
 function modelSSHDialog(){
  const flow=modelFlow(),c=flow.ssh;
  if(['steps','failed'].includes(flow.targets.ssh.phase)){openExperienceDialog('节点配置已固定','<p>SSH 节点正在进行步骤演示。请先取消该节点的演示，再修改连接信息，避免计划与目标不一致。</p>',`<button class="primary" onclick="closeDialog();modelSelectTarget('ssh');modelShowPlan()">查看 SSH 演示</button>`);return false;}
- openExperienceDialog('SSH 节点配置预览',`<p>填写非敏感连接信息，用于安装目标展示。此表单不连接机器，也不接收密码或私钥。</p><div class="model-form-grid"><label class="model-field">节点名称<input id="model-ssh-name" aria-label="SSH 节点名称" maxlength="50" value="${esc(c.name)}"></label><label class="model-field">主机名或 IP<input id="model-ssh-host" aria-label="SSH 主机" value="${esc(c.host)}" placeholder="dgx-team.example"></label><label class="model-field">端口<input id="model-ssh-port" aria-label="SSH 端口" type="number" min="1" max="65535" value="${c.port}"></label><label class="model-field">目标模型目录<input id="model-ssh-dir" aria-label="SSH 模型目录" value="${esc(c.directory)}"></label></div><p id="model-ssh-error" class="model-form-error" role="alert"></p><p class="layout-note">正式版在私有实例中另行选择已有身份、验证主机指纹和执行权限。</p>`,`<button class="primary" onclick="modelSaveSSH()">保存示例配置</button>`);return true;
+ openExperienceDialog('SSH 节点配置预览',`<p>填写非敏感连接信息，用于安装目标展示。此表单不连接机器，也不接收密码或私钥。</p><div class="model-form-grid"><label class="model-field">节点名称<input id="model-ssh-name" aria-label="SSH 节点名称" maxlength="50" value="${esc(c.name)}"></label><label class="model-field">主机名或 IP<input id="model-ssh-host" aria-label="SSH 主机" value="${esc(c.host)}" placeholder="team-node.example"></label><label class="model-field">端口<input id="model-ssh-port" aria-label="SSH 端口" type="number" min="1" max="65535" value="${c.port}"></label><label class="model-field">目标模型目录<input id="model-ssh-dir" aria-label="SSH 模型目录" value="${esc(c.directory)}"></label></div><p id="model-ssh-error" class="model-form-error" role="alert"></p><p class="layout-note">正式版在私有实例中另行选择已有身份、验证主机指纹和执行权限。</p>`,`<button class="primary" onclick="modelSaveSSH()">保存示例配置</button>`);return true;
 }
 
 function modelSaveSSH(){

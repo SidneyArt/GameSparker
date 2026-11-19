@@ -92,7 +92,7 @@ class Request(BaseHTTPRequestHandler):
             self.respond(400, {"error": "Invalid image task"})
             return
         if not inference.acquire(blocking=False):
-            self.respond(429, {"error": "The deployment_host image model is busy"})
+            self.respond(429, {"error": "The local image model is busy"})
             return
         try:
             arguments = {
@@ -115,7 +115,7 @@ class Request(BaseHTTPRequestHandler):
             pass
         except Exception as error:
             print("Image inference failed:", type(error).__name__, str(error)[:220], flush=True)
-            self.respond(500, {"error": "deployment_host image inference failed"})
+            self.respond(500, {"error": "local image inference failed"})
         finally:
             inference.release()
 

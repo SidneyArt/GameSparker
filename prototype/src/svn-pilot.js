@@ -40,7 +40,7 @@ async function requestSvnPilot(action,payload){
  const options=payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{};
  const response=await fetch('/svn-pilot/'+action,options);
  const result=await response.json().catch(()=>null);
- if(!response.ok||!result)throw Error(result?.error||'无法访问 deployment_host 的 SVN 试点，请刷新状态后重试。');
+ if(!response.ok||!result)throw Error(result?.error||'无法访问 SVN 试点，请刷新状态后重试。');
  return result;
 }
 

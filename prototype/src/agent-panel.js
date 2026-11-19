@@ -79,7 +79,7 @@ function agentComposer(chat,state){
  <div class="agent-compose-actions">
   <button class="agent-attach" aria-label="引用选中资源" title="引用右侧选中的资源" onclick="agentAttachSelection()">${icon('plus')}</button>
   <div class="agent-settings"><select aria-label="选择 Agent" title="选择 Agent" onchange="agentSetProvider(this.value)"><option value="builtin" ${state.provider==='builtin'?'selected':''}>内置 Agent</option><option value="codex" ${state.provider==='codex'?'selected':''}>Codex · ACP</option><option value="claude" ${state.provider==='claude'?'selected':''}>Claude Code · ACP</option></select>
-  <select aria-label="Agent 执行位置" title="Agent 执行位置" onchange="agentSetTarget(this.value)"><option value="local" ${state.target==='local'?'selected':''}>DGX · 本机</option><option value="ssh" ${state.target==='ssh'?'selected':''}>SSH · 未连接</option></select></div>
+  <select aria-label="Agent 执行位置" title="Agent 执行位置" onchange="agentSetTarget(this.value)"><option value="local" ${state.target==='local'?'selected':''}>本机</option><option value="ssh" ${state.target==='ssh'?'selected':''}>SSH · 未连接</option></select></div>
   <button class="primary agent-send" aria-label="发送 Agent 需求" title="发送 · Enter" ${blocked||running?'disabled':''} onclick="agentSend()"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
  </div></div>
  <div class="agent-prototype-note"><span class="agent-location">${icon('monitor')}私有工作区</span><span>本地工具演示 · 未连接 AI</span></div>

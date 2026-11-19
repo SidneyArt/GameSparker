@@ -32,7 +32,7 @@ const fixture='const prototypeFixture='+JSON.stringify(catalog).replaceAll('<','
 const hashLibrary='/*\n'+read('vendor/js-sha256/LICENSE.txt')+'\n*/\n'+read('vendor/js-sha256/sha256.js');
 const js=hashLibrary+'\n'+fixture+["brand","artwork","asset-filters","app","experience","usability","team-workflow","godot-workflow","models-workflow","preview-textures","preview-channels","detail-workflow","compact-layout","asset-directory","project-delivery","agent-panel","agent-inputs","agent-workspace","disclosure-motion","local-import","asset-libraries","svn-pilot"].map(name=>read(name+'.js')).join('\n')+'\nif(startInTestProject)openAssetLibrary("tiny_swords");else shell();initUsability();';
 new Function(js);
-const documentTitle=catalog?'GameSparker · 本机测试工程':'GameSparker · DGX 私有工作区';
+const documentTitle=catalog?'GameSparker · 本机测试工程':'GameSparker · 私有工作区';
 const html='<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+documentTitle+'</title><style>'+["app","usability","team-workflow","godot-workflow","models-workflow","compact-layout","asset-directory","agent-panel","agent-workspace","focused-ui","local-import","project-delivery","svn-pilot"].map(name=>read(name+'.css')).join('\n')+'</style></head><body><div id="app"></div><div id="pop"></div><div id="modal"></div><div id="toast" class="toast hidden" role="status"></div><script>'+js+'</script></body></html>\n';
 fs.writeFileSync(output,html);
 console.log(JSON.stringify({output,bytes:Buffer.byteLength(html)}));

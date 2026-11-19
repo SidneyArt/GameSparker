@@ -40,7 +40,7 @@ for (const backend of backends) {
 }
 if (output) await mkdir(output, { recursive: true });
 assert(!resume || (resume.length === 2 && backends.length === 1), 'Resume expects one backend and projectId/runId');
-const project = resume ? { id: resume[0] } : await api('/projects', { name: 'deployment_host 图像模板验收 ' + new Date().toISOString() }, 201);
+const project = resume ? { id: resume[0] } : await api('/projects', { name: '图像模板验收 ' + new Date().toISOString() }, 201);
 const root = '/projects/' + project.id;
 const version = ref => root + '/assets/' + ref.assetId + '/versions/' + ref.versionId;
 const reference = ({ assetId, versionId }) => ({ assetId, versionId });

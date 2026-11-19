@@ -6,18 +6,18 @@
   "files": [
     {
       "path": "docs/GameSparker 设计文档.md",
-      "bytes": 35526,
-      "sha256": "a82a633a7271a616a31254294a2c73a72759ede0c2fc8812993b39beae985e7e"
+      "bytes": 35412,
+      "sha256": "46424c20cde50b2bd639efb1ac7f751dcc8bd47a278d097e5e0641dff286c4d7"
     },
     {
       "path": "prototype/GameSparker-ui.html",
-      "bytes": 97206,
-      "sha256": "316288f4565475866c46175916c38d3b82fe4d8acc92ecf6febef141e91bf437"
+      "bytes": 97216,
+      "sha256": "b9a3ac8c0fc915f7d0d255a88a1bb72b396648615bc867c6c5a7f910201faae9"
     },
     {
       "path": "obsidian/GameSparker 设计文档.md",
-      "bytes": 35300,
-      "sha256": "92c18ad69a798d5515f01fd53776e9ea7333587eb133f1138504b7b90e493e38"
+      "bytes": 35186,
+      "sha256": "5909e99473c8c9d64f1df0d4d68f088016b2218dcc681e0f191a63f8cb65bfe9"
     },
     {
       "path": "README.original.md",

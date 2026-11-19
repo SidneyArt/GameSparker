@@ -23,26 +23,26 @@ GameSparker 把游戏素材的制作、版本管理、团队评审和引擎交�
 
 ## 1. 部署与运行
 
-### DGX 私有部署
+### 私有部署
 
-Web 工作区部署在 DGX 上。参赛流程在同一台 DGX 上运行内置 Agent 和本地模型。私有版另验收 Codex App Server 与 Codex Image 接入。团队资产、历史版本和评审记录由项目权限管理。交付使用固定的 Godot 路径映射和 ZIP，后续支持通过 Godot 插件主动拉取已发布版本。
+Web 工作区支持单机部署。内置 Agent 和本机模型可运行在同一台机器上。私有版另验收 Codex App Server 与 Codex Image 接入。团队资产、历史版本和评审记录由项目权限管理。交付使用固定的 Godot 路径映射和 ZIP，后续支持通过 Godot 插件主动拉取已发布版本。
 
-### deployment_host 限额试用
+### 限额试用
 
-deployment_host 的 Tailscale 地址和 `8771` 端口提供限额试用。访客开启独立的林地营地工程后，可以从同一工作区创作、保存版本、邀请评审和下载 Godot 交付包。邀请可由另一浏览器加入一位评审人。样例图来自仓库的 `app/examples`。
+部署方提供试用访问地址，试用服务默认监听回环地址的 `8771` 端口。访客开启独立的林地营地工程后，可以从同一工作区创作、保存版本、邀请评审和下载 Godot 交付包。邀请可由另一浏览器加入一位评审人。样例图来自仓库的 `app/examples`。
 
-试用使用单独的数据库账号、数据库和文件目录。Pi、标签识别、图像生成与 Godot 检查运行在 deployment_host。同一时刻默认容纳 8 个工程，每个工程有 100 MiB、24 个素材版本和 18 次模型调用。试用期和期满后的只读导出期各为 24 小时。导出包含已保存版本的源文件和 SHA-256 清单。
+试用使用单独的数据库账号、数据库和文件目录。Pi、标签识别、图像生成与 Godot 检查可在同一台部署机运行。同一时刻默认容纳 8 个工程，每个工程有 100 MiB、24 个素材版本和 18 次模型调用。试用期和期满后的只读导出期各为 24 小时。导出包含已保存版本的源文件和 SHA-256 清单。
 
 ### 架构与技术栈
 
 ```mermaid
 flowchart TB
-    subgraph PRIVATE["DGX 私有部署版"]
+    subgraph PRIVATE["私有部署版"]
         LUI["私有 Web 工作区"] --> LAPI["本地资产与协作 API"]
         LAPI --> LDB["PostgreSQL 元数据"]
         LAPI --> LSTORE["单一文件版本后端：默认内置库，可选 SVN"]
         LAPI --> LWORK["本地制作 Worker"]
-        LWORK --> LMODEL["DGX 本机模型"]
+        LWORK --> LMODEL["本机模型"]
         LWORK --> LSSH["可选私有 SSH 节点"]
         LAPI --> LAGENT["内置 Agent（Pi 内核）"]
         LUI --> LCODEX["Codex App Server"] --> LAPI
@@ -69,13 +69,13 @@ flowchart TB
 | 图像 | 本地模型 Pipeline、Codex Image 接入 | 统一文生图与参考编辑任务，按实例配置实际后端 |
 | 部署管理 | SSH、目标端后台任务、配置清单 | 本机／远程下载、校验、自检和断线查询 |
 | 引擎 | Godot 4、EditorPlugin、headless、Web 导出 | 固定示例与私有工程接入 |
-| 部署 | DGX Docker Compose | 独立配置、数据卷和凭据 |
+| 部署 | Docker Compose | 独立配置、数据卷和凭据 |
 
 服务启动时设置唯一的 `instance_id`，能力状态由服务端按实际配置与自检结果返回。
 
 ### 安装与发布
 
-单台 DGX 通过 Compose 运行 API、PostgreSQL、持久任务、预览、Godot 检查器和本地模型，默认文件卷保存内置版本对象。模型任务先串行，固定 ARM64 镜像和环境。只有选择 SVN 的项目才启用对应服务配置。数据库、源文件、派生物、模型缓存和凭据分开管理，提供启动、自检、日志和组合恢复材料。
+单机部署可运行 API、PostgreSQL、持久任务、预览、Godot 检查器和本机模型，默认文件卷保存内置版本对象。模型任务先串行，按目标架构锁定镜像和环境。只有选择 SVN 的项目才启用对应服务配置。数据库、源文件、派生物、模型缓存和凭据分开管理，提供启动、自检、日志和组合恢复材料。
 
 首次设置按「开始」「连接 Agent」「选择工程」保存进度，刷新后可接着配置。新建示例工程使用原创的林地营地素材，引导打开路标晶石、引用当前版本和检查 Godot 交付。最小源码包可独立启动并初始化示例，包含应用、部署配置、道具模板、素材和 Godot 校验工程。
 
@@ -179,7 +179,7 @@ Agent 接收素材引用后自行调用读取和加工工具。检查器返回�
 
 #### Codex 通过 App Server 接入
 
-私有版通过标准输入输出连接长驻的 Codex App Server。模型列表来自登录账号。首次发送时创建原生线程并注册项目工具，后续消息续接同一线程，取消通过 App Server 中断当前轮次。GameSparker 在数据库保存线程 ID，Codex 在 deployment_host 保存原生会话。项目会话以只读权限启动。 [OhMyGame Codex 运行器](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/daemon/agent-runtimes/codex.ts)
+私有版通过标准输入输出连接长驻的 Codex App Server。模型列表来自登录账号。首次发送时创建原生线程并注册项目工具，后续消息续接同一线程，取消通过 App Server 中断当前轮次。GameSparker 在数据库保存线程 ID，Codex 在应用服务所在机器上保存原生会话。项目会话以只读权限启动。 [OhMyGame Codex 运行器](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/daemon/agent-runtimes/codex.ts)
 
 Codex 的动态工具由 GameSparker 在当前任务范围内执行，调用与结果绑定到线程和轮次。Codex 原生生成的图像通过事件导入，保留生成原图和 PNG 候选。项目入库、送审和 Godot 同步由用户在工作区确认。
 
@@ -189,7 +189,7 @@ Codex 的动态工具由 GameSparker 在当前任务范围内执行，调用与�
 
 Codex Image 是私有版参赛必做的图像接入。先实测 Codex SDK 或非交互 CLI 能否在目标账号调用图像工具，并从任务目录取回文件。若这条路径无法稳定回传，改用 Codex 会话调用受控的 GPT Image 工具，由工具接官方 Images API。两条路径都需通过 Codex 发起真实文生图和固定参考版本的图像编辑，记录认证、额度、失败提示、PNG 产物和实际执行后端。 [Codex SDK](https://learn.chatgpt.com/docs/codex-sdk) · [Codex 图像能力](https://openai.com/index/introducing-images-2-6/) · [OpenAI 图像 API](https://developers.openai.com/api/docs/guides/image-generation)
 
-单台 DGX 的核心流程使用已验证的本地语言和图像模型，图像后端可适配模型专用 [Diffusers Pipeline](https://huggingface.co/docs/diffusers/en/using-diffusers/loading) 或预置 ComfyUI 工作流。安装清单记录架构、驱动、模型版本与哈希、精度、许可证、自检、磁盘和内存需求。 [DGX Spark 图像生成参考](https://github.com/NVIDIA/dgx-spark-playbooks/blob/main/nvidia/playbook-comfyui/README.md#image-gen-quick-start)
+单机部署的核心流程使用已验证的本地语言和图像模型，图像后端可适配模型专用 [Diffusers Pipeline](https://huggingface.co/docs/diffusers/en/using-diffusers/loading) 或预置 ComfyUI 工作流。安装清单记录架构、驱动、模型版本与哈希、精度、许可证、自检、磁盘和内存需求。
 
 #### 生成与编辑产物的入库、版本和送审
 
@@ -364,11 +364,11 @@ game_project/
 
 ### 内置版本库、SVN 与 Git LFS
 
-浏览器和 Agent 共用资产版本与草稿工作流，代码使用 Git。deployment_host 上的 Tiny Swords SVN 试点使用两个独立仓库，分别保存正式资产版本与 Godot 工程采用的文件。
+浏览器和 Agent 共用资产版本与草稿工作流，代码使用 Git。Tiny Swords SVN 试点使用两个独立仓库，分别保存正式资产版本与 Godot 工程采用的文件。
 
 | 方案 | 适合的工作方式 | 主要成本与风险 | 本项目选择 |
 | --- | --- | --- | --- |
-| 内置不可变文件＋数据库清单 | 浏览器／Agent 围绕资产与版本协作 | 需自行实现并发、幂等、备份和回收；整文件版本增长需容量预算 | DGX 的默认版本后端 |
+| 内置不可变文件＋数据库清单 | 浏览器／Agent 围绕资产与版本协作 | 需自行实现并发、幂等、备份和回收；整文件版本增长需容量预算 | 默认版本后端 |
 | SVN | 已使用检出、提交与文件锁的美术团队 | 需运维服务、权限、工作副本和锁；大文件历史持续占空间，不能自动合并 PSD／Blend 等内容 | 私有可选后端与部署入口 |
 | Git LFS | 代码与资源由熟悉 Git 的团队一起维护 | 增加 LFS 服务、对象下载和托管容量管理；仍需平台实现资产元数据与评审 | 后续集成，首版不增加第三套写入链路 |
 
@@ -444,7 +444,7 @@ Godot 优先提供可运行的样例。从交付页进入导入示例，可选�
 | Unity | PNG、FBX，映射到 `Assets/` | 素材与匹配的 `.meta`，保留已有 GUID，按类型配置 Sprite、纹理或模型导入。[素材导入](https://docs.unity3d.com/ru/current/Manual/AssetWorkflow.html) |
 | Unreal Engine | PNG、FBX，经编辑器导入到 `Content/` 对应的内容路径 | 保存编辑器生成的 `.uasset` 和相关依赖。按目标项目核对 FBX 版本与材质。[内容导入](https://dev.epicgames.com/documentation/unreal-engine/importing-assets-directly-into-unreal-engine?lang=en-US) · [FBX 流程](https://dev.epicgames.com/documentation/unreal-engine/fbx-content-pipeline?lang=en-US) |
 
-链接项目记录引擎版本、适配配置、仓库标识与分支。同步以固定的资产库 SVN revision 和目标路径为依据，保留源 PNG 哈希。deployment_host 试点使用隔离工作副本，验证文件、Godot 导入结果及场景引用，再将本次 PNG、导入配置和来源映射提交到工程 SVN。目标文件存在独立改动时提示冲突。工程记录对应的资产库 revision 和自己的 SVN revision。[SVN 工作副本流程](https://svnbook.red-bean.com/en/1.7/svn.tour.cycle.html)
+链接项目记录引擎版本、适配配置、仓库标识与分支。同步以固定的资产库 SVN revision 和目标路径为依据，保留源 PNG 哈希。SVN 试点使用隔离工作副本，验证文件、Godot 导入结果及场景引用，再将本次 PNG、导入配置和来源映射提交到工程 SVN。目标文件存在独立改动时提示冲突。工程记录对应的资产库 revision 和自己的 SVN revision。[SVN 工作副本流程](https://svnbook.red-bean.com/en/1.7/svn.tour.cycle.html)
 
 图片批注保存归一化坐标与文件哈希，GLB 评审可保存相机与截图。预览按真实格式选择处理器，分别报告未知格式、缺依赖和转换失败。
 
@@ -477,7 +477,7 @@ Godot 优先提供可运行的样例。从交付页进入导入示例，可选�
 | 配额与隔离 | 用真实用例测持久空间、暂存峰值、排队和模型用量。按结果设置额度，验收超限提示、重启后期限、到期导出和项目隔离 |
 | 恢复与回收 | 备份可恢复数据库和文件；延迟回收不删除保留版本、引擎引用和备份对象；清理失败可核对重试 |
 | Godot 交付 | 已批准 PNG 打包后能在干净的 Godot 示例中导入并运行，工程使用的图片与交付清单一致。接入在线构建后再验收浏览器运行 |
-| DGX 单机 | 内置 Agent 和本地模型在同一台 DGX 生成道具。检查、版本、评审和 Godot 交付服务可在同一台 DGX 上启动 |
+| 单机部署 | 内置 Agent 和本地模型在同一台机器 生成道具。检查、版本、评审和 Godot 交付服务可在同一台机器 上启动 |
 | 内置 Agent、Codex 与 Codex Image | 内置 Agent 通过普通对话读取素材，按实际反馈自动修复并复检。Codex 验证模型选择、会话续接及工作区工具。Codex Image 验证文生图、参考编辑与实际文件入库。三者共用版本与送审流程 |
 | 后续私有能力 | SSH、Godot 插件逐项自检。接入 SVN 后验证提交、锁和恢复 |
 | 交付包导入 | 正式包导入可检出篡改、缺件、重复和超限 |
@@ -492,6 +492,6 @@ Godot 优先提供可运行的样例。从交付页进入导入示例，可选�
 | --- | --- |
 | **实用价值 · 30 分** | 已有素材与 AI 素材的入库、评审、交付和 Godot 复用。 |
 | **AI／Agent 能力 · 25 分** | 内置 Agent 的任务与状态记录、Codex 的资产工具调用和图像生成及编辑产物，外加一次实际反馈修复与复检。 |
-| **工程完成度 · 25 分** | 单台 DGX Spark 安装复现、重启后版本取回和失败重试。 |
+| **工程完成度 · 25 分** | 单机安装复现、重启后版本取回和失败重试。 |
 | **开源与复用 · 10 分** | 可公开的最小代码、部署文档、模板、资产格式与样例，按文档可复现。 |
 | **创作手记质量 · 10 分** | 实际使用的模型和工具、制作过程、解决过的问题、运行截图和视频。 |

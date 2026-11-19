@@ -1,4 +1,4 @@
-"""Single-asset SVN pilot for the owner-only deployment_host preview."""
+"""Single-asset SVN pilot for the owner-only preview."""
 
 from base64 import b64decode
 from binascii import Error as Base64Error
