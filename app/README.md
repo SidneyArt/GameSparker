@@ -4,7 +4,7 @@
 
 ## 从源码包复现
 
-从仓库导出 `app` 即可获得独立源码包。包内有部署脚本、道具制作模板、Godot 校验工程以及项目原创的三张像素素材。首次配置、试用和验证脚本都使用 `app/examples` 中的素材。
+从仓库导出 `app` 即可获得独立源码包。包内有部署脚本、道具制作模板、Godot 校验工程以及项目原创的三张像素素材。首次配置、试用和验证脚本都使用 `app/examples` 中的素材。 [素材与依赖来源](素材与依赖来源.md)
 
 ```sh
 git archive --format=zip --prefix=GameSparker/ -o GameSparker-source.zip HEAD app
@@ -69,6 +69,23 @@ Codex ACP 接收用户选择发送的原图和批注快照，并使用受限素�
 - 在接收工程选择“导入交付 ZIP”，预检清单、PNG 与哈希。确认同名项的拟用名称后，将整包登记为草稿，并保留原项目、资源和版本的来源记录。
 
 首次配置的步骤保存、连接检测和起点选择参考了 [OhMyGame 首次配置源码](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/renderer/onboarding.tsx) 与 [状态存储源码](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/daemon/onboarding.ts)。
+
+### 用 Godot 独立验证交付 ZIP
+
+将 `app/godot` 复制到空目录，解压交付 ZIP，使 `manifest.json` 与 `project.godot` 位于同一层。在 Godot 项目管理器导入这个 `project.godot` 后，按 F5 运行主场景。场景按交付清单加载 PNG，并检查尺寸与 SHA-256。
+
+在 deployment_host 也可用 Godot 4.7.2 在命令行验证。从解压的 `GameSparker` 目录执行，将 `delivery_zip` 指向下载的 ZIP，`GAMESPARKER_GODOT_BIN` 使用上文配置的 Godot 路径。
+
+```sh
+delivery_zip=/path/to/GameSparker-delivery.zip
+godot_check=$(mktemp -d)
+cp -a app/godot/. "$godot_check/"
+unzip "$delivery_zip" -d "$godot_check"
+"$GAMESPARKER_GODOT_BIN" --headless --path "$godot_check" --import
+"$GAMESPARKER_GODOT_BIN" --headless --path "$godot_check" --quit-after 60 -- verify
+```
+
+通过时日志显示 `GAMESPARKER_GODOT_OK` 及加载的图片数。每张图的版本 ID、实际尺寸和文件哈希会出现在对应的 `GAMESPARKER_ASSET` 行。
 
 ## 在 deployment_host 开设限额试用
 

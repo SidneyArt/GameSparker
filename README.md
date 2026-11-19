@@ -1,11 +1,9 @@
 # GameSparker
 
-正式版的启动与工作台流程见 [GameSparker 正式版](app/README.md)。
+GameSparker 是面向游戏制作的 AI 素材工作区。正式版在 deployment_host 上运行，支持导入与标签识别、Agent 创作、历史版本、可选评审和 Godot 交付。
 
-面向游戏制作的 AI 素材创作与引擎交付平台。当前交付为 **v0.15.14 设计文档与 v0.10.19 交互原型**。参赛设计以道具生成与编辑、Pi、ACP 和 Codex Image 贯穿版本评审、Godot 交付。
-
-- [设计文档](docs/GameSparker%20设计文档.md)
-- [交互原型](prototype/GameSparker-ui.html)：下载后用浏览器打开 DGX 私有工作区预览。
+- [正式版启动与单机复现](app/README.md) · [deployment_host 实测记录](docs/deployment_host%20验收记录.md) · [素材与依赖来源](app/素材与依赖来源.md)
+- [v0.15.14 设计文档](docs/GameSparker%20设计文档.md) · [v0.10.19 交互原型](prototype/GameSparker-ui.html)
 - [v0.8 存档](archive/2026-11-18-v0.8/README.md)与 [v0.7 存档](archive/2026-11-17-v0.7/README.md)：保留供赛后改造。
 - [Tiny Swords 本机测试工程](prototype/test-projects/README.md)。可用自己下载的素材生成独立测试工程，预览 PNG 和 Aseprite 源文件，验证评审与 Godot 交付。
 
@@ -64,7 +62,7 @@ deployment_host 是开发、部署与单台 DGX Spark 验证节点。通过 `ssh
 
 在 deployment_host 上运行 `~/.local/bin/node prototype/build.mjs` 构建原型。预览由用户服务 `gamesparker-prototype-preview.service` 提供，监听 deployment_host 的 Tailscale 地址和 8765 端口。原型和 Tiny Swords 测试资源均由 deployment_host 提供。
 
-首轮验证覆盖 ARM64 构建、HTTP 预览、素材读取与 NVIDIA GB10 的 CUDA 显存分配和数据读写。接入正式服务后，再在同一台 deployment_host 验收 Agent、图像推理、版本库和 Godot 交付。
+首轮原型验证覆盖 ARM64 构建、HTTP 预览、素材读取与 NVIDIA GB10 的 CUDA 数据读写。正式服务的 Agent、图像推理、版本库和 Godot 交付均已在 deployment_host 验收。 [deployment_host 实测记录](docs/deployment_host%20验收记录.md)
 
 - `design-v0.11-before-agent-workspace` 保留 Agent 工作区调整前的 `0dcd38e`。
 - `design-v0.12-before-docked-details` 保留固定详情栏与 Agent 调宽前的 `f3cf250`。
