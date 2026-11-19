@@ -18,7 +18,7 @@ export function Reviews({ project, focusId, detailTarget, onInspect, onDelivery,
   focusId?: string;
   detailTarget: HTMLElement | null;
   onInspect(ref: Reference): void;
-  onDelivery(id: string): void;
+  onDelivery(id?: string): void;
   onShowDetails(): void;
   onRequestReview?: () => void;
   readOnly?: boolean;
@@ -46,7 +46,7 @@ export function Reviews({ project, focusId, detailTarget, onInspect, onDelivery,
     try {
       const outcome = await api<ReviewOutcome>(`${prefix}/assets/${review.assetId}/versions/${review.versionId}/review`, json('POST', { action, note }));
       setNote('');
-      if (outcome.deliveryId) onDelivery(outcome.deliveryId);
+      if (outcome.state === 'approved' && !outcome.deliveryError) onDelivery(outcome.deliveryId ?? undefined);
       else await load();
     } catch (error) { setStatus(describeError(error)); }
     finally { setBusy(false); }
@@ -62,12 +62,15 @@ export function Reviews({ project, focusId, detailTarget, onInspect, onDelivery,
       <ol className="review-events">{review.events.map(event => <li key={event.id}><strong>{reviewLabel[event.action]}</strong> <small>{event.actor}</small><p className="preserve">{event.text}</p></li>)}</ol>
       {review.deliveryId && <button onClick={() => onDelivery(review.deliveryId!)}>查看该版本交付包</button>}
       {review.deliveryError && <p className="error">{review.deliveryError}</p>}
+      {review.state === 'approved' && review.version.state === 'draft' && <p className="muted">
+        {review.current ? '评审已通过，等待作者在资源库确认入库。' : '该素材已有更新草稿。'}
+      </p>}
       {review.state === 'pending' && !review.current && <p className="muted">该素材已有更新草稿。</p>}
       {review.state === 'pending' && review.assignedToYou && project.role === 'reviewer' && !readOnly && <>
         <textarea aria-label="评审意见" placeholder="填写评审意见" value={note} onChange={event => setNote(event.target.value)} />
         <div className="row">
           <button disabled={busy || !note.trim()} onClick={() => void decide('changes')}>退回修改</button>
-          <button className="primary" disabled={busy || !note.trim() || !review.current} onClick={() => void decide('approved')}>通过并入库</button>
+          <button className="primary" disabled={busy || !note.trim() || !review.current} onClick={() => void decide('approved')}>通过评审</button>
         </div>
       </>}
     </section> : <p className="empty-note">选择一个版本查看评审记录。</p>;
@@ -104,8 +107,8 @@ export function Reviews({ project, focusId, detailTarget, onInspect, onDelivery,
   </>;
 }
 
-export function Deliveries({ project, assets, focusId, onImport, readOnly }: {
-  project: Project; assets: Asset[]; focusId?: string; onImport?: () => void; readOnly?: boolean;
+export function Deliveries({ project, assets, focusId, onInspect, onImport, readOnly }: {
+  project: Project; assets: Asset[]; focusId?: string; onInspect(ref: Reference): void; onImport?: () => void; readOnly?: boolean;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [tab, setTab] = useState<'waiting' | 'receipts'>(focusId ? 'receipts' : 'waiting');
@@ -114,6 +117,8 @@ export function Deliveries({ project, assets, focusId, onImport, readOnly }: {
   const [busy, setBusy] = useState(false);
   const prefix = `/projects/${project.id}/deliveries`;
   const published = assets.filter(item => item.publishedId);
+  const awaitingConfirmation = assets.filter(({ latest }) =>
+    latest.state === 'draft' && latest.reviewState === 'approved' && latest.mime === 'image/png');
   useEffect(() => { void api<DeliveryReceipt[]>(prefix).then(setRows).catch(cause => setError(describeError(cause))); }, [prefix]);
 
   async function work(action: () => Promise<DeliveryReceipt>) {
@@ -145,12 +150,18 @@ export function Deliveries({ project, assets, focusId, onImport, readOnly }: {
       {tab === 'waiting' ? <>
         <div className="delivery-context"><strong>Godot · {project.name}</strong><small className="edge">res://assets/gamesparker/</small></div>
         <p className="muted">选择已入库的图片，生成固定版本、文件哈希与工程路径的交付包。</p>
-        {published.length === 0 && <p className="empty-note">从资源详情确认提交 PNG 后，即可在这里交付。</p>}
-        <div className="delivery-list">{published.map(item => <label key={item.id}>
-          <input type="checkbox" disabled={readOnly || project.role !== 'owner'} checked={selected.includes(item.id)} onChange={event => setSelected(values => event.target.checked ? [...values, item.id] : values.filter(id => id !== item.id))} />
-          <span><strong>{item.name}</strong><small>{item.latest.id === item.publishedId ? `V${item.latest.ordinal} · ` : ''}已入库</small></span>
-          <code>res://assets/gamesparker/{item.id}/texture.png</code>
-        </label>)}</div>
+        {published.length === 0 && awaitingConfirmation.length === 0 && <p className="empty-note">从资源详情确认提交 PNG 后，即可在这里交付。</p>}
+        <div className="delivery-list">
+          {awaitingConfirmation.map(item => <div className="delivery-pending" key={item.latest.id}>
+            <span className="truncate" title={item.name}><strong>{item.name}</strong><small>V{item.latest.ordinal} · 待确认入库</small></span>
+            <button className="outline-control" onClick={() => onInspect({ assetId: item.id, versionId: item.latest.id })}>查看资源</button>
+          </div>)}
+          {published.map(item => <label key={item.id}>
+            <input type="checkbox" disabled={readOnly || project.role !== 'owner'} checked={selected.includes(item.id)} onChange={event => setSelected(values => event.target.checked ? [...values, item.id] : values.filter(id => id !== item.id))} />
+            <span><strong>{item.name}</strong><small>{item.latest.id === item.publishedId ? `V${item.latest.ordinal} · ` : ''}已入库</small></span>
+            <code>res://assets/gamesparker/{item.id}/texture.png</code>
+          </label>)}
+        </div>
       </> : <div className="receipt-list">
         {rows.length === 0 && <p className="empty-note">尚未生成交付包。</p>}
         {rows.map(row => <article key={row.id} data-active={row.id === focusId}

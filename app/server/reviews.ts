@@ -35,6 +35,7 @@ export async function reviewAction(pool: pg.Pool, projectId: string, actor: stri
       if (last?.text === text) return { state, deliveryId: old.deliveryId, deliveryError: old.deliveryError };
     }
     if (state !== 'changes' && current.latest_id !== ref.versionId) throw new AppError(409, '该版本已有更新，请打开最新草稿。');
+    const deliveryError = state === 'approved' && version.mime !== 'image/png' ? 'Godot 交付需要 PNG，请另存为 PNG 草稿。' : null;
     if (state === 'pending') {
       if (!reviewer || reviewer === actor) throw new AppError(400, '请选择项目中的评审人。');
       await requireProject(db, projectId, reviewer, 'reviewer');
@@ -44,16 +45,25 @@ export async function reviewAction(pool: pg.Pool, projectId: string, actor: stri
     } else {
       if (!old || old.reviewer !== actor) throw new AppError(403, '当前账号没有接到这份评审。');
       if (old.state !== 'pending') throw new AppError(409, '该评审已处理。');
-      await db.query('UPDATE reviews SET state=$2,updated_at=now() WHERE version_id=$1', [ref.versionId, state]);
+      await db.query('UPDATE reviews SET state=$2,delivery_error=$3,updated_at=now() WHERE version_id=$1', [ref.versionId, state, deliveryError]);
     }
     await db.query('INSERT INTO review_events(id,version_id,action,actor,text) VALUES ($1,$2,$3,$4,$5)', [randomUUID(), ref.versionId, state, actor, text]);
-    const outcome: ReviewOutcome = { state, deliveryId: null, deliveryError: null };
-    if (state === 'approved') {
-      await publishDraft(db, projectId, ref);
-      if (version.mime === 'image/png') outcome.deliveryId = (await createDelivery(db, projectId, actor, randomUUID(), [ref])).id;
-      else outcome.deliveryError = 'Godot 交付需要 PNG，请另存为 PNG 草稿。';
-      await db.query('UPDATE reviews SET delivery_id=$2,delivery_error=$3 WHERE version_id=$1', [ref.versionId, outcome.deliveryId, outcome.deliveryError]);
+    return { state, deliveryId: null, deliveryError };
+  });
+}
+
+export async function publishVersion(pool: pg.Pool, projectId: string, actor: string, ref: Reference) {
+  return transaction(pool, async db => {
+    await requireProject(db, projectId, actor, 'owner');
+    await publishDraft(db, projectId, ref);
+    const result = await loadVersion(db, projectId, ref);
+    if (result.version.mime === 'image/png' && result.version.reviewState === 'approved') {
+      const unprepared = await db.query('SELECT 1 FROM reviews WHERE version_id=$1 AND delivery_id IS NULL', [ref.versionId]);
+      if (unprepared.rowCount) {
+        const delivery = await createDelivery(db, projectId, actor, randomUUID(), [ref]);
+        await db.query('UPDATE reviews SET delivery_id=$2,delivery_error=NULL WHERE version_id=$1', [ref.versionId, delivery.id]);
+      }
     }
-    return outcome;
+    return result;
   });
 }

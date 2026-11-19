@@ -53,8 +53,11 @@ await call(version(next) + '/publish', { reviewer: true, body: {}, status: 403 }
 const approve = { reviewer: true, body: { action: 'approved', note: '画布和亮点通过。' } };
 const approved = await call(version(next) + '/review', approve);
 assert.equal(approved.state, 'approved');
-assert(approved.deliveryId);
+assert.equal(approved.deliveryId, null);
 assert.deepEqual(await call(version(next) + '/review', approve), approved);
+assert.equal((await call(root + '/deliveries')).length, 0);
+await call(version(next) + '/publish', { reviewer: true, body: {}, status: 403 });
+await call(root + '/deliveries', { body: { id: randomUUID(), references: [next] }, status: 409 });
 
 const reviews = await call(root + '/reviews', { reviewer: true });
 const first = reviews.find(item => item.versionId === initial.versionId);
@@ -64,16 +67,18 @@ assert.equal(first.current, false);
 assert.equal(latest.assignedToYou, true);
 assert.deepEqual(latest.events.map(item => item.action), ['pending', 'approved']);
 assert.equal(latest.version.baseId, initial.versionId);
-assert.equal(latest.version.state, 'published');
+assert.equal(latest.version.state, 'draft');
 assert.equal(latest.version.sha256, hash(revised));
 assert.equal((await call(version(initial) + '/comments'))[0].id, note.id);
 assert.equal((await call(version(next) + '/comments')).length, 0);
 assert.equal(hash(await call(version(initial) + '/file', { binary: true })), hash(source));
 
+const confirmations = await Promise.all([1, 2].map(() => call(version(next) + '/publish', { body: {} })));
+assert(confirmations.every(result => result.version.state === 'published'));
 const receipts = await call(root + '/deliveries');
 assert.equal(receipts.length, 1);
-assert.equal(receipts[0].id, approved.deliveryId);
-const receiptPath = root + '/deliveries/' + approved.deliveryId;
+assert.equal(receipts[0].id, (await call(version(next) + '/review', approve)).deliveryId);
+const receiptPath = root + '/deliveries/' + receipts[0].id;
 await call(receiptPath + '/verify', { reviewer: true, body: {}, status: 403 });
 const verified = await call(receiptPath + '/verify', { body: {} });
 assert.equal(verified.engineCheck.count, 1);
@@ -84,6 +89,17 @@ assert.equal(hash(zip[pinned.path]), hash(revised));
 
 const direct = await call(root + '/assets' + query({ filename: 'optional.png' }), { body: await sharp(source).resize(72, 72).png().toBuffer(), status: 201 });
 assert.equal((await call(version(direct) + '/publish', { body: {} })).version.state, 'published');
+const approvedUpdate = await call(asset(direct) + '/versions' + query({ baseVersionId: direct.versionId }), { body: revised, status: 201 });
+await call(version(approvedUpdate) + '/review', { body: send });
+await call(version(approvedUpdate) + '/review', approve);
+const queued = (await call(root + '/gallery')).assets.find(item => item.id === direct.assetId);
+assert.equal(queued.publishedId, direct.versionId);
+assert.equal(queued.latest.reviewState, 'approved');
+assert.equal(queued.latest.id, approvedUpdate.versionId);
+assert.equal(queued.latest.state, 'draft');
+await call(asset(direct) + '/versions' + query({ baseVersionId: approvedUpdate.versionId }), { body: source, status: 201 });
+await call(version(approvedUpdate) + '/publish', { body: {}, status: 409 });
+assert.equal((await call(root + '/gallery')).assets.find(item => item.id === direct.assetId).publishedId, direct.versionId);
 
 const jpg = await call(root + '/assets' + query({ filename: 'review.jpg' }), { body: await sharp(source).jpeg().toBuffer(), status: 201 });
 await call(version(jpg) + '/review', { body: send });
@@ -91,7 +107,8 @@ const blocked = await call(version(jpg) + '/review', approve);
 assert.equal(blocked.state, 'approved');
 assert.equal(blocked.deliveryId, null);
 assert.match(blocked.deliveryError, /PNG/);
+assert.equal((await call(version(jpg) + '/publish', { body: {} })).version.state, 'published');
 assert.equal((await call(root + '/deliveries')).length, 1);
 
-console.log('Verified author/reviewer: V1 comment and changes → V2 approved → ZIP hash → Godot', verified.engineCheck.engine);
-console.log('Optional direct publication and non-PNG delivery status verified', project.id);
+console.log('Verified author/reviewer: V1 comment and changes → V2 approval → explicit confirmation → ZIP hash → Godot', verified.engineCheck.engine);
+console.log('Verified concurrent confirmation, stale approval, optional review and non-PNG delivery status', project.id);

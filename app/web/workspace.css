@@ -645,7 +645,7 @@
 .delivery-toolbar button { min-height: 36px; }
 .delivery-context { display: flex; align-items: center; gap: 8px; }
 .delivery-content { gap: 15px; padding-top: 16px; }
-.delivery-list label {
+.delivery-list label, .delivery-pending {
   display: grid;
   align-items: center;
   grid-template-columns: auto minmax(0, 1fr) minmax(0, auto);
@@ -654,10 +654,11 @@
   padding: 9px 11px;
   background: #242527;
   border-bottom: 1px solid var(--line);
-  cursor: pointer;
 }
+.delivery-list label { cursor: pointer; }
 .delivery-list label:hover { background: #282b30; }
-.delivery-list label small { display: block; padding-top: 3px; }
+.delivery-pending { grid-template-columns: minmax(0, 1fr) auto; }
+.delivery-list small { display: block; padding-top: 3px; }
 .delivery-list code { color: #bac9dd; font-size: 11px; overflow-wrap: anywhere; text-align: right; }
 .receipt-list { gap: 9px; }
 .receipt-list article { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 12px; }

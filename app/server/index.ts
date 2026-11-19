@@ -17,10 +17,10 @@ import { openDatabase, transaction } from './database.ts';
 import { createDelivery, deliveryFor, deliveryZip, godotVersion, listDeliveries, verifyDelivery } from './delivery.ts';
 import { FileObjects, maxImageBytes } from './files.ts';
 import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-task.ts';
-import { addComment, commentsFor, createProject, folderPath, gallery, identifier, importAssetPackage, loadVersion, projectsFor, publishVersion,
+import { addComment, commentsFor, createProject, folderPath, gallery, identifier, importAssetPackage, loadVersion, projectsFor,
   recordFolders, regionSchema, replaceTags, saveImage, versionsFor } from './library.ts';
 import { checkModel } from './model.ts';
-import { listReviews, reviewAction } from './reviews.ts';
+import { listReviews, publishVersion, reviewAction } from './reviews.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialPackageBytes, trialStatus, trialUploadBytes } from './trial-budget.ts';
