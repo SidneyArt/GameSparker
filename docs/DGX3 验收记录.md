@@ -23,6 +23,8 @@
 
 私有版默认 Pi 使用 DGX1 的 `qwen3.8-flash-next`，也提供 DGX3 本机 Pi。本轮复验中，默认 Pi 读图并把 64 × 64 初稿修正到 80 × 80，Codex ACP 从固定版本制作了 96 × 96 且带 6 px 透明留白的候选。两张候选都经确认入库并由 Godot 加载。独立验收库还保留了 ACP 取消及 Codex Image 文生图和参考图编辑的记录。复验脚本见 [Agent 导入和交付](../app/test/live.mjs)及[图像模板](../app/test/image-live.mjs)。
 
+私有版在独立数据库运行了完整的评审接口验收。评审人通过 Tailscale 身份加入，作者用独立身份确认入库。实测 V1 退回与批注保留、V2 获准和作者确认、并发确认只生成一个交付包，以及更新草稿后拒绝提交过时版本。JPEG 可确认入库，评审记录会提示 Godot 交付需要 PNG。导出的 V2 PNG 与清单哈希一致，并由 Godot 4.7.2 实际加载。 [评审验收脚本](../app/test/review-live.mjs)
+
 Tiny Swords 的 SVN 试点在同一台 DGX3 使用资产库和 Godot 工程两个仓库。两仓库 r3 中的 PNG 哈希一致。重新导出工程 r3 后，Godot 验证了实际场景引用的 PNG、尺寸和哈希。界面操作见 [SVN 试点说明](../README.md#tiny-swords-单机-svn-试点)。
 
 ## 独立源码包
