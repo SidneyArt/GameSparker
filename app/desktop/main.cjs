@@ -81,11 +81,18 @@ function openWorkspace(workspace) {
         : '未能保存原图。请检查连接和保存目录后重试。' };
     }
   });
-  ipcMain.on('desktop:set-theme', (event, theme) => {
-    if (!fromWorkspace(event) || (theme !== 'light' && theme !== 'dark')) return;
-    nativeTheme.themeSource = theme;
-    window.setBackgroundColor(theme === 'light' ? '#ffffff' : '#202124');
-    window.setTitleBarOverlay(caption(theme === 'light'));
+  function updateWindowTheme() {
+    if (window.isDestroyed()) return;
+    const light = !nativeTheme.shouldUseDarkColors;
+    window.setBackgroundColor(light ? '#ffffff' : '#202124');
+    window.setTitleBarOverlay(caption(light));
+  }
+  nativeTheme.on('updated', updateWindowTheme);
+  window.once('closed', () => nativeTheme.off('updated', updateWindowTheme));
+  ipcMain.on('desktop:set-theme', (event, preference) => {
+    if (!fromWorkspace(event) || !['light', 'dark', 'system'].includes(preference)) return;
+    nativeTheme.themeSource = preference;
+    updateWindowTheme();
   });
   workspaceContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || input.isAutoRepeat || !input.control || input.alt || input.meta) return;

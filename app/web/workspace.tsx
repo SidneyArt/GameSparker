@@ -13,7 +13,7 @@ import type { AssetFilters, AssetLayout, AssetScope, AssetSelectionMode } from '
 import { Icon, PanelResize, ToolPopover, useViewportWidth } from './workspace-chrome.tsx';
 import { TrialFooter } from './trial.tsx';
 import { desktop } from './desktop.ts';
-import type { Theme } from './desktop.ts';
+import type { ThemePreference } from './desktop.ts';
 
 interface Props {
   project: Project;
@@ -24,8 +24,8 @@ interface Props {
   help(): void;
   settings?: () => void;
   capabilitiesRevision: number;
-  theme: Theme;
-  switchTheme(): void;
+  themePreference: ThemePreference;
+  onTheme(preference: ThemePreference): void;
   canCreate: boolean;
   trial?: TrialStatus;
 }
@@ -35,11 +35,12 @@ const tagStatus = { queued: '等待匹配标签', running: '正在识别图片',
 const spritePrompt = '用引用素材制作一张 128 × 128 的透明 PNG 道具图标，保留像素边缘，检查实际尺寸和透明区域。';
 const versionLabel = (item: Version) => `V${item.ordinal}`;
 const viewTabs = [['assets', 'image', '资产'], ['reviews', 'team', '评审'], ['delivery', 'upload', '交付']] as const;
+const themeOptions = [['light', 'sun', '浅色主题'], ['dark', 'moon', '深色主题'], ['system', 'monitor', '跟随系统']] as const;
 const loadWidth = (panel: string) => Number(localStorage.getItem('gamesparker-ui-width:' + panel)) || 0;
 const storeWidth = (panel: string, width: number) => localStorage.setItem('gamesparker-ui-width:' + panel, String(width));
 const fitWidth = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
-export function Workspace({ project, projects, runner, choose, create, help, settings, canCreate, trial, capabilitiesRevision, theme, switchTheme }: Props) {
+export function Workspace({ project, projects, runner, choose, create, help, settings, canCreate, trial, capabilitiesRevision, themePreference, onTheme }: Props) {
   const [gallery, setGallery] = useState<Gallery>(empty);
   const [view, setView] = useState<'assets' | 'reviews' | 'delivery'>('assets');
   const [reviewFocus, setReviewFocus] = useState<string>();
@@ -528,10 +529,14 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       </nav>
       {canCreate && <button className="plain-icon rail-create-project" title="新建工程" aria-label="新建工程" onClick={create}><Icon name="plus" /></button>}
       <div className="rail-footer">
-        <button className="plain-icon" aria-label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
-          title={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'} onClick={switchTheme}>
-          <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
-        </button>
+        <ToolPopover label="" title="切换颜色主题" placement="above" icon={themeOptions.find(([value]) => value === themePreference)?.[1]}>
+          {close => <div className="theme-options" role="group" aria-label="颜色主题">
+            {themeOptions.map(([value, icon, label]) => <button key={value} type="button" aria-pressed={themePreference === value}
+              onClick={() => { onTheme(value); close(); }}>
+              <Icon name={icon} /><span>{label}</span>{themePreference === value && <Icon name="check" className="theme-check" />}
+            </button>)}
+          </div>}
+        </ToolPopover>
         {settings && <button className="plain-icon" aria-label="设置" title="Agent 设置" aria-haspopup="dialog" onClick={settings}><Icon name="settings" /></button>}
         <button className="account-avatar" aria-label="项目与成员" title="项目与成员" onClick={() => newDialog('projects')}>{project.role === 'reviewer' ? '评' : trial ? '访' : '管'}</button>
       </div>

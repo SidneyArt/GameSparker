@@ -57,11 +57,12 @@ function watchViewport(notify: () => void) {
 }
 export function useViewportWidth() { return useSyncExternalStore(watchViewport, () => window.innerWidth); }
 
-export function ToolPopover({ label, title, icon, selected, children }: {
+export function ToolPopover({ label, title, icon, selected, placement = 'below', children }: {
   label: string;
   title?: string;
   icon?: IconName;
   selected?: boolean;
+  placement?: 'above' | 'below';
   children(close: () => void, open: boolean): ReactNode;
 }) {
   const id = useId();
@@ -69,17 +70,18 @@ export function ToolPopover({ label, title, icon, selected, children }: {
   const [open, setOpen] = useState(false);
   useLayoutEffect(() => {
     const panel = popup.current;
-    if (!open || !panel) return;
+    if (!open || !panel || placement === 'above') return;
     const top = parseFloat(panel.style.top);
     panel.style.top = Math.max(8, Math.min(top, innerHeight - panel.offsetHeight - 8)) + 'px';
-  }, [open]);
+  }, [open, placement]);
   return <div className="tool-popover">
     <button type="button" className="tool-trigger" aria-label={title} aria-expanded={open} aria-controls={id}
       data-active={selected || undefined} popoverTarget={id} onClick={event => {
         const anchor = event.currentTarget.getBoundingClientRect();
         const panel = popup.current!;
         panel.style.left = Math.max(8, Math.min(anchor.left, innerWidth - 240)) + 'px';
-        panel.style.top = Math.min(anchor.bottom + 5, innerHeight - 168) + 'px';
+        if (placement === 'above') panel.style.bottom = (innerHeight - anchor.top + 5) + 'px';
+        else panel.style.top = Math.min(anchor.bottom + 5, innerHeight - 168) + 'px';
       }}>{icon && <Icon name={icon} />}{label && <span className="truncate">{label}</span>}{label && <Icon name="down" className="chevron" />}</button>
     <div popover="auto" id={id} ref={popup} className="tool-menu" onToggle={event => setOpen(event.newState === 'open')}>
       {children(() => popup.current?.hidePopover(), open)}

@@ -568,6 +568,12 @@
   display: flex; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 4px 7px; color: var(--text); text-decoration: none; background: transparent;
 }
 .tool-menu > :is(button, a):hover { background: #ffffff0b; border-radius: 6px; }
+.workspace .rail-footer .tool-trigger { width: 32px; min-height: 30px; color: var(--muted); }
+.rail-footer .tool-menu { width: min(152px, calc(100vw - 16px)); }
+.theme-options { display: grid; gap: 2px; }
+.theme-options button { display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 4px 7px; background: transparent; }
+.theme-options button[aria-pressed='true'] { background: var(--active); border-color: transparent; }
+.theme-check { margin-left: auto; }
 .filter-options, .filter-form { display: grid; gap: 4px; }
 .filter-options button { text-align: left; min-height: 29px; background: transparent; }
 .filter-options label, .filter-form:not(.size-fields) label { display: flex; align-items: center; gap: 7px; padding: 3px; }
