@@ -45,16 +45,17 @@ export function workspaceTools(pool: pg.Pool, projectId: string, login: string, 
   const size = Type.Integer({ minimum: 1, maximum: stage.byteLimit === undefined ? 2048 : 1024 });
   const padding = Type.Integer({ minimum: 0, maximum: 256 });
   const tools = [
-    tool('find_assets', '搜索项目资源', 'Search the current project by name, description, folder or tag. Returns asset and latest version IDs. An empty query lists recent assets.',
+    tool('find_assets', '搜索项目资源', 'Search by name, description, folder or tag. Returns the exact project total, exact match count and up to 16 matching assets. An empty query matches all assets.',
       Type.Object({ query: Type.String({ maxLength: 160 }) }, object), async ({ query }) => {
         const data = await gallery(pool, projectId);
         const term = query.trim().toLocaleLowerCase();
-        const value = data.assets.filter(item => [item.name, item.folder, item.description, ...item.tags.map(tag => tag.name)]
-          .some(text => text.toLocaleLowerCase().includes(term))).slice(0, 16).map(item => ({
+        const matches = data.assets.filter(item => [item.name, item.folder, item.description, ...item.tags.map(tag => tag.name)]
+          .some(text => text.toLocaleLowerCase().includes(term)));
+        const assets = matches.slice(0, 16).map(item => ({
           assetId: item.id, versionId: item.latest.id, name: item.name, folder: item.folder, tags: item.tags.map(tag => tag.name),
           version: item.latest.ordinal, state: item.latest.state, width: item.latest.width, height: item.latest.height,
         }));
-        return { value };
+        return { value: { projectTotal: data.assets.length, totalMatches: matches.length, assets } };
       }),
     tool('list_asset_versions', '查看素材版本', 'List versions of an asset from this project, most recent first.',
       Type.Object({ assetId: id }, object), async ({ assetId }) => ({ value: (await versionsFor(pool, projectId, assetId)).slice(0, 24)

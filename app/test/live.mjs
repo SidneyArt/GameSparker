@@ -109,4 +109,18 @@ for (const runner of runners) {
   assert.equal(createHash('sha256').update(Buffer.from(await source.arrayBuffer())).digest('hex'), result.candidate.sha256);
   const saved = await request(`${prefix}/runs/${run.id}/save`, 'POST', { folder: 'verify/outputs', filename: `${runner}_candidate.png` });
   console.log('Godot imported candidate', runner, await publishAndCheck(saved));
+  if (runner === 'pi-local') {
+    const count = (await request(prefix + '/gallery')).assets.length;
+    async function assertCount(prompt, reference, expected) {
+      const id = randomUUID();
+      await request(`${prefix}/conversations/${conversation.id}/runs`, 'POST', { id, prompt, references: [reference] });
+      const reply = await until(() => request(`${prefix}/runs/${id}`), item => !['queued', 'running'].includes(item.status), 160);
+      assert.equal(reply.status, 'succeeded', reply.error);
+      assert.match(reply.answer, new RegExp(`\\b${expected}\\s*(?:个|项|份)`));
+      console.log('Project asset count after changing reference', expected, reply.answer);
+    }
+    await assertCount('你能看到我的资产会有多少资源吗？请用数字回答项目总数。', sample, count);
+    assert.equal((await upload('forest_leaf.png')).deduplicated, false);
+    await assertCount('现在呢？', fire, count + 1);
+  }
 }

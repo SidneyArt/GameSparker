@@ -1,16 +1,31 @@
 import { join } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
-import { DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, defineTool } from '@earendil-works/pi-coding-agent';
+import { DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, defineTool, parseSessionEntries } from '@earendil-works/pi-coding-agent';
 import type { WorkspaceAction } from '../shared/contracts.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { ModelConfig } from './config.ts';
 import type { ChargeModel } from './trial-budget.ts';
 
+// Original files and comment snapshots belong to each run. Retain conversation text
+// without carrying image blocks into the next request to the single-image provider.
+function withoutImageHistory(transcript: string) {
+  const entries = parseSessionEntries(transcript);
+  for (const entry of entries) {
+    if (entry.type !== 'message') continue;
+    const { message } = entry;
+    if ((message.role === 'user' || message.role === 'toolResult') && Array.isArray(message.content)) {
+      message.content = message.content.filter(block => block.type !== 'image');
+    }
+  }
+  return entries.map(entry => JSON.stringify(entry)).join('\n') + '\n';
+}
+
 export async function runPi(config: ModelConfig, stage: AgentStage, prompt: string, signal: AbortSignal, sink: TurnSink,
   tools: ReturnType<typeof workspaceTools>, instructions: string, transcript: string | null, charge?: ChargeModel) {
   const journal = join(stage.directory, 'pi-session.jsonl');
-  if (transcript) await writeFile(journal, transcript, { mode: 0o600 });
+  const singleImage = config.maxReferences === 1;
+  if (transcript) await writeFile(journal, singleImage ? withoutImageHistory(transcript) : transcript, { mode: 0o600 });
   const agentDir = join(stage.directory, '.pi');
   const provider = 'gamesparker-qwen';
   const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, 'auth.json'), modelsPath: null,
@@ -50,13 +65,24 @@ export async function runPi(config: ModelConfig, stage: AgentStage, prompt: stri
     })),
   });
   let limitError: unknown;
-  if (charge) {
+  if (charge || singleImage) {
     const stream = session.agent.streamFunction;
     session.agent.streamFunction = async (model, context, options) => {
       signal.throwIfAborted();
-      try { await charge('pi'); }
+      try { await charge?.('pi'); }
       catch (error) { limitError = error; throw error; }
-      return stream(model, context, { ...options, maxRetries: 0 });
+      return stream(model, context, {
+        ...options,
+        ...(charge ? { maxRetries: 0 } : {}),
+        ...(singleImage ? {
+          async onPayload(payload, activeModel) {
+            const request = await options?.onPayload?.(payload, activeModel) ?? payload;
+            // vLLM clamps output to its measured room. Pi's generic safety margin
+            // can leave just one output token before this model is actually full.
+            return { ...(request as Record<string, unknown>), max_tokens: Math.min(options?.maxTokens ?? activeModel.maxTokens, activeModel.maxTokens) };
+          },
+        } : {}),
+      });
     };
   }
   const abort = () => { void session.abort().catch(() => {}); };
@@ -89,7 +115,8 @@ export async function runPi(config: ModelConfig, stage: AgentStage, prompt: stri
     if (last?.role === 'assistant' && last.stopReason === 'error') throw new Error(last.errorMessage ?? 'Qwen did not complete the request.');
     const candidate = await stage.candidate();
     if (candidate) sink.text('\n\n' + candidate.checks.join(' · ') + '。可以保存为草稿。');
-    return await readFile(journal, 'utf8');
+    const updated = await readFile(journal, 'utf8');
+    return singleImage ? withoutImageHistory(updated) : updated;
   } finally {
     signal.removeEventListener('abort', abort);
     unsubscribe();

@@ -124,6 +124,12 @@ const selectAsset = `SELECT a.id,a.project_id AS "projectId",a.name,a.folder,a.d
   (SELECT COUNT(*)::int FROM comments c WHERE c.version_id=a.latest_id) AS "commentCount"
   FROM assets a LEFT JOIN tag_jobs j ON j.version_id=a.latest_id`;
 
+export async function projectAssetCount(db: Executor, projectId: string) {
+  const { rows: [row] } = await db.query<{ count: number }>(`SELECT count(*)::int
+    FROM assets a JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1`, [projectId]);
+  return row.count;
+}
+
 export async function gallery(db: Executor, projectId: string): Promise<Gallery> {
   const [assets, versions, selectedTags, tags, folders, budget] = await Promise.all([
     db.query<AssetRow>(`${selectAsset} WHERE a.project_id=$1 ORDER BY a.updated_at DESC,a.name,a.id`, [projectId]),
