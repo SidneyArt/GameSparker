@@ -13,6 +13,8 @@ const paths = {
   sidebarOpen: 'M3 4.5h18v15H3z M9 4.5v15 M13 9l3 3-3 3',
   sidebarClose: 'M3 4.5h18v15H3z M9 4.5v15 M16 9l-3 3 3 3',
   history: 'M3 11a9 9 0 1 0 3-6 M3 3v6h6 M12 7v5l3 2',
+  archive: 'M3 4h18v4H3z M5 8v12h14V8 M12 10v6 M9 13l3 3 3-3',
+  restoreArchive: 'M3 4h18v4H3z M5 8v12h14V8 M12 16v-6 M9 13l3-3 3 3',
   sun: 'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
   moon: 'M20.5 14a8.5 8.5 0 0 1-10.6-10.6A8.5 8.5 0 1 0 20.5 14Z',
   clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 7v5l3 2',
