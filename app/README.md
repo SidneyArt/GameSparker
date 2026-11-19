@@ -21,6 +21,8 @@ Pi 默认使用既有的 DGX1 `qwen3.8-flash-next`。模型地址、ID 和密钥
 
 Codex ACP 接收用户选择发送的原图和批注快照，并使用受限素材工具。Codex Image 通过已登录的 Codex CLI 调用图像工具。DGX3 本机图像后端在固定版本的 Stable Diffusion v1.5 上运行 CUDA 文生图及参考图编辑。首次启动本机图像后端会下载权重，`/health` 在模型加载后返回就绪。模型条款见 [Stable Diffusion v1.5 模型卡](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)。
 
+单机验收时，在 `production.env` 设置 `GAMESPARKER_SINGLE_DGX=true` 后重启应用服务。内置 Agent 会使用 DGX3 本机 Qwen，标签识别和图像后端使用本机端点。在该模式下，Codex ACP 与 Codex Image 关闭。可以使用同机 Godot 验证本机模型生成的候选。
+
 ## 工作流
 
 - 导入 PNG、JPEG 或 WebP 后先生成草稿。图片识别从项目的现有标签中选择匹配项，用户可编辑结果。确认提交会移动资源库版本指针。
@@ -59,3 +61,5 @@ npm test
 `test/review-live.mjs` 用作者和评审人两个身份验收退回、更新后重提及自动交付。为隔离验收实例传入作者的 `GAMESPARKER_TEST_TOKEN` 和评审人 `GAMESPARKER_TEST_REVIEWER`。评审请求走该实例的登录校验。
 
 `test/package-live.mjs` 将实际导出的两张 PNG 连同清单导回另一个工程，检查同名预检、全包登记、来源、哈希和重试。
+
+在 DGX3 的单机配置中，`test/live.mjs` 用 Pi 读取 Tiny Swords 的指定版本，发现 64 × 64 不符合目标后修正为 80 × 80 并复检。`test/image-live.mjs` 的本机后端实测了 256 × 256 道具生成、固定版本编辑和 Godot 4.7.2 加载。两个验收都使用 DGX3 本机模型。
