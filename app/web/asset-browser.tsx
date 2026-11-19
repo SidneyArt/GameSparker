@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties, MouseEvent, PointerEvent, Ref } from 'react';
+import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref } from 'react';
 import type { Asset, Gallery, Tag, Version } from '../shared/contracts.ts';
 import { api } from './api.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
@@ -189,11 +189,12 @@ interface BrowserProps {
   onLayout(layout: AssetLayout): void;
   thumb: number;
   onThumb(thumb: number): void;
+  detailsToggle: ReactNode;
   scrollRef: Ref<HTMLDivElement>;
 }
 
 export function AssetBrowser({ scope, folder, folders, selection, assets, pending, failures, tags, query, clearQuery, filters, onFilters,
-  favorites, onFavorite, onOpenFolder, onPick, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef }: BrowserProps) {
+  favorites, onFavorite, onOpenFolder, onPick, onClearSelection, layout, onLayout, thumb, onThumb, detailsToggle, scrollRef }: BrowserProps) {
   const [colorInput, setColorInput] = useState('#7aa7ed');
   const folderPointerType = useRef('');
   const active = filterKeys.filter(key => isActive(filters, key));
@@ -262,7 +263,7 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
           <button aria-pressed={layout === 'list'} onClick={() => { onLayout('list'); close(); }}><Icon name="list" />列表</button>
         </div>
         <label className="field">缩略图大小<input aria-label="缩略图大小" type="range" min="104" max="272" step="8" value={thumb} onChange={event => onThumb(+event.target.value)} /></label>
-      </>}</ToolPopover></div>
+      </>}</ToolPopover>{detailsToggle}</div>
     </header>
     {(active.length > 0 || query.trim()) && <div className="selected-filters">
       {active.map(key => <button key={key} aria-label={'清除' + filterNames[key]} onClick={() => onFilters({ ...filters, [key]: blankFilters[key] })}>

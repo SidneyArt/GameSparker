@@ -112,6 +112,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const isLibrary = view === 'assets' && !large;
   const agentDocked = !agentCompact && !collapseAgent;
   const agentVisible = agentCompact ? agentDrawer : agentDocked;
+  const tabsFirst = !agentDocked && !directoryCompact;
   const detailsDocked = view !== 'delivery' && !detailCompact && !collapseDetail;
   const detailsVisible = view !== 'delivery' && (detailCompact ? detailsDrawer : detailsDocked);
   const directoryDocked = isLibrary && !directoryCompact && !(detailsDocked && directoryCrowded);
@@ -452,7 +453,20 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const showBackdrop = (agentCompact && agentDrawer) || (directoryVisible && !directoryDocked) || (detailCompact && detailsVisible);
   const shellClasses = ['workspace', trial && 'trial-workspace', agentDocked && 'agent-docked', agentVisible && 'agent-visible', detailsDocked && 'details-docked',
     detailsVisible && 'details-visible', directoryDocked && 'directory-docked', directoryVisible && 'directory-visible',
-    !agentDocked && !directoryDocked && 'topbar-stacked', resizing && 'panel-resizing'].filter(Boolean).join(' ');
+    !agentDocked && !tabsFirst && 'topbar-stacked', resizing && 'panel-resizing'].filter(Boolean).join(' ');
+  const detailsToggle = <button className="plain-icon" aria-label="切换详情面板" title={detailsVisible ? '收起详情面板' : '展开详情面板'}
+    aria-controls="workspace-inspector" aria-expanded={detailsVisible} onClick={detailsVisible ? closeDetails : showDetails}><Icon name="split" /></button>;
+  const projectControls = <div className="project-controls">
+    <ToolPopover label={project.name} title={'切换项目，当前 ' + project.name} icon="folder" triggerClass="project-switch" panelClass="project-menu">{close => <>
+      <div className="menu-heading"><strong>切换项目</strong><button className="plain-icon" aria-label="关闭项目菜单" onClick={close}><Icon name="close" /></button></div>
+      <div className="project-menu-list">{projects.map(item => <button key={item.id} aria-current={item.id === project.id ? 'true' : undefined}
+        onClick={() => { close(); choose(item.id); }}><Icon name="folder" /><span className="truncate">{item.name}</span>
+        {item.id === project.id && <Icon name="check" className="edge" />}</button>)}</div>
+      {canCreate && <button onClick={() => { close(); create(); }}><Icon name="plus" />新建工程</button>}
+      {editable && <button onClick={() => { close(); if (trial) void inviteReviewer(); else newDialog('member'); }}>
+        <Icon name="team" />{trial ? '生成评审邀请' : '添加评审人'}</button>}
+    </>}</ToolPopover>
+  </div>;
 
   return <div className={shellClasses} style={{
     '--agent-panel': agentSize + 'px', '--directory-width': directorySize + 'px', '--detail-panel': detailSize + 'px',
@@ -482,23 +496,14 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       </div>
     </aside>
     <header className="topbar" aria-label="项目工具栏">
-      <div className="project-controls">
-        <ToolPopover label={project.name} title={'切换项目，当前 ' + project.name} icon="folder" triggerClass="project-switch" panelClass="project-menu">{close => <>
-          <div className="menu-heading"><strong>切换项目</strong><button className="plain-icon" aria-label="关闭项目菜单" onClick={close}><Icon name="close" /></button></div>
-          <div className="project-menu-list">{projects.map(item => <button key={item.id} aria-current={item.id === project.id ? 'true' : undefined}
-            onClick={() => { close(); choose(item.id); }}><Icon name="folder" /><span className="truncate">{item.name}</span>
-            {item.id === project.id && <Icon name="check" className="edge" />}</button>)}</div>
-          {canCreate && <button onClick={() => { close(); create(); }}><Icon name="plus" />新建工程</button>}
-          {editable && <button onClick={() => { close(); if (trial) void inviteReviewer(); else newDialog('member'); }}>
-            <Icon name="team" />{trial ? '生成评审邀请' : '添加评审人'}</button>}
-        </>}</ToolPopover>
-      </div>
+      {!tabsFirst && projectControls}
       <nav className="workspace-tabs" aria-label="工作区页面">
         <div className="tabstrip">{viewTabs.map(([key, icon, label]) => {
           const active = (previewFromReview ? 'reviews' : view) === key;
           return <button key={key} aria-label={label} aria-current={active ? 'page' : undefined} data-active={active}
             onClick={() => key === 'delivery' ? showDelivery() : navigate(key)}><Icon name={icon} /><span>{label}</span></button>;
         })}</div>
+        {tabsFirst && projectControls}
         <label className="search-box"><Icon name="search" /><input ref={searchInput} type="search" aria-label="搜索资源"
           placeholder="搜索资产、标签…" value={query} onChange={event => {
             setQuery(event.target.value);
@@ -509,8 +514,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
             aria-controls="asset-directory" aria-expanded={directoryVisible} onClick={() => {
               setDirectoryDrawer(!directoryDrawer); setAgentDrawer(false); setDetailsDrawer(false);
             }}><Icon name="folder" /></button>}
-          {view !== 'delivery' && <button className="plain-icon" aria-label="切换详情面板" title="切换详情面板"
-            aria-controls="workspace-inspector" aria-expanded={detailsVisible} onClick={detailsVisible ? closeDetails : showDetails}><Icon name="split" /></button>}
+          {!isLibrary && view !== 'delivery' && detailsToggle}
         </div>
       </nav>
     </header>
@@ -574,7 +578,8 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selection?.assetId}
         assets={visible} pending={palettePending} failures={paletteFailures} tags={gallery.tags} query={query} clearQuery={() => setQuery('')}
         filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder}
-        onPick={pick} onClearSelection={() => select(undefined)} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb} scrollRef={assetScroll} />}
+        onPick={pick} onClearSelection={() => select(undefined)} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
+        detailsToggle={detailsToggle} scrollRef={assetScroll} />}
       </div>
     </main>
     <aside id="workspace-inspector" className="inspector" aria-label={view === 'reviews' ? '版本评审' : '资源详情'} inert={!detailsVisible}>
