@@ -1,5 +1,7 @@
 # GameSparker
 
+正式版的启动与工作台流程见 [GameSparker 正式版](app/README.md)。
+
 面向游戏制作的 AI 素材创作与引擎交付平台。当前交付为 **v0.15.14 设计文档与 v0.10.19 交互原型**。参赛设计以道具生成与编辑、Pi、ACP 和 Codex Image 贯穿版本评审、Godot 交付。
 
 - [设计文档](docs/GameSparker%20设计文档.md)

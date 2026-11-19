@@ -1,0 +1,172 @@
+CREATE TABLE IF NOT EXISTS onboarding (
+  login text PRIMARY KEY,
+  status text NOT NULL CHECK (status IN ('pending', 'completed', 'skipped')),
+  step text NOT NULL CHECK (step IN ('welcome', 'connect', 'start')),
+  runner text NOT NULL CHECK (runner IN ('pi', 'codex'))
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id uuid PRIMARY KEY,
+  name text NOT NULL,
+  created_by text NOT NULL,
+  tutorial boolean NOT NULL DEFAULT false,
+  quota_bytes bigint NOT NULL CHECK (quota_bytes > 0),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS tutorial_per_owner ON projects(created_by) WHERE tutorial;
+
+CREATE TABLE IF NOT EXISTS project_members (
+  project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  login text NOT NULL,
+  role text NOT NULL CHECK (role IN ('owner', 'reviewer')),
+  PRIMARY KEY (project_id, login)
+);
+CREATE INDEX IF NOT EXISTS project_members_by_login ON project_members(login);
+
+CREATE TABLE IF NOT EXISTS folders (
+  project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  path text NOT NULL,
+  PRIMARY KEY (project_id, path)
+);
+
+CREATE TABLE IF NOT EXISTS tags (
+  id uuid PRIMARY KEY,
+  project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  group_name text NOT NULL,
+  UNIQUE (project_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS file_objects (
+  sha256 text PRIMARY KEY CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+  bytes bigint NOT NULL CHECK (bytes > 0),
+  mime text NOT NULL,
+  width integer NOT NULL CHECK (width > 0),
+  height integer NOT NULL CHECK (height > 0),
+  alpha boolean NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS assets (
+  id uuid PRIMARY KEY,
+  project_id uuid NOT NULL REFERENCES projects(id),
+  name text NOT NULL,
+  folder text NOT NULL DEFAULT '',
+  description text NOT NULL DEFAULT '',
+  tag_revision integer NOT NULL DEFAULT 0,
+  latest_id uuid,
+  published_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS assets_by_project ON assets(project_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS asset_versions (
+  id uuid PRIMARY KEY,
+  asset_id uuid NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  ordinal integer NOT NULL CHECK (ordinal > 0),
+  base_id uuid REFERENCES asset_versions(id),
+  sha256 text NOT NULL REFERENCES file_objects(sha256),
+  filename text NOT NULL,
+  author text NOT NULL,
+  note text NOT NULL DEFAULT '',
+  provenance jsonb NOT NULL DEFAULT '{}',
+  published_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (asset_id, ordinal)
+);
+CREATE INDEX IF NOT EXISTS versions_by_object ON asset_versions(sha256);
+
+CREATE TABLE IF NOT EXISTS asset_tags (
+  asset_id uuid NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  tag_id uuid NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+  PRIMARY KEY (asset_id, tag_id)
+);
+
+CREATE TABLE IF NOT EXISTS operations (
+  project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  id uuid NOT NULL,
+  actor text NOT NULL,
+  kind text NOT NULL,
+  fingerprint text NOT NULL,
+  result jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS tag_jobs (
+  version_id uuid PRIMARY KEY REFERENCES asset_versions(id) ON DELETE CASCADE,
+  tag_revision integer NOT NULL,
+  state text NOT NULL CHECK (state IN ('queued', 'running', 'matched', 'empty', 'failed', 'superseded')),
+  matched uuid[] NOT NULL DEFAULT '{}',
+  error text,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS pending_tag_jobs ON tag_jobs(updated_at) WHERE state = 'queued';
+
+CREATE TABLE IF NOT EXISTS comments (
+  id uuid PRIMARY KEY,
+  version_id uuid NOT NULL REFERENCES asset_versions(id) ON DELETE CASCADE,
+  number integer CHECK (number > 0),
+  author text NOT NULL,
+  text text NOT NULL,
+  region jsonb,
+  resolved boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (version_id, number)
+);
+CREATE INDEX IF NOT EXISTS comments_by_version ON comments(version_id, created_at);
+
+CREATE TABLE IF NOT EXISTS reviews (
+  version_id uuid PRIMARY KEY REFERENCES asset_versions(id) ON DELETE CASCADE,
+  reviewer text NOT NULL,
+  state text NOT NULL CHECK (state IN ('pending', 'changes', 'approved')),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS review_events (
+  id uuid PRIMARY KEY,
+  version_id uuid NOT NULL REFERENCES reviews(version_id) ON DELETE CASCADE,
+  action text NOT NULL CHECK (action IN ('pending', 'changes', 'approved')),
+  actor text NOT NULL,
+  text text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS conversations (
+  id uuid PRIMARY KEY,
+  project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  login text NOT NULL,
+  title text NOT NULL DEFAULT '新会话',
+  runner text NOT NULL CHECK (runner IN ('pi', 'codex')),
+  draft text NOT NULL DEFAULT '',
+  archived boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS conversations_by_project ON conversations(project_id, login, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS agent_runs (
+  id uuid PRIMARY KEY,
+  conversation_id uuid NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  runner text NOT NULL CHECK (runner IN ('pi', 'codex')),
+  state text NOT NULL CHECK (state IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
+  prompt text NOT NULL,
+  references_snapshot jsonb NOT NULL,
+  answer text NOT NULL DEFAULT '',
+  tools jsonb NOT NULL DEFAULT '[]',
+  candidate jsonb,
+  error text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_run_per_conversation ON agent_runs(conversation_id)
+  WHERE state IN ('queued', 'running');
+
+CREATE TABLE IF NOT EXISTS deliveries (
+  id uuid PRIMARY KEY,
+  project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  actor text NOT NULL,
+  manifest jsonb NOT NULL,
+  engine_check jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);

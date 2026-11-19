@@ -1,0 +1,115 @@
+import { useEffect, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { Comment, Region, Version } from '../shared/contracts.ts';
+
+interface Props {
+  version: Version;
+  comments: Comment[];
+  highlighted: string | null;
+  highlight(id: string | null): void;
+  locate(id: string): void;
+  region: Region | null;
+  onRegion(region: Region): void;
+  comparing: Version | null;
+  onCompare(version: Version | null): void;
+}
+
+export function Preview({ version, comments, highlighted, highlight, locate, region, onRegion, comparing, onCompare }: Props) {
+  const [zoom, setZoom] = useState(100);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [drawing, setDrawing] = useState(false);
+  const [draft, setDraft] = useState<Region | null>(null);
+  const [channel, setChannel] = useState('RGBA');
+  const [backdrop, setBackdrop] = useState('checker');
+  const [overlay, setOverlay] = useState(false);
+  const [opacity, setOpacity] = useState(50);
+  const frame = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ mode: 'draw' | 'pan'; x: number; y: number; moved: boolean } | null>(null);
+  const [tip, setTip] = useState({ x: 8, y: 8, visible: false });
+  const selectedComment = comments.find(comment => comment.id === highlighted && comment.region);
+  const popup = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { setDrawing(false); setDraft(null); setChannel('RGBA'); setPan({ x: 0, y: 0 }); setZoom(100); }, [version.id]);
+  useEffect(() => {
+    const area = stage.current, panel = popup.current;
+    const anchor = selectedComment && frame.current?.querySelector(`[data-comment-id="${selectedComment.id}"]`);
+    if (!area || !anchor || !panel) return;
+    function position() {
+      const bounds = area!.getBoundingClientRect(), box = anchor!.getBoundingClientRect(), label = panel!.getBoundingClientRect();
+      const visible = box.bottom > bounds.top && box.top < bounds.bottom && box.right > bounds.left && box.left < bounds.right;
+      const mid = (Math.max(bounds.left, box.left) + Math.min(bounds.right, box.right)) / 2 - bounds.left;
+      const x = Math.max(8, Math.min(mid - label.width / 2, bounds.width - label.width - 8));
+      const above = box.top - bounds.top - label.height - 10;
+      setTip({ x, y: above >= 8 ? above : Math.min(box.bottom - bounds.top + 10, bounds.height - label.height - 8), visible });
+    }
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(area);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [selectedComment, zoom, pan, comparing]);
+
+  const point = (event: ReactPointerEvent) => {
+    const box = frame.current!.getBoundingClientRect();
+    return { x: Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)), y: Math.min(1, Math.max(0, (event.clientY - box.top) / box.height)) };
+  };
+  function start(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || (event.target as HTMLElement).closest('button, .comment-tip')) return;
+    if (drawing && !frame.current?.contains(event.target as Node)) return;
+    const origin = drawing ? point(event) : { x: event.clientX - pan.x, y: event.clientY - pan.y };
+    drag.current = { mode: drawing ? 'draw' : 'pan', ...origin, moved: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function move(event: ReactPointerEvent<HTMLDivElement>) {
+    const origin = drag.current;
+    if (!origin) return;
+    origin.moved = true;
+    if (origin.mode === 'pan') { setPan({ x: event.clientX - origin.x, y: event.clientY - origin.y }); return; }
+    const end = point(event);
+    setDraft({ x: Math.min(end.x, origin.x), y: Math.min(end.y, origin.y), w: Math.abs(end.x - origin.x), h: Math.abs(end.y - origin.y) });
+  }
+  function finish() {
+    if (drag.current?.mode === 'draw' && draft && draft.w > 0.005 && draft.h > 0.005) { onRegion(draft); setDrawing(false); }
+    drag.current = null; setDraft(null);
+  }
+  const transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom / 100})`;
+  const regionStyle = (rect: Region) => ({ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.w * 100}%`, height: `${rect.h * 100}%` });
+  const src = channel === 'RGBA' ? version.fileUrl : version.fileUrl.replace(/\/file$/, `/channels/${channel}`);
+  const changeZoom = (by: number) => setZoom(value => Math.max(30, Math.min(300, value + by)));
+
+  if (comparing) return <>
+    <div className="preview-tools"><button onClick={() => onCompare(null)}>退出对比</button><button aria-pressed={!overlay} onClick={() => setOverlay(false)}>并排</button><button aria-pressed={overlay} onClick={() => setOverlay(true)}>叠加</button>
+      {overlay && <label>叠加透明度 <input type="range" min="0" max="100" value={opacity} onChange={event => setOpacity(+event.target.value)} /></label>}
+    </div>
+    <div className={`comparison ${overlay ? 'overlay' : ''}`}>
+      {[version, comparing].map((item, index) => <figure key={item.id} style={overlay && index ? { opacity: opacity / 100 } : undefined}>
+        <img src={item.fileUrl} alt={`V${item.ordinal}`} /><figcaption>V{item.ordinal} · {item.width} × {item.height}</figcaption>
+      </figure>)}
+    </div>
+  </>;
+
+  return <>
+    <div className="preview-tools">
+      <button onClick={() => { setZoom(100); setPan({ x: 0, y: 0 }); }}>适应画布</button>
+      <button aria-label="缩小" onClick={() => changeZoom(-10)}>−</button><span>{zoom}%</span><button aria-label="放大" onClick={() => changeZoom(10)}>＋</button>
+      <label>背景 <select value={backdrop} onChange={event => setBackdrop(event.target.value)}><option value="checker">棋盘</option><option value="dark">深色</option><option value="light">浅色</option></select></label>
+      <div className="channel-buttons" aria-label="图像通道">{['RGBA', 'R', 'G', 'B', 'A'].map(item => <button key={item} aria-pressed={channel === item} onClick={() => setChannel(item)}>{item}</button>)}</div>
+      <button className="edge" aria-pressed={drawing} onClick={() => { setDrawing(!drawing); highlight(null); }}>{drawing ? '退出框选' : '框选批注'}</button>
+    </div>
+    <div ref={stage} className={`preview-canvas ${backdrop} ${drawing ? 'drawing' : ''}`} onPointerDown={start} onPointerMove={move}
+      onPointerUp={finish} onPointerCancel={() => { drag.current = null; setDraft(null); }} onWheel={event => changeZoom(event.deltaY < 0 ? 10 : -10)}>
+      <div className="image-frame" ref={frame} style={{ transform, '--aspect': version.width / version.height } as React.CSSProperties}>
+        <img src={src} alt={version.filename} draggable={false} />
+        {comments.map(comment => comment.region && <button key={comment.id} className="annotation" type="button" data-comment-id={comment.id} style={regionStyle(comment.region)}
+          data-highlighted={highlighted === comment.id} aria-label={`查看区域 ${comment.number} 的批注`} onClick={() => locate(comment.id)}
+          onPointerEnter={() => !drawing && highlight(comment.id)} onPointerLeave={() => highlight(null)} onFocus={() => highlight(comment.id)} onBlur={() => highlight(null)}>
+          <span>{comment.number}</span>
+        </button>)}
+        {(draft ?? region) && <div className="annotation pending" style={regionStyle((draft ?? region)!)} />}
+      </div>
+      {selectedComment && !drawing && <div ref={popup} role="tooltip" className="comment-tip" style={{ left: tip.x, top: Math.max(8, tip.y), visibility: tip.visible ? 'visible' : 'hidden' }}>{selectedComment.text}</div>}
+    </div>
+    <footer className="preview-foot">{version.width} × {version.height} <span>滚轮缩放 · 拖动平移</span></footer>
+  </>;
+}

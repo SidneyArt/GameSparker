@@ -1,0 +1,37 @@
+{
+  "name": "gamesparker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "start": "node server/index.ts",
+    "test": "node --test test/*.test.ts",
+    "dev": "vite --host 127.0.0.1"
+  },
+  "dependencies": {
+    "@agentclientprotocol/codex-acp": "2.7.0",
+    "@agentclientprotocol/sdk": "2.8.0",
+    "@earendil-works/pi-coding-agent": "1.5.2",
+    "@earendil-works/pi-ai": "1.5.2",
+    "@fastify/static": "10.1.11",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "fastify": "5.12.8",
+    "fflate": "0.8.3",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sharp": "0.35.5",
+    "typebox": "1.4.7",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "5.9.3",
+    "vite": "8.3.8"
+  }
+}
