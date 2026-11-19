@@ -576,7 +576,6 @@
 .asset-tag { position: relative; max-width: 100%; }
 .detail-scroll .tag-chip { max-width: 100%; min-height: 29px; padding: 4px 9px; border-radius: 20px; background: #393b42; overflow-wrap: anywhere; font-size: 12px; }
 .detail-scroll .tag-chip:hover { background: #444953; }
-.detail-scroll .tag-chip[aria-pressed='true'] { background: var(--active); color: #e2edff; }
 .detail-scroll .tag-remove {
   position: absolute; top: -4px; right: -3px; z-index: 1;
   display: grid; place-items: center; width: 20px; height: 20px; min-height: 0; padding: 0;
@@ -590,10 +589,29 @@
   .asset-tag:has(.tag-remove) .tag-chip { padding-right: 21px; }
   .detail-scroll .tag-remove { opacity: 1; pointer-events: auto; }
 }
-.tag-edit summary { display: inline-block; border: 1px dashed #505863; border-radius: 18px; padding: 5px 8px; font-size: 12px; }
+.tag-edit > summary {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 9px;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); font-size: 12px;
+}
+.tag-edit > summary::-webkit-details-marker { display: none; }
+.tag-edit > summary:hover { background: var(--raised); }
+.tag-edit > summary .icon { width: 12px; height: 12px; color: var(--muted); }
+.tag-edit[open] > summary .icon { transform: rotate(180deg); }
 .tag-picks { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; padding-block: 8px; }
-.tag-picks .tag-new { min-height: 29px; padding: 4px 9px; border: 1px dashed #505863; border-radius: 20px; background: transparent; color: var(--muted); font-size: 12px; }
-.tag-picks .tag-new:hover { background: var(--raised); color: var(--text); }
+.tag-picks .tag-chip { display: inline-flex; align-items: center; gap: 4px; }
+.tag-picks .tag-chip .icon { width: 12px; height: 12px; stroke-width: 2.5; }
+/* Center unselected labels while reserving the check and gap in the chip width. */
+.tag-picks .tag-chip[aria-pressed='false'] { padding-inline: 17px; }
+.tag-picks .tag-chip[aria-pressed='false'] .icon { position: absolute; visibility: hidden; }
+.tag-picks .tag-chip[aria-pressed='true'] { background: #3a5479; border-color: var(--blue); color: #f2f7ff; }
+.tag-picks .tag-chip[aria-pressed='true']:hover { background: #486591; }
+.tag-picker-actions { border-top: 1px solid var(--line); padding-top: 3px; }
+.tag-picker-actions .tag-new {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 4px 6px;
+  background: transparent; color: var(--blue); font-size: 12px;
+}
+.tag-picker-actions .tag-new:hover { background: var(--raised); color: #e2edff; }
+.tag-picker-actions .tag-new .icon { width: 13px; height: 13px; }
 .detail-scroll textarea { min-height: 72px; }
 .detail-section { border-top: 1px solid var(--line); padding: 12px 0 4px; }
 .detail-section > :not(summary) { margin-top: 7px; margin-right: 4px; }

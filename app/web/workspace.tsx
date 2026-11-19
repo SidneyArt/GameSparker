@@ -559,12 +559,16 @@ export function Workspace({ project, projects, runner, choose, create, help, set
                   void editAssetTag(tag.id, false);
                 }}><Icon name="close" /></button>}
             </span>)}</div>}
-            {editable && <details className="disclosure tag-edit"><summary ref={tagEditorSummary}>＋ 添加标签</summary>
+            {editable && <details className="disclosure tag-edit">
+              <summary ref={tagEditorSummary}>添加标签<Icon name="down" /></summary>
               <div className="tag-picks" role="group" aria-label="项目标签">{gallery.tags.map(tag => {
                 const selected = asset.tags.some(item => item.id === tag.id);
                 return <button key={tag.id} className="tag-chip" aria-pressed={selected} aria-disabled={pendingTags.has(asset.id + ':' + tag.id)}
-                  onClick={() => void editAssetTag(tag.id, !selected)}>{tag.name}</button>;
-              })}<button className="tag-new" onClick={() => newDialog('tags')}>新建标签</button></div>
+                  onClick={() => void editAssetTag(tag.id, !selected)}><Icon name="check" /><span>{tag.name}</span></button>;
+              })}</div>
+              <div className="tag-picker-actions">
+                <button className="tag-new" onClick={() => newDialog('tags')}><Icon name="plus" />新建项目标签</button>
+              </div>
             </details>}
             {asset.tagStatus && <p className="muted" role="status">{tagStatus[asset.tagStatus]}{asset.tagError ? ` · ${asset.tagError}` : ''}</p>}
             {asset.tagStatus === 'failed' && editable && <button onClick={() => void perform(async () => { await api(assetPath! + '/match-tags', json('POST', {})); await refresh(); })}>重新匹配标签</button>}
