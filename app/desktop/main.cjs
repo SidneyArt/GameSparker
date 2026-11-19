@@ -1,9 +1,13 @@
-const { app, BrowserWindow, Menu, dialog, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, WebContentsView, dialog, ipcMain, session, shell } = require('electron');
 const { createHash } = require('node:crypto');
 const { mkdtempSync, readFileSync } = require('node:fs');
 const { realpath, rmdir, unlink } = require('node:fs/promises');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { isAssetDownload, parseWorkspaceUrl, saveLocalAsset } = require('./local-save.cjs');
+
+const titleBarHeight = 36;
+const titleBarColor = '#28292d';
 
 function configuredWorkspace() {
   if (process.env.GAMESPARKER_DESKTOP_URL) return parseWorkspaceUrl(process.env.GAMESPARKER_DESKTOP_URL);
@@ -17,17 +21,35 @@ function configuredWorkspace() {
   return parseWorkspaceUrl('http://127.0.0.1:8770');
 }
 
-function openWorkspace(workspace) {
+async function openWorkspace(workspace) {
   let directory;
+  let choosing = false;
   const partition = 'persist:gamesparker-' + createHash('sha256').update(workspace.origin).digest('hex').slice(0, 16);
   const browserSession = session.fromPartition(partition);
   browserSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   browserSession.setPermissionCheckHandler(() => false);
-  const window = new BrowserWindow({ width: 1440, height: 900, title: 'GameSparker',
-    webPreferences: { session: browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  Menu.setApplicationMenu(null);
+  const protectedPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false };
+  const titleBarPage = path.join(__dirname, 'titlebar.html');
+  const window = new BrowserWindow({ width: 1440, height: 900, minWidth: 420, minHeight: 320, show: false,
+    title: 'GameSparker', backgroundColor: titleBarColor, titleBarStyle: 'hidden',
+    titleBarOverlay: { color: titleBarColor, symbolColor: '#d5d8dd', height: titleBarHeight },
+    webPreferences: { ...protectedPreferences, preload: path.join(__dirname, 'titlebar-preload.cjs') } });
+  const view = new WebContentsView({ webPreferences: { ...protectedPreferences, session: browserSession } });
+  const workspaceContents = view.webContents;
+  view.setBackgroundColor('#202124');
+  window.contentView.addChildView(view);
+  function fitWorkspace() {
+    const { width, height } = window.getContentBounds();
+    view.setBounds({ x: 0, y: titleBarHeight, width, height: Math.max(0, height - titleBarHeight) });
+  }
+  window.on('resize', fitWorkspace);
+  fitWorkspace();
 
-  function status(message) {
-    if (!window.isDestroyed()) window.setTitle(`GameSparker · ${message}`);
+  function status(message, detail = message) {
+    if (window.isDestroyed()) return;
+    window.setTitle(`GameSparker · ${message}`);
+    window.webContents.send('desktop:status', message, detail);
   }
 
   function showError(message) {
@@ -35,36 +57,55 @@ function openWorkspace(workspace) {
   }
 
   async function chooseDirectory() {
+    if (choosing) return;
+    choosing = true;
     try {
       const chosen = await dialog.showOpenDialog(window, { title: '选择素材保存目录',
         defaultPath: directory ?? app.getPath('downloads'), properties: ['openDirectory'] });
       if (chosen.canceled || !chosen.filePaths[0]) return;
       directory = await realpath(chosen.filePaths[0]);
-      installMenu();
-      status(`保存目录 ${directory}`);
+      status(`保存到 ${path.basename(directory) || directory}`, directory);
     } catch {
       showError('无法访问此目录，请选择另一个保存目录。');
+    } finally {
+      choosing = false;
     }
   }
 
-  function installMenu() {
-    Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { label: '本机保存', submenu: [
-        { label: '选择保存目录…', accelerator: 'Ctrl+Shift+S', click: () => void chooseDirectory() },
-        { label: directory ?? '尚未选择保存目录', enabled: false },
-      ] },
-      { label: '视图', submenu: [{ role: 'reload', label: '刷新' }] },
-    ]));
+  function fromTitleBar(event) {
+    return event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame
+      && event.senderFrame?.url === pathToFileURL(titleBarPage).href;
+  }
+  ipcMain.handle('desktop:choose-directory', async event => { if (fromTitleBar(event)) await chooseDirectory(); });
+  ipcMain.handle('desktop:refresh', event => {
+    if (fromTitleBar(event)) workspaceContents.reload();
+  });
+  window.on('closed', () => {
+    ipcMain.removeHandler('desktop:choose-directory');
+    ipcMain.removeHandler('desktop:refresh');
+    if (!workspaceContents.isDestroyed()) workspaceContents.close();
+  });
+  for (const contents of [window.webContents, workspaceContents]) {
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || input.isAutoRepeat || !input.control || input.alt || input.meta) return;
+      if (input.shift && input.key.toLowerCase() === 's') {
+        event.preventDefault();
+        void chooseDirectory();
+      } else if (!input.shift && input.key.toLowerCase() === 'r') {
+        event.preventDefault();
+        workspaceContents.reload();
+      }
+    });
   }
 
-  installMenu();
-  window.on('page-title-updated', event => event.preventDefault());
+  window.webContents.on('will-navigate', event => event.preventDefault());
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   function limitNavigation(event) {
     if (!URL.canParse(event.url) || new URL(event.url).origin !== workspace.origin) event.preventDefault();
   }
-  window.webContents.on('will-navigate', limitNavigation);
-  window.webContents.on('will-redirect', limitNavigation);
-  window.webContents.setWindowOpenHandler(({ url }) => {
+  workspaceContents.on('will-navigate', limitNavigation);
+  workspaceContents.on('will-redirect', limitNavigation);
+  workspaceContents.setWindowOpenHandler(({ url }) => {
     if (URL.canParse(url)) {
       const target = new URL(url);
       if (!target.username && !target.password && (target.origin === workspace.origin || target.origin === 'https://auth.openai.com')) {
@@ -77,7 +118,7 @@ function openWorkspace(workspace) {
   browserSession.on('will-download', (event, item, contents) => {
     const target = directory;
     const mime = item.getMimeType();
-    if (!target || contents !== window.webContents || !item.hasUserGesture() || item.getInitiatorOrigin() !== workspace.origin
+    if (!target || contents !== workspaceContents || !item.hasUserGesture() || item.getInitiatorOrigin() !== workspace.origin
         || !isAssetDownload(item.getURLChain(), mime, workspace.origin)) return;
     const original = item.getFilename();
     let staging;
@@ -95,7 +136,7 @@ function openWorkspace(workspace) {
         if (state === 'cancelled') return;
         if (state !== 'completed') throw new Error('下载中断');
         const filename = await saveLocalAsset(stagedFile, target, original, mime);
-        status(`已保存 ${filename}`);
+        status(`已保存 ${filename}`, path.join(target, filename));
       } catch {
         status('保存失败');
         showError('未能保存原图。请检查连接和保存目录后重试。');
@@ -106,16 +147,17 @@ function openWorkspace(workspace) {
     });
   });
 
-  const load = () => window.loadURL(workspace.href).catch(() => {
+  await window.loadFile(titleBarPage);
+  window.show();
+  void workspaceContents.loadURL(workspace.href).catch(() => {
     status('工作区连接失败');
     showError(`无法打开 ${workspace.href}。请检查连接后重启客户端。`);
   });
-  void load();
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   try {
-    openWorkspace(configuredWorkspace());
+    await openWorkspace(configuredWorkspace());
   } catch (error) {
     dialog.showErrorBox('GameSparker 启动失败', error.message);
     app.quit();
