@@ -589,22 +589,14 @@
   .asset-tag:has(.tag-remove) .tag-chip { padding-right: 21px; }
   .detail-scroll .tag-remove { opacity: 1; pointer-events: auto; }
 }
-.tag-edit > summary {
-  display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 9px;
-  border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); font-size: 12px;
+.detail-scroll .tag-add {
+  display: grid; place-items: center; width: 29px; min-height: 29px; padding: 0; flex: none;
+  border: 1px dashed var(--line); border-radius: 50%; background: transparent; color: var(--muted);
 }
-.tag-edit > summary::-webkit-details-marker { display: none; }
-.tag-edit > summary:hover { background: var(--raised); }
-.tag-edit > summary .icon { width: 12px; height: 12px; color: var(--muted); }
-.tag-edit[open] > summary .icon { transform: rotate(180deg); }
-.tag-picks { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; padding-block: 8px; }
-.tag-picks .tag-chip { display: inline-flex; align-items: center; gap: 4px; }
-.tag-picks .tag-chip .icon { width: 12px; height: 12px; stroke-width: 2.5; }
-/* Center unselected labels while reserving the check and gap in the chip width. */
-.tag-picks .tag-chip[aria-pressed='false'] { padding-inline: 17px; }
-.tag-picks .tag-chip[aria-pressed='false'] .icon { position: absolute; visibility: hidden; }
-.tag-picks .tag-chip[aria-pressed='true'] { background: #3a5479; border-color: var(--blue); color: #f2f7ff; }
-.tag-picks .tag-chip[aria-pressed='true']:hover { background: #486591; }
+.detail-scroll .tag-add:is(:hover, [aria-expanded='true']) { border-color: #657185; background: var(--raised); color: var(--text); }
+.asset-tags .tag-list { align-items: center; }
+.tag-picker { margin-top: 9px; }
+.tag-picks { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; padding-bottom: 8px; }
 .tag-picker-actions { border-top: 1px solid var(--line); padding-top: 3px; }
 .tag-picker-actions .tag-new {
   display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 4px 6px;
