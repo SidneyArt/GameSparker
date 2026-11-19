@@ -9,7 +9,7 @@ import { Preview } from './preview.tsx';
 import { Deliveries, Reviews } from './project-panels.tsx';
 import { Brand } from './brand.tsx';
 import { AssetBrowser, AssetDirectory, assetStateLabel, blankFilters, hasAssetFilters, matchesAsset, useColorFilter } from './asset-browser.tsx';
-import type { AssetFilters, AssetLayout, AssetScope } from './asset-browser.tsx';
+import type { AssetFilters, AssetLayout, AssetScope, AssetSelectionMode } from './asset-browser.tsx';
 import { Icon, PanelResize, ToolPopover, useViewportWidth } from './workspace-chrome.tsx';
 import { TrialFooter } from './trial.tsx';
 import { desktop } from './desktop.ts';
@@ -56,7 +56,9 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       return Array.isArray(values) ? values.filter((item): item is string => typeof item === 'string') : [];
     } catch { return []; }
   });
-  const [selection, select] = useState<Reference>();
+  const [selections, setSelections] = useState<Reference[]>([]);
+  const selection = selections.length === 1 ? selections[0] : undefined;
+  const selectedIds = useMemo(() => new Set(selections.map(item => item.assetId)), [selections]);
   const [versions, setVersions] = useState<Version[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
   const [palette, setPalette] = useState<string[]>([]);
@@ -81,7 +83,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const [directoryWidth, setDirectoryWidth] = useState(() => loadWidth('directory'));
   const [detailWidth, setDetailWidth] = useState(() => loadWidth('details'));
   const [reviewDetail, setReviewDetail] = useState<HTMLDivElement | null>(null);
-  const [pane, setPane] = useState<'projects' | 'tags' | 'folder' | 'member' | 'review' | null>(null);
+  const [pane, setPane] = useState<'projects' | 'tags' | 'member' | 'review' | null>(null);
   const [packageImport, setPackageImport] = useState<{ file: File; plan: PackagePlan; operation: string }>();
   const [formText, setFormText] = useState('');
   const [formAux, setFormAux] = useState('');
@@ -203,6 +205,20 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     if (!directoryCanDock) {
       setDirectoryDrawer(true); setAgentDrawer(false); setDetailsDrawer(false);
     }
+  }
+  function select(ref?: Reference) { setSelections(ref ? [ref] : []); }
+  function selectAssets(items: Asset[], mode: AssetSelectionMode) {
+    const next = items.map(item => ({ assetId: item.id, versionId: item.latest.id }));
+    setTab('info'); setTagPickerAsset(undefined);
+    setSelections(current => {
+      if (mode === 'replace') return next;
+      const byId = new Map(current.map(ref => [ref.assetId, ref]));
+      for (const item of next) {
+        if (mode === 'toggle' && byId.has(item.assetId)) byId.delete(item.assetId);
+        else byId.set(item.assetId, item);
+      }
+      return [...byId.values()];
+    });
   }
   function open(ref: Reference, preview = true, details: typeof tab = 'info', revealDetails = true) {
     if (view === 'reviews') { setPreviewFromReview(true); setReviewFocus(ref.versionId); }
@@ -384,7 +400,6 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   async function saveDialog() {
     if (!editable) return;
     await perform(async () => {
-      if (pane === 'folder') await api(prefix + '/folders', json('POST', { folder: [folder, formText.trim()].filter(Boolean).join('/') }));
       if (pane === 'tags') await api(prefix + '/tags', json('POST', { name: formText, group: formAux || '用途' }));
       if (pane === 'member') await api(prefix + '/members', json('POST', { login: formText }));
       if (pane === 'review' && versionPath) await api(versionPath + '/review', json('POST', { action: 'pending', note: formText, reviewer: formAux }));
@@ -456,7 +471,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     const inFolder = folder === null || item.folder === folder || (searching && (!folder || item.folder.startsWith(folder + '/')));
     return inFolder && matchesAsset(item, filters, query.trim().toLowerCase());
   }), [baseAssets, filters, folder, query, searching]);
-  const { rows: visible, pending: palettePending, failures: paletteFailures } = useColorFilter(candidates, filters.color, trial ? 1 : 4);
+  const { rows: visible, pending: palettePending, failures: paletteFailures } = useColorFilter(candidates, filters.color, filters.colorAccuracy, trial ? 1 : 4);
   const childFolders = folder === null || searching ? [] : gallery.folders.filter(item => item && item.split('/').slice(0, -1).join('/') === folder);
   const browseAssets = previewFromReview ? [] : visible.some(item => item.id === asset?.id) ? visible : baseAssets;
   const previewIndex = browseAssets.findIndex(item => item.id === asset?.id);
@@ -551,7 +566,8 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} recent={recent.length}
         scope={scope} folder={folder} enabled={editable} busy={busy} hidden={!directoryVisible} onScope={changeScope} onFolder={changeFolder}
         onImport={() => uploadInput.current?.click()} onImportPackage={() => packageInput.current?.click()}
-        onFolderAdd={() => newDialog('folder')} onTagAdd={() => newDialog('tags')} onTag={quickTag} />
+        onFolderAdd={async path => { await api(prefix + '/folders', json('POST', { folder: path })); await refresh(); }}
+        onTagAdd={() => newDialog('tags')} onTag={quickTag} />
       {directoryDocked && <PanelResize side="directory" width={directorySize} min={180} max={maxDirectory}
         update={setDirectoryWidth} commit={width => storeWidth('directory', width)} onDragging={setResizing} collapse={collapseDirectory} />}
       <button ref={directoryToggle} type="button" className="directory-toggle" aria-label={directoryVisible ? '收起目录' : '展开目录'}
@@ -585,10 +601,11 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           }}
           onRestoreVersion={editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
       </> : <p className="empty-note" role="status">正在加载素材…</p>
-      : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selection?.assetId}
+      : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selectedIds}
+        directoryVisible={directoryVisible} onOpenDirectory={expandDirectory}
         assets={visible} pending={palettePending} failures={paletteFailures} tags={gallery.tags} query={query} clearQuery={() => setQuery('')}
         filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder}
-        onPick={pick} onClearSelection={() => select(undefined)} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
+        onPick={pick} onSelect={selectAssets} onClearSelection={() => select()} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
         scrollRef={assetScroll} notices={notices} />}
       </div>
     </main>
@@ -615,6 +632,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       </header>
       <div id="workspace-inspector" className="inspector-content" inert={!detailsVisible}>
       {view === 'reviews' ? <div className="review-detail-target" ref={setReviewDetail} />
+        : selections.length > 1 ? <p className="empty-note">已选择 {selections.length} 项素材。</p>
         : !asset || !version ? <p className="empty-note">选中素材查看详情。</p> : <>
         <nav className="detail-tabs" aria-label="资源详情页签">{(['info', 'comments', 'versions'] as const).map((item, index) => <button key={item}
           aria-pressed={tab === item} data-active={tab === item} onClick={() => setTab(item)}>{['信息', '批注', '版本'][index]}</button>)}</nav>
@@ -662,12 +680,12 @@ export function Workspace({ project, projects, runner, choose, create, help, set
               const description = event.target.value;
               if (description !== asset.description) void perform(async () => { await api(assetPath!, json('PATCH', { description })); await refresh(); });
             }} />
-            <details className="disclosure detail-section"><summary>文件信息</summary>
+            <section className="detail-section" aria-label="文件信息"><strong className="detail-label">文件信息</strong>
               <dl className="file-facts"><dt>源文件</dt><dd>{version.filename}</dd><dt>目录</dt><dd>{asset.folder || '项目根目录'}</dd>
                 <dt>尺寸</dt><dd>{version.width} × {version.height}</dd><dt>大小</dt><dd>{fileSize(version.bytes)}</dd>
                 <dt>更新时间</dt><dd>{new Date(asset.updatedAt).toLocaleString('zh-CN')}</dd>
                 <dt>SHA-256</dt><dd title={version.sha256}><code>{version.sha256.slice(0, 12)}</code></dd></dl>
-            </details>
+            </section>
             <details className="disclosure detail-section"><summary>来源与引用</summary>
               {version.source && <p className="muted">来自交付包 · 源版本 {version.source.versionId.slice(0, 8)}</p>}
               <a className="button outline-control" href={`${version.fileUrl}?download=1`}>下载原图</a>
@@ -750,7 +768,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     </div>}
     {pane && (pane === 'projects' || editable) && <div className="modal-backdrop" onClick={event => { if (event.currentTarget === event.target) setPane(null); }}>
       <section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-        <header className="section-heading"><h3 id="modal-title">{{ projects: '项目', tags: '新建标签', folder: '新建文件夹', member: '添加评审人', review: '提交评审' }[pane]}</h3><button aria-label="关闭" onClick={() => setPane(null)}>×</button></header>
+        <header className="section-heading"><h3 id="modal-title">{{ projects: '项目', tags: '新建标签', member: '添加评审人', review: '提交评审' }[pane]}</h3><button aria-label="关闭" onClick={() => setPane(null)}>×</button></header>
         {pane === 'projects' ? <>
           <div className="project-options">{projects.map(item => <button key={item.id} data-active={project.id === item.id} onClick={() => { setPane(null); choose(item.id); }}>{item.name}</button>)}</div>
           {canCreate && <button className="primary" onClick={create}>新建工程</button>}
@@ -763,7 +781,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           </label>}
           {error && <p className="error" role="alert">{error}</p>}
         </> : <form onSubmit={event => { event.preventDefault(); void saveDialog(); }}>
-          <label className="field">{{ tags: '标签名称', folder: '目录名（小写英文）', member: 'Tailscale 登录名', review: '评审说明' }[pane]}<input value={formText} onChange={event => setFormText(event.target.value)} required /></label>
+          <label className="field">{{ tags: '标签名称', member: 'Tailscale 登录名', review: '评审说明' }[pane]}<input value={formText} onChange={event => setFormText(event.target.value)} required /></label>
           {pane === 'tags' && <label className="field">分组<input placeholder="用途" value={formAux} onChange={event => setFormAux(event.target.value)} /></label>}
           {pane === 'review' && <label className="field">评审人<select required value={formAux} onChange={event => setFormAux(event.target.value)}><option value="">选择评审人</option>{members.map(item => <option key={item.login}>{item.login}</option>)}</select>
             {members.length === 0 && (trial
