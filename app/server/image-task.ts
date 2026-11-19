@@ -1,8 +1,9 @@
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
+import sharp from 'sharp';
 import { iconTemplate } from '../shared/contracts.ts';
 import type { ImageAttempt, ImageGeneration, ImageTask } from '../shared/contracts.ts';
-import type { AgentStage } from './agent-stage.ts';
+import type { AgentStage, ImageRequest } from './agent-stage.ts';
 import { createCodexImage, decodeImageBytes } from './codex-image.ts';
 import { AppError } from './config.ts';
 import type { Config } from './config.ts';
@@ -28,6 +29,33 @@ export async function checkImageWorker(url: string) {
   return value.modes.includes('generate') && value.modes.includes('edit') ? value.model : null;
 }
 
+export async function runCodexChatImage(config: Config, stage: AgentStage, request: ImageRequest, fileUrl: string,
+  signal: AbortSignal, sink: TurnSink): Promise<ImageGeneration> {
+  const ref = request.versionId ? stage.lookup(request.versionId) : null;
+  const reference = ref ? { mime: ref.version.mime, bytes: await stage.source(ref.versionId) } : null;
+  const prompt = [
+    ref ? 'Use the attached game asset as visual reference. Follow the requested differences in the brief.' : 'Create an original game image.',
+    'Return one image. Respect requested layout, transparency and frame order. Do not draw a checkerboard for transparency.',
+    request.brief,
+  ].join('\n');
+  sink.tool({ name: 'Codex Image', phase: 'started' });
+  const { bytes, model, providerRef } = await createCodexImage(config, stage.directory, prompt, reference, signal);
+  const original = await inspectImage(bytes);
+  const png = original.mime === 'image/png' ? bytes : await sharp(bytes).png().toBuffer();
+  signal.throwIfAborted();
+  await stage.writeOriginal(1, bytes);
+  await stage.replaceCandidate(png);
+  const result = await stage.validate(original.width, original.height, false);
+  sink.tool({ name: 'Codex Image', phase: 'finished', detail: `PNG · ${result.width} × ${result.height} · ${result.transparentPixels ? '存在透明像素' : '全图不透明'}` });
+  if (result.matched) {
+    const canvas = ref && (ref.version.width !== result.width || ref.version.height !== result.height)
+      ? `参考图画布为 ${ref.version.width} × ${ref.version.height}。` : '';
+    sink.text(`\n\n已生成 ${result.width} × ${result.height} 的候选 PNG。${canvas}`);
+  }
+  return { model, providerRef, prompt, attempt: 1, referenceVersionId: ref?.versionId,
+    original: { ...original, fileUrl: fileUrl + '?attempt=1' } };
+}
+
 function formatBrief(task: ImageTask, brief: string, stage: AgentStage) {
   const source = stage.references[0];
   const reference = source ? {
@@ -46,7 +74,7 @@ function formatBrief(task: ImageTask, brief: string, stage: AgentStage) {
 }
 
 async function generateLocally(config: Config, task: ImageTask, prompt: string, reference: Buffer | null, signal: AbortSignal) {
-  if (!config.imageLocalUrl) throw new AppError(503, 'DGX3 本机图像模型尚未配置。');
+  if (!config.imageLocalUrl) throw new AppError(503, '图像模型尚未配置。');
   const seed = randomInt(2 ** 32);
   let response: Response;
   try {
@@ -56,12 +84,12 @@ async function generateLocally(config: Config, task: ImageTask, prompt: string, 
     });
   } catch {
     signal.throwIfAborted();
-    throw new AppError(503, '无法连接 DGX3 本机图像模型。');
+    throw new AppError(503, '无法连接图像模型。');
   }
   if (!response.ok) {
-    if (response.status === 422) throw new AppError(422, '本机模型的内容检查拦截了这张图。请改写需求后重试。');
-    if (response.status === 429) throw new AppError(503, 'DGX3 本机图像模型正在处理上一张图。');
-    throw new AppError(502, 'DGX3 本机图像模型运行失败。');
+    if (response.status === 422) throw new AppError(422, '图像模型的内容检查拦截了这张图。请改写需求后重试。');
+    if (response.status === 429) throw new AppError(503, '图像模型正在处理上一张图。');
+    throw new AppError(502, '图像模型运行失败。');
   }
   const result = localIdentity.extend({ image: z.string(), seed: z.literal(seed) }).parse(await response.json());
   return { bytes: decodeImageBytes(result.image), model: result.model, seed, revision: result.revision };
@@ -78,7 +106,7 @@ export async function runImageTask(config: Config, task: ImageTask, brief: strin
   if (task.backend === 'codex' && !config.codexImage) throw new AppError(503, 'Codex Image 未启用。');
   const ref = stage.references[0];
   const source = ref ? { mime: ref.version.mime, bytes: await stage.source(ref.versionId) } : null;
-  const backend = task.backend === 'codex' ? 'Codex Image' : 'DGX3 本机图像';
+  const backend = task.backend === 'codex' ? 'Codex Image' : 'Stable Diffusion v1.5';
   sink.tool({ name: 'run_image_task', phase: 'started', detail: backend });
   let prompt: string;
   if (task.backend === 'codex') {
@@ -117,7 +145,7 @@ export async function runImageTask(config: Config, task: ImageTask, brief: strin
     } catch (error) {
       if (!(error instanceof AppError) || error.statusCode !== 422 || attempt === attempts) throw error;
       previous.push({ ...snapshot, error: error.message });
-      sink.tool({ name: 'prepare_icon', phase: 'finished', detail: error.message + ' 本机将换用新种子重新生成。' });
+      sink.tool({ name: 'prepare_icon', phase: 'finished', detail: error.message + ' 将换用新种子重新生成。' });
     }
   }
   sink.tool({ name: 'validate_candidate', phase: 'started' });

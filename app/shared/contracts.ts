@@ -27,6 +27,7 @@ export interface Capability {
   available: boolean;
   detail: string;
   model?: string;
+  models?: Array<{ id: string; name: string }>;
 }
 
 export interface Capabilities {
@@ -59,6 +60,7 @@ export interface ImageAttempt {
 
 export interface ImageGeneration extends ImageAttempt {
   previous?: Array<ImageAttempt & { error: string }>;
+  referenceVersionId?: string;
 }
 
 export interface Project {
@@ -182,6 +184,7 @@ export interface Conversation {
   id: string;
   title: string;
   runner: Runner;
+  codexModel?: string | null;
   draft: string;
   archived: boolean;
   updatedAt: string;

@@ -32,14 +32,15 @@ interface Props {
 }
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
-const runnerNames: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '内置 Agent · DGX3', codex: 'Codex CLI · ACP' };
-const imageBackends = { codex: 'Codex Image', local: 'DGX3 本机图像' };
+const runnerNames: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '内置 Agent', codex: 'Codex CLI · ACP' };
+const imageBackends = { codex: 'Codex Image', local: 'Stable Diffusion v1.5' };
 
 export function AgentPanel({ project, defaultRunner, references, selected, onReference, onRemove, onInspect, onSaved, folder, suggestion, onDropReference,
   controls, history, setHistory, hidden, resizer, readOnly, trial }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
   const [runner, setRunner] = useState(defaultRunner);
+  const [codexModel, setCodexModel] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [imageTask, setImageTask] = useState<ImageTask | null>(null);
   const [caps, setCaps] = useState<Capabilities>();
@@ -58,6 +59,10 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
   const missingReference = imageTask?.mode === 'edit' && outgoingRefs.length !== 1;
   const writable = !readOnly && project.role === 'owner';
   const disabled = loading || busy || !writable || Boolean(conversation?.archived);
+  const selectionDisabled = disabled || Boolean(activeId);
+  const piModels: Array<'pi' | 'pi-local'> = trial ? ['pi-local'] : ['pi', 'pi-local'];
+  const defaultPi = caps?.pi.available ? 'pi' : caps?.['pi-local'].available ? 'pi-local' : defaultRunner === 'codex' ? 'pi' : defaultRunner;
+  const codexModels = caps?.codex.models ?? [];
 
   function openTemplate(mode: ImageTask['mode']) {
     setImageTask(current => ({
@@ -74,12 +79,12 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
   }, [suggestion]);
 
   useEffect(() => {
-    if (!templateOpen) return;
+    if (readOnly || project.role !== 'owner') return;
     const controller = new AbortController();
     void api<Capabilities>('/capabilities', { signal: controller.signal }).then(setCaps)
       .catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); });
     return () => controller.abort();
-  }, [templateOpen]);
+  }, [endpoint, project.role, readOnly]);
   useEffect(() => {
     if (templateOpen && !disabled) composerInput.current?.focus();
   }, [templateOpen, disabled]);
@@ -91,7 +96,7 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
       if (!live) return;
       setConversations(list);
       const first = list.find(item => !item.archived);
-      if (first) { setConversation(first); setRunner(first.runner); setDraft(first.draft); }
+      if (first) { setConversation(first); setRunner(first.runner); setCodexModel(first.codexModel ?? null); setDraft(first.draft); }
     }).catch(cause => { if (live) setError(describeError(cause)); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
@@ -130,12 +135,12 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
 
   function select(item: Conversation) {
     if (conversation?.id !== item.id) {
-      setRunner(item.runner); setDraft(item.draft); setRuns([]); setImageTask(null);
+      setRunner(item.runner); setCodexModel(item.codexModel ?? null); setDraft(item.draft); setRuns([]); setImageTask(null);
     }
     setConversation(item); setHistory(false);
   }
   async function create() {
-    const item = await api<Conversation>(endpoint + '/conversations', json('POST', { runner }));
+    const item = await api<Conversation>(endpoint + '/conversations', json('POST', { runner, codexModel }));
     setConversations(rows => [item, ...rows]); select(item); return item;
   }
   async function createNew() {
@@ -146,13 +151,15 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
     finally { setBusy(false); }
   }
   useImperativeHandle(controls, () => ({ newSession: () => void createNew() }));
-  async function switchRunner(next: Runner) {
-    if (!conversation) { setRunner(next); return; }
+  async function switchRunner(next: Runner, model = codexModel) {
+    if (!conversation) { setRunner(next); setCodexModel(model); return; }
     setBusy(true); setError('');
     try {
-      const updated = await api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', { runner: next }));
+      const updated = await api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', { runner: next, codexModel: model }));
       setConversation(updated);
+      setConversations(items => items.map(item => item.id === updated.id ? updated : item));
       setRunner(next);
+      setCodexModel(updated.codexModel ?? null);
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
@@ -177,7 +184,7 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
   }
 
   async function save(run: AgentRun, replace: boolean) {
-    const source = run.references[0];
+    const source = run.references.find(ref => ref.versionId === run.imageGeneration?.referenceVersionId) ?? run.references[0];
     const base = replace && source ? { assetId: source.assetId, versionId: source.versionId } : undefined;
     setBusy(true); setError('');
     try {
@@ -216,7 +223,8 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
       <div className="assistant-empty" aria-hidden="true" data-empty={runs.length === 0}><Brand name /></div>
       {runs.map(run => <article className="run" key={run.id}>
         <div className="user-message"><p>{run.prompt}</p>{run.references.length > 0 && <small>{run.references.map(ref => `${ref.name} V${ref.version.ordinal}`).join('、')}</small>}</div>
-        <div className="assistant-message"><header><Icon name="spark" /><strong>{run.imageTask ? imageBackends[run.imageTask.backend] : runnerNames[run.runner]}</strong></header>
+        <div className="assistant-message"><header><Icon name="spark" /><strong>{run.imageTask ? imageBackends[run.imageTask.backend] : runnerNames[run.runner]}</strong>
+          {run.model && <small>{run.model}</small>}</header>
           {active(run) && <span className="run-status" role="status">{run.status === 'queued' ? '排队中' : '处理中'}</span>}
           {run.answer && <p className="preserve">{run.answer}</p>}
           {run.error && <p className="error">{run.error}</p>}{run.status === 'cancelled' && <p>已停止</p>}
@@ -230,7 +238,9 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
             </li>)}</ul>
           </details>}
           {run.candidate && <div className="candidate"><a href={run.candidate.fileUrl} target="_blank" rel="noreferrer"><img className="checker" src={run.candidate.fileUrl} alt="打开通过检查的候选 PNG" /></a><span>{run.candidate.width} × {run.candidate.height} · PNG</span>
-            <small>{run.candidate.checks.join(' · ')}</small>
+            <small>{run.imageGeneration && !run.imageTask
+              ? (run.candidate.transparentPixels ? 'PNG 文件已检查 · 存在透明像素' : 'PNG 文件已检查 · 全图不透明')
+              : run.candidate.checks.join(' · ')}</small>
             {run.candidate.saved ? <button onClick={() => onInspect(run.candidate!.saved!)}>查看已保存草稿</button> : writable && <div className="row">
               <button className="primary" disabled={busy} onClick={() => void save(run, false)}>保存草稿</button>
               {run.references.length > 0 && <button disabled={busy} onClick={() => void save(run, true)}>保存为更新草稿</button>}
@@ -279,14 +289,22 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
       <div className="composer-actions">
         <div className="composer-providers">
-          {!imageTask && (trial ? <span className="trial-runner">内置 Agent · DGX3 本机</span> : <>
-            <select aria-label="Agent" value={runner === 'codex' ? 'codex' : 'pi'} disabled={disabled || Boolean(activeId)}
-              onChange={event => void switchRunner(event.target.value === 'codex' ? 'codex' : defaultRunner === 'codex' ? 'pi' : defaultRunner)}>
-              <option value="pi">内置 Agent</option><option value="codex">Codex · ACP</option>
+          {!imageTask && <>
+            <select aria-label="Agent" value={runner === 'codex' ? 'codex' : 'pi'} disabled={selectionDisabled}
+              onChange={event => void switchRunner(event.target.value === 'codex' ? 'codex' : defaultPi)}>
+              <option value="pi">内置 Agent</option>{!trial && <option value="codex" disabled={caps?.codex.available === false}>Codex · ACP</option>}
             </select>
-            {runner === 'codex' ? <small>DGX3 · 本机</small> : <select aria-label="Agent 执行位置" value={runner} disabled={disabled || Boolean(activeId)}
-              onChange={event => void switchRunner(event.target.value as Runner)}><option value="pi">服务默认</option><option value="pi-local">DGX3 · 本机</option></select>}
-          </>)}
+            {runner === 'codex' ? <select aria-label="模型" value={codexModel ?? ''} disabled={selectionDisabled || !caps?.codex.available}
+              onChange={event => void switchRunner('codex', event.target.value || null)}>
+              <option value="">{caps?.codex.model ? `默认 · ${caps.codex.model}` : 'Codex 默认模型'}</option>
+              {codexModel && !codexModels.some(model => model.id === codexModel) && <option value={codexModel} disabled>{codexModel}</option>}
+              {codexModels.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+            </select> : <select aria-label="模型" value={runner} disabled={selectionDisabled || !caps}
+              onChange={event => void switchRunner(event.target.value as Runner)}>
+              {piModels.filter(model => model === runner || caps?.[model].model).map(model =>
+                <option key={model} value={model} disabled={caps?.[model].available === false}>{caps?.[model].model ?? '默认模型'}</option>)}
+            </select>}
+          </>}
         </div>
         <div className="composer-buttons">
           <ToolPopover label="" title="添加素材或模板" icon="plus">{close => <>

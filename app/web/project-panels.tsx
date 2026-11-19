@@ -170,7 +170,7 @@ export function Deliveries({ project, assets, focusId, onInspect, onImport, read
       <ul>{row.manifest.assets.map(item => <li key={item.assetId}>{item.name} V{item.ordinal} <small>{item.sha256.slice(0, 12)}</small></li>)}</ul>
       <div className="row"><a className="button" href={`/api${prefix}/${row.id}/zip`}>下载 ZIP</a>
         {row.engineCheck ? <span className="success" role="status">Godot 已加载 {row.engineCheck.count} 张 PNG</span>
-          : project.role === 'owner' && !readOnly && <button disabled={busy} onClick={() => void work(() => api(`${prefix}/${row.id}/verify`, json('POST', {})))}>在 DGX3 验证 Godot 导入</button>}
+          : project.role === 'owner' && !readOnly && <button disabled={busy} onClick={() => void work(() => api(`${prefix}/${row.id}/verify`, json('POST', {})))}>验证 Godot 导入</button>}
       </div>
       {row.engineCheck && <details className="disclosure"><summary>查看导入记录</summary><pre>{row.engineCheck.output}</pre></details>}
     </article>)}</div>}

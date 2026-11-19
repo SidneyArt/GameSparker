@@ -46,7 +46,7 @@ export function TrialFooter({ trial, projectId }: { trial: TrialStatus; projectI
   const readonly = trial.state !== 'active';
   const date = readonly ? trial.exportUntil : trial.expiresAt;
   return <>
-    <span className="trial-state">{readonly ? '试用已到期 · 只读' : 'DGX3 · 限额试用'}</span>
+    <span className="trial-state">{readonly ? '试用已到期 · 只读' : '限额试用'}</span>
     <span className="trial-usage" title={trial.modelCalls.reserved + ' 次 AI 排队预留'}>
       {fileSize(trial.bytes.used)} / {fileSize(trial.bytes.limit)} · 版本 {trial.versions.used}/{trial.versions.limit} · AI {trial.modelCalls.used}/{trial.modelCalls.limit}
       {trial.modelCalls.reserved > 0 && ' +' + trial.modelCalls.reserved + ' 排队'}

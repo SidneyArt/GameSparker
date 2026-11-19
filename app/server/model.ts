@@ -25,7 +25,7 @@ export async function imagePromptInEnglish(model: ModelConfig, prompt: string, s
       ],
     }),
   });
-  if (!response.ok) throw new AppError(502, 'DGX3 本机模型未能翻译绘图需求。');
+  if (!response.ok) throw new AppError(502, '语言模型未能翻译绘图需求。');
   const result = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string().trim().min(1) }) })).min(1) }).parse(await response.json());
   return result.choices[0].message.content.slice(0, 1000);
 }

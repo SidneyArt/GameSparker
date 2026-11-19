@@ -74,7 +74,7 @@ export async function verifyDelivery(db: Executor, files: FileObjects, config: C
   const receipt = await deliveryFor(db, projectId, id);
   if (receipt.engineCheck) return receipt;
   const version = await godotVersion(config);
-  if (!version || !config.godotBin) throw new AppError(503, 'DGX3 尚未配置 Godot。');
+  if (!version || !config.godotBin) throw new AppError(503, '尚未配置 Godot。');
   const directory = await mkdtemp(join(config.dataDir, 'godot-check-'));
   try {
     for (const name of ['project.godot', 'preview.tscn', 'preview.gd']) {
