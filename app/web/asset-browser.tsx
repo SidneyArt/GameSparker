@@ -41,6 +41,7 @@ export interface AssetFilters {
 }
 export const blankFilters: AssetFilters = { color: '', colorAccuracy: 60, tags: [], size: {}, comment: '', link: '', date: '', type: '', format: '', status: '' };
 const filterKeys = Object.keys(filterNames) as FilterName[];
+const hiddenFiltersKey = 'gamesparker-hidden-asset-filters';
 const isActive = (filters: AssetFilters, key: FilterName) =>
   key === 'tags' ? filters.tags.length > 0 : key === 'size' ? Object.keys(filters.size).length > 0 : Boolean(filters[key]);
 export function hasAssetFilters(filters: AssetFilters) { return filterKeys.some(key => isActive(filters, key)); }
@@ -103,6 +104,7 @@ interface DirectoryProps {
   recent: number;
   scope: AssetScope;
   folder: string | null;
+  scopeHighlight: number;
   enabled: boolean;
   busy: boolean;
   hidden: boolean;
@@ -115,11 +117,24 @@ interface DirectoryProps {
   onTag(id: string): void;
 }
 
-export function AssetDirectory({ gallery, favorites, recent, scope, folder, enabled, busy, hidden, onScope, onFolder, onImport,
+export function AssetDirectory({ gallery, favorites, recent, scope, folder, scopeHighlight, enabled, busy, hidden, onScope, onFolder, onImport,
   onImportPackage, onFolderAdd, onTagAdd, onTag }: DirectoryProps) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [folderDraft, setFolderDraft] = useState<{ parent: string; name: string; error?: string }>();
   const [creatingFolder, setCreatingFolder] = useState(false);
+  const activeScopeRow = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const row = activeScopeRow.current;
+    if (!scopeHighlight || !row) return;
+    row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const highlight = {
+      backgroundColor: 'color-mix(in srgb, var(--blue) 28%, var(--panel))',
+      boxShadow: 'inset 0 0 0 1px var(--blue)',
+    };
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const animation = row.animate(reducedMotion ? [highlight, highlight] : [{ ...highlight, offset: 0.35 }], 720);
+    return () => animation.cancel();
+  }, [scopeHighlight]);
   const folders = new Map<string, string[]>();
   const counts = new Map<string, number>();
   for (const item of gallery.folders) {
@@ -203,7 +218,8 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, enab
     </div>}
     <div className="directory-scopes">
       {(Object.keys(scopeNames) as AssetScope[]).map(item => <button className="directory-scope" key={item}
-        data-active={scope === item && folder === null} onClick={() => onScope(item)}>
+        ref={scope === item && folder === null ? activeScopeRow : undefined} data-active={scope === item && folder === null}
+        onClick={() => onScope(item)}>
         <Icon name={scopeIcons[item]} /><span>{scopeNames[item]}</span><small>{navCounts[item]}</small>
       </button>)}
     </div>
@@ -249,6 +265,12 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
   clearQuery, filters, onFilters, favorites, onFavorite, onOpenFolder, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const folderPointerType = useRef('');
   const selectionAnchor = useRef<string>(undefined);
+  const [hiddenFilters, setHiddenFilters] = useState<FilterName[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(hiddenFiltersKey) ?? '[]');
+      return Array.isArray(saved) ? filterKeys.filter(key => saved.includes(key)) : [];
+    } catch { return []; }
+  });
   const active = filterKeys.filter(key => isActive(filters, key));
   const parts = folder ? folder.split('/') : [];
   const breadcrumbs = [
@@ -371,8 +393,21 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
         {count}</>}
       </div>
       <div className="filterbar" role="group" aria-label="资源筛选">
-        {filterKeys.map(key => <ToolPopover key={key} label={filterNames[key]} title={'按' + filterNames[key] + '筛选'}
+        {filterKeys.filter(key => !hiddenFilters.includes(key)).map(key => <ToolPopover key={key} label={filterNames[key]} title={'按' + filterNames[key] + '筛选'}
           selected={isActive(filters, key)} icon={key === 'color' ? 'eye' : undefined}>{(close, open) => control(key, close, open)}</ToolPopover>)}
+        <div className="filter-settings">
+          <ToolPopover label="" title="筛选设置" icon="settings">{() =>
+            <div className="filter-options filter-visibility" role="group" aria-label="显示在工具栏的筛选项">
+              {filterKeys.map(key => <label key={key}>
+                <input type="checkbox" checked={!hiddenFilters.includes(key)} onChange={event => {
+                  const next = event.target.checked ? hiddenFilters.filter(item => item !== key) : [...hiddenFilters, key];
+                  setHiddenFilters(next);
+                  localStorage.setItem(hiddenFiltersKey, JSON.stringify(next));
+                }} />{filterNames[key]}
+              </label>)}
+            </div>
+          }</ToolPopover>
+        </div>
       </div>
       <div className="library-view"><ToolPopover label="视图" title="资源视图" icon="grid">{() => <>
         <div className="row view-mode">

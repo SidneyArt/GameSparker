@@ -78,6 +78,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const [agentDrawer, setAgentDrawer] = useState(false);
   const [directoryDrawer, setDirectoryDrawer] = useState(false);
   const [directoryCollapsed, setDirectoryCollapsed] = useState(false);
+  const [scopeHighlight, setScopeHighlight] = useState(0);
   const [detailsDrawer, setDetailsDrawer] = useState(false);
   const [resizing, setResizing] = useState(false);
   const [agentWidth, setAgentWidth] = useState(() => loadWidth('agent'));
@@ -569,7 +570,8 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     <section className="studio-workspace" aria-label="项目工作区">
     <aside className="directory" aria-label="资产库目录" hidden={!isLibrary}>
       <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} recent={recent.length}
-        scope={scope} folder={folder} enabled={editable} busy={busy} hidden={!directoryVisible} onScope={changeScope} onFolder={changeFolder}
+        scope={scope} folder={folder} scopeHighlight={scopeHighlight} enabled={editable} busy={busy} hidden={!directoryVisible}
+        onScope={changeScope} onFolder={changeFolder}
         onImport={() => uploadInput.current?.click()} onImportPackage={() => packageInput.current?.click()}
         onFolderAdd={async path => { await api(prefix + '/folders', json('POST', { folder: path })); await refresh(); }}
         onTagAdd={() => newDialog('tags')} onTag={quickTag} />
@@ -607,7 +609,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           onRestoreVersion={editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
       </> : <p className="empty-note" role="status">正在加载素材…</p>
       : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selectedIds}
-        directoryVisible={directoryVisible} onOpenDirectory={expandDirectory}
+        directoryVisible={directoryVisible} onOpenDirectory={() => { expandDirectory(); setScopeHighlight(value => value + 1); }}
         assets={visible} pending={palettePending} failures={paletteFailures} tags={gallery.tags} query={query} clearQuery={() => setQuery('')}
         filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder}
         onPick={pick} onSelect={selectAssets} onClearSelection={() => select()} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
