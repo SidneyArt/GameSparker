@@ -62,3 +62,15 @@ export async function restoreLocalCanvas(source: Buffer, layout: Layout) {
   if (!(await sharp(png).stats()).channels[3].max) throw new AppError(422, '生成图去除底色后没有可见内容，请重试。');
   return png;
 }
+
+export async function visibleLocalFrames(source: Buffer, frames: number) {
+  const { data, info: { width, height } } = await sharp(source).autoOrient().ensureAlpha().toColourspace('srgb').raw()
+    .toBuffer({ resolveWithObject: true });
+  const visible = Array<boolean>(frames).fill(false);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] > 20) visible[Math.floor(x * frames / width)] = true;
+    }
+  }
+  return visible;
+}
