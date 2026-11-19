@@ -124,10 +124,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
 
   async function refresh() { const next = await api<Gallery>(prefix + '/gallery'); setGallery(next); return next; }
   useEffect(() => {
-    void refresh().then(next => {
-      const first = next.assets[0];
-      if (first) select(current => current ?? { assetId: first.id, versionId: first.latest.id });
-    }).catch(cause => setError(describeError(cause)));
+    void refresh().catch(cause => setError(describeError(cause)));
   }, [prefix]);
   useEffect(() => {
     if (!waiting) return;
@@ -169,7 +166,10 @@ export function Workspace({ project, projects, runner, choose, create, help, can
     if (!detailCompact || !preview || details !== 'info') showDetails();
     else setDetailsDrawer(false);
   }
-  function pick(item: Asset, preview = false) { open({ assetId: item.id, versionId: item.latest.id }, preview); }
+  function pick(item: Asset, preview = false) {
+    if (!preview && item.id === selection?.assetId) { select(undefined); return; }
+    open({ assetId: item.id, versionId: item.latest.id }, preview);
+  }
   function closePreview() {
     setLarge(false); setCompare(null); setHighlight(null);
     if (previewFromReview) { setView('reviews'); setPreviewFromReview(false); }
@@ -486,7 +486,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
       : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selection?.assetId}
         assets={visible} pending={palettePending} failures={paletteFailures} tags={gallery.tags} query={query} clearQuery={() => setQuery('')}
         filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder}
-        onPick={pick} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb} scrollRef={assetScroll} />}
+        onPick={pick} onClearSelection={() => select(undefined)} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb} scrollRef={assetScroll} />}
       </div>
     </main>
     <aside id="workspace-inspector" className="inspector" aria-label={view === 'reviews' ? '版本评审' : '资源详情'} inert={!detailsVisible}>

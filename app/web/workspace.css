@@ -453,7 +453,8 @@
 .thumbnail small { position: absolute; padding: 2px 4px; border-radius: 5px; background: #1d2024d9; font-size: 11px; color: #d9e2ef; }
 .thumb-format { top: 4px; left: 5px; }
 .thumb-version { bottom: 4px; right: 5px; }
-.thumb-selection { position: absolute; bottom: 5px; left: 5px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 3px; background: #82acec; color: #1d2939; }
+.thumb-selection { position: absolute; bottom: 5px; left: 5px; display: grid; place-items: center; width: 20px; min-height: 20px; padding: 0; border: 0; border-radius: 3px; background: #82acec; color: #1d2939; }
+.thumb-selection:hover:not(:disabled) { background: #acd0ff; }
 .workspace .thumb-selection .icon { width: 13px; height: 13px; stroke-width: 2.5; }
 .card-actions { position: absolute; top: 3px; right: 3px; display: flex; gap: 3px; }
 .card-actions > button.plain-icon { width: 22px; min-width: 22px; height: 22px; min-height: 22px; border-radius: 5px; background: #192027bd; color: #d0def2; opacity: 0; }

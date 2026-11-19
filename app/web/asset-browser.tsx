@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties, Ref } from 'react';
+import type { CSSProperties, MouseEvent, Ref } from 'react';
 import type { Asset, Gallery, Tag, Version } from '../shared/contracts.ts';
 import { api } from './api.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
@@ -184,6 +184,7 @@ interface BrowserProps {
   onFavorite(id: string): void;
   onOpenFolder(path: string): void;
   onPick(asset: Asset, large?: boolean): void;
+  onClearSelection(): void;
   layout: AssetLayout;
   onLayout(layout: AssetLayout): void;
   thumb: number;
@@ -192,7 +193,7 @@ interface BrowserProps {
 }
 
 export function AssetBrowser({ scope, folder, folders, selection, assets, pending, failures, tags, query, clearQuery, filters, onFilters,
-  favorites, onFavorite, onOpenFolder, onPick, layout, onLayout, thumb, onThumb, scrollRef }: BrowserProps) {
+  favorites, onFavorite, onOpenFolder, onPick, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef }: BrowserProps) {
   const [colorInput, setColorInput] = useState('#7aa7ed');
   const active = filterKeys.filter(key => isActive(filters, key));
   const title = folder === null ? scopeNames[scope] : folder || '项目根目录';
@@ -204,6 +205,10 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
     format: mimeNames,
     status: states,
   };
+
+  function clearOnBackground(event: MouseEvent<HTMLDivElement>) {
+    if (event.target === event.currentTarget) onClearSelection();
+  }
 
   function control(key: FilterName, close: () => void) {
     if (key === 'color') return <form className="filter-form" onSubmit={event => {
@@ -255,7 +260,7 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
     </div>}
     {pending && <p className="empty-note" role="status">正在匹配主色…</p>}
     {failures > 0 && <p className="empty-note" role="status">{failures} 项素材暂时无法读取主色。</p>}
-    <div className="asset-scroll" ref={scrollRef}>
+    <div className="asset-scroll" ref={scrollRef} onClick={clearOnBackground}>
       {layout === 'list' ? <table className="asset-table">
         <thead><tr><th>名称</th><th>格式</th><th>版本</th><th>状态</th><th>负责人</th></tr></thead>
         <tbody>
@@ -268,7 +273,7 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
             <td className="truncate" title={item.latest.author}>{item.latest.author}</td>
           </tr>)}
         </tbody>
-      </table> : <div className="asset-gallery" style={{ '--thumb': thumb + 'px' } as CSSProperties}>
+      </table> : <div className="asset-gallery" style={{ '--thumb': thumb + 'px' } as CSSProperties} onClick={clearOnBackground}>
         {folders.map(path => <button className="folder-card" key={path} onClick={() => onOpenFolder(path)}><Icon name="folder" /><span className="truncate">{path.split('/').at(-1)}</span></button>)}
         {assets.map(item => {
           const marked = favorites.includes(item.id), selected = item.id === selection;
@@ -279,7 +284,8 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
             }}>
             <div className="thumbnail checker"><img src={item.latest.fileUrl} alt="" loading="lazy" draggable={false} />
               <small className="thumb-format">{mimeNames[item.latest.mime]}</small><small className="thumb-version">V{item.latest.ordinal}</small>
-              {selected && <span className="thumb-selection" aria-label="已选中"><Icon name="check" /></span>}
+              {selected && <button type="button" className="thumb-selection" aria-label="取消选择" title="取消选择"
+                onClick={event => { event.stopPropagation(); onClearSelection(); }}><Icon name="check" /></button>}
               <div className="card-actions">
                 <button className="plain-icon" data-marked={marked} aria-pressed={marked} aria-label={marked ? '取消收藏' : '收藏'}
                   onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onFavorite(item.id); }}><Icon name="bookmark" /></button>
