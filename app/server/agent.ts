@@ -7,7 +7,7 @@ import { AppError } from './config.ts';
 import type { Config } from './config.ts';
 import type { Executor } from './database.ts';
 import { transaction } from './database.ts';
-import { saveImage, snapshotReferences } from './library.ts';
+import { projectAssetCount, saveImage, snapshotReferences } from './library.ts';
 import { originalImageName, sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
 import { AgentStage, stageSize, turnPrompt, workspaceInstructions } from './agent-stage.ts';
@@ -258,18 +258,19 @@ export class AgentWorker {
         const transfer = history(handoff === -1 ? recent : recent.slice(0, handoff));
         const instructions = workspaceInstructions(canGenerate, item.runner === 'codex' && this.config.codexImage);
         const tools = workspaceTools(this.db, item.projectId, item.login, stage, signal, canGenerate);
+        const assetCount = await projectAssetCount(this.db, item.projectId);
         let madeImage = false;
         if (model) {
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, model.model]);
-          const prompt = turnPrompt(item.prompt, item.references, item.piSession ? transfer : history(recent));
+          const prompt = turnPrompt(item.prompt, item.references, assetCount, item.piSession ? transfer : history(recent));
           piSession = await runPi(model, stage, prompt, signal, sink, tools, instructions, item.piSession, charge);
         } else if (item.runner === 'codex') {
           if (!this.config.codexChat) throw new AppError(503, '当前工作区未启用 Codex。');
           const result = await this.codex.run({
             directory: join(this.config.dataDir, 'agent-sessions', item.conversationId), stage,
             threadId: item.codexThread, model: item.requestedModel, signal, sink, tools, instructions,
-            text: turnPrompt(item.prompt, item.references, history(recent)),
-            resumeText: turnPrompt(item.prompt, item.references, transfer),
+            text: turnPrompt(item.prompt, item.references, assetCount, history(recent)),
+            resumeText: turnPrompt(item.prompt, item.references, assetCount, transfer),
             rememberThread: async id => {
               await this.db.query('UPDATE conversations SET codex_thread=$2 WHERE id=$1', [item.conversationId, id]);
             },
