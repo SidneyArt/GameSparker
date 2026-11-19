@@ -274,7 +274,13 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
           </tr>)}
         </tbody>
       </table> : <div className="asset-gallery" style={{ '--thumb': thumb + 'px' } as CSSProperties} onClick={clearOnBackground}>
-        {folders.map(path => <button className="folder-card" key={path} onClick={() => onOpenFolder(path)}><Icon name="folder" /><span className="truncate">{path.split('/').at(-1)}</span></button>)}
+        {folders.map(path => {
+          const name = path.split('/').at(-1);
+          return <button className="folder-card" key={path} type="button" aria-label={'打开文件夹 ' + name} title={path} onClick={() => onOpenFolder(path)}>
+            <span className="thumbnail"><Icon name="folder" /></span>
+            <span className="asset-card-title"><strong className="truncate">{name}</strong><span className="asset-caption-meta"><small>文件夹</small></span></span>
+          </button>;
+        })}
         {assets.map(item => {
           const marked = favorites.includes(item.id), selected = item.id === selection;
           return <article className="asset-card" key={item.id} data-asset={item.id} data-active={selected} tabIndex={0} aria-label={item.name}
