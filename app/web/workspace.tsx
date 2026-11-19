@@ -25,6 +25,8 @@ const versionLabel = (item: Version) => `V${item.ordinal}`;
 export function Workspace({ project, projects, runner, choose, create, help, canCreate }: Props) {
   const [gallery, setGallery] = useState<Gallery>(empty);
   const [view, setView] = useState<'assets' | 'reviews' | 'delivery'>('assets');
+  const [reviewFocus, setReviewFocus] = useState<string>();
+  const [deliveryFocus, setDeliveryFocus] = useState<string>();
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [folder, setFolder] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -57,7 +59,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
   const reviewRow = useRef<HTMLDivElement>(null);
   const prefix = `/projects/${project.id}`;
   const asset = gallery.assets.find(item => item.id === selection?.assetId);
-  const version = versions.find(item => item.id === selection?.versionId) ?? (asset?.latest.id === selection?.versionId ? asset?.latest : undefined);
+  const version = asset?.latest.id === selection?.versionId ? asset?.latest : versions.find(item => item.id === selection?.versionId);
   const assetPath = asset && `${prefix}/assets/${asset.id}`;
   const versionPath = version && `${assetPath}/versions/${version.id}`;
   const editable = project.role === 'owner';
@@ -140,6 +142,11 @@ export function Workspace({ project, projects, runner, choose, create, help, can
   function changeFolder(next: string | null) { setFolder(next); setLarge(false); select(undefined); }
   function newDialog(next: typeof pane) { setFormText(''); setFormAux(''); setPane(next); }
   function navigate(next: typeof view) { setView(next); setLarge(false); }
+  function showReview(versionId: string) { setReviewFocus(versionId); navigate('reviews'); }
+  function showDelivery(id: string) {
+    setDeliveryFocus(id); navigate('delivery');
+    void refresh().catch(cause => setError(describeError(cause)));
+  }
   async function saveDialog() {
     await perform(async () => {
       if (pane === 'folder') await api(prefix + '/folders', json('POST', { folder: [folder, formText.trim()].filter(Boolean).join('/') }));
@@ -147,7 +154,7 @@ export function Workspace({ project, projects, runner, choose, create, help, can
       if (pane === 'member') await api(prefix + '/members', json('POST', { login: formText }));
       if (pane === 'review' && versionPath) await api(versionPath + '/review', json('POST', { action: 'pending', note: formText, reviewer: formAux }));
       setPane(null); await refresh();
-      if (pane === 'review') navigate('reviews');
+      if (pane === 'review' && version) showReview(version.id);
     });
   }
   function openReview() {
@@ -167,6 +174,8 @@ export function Workspace({ project, projects, runner, choose, create, help, can
   }
 
   const searching = Boolean(query.trim() || format || filterTags.length);
+  const canConfirm = editable && version?.id === asset?.latest.id && version?.state === 'draft'
+    && version.reviewState !== 'pending' && version.reviewState !== 'changes';
   const term = query.trim().toLowerCase();
   const visible = gallery.assets.filter(item => {
     const inFolder = folder === null || (searching ? item.folder === folder || item.folder.startsWith(`${folder}/`) : item.folder === folder);
@@ -215,7 +224,8 @@ export function Workspace({ project, projects, runner, choose, create, help, can
         }}>{['打开素材', '引用示例', '打开交付'][tour - 1]}</button>
         <button aria-label="结束引导" onClick={() => { localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }}>×</button>
       </div>}
-      {view === 'reviews' ? <Reviews project={project} onInspect={ref => open(ref, true, 'comments')} /> : view === 'delivery' ? <Deliveries project={project} assets={gallery.assets} /> : large && asset && version ? <>
+      {view === 'reviews' ? <Reviews project={project} focusId={reviewFocus} onInspect={ref => open(ref, true, 'comments')} onDelivery={showDelivery} />
+        : view === 'delivery' ? <Deliveries project={project} assets={gallery.assets} focusId={deliveryFocus} /> : large && asset && version ? <>
         <header className="gallery-heading"><button onClick={() => { setLarge(false); setCompare(null); }}>← 返回资产库</button><strong>{asset.name}</strong><span className="badge">{versionLabel(version)}</span></header>
         <Preview version={version} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate} region={region}
           onRegion={next => { setRegion(next); setTab('comments'); toggleDetail(false); }} comparing={compare} onCompare={setCompare} />
@@ -282,8 +292,9 @@ export function Workspace({ project, projects, runner, choose, create, help, can
         </div>
         <footer className="detail-actions">
           {selected && <button onClick={() => attach(selected)}>引用给 Agent</button>}
-          {editable && <button onClick={openReview}>送审</button>}
-          {editable && version.id === asset.latest.id && version.state === 'draft' && <button className="primary" disabled={busy} onClick={() => void perform(async () => {
+          {version.reviewState ? <button onClick={() => showReview(version.id)}>查看评审</button>
+            : canConfirm && <button onClick={openReview}>送审</button>}
+          {canConfirm && <button className="primary" disabled={busy} onClick={() => void perform(async () => {
             await api(versionPath! + '/publish', json('POST', {})); await refresh(); setVersions(await api<Version[]>(assetPath! + '/versions')); setNotice('已确认提交资源库。');
           })}>确认提交资源库</button>}
           {editable && <button onClick={() => {

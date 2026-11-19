@@ -219,6 +219,7 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: 12px; }
 .receipt-list pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .delivery-list label { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; background: var(--surface); padding: 8px; border-radius: 7px; }
 .delivery-list code { color: var(--muted); overflow-wrap: anywhere; }
+.receipt-list article[data-active='true'] { border-color: var(--blue); }
 .modal-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: #0a0b10b9; }
 .modal { width: min(440px, calc(100% - 24px)); border-radius: 13px; border: 1px solid var(--line); background: var(--panel); padding: 14px; }
 .project-options { display: grid; margin-block: 7px; gap: 5px; }

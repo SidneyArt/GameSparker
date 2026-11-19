@@ -192,3 +192,6 @@ CREATE TABLE IF NOT EXISTS deliveries (
   engine_check jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS delivery_id uuid REFERENCES deliveries(id) ON DELETE SET NULL;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS delivery_error text;

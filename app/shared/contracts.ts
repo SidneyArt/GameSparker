@@ -1,5 +1,6 @@
 export type Runner = 'pi' | 'pi-local' | 'codex';
 export type Role = 'owner' | 'reviewer';
+export type ReviewState = 'pending' | 'changes' | 'approved';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type TagStatus = 'queued' | 'running' | 'matched' | 'empty' | 'failed' | 'superseded';
 
@@ -75,6 +76,7 @@ export interface Version {
   alpha: boolean;
   author: string;
   note: string;
+  reviewState?: ReviewState | null;
   createdAt: string;
   fileUrl: string;
 }
@@ -115,6 +117,21 @@ export interface Comment {
 export interface Reference {
   assetId: string;
   versionId: string;
+}
+
+export interface ReviewOutcome {
+  state: ReviewState;
+  deliveryId: string | null;
+  deliveryError: string | null;
+}
+
+export interface Review extends Reference, ReviewOutcome {
+  name: string;
+  version: Version;
+  reviewer: string;
+  assignedToYou: boolean;
+  current: boolean;
+  events: { id: string; actor: string; text: string; action: ReviewState; createdAt: string }[];
 }
 
 export interface ReferenceSnapshot extends Reference {

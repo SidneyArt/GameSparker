@@ -83,8 +83,9 @@ type VersionRow = Omit<Version, 'fileUrl'> & { assetId: string };
 const selectVersion = `SELECT v.id,v.asset_id AS "assetId",v.ordinal,v.base_id AS "baseId",
   CASE WHEN v.published_at IS NULL THEN 'draft' ELSE 'published' END AS state,
   v.filename,f.mime,f.sha256,f.bytes::float8,f.width,f.height,f.alpha,
-  v.author,v.note,v.created_at AS "createdAt"
-  FROM asset_versions v JOIN file_objects f USING (sha256) JOIN assets a ON a.id=v.asset_id`;
+  v.author,v.note,v.created_at AS "createdAt",r.state AS "reviewState"
+  FROM asset_versions v JOIN file_objects f USING (sha256) JOIN assets a ON a.id=v.asset_id
+  LEFT JOIN reviews r ON r.version_id=v.id`;
 
 function toVersion(projectId: string, row: VersionRow): Version {
   const { assetId, ...version } = row;
@@ -232,19 +233,26 @@ export async function saveImage(pool: pg.Pool, files: FileObjects, input: Upload
   });
 }
 
+export async function publishDraft(db: Executor, projectId: string, ref: Reference) {
+  await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
+  const asset = (await db.query<{ latest_id: string; published_id: string | null }>(
+    'SELECT latest_id,published_id FROM assets WHERE project_id=$1 AND id=$2 FOR UPDATE', [projectId, ref.assetId])).rows[0];
+  if (!asset) throw new AppError(404, '找不到该素材。');
+  if (asset.published_id === ref.versionId) return;
+  if (asset.latest_id !== ref.versionId) throw new AppError(409, '当前草稿已变化，请刷新后重试。');
+  const review = (await db.query('SELECT state FROM reviews WHERE version_id=$1', [ref.versionId])).rows[0];
+  if (review?.state === 'pending') throw new AppError(409, '该版本已送审，评审通过后入库。');
+  if (review?.state === 'changes') throw new AppError(409, '该版本已退回，请保存更新草稿。');
+  await db.query('UPDATE asset_versions SET published_at=now() WHERE id=$1', [ref.versionId]);
+  await db.query('UPDATE assets SET published_id=$2,updated_at=now() WHERE id=$1', [ref.assetId, ref.versionId]);
+}
+
 export async function publishVersion(pool: pg.Pool, projectId: string, login: string, ref: Reference) {
-  await transaction(pool, async db => {
+  return transaction(pool, async db => {
     await requireProject(db, projectId, login, 'owner');
-    await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
-    const asset = (await db.query<{ latest_id: string; published_id: string | null }>(
-      'SELECT latest_id,published_id FROM assets WHERE project_id=$1 AND id=$2 FOR UPDATE', [projectId, ref.assetId])).rows[0];
-    if (!asset) throw new AppError(404, '找不到该素材。');
-    if (asset.published_id === ref.versionId) return;
-    if (asset.latest_id !== ref.versionId) throw new AppError(409, '当前草稿已变化，请刷新后重试。');
-    await db.query('UPDATE asset_versions SET published_at=now() WHERE id=$1', [ref.versionId]);
-    await db.query('UPDATE assets SET published_id=$2,updated_at=now() WHERE id=$1', [ref.assetId, ref.versionId]);
+    await publishDraft(db, projectId, ref);
+    return loadVersion(db, projectId, ref);
   });
-  return loadVersion(pool, projectId, ref);
 }
 
 export async function replaceTags(pool: pg.Pool, projectId: string, assetId: string, tags: string[]) {
