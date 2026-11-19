@@ -82,6 +82,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const [formAux, setFormAux] = useState('');
   const [members, setMembers] = useState<{ login: string; role: string }[]>([]);
   const [reviewInvite, setReviewInvite] = useState('');
+  const [pendingTags, setPendingTags] = useState<Set<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -94,6 +95,8 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const searchInput = useRef<HTMLInputElement>(null);
   const assetScroll = useRef<HTMLDivElement>(null);
   const previousScroll = useRef(0);
+  const galleryRequests = useRef({ sent: 0, applied: 0 });
+  const tagEditorSummary = useRef<HTMLElement>(null);
   const viewportWidth = useViewportWidth();
   const agentCompact = viewportWidth <= 1100;
   const directoryCompact = viewportWidth <= 720;
@@ -124,7 +127,15 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const editable = project.role === 'owner' && !readOnly;
   const waiting = gallery.assets.some(item => item.tagStatus === 'queued' || item.tagStatus === 'running');
 
-  async function refresh() { const next = await api<Gallery>(prefix + '/gallery'); setGallery(next); return next; }
+  async function refresh() {
+    const requests = galleryRequests.current;
+    const request = ++requests.sent;
+    const next = await api<Gallery>(prefix + '/gallery');
+    if (request > requests.applied) {
+      requests.applied = request;
+      setGallery(next);
+    }
+  }
   useEffect(() => {
     void refresh().catch(cause => setError(describeError(cause)));
   }, [prefix]);
@@ -208,6 +219,25 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   async function perform(work: () => Promise<void>) {
     setError(''); setNotice(''); setBusy(true);
     try { await work(); } catch (cause) { setError(describeError(cause)); } finally { setBusy(false); }
+  }
+
+  async function editAssetTag(tagId: string, selected: boolean) {
+    if (!asset || !assetPath || !editable) return;
+    const key = asset.id + ':' + tagId;
+    if (pendingTags.has(key)) return;
+    setPendingTags(current => new Set(current).add(key));
+    setError('');
+    try {
+      await api(assetPath + '/tags', json('PATCH', { tagId, selected }));
+      await refresh();
+    } catch (cause) { setError(describeError(cause)); }
+    finally {
+      setPendingTags(current => {
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
+    }
   }
 
   function restoreVersion(id: string) {
@@ -520,10 +550,22 @@ export function Workspace({ project, projects, runner, choose, create, help, set
             <div className="asset-info-meta"><small>{version.mime.split('/').at(-1)?.toUpperCase()} · {versionLabel(version)}</small>
               <span className="badge">{assetStateLabel(version)}</span></div>
             <strong className="detail-label">标签</strong>
-            {asset.tags.length > 0 && <div className="tag-list">{asset.tags.map(tag => <button key={tag.id} onClick={() => quickTag(tag.id)}>{tag.name}</button>)}</div>}
-            {editable && <details className="disclosure tag-edit"><summary>＋ 添加标签</summary><div className="tag-picks">{gallery.tags.map(tag => <label key={tag.id}><input type="checkbox" checked={asset.tags.some(item => item.id === tag.id)} onChange={event => void perform(async () => {
-              const ids = asset.tags.map(item => item.id); await api(assetPath! + '/tags', json('PUT', { tags: event.target.checked ? [...ids, tag.id] : ids.filter(id => id !== tag.id) })); await refresh();
-            })} /> {tag.name}</label>)}<button onClick={() => newDialog('tags')}>新建标签</button></div></details>}
+            {asset.tags.length > 0 && <div className="tag-list">{asset.tags.map(tag => <span className="asset-tag" key={tag.id}>
+              <button className="tag-chip" title="查找同标签素材" onClick={() => quickTag(tag.id)}>{tag.name}</button>
+              {editable && <button className="tag-remove" aria-label={`移除标签 ${tag.name}`} title={`移除标签 ${tag.name}`}
+                aria-disabled={pendingTags.has(asset.id + ':' + tag.id)} onClick={event => {
+                  if (pendingTags.has(asset.id + ':' + tag.id)) return;
+                  if (event.detail === 0) tagEditorSummary.current?.focus();
+                  void editAssetTag(tag.id, false);
+                }}><Icon name="close" /></button>}
+            </span>)}</div>}
+            {editable && <details className="disclosure tag-edit"><summary ref={tagEditorSummary}>＋ 添加标签</summary>
+              <div className="tag-picks" role="group" aria-label="项目标签">{gallery.tags.map(tag => {
+                const selected = asset.tags.some(item => item.id === tag.id);
+                return <button key={tag.id} className="tag-chip" aria-pressed={selected} aria-disabled={pendingTags.has(asset.id + ':' + tag.id)}
+                  onClick={() => void editAssetTag(tag.id, !selected)}>{tag.name}</button>;
+              })}<button className="tag-new" onClick={() => newDialog('tags')}>新建标签</button></div>
+            </details>}
             {asset.tagStatus && <p className="muted" role="status">{tagStatus[asset.tagStatus]}{asset.tagError ? ` · ${asset.tagError}` : ''}</p>}
             {asset.tagStatus === 'failed' && editable && <button onClick={() => void perform(async () => { await api(assetPath! + '/match-tags', json('POST', {})); await refresh(); })}>重新匹配标签</button>}
             <label className="detail-label" htmlFor="asset-description">描述</label>

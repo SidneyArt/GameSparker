@@ -19,7 +19,7 @@ import { createDelivery, deliveryFor, deliveryZip, godotVersion, listDeliveries,
 import { FileObjects, maxImageBytes } from './files.ts';
 import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-task.ts';
 import { addComment, commentsFor, createProject, folderPath, gallery, identifier, importAssetPackage, loadVersion, projectsFor,
-  recordFolders, regionSchema, replaceTags, saveImage, updateAsset, versionsFor } from './library.ts';
+  recordFolders, regionSchema, replaceTags, saveImage, setAssetTag, updateAsset, versionsFor } from './library.ts';
 import { checkModel, listModels } from './model.ts';
 import { listReviews, publishVersion, reviewAction } from './reviews.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
@@ -286,6 +286,12 @@ app.put(path + '/tags', async request => {
   const { id } = await project(request, 'owner');
   const { tags } = z.object({ tags: z.array(identifier).max(100) }).parse(request.body);
   await replaceTags(db, id, idParam(request, 'assetId'), tags);
+  return { saved: true };
+});
+app.patch(path + '/tags', async request => {
+  const { id } = await project(request, 'owner');
+  const { tagId, selected } = z.object({ tagId: identifier, selected: z.boolean() }).parse(request.body);
+  await setAssetTag(db, id, idParam(request, 'assetId'), tagId, selected);
   return { saved: true };
 });
 app.post(path + '/match-tags', async request => {
