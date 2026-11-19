@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties, MouseEvent, Ref } from 'react';
+import type { CSSProperties, MouseEvent, PointerEvent, Ref } from 'react';
 import type { Asset, Gallery, Tag, Version } from '../shared/contracts.ts';
 import { api } from './api.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
@@ -195,6 +195,7 @@ interface BrowserProps {
 export function AssetBrowser({ scope, folder, folders, selection, assets, pending, failures, tags, query, clearQuery, filters, onFilters,
   favorites, onFavorite, onOpenFolder, onPick, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef }: BrowserProps) {
   const [colorInput, setColorInput] = useState('#7aa7ed');
+  const folderPointerType = useRef('');
   const active = filterKeys.filter(key => isActive(filters, key));
   const title = folder === null ? scopeNames[scope] : folder || '项目根目录';
   const choices = {
@@ -208,6 +209,19 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
 
   function clearOnBackground(event: MouseEvent<HTMLDivElement>) {
     if (event.target === event.currentTarget) onClearSelection();
+  }
+
+  function folderActivation(path: string) {
+    return {
+      title: path + ' · 双击打开',
+      onPointerDown: (event: PointerEvent<HTMLButtonElement>) => { folderPointerType.current = event.pointerType; },
+      onClick: (event: MouseEvent<HTMLButtonElement>) => {
+        const pointerType = 'pointerType' in event.nativeEvent ? event.nativeEvent.pointerType : folderPointerType.current;
+        folderPointerType.current = '';
+        if (event.detail === 0 || pointerType === 'touch') onOpenFolder(path);
+      },
+      onDoubleClick: () => onOpenFolder(path),
+    };
   }
 
   function control(key: FilterName, close: () => void) {
@@ -264,7 +278,9 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
       {layout === 'list' ? <table className="asset-table">
         <thead><tr><th>名称</th><th>格式</th><th>版本</th><th>状态</th><th>负责人</th></tr></thead>
         <tbody>
-          {folders.map(path => <tr key={path}><td colSpan={5}><button className="plain" onClick={() => onOpenFolder(path)}><Icon name="folder" />{path.split('/').at(-1)}</button></td></tr>)}
+          {folders.map(path => <tr key={path}><td colSpan={5}><button className="plain folder-list-button" type="button" {...folderActivation(path)}>
+            <Icon name="folder" />{path.split('/').at(-1)}
+          </button></td></tr>)}
           {assets.map(item => <tr key={item.id} data-active={selection === item.id} onClick={() => onPick(item)} onDoubleClick={() => onPick(item, true)}>
             <td><button className="plain asset-list-name" onClick={event => {
               event.stopPropagation(); onPick(item, event.detail === 0);
@@ -276,7 +292,7 @@ export function AssetBrowser({ scope, folder, folders, selection, assets, pendin
       </table> : <div className="asset-gallery" style={{ '--thumb': thumb + 'px' } as CSSProperties} onClick={clearOnBackground}>
         {folders.map(path => {
           const name = path.split('/').at(-1);
-          return <button className="folder-card" key={path} type="button" aria-label={'打开文件夹 ' + name} title={path} onClick={() => onOpenFolder(path)}>
+          return <button className="folder-card" key={path} type="button" aria-label={'打开文件夹 ' + name} {...folderActivation(path)}>
             <span className="thumbnail"><Icon name="folder" /></span>
             <span className="asset-card-title"><strong className="truncate">{name}</strong><span className="asset-caption-meta"><small>文件夹</small></span></span>
           </button>;
