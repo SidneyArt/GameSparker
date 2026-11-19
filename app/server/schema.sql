@@ -170,6 +170,8 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_generation jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_model text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_model text;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pi_session text;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_thread text;
 
 DO $$
 DECLARE

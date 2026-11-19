@@ -432,6 +432,10 @@ export function Workspace({ project, projects, runner, choose, create, help, can
         update={setAgentWidth} commit={width => storeWidth('agent', width)} onDragging={setResizing} />}
       onRemove={id => setRefs(items => items.filter(item => item.versionId !== id))} onInspect={ref => open(ref, true, 'comments')}
       onSaved={ref => { void refresh().then(() => open(ref, true, 'versions')); }} folder={folder ?? ''} suggestion={suggestion}
+      onWorkspaceAction={action => {
+        if (action.type === 'openAsset') open(action.reference, true, action.tab);
+        else void refresh().catch(cause => setError(describeError(cause)));
+      }}
       onDropReference={attachRef} />
     <section className="studio-workspace" aria-label="项目工作区">
     <aside id="asset-directory" className="directory" aria-label="资产库目录" inert={!directoryVisible}>

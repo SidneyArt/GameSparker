@@ -1,0 +1,102 @@
+import type pg from 'pg';
+import { Type, type Static, type TSchema } from 'typebox';
+import { Value } from 'typebox/value';
+import { requireProject } from './access.ts';
+import type { AgentStage } from './agent-stage.ts';
+import { AppError } from './config.ts';
+import { commentsFor, gallery, listTags, loadVersion, replaceTags, updateAsset, versionsFor } from './library.ts';
+import type { ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
+
+export interface TurnSink {
+  text(delta: string): void;
+  tool(event: ToolEvent): void;
+}
+
+interface ToolResult {
+  value: unknown;
+  terminate?: boolean;
+  action?: WorkspaceAction;
+}
+
+interface Tool {
+  name: string;
+  label: string;
+  description: string;
+  schema: TSchema;
+  execute(input: unknown): Promise<ToolResult>;
+}
+
+const id = Type.String({ pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' });
+const object = { additionalProperties: false };
+
+export function workspaceTools(pool: pg.Pool, projectId: string, login: string, stage: AgentStage, signal: AbortSignal, canGenerate: boolean): Tool[] {
+  function tool<T extends TSchema>(name: string, label: string, description: string, schema: T,
+    run: (input: Static<T>) => ToolResult | Promise<ToolResult>): Tool {
+    return { name, label, description, schema, async execute(input) {
+      signal.throwIfAborted();
+      if (!Value.Check(schema, input)) throw new AppError(400, '工具参数无效。');
+      await requireProject(pool, projectId, login, 'owner');
+      signal.throwIfAborted();
+      return run(input);
+    } };
+  }
+  const inspect = ({ version, name, comments }: ReturnType<AgentStage['lookup']>) =>
+    ({ name, width: version.width, height: version.height, sha256: version.sha256, ordinal: version.ordinal, comments });
+  const size = Type.Integer({ minimum: 1, maximum: stage.byteLimit === undefined ? 2048 : 1024 });
+  const padding = Type.Integer({ minimum: 0, maximum: 256 });
+  const tools = [
+    tool('find_assets', '搜索项目资源', 'Search the current project by name, description, folder or tag. Returns asset and latest version IDs. An empty query lists recent assets.',
+      Type.Object({ query: Type.String({ maxLength: 160 }) }, object), async ({ query }) => {
+        const data = await gallery(pool, projectId);
+        const term = query.trim().toLocaleLowerCase();
+        const value = data.assets.filter(item => [item.name, item.folder, item.description, ...item.tags.map(tag => tag.name)]
+          .some(text => text.toLocaleLowerCase().includes(term))).slice(0, 16).map(item => ({
+          assetId: item.id, versionId: item.latest.id, name: item.name, folder: item.folder, tags: item.tags.map(tag => tag.name),
+          version: item.latest.ordinal, state: item.latest.state, width: item.latest.width, height: item.latest.height,
+        }));
+        return { value };
+      }),
+    tool('list_asset_versions', '查看素材版本', 'List versions of an asset from this project, most recent first.',
+      Type.Object({ assetId: id }, object), async ({ assetId }) => ({ value: (await versionsFor(pool, projectId, assetId)).slice(0, 24)
+        .map(({ id, ordinal, state, width, height, sha256 }) => ({ versionId: id, ordinal, state, width, height, sha256 })) })),
+    tool('open_asset', '在界面打开素材', 'Open a specific asset version in the current workspace and return its metadata and comments.',
+      Type.Object({ assetId: id, versionId: id, tab: Type.Optional(Type.Union([Type.Literal('info'), Type.Literal('comments'), Type.Literal('versions')])) }, object),
+      async ({ assetId, versionId, tab = 'info' }) => {
+        const reference = { assetId, versionId };
+        const { name, version } = await loadVersion(pool, projectId, reference);
+        const comments = await commentsFor(pool, versionId);
+        return { value: inspect({ ...reference, name, version, comments }), action: { type: 'openAsset', reference, tab } };
+      }),
+    tool('set_asset_description', '修改素材描述', 'Update the description of a current-project asset when the user asks to change it.',
+      Type.Object({ assetId: id, description: Type.String({ maxLength: 4000 }) }, object), async ({ assetId, description }) => {
+        await updateAsset(pool, projectId, assetId, { description });
+        return { value: { saved: true }, action: { type: 'refreshAssets' } };
+      }),
+    tool('list_project_tags', '查看项目标签', 'List tags defined in the current project.',
+      Type.Object({}, object), async () => ({ value: await listTags(pool, projectId) })),
+    tool('set_asset_tags', '修改素材标签', 'Set the complete tag list for an asset when requested. Use existing project tag IDs. Preserve other tags unless asked to remove them.',
+      Type.Object({ assetId: id, tagIds: Type.Array(id, { maxItems: 100 }) }, object), async ({ assetId, tagIds }) => {
+        await replaceTags(pool, projectId, assetId, tagIds);
+        return { value: { saved: true }, action: { type: 'refreshAssets' } };
+      }),
+    tool('get_asset_version', '读取引用版本', 'Read the metadata and comments of an image explicitly attached to this message.',
+      Type.Object({ versionId: id }, object), ({ versionId }) => ({ value: inspect(stage.lookup(versionId)) })),
+    tool('run_action', '处理图片', 'Resize an attached image to a PNG canvas using nearest-neighbour sampling. Width and height include padding.',
+      Type.Object({ versionId: id, width: size, height: size, padding }, object),
+      async ({ versionId, width, height, padding }) => ({ value: await stage.resize(versionId, width, height, padding) })),
+    tool('validate_candidate', '检查 PNG', 'Check the PNG against the final specification. The first check fixes the target for this turn.',
+      Type.Object({ width: size, height: size, requireTransparent: Type.Boolean(), padding: Type.Optional(padding) }, object),
+      async ({ width, height, requireTransparent, padding }) => {
+        const value = await stage.validate(width, height, requireTransparent, padding);
+        return { value, terminate: value.matched };
+      }),
+  ];
+  if (canGenerate) tools.push(tool('generate_image', '生成或重绘图片',
+    'Submit one new game image request. Use versionId for an attached reference. Include requested shape, layout and transparency in the brief. The workspace generates the candidate after this turn.',
+    Type.Object({ brief: Type.String({ minLength: 1, maxLength: 4000 }), versionId: Type.Optional(id) }, object),
+    async input => {
+      await stage.requestImage(input);
+      return { value: { status: 'queued', referenceVersion: input.versionId } };
+    }));
+  return tools;
+}

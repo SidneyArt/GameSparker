@@ -18,7 +18,7 @@ import { createDelivery, deliveryFor, deliveryZip, godotVersion, listDeliveries,
 import { FileObjects, maxImageBytes } from './files.ts';
 import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-task.ts';
 import { addComment, commentsFor, createProject, folderPath, gallery, identifier, importAssetPackage, loadVersion, projectsFor,
-  recordFolders, regionSchema, replaceTags, saveImage, versionsFor } from './library.ts';
+  recordFolders, regionSchema, replaceTags, saveImage, updateAsset, versionsFor } from './library.ts';
 import { checkModel } from './model.ts';
 import { listReviews, publishVersion, reviewAction } from './reviews.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
@@ -106,10 +106,10 @@ function checkCapabilities() {
   const imageModel = config.imageLocalUrl;
   const localImage = (imageModel ? checkImageWorker(imageModel).catch(() => null) : Promise.resolve(null))
     .then(model => ({ available: Boolean(model), detail: model ? '图像模型可用' : '图像模型未就绪', model: model ?? undefined }));
-  const codex = (config.codexAcp ? agents.probe().catch(() => null) : Promise.resolve(null))
+  const codex = (config.codexChat ? agents.probe().catch(() => null) : Promise.resolve(null))
     .then((probe): Capability => ({
-      available: Boolean(probe), detail: probe ? 'ACP 握手成功，Codex 已登录' : 'Codex ACP 未就绪',
-      model: probe?.selection?.current, models: probe?.selection?.models,
+      available: Boolean(probe?.models.length), detail: probe?.models.length ? 'Codex 已连接' : 'Codex 未就绪',
+      model: probe?.current, models: probe?.models,
     }));
   const value = Promise.all([
     check(pi && (() => checkModel(pi)), '模型可用', '配置的语言模型未就绪', pi?.model),
@@ -234,13 +234,7 @@ app.post(versionPath + '/restore', async request => {
 app.patch(path, async request => {
   const { id } = await project(request, 'owner');
   const update = z.object({ name: text(100).optional(), description: z.string().max(4000).optional(), folder: folderPath.optional() }).parse(request.body);
-  await transaction(db, async tx => {
-    await tx.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [id]);
-    if (update.folder) await recordFolders(tx, id, update.folder);
-    const result = await tx.query(`UPDATE assets SET name=COALESCE($3,name),description=COALESCE($4,description),folder=COALESCE($5,folder),updated_at=now()
-      WHERE id=$1 AND project_id=$2`, [idParam(request, 'assetId'), id, update.name, update.description, update.folder]);
-    if (!result.rowCount) throw new AppError(404, '找不到该素材。');
-  });
+  await updateAsset(db, id, idParam(request, 'assetId'), update);
   return { saved: true };
 });
 app.put(path + '/tags', async request => {

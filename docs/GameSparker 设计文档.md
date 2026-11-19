@@ -17,7 +17,7 @@ tags:
 
 GameSparker 把游戏素材的制作、版本管理、团队评审和引擎交付放在一个工作区。团队可以从导入已有素材开始，也可以让 Agent 引用指定版本做生成或编辑。评审通过后，交付记录固定采用的文件版本和工程路径。
 
-比赛用同一个道具和 Godot 场景验收两条路径。已有 PNG 从导入开始。AI 素材从模板生成，Agent 按检查结果修复并复检，再用固定参考版本演示图像编辑。内置 Agent（Pi 内核）、外部 ACP 和 Codex Image 都是参赛必做。
+比赛用同一个道具和 Godot 场景验收两条路径。已有 PNG 从导入开始。AI 素材从模板生成，Agent 按检查结果修复并复检，再用固定参考版本演示图像编辑。验收覆盖内置 Agent（Pi 内核）、Codex 连接和 Codex Image。
 
 当前 v0.10.19 原型支持拖入 Agent 引用、在浏览器内调整图片尺寸并复检 PNG，也可查看 RGBA 通道、演示版本评审和下载 JSON 交付清单。截图用于说明操作。真实推理、持久化版本和 Godot 文件导入按文末的参赛用例验收。
 
@@ -25,7 +25,7 @@ GameSparker 把游戏素材的制作、版本管理、团队评审和引擎交�
 
 ### DGX 私有部署
 
-Web 工作区部署在 DGX 上。参赛流程在同一台 DGX 上运行内置 Agent 和本地模型，并验收 ACP 与 Codex Image 接入。团队资产、历史版本和评审记录由项目权限管理。交付使用固定的 Godot 路径映射和 ZIP，后续支持通过 Godot 插件主动拉取已发布版本。
+Web 工作区部署在 DGX 上。参赛流程在同一台 DGX 上运行内置 Agent 和本地模型。私有版另验收 Codex App Server 与 Codex Image 接入。团队资产、历史版本和评审记录由项目权限管理。交付使用固定的 Godot 路径映射和 ZIP，后续支持通过 Godot 插件主动拉取已发布版本。
 
 ### deployment_host 限额试用
 
@@ -45,7 +45,7 @@ flowchart TB
         LWORK --> LMODEL["DGX 本机模型"]
         LWORK --> LSSH["可选私有 SSH 节点"]
         LAPI --> LAGENT["内置 Agent（Pi 内核）"]
-        LUI --> LACP["外部 Codex ACP"] --> LAPI
+        LUI --> LCODEX["Codex App Server"] --> LAPI
         LWORK --> LCODEX["Codex Image 接入"]
         LGPLUGIN["Godot 插件"] -->|"用户主动授权拉取"| LAPI
         LAPI --> LPKG["手动下载或上传交付包"]
@@ -65,7 +65,7 @@ flowchart TB
 | 默认文件存储 | 本地不可变文件对象＋版本 manifest | 以 SHA-256 标识内容，保留版本引用 |
 | 可选文件后端 | Apache Subversion 适配器 | 兼容已有 SVN 团队，私有部署启用 |
 | 预览与加工 | Sharp／Pillow、PDF.js、Three.js | 图像检查、文档与静态 GLB 预览 |
-| Agent | 内置 Agent（Pi SDK）、ACP 客户端、MCP 工具 | 内置运行器处理会话与工具循环，ACP 接入外部 Codex，权限由资产服务核验 |
+| Agent | 内置 Agent（Pi SDK）、Codex App Server、项目工具 | 分别保存 Pi 会话和 Codex 线程。资产服务校验权限并执行业务操作 |
 | 图像 | 本地模型 Pipeline、Codex Image 接入 | 统一文生图与参考编辑任务，按实例配置实际后端 |
 | 部署管理 | SSH、目标端后台任务、配置清单 | 本机／远程下载、校验、自检和断线查询 |
 | 引擎 | Godot 4、EditorPlugin、headless、Web 导出 | 固定示例与私有工程接入 |
@@ -156,9 +156,9 @@ SSH 表单在原型中只保存节点名、主机、端口与绝对目录，校�
 
 ### 运行器、资产工具与图像后端
 
-GameSparker 按项目保存会话，按任务保存制作记录。会话默认走内置 Agent，已有外部连接可在同一输入区选择。运行配置中的“Agent 接入”管理外部 ACP 连接，“模型中心”管理图像后端。发送时固定输入素材版本、所用模板和后端。
+GameSparker 按项目保存会话，按任务保存制作记录。用户在同一输入区切换内置 Agent 或 Codex，再选择该 Agent 可用的模型。发送时固定输入素材版本、所用模板和后端。
 
-Agent 访问同一套资产工具。资产服务按当前用户和项目校验权限、基础版本和额度，并将资产与版本 ID 解析到对应文件。素材模板在服务端声明输入字段、能力、规格和检查规则，前端按模板显示表单。
+两种 Agent 访问同一套资产工具。资产服务按当前用户和项目校验权限、基础版本和额度，并将资产与版本 ID 解析到对应文件。Agent 可以搜索素材、查看版本与批注、打开指定工作区面板，以及按用户要求修改描述与标签。打开素材和刷新列表由服务端发送结构化事件，浏览器调用当前工作区的界面操作。素材模板在服务端声明输入字段、能力、规格和检查规则，前端按模板显示表单。
 
 | 工具组 | 操作 |
 | --- | --- |
@@ -169,23 +169,23 @@ Agent 访问同一套资产工具。资产服务按当前用户和项目校验�
 
 #### 内置 Agent 的 Pi 内核
 
-GameSparker 在 Node 服务中嵌入 Pi SDK。用户第一次发送消息时，以当前项目的隔离工作目录和会话 ID 调用 `createAgentSession`。会话使用部署配置的语言模型，工具从 GameSparker 的资产服务注入。工具只读写服务授权的项目数据。会话复用、打开历史和取消由同一个后台管理器处理。 [OhMyGame 内置会话实现](https://github.com/WhiteTowerAI/ohmygame/blob/main/src/daemon/agent.ts)
+GameSparker 在 Node 服务中嵌入 Pi SDK，通过 `createAgentSession` 和 `SessionManager` 运行原生会话。成功任务的 JSONL 会话与聊天记录一起保存在 PostgreSQL，后续发送时恢复消息及工具结果。会话使用用户选择的可用模型，工作区工具从 GameSparker 的资产服务注入。 [OhMyGame 内置会话实现](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/daemon/agent.ts)
 
-参考 OhMyGame 的处理方式，后台订阅 Pi 会话事件，将消息增量、工具开始与结束、失败和取消映射成 GameSparker 自己的事件，再经 SSE 发给聊天面板。界面显示实际回复、简短状态和结果，详细工具记录用于排查和验收。外部 Codex 经 ACP 返回的事件也映射到这里。
+后台订阅 Pi 与 Codex 的原生事件，将消息增量、工具开始与结束、失败和取消映射成 GameSparker 的事件，再经 SSE 发给聊天面板。界面显示实际回复、简短状态和结果，详细工具记录用于排查和验收。
 
 Agent 接收素材引用后自行调用读取和加工工具。检查器返回实际值时，把结果作为工具反馈送回同一轮对话，由 Agent 在任务额度内决定是否修正并复检。同一错误反复出现时，向用户报告具体卡点。验收保存输入素材版本、工具请求、检查反馈和修正后的实际文件。
 
 同一轮任务的第一次 PNG 检查固定画布尺寸、透明度和留白。工具用文件实测值复检，变更检查参数时继续使用已固定的规格。内置 Agent 会根据不通过的结果再尝试一次修复。合格候选可由用户确认保存到草稿。
 
-#### 外部 Agent 通过 ACP 接入
+#### Codex 通过 App Server 接入
 
-私有版由 GameSparker 作为 ACP 客户端，运行管理员配置并通过自检的适配器。参赛验收使用 Codex 适配器。Claude Code 和其他兼容 Agent 接到同一客户端。首次使用通过 stdio 完成能力协商和会话创建，后续将消息、工具进度、权限请求、取消和错误同步到现有面板。项目工作目录使用隔离的暂存区。 [ACP 会话](https://agentclientprotocol.com/protocol/v1/session-setup) · [ACP 传输](https://agentclientprotocol.com/protocol/v1/transports)
+私有版通过标准输入输出连接长驻的 Codex App Server。模型列表来自登录账号。首次发送时创建原生线程并注册项目工具，后续消息续接同一线程，取消通过 App Server 中断当前轮次。GameSparker 在数据库保存线程 ID，Codex 在 deployment_host 保存原生会话。项目会话以只读权限启动。 [OhMyGame Codex 运行器](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/daemon/agent-runtimes/codex.ts)
 
-会话通过适配器支持的 MCP 工具入口使用同一资产服务。外部 Agent 读取授权版本的副本，输出文件由资产工具交回任务暂存区。工具继续按项目和版本校验，最终保存候选和送审使用 GameSparker 的操作权限。验收一次连接、读取指定版本、生成候选和取消，并检查跨项目访问被拒绝。
+Codex 的动态工具由 GameSparker 在当前任务范围内执行，调用与结果绑定到线程和轮次。Codex 原生生成的图像通过事件导入，保留生成原图和 PNG 候选。项目入库、送审和 Godot 同步由用户在工作区确认。
 
 #### Codex Image 与本地图像后端
 
-图像执行通过 `run_image_task` 调用已配置的后端，按生成或编辑分派任务。生成读取提示词和模板规格，编辑额外读取固定参考版本，可按模板携带蒙版。模型中心根据自检显示生成、参考图编辑等实际能力。任务收到真实文件后进入统一检查。内置 Agent 和外部 ACP Agent 共用图像工具。
+图像模板选择已配置的后端，按生成或编辑分派任务。生成读取提示词和模板规格，编辑额外读取固定参考版本，可按模板携带蒙版。模型中心根据自检显示生成、参考图编辑等实际能力。任务收到真实文件后进入统一检查。内置 Agent 和 Codex 共用工作区图像工具。
 
 Codex Image 是私有版参赛必做的图像接入。先实测 Codex SDK 或非交互 CLI 能否在目标账号调用图像工具，并从任务目录取回文件。若这条路径无法稳定回传，改用 Codex 会话调用受控的 GPT Image 工具，由工具接官方 Images API。两条路径都需通过 Codex 发起真实文生图和固定参考版本的图像编辑，记录认证、额度、失败提示、PNG 产物和实际执行后端。 [Codex SDK](https://learn.chatgpt.com/docs/codex-sdk) · [Codex 图像能力](https://openai.com/index/introducing-images-2-6/) · [OpenAI 图像 API](https://developers.openai.com/api/docs/guides/image-generation)
 
@@ -216,7 +216,7 @@ Codex Image 是私有版参赛必做的图像接入。先实测 Codex SDK 或非
 
 GLB 先按静态资源处理，经兼容性和体积验证后可加入 Godot 示例。其他源格式可先登记元数据，缺少转换器时显示具体原因。
 
-“项目设置”集中说明私有部署能力。本机模型、SSH、ACP 和 Godot 插件各有运行状态。资产库默认使用内置版本库管理原件、候选与评审记录。需要向已有工程交付时，私有版可为链接项目指定独立的 SVN 目标仓库。
+“项目设置”集中说明私有部署能力。本机模型、SSH、Codex 和 Godot 插件各有运行状态。资产库默认使用内置版本库管理原件、候选与评审记录。需要向已有工程交付时，私有版可为链接项目指定独立的 SVN 目标仓库。
 
 ### 工作区布局
 
@@ -478,20 +478,20 @@ Godot 优先提供可运行的样例。从交付页进入导入示例，可选�
 | 恢复与回收 | 备份可恢复数据库和文件；延迟回收不删除保留版本、引擎引用和备份对象；清理失败可核对重试 |
 | Godot 交付 | 已批准 PNG 打包后能在干净的 Godot 示例中导入并运行，工程使用的图片与交付清单一致。接入在线构建后再验收浏览器运行 |
 | DGX 单机 | 内置 Agent 和本地模型在同一台 DGX 生成道具。检查、版本、评审和 Godot 交付服务可在同一台 DGX 上启动 |
-| 内置 Agent、ACP 与 Codex Image | 内置 Agent 通过普通对话读取素材，按实际反馈自动修复并复检。ACP 验证会话、项目内工具与候选回传。Codex Image 验证文生图、参考编辑与实际文件入库。三者共用版本与送审流程 |
+| 内置 Agent、Codex 与 Codex Image | 内置 Agent 通过普通对话读取素材，按实际反馈自动修复并复检。Codex 验证模型选择、会话续接及工作区工具。Codex Image 验证文生图、参考编辑与实际文件入库。三者共用版本与送审流程 |
 | 后续私有能力 | SSH、Godot 插件逐项自检。接入 SVN 后验证提交、锁和恢复 |
 | 交付包导入 | 正式包导入可检出篡改、缺件、重复和超限 |
 
 ### 提交材料与评分证据
 
-录制从素材请求到 Godot 的操作。视频需包含内置 Agent 接收检查值后自动修复、外部 Codex 通过 ACP 读取指定版本，以及 Codex Image 回传生成和编辑文件。另保留启动、自检、版本对比和评审记录，方便和交付文件核对。
+录制从素材请求到 Godot 的操作。视频需包含内置 Agent 接收检查值后自动修复、Codex 通过工作区工具打开指定版本，以及 Codex Image 回传生成和编辑文件。另保留启动、自检、版本对比和评审记录，方便和交付文件核对。
 
 可公开的复现材料包括最小代码、启动配置、模板、示例工程与授权素材。创作手记记录实际使用的模型和工具、一次出现过的问题、处理办法及操作证据。从评审账号核对演示与手记，完成提交后保存回执。 [官方评选机制](https://mseo-ai-inf.ms.show/#sec-judging)
 
 | 评分维度 | 提交时拿出的实测证据 |
 | --- | --- |
 | **实用价值 · 30 分** | 已有素材与 AI 素材的入库、评审、交付和 Godot 复用。 |
-| **AI／Agent 能力 · 25 分** | 内置 Agent 的任务与状态记录、ACP 的资产工具调用、Codex 图像生成及编辑产物，外加一次实际反馈修复与复检。 |
+| **AI／Agent 能力 · 25 分** | 内置 Agent 的任务与状态记录、Codex 的资产工具调用和图像生成及编辑产物，外加一次实际反馈修复与复检。 |
 | **工程完成度 · 25 分** | 单台 DGX Spark 安装复现、重启后版本取回和失败重试。 |
 | **开源与复用 · 10 分** | 可公开的最小代码、部署文档、模板、资产格式与样例，按文档可复现。 |
 | **创作手记质量 · 10 分** | 实际使用的模型和工具、制作过程、解决过的问题、运行截图和视频。 |
