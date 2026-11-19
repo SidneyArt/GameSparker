@@ -309,6 +309,17 @@ export async function publishDraft(db: Executor, projectId: string, ref: Referen
   await db.query('UPDATE assets SET published_id=$2,updated_at=now() WHERE id=$1', [ref.assetId, ref.versionId]);
 }
 
+export async function updateAsset(pool: pg.Pool, projectId: string, assetId: string,
+  update: { name?: string; description?: string; folder?: string }) {
+  await transaction(pool, async db => {
+    await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
+    if (update.folder) await recordFolders(db, projectId, update.folder);
+    const result = await db.query(`UPDATE assets SET name=COALESCE($3,name),description=COALESCE($4,description),folder=COALESCE($5,folder),updated_at=now()
+      WHERE id=$1 AND project_id=$2`, [assetId, projectId, update.name, update.description, update.folder]);
+    if (!result.rowCount) throw new AppError(404, '找不到该素材。');
+  });
+}
+
 export async function replaceTags(pool: pg.Pool, projectId: string, assetId: string, tags: string[]) {
   await transaction(pool, async db => {
     const asset = await db.query('SELECT id FROM assets WHERE project_id=$1 AND id=$2 FOR UPDATE', [projectId, assetId]);

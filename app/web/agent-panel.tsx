@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
 import { iconTemplate } from '../shared/contracts.ts';
-import type { AgentRun, Capabilities, Conversation, ImageTask, Project, Reference, Runner } from '../shared/contracts.ts';
+import type { AgentRun, Capabilities, Conversation, ImageTask, Project, Reference, Runner, WorkspaceAction } from '../shared/contracts.ts';
 import { api, describeError, json, operationId } from './api.ts';
 import { Brand } from './brand.tsx';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
@@ -19,6 +19,7 @@ interface Props {
   onRemove(versionId: string): void;
   onInspect(ref: Reference): void;
   onSaved(ref: Reference): void;
+  onWorkspaceAction(action: WorkspaceAction): void;
   folder: string;
   suggestion?: ComposerSuggestion;
   onDropReference(ref: Reference): void;
@@ -32,10 +33,10 @@ interface Props {
 }
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
-const runnerNames: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '内置 Agent', codex: 'Codex CLI · ACP' };
+const runnerNames: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '内置 Agent', codex: 'Codex' };
 const imageBackends = { codex: 'Codex Image', local: 'Stable Diffusion v1.5' };
 
-export function AgentPanel({ project, defaultRunner, references, selected, onReference, onRemove, onInspect, onSaved, folder, suggestion, onDropReference,
+export function AgentPanel({ project, defaultRunner, references, selected, onReference, onRemove, onInspect, onSaved, onWorkspaceAction, folder, suggestion, onDropReference,
   controls, history, setHistory, hidden, resizer, readOnly, trial }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
@@ -50,6 +51,9 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
   const [error, setError] = useState('');
   const messages = useRef<HTMLDivElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const workspaceAction = useRef(onWorkspaceAction);
+  const applied = useRef<{ runId: string; count: number } | undefined>(undefined);
+  workspaceAction.current = onWorkspaceAction;
   const endpoint = `/projects/${project.id}`;
   const activeId = runs.find(active)?.id;
   const templateOpen = imageTask !== null;
@@ -120,6 +124,9 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
     source.onmessage = event => {
       const next = JSON.parse(event.data) as AgentRun;
       setRuns(rows => rows.map(item => item.id === next.id ? next : item));
+      const count = applied.current?.runId === next.id ? applied.current.count : 0;
+      applied.current = { runId: next.id, count: next.tools.length };
+      for (const item of next.tools.slice(count)) if (item.action) workspaceAction.current(item.action);
       if (!active(next)) source.close();
     };
     return () => source.close();
@@ -292,7 +299,7 @@ export function AgentPanel({ project, defaultRunner, references, selected, onRef
           {!imageTask && <>
             <select aria-label="Agent" value={runner === 'codex' ? 'codex' : 'pi'} disabled={selectionDisabled}
               onChange={event => void switchRunner(event.target.value === 'codex' ? 'codex' : defaultPi)}>
-              <option value="pi">内置 Agent</option>{!trial && <option value="codex" disabled={caps?.codex.available === false}>Codex · ACP</option>}
+              <option value="pi">内置 Agent</option>{!trial && <option value="codex" disabled={caps?.codex.available === false}>Codex</option>}
             </select>
             {runner === 'codex' ? <select aria-label="模型" value={codexModel ?? ''} disabled={selectionDisabled || !caps?.codex.available}
               onChange={event => void switchRunner('codex', event.target.value || null)}>

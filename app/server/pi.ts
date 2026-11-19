@@ -1,48 +1,16 @@
 import { join } from 'node:path';
-import { Type } from 'typebox';
+import { readFile, writeFile } from 'node:fs/promises';
 import { DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, defineTool } from '@earendil-works/pi-coding-agent';
+import type { WorkspaceAction } from '../shared/contracts.ts';
+import type { TurnSink, workspaceTools } from './agent-tools.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { ModelConfig } from './config.ts';
-import type { ToolEvent } from '../shared/contracts.ts';
 import type { ChargeModel } from './trial-budget.ts';
 
-export interface TurnSink {
-  text(delta: string): void;
-  tool(event: ToolEvent): void;
-}
-
-function piTools(stage: AgentStage) {
-  const size = Type.Integer({ minimum: 1, maximum: stage.byteLimit === undefined ? 2048 : 1024 });
-  const versionId = Type.String({ description: 'Exact versionId from the reference list' });
-  const asText = (value: unknown, terminate = false) => ({
-    content: [{ type: 'text' as const, text: JSON.stringify(value) }], details: value, terminate,
-  });
-  return [
-    defineTool({
-      name: 'get_asset_version', label: '读取指定版本', description: 'Read the exact referenced asset metadata and version comments.',
-      parameters: Type.Object({ versionId }),
-      execute: async (_id, input) => {
-        const { version, comments, name } = stage.lookup(input.versionId);
-        return asText({ name, width: version.width, height: version.height, sha256: version.sha256, ordinal: version.ordinal, comments });
-      },
-    }),
-    defineTool({
-      name: 'run_action', label: '处理图片', description: 'Create a PNG. Width and height are the final canvas including transparent padding. Preserve aspect and pixel-art edges.',
-      parameters: Type.Object({ versionId, width: size, height: size, padding: Type.Integer({ minimum: 0, maximum: 256 }) }),
-      execute: async (_id, input) => asText(await stage.resize(input.versionId, input.width, input.height, input.padding)),
-    }),
-    defineTool({
-      name: 'validate_candidate', label: '检查 PNG', description: 'Check the actual PNG against the final specification. The first check fixes the target for this turn. Repair the output and recheck the same target on failure.',
-      parameters: Type.Object({ width: size, height: size, requireTransparent: Type.Boolean(), padding: Type.Optional(Type.Integer({ minimum: 0, maximum: 256 })) }),
-      execute: async (_id, input) => {
-        const result = await stage.validate(input.width, input.height, input.requireTransparent, input.padding);
-        return asText(result, result.matched);
-      },
-    }),
-  ];
-}
-
-export async function runPi(config: ModelConfig, stage: AgentStage, prompt: string, signal: AbortSignal, sink: TurnSink, charge?: ChargeModel) {
+export async function runPi(config: ModelConfig, stage: AgentStage, prompt: string, signal: AbortSignal, sink: TurnSink,
+  tools: ReturnType<typeof workspaceTools>, instructions: string, transcript: string | null, charge?: ChargeModel) {
+  const journal = join(stage.directory, 'pi-session.jsonl');
+  if (transcript) await writeFile(journal, transcript, { mode: 0o600 });
   const agentDir = join(stage.directory, '.pi');
   const provider = 'gamesparker-qwen';
   const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, 'auth.json'), modelsPath: null,
@@ -57,17 +25,29 @@ export async function runPi(config: ModelConfig, stage: AgentStage, prompt: stri
   });
   const model = modelRuntime.getModel(provider, config.model);
   if (!model) throw new Error('Configured Qwen model could not be registered.');
-  const settings = SettingsManager.inMemory({ compaction: { enabled: false }, ...(charge ? { retry: { enabled: false } } : {}) });
+  const settings = SettingsManager.inMemory({
+    compaction: { enabled: !charge, reserveTokens: Math.min(4096, Math.floor(config.context / 4)),
+      keepRecentTokens: Math.floor(config.context / 3) },
+    ...(charge ? { retry: { enabled: false } } : {}),
+  });
   const resourceLoader = new DefaultResourceLoader({
     cwd: stage.directory, agentDir, settingsManager: settings,
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true,
     agentsFilesOverride: () => ({ agentsFiles: [] }),
+    appendSystemPromptOverride: base => [...base, instructions],
   });
   await resourceLoader.reload();
   const { session } = await createAgentSession({
     cwd: stage.directory, agentDir, modelRuntime, model, thinkingLevel: 'off',
-    sessionManager: SessionManager.inMemory(stage.directory), settingsManager: settings,
-    resourceLoader, noTools: 'builtin', customTools: piTools(stage),
+    sessionManager: SessionManager.open(journal, stage.directory, stage.directory), settingsManager: settings,
+    resourceLoader, noTools: 'builtin', customTools: tools.map(tool => defineTool({
+      name: tool.name, label: tool.label, description: tool.description, parameters: tool.schema,
+      execute: async (_id, input) => {
+        const result = await tool.execute(input);
+        return { content: [{ type: 'text', text: JSON.stringify(result.value) }],
+          details: { action: result.action }, terminate: result.terminate };
+      },
+    })),
   });
   let limitError: unknown;
   if (charge) {
@@ -87,7 +67,8 @@ export async function runPi(config: ModelConfig, stage: AgentStage, prompt: stri
     } else if (event.type === 'tool_execution_start') {
       sink.tool({ name: event.toolName, phase: 'started' });
     } else if (event.type === 'tool_execution_end') {
-      sink.tool({ name: event.toolName, phase: 'finished', detail: JSON.stringify(event.result).slice(0, 1800) });
+      const { content, details } = event.result as { content: unknown; details?: { action?: WorkspaceAction } };
+      sink.tool({ name: event.toolName, phase: 'finished', detail: JSON.stringify(content).slice(0, 1800), action: details?.action });
     }
   });
   try {
@@ -108,6 +89,7 @@ export async function runPi(config: ModelConfig, stage: AgentStage, prompt: stri
     if (last?.role === 'assistant' && last.stopReason === 'error') throw new Error(last.errorMessage ?? 'Qwen did not complete the request.');
     const candidate = await stage.candidate();
     if (candidate) sink.text('\n\n' + candidate.checks.join(' · ') + '。可以保存为草稿。');
+    return await readFile(journal, 'utf8');
   } finally {
     signal.removeEventListener('abort', abort);
     unsubscribe();

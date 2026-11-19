@@ -10,7 +10,7 @@ import type { Config } from './config.ts';
 import { inspectImage } from './files.ts';
 import { prepareIconPng } from './icon.ts';
 import { imagePromptInEnglish } from './model.ts';
-import type { TurnSink } from './pi.ts';
+import type { TurnSink } from './agent-tools.ts';
 import type { ChargeModel } from './trial-budget.ts';
 
 export const imageTaskSchema = z.object({
@@ -40,6 +40,13 @@ export async function runCodexChatImage(config: Config, stage: AgentStage, reque
   ].join('\n');
   sink.tool({ name: 'Codex Image', phase: 'started' });
   const { bytes, model, providerRef } = await createCodexImage(config, stage.directory, prompt, reference, signal);
+  return await recordConversationImage(stage, { bytes, model, providerRef }, prompt, ref?.versionId, fileUrl, signal, sink);
+}
+
+export async function recordConversationImage(stage: AgentStage, generated: { bytes: Buffer; model: string; providerRef?: string },
+  prompt: string, referenceVersionId: string | undefined, fileUrl: string, signal: AbortSignal, sink: TurnSink): Promise<ImageGeneration> {
+  const { bytes, model, providerRef } = generated;
+  const ref = referenceVersionId ? stage.lookup(referenceVersionId) : null;
   const original = await inspectImage(bytes);
   const png = original.mime === 'image/png' ? bytes : await sharp(bytes).png().toBuffer();
   signal.throwIfAborted();
@@ -52,7 +59,7 @@ export async function runCodexChatImage(config: Config, stage: AgentStage, reque
       ? `参考图画布为 ${ref.version.width} × ${ref.version.height}。` : '';
     sink.text(`\n\n已生成 ${result.width} × ${result.height} 的候选 PNG。${canvas}`);
   }
-  return { model, providerRef, prompt, attempt: 1, referenceVersionId: ref?.versionId,
+  return { backend: 'codex', model, providerRef, prompt, attempt: 1, referenceVersionId,
     original: { ...original, fileUrl: fileUrl + '?attempt=1' } };
 }
 

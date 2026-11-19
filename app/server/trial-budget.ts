@@ -11,7 +11,8 @@ export const trialPackageBytes = 24 * 1024 ** 2;
 export const versionObjectBytes = `COALESCE((SELECT SUM(f.bytes) FROM file_objects f WHERE EXISTS (
   SELECT 1 FROM asset_versions v JOIN assets a ON a.id=v.asset_id WHERE v.sha256=f.sha256 AND a.project_id=$1)),0)`;
 export const reservedStageBytes = `COALESCE((SELECT SUM(r.stage_bytes) FROM agent_runs r
-  JOIN conversations c ON c.id=r.conversation_id WHERE c.project_id=$1),0)`;
+  JOIN conversations c ON c.id=r.conversation_id WHERE c.project_id=$1),0)
+  + COALESCE((SELECT SUM(octet_length(c.pi_session)) FROM conversations c WHERE c.project_id=$1),0)`;
 const versionCount = `(SELECT count(*)::integer FROM asset_versions v JOIN assets a ON a.id=v.asset_id WHERE a.project_id=$1)`;
 const modelCount = `(SELECT count(*)::integer FROM trial_model_calls WHERE project_id=$1)`;
 const unstartedRuns = `(SELECT count(*)::integer FROM agent_runs r JOIN conversations c ON c.id=r.conversation_id

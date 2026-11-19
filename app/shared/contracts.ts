@@ -59,6 +59,7 @@ export interface ImageAttempt {
 }
 
 export interface ImageGeneration extends ImageAttempt {
+  backend?: ImageTask['backend'];
   previous?: Array<ImageAttempt & { error: string }>;
   referenceVersionId?: string;
 }
@@ -194,7 +195,12 @@ export interface ToolEvent {
   name: string;
   phase: 'started' | 'finished';
   detail?: string;
+  action?: WorkspaceAction;
 }
+
+export type WorkspaceAction =
+  | { type: 'openAsset'; reference: Reference; tab: 'info' | 'comments' | 'versions' }
+  | { type: 'refreshAssets' };
 
 export interface Candidate {
   width: number;

@@ -1,6 +1,6 @@
 # GameSparker 正式版
 
-应用入口是 DGX3 的 `8770` 端口。此前的原型也可从 DGX3 的 `8765` 端口打开。正式版使用同一台机器上的 PostgreSQL、不可变图片对象库、标签识别队列、Agent 任务和 Godot 校验。首次进入可检测 Pi、Codex ACP 和图像标签服务，或直接打开林地营地示例工程。首次设置可从工作区底部重新打开。
+应用入口是 DGX3 的 `8770` 端口。此前的原型也可从 DGX3 的 `8765` 端口打开。正式版使用同一台机器上的 PostgreSQL、不可变图片对象库、标签识别队列、Agent 任务和 Godot 校验。首次进入可检测 Pi、Codex App Server 和图像标签服务，或直接打开林地营地示例工程。首次设置可从工作区底部重新打开。
 
 ## 从源码包复现
 
@@ -52,17 +52,19 @@ systemctl --user status gamesparker.service
 
 私有部署可将默认 Pi 接到已有语言模型。DGX3 私有版连接 DGX1 的 `qwen3.8-flash-next`，地址、ID 和密钥分别由 `GAMESPARKER_PI_URL`、`GAMESPARKER_PI_MODEL` 和 `GAMESPARKER_PI_KEY` 设置。会话中的模型列表显示已配置的模型名。选择 `qwen3.5-4b-nvfp4` 可使用同机 `127.0.0.1:8094/v1` 的 Qwen3.5 4B，支持工具调用和每轮一张图。已部署实例可在 `production.env` 加入 `GAMESPARKER_PI_LOCAL_URL=http://127.0.0.1:8094/v1` 与 `GAMESPARKER_IMAGE_LOCAL_URL=http://127.0.0.1:7871` 后重启应用服务。
 
-Codex ACP 接收用户选择发送的原图和批注快照，并从当前账号的模型列表选择对话模型。普通对话中的生图与重绘可以调用 Codex Image，返回可预览和保存的 PNG 候选。图像模板也可使用固定版本的 Stable Diffusion v1.5 在 DGX3 执行文生图和参考图编辑。首次启动会下载权重，`/health` 在模型加载后返回就绪。 [Stable Diffusion v1.5 模型卡](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)
+内置 Agent 通过 Pi SDK 保存和续接原生会话。Codex 直接连接 `codex app-server`，从登录账号获取模型列表，并为每个 GameSparker 会话续接 Codex 原生线程。两者接收当前消息引用的原图与批注快照，共用项目资源工具。用户可以让 Agent 搜索素材、切换到指定版本的批注页、更新素材描述或标签，并在浏览器查看结果。
+
+Codex 对话中的生图和重绘可直接回传原生图像生成结果，显示可预览和保存的 PNG 候选。图像模板也可使用固定版本的 Stable Diffusion v1.5 在 DGX3 执行文生图和参考图编辑。首次启动会下载权重，`/health` 在模型加载后返回就绪。 [Stable Diffusion v1.5 模型卡](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)
 
 公开镜像配置使用 PyTorch 2.13 CUDA 13.0，并按版本和哈希安装实际加载的 CUDA 库。DGX3 上重新构建后，固定的文生图和参考图编辑用例均通过检查，生成原图的 SHA-256 与先前实测一致。 [图像依赖锁](image-worker/cuda-arm64.lock)
 
-单机验收时，在 `production.env` 设置 `GAMESPARKER_SINGLE_DGX=true` 后重启应用服务。内置 Agent 会使用 DGX3 本机 Qwen，标签识别和图像后端使用本机端点。在该模式下，Codex ACP 与 Codex Image 关闭。可以使用同机 Godot 验证本机模型生成的候选。
+单机验收时，在 `production.env` 设置 `GAMESPARKER_SINGLE_DGX=true` 后重启应用服务。内置 Agent 会使用 DGX3 本机 Qwen，标签识别和图像后端使用本机端点。在该模式下，Codex 与 Codex Image 关闭。可以使用同机 Godot 验证本机模型生成的候选。
 
 ## 工作流
 
 - 导入 PNG、JPEG 或 WebP 后先生成草稿。图片识别从项目的现有标签中选择匹配项，用户可编辑结果。确认提交会移动资源库版本指针。
 - 可以在预览中框选并保存意见。引用给 Agent 时可查看批注数。发送的消息固定原图、版本与批注快照。
-- Pi 和 Codex ACP 可处理授权图片、检查尺寸和透明区域，并保留工具记录。保存候选时可新建素材，也可基于未发生变化的引用版本保存更新草稿。
+- Pi 和 Codex 可处理授权图片、检查尺寸和透明区域，并保留工具记录。保存候选时可新建素材，也可基于未发生变化的引用版本保存更新草稿。
 - 第一次 PNG 检查固定本轮的目标尺寸、透明度和留白。输入不符合规格时按同一目标复检，通过后才提供候选保存。最终画布包含留白。
 - 选择“从模板创作”，使用像素道具图标模板。文生图从描述生成素材，参考图编辑固定选中版本。任务保存模型原图、提示词、模型和检查记录。通过检查的候选是 256 × 256 RGBA PNG，四周有至少 12 px 透明留白。本机模型生成的底色无法可靠去除时，最多再生成两次，并保留每次原图和失败原因。
 - 作者可以直接确认草稿入库，也可以把指定版本送给项目评审人。退回后保存新草稿重提。通过的 PNG 会出现在交付页，等待作者确认入库。作者在资源详情确认后，交付记录自动固定到该版本。交付页可下载 ZIP，并由作者在 DGX3 的临时 Godot 工程中发起导入检查。

@@ -28,7 +28,6 @@ const envSchema = z.object({
   GAMESPARKER_VISION_MODEL: z.string().default('qwen3.5-4b-nvfp4'),
   GAMESPARKER_VISION_KEY: z.string().optional(),
   GAMESPARKER_CODEX_BIN: z.string().default('codex'),
-  GAMESPARKER_ACP_BIN: z.string().optional(),
   GAMESPARKER_GODOT_BIN: z.string().optional(),
   GAMESPARKER_TRIAL_SECRET: z.string().min(32).optional(),
   GAMESPARKER_TRIAL_MINUTES: z.coerce.number().int().min(1).max(1440).default(1440),
@@ -78,11 +77,10 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     pi: singleDgx ? piLocal : model(options.GAMESPARKER_PI_URL, options.GAMESPARKER_PI_MODEL, options.GAMESPARKER_PI_KEY, options.GAMESPARKER_PI_CONTEXT),
     piLocal,
     imageLocalUrl: options.GAMESPARKER_IMAGE_LOCAL_URL?.replace(/\/+$/, ''),
-    codexAcp: !singleDgx,
+    codexChat: !singleDgx,
     codexImage: !singleDgx && options.GAMESPARKER_CODEX_IMAGE,
     vision: model(visionUrl, options.GAMESPARKER_VISION_MODEL, options.GAMESPARKER_VISION_KEY, 4096),
     codexBin: options.GAMESPARKER_CODEX_BIN,
-    acpBin: options.GAMESPARKER_ACP_BIN,
     godotBin: options.GAMESPARKER_GODOT_BIN,
   };
 }
