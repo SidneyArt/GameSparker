@@ -747,6 +747,8 @@
 .model-inline-actions .icon { width: 14px; height: 14px; }
 .model-body { display: flex; flex: 1; min-height: 0; position: relative; }
 .model-body:fullscreen { width: 100%; height: 100%; }
+.model-body:popover-open { position: fixed; inset: var(--topbar-height) 0 0; width: auto; height: auto; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; background: var(--model-viewport-background); color: inherit; overflow: hidden; }
 .model-views { display: flex; flex: 1; position: relative; min-height: 0; min-width: 0; background: var(--model-viewport-background); }
 .model-pane { position: relative; }
 .model-pane + .model-pane { border-inline-start: 1px solid #8292ad; }

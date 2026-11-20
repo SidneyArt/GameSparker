@@ -11,6 +11,7 @@ import { ModelOrientation } from './model-orientation.tsx';
 import { downloadModelFile, ModelInspectionTools, ModelMeasurements } from './model-inspection-tools.tsx';
 import { breakdownTilt, channelBoundary, defaultModelFov, defaultModelNavigation, loadModel, modelBackgrounds, ModelScene, passes } from './model-scene.ts';
 import type { MaterialSlot, ModelMesh, ModelNavigation, ModelPass, ModelProjection, Surface } from './model-scene.ts';
+import { desktop } from './desktop.ts';
 import type { Theme } from './desktop.ts';
 
 const passKeys = Object.keys(passes) as ModelPass[];
@@ -579,6 +580,14 @@ export default function ModelPreview({ version, theme, comparing, versions, insp
   const readyOther = useCallback((scene?: ModelScene) => setOther(scene), []);
   const sentPictures = useRef(new Set<string>());
   const targets = useMemo(() => [main, other].filter((scene): scene is ModelScene => Boolean(scene)), [main, other]);
+  const exitWindowFullscreen = useCallback(() => {
+    const element = viewport.current;
+    if (!element?.matches(':popover-open')) return false;
+    element.hidePopover();
+    element.removeAttribute('popover');
+    setFullscreen(false);
+    return true;
+  }, []);
   useEffect(() => { for (const stage of targets) stage.setTheme(theme); }, [targets, theme]);
   useEffect(() => {
     for (const stage of targets) stage.setNavigation(navigation);
@@ -589,6 +598,15 @@ export default function ModelPreview({ version, theme, comparing, versions, insp
     document.addEventListener('fullscreenchange', update);
     return () => document.removeEventListener('fullscreenchange', update);
   }, []);
+  useEffect(() => {
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || settingsOpen || !exitWindowFullscreen()) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [settingsOpen, exitWindowFullscreen]);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -698,10 +716,21 @@ export default function ModelPreview({ version, theme, comparing, versions, insp
   }
 
   async function toggleFullscreen() {
+    const element = viewport.current;
+    if (!element || exitWindowFullscreen()) return;
     try {
-      if (document.fullscreenElement === viewport.current) await document.exitFullscreen();
-      else await viewport.current?.requestFullscreen();
-    } catch (cause) { setError(describeError(cause)); }
+      if (document.fullscreenElement === element) {
+        await document.exitFullscreen();
+      } else if (desktop || !document.fullscreenEnabled) {
+        // Keep the WebGL canvas mounted and let the viewport cover the workspace below the native title bar.
+        element.setAttribute('popover', 'manual');
+        element.showPopover();
+        setFullscreen(true);
+      } else await element.requestFullscreen();
+    } catch (cause) {
+      element.removeAttribute('popover');
+      setError(describeError(cause));
+    }
   }
 
   async function saveMaterialVersion() {
@@ -765,9 +794,9 @@ export default function ModelPreview({ version, theme, comparing, versions, insp
           <label className="model-check"><input type="checkbox" checked={grid} onChange={event => setGrid(event.target.checked)} />地面网格</label>
           <label className="model-check"><input type="checkbox" checked={rotating} onChange={event => setRotating(event.target.checked)} />自动旋转</label>
           <label className="model-check"><input type="checkbox" checked={showStats} onChange={event => setShowStats(event.target.checked)} />显示网格统计</label>
-          {document.fullscreenEnabled && <button type="button" className="plain" onClick={() => void toggleFullscreen()}>
+          <button type="button" className="plain" onClick={() => void toggleFullscreen()}>
             <Icon name="square" />{fullscreen ? '退出全屏' : '全屏预览'}
-          </button>}
+          </button>
           <details className="disclosure model-camera-settings">
             <summary>相机操作</summary>
             <Slider label="平移灵敏度" value={navigation.pan} min={.1} max={3} step={.05} change={pan => setNavigation(current => ({ ...current, pan }))} />
