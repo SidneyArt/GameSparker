@@ -12,10 +12,10 @@
   --green: #126a50;
   --brand-mark: #303338;
   --chrome: #f5f5f5;
-  --action: #d8e7fb;
-  --action-hover: #c7dcf7;
-  --action-border: #b8cfee;
-  --action-text: #214a7d;
+  --action: #eceef0;
+  --action-hover: #e2e5e8;
+  --action-border: #d9dce0;
+  --action-text: #36393e;
 
   .workspace {
     --base: inherit;
