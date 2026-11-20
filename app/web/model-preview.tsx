@@ -730,16 +730,6 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
   }
 
   return <div className="model-preview">
-    <div className="preview-tools model-toolbar">
-      <div className="model-toolbar-group">
-      <select aria-label="相机视角" disabled={!main} defaultValue="" onChange={event => {
-        camera(event.target.value as keyof typeof views); event.target.value = '';
-      }}><option value="" disabled>视角</option>{Object.entries(views).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}</select>
-      <button className="plain" aria-label="地面网格" aria-pressed={grid} onClick={() => setGrid(!grid)}><Icon name="grid" />网格</button>
-      <button className="plain" aria-pressed={rotating} onClick={() => setRotating(!rotating)}>自动旋转</button>
-      </div>
-      {!toolsVisible && <button className="plain edge" onClick={showTools}><Icon name="layers" />模型面板</button>}
-    </div>
     {error && <p className="error model-inline-error" role="alert">{error}</p>}
     <div className="model-body">
       <div className={comparing ? 'model-views model-compare' : 'model-views'} data-compare={comparing ? comparisonMode : undefined}
@@ -777,6 +767,12 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
             <option value="perspective">透视</option><option value="orthographic">正交</option>
           </select></label>
           {projection === 'perspective' && <Slider label="相机 FOV（°）" min={15} max={100} step={1} value={fov} change={setFov} />}
+          <label className="field">相机视角<select defaultValue="" onChange={event => {
+            camera(event.target.value as keyof typeof views); event.target.value = '';
+          }}><option value="" disabled>切换视角</option>{Object.entries(views).map(([key, [label]]) =>
+            <option key={key} value={key}>{label}</option>)}</select></label>
+          <label className="model-check"><input type="checkbox" checked={grid} onChange={event => setGrid(event.target.checked)} />地面网格</label>
+          <label className="model-check"><input type="checkbox" checked={rotating} onChange={event => setRotating(event.target.checked)} />自动旋转</label>
           <label className="model-check"><input type="checkbox" checked={showStats} onChange={event => setShowStats(event.target.checked)} />显示网格统计</label>
           <label className="field">显示通道<select aria-label="显示通道" value={pass} onChange={event => setPass(event.target.value as ModelPass)}>
             {passKeys.map(key => <option key={key} value={key}>{passes[key]}</option>)}</select></label>
@@ -809,6 +805,7 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
                 min={0} max={100} step={1} value={comparisonLevel} change={setComparisonLevel} />}
             </>}
           </div>}
+          {!toolsVisible && <button className="plain" onClick={() => { setSettingsOpen(false); showTools(); }}><Icon name="layers" />模型面板</button>}
         </div>}
     </div>
     {main && inspector && createPortal(<div className="model-controls" aria-label="3D 查看器设置">

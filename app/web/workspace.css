@@ -734,11 +734,8 @@
 .version-item .media-placeholder { flex: 0 0 36px; width: 36px; height: 29px; border-radius: 4px; }
 .model-preview, .model-pane { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; }
 .model-preview { container: model-viewer / inline-size; }
-.workspace .model-toolbar { justify-content: space-between; flex-wrap: wrap; row-gap: 4px; background: var(--panel); }
-.model-toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
-.model-toolbar button, .model-inline-actions button { display: inline-flex; align-items: center; gap: 5px; }
-.model-toolbar button .icon, .model-inline-actions .icon { width: 14px; height: 14px; }
-.model-toolbar input[type='range'] { width: 72px; }
+.model-inline-actions button { display: inline-flex; align-items: center; gap: 5px; }
+.model-inline-actions .icon { width: 14px; height: 14px; }
 .model-body { display: flex; flex: 1; min-height: 0; position: relative; }
 .model-views { display: flex; flex: 1; position: relative; min-height: 0; min-width: 0; background: #313641; }
 .model-pane { position: relative; }
