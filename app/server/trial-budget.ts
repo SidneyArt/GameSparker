@@ -71,7 +71,7 @@ export async function reserveTrialRun(db: Executor, projectId: string, reference
   const referenceBytes = references.reduce((sum, item) => sum + item.version.bytes, 0);
   if (referenceBytes > trialUploadBytes) throw new AppError(413, '试用任务引用和附件合计上限为 12 MiB。');
   const reserve = trialStageBytes + referenceBytes;
-  const attachmentBytes = references.filter(item => item.external).reduce((sum, item) => sum + item.version.bytes, 0);
+  const attachmentBytes = references.filter(item => item.external && !item.attachmentRunId).reduce((sum, item) => sum + item.version.bytes, 0);
   if (row.used + reserve + attachmentBytes > row.limit) throw new AppError(409, '试用存储空间不足，无法预留模型输出。');
   return reserve;
 }

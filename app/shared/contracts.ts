@@ -215,6 +215,7 @@ export interface ReferenceSnapshot extends Reference {
   comments: Comment[];
   candidateRunId?: string;
   external?: true;
+  attachmentRunId?: string;
 }
 
 export const maxAgentAttachmentBytes = 8 * 1024 ** 2;
@@ -301,4 +302,11 @@ export interface AgentRun {
   metrics?: AgentTurnMetrics | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface AgentProgress {
+  answerOffset: number;
+  delta: string;
+  toolOffset: number;
+  tools: ToolEvent[];
 }
