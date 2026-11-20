@@ -17,7 +17,7 @@
 .agent-conversation .messages { padding: 16px clamp(12px, 4.2cqi, 22px) 20px; overscroll-behavior: contain; }
 .agent-conversation[data-message-rail] .messages { padding-inline-start: calc(clamp(12px, 4.2cqi, 22px) + 16px); }
 .agent-message-rail {
-  position: absolute; inset: 0 auto 0 0; z-index: 1; display: flex; align-items: flex-start; width: 25px; pointer-events: none;
+  position: absolute; inset: 0 auto 0 0; z-index: 1; display: flex; align-items: center; width: 25px; pointer-events: none;
 }
 .agent-message-ticks {
   display: flex; flex-direction: column; align-items: stretch; width: 100%; max-height: 100%; padding-block: 11px;
@@ -40,7 +40,12 @@
 .agent-message-tick-preview span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 @media (hover: none) { .workspace .agent-message-ticks button { height: 24px; } }
 .agent-loading { display: block; padding: 6px 3px; }
-.agent-conversation .run { gap: 10px; margin-bottom: 24px; }
+.agent-conversation .run { position: relative; gap: 10px; margin-bottom: 24px; }
+.agent-conversation .run::after {
+  content: ''; position: absolute; inset: -4px -5px; border-radius: 9px; opacity: 0; pointer-events: none;
+  background: color-mix(in srgb, var(--blue) 11%, transparent);
+  border: 1px solid color-mix(in srgb, var(--blue) 33%, transparent);
+}
 .agent-conversation .run + .run { padding-block-start: 7px; }
 .agent-user-turn { display: flex; flex-direction: column; align-items: flex-end; min-width: 0; }
 .workspace .agent-user-turn .user-message {

@@ -8,7 +8,7 @@ function summary(prompt: string) {
 }
 
 export function AgentMessageRail({ runs, scroll, jump }: {
-  runs: AgentRun[]; scroll: RefObject<HTMLDivElement | null>; jump(id: string): void;
+  runs: AgentRun[]; scroll: RefObject<HTMLDivElement | null>; jump(id: string, onArrival: () => void): void;
 }) {
   const rail = useRef<HTMLDivElement>(null);
   const jumpedTo = useRef<number | undefined>(undefined);
@@ -30,11 +30,12 @@ export function AgentMessageRail({ runs, scroll, jump }: {
         setCurrent(turns[turns.length - 1].dataset.agentRun);
         return;
       }
-      const line = box!.getBoundingClientRect().top + 18;
+      if (box!.scrollTop <= 1) { setCurrent(turns[0].dataset.agentRun); return; }
+      const line = box!.scrollTop + Math.min(90, box!.clientHeight / 4);
       let start = 0, end = turns.length - 1;
       while (start < end) {
         const mid = Math.ceil((start + end) / 2);
-        if (turns[mid].getBoundingClientRect().top <= line) start = mid;
+        if (turns[mid].offsetTop <= line) start = mid;
         else end = mid - 1;
       }
       setCurrent(turns[start].dataset.agentRun);
@@ -74,11 +75,10 @@ export function AgentMessageRail({ runs, scroll, jump }: {
             const target = event.key === 'Home' ? 0 : event.key === 'End' ? runs.length - 1
               : event.key === 'ArrowUp' ? index - 1 : event.key === 'ArrowDown' ? index + 1 : undefined;
             if (target !== undefined) { event.preventDefault(); buttons?.[Math.min(runs.length - 1, Math.max(0, target))]?.focus(); }
-          }} onClick={() => {
-            jump(run.id);
+          }} onClick={() => jump(run.id, () => {
             jumpedTo.current = scroll.current?.scrollTop;
             setCurrent(run.id);
-          }}><span /></button>;
+          })}><span /></button>;
       })}
     </div>
     {preview && <div className="agent-message-tick-preview" style={{ top: `clamp(24px, ${preview.top}px, calc(100% - 24px))` }}
