@@ -149,8 +149,9 @@ export class ModelScene {
   private observer: ResizeObserver;
   private frame?: number;
   private previous = 0;
-  private revealStart?: number;
-  private reveal = 1;
+  private revealProgress = 0;
+  private revealTarget = 0;
+  private revealFrame = 0;
   private disposed = false;
   private readonly softwareRendering: boolean;
   private flipTextures: boolean;
@@ -163,7 +164,8 @@ export class ModelScene {
   private ssr?: { composer: EffectComposer; pass: SSRPass; output: OutputPass };
   private ssrEnabled = false;
   pass: ModelPass = 'shaded';
-  breakdown: ModelPass[] = [];
+  private breakdown: ModelPass[] = [];
+  onBreakdownChange?: (passes: ModelPass[]) => void;
   selectedSurface?: Surface;
 
   constructor(canvas: HTMLCanvasElement, object: THREE.Object3D, clips: THREE.AnimationClip[], flipTextures: boolean) {
@@ -299,15 +301,16 @@ export class ModelScene {
 
   onPose(callback?: (pose: ModelPose) => void) { this.poseChanged = callback; }
   setBreakdown(passes: ModelPass[]) {
-    if (passes.length > 1 && this.breakdown.length < 2 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      this.revealStart = undefined;
-      this.reveal = 0;
-      this.renderer.domElement.parentElement?.style.setProperty('--model-slice-offset', '-140%');
-    } else if (passes.length < 2) {
-      this.reveal = 1;
-      this.renderer.domElement.parentElement?.style.removeProperty('--model-slice-offset');
+    const target = passes.length > 1 ? 1 : 0;
+    if (target && this.breakdown !== passes) {
+      this.breakdown = passes;
+      this.onBreakdownChange?.(passes);
     }
-    this.breakdown = passes;
+    if (this.revealTarget !== target) {
+      this.revealTarget = target;
+      this.revealFrame = performance.now();
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) this.revealProgress = target;
+    }
     this.requestRender();
   }
   pose(): ModelPose {
@@ -708,7 +711,7 @@ export class ModelScene {
       const size = renderer.getSize(new THREE.Vector2());
       mask.slope.value = Math.tan(THREE.MathUtils.degToRad(breakdownTilt)) / this.perspectiveCamera.aspect;
       const overhang = Math.abs(mask.slope.value) / 2;
-      const offset = (this.reveal - 1) * (1 + 2 * overhang);
+      const offset = -((1 - this.revealProgress) ** 3) * (1 + 2 * overhang);
       this.renderer.domElement.parentElement?.style.setProperty('--model-slice-offset', offset * 100 + '%');
       renderer.setScissorTest(true);
       const paint = (pass: ModelPass, start: number, end: number) => {
@@ -768,11 +771,17 @@ export class ModelScene {
       if (time % 100 < Math.max(delta * 1000, 1)) this.animationChanged?.(this.action.time);
     }
     this.controls.update(delta);
-    if (this.reveal < 1) {
-      this.revealStart ??= time;
-      const remaining = Math.max(0, 1 - (time - this.revealStart) / 480);
-      this.reveal = 1 - remaining ** 3;
-      if (this.reveal < 1) this.requestRender();
+    if (this.revealProgress !== this.revealTarget) {
+      // Keep a slow WebGL frame from skipping the entire sweep.
+      const step = THREE.MathUtils.clamp((time - this.revealFrame) / 480, 0, .25);
+      this.revealFrame = time;
+      this.revealProgress = this.revealTarget ? Math.min(1, this.revealProgress + step) : Math.max(0, this.revealProgress - step);
+      if (this.revealProgress !== this.revealTarget) this.requestRender();
+    }
+    if (!this.revealTarget && this.revealProgress === 0 && this.breakdown.length) {
+      this.breakdown = [];
+      this.renderer.domElement.parentElement?.style.removeProperty('--model-slice-offset');
+      this.onBreakdownChange?.(this.breakdown);
     }
     this.render();
     if (this.controls.autoRotate || (this.action && !this.action.paused)) this.requestRender();
