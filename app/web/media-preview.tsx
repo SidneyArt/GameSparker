@@ -5,6 +5,7 @@ import type { MarkdownExcerpt, Version } from '../shared/contracts.ts';
 import { hasMinimumClipDuration, mediaKind, mimeNames } from '../shared/media.ts';
 import { describeError, operationId } from './api.ts';
 import { desktop } from './desktop.ts';
+import type { Theme } from './desktop.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './media-preview.css';
 
@@ -269,9 +270,9 @@ function TimedMediaPreview({ version, video, inspector, toolsVisible, showTools,
   </section>;
 }
 
-export function MediaPreview({ version, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, saveMarkdown, onMarkdownSelection,
+export function MediaPreview({ version, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, saveMarkdown, onMarkdownSelection,
   saveTrim, saveModel, onModelPictures }: PreviewInspector & {
-  version: Version; comparing: Version | null; versions: Version[];
+  version: Version; theme: Theme; comparing: Version | null; versions: Version[];
   onCompare(version: Version): void; onExit(): void; saveMarkdown?(source: string): Promise<void>;
   onMarkdownSelection?(excerpt: MarkdownExcerpt): void;
   saveTrim?: SaveTrim;
@@ -281,7 +282,7 @@ export function MediaPreview({ version, comparing, versions, inspector, toolsVis
   const kind = mediaKind(version.mime);
   const controls = { inspector, toolsVisible, showTools };
   if (kind === 'model') return <Suspense fallback={<p className="empty-note" role="status">正在加载 3D 查看器…</p>}>
-    <ModelPreview {...controls} version={version} comparing={comparing} versions={versions} onCompare={onCompare} onExit={onExit} save={saveModel} onPictures={onModelPictures} />
+    <ModelPreview {...controls} version={version} theme={theme} comparing={comparing} versions={versions} onCompare={onCompare} onExit={onExit} save={saveModel} onPictures={onModelPictures} />
   </Suspense>;
   if (kind === 'markdown') return <Suspense fallback={<p className="empty-note" role="status">正在加载 Markdown…</p>}>
     <MarkdownPreview {...controls} key={version.id} version={version} save={saveMarkdown} onSelection={onMarkdownSelection} />

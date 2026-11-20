@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
-import { Spherical, Vector3 } from 'three';
+import { Vector3 } from 'three';
 import type { Texture } from 'three';
 import type { Version } from '../shared/contracts.ts';
 import { describeError } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
 import { ModelPassPicker } from './model-pass-picker.tsx';
-import { breakdownTilt, channelBoundary, defaultModelFov, loadModel, ModelScene, passes } from './model-scene.ts';
-import type { MaterialSlot, ModelMesh, ModelPass, ModelProjection, Surface } from './model-scene.ts';
+import { ModelOrientation } from './model-orientation.tsx';
+import { downloadModelFile, ModelInspectionTools, ModelMeasurements } from './model-inspection-tools.tsx';
+import { breakdownTilt, channelBoundary, defaultModelFov, defaultModelNavigation, loadModel, modelBackgrounds, ModelScene, passes } from './model-scene.ts';
+import type { MaterialSlot, ModelMesh, ModelNavigation, ModelPass, ModelProjection, Surface } from './model-scene.ts';
+import type { Theme } from './desktop.ts';
 
 const passKeys = Object.keys(passes) as ModelPass[];
 const views = {
@@ -16,9 +19,9 @@ const views = {
   left: ['左', [-1, 0, 0]], right: ['右', [1, 0, 0]], top: ['上', [0, 1, .0001]], bottom: ['下', [0, -1, .0001]],
 } as const;
 const sections = [['meshes', '网格', 'box'],
-  ['materials', '材质', 'layers'], ['lighting', '灯光', 'sun']] as const;
+  ['materials', '材质', 'layers'], ['lighting', '灯光', 'sun'], ['tools', '工具', 'ruler']] as const;
 const defaultBreakdown: ModelPass[] = ['base', 'normal', 'metalness', 'roughness', 'wireframe'];
-const backgrounds = [['#313641', '蓝灰'], ['#6a6c74', '中灰'], ['#f1f0ed', '浅灰'], ['#191b1e', '炭黑']] as const;
+const backgrounds = [['theme', '跟随主题'], ['#313641', '蓝灰'], ['#6a6c74', '中灰'], ['#f1f0ed', '浅灰'], ['#191b1e', '炭黑']] as const;
 const hdriPresets = [
   ['studio_small_03', '摄影棚'],
   ['kloofendal_43d_clear_puresky', '晴朗天空'],
@@ -27,7 +30,20 @@ const hdriPresets = [
 const mapSlots: [MaterialSlot, string][] = [
   ['map', '基础颜色'], ['normalMap', '法线'], ['roughnessMap', '粗糙度'], ['metalnessMap', '金属度'],
   ['emissiveMap', '自发光'], ['alphaMap', '透明度'], ['aoMap', '环境遮蔽'],
+  ['specularIntensityMap', '镜面反射强度'], ['specularColorMap', '镜面反射颜色'],
+  ['clearcoatMap', '清漆'], ['clearcoatRoughnessMap', '清漆粗糙度'], ['clearcoatNormalMap', '清漆法线'],
+  ['transmissionMap', '透射'], ['thicknessMap', '厚度'], ['sheenColorMap', '织物光泽颜色'], ['sheenRoughnessMap', '织物光泽粗糙度'],
+  ['anisotropyMap', '各向异性'], ['iridescenceMap', '虹彩'],
 ];
+const modelNavigationKey = 'gamesparker:model-navigation';
+function loadNavigation(): ModelNavigation {
+  try {
+    const stored = JSON.parse(localStorage.getItem(modelNavigationKey) ?? '{}');
+    const number = (value: unknown) => typeof value === 'number' && value >= .1 && value <= 3 ? value : 1;
+    return { pan: number(stored.pan), rotate: number(stored.rotate), zoom: number(stored.zoom),
+      panButton: stored.panButton === 'middle' ? 'middle' : 'right', rightButton: stored.rightButton !== false, doubleClick: stored.doubleClick !== false };
+  } catch { return defaultModelNavigation; }
+}
 
 function Slider({ label, value, min = 0, max = 1, step = .01, change }: {
   label: string; value: number; min?: number; max?: number; step?: number; change(value: number): void;
@@ -37,10 +53,13 @@ function Slider({ label, value, min = 0, max = 1, step = .01, change }: {
   </label>;
 }
 
-function ModelCanvas({ version, ready, pick, children }: {
-  version: Version; ready(scene?: ModelScene): void; pick?(x: number, y: number): void; children?: ReactNode;
+function ModelCanvas({ version, theme, ready, pick, center, measuring, children }: {
+  version: Version; theme: Theme; ready(scene?: ModelScene): void; pick?(x: number, y: number): void;
+  center?(x: number, y: number): void; measuring?: boolean; children?: ReactNode;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const currentTheme = useRef(theme);
+  useEffect(() => { currentTheme.current = theme; }, [theme]);
   const press = useRef<{ x: number; y: number }>(null);
   const [status, setStatus] = useState('');
   const [visiblePasses, setVisiblePasses] = useState<ModelPass[]>([]);
@@ -49,7 +68,7 @@ function ModelCanvas({ version, ready, pick, children }: {
     let scene: ModelScene | undefined;
     void loadModel(version, request.signal).then(({ object, clips }) => {
       if (request.signal.aborted || !canvas.current) return;
-      scene = new ModelScene(canvas.current, object, clips, !version.mime.includes('gltf'));
+      scene = new ModelScene(canvas.current, object, clips, !version.mime.includes('gltf'), currentTheme.current);
       scene.onBreakdownChange = setVisiblePasses;
       ready(scene);
       setStatus('ready');
@@ -57,7 +76,8 @@ function ModelCanvas({ version, ready, pick, children }: {
     return () => { request.abort(); scene?.dispose(); ready(); };
   }, [version.id, version.fileUrl, version.mime, ready]);
   return <div className="model-canvas-area">
-    <canvas ref={canvas} aria-label={`V${version.ordinal} 3D 模型`}
+    <canvas ref={canvas} aria-label={`V${version.ordinal} 3D 模型`} data-measuring={measuring || undefined}
+      onDoubleClick={event => center?.(event.clientX, event.clientY)}
       onPointerDown={event => { press.current = event.button === 0 && event.isPrimary ? { x: event.clientX, y: event.clientY } : null; }}
       onPointerCancel={() => { press.current = null; }} onPointerUp={event => {
         const start = press.current;
@@ -146,8 +166,9 @@ function UvPreview({ mesh, texture, active }: { mesh: ModelMesh; texture?: Textu
   </div>;
 }
 
-function MeshControls({ scene, active, index, select, highlight, setHighlight }: {
+function MeshControls({ scene, active, index, select, highlight, setHighlight, showMaterial, rotateModel }: {
   scene: ModelScene; active: boolean; index: number; select(index: number): void; highlight: boolean; setHighlight(value: boolean): void;
+  showMaterial(index: number): void; rotateModel(axis?: 'x' | 'y' | 'z'): void;
 }) {
   const [hidden, setHidden] = useState(() => new Set(scene.meshes.flatMap((mesh, row) => mesh.visible ? [] : [row])));
   const [isolated, setIsolated] = useState(false);
@@ -165,7 +186,8 @@ function MeshControls({ scene, active, index, select, highlight, setHighlight }:
   const vertices = selected.geometry.getAttribute('position').count;
   const triangles = Math.floor((selected.geometry.getIndex()?.count ?? vertices) / 3);
   const original = scene.original.get(selected);
-  const material = Array.isArray(original) ? original[0] : original;
+  const materials = Array.isArray(original) ? [...new Set(original)] : original ? [original] : [];
+  const material = materials[0];
   const visibleRows = scene.meshes.map((mesh, row) => ({ mesh, row })).filter(({ mesh, row }) => label(mesh, row).toLowerCase().includes(query.trim().toLowerCase()));
   return <>
     <div className="model-setting-heading"><strong>对象列表</strong><small>{scene.meshes.length} 个网格</small></div>
@@ -183,8 +205,24 @@ function MeshControls({ scene, active, index, select, highlight, setHighlight }:
       <button className="plain" aria-pressed={isolated} onClick={() => setIsolated(!isolated)}><Icon name="eye" />{isolated ? '退出隔离' : '隔离所选'}</button>
       <button className="plain" onClick={() => scene.focusMesh(selected)}><Icon name="square" />聚焦</button>
     </div>
+    <details className="disclosure model-maps">
+      <summary>模型朝向</summary>
+      <div className="model-inline-actions">
+        {(['x', 'y', 'z'] as const).map(axis => <button className="plain" type="button" key={axis}
+          aria-label={`绕 ${axis.toUpperCase()} 轴旋转 90 度`} onClick={() => rotateModel(axis)}>{axis.toUpperCase()} +90°</button>)}
+        <button type="button" className="plain" onClick={() => rotateModel()}>复位</button>
+      </div>
+    </details>
     <label className="model-check"><input type="checkbox" checked={highlight} onChange={event => setHighlight(event.target.checked)} />高亮选中网格</label>
     <dl className="model-mesh-stats"><div><dt>顶点</dt><dd>{vertices.toLocaleString()}</dd></div><div><dt>三角面</dt><dd>{triangles.toLocaleString()}</dd></div></dl>
+    {materials.length > 0 && <div className="model-mesh-materials">
+      {materials.map(item => {
+        const surface = scene.surfaces.indexOf(item as Surface);
+        return <button className="plain" key={item.uuid} type="button" onClick={() => showMaterial(surface)} title="查看网格材质">
+          <Icon name="layers" /><span className="truncate">{item.name || `材质 ${surface + 1}`}</span>
+        </button>;
+      })}
+    </div>}
     <UvPreview key={selected.uuid} mesh={selected} texture={(material as Surface | undefined)?.map} active={active} />
   </>;
 }
@@ -205,18 +243,40 @@ function TextureBadge({ texture }: { texture?: Texture | null }) {
   </div>;
 }
 
-function MaterialControls({ scene, active, edited }: { scene: ModelScene; active: boolean; edited(): void }) {
-  const [index, setIndex] = useState(0);
-  const [, redraw] = useState(0);
+const materialPresets = [
+  ['哑光', { roughness: .85, metalness: 0, clearcoat: 0, transmission: 0 }],
+  ['抛光金属', { roughness: .2, metalness: 1, clearcoat: 0, transmission: 0 }],
+  ['清漆', { roughness: .35, metalness: 0, clearcoat: 1, clearcoatRoughness: .15, transmission: 0 }],
+  ['玻璃', { roughness: .05, metalness: 0, clearcoat: 0, transmission: 1, ior: 1.5 }],
+] as const;
+const physicalSliders = [
+  ['镜面反射强度', 'specularIntensity', 0, 1], ['折射率', 'ior', 1, 2.333],
+  ['清漆', 'clearcoat', 0, 1], ['清漆粗糙度', 'clearcoatRoughness', 0, 1],
+  ['透射', 'transmission', 0, 1], ['透射厚度', 'thickness', 0, 5],
+  ['织物光泽', 'sheen', 0, 1], ['织物光泽粗糙度', 'sheenRoughness', 0, 1],
+  ['各向异性', 'anisotropy', 0, 1], ['各向异性旋转', 'anisotropyRotation', 0, 2 * Math.PI],
+  ['虹彩', 'iridescence', 0, 1],
+] as const;
+
+function MaterialControls({ scene, theme, index, select, active, edited }: {
+  scene: ModelScene; theme: Theme; index: number; select(index: number): void; active: boolean; edited(): void;
+}) {
+  const [revision, redraw] = useState(0);
   const [error, setError] = useState('');
   const [highlight, setHighlight] = useState(false);
   const [pending, setPending] = useState(false);
   const surface = scene.surfaces[index];
+  const sample = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     scene.selectedSurface = active && highlight ? surface : undefined;
     scene.requestRender();
     return () => { scene.selectedSurface = undefined; scene.requestRender(); };
   }, [scene, surface, active, highlight]);
+  useEffect(() => {
+    if (!active || !surface || !sample.current) return;
+    const frame = requestAnimationFrame(() => { if (sample.current) scene.drawMaterial(surface, sample.current); });
+    return () => cancelAnimationFrame(frame);
+  }, [scene, surface, active, revision, theme]);
   if (!surface) return <p className="empty-note">模型没有材质。</p>;
   function change(update: (surface: Surface) => void) {
     update(surface);
@@ -239,15 +299,29 @@ function MaterialControls({ scene, active, edited }: { scene: ModelScene; active
   const detailStrength = scene.detailNormalStrength(surface);
   return <>
     <div className="model-setting-heading"><strong>材质属性</strong><small>{scene.surfaces.length} 个材质</small></div>
-    <label className="field model-material-pick">材质<select value={index} onChange={event => setIndex(+event.target.value)}>
-      {scene.surfaces.map((item, row) => <option key={item.uuid} value={row}>{item.name || `材质 ${row + 1}`}</option>)}
-    </select></label>
+    <div className="model-material-picker">
+      <canvas className="model-material-sample" ref={sample} width="144" height="144" aria-label="材质球预览" />
+      <div>
+        <label className="field">材质<select value={index} onChange={event => select(+event.target.value)}>
+          {scene.surfaces.map((item, row) => <option key={item.uuid} value={row}>{item.name || `材质 ${row + 1}`}</option>)}
+        </select></label>
+        {surface.isMeshPhysicalMaterial && <label className="field">材质预设<select value="" onChange={event => {
+          const preset = materialPresets[+event.target.value];
+          change(material => { Object.assign(material, preset[1]); });
+        }}><option value="" disabled>选择预设</option>{materialPresets.map(([name], row) => <option key={name} value={row}>{name}</option>)}</select></label>}
+      </div>
+    </div>
     <label className="model-check"><input type="checkbox" checked={highlight} onChange={event => setHighlight(event.target.checked)} />高亮选中材质</label>
     {surface.color && <label className="model-color">基础颜色<input type="color" value={'#' + surface.color.getHexString()} onChange={event => change(material => { material.color.set(event.target.value); })} /></label>}
     {surface.emissive && <><label className="model-color">自发光颜色<input type="color" value={'#' + surface.emissive.getHexString()}
       onChange={event => change(material => { material.emissive.set(event.target.value); })} /></label>
       <Slider label="自发光强度" value={surface.emissiveIntensity} max={Math.max(5, surface.emissiveIntensity)} change={value => change(material => { material.emissiveIntensity = value; })} /></>}
-    {surface.normalScale && <Slider label="法线强度" value={surface.normalScale.x} min={-2} max={3} change={value => change(material => { material.normalScale.setScalar(value); })} />}
+    {surface.normalScale && <>
+      <Slider label="法线强度" value={Math.abs(surface.normalScale.x)} max={Math.max(3, Math.abs(surface.normalScale.x))}
+        change={value => change(material => { material.normalScale.set(material.normalScale.x < 0 ? -value : value, material.normalScale.y < 0 ? -value : value); })} />
+      {surface.normalMap && <label className="model-check"><input type="checkbox" checked={surface.normalScale.y < 0}
+        onChange={event => change(material => { material.normalScale.y = Math.abs(material.normalScale.y) * (event.target.checked ? -1 : 1); })} />翻转法线 Y</label>}
+    </>}
     {surface.isMeshStandardMaterial && <><Slider label="粗糙度" value={surface.roughness} change={value => change(material => { material.roughness = value; })} />
       <Slider label="金属度" value={surface.metalness} change={value => change(material => { material.metalness = value; })} />
       {surface.aoMap && <Slider label="环境遮蔽强度" value={surface.aoMapIntensity} max={2} change={value => change(material => { material.aoMapIntensity = value; })} />}
@@ -255,6 +329,21 @@ function MaterialControls({ scene, active, edited }: { scene: ModelScene; active
     <Slider label="不透明度" value={surface.opacity} change={value => change(material => {
       material.opacity = value; material.transparent ||= value < 1; material.needsUpdate = true;
     })} />
+    <label className="field">透明模式<select value={surface.transparent ? 'blend' : surface.alphaTest ? 'mask' : 'opaque'} onChange={event => {
+      const mode = event.target.value;
+      change(material => { material.transparent = mode === 'blend'; material.alphaTest = mode === 'mask' ? .5 : 0; material.needsUpdate = true; });
+    }}><option value="opaque">不透明</option><option value="mask">裁切</option><option value="blend">混合</option></select></label>
+    {!surface.transparent && surface.alphaTest > 0 && <Slider label="透明裁切阈值" min={.01} value={surface.alphaTest}
+      change={value => change(material => { material.alphaTest = value; })} />}
+    {surface.isMeshPhysicalMaterial && <details className="disclosure model-maps">
+      <summary>高级材质</summary>
+      {physicalSliders.map(([label, key, min, max]) => <Slider key={key} label={label} min={min} max={Math.max(max, surface[key])}
+        value={surface[key]} change={value => change(material => { material[key] = value; })} />)}
+      <label className="model-color">镜面反射颜色<input type="color" value={'#' + surface.specularColor.getHexString()}
+        onChange={event => change(material => { material.specularColor.set(event.target.value); })} /></label>
+      <label className="model-color">织物光泽颜色<input type="color" value={'#' + surface.sheenColor.getHexString()}
+        onChange={event => change(material => { material.sheenColor.set(event.target.value); })} /></label>
+    </details>}
     {surface.isMeshStandardMaterial && <details className="disclosure model-maps">
       <summary>材质贴图 <small>{mapSlots.filter(([slot]) => surface[slot]).length} / {mapSlots.length}</small></summary>
       {mapSlots.map(([slot, label]) => {
@@ -284,26 +373,31 @@ function MaterialControls({ scene, active, edited }: { scene: ModelScene; active
   </>;
 }
 
+const defaultLighting = {
+  intensity: 2.4, angle: 40, elevation: 49, keyColor: '#fff6e5', shadows: false, ambient: 1.2, sky: '#e0edff', ground: '#4f4956',
+  environment: 1, rotation: 0, background: false, canvasColor: 'theme',
+};
+
 function LightControls({ targets }: { targets: ModelScene[] }) {
-  const [intensity, setIntensity] = useState(2.4);
-  const [ambient, setAmbient] = useState(1.2);
-  const [environment, setEnvironment] = useState(1);
-  const [angle, setAngle] = useState(40);
-  const [rotation, setRotation] = useState(0);
-  const [background, setBackground] = useState(false);
-  const [canvasColor, setCanvasColor] = useState<string>(backgrounds[0][0]);
-  const [shadows, setShadows] = useState(false);
+  const [lighting, setLighting] = useState(defaultLighting);
   const [hdr, setHdr] = useState<File | string>();
   const [error, setError] = useState('');
+  const { intensity, angle, elevation, keyColor, shadows, ambient, sky, ground, environment, rotation, background, canvasColor } = lighting;
+  const update = (values: Partial<typeof defaultLighting>) => setLighting(current => ({ ...current, ...values }));
   useEffect(() => {
     for (const stage of targets) {
-      stage.key.intensity = intensity; stage.setLightAngle(angle); stage.ambient.intensity = ambient;
+      stage.key.intensity = intensity;
+      stage.key.color.set(keyColor);
+      stage.setLightAngle(angle, elevation);
+      stage.ambient.intensity = ambient;
+      stage.ambient.color.set(sky);
+      stage.ambient.groundColor.set(ground);
       stage.scene.environmentIntensity = environment; stage.rotateEnvironment(rotation);
       stage.showEnvironment(background, canvasColor, typeof hdr === 'string' ? `/hdri/${hdr}.jpg` : undefined);
-      stage.renderer.shadowMap.enabled = shadows;
+      stage.setShadows(shadows);
       stage.requestRender();
     }
-  }, [targets, intensity, angle, ambient, environment, rotation, background, canvasColor, shadows, hdr]);
+  }, [targets, intensity, angle, elevation, keyColor, ambient, sky, ground, environment, rotation, background, canvasColor, shadows, hdr]);
   useEffect(() => {
     let current = true;
     const source = typeof hdr === 'string' ? `/hdri/${hdr}.hdr` : hdr;
@@ -322,17 +416,24 @@ function LightControls({ targets }: { targets: ModelScene[] }) {
   }
   return <>
     <div className="model-setting-heading"><strong>场景灯光</strong></div>
-    <label className="field">底色<select value={canvasColor} onChange={event => setCanvasColor(event.target.value)}>
+    <label className="field">底色<select value={canvasColor} onChange={event => update({ canvasColor: event.target.value })}>
       {backgrounds.map(([color, label]) => <option key={color} value={color}>{label}</option>)}
     </select></label>
-    <Slider label="方向光强度" value={intensity} max={8} change={setIntensity} />
-    <Slider label="方向光角度" value={angle} max={360} step={1} change={setAngle} />
-    <Slider label="半球光强度" value={ambient} max={5} change={setAmbient} />
-    <Slider label="环境光强度" value={environment} max={5} change={setEnvironment} />
-    <Slider label="环境贴图旋转" value={rotation} max={360} step={1} change={setRotation} />
-    <label className="model-check"><input type="checkbox" checked={shadows} onChange={event => setShadows(event.target.checked)} />实时阴影</label>
+    <div className="model-setting-heading"><strong>方向光</strong></div>
+    <label className="model-color">方向光颜色<input type="color" value={keyColor} onChange={event => update({ keyColor: event.target.value })} /></label>
+    <Slider label="方向光强度" value={intensity} max={8} change={value => update({ intensity: value })} />
+    <Slider label="方向光水平角度" value={angle} max={360} step={1} change={value => update({ angle: value })} />
+    <Slider label="方向光高度角度" value={elevation} min={-85} max={85} step={1} change={value => update({ elevation: value })} />
+    <label className="model-check"><input type="checkbox" checked={shadows} onChange={event => update({ shadows: event.target.checked })} />实时阴影</label>
+    <div className="model-setting-heading"><strong>半球光</strong></div>
+    <Slider label="半球光强度" value={ambient} max={5} change={value => update({ ambient: value })} />
+    <label className="model-color">天空颜色<input type="color" value={sky} onChange={event => update({ sky: event.target.value })} /></label>
+    <label className="model-color">地面颜色<input type="color" value={ground} onChange={event => update({ ground: event.target.value })} /></label>
+    <div className="model-setting-heading"><strong>环境光</strong></div>
+    <Slider label="环境光强度" value={environment} max={5} change={value => update({ environment: value })} />
+    <Slider label="环境贴图旋转" value={rotation} max={360} step={1} change={value => update({ rotation: value })} />
     <label className="model-check"><input type="checkbox" checked={background && !!hdr} onChange={event => {
-      setBackground(event.target.checked);
+      update({ background: event.target.checked });
       if (event.target.checked && !hdr) setHdr(hdriPresets[0][0]);
     }} />显示 HDRI 背景</label>
     <label className="field">HDRI 环境<select value={hdr instanceof File ? 'custom' : hdr ?? ''} onChange={event => {
@@ -347,200 +448,9 @@ function LightControls({ targets }: { targets: ModelScene[] }) {
       if (file) void load(file);
       event.target.value = '';
     }} /></label>
+    <button type="button" onClick={() => { setLighting(defaultLighting); setHdr(undefined); setError(''); }}><Icon name="refresh" />重置灯光</button>
     {error && <p className="error" role="alert">{error}</p>}
   </>;
-}
-
-// A bevel gives each edge and corner its own visible, clickable surface.
-const cubeHalf = 24;
-const cubeInset = 19;
-const cubeVertices: Vector3[] = [];
-for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
-  cubeVertices.push(new Vector3(x * cubeHalf, y * cubeInset, z * cubeInset),
-    new Vector3(x * cubeInset, y * cubeHalf, z * cubeInset), new Vector3(x * cubeInset, y * cubeInset, z * cubeHalf));
-}
-
-function cubeFacet(x: number, y: number, z: number) {
-  const names = [x < 0 ? 'left' : x > 0 ? 'right' : '', y < 0 ? 'bottom' : y > 0 ? 'top' : '',
-    z < 0 ? 'back' : z > 0 ? 'front' : ''].filter(Boolean) as (Exclude<keyof typeof views, 'perspective'>)[];
-  const kind = ['面', '边', '顶点'][names.length - 1];
-  const direction = new Vector3(x, y, z).normalize();
-  // SVG coordinates point down on Y. Order the polygon around its outward normal.
-  const axis = new Vector3(x, -y, z);
-  const vertices = cubeVertices.filter(point => point.dot(axis) === cubeHalf + (names.length - 1) * cubeInset);
-  const normal = axis.normalize();
-  const right = x || z ? new Vector3(normal.z, 0, -normal.x).normalize() : new Vector3(1, 0, 0);
-  const down = normal.clone().cross(right);
-  const center = vertices.reduce((sum, vertex) => sum.add(vertex), new Vector3()).divideScalar(vertices.length);
-  const angle = (vertex: Vector3) => {
-    const offset = vertex.clone().sub(center);
-    return Math.atan2(offset.dot(down), offset.dot(right));
-  };
-  vertices.sort((a, b) => angle(a) - angle(b));
-  const light = y * .15 - x * .09 + z * .06 + .5;
-  return { id: names.join('-'), label: names.map(name => views[name][0]).join('') + kind,
-    direction, vertices, normal, center, right, down, light, rank: names.length, face: names.length === 1 };
-}
-
-const cubeFacets: ReturnType<typeof cubeFacet>[] = [];
-for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) {
-  if (x || y || z) cubeFacets.push(cubeFacet(x, y, z));
-}
-cubeFacets.sort((a, b) => a.rank - b.rank);
-
-// The compass lies on the model's XZ plane just below the cube (SVG Y points down).
-const ringRadius = 39;
-const ringHeight = 29;
-function ringPoint(angle: number, radius: number, y = ringHeight) {
-  return new Vector3(Math.sin(angle) * radius, y, -Math.cos(angle) * radius);
-}
-const ringSegments = Array.from({ length: 48 }, (_, i) => {
-  const angle = Math.PI * i / 24;
-  const next = Math.PI * (i + 1) / 24;
-  const outer = ringPoint(angle, ringRadius);
-  const end = ringPoint(next, ringRadius);
-  return { surface: [outer, end, ringPoint(next, 34), ringPoint(angle, 34)].map(v => v.x + ',' + v.z).join(' '),
-    normal: ringPoint((angle + next) / 2, 1, 0),
-    rim: [outer, end, ringPoint(next, ringRadius, ringHeight + 2), ringPoint(angle, ringRadius, ringHeight + 2)] };
-});
-const bearings = ['N', 'E', 'S', 'W'].map((label, i) => ({ label, position: ringPoint(i * Math.PI / 2, 45) }));
-
-function Orientation({ scene, stopRotation, resetCamera }: { scene: ModelScene; stopRotation(): void; resetCamera(): void }) {
-  const cube = useRef<SVGSVGElement>(null);
-  const compass = useRef<SVGSVGElement>(null);
-  const suppressClick = useRef(false);
-  const gesture = useRef<{ id: number; x: number; y: number; orbit: Spherical; dragged: boolean; ring: boolean; bearing: number } | null>(null);
-  const { controls } = scene;
-  useEffect(() => {
-    let lastPitch: number, lastYaw: number;
-    function align() {
-      const pitch = controls.getPolarAngle() - Math.PI / 2;
-      const yaw = controls.getAzimuthalAngle();
-      if (pitch === lastPitch && yaw === lastYaw) return;
-      lastPitch = pitch;
-      lastYaw = yaw;
-      // Project the bevels once per camera change. The SVG paths are also the hit areas.
-      const horizontal = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-      const toward = new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-      const vertical = toward.clone().cross(horizontal);
-      const points = (vertices: Vector3[]) => vertices.map(v => v.dot(horizontal) + ',' + v.dot(vertical)).join(' ');
-      cubeFacets.forEach((facet, index) => {
-        const group = cube.current?.children[index];
-        if (!group) return;
-        const visible = facet.normal.dot(toward) > .001;
-        group.setAttribute('display', visible ? 'inline' : 'none');
-        if (!visible) return;
-        const outline = points(facet.vertices);
-        group.firstElementChild?.setAttribute('points', outline);
-        group.querySelector('.model-facet-hit')?.setAttribute('points', outline);
-        if (facet.face) {
-          const matrix = [facet.right.dot(horizontal), facet.right.dot(vertical), facet.down.dot(horizontal),
-            facet.down.dot(vertical), facet.center.dot(horizontal), facet.center.dot(vertical)];
-          group.querySelector('text')?.setAttribute('transform', 'matrix(' + matrix.join(' ') + ')');
-        }
-      });
-      if (compass.current) {
-        const [rims, surface, labels] = compass.current.children;
-        // All top segments share a plane. This same camera basis also flips the
-        // compass over when the camera passes underneath the model.
-        surface.setAttribute('transform', `matrix(${horizontal.x} ${vertical.x} ${horizontal.z} ${vertical.z} 0 ${ringHeight * vertical.y})`);
-        ringSegments.forEach((segment, i) => {
-          const visible = segment.normal.dot(toward) > 0;
-          rims.children[i].setAttribute('display', visible ? 'inline' : 'none');
-          if (visible) rims.children[i].setAttribute('points', points(segment.rim));
-        });
-        bearings.forEach(({ position }, i) => {
-          const farSide = position.x * toward.x + position.z * toward.z < -1;
-          labels.children[i].setAttribute('display', farSide && Math.abs(toward.y) < .12 ? 'none' : 'inline');
-          labels.children[i].setAttribute('x', String(position.dot(horizontal)));
-          labels.children[i].setAttribute('y', String(position.dot(vertical)));
-        });
-      }
-    }
-    align();
-    controls.addEventListener('change', align);
-    return () => controls.removeEventListener('change', align);
-  }, [controls]);
-
-  function aim(offset: Vector3) {
-    scene.camera.position.copy(controls.target).add(offset);
-    controls.update();
-  }
-  function ringBearing(x: number, y: number, orbit: Spherical) {
-    const bounds = compass.current!.getBoundingClientRect();
-    const dx = x - bounds.left - bounds.width / 2;
-    const dy = y - bounds.top - bounds.height / 2 - ringHeight * Math.sin(orbit.phi);
-    return Math.atan2(dy / Math.cos(orbit.phi), dx);
-  }
-  function pauseOrbit() {
-    controls.autoRotate = false;
-    stopRotation();
-    // Flush any damping left by a canvas drag before taking over the camera.
-    const damping = controls.enableDamping;
-    controls.enableDamping = false;
-    controls.update();
-    controls.enableDamping = damping;
-  }
-  return <div className="model-orientation" role="group" aria-label="视角方块" aria-description="拖动旋转，点击面、边或顶点对齐视角"
-    onPointerDown={event => {
-      if (!event.isPrimary || event.button !== 0) return;
-      suppressClick.current = false;
-      pauseOrbit();
-      const orbit = new Spherical().setFromVector3(scene.camera.position.clone().sub(controls.target));
-      const target = event.target as Element;
-      const ring = !!compass.current?.contains(target);
-      gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: false, orbit, ring,
-        bearing: ring ? ringBearing(event.clientX, event.clientY, orbit) : 0 };
-      (ring ? event.currentTarget : target).setPointerCapture(event.pointerId);
-    }}
-    onPointerMove={event => {
-      const start = gesture.current;
-      if (!start || start.id !== event.pointerId) return;
-      const dx = event.clientX - start.x, dy = event.clientY - start.y;
-      if (!start.dragged && Math.hypot(dx, dy) < 4) return;
-      start.dragged = true;
-      const orbit = start.orbit.clone();
-      if (start.ring && Math.abs(Math.cos(orbit.phi)) > .15) {
-        orbit.theta += ringBearing(event.clientX, event.clientY, orbit) - start.bearing;
-      } else {
-        orbit.theta -= dx * .012;
-        if (!start.ring) orbit.phi = Math.max(0, Math.min(Math.PI, orbit.phi - dy * .012));
-      }
-      aim(new Vector3().setFromSpherical(orbit.makeSafe()));
-    }}
-    onPointerUp={event => {
-      if (gesture.current?.id !== event.pointerId) return;
-      suppressClick.current = gesture.current.dragged;
-      gesture.current = null;
-    }}
-    onLostPointerCapture={() => { gesture.current = null; }}
-    onPointerCancel={() => { gesture.current = null; }}>
-    <button type="button" className="plain-icon model-orientation-home" aria-label="重置相机" title="重置相机"
-      onPointerDown={event => event.stopPropagation()} onClick={resetCamera}><Icon name="home" /></button>
-    <svg className="model-orientation-ring" ref={compass} viewBox="-50 -50 100 100" aria-hidden="true">
-      <g className="model-compass-rim">{ringSegments.map((_, i) => <polygon key={i} />)}</g>
-      <g className="model-compass-surface">{ringSegments.map((segment, i) => <polygon key={i} points={segment.surface} />)}</g>
-      <g>{bearings.map(({ label }) => <text key={label} textAnchor="middle" dy=".32em">{label}</text>)}</g>
-    </svg>
-    <svg className="model-orientation-cube" ref={cube} viewBox="-40 -40 80 80">{cubeFacets.map(facet => {
-      function snap() {
-        pauseOrbit();
-        aim(facet.direction.clone().multiplyScalar(scene.camera.position.distanceTo(controls.target)));
-      }
-      const corner = facet.rank === 3;
-      return <g key={facet.id} role="button" tabIndex={0} data-face={facet.id} data-corner={corner || undefined} aria-label={facet.label + '视角'}
-        style={{ '--facet-light': facet.light } as CSSProperties}
-        onClick={event => { if (!event.detail || !suppressClick.current) snap(); }}
-        onKeyDown={event => {
-          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); snap(); }
-        }}>
-        <polygon />{!corner && <title>{facet.label}</title>}
-        {!facet.face && <polygon className="model-facet-hit" />}
-        {facet.face && <text textAnchor="middle" dy=".32em">{facet.id}</text>}
-        {corner && <text className="model-corner-label" aria-hidden="true" textAnchor="middle" y="68">{facet.label}</text>}
-      </g>;
-    })}</svg>
-  </div>;
 }
 
 function ChannelStrips({ active }: { active: ModelPass[] }) {
@@ -590,19 +500,45 @@ function AnimationControls({ scene }: { scene: ModelScene }) {
   const [clip, setClip] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
+  const [frames, setFrames] = useState(false);
+  const [fps, setFps] = useState(30);
+  const [speed, setSpeed] = useState(1);
+  const duration = scene.clips[clip]?.duration ?? 0;
   useEffect(() => { scene.chooseClip(clip, setTime); setPlaying(false); }, [scene, clip]);
+  useEffect(() => { scene.setPlaybackSpeed(speed); }, [scene, speed, clip]);
   function toggle() { scene.play(!playing); setPlaying(!playing); }
+  function step(delta: number) {
+    scene.play(false); setPlaying(false);
+    scene.seek((Math.round(time * fps) + delta) / fps);
+  }
   return <div className="model-animation">
-    <select aria-label="动画片段" value={clip} onChange={event => setClip(+event.target.value)}>
-      {scene.clips.map((item, index) => <option key={item.uuid} value={index}>{item.name || `动画 ${index + 1}`}</option>)}</select>
-    <button className="plain-icon" aria-label={playing ? '暂停动画' : '播放动画'} onClick={toggle}><Icon name={playing ? 'pause' : 'play'} /></button>
-    <input type="range" aria-label="动画进度" min={0} max={scene.clips[clip]?.duration ?? 0} step=".01" value={time} onChange={event => scene.seek(+event.target.value)} />
-    <output>{time.toFixed(2)} s</output>
+    <div className="model-animation-transport">
+      <select aria-label="动画片段" value={clip} onChange={event => setClip(+event.target.value)}>
+        {scene.clips.map((item, index) => <option key={item.uuid} value={index}>{item.name || `动画 ${index + 1}`}</option>)}</select>
+      <button className="plain-icon" aria-label={playing ? '暂停动画' : '播放动画'} onClick={toggle}><Icon name={playing ? 'pause' : 'play'} /></button>
+      <input type="range" aria-label="动画进度" min={0} max={frames ? Math.ceil(duration * fps) : duration} step={frames ? 1 : '.01'}
+        value={frames ? Math.round(time * fps) : time} onChange={event => scene.seek(+event.target.value / (frames ? fps : 1))} />
+      <output>{time.toFixed(2)} s</output>
+      <select aria-label="播放速度" value={speed} onChange={event => setSpeed(+event.target.value)}>
+        {[.25, .5, 1, 1.5, 2].map(value => <option key={value} value={value}>{value}×</option>)}
+      </select>
+    </div>
+    <div className="model-animation-frames">
+      <label className="model-check"><input type="checkbox" checked={frames} onChange={event => setFrames(event.target.checked)} />逐帧预览</label>
+      {frames && <>
+        <button className="plain-icon" aria-label="上一帧" title="上一帧" disabled={time <= 0} onClick={() => step(-1)}><Icon name="arrow" className="back-arrow" /></button>
+        <output>帧 {Math.round(time * fps) + 1}</output>
+        <button className="plain-icon" aria-label="下一帧" title="下一帧" disabled={time >= duration} onClick={() => step(1)}><Icon name="arrow" /></button>
+        <select aria-label="逐帧采样率" value={fps} onChange={event => setFps(+event.target.value)}>
+          {[24, 30, 60].map(value => <option key={value} value={value}>{value} fps</option>)}
+        </select>
+      </>}
+    </div>
   </div>;
 }
 
-export default function ModelPreview({ version, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, onPictures, save }: {
-  version: Version; comparing: Version | null; versions: Version[]; onCompare(version: Version): void; onExit(): void;
+export default function ModelPreview({ version, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, onPictures, save }: {
+  version: Version; theme: Theme; comparing: Version | null; versions: Version[]; onCompare(version: Version): void; onExit(): void;
   inspector: HTMLElement | null; toolsVisible: boolean; showTools(): void;
   onPictures?(version: Version, views: string[]): void;
   save?(data: Blob, filename: string): Promise<void>;
@@ -613,7 +549,10 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [projection, setProjection] = useState<ModelProjection>('perspective');
   const [fov, setFov] = useState(defaultModelFov);
+  const [navigation, setNavigation] = useState(loadNavigation);
   const [showStats, setShowStats] = useState(false);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
   const settingsPanel = useRef<HTMLDivElement>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const [pass, setPass] = useState<ModelPass>('shaded');
@@ -622,9 +561,13 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
     .map(key => ({ key, enabled: defaultBreakdown.includes(key) })));
   const breakdownPasses = useMemo(() => passOptions.filter(option => option.enabled).map(option => option.key), [passOptions]);
   const [meshIndex, setMeshIndex] = useState(0);
+  const [materialIndex, setMaterialIndex] = useState(0);
   const [highlightSelection, setHighlightSelection] = useState(true);
   const [grid, setGrid] = useState(true);
   const [rotating, setRotating] = useState(false);
+  const [doubleSided, setDoubleSided] = useState(false);
+  const [measuring, setMeasuring] = useState(false);
+  const [measurement, setMeasurement] = useState<Vector3[]>([]);
   const [reflections, setReflections] = useState(false);
   const [synchronized, setSynchronized] = useState(true);
   const [comparisonMode, setComparisonMode] = useState<'split' | 'overlay' | 'wipe'>('split');
@@ -636,6 +579,16 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
   const readyOther = useCallback((scene?: ModelScene) => setOther(scene), []);
   const sentPictures = useRef(new Set<string>());
   const targets = useMemo(() => [main, other].filter((scene): scene is ModelScene => Boolean(scene)), [main, other]);
+  useEffect(() => { for (const stage of targets) stage.setTheme(theme); }, [targets, theme]);
+  useEffect(() => {
+    for (const stage of targets) stage.setNavigation(navigation);
+    localStorage.setItem(modelNavigationKey, JSON.stringify(navigation));
+  }, [targets, navigation]);
+  useEffect(() => {
+    const update = () => setFullscreen(document.fullscreenElement === viewport.current);
+    document.addEventListener('fullscreenchange', update);
+    return () => document.removeEventListener('fullscreenchange', update);
+  }, []);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -647,6 +600,7 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
     function escape(event: KeyboardEvent) {
       if (event.key !== 'Escape') return;
       event.stopPropagation();
+      event.preventDefault();
       setSettingsOpen(false);
       settingsButton.current?.focus();
     }
@@ -675,10 +629,11 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
       stage.pass = pass;
       stage.setBreakdown(isBreakdown ? breakdownPasses : []);
       stage.grid.visible = grid;
+      stage.setDoubleSided(doubleSided);
       stage.controls.autoRotate = rotating && (!synchronized || stage === main);
       stage.requestRender();
     }
-  }, [main, other, pass, isBreakdown, breakdownPasses, grid, rotating, synchronized]);
+  }, [main, other, pass, isBreakdown, breakdownPasses, grid, doubleSided, rotating, synchronized]);
 
   useEffect(() => {
     for (const stage of targets) stage.setCameraSettings(projection, fov);
@@ -698,31 +653,54 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
     return () => { main.onPose(); other.onPose(); };
   }, [main, other, synchronized]);
 
-  function camera(view: keyof typeof views) { for (const stage of targets) stage.resetCamera(new Vector3(...views[view][1])); }
+  function camera(view: keyof typeof views) {
+    setRotating(false);
+    for (const stage of targets) {
+      stage.controls.autoRotate = false;
+      stage.resetCamera(new Vector3(...views[view][1]));
+    }
+  }
+  function chooseCamera(index: number) {
+    if (!main) return;
+    setRotating(false);
+    main.controls.autoRotate = false;
+    const settings = main.useModelCamera(index);
+    setProjection(settings.projection);
+    setFov(settings.fov);
+  }
   function selectMesh(index: number) {
     setMeshIndex(index);
     if (highlightSelection) main?.highlightMesh(main.meshes[index]);
   }
   function pick(x: number, y: number) {
-    if (!toolsVisible || section !== 'meshes' || !main) return;
+    if (!main) return;
+    if (measuring) {
+      const point = main.measurePoint(x, y);
+      if (point) setMeasurement(previous => previous.length === 1 ? [previous[0], point] : [point]);
+      return;
+    }
+    if (!toolsVisible || section !== 'meshes') return;
     const mesh = main.pick(x, y);
-    if (mesh) selectMesh(main.meshes.indexOf(mesh));
+    if (mesh) selectMesh(main.meshes.findIndex(item => item === mesh));
   }
   function moveWipe(event: PointerEvent<HTMLDivElement>) {
     const bounds = event.currentTarget.parentElement!.getBoundingClientRect();
     if (bounds.width) setComparisonLevel(Math.min(100, Math.max(0, Math.round((event.clientX - bounds.left) / bounds.width * 100))));
   }
-  async function snapshot() {
+  async function snapshot(longEdge?: number, sampling?: number) {
     if (!main) return;
     setError('');
     try {
-      const blob = await main.capture();
+      const blob = await main.capture(longEdge, sampling);
       if (!blob) throw new Error('无法生成截图。');
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url; link.download = version.filename.replace(/\.[^.]+$/, '') + '-预览.png';
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadModelFile(blob, version.filename.replace(/\.[^.]+$/, '') + (longEdge ? '-高清.png' : '-预览.png'));
+    } catch (cause) { setError(describeError(cause)); }
+  }
+
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement === viewport.current) await document.exitFullscreen();
+      else await viewport.current?.requestFullscreen();
     } catch (cause) { setError(describeError(cause)); }
   }
 
@@ -736,18 +714,22 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
 
   return <div className="model-preview">
     {error && <p className="error model-inline-error" role="alert">{error}</p>}
-    <div className="model-body">
+    <div className="model-body" ref={viewport} style={{ '--model-viewport-background': modelBackgrounds[theme] } as CSSProperties}>
       <div className={comparing ? 'model-views model-compare' : 'model-views'} data-compare={comparing ? comparisonMode : undefined}
         style={{ '--compare-level': comparisonLevel + '%' } as CSSProperties}>
         <div className="model-pane">
-          <ModelCanvas key={version.id} version={version} ready={readyMain} pick={pick}>
+          <ModelCanvas key={version.id} version={version} theme={theme} ready={readyMain} pick={pick} measuring={measuring}
+            center={navigation.doubleClick && !measuring ? (x, y) => main?.centerOnPoint(x, y) : undefined}>
             {comparing && <span className="model-version">V{version.ordinal}</span>}
             {main && showStats && <TopologyStats scene={main} selected={meshIndex} />}
+            {main && measuring && <ModelMeasurements scene={main} points={measurement} clear={() => setMeasurement([])}
+              units={version.mime.includes('gltf') ? 'm' : '模型单位'} />}
           </ModelCanvas>
           {main && main.clips.length > 0 && <AnimationControls key={version.id} scene={main} />}
         </div>
         {comparing && <div className="model-pane">
-          <ModelCanvas key={comparing.id} version={comparing} ready={readyOther}>
+          <ModelCanvas key={comparing.id} version={comparing} theme={theme} ready={readyOther}
+            center={navigation.doubleClick ? (x, y) => other?.centerOnPoint(x, y) : undefined}>
             <span className="model-version">V{comparing.ordinal}</span>
           </ModelCanvas>
           {other && other.clips.length > 0 && <AnimationControls key={comparing.id} scene={other} />}
@@ -762,8 +744,10 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
         <button className="plain-icon" disabled={!main} aria-label="截图" title="截图" onClick={() => void snapshot()}><Icon name="camera" /></button>
         <button className="plain-icon" disabled={!main} aria-label="多通道效果预览" title="多通道效果预览" aria-pressed={isBreakdown}
           onClick={() => setBreakdown(active => !active)}><Icon name="channelStrips" /></button>
+        <button className="plain-icon" disabled={!main} aria-label="两点测量" title="两点测量" aria-pressed={measuring}
+          onClick={() => setMeasuring(active => !active)}><Icon name="ruler" /></button>
       </div>
-      {main && <Orientation scene={main} stopRotation={() => setRotating(false)} resetCamera={() => camera('perspective')} />}
+      {main && <ModelOrientation scene={main} stopRotation={() => setRotating(false)} resetCamera={() => camera('perspective')} />}
         {settingsOpen && <div ref={settingsPanel} className="model-settings model-viewport-settings" role="region" aria-label="视图设置">
           <div className="model-setting-heading"><strong>视图设置</strong></div>
           <label className="field">相机投影<select value={projection} onChange={event => setProjection(event.target.value as ModelProjection)}>
@@ -774,14 +758,41 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
             camera(event.target.value as keyof typeof views); event.target.value = '';
           }}><option value="" disabled>切换视角</option>{Object.entries(views).map(([key, [label]]) =>
             <option key={key} value={key}>{label}</option>)}</select></label>
+          {main && main.cameras.length > 0 && <label className="field">模型内置相机<select value="" onChange={event => chooseCamera(+event.target.value)}>
+            <option value="" disabled>选择相机</option>
+            {main.cameras.map((item, index) => <option key={item.uuid} value={index}>{item.name || `相机 ${index + 1}`}</option>)}
+          </select></label>}
           <label className="model-check"><input type="checkbox" checked={grid} onChange={event => setGrid(event.target.checked)} />地面网格</label>
           <label className="model-check"><input type="checkbox" checked={rotating} onChange={event => setRotating(event.target.checked)} />自动旋转</label>
           <label className="model-check"><input type="checkbox" checked={showStats} onChange={event => setShowStats(event.target.checked)} />显示网格统计</label>
+          {document.fullscreenEnabled && <button type="button" className="plain" onClick={() => void toggleFullscreen()}>
+            <Icon name="square" />{fullscreen ? '退出全屏' : '全屏预览'}
+          </button>}
+          <details className="disclosure model-camera-settings">
+            <summary>相机操作</summary>
+            <Slider label="平移灵敏度" value={navigation.pan} min={.1} max={3} step={.05} change={pan => setNavigation(current => ({ ...current, pan }))} />
+            <Slider label="旋转灵敏度" value={navigation.rotate} min={.1} max={3} step={.05} change={rotate => setNavigation(current => ({ ...current, rotate }))} />
+            <Slider label="缩放灵敏度" value={navigation.zoom} min={.1} max={3} step={.05} change={zoom => setNavigation(current => ({ ...current, zoom }))} />
+            <label className="field">鼠标平移按键<select value={navigation.panButton} onChange={event => {
+              const panButton = event.target.value === 'middle' ? 'middle' : 'right';
+              setNavigation(current => ({ ...current, panButton }));
+            }}><option value="right">右键</option><option value="middle">中键</option></select></label>
+            <label className="model-check"><input type="checkbox" checked={navigation.rightButton}
+              onChange={event => setNavigation(current => ({ ...current, rightButton: event.target.checked }))} />启用右键操作</label>
+            <label className="model-check"><input type="checkbox" checked={navigation.doubleClick}
+              onChange={event => setNavigation(current => ({ ...current, doubleClick: event.target.checked }))} />双击将点击位置移到中心</label>
+            <button type="button" className="plain" onClick={() => setNavigation(defaultModelNavigation)}>恢复默认相机操作</button>
+          </details>
           <label className="field">显示通道<select aria-label="显示通道" value={pass} onChange={event => setPass(event.target.value as ModelPass)}>
             {passKeys.map(key => <option key={key} value={key}>{passes[key]}</option>)}</select></label>
           <div className="model-setting-heading"><strong>多通道效果预览</strong></div>
           <ModelPassPicker options={passOptions} selected={breakdownPasses} change={setPassOptions} />
           <div className="model-setting-heading"><strong>渲染特性</strong></div>
+          <label className="model-check"><input type="checkbox" checked={doubleSided} onChange={event => setDoubleSided(event.target.checked)} />双面显示</label>
+          <label className="model-check"><input type="checkbox" checked={pass === 'wireframe'} disabled={isBreakdown}
+            onChange={event => setPass(event.target.checked ? 'wireframe' : 'shaded')} />显示线框</label>
+          <label className="model-check"><input type="checkbox" checked={pass === 'uv'} disabled={isBreakdown}
+            onChange={event => setPass(event.target.checked ? 'uv' : 'shaded')} />UV 棋盘检查</label>
           <label className="model-check"><input type="checkbox" checked={reflections && projection === 'perspective'}
             disabled={isBreakdown || pass !== 'shaded' || projection === 'orthographic'}
             onChange={event => setReflections(event.target.checked)} />屏幕空间反射</label>
@@ -805,20 +816,23 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
                 min={0} max={100} step={1} value={comparisonLevel} change={setComparisonLevel} />}
             </>}
           </div>}
-          {!toolsVisible && <button className="plain" onClick={() => { setSettingsOpen(false); showTools(); }}><Icon name="layers" />模型面板</button>}
+          {!fullscreen && <button className="plain" onClick={() => { setSettingsOpen(false); setSection('tools'); showTools(); }}><Icon name="ruler" />预览工具</button>}
         </div>}
     </div>
     {main && inspector && createPortal(<div className="model-controls" aria-label="3D 查看器设置">
         <div className="model-tabs" aria-label="3D 查看器面板">{sections.map(([key, label, icon]) => <button className="plain" key={key}
           aria-pressed={section === key} onClick={() => setSection(key)}><Icon name={icon} />{label}</button>)}</div>
         <div className="model-settings" hidden={section !== 'meshes'}><MeshControls key={version.id} scene={main} index={meshIndex} select={selectMesh}
+          showMaterial={index => { setMaterialIndex(index); setSection('materials'); }}
+          rotateModel={axis => { main.rotateModel(axis); setMeasurement([]); }}
           highlight={highlightSelection} setHighlight={value => { setHighlightSelection(value); if (!value) main.highlightMesh(); }}
           active={section === 'meshes' && toolsVisible} /></div>
-        <div className="model-settings" hidden={section !== 'materials'}><MaterialControls key={version.id} scene={main}
+        <div className="model-settings" hidden={section !== 'materials'}><MaterialControls key={version.id} scene={main} theme={theme} index={materialIndex} select={setMaterialIndex}
           active={section === 'materials' && toolsVisible} edited={() => setEdited(true)} />
           {save && edited && <button className="primary" disabled={saving} onClick={() => void saveMaterialVersion()}>保存材质为新版本</button>}
         </div>
         <div className="model-settings" hidden={section !== 'lighting'}><LightControls key={version.id} targets={targets} /></div>
+        <div className="model-settings" hidden={section !== 'tools'}><ModelInspectionTools key={version.id} scene={main} version={version} snapshot={snapshot} /></div>
     </div>, inspector)}
   </div>;
 }

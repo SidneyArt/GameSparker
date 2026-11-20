@@ -6,6 +6,7 @@ import { flushSync } from 'react-dom';
 const paths = {
   image: 'M3 3h18v18H3z M3 17l5-6 4 4 4-7 5 9 M8 7h.01',
   camera: 'M3 7h4l2-3h6l2 3h4v13H3z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
+  ruler: 'm3 15 12-12 6 6L9 21z M12 6l3 3 M9 9l2 2 M6 12l3 3',
   home: 'M2.5 11.5 12 3l9.5 8.5 M5.5 9.5V21h5v-6h3v6h5V9.5',
   channelStrips: 'M2 5l8 14 M8 5l8 14 M14 5l8 14',
   document: 'M5 3h9l5 5v13H5z M14 3v5h5 M8 12h8 M8 16h6',
