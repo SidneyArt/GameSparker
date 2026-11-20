@@ -1,4 +1,4 @@
-import { isValidElement } from 'react';
+import { isValidElement, memo } from 'react';
 import type { ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import type { Components } from 'react-markdown';
@@ -19,6 +19,6 @@ const components: Components = {
   img: ({ alt }) => alt ? <span>{alt}</span> : null,
 };
 
-export default function AgentMarkdown({ answer }: { answer: string }) {
+export default memo(function AgentMarkdown({ answer }: { answer: string }) {
   return <Markdown skipHtml remarkPlugins={[remarkGfm]} components={components}>{answer}</Markdown>;
-}
+});

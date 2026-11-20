@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { iconTemplate, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes } from '../shared/contracts.ts';
-import type { AgentRun, Capabilities, CodexPreferences, Conversation, ConversationQuote, ImageTask, MarkdownQuote, Project, Reference, Runner, Version, WorkspaceAction } from '../shared/contracts.ts';
+import type { AgentProgress, AgentRun, Capabilities, CodexPreferences, Conversation, ConversationQuote, ImageTask, MarkdownQuote, Project, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
 import { AttachmentChip, encodeAttachment, isAttachmentImage } from './agent-attachment.tsx';
 import type { DraftAttachment } from './agent-attachment.tsx';
@@ -108,6 +108,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const [codexModel, setCodexModel] = useState<string | null>(null);
   const [codexPreferences, setCodexPreferences] = useState<CodexPreferences | null>(null);
   const [draft, setDraft] = useState('');
+  const [editing, setEditing] = useState<{ runId: string; prompt: string; requestId?: string; error?: string }>();
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const [quotes, setQuotes] = useState<DraftConversationQuote[]>([]);
   const [imageTask, setImageTask] = useState<ImageTask | null>(null);
@@ -129,6 +130,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const runHighlight = useRef<Animation | undefined>(undefined);
   const archiveSummary = useRef<HTMLElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
   const attachmentPicker = useRef<HTMLInputElement>(null);
   const conversationRevision = useRef(0);
   const workspaceAction = useRef(onWorkspaceAction);
@@ -136,6 +138,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   workspaceAction.current = onWorkspaceAction;
   const endpoint = `/projects/${project.id}`;
   const activeId = runs.find(active)?.id;
+  const latestRun = runs.at(-1);
   const templateOpen = imageTask !== null;
   const imageCapability = imageTask?.backend === 'local' ? caps?.localImage : caps?.codexImage;
   const imageReferences = references.filter(ref => imageMimes.includes(ref.version.mime));
@@ -301,15 +304,29 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
 
   useEffect(() => {
     if (!activeId) return;
-    const source = new EventSource(`/api${endpoint}/runs/${activeId}/events`);
+    const runId = activeId;
+    const source = new EventSource(`/api${endpoint}/runs/${runId}/events`);
+    function applyTools(tools: ToolEvent[], offset = 0) {
+      const seen = applied.current;
+      const count = seen?.runId === runId ? seen.count : 0;
+      applied.current = { runId, count: Math.max(count, offset + tools.length) };
+      for (const item of tools.slice(Math.max(0, count - offset))) if (item.action) workspaceAction.current(item.action);
+    }
     source.onmessage = event => {
       const next = JSON.parse(event.data) as AgentRun;
-      setRuns(rows => rows.map(item => item.id === next.id ? next : item));
-      const count = applied.current?.runId === next.id ? applied.current.count : 0;
-      applied.current = { runId: next.id, count: next.tools.length };
-      for (const item of next.tools.slice(count)) if (item.action) workspaceAction.current(item.action);
+      setRuns(rows => rows.map(item => item.id === next.id && (active(item) || !active(next)) ? next : item));
+      applyTools(next.tools);
       if (!active(next)) source.close();
     };
+    source.addEventListener('progress', event => {
+      const { delta, tools, answerOffset, toolOffset } = JSON.parse((event as MessageEvent<string>).data) as AgentProgress;
+      setRuns(rows => rows.map(item => item.id !== runId || !active(item) ? item : {
+        ...item, status: 'running',
+        answer: delta ? item.answer.slice(0, answerOffset) + delta : item.answer,
+        tools: tools.length ? [...item.tools.slice(0, toolOffset), ...tools] : item.tools,
+      }));
+      if (tools.length) applyTools(tools, toolOffset);
+    });
     return () => source.close();
   }, [activeId, endpoint]);
 
@@ -327,6 +344,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       atLatest.current = true; setJumpVisible(false);
       setRunner(item.runner); setCodexModel(item.codexModel ?? null); setCodexPreferences(item.codexPreferences ?? null);
       setRuns([]);
+      setEditing(undefined);
       if (!keepDraft) { setDraft(item.draft); setImageTask(null); setCandidateDraft(undefined); setAttachments([]); setQuotes([]); }
     }
     setConversation(item); setHistory(false);
@@ -381,7 +399,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }
   async function send() {
     const prompt = draft.trim();
-    if (!prompt || disabled || activeId || missingReference || tooManyReferences || (imageTask && imageCapability?.available === false)) return;
+    if (!prompt || editing || disabled || activeId || missingReference || tooManyReferences || (imageTask && imageCapability?.available === false)) return;
     setBusy(true); setError('');
     try {
       const files = await Promise.all(outgoingAttachments.map(encodeAttachment));
@@ -468,10 +486,36 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   function showImage(preview: CandidatePreview) {
     setImagePreview(candidateDraft?.runId === preview.runId ? candidateDraft : preview);
   }
-  function editPrompt(prompt: string) {
-    setDraft(current => current.trim() && current !== prompt ? [current, prompt].join('\n\n').slice(0, 8000) : prompt);
-    setImageTask(null);
-    requestAnimationFrame(() => composerInput.current?.focus());
+  function editPrompt(run: AgentRun) {
+    cancelRunJump();
+    atLatest.current = false;
+    setEditing({ runId: run.id, prompt: run.prompt });
+  }
+
+  function cancelEdit() {
+    if (busy) return;
+    setEditing(undefined);
+    requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }));
+  }
+
+  async function resendEdit() {
+    if (!editing || !conversation || disabled || activeId || latestRun?.id !== editing.runId || latestRun.conversationId !== conversation.id) return;
+    const prompt = editing.prompt.trim();
+    if (!prompt) return;
+    const { runId } = editing;
+    const id = editing.requestId ?? operationId();
+    setEditing({ ...editing, requestId: id, error: undefined });
+    setBusy(true); setError('');
+    try {
+      const next = await api<AgentRun>(`${endpoint}/conversations/${conversation.id}/runs/${runId}/edit`, json('POST', { id, prompt }));
+      cancelRunJump();
+      atLatest.current = true; setJumpVisible(false);
+      setRuns(rows => rows.map(run => run.id === runId ? next : run));
+      setEditing(undefined);
+      void loadConversations().catch(() => {});
+    } catch (cause) {
+      setEditing(current => current?.runId === runId ? { ...current, error: describeError(cause) } : current);
+    } finally { setBusy(false); }
   }
 
   function conversationRow(item: Conversation) {
@@ -558,7 +602,21 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       {loading && <small className="agent-loading" role="status">正在读取会话…</small>}
       {runs.map(run => <article className="run" key={run.id} data-agent-run={run.id}>
         <div className="agent-user-turn">
-        <div className="user-message"><p data-quote-role="user">{run.prompt}</p>
+        <div className="user-message" data-editing={editing?.runId === run.id || undefined}>
+          {editing?.runId === run.id ? <form className="agent-message-editor" onSubmit={event => { event.preventDefault(); void resendEdit(); }}>
+            <textarea aria-label="编辑消息" autoFocus maxLength={8000} value={editing.prompt} disabled={disabled}
+              onChange={event => setEditing({ runId: run.id, prompt: event.currentTarget.value })}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === 'Escape') { event.preventDefault(); cancelEdit(); }
+                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void resendEdit(); }
+              }} />
+            {editing.error && <p className="error" role="alert">{editing.error}</p>}
+            <div className="row agent-edit-actions">
+              <button type="button" disabled={busy} onClick={cancelEdit}>取消</button>
+              <button type="submit" className="primary" disabled={disabled || !editing.prompt.trim()}>重新发送</button>
+            </div>
+          </form> : <p data-quote-role="user">{run.prompt}</p>}
           {run.references.some(ref => !ref.candidateRunId) && <div className="agent-sent-assets">{run.references.filter(ref => !ref.candidateRunId).map(ref =>
             ref.external ? <a className="button attachment-download" key={ref.versionId} href={ref.version.fileUrl} download={ref.name}
               title={'下载附件 ' + ref.name}>
@@ -580,15 +638,17 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div>
         <div className="agent-message-actions">
           <AgentCopy text={run.prompt} label="复制" />
-          <button className="plain-icon" aria-label="编辑" title="编辑" disabled={disabled || Boolean(activeId)}
-            onClick={() => editPrompt(run.prompt)}><Icon name="edit" /></button>
+          {run === latestRun && run.conversationId === conversation?.id && writable && !conversation.archived && !editing &&
+            <button ref={editButton} type="button" className="plain-icon" aria-label="编辑" title="编辑" disabled={disabled || Boolean(activeId)}
+              onClick={() => editPrompt(run)}><Icon name="edit" /></button>}
         </div>
         </div>
         <div className="assistant-message"><header><Icon name="spark" /><strong>{run.imageTask ? imageBackends[run.imageTask.backend] : runnerNames[run.runner]}</strong>
           {run.model && <small>{run.model}</small>}</header>
           <RunActivity run={run} />
           {run.answer && <div className="agent-answer" data-quote-role="assistant">
-            <Suspense fallback={<p className="preserve">{run.answer}</p>}><AgentMarkdown answer={run.answer} /></Suspense>
+            {active(run) ? <p>{run.answer}</p>
+              : <Suspense fallback={<p className="preserve">{run.answer}</p>}><AgentMarkdown answer={run.answer} /></Suspense>}
           </div>}
           {run.error && <p className="error" role="alert">{run.error}</p>}
           {run.imageGeneration && !run.candidate && <a className="original-image" href={run.imageGeneration.original.fileUrl} target="_blank" rel="noreferrer">
@@ -743,7 +803,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div>
           {activeId ? <button className="agent-send agent-stop" aria-label="停止" title="停止任务" onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeId}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}><Icon name="square" /></button>
             : <button className={imageTask ? 'agent-send agent-create' : 'agent-send'} aria-label={imageTask ? '开始创作' : '发送 Agent 需求'} title="发送 · Enter"
-              disabled={disabled || !draft.trim() || missingReference || tooManyReferences || Boolean(imageTask && imageCapability?.available === false)} onClick={() => void send()}>
+              disabled={disabled || Boolean(editing) || !draft.trim() || missingReference || tooManyReferences || Boolean(imageTask && imageCapability?.available === false)} onClick={() => void send()}>
               <Icon name={imageTask ? 'spark' : 'up'} />{imageTask && '开始创作'}
             </button>}
       </div>

@@ -10,7 +10,7 @@ import staticFiles from '@fastify/static';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { protect, requireProject } from './access.ts';
-import { AgentWorker, createConversation, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
+import { AgentWorker, createConversation, editLatestRun, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
 import { agentAttachmentsSchema, readRunAttachment } from './agent-attachments.ts';
 import { AgentSettings, agentConnectionSchema, imageConnectionSchema, modelProbeSchema, semanticConnectionSchema, visionConnectionSchema } from './agent-settings.ts';
 import { asepriteImage, asepriteInfo } from './aseprite.ts';
@@ -32,7 +32,7 @@ import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialPackageBytes, trialStatus, trialUploadBytes } from './trial-budget.ts';
 import { exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes } from '../shared/contracts.ts';
-import type { Capabilities, Capability, Role, Setup } from '../shared/contracts.ts';
+import type { AgentProgress, AgentRun, Capabilities, Capability, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 
 const defaults = readConfig(process.env);
@@ -527,6 +527,12 @@ app.post(conversations + '/:conversationId/runs', { bodyLimit: Math.ceil(maxAgen
   return reply.code(202).send(await enqueueRun(db, id, request.login, idParam(request, 'conversationId'), input.id, input.prompt,
     input.references, input.imageTask, config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes));
 });
+app.post(conversations + '/:conversationId/runs/:runId/edit', async (request, reply) => {
+  const { id } = await project(request, 'owner');
+  const input = z.object({ id: identifier, prompt: text(8000) }).parse(request.body);
+  return reply.code(202).send(await editLatestRun(db, id, request.login, idParam(request, 'conversationId').toLowerCase(),
+    idParam(request, 'runId').toLowerCase(), input.id.toLowerCase(), input.prompt, config, agentSettings));
+});
 const runPath = '/api/projects/:projectId/runs/:runId';
 app.get(runPath, async request => getRun(db, (await project(request)).id, request.login, idParam(request, 'runId')));
 app.get(runPath + '/attachments/:attachmentId', async (request, reply) => {
@@ -544,21 +550,42 @@ app.get(runPath + '/events', async (request, reply) => {
   const { id } = await project(request);
   let run = await getRun(db, id, request.login, idParam(request, 'runId'));
   const abort = new AbortController();
-  reply.raw.once('close', () => abort.abort());
+  const response = reply.raw;
+  response.once('close', () => abort.abort());
   reply.hijack();
-  reply.raw.writeHead(200, { 'Content-Type': 'text/event-stream;charset=utf-8', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
+  response.writeHead(200, { 'Content-Type': 'text/event-stream;charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
+  response.flushHeaders();
+  let answerOffset = 0, toolOffset = 0;
+  const running = () => run.status === 'queued' || run.status === 'running';
+  function writeProgress(output: Pick<AgentRun, 'answer' | 'tools'>) {
+    if (abort.signal.aborted || response.writableNeedDrain || !running()) return;
+    const delta = output.answer.slice(answerOffset), tools = output.tools.slice(toolOffset);
+    if (!delta && !tools.length) return;
+    const progress: AgentProgress = { answerOffset, delta, toolOffset, tools };
+    response.write(`event: progress\ndata: ${JSON.stringify(progress)}\n\n`);
+    answerOffset = output.answer.length;
+    toolOffset = output.tools.length;
+  }
+  const unsubscribe = agents.subscribe(run.id, writeProgress);
   let previous = '';
   try {
     while (!abort.signal.aborted) {
-      const snapshot = JSON.stringify(run);
-      if (previous !== snapshot) reply.raw.write(`data: ${snapshot}\n\n`);
-      previous = snapshot;
-      if (!['queued', 'running'].includes(run.status)) break;
+      const output = running() ? agents.output(run.id) : undefined;
+      if (output && previous) writeProgress(output);
+      const current = output ? { ...run, status: 'running', ...output } : run;
+      const snapshot = JSON.stringify(current);
+      if (previous !== snapshot && !response.writableNeedDrain) {
+        response.write(`data: ${snapshot}\n\n`);
+        previous = snapshot;
+        answerOffset = current.answer.length;
+        toolOffset = current.tools.length;
+      }
+      if (!running() && previous === snapshot) break;
       await delay(420, null, { signal: abort.signal });
       run = await getRun(db, id, request.login, run.id);
     }
   } catch (error) { if (!abort.signal.aborted) report(error); }
-  finally { reply.raw.end(); }
+  finally { unsubscribe(); response.end(); }
 });
 app.post(runPath + '/cancel', async request => {
   const { id } = await project(request, 'owner');

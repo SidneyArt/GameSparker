@@ -42,7 +42,7 @@ export async function prepareAttachments(input: AttachmentInput, projectId: stri
 export async function readRunAttachment(db: Executor, runId: string, ref: ReferenceSnapshot) {
   if (!ref.external) throw new AppError(404, '找不到本轮附件。');
   const row = (await db.query<{ content: Buffer }>(
-    'SELECT content FROM agent_run_attachments WHERE run_id=$1 AND id=$2', [runId, ref.versionId])).rows[0];
+    'SELECT content FROM agent_run_attachments WHERE run_id=$1 AND id=$2', [ref.attachmentRunId ?? runId, ref.versionId])).rows[0];
   if (!row) throw new AppError(404, '找不到本轮附件。');
   return row.content;
 }

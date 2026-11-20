@@ -210,7 +210,9 @@ ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_thread text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS fork_run_id uuid REFERENCES agent_runs(id) ON DELETE SET NULL;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS checkpoint jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS metrics jsonb;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS supersedes_run_id uuid REFERENCES agent_runs(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS agent_runs_by_conversation ON agent_runs(conversation_id, created_at, id);
+CREATE UNIQUE INDEX IF NOT EXISTS agent_runs_supersedes ON agent_runs(supersedes_run_id) WHERE supersedes_run_id IS NOT NULL;
 
 DO $$
 DECLARE

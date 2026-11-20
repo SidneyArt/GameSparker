@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { RefObject } from 'react';
+import type { CSSProperties, RefObject } from 'react';
 import type { AgentRun } from '../shared/contracts.ts';
 
 function summary(prompt: string) {
@@ -13,7 +13,8 @@ export function AgentMessageRail({ runs, scroll, jump }: {
   const rail = useRef<HTMLDivElement>(null);
   const jumpedTo = useRef<number | undefined>(undefined);
   const [current, setCurrent] = useState(runs.at(-1)?.id);
-  const [preview, setPreview] = useState<{ text: string; top: number }>();
+  const [preview, setPreview] = useState<{ index: number; text: string; top: number }>();
+  const latestId = runs.at(-1)?.id;
 
   useEffect(() => {
     const box = scroll.current;
@@ -46,7 +47,7 @@ export function AgentMessageRail({ runs, scroll, jump }: {
     box.addEventListener('scroll', schedule, { passive: true });
     schedule();
     return () => { cancelAnimationFrame(frame); resize.disconnect(); box.removeEventListener('scroll', schedule); };
-  }, [scroll, runs.length]);
+  }, [scroll, runs.length, latestId]);
 
   useEffect(() => {
     const strip = rail.current;
@@ -57,9 +58,9 @@ export function AgentMessageRail({ runs, scroll, jump }: {
     else if (tick.bottom > rect.bottom) strip.scrollTop += tick.bottom - rect.bottom;
   }, [current]);
 
-  function previewAt(button: HTMLButtonElement, text: string) {
+  function previewAt(button: HTMLButtonElement, index: number, text: string) {
     const box = button.closest('nav')!.getBoundingClientRect(), tick = button.getBoundingClientRect();
-    setPreview({ text, top: tick.top + tick.height / 2 - box.top });
+    setPreview({ index, text, top: tick.top + tick.height / 2 - box.top });
   }
 
   return <nav className="agent-message-rail" aria-label="消息导航" onMouseLeave={() => setPreview(undefined)}>
@@ -67,9 +68,12 @@ export function AgentMessageRail({ runs, scroll, jump }: {
       {runs.map((run, index) => {
         const label = summary(run.prompt);
         const selected = run.id === current || (!current && index === runs.length - 1);
+        const distance = preview ? Math.abs(index - preview.index) : Infinity;
+        const influence = distance <= 4 ? Math.exp(-(distance ** 2) / 4.5) : 0;
+        const style = influence ? { '--tick-scale': .45 + .55 * influence, '--tick-opacity': .4 + .6 * influence } as CSSProperties : undefined;
         return <button type="button" key={run.id} aria-label={`第 ${index + 1} 轮 ${label}`}
-          aria-current={selected ? 'location' : undefined} tabIndex={selected ? 0 : -1}
-          onMouseEnter={event => previewAt(event.currentTarget, label)} onFocus={event => previewAt(event.currentTarget, label)}
+          aria-current={selected ? 'location' : undefined} tabIndex={selected ? 0 : -1} style={style}
+          onMouseEnter={event => previewAt(event.currentTarget, index, label)} onFocus={event => previewAt(event.currentTarget, index, label)}
           onBlur={() => setPreview(undefined)} onKeyDown={event => {
             const buttons = rail.current?.querySelectorAll('button');
             const target = event.key === 'Home' ? 0 : event.key === 'End' ? runs.length - 1
