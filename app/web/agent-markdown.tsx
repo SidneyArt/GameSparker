@@ -1,4 +1,4 @@
-import { isValidElement, memo } from 'react';
+import { isValidElement, memo, useDeferredValue, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import type { Components } from 'react-markdown';
@@ -20,5 +20,6 @@ const components: Components = {
 };
 
 export default memo(function AgentMarkdown({ answer }: { answer: string }) {
-  return <Markdown skipHtml remarkPlugins={[remarkGfm]} components={components}>{answer}</Markdown>;
+  const content = useDeferredValue(answer);
+  return useMemo(() => <Markdown skipHtml remarkPlugins={[remarkGfm]} components={components}>{content}</Markdown>, [content]);
 });
