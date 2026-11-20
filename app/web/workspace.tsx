@@ -93,7 +93,6 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const [directoryCollapsed, setDirectoryCollapsed] = useState(false);
   const [scopeHighlight, setScopeHighlight] = useState(0);
   const [detailsDrawer, setDetailsDrawer] = useState(false);
-  const [resizing, setResizing] = useState(false);
   const [agentWidth, setAgentWidth] = useState(() => loadWidth('agent'));
   const [directoryWidth, setDirectoryWidth] = useState(() => loadWidth('directory'));
   const [detailWidth, setDetailWidth] = useState(() => loadWidth('details'));
@@ -579,8 +578,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const showBackdrop = otherDrawerVisible || (detailCompact && detailsVisible);
   const shellClasses = ['workspace', trial && 'trial-workspace',
     agentDocked && 'agent-docked', agentVisible && 'agent-visible', detailsDocked && 'details-docked',
-    detailsVisible && 'details-visible', directoryInline && 'directory-inline', directoryDocked && 'directory-docked', directoryVisible && 'directory-visible',
-    resizing && 'panel-resizing'].filter(Boolean).join(' ');
+    detailsVisible && 'details-visible', directoryInline && 'directory-inline', directoryDocked && 'directory-docked', directoryVisible && 'directory-visible'].filter(Boolean).join(' ');
   const notices = <>
     {error && !packageImport && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
     {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
@@ -662,7 +660,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       selected={selected} onReference={attachRef}
       hidden={!agentVisible} history={history} setHistory={setHistory} readOnly={readOnly} trial={Boolean(trial)}
       resizer={agentDocked && <PanelResize side="agent" width={agentSize} min={280} max={maxAgent}
-        update={setAgentWidth} commit={width => storeWidth('agent', width)} onDragging={setResizing} />}
+        commit={width => { setAgentWidth(width); storeWidth('agent', width); }} />}
       onRemove={id => setRefs(items => items.filter(item => item.versionId !== id))}
       onRemoveMarkdownQuote={quote => setMarkdownQuote(current => current === quote ? undefined : current)} onInspect={ref => open(ref, true, 'comments')}
       onSaved={ref => { void refresh().then(() => open(ref, true, 'versions')); }} folder={folder ?? ''} suggestion={suggestion}
@@ -681,7 +679,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         onFolderAdd={async path => { await api(prefix + '/folders', json('POST', { folder: path })); await refresh(); }}
         onTagAdd={() => newDialog('tags')} onTag={quickTag} />
       {directoryDocked && <PanelResize side="directory" width={directorySize} min={180} max={maxDirectory}
-        update={setDirectoryWidth} commit={width => storeWidth('directory', width)} onDragging={setResizing} collapse={collapseDirectory} />}
+        commit={width => { setDirectoryWidth(width); storeWidth('directory', width); }} collapse={collapseDirectory} />}
       <button ref={directoryToggle} type="button" className="directory-toggle" aria-label={directoryVisible ? '收起目录' : '展开目录'}
         title={directoryVisible ? '收起目录' : '展开目录'} aria-controls="asset-directory" aria-expanded={directoryVisible}
         inert={agentCompact && agentDrawer} onClick={directoryVisible ? collapseDirectory : expandDirectory}>
@@ -861,7 +859,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       </div>
       </div>
       {detailsDocked && <PanelResize side="details" width={detailSize} min={280} max={maxDetail}
-        update={setDetailWidth} commit={width => storeWidth('details', width)} onDragging={setResizing} />}
+        commit={width => { setDetailWidth(width); storeWidth('details', width); }} />}
     </aside>
     </section>
     <button className="workspace-backdrop" aria-label="关闭浮动面板" data-visible={showBackdrop} inert={!showBackdrop}
