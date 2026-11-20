@@ -7,7 +7,7 @@ import type { Version } from '../shared/contracts.ts';
 import { describeError } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
 import { ModelPassPicker } from './model-pass-picker.tsx';
-import { breakdownTilt, defaultModelFov, loadModel, ModelScene, passes } from './model-scene.ts';
+import { breakdownTilt, channelBoundary, defaultModelFov, loadModel, ModelScene, passes } from './model-scene.ts';
 import type { MaterialSlot, ModelMesh, ModelPass, ModelProjection, Surface } from './model-scene.ts';
 
 const passKeys = Object.keys(passes) as ModelPass[];
@@ -292,21 +292,21 @@ function LightControls({ targets }: { targets: ModelScene[] }) {
   const [shadows, setShadows] = useState(false);
   const [hdr, setHdr] = useState<File | string>();
   const [error, setError] = useState('');
-  const [environmentRevision, setEnvironmentRevision] = useState(0);
   useEffect(() => {
     for (const stage of targets) {
       stage.key.intensity = intensity; stage.setLightAngle(angle); stage.ambient.intensity = ambient;
       stage.scene.environmentIntensity = environment; stage.rotateEnvironment(rotation);
-      stage.showEnvironment(background, canvasColor); stage.renderer.shadowMap.enabled = shadows;
+      stage.showEnvironment(background, canvasColor, typeof hdr === 'string' ? `/hdri/${hdr}.jpg` : undefined);
+      stage.renderer.shadowMap.enabled = shadows;
       stage.requestRender();
     }
-  }, [targets, intensity, angle, ambient, environment, rotation, background, canvasColor, shadows, environmentRevision]);
+  }, [targets, intensity, angle, ambient, environment, rotation, background, canvasColor, shadows, hdr]);
   useEffect(() => {
     let current = true;
     const source = typeof hdr === 'string' ? `/hdri/${hdr}.hdr` : hdr;
-    void Promise.all(targets.map(stage => stage.setEnvironment(source))).then(() => {
-      if (current) setEnvironmentRevision(revision => revision + 1);
-    }).catch(cause => { if (current) setError(describeError(cause)); });
+    void Promise.all(targets.map(stage => stage.setEnvironment(source))).catch(cause => {
+      if (current) setError(describeError(cause));
+    });
     return () => { current = false; };
   }, [targets, hdr]);
   function load(file?: File) {
@@ -542,7 +542,7 @@ function Orientation({ scene, stopRotation, resetCamera }: { scene: ModelScene; 
 
 function ChannelStrips({ active }: { active: ModelPass[] }) {
   return <div className="model-passes" aria-hidden="true" style={{ '--model-slice-tilt': breakdownTilt + 'deg' } as CSSProperties}>{active.map((key, index) =>
-    <div key={key} className="model-slice" style={{ left: index / active.length * 100 + '%' }}><span>{passes[key]}</span></div>)}</div>;
+    <div key={key} className="model-slice" style={{ left: channelBoundary(index, active.length) * 100 + '%' }}><span>{passes[key]}</span></div>)}</div>;
 }
 
 const topologyLabels = ['顶点', '边', '面', '三角面', 'UV'];

@@ -25,6 +25,8 @@ export type ModelMesh = THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.
 export type MaterialSlot = 'map' | 'normalMap' | 'roughnessMap' | 'metalnessMap' | 'emissiveMap' | 'alphaMap' | 'aoMap';
 export type Surface = THREE.MeshStandardMaterial;
 export const breakdownTilt = 12;
+// Each selected pass ends at a labeled divider. The final strip shows the current material view.
+export function channelBoundary(index: number, count: number) { return (index + 1) / (count + 1); }
 type DetailNormal = { base: THREE.Texture | null; detail: ImageBitmap; strength: number };
 
 export async function loadModel(version: Pick<Version, 'fileUrl' | 'mime'>, signal: AbortSignal) {
@@ -141,6 +143,9 @@ export class ModelScene {
     stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
   }));
   private environment?: THREE.DataTexture;
+  private panorama?: THREE.Texture;
+  private panoramaUrl?: string;
+  private backgroundVisible = false;
   private observer: ResizeObserver;
   private frame?: number;
   private previous = 0;
@@ -384,22 +389,38 @@ export class ModelScene {
       return response.arrayBuffer();
     }) : await source?.arrayBuffer();
     if (this.disposed || request !== this.environmentRequest) return;
-    const texture = buffer ? new HDRLoader().parse(buffer) : undefined;
-    const next = texture && new THREE.DataTexture(texture.data, texture.width, texture.height, THREE.RGBAFormat, texture.type);
-    if (next) {
-      next.mapping = THREE.EquirectangularReflectionMapping;
-      next.needsUpdate = true;
-      next.colorSpace = THREE.LinearSRGBColorSpace;
-    }
+    const next = buffer ? new HDRLoader().createDataTexture(buffer) : undefined;
+    if (next) next.mapping = THREE.EquirectangularReflectionMapping;
     this.environment?.dispose();
     this.environment = next;
     this.scene.environment = next ?? this.defaultEnv.texture;
-    this.requestRender();
+    this.updateBackground();
   }
 
-  showEnvironment(visible: boolean, background = '#313641') {
+  showEnvironment(visible: boolean, background = '#313641', panoramaUrl?: string) {
     this.defaultBackground.set(background);
-    this.scene.background = visible && this.environment ? this.environment : this.defaultBackground;
+    this.backgroundVisible = visible;
+    const url = visible ? panoramaUrl : undefined;
+    if (url !== this.panoramaUrl) {
+      this.panoramaUrl = url;
+      this.panorama?.dispose();
+      this.panorama = undefined;
+      if (url) {
+        const texture = new THREE.TextureLoader().load(url, () => {
+          if (!this.disposed && this.panorama === texture) this.updateBackground();
+        });
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.mapping = THREE.EquirectangularReflectionMapping;
+        this.panorama = texture;
+      }
+    }
+    this.updateBackground();
+  }
+
+  private updateBackground() {
+    const texture = this.panorama?.image ? this.panorama : this.environment;
+    this.scene.background = this.backgroundVisible && texture ? texture : this.defaultBackground;
+    this.requestRender();
   }
   rotateEnvironment(degrees: number) { this.scene.environmentRotation.y = this.scene.backgroundRotation.y = THREE.MathUtils.degToRad(degrees); }
 
@@ -701,12 +722,12 @@ export class ModelScene {
         renderer.render(this.sliceScene, this.camera);
         this.renderModel(pass, true);
       };
-      const sweepEdge = 1 + overhang + offset;
-      if (this.reveal < 1) paint(this.pass, sweepEdge, 2 + overhang);
+      const boundary = (index: number) => channelBoundary(index, passes.length) + overhang + offset;
+      const sweepEdge = boundary(passes.length - 1);
+      paint(this.pass, sweepEdge, 2 + overhang);
       for (const [index, pass] of passes.entries()) {
-        const start = index === 0 ? -1 - overhang : index / passes.length + offset;
-        const end = index === passes.length - 1 ? sweepEdge : (index + 1) / passes.length + offset;
-        paint(pass, start, end);
+        const start = index === 0 ? -1 - overhang : boundary(index - 1);
+        paint(pass, start, boundary(index));
       }
     } finally {
       renderer.setScissorTest(false);
@@ -802,6 +823,7 @@ export class ModelScene {
     this.ssr?.output.dispose();
     this.ssr?.composer.dispose();
     this.environment?.dispose();
+    this.panorama?.dispose();
     this.uvTexture.dispose();
     this.matcap.dispose();
     this.sliceMask.geometry.dispose();
