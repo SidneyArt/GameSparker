@@ -10,7 +10,7 @@ import type { ComposerReference, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { MediaPreview } from './media-preview.tsx';
 import { MediaThumbnail } from './media-thumbnail.tsx';
-import { SearchControls, SemanticSearchSummary, useSemanticSearch } from './semantic-search.tsx';
+import { SearchControls, SemanticSearchCriteria, SemanticSearchSummary, useSemanticSearch } from './semantic-search.tsx';
 import type { SearchImage } from './semantic-search.tsx';
 import { VersionFoldersDialog } from './version-folders.tsx';
 import { Deliveries, Reviews } from './project-panels.tsx';
@@ -720,13 +720,15 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selectedReferences}
         directoryVisible={directoryVisible} onOpenDirectory={() => { expandDirectory(); setScopeHighlight(value => value + 1); }}
         assets={visible} pending={palettePending} semanticActive={semanticSearch.active} semanticPending={semanticSearch.pending}
-        failures={paletteFailures} tags={gallery.tags} query={semantic ? '' : query} clearQuery={() => setQuery('')}
+        failures={paletteFailures} tags={gallery.tags} query={semantic ? '' : query}
+        searchCriteria={semanticSearch.active ? <SemanticSearchCriteria text={query} image={searchImage}
+          onClearText={() => setQuery('')} onClearImage={() => setSearchImage(undefined)} /> : undefined}
+        clearSearch={() => { setQuery(''); setSearchImage(undefined); }}
         filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder}
         onPick={pick} onSelect={selectAssets} onClearSelection={() => select()} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
         scrollRef={assetScroll} notices={<>
-          {semantic && <SemanticSearchSummary search={semanticSearch} kind={searchKind} scopeLabel={folder === null ? scopeNames[scope] : folder || '项目根目录'}
-            text={query} image={searchImage} count={visible.length} matchingColor={palettePending}
-            onClearText={() => setQuery('')} onClearImage={() => setSearchImage(undefined)}
+          {semantic && <SemanticSearchSummary search={semanticSearch} scopeLabel={folder === null ? scopeNames[scope] : folder || '项目根目录'}
+            count={visible.length} matchingColor={palettePending}
             onRetry={() => setSearchRetry(value => value + 1)} onSettings={settings} />}
           {notices}
         </>} />}

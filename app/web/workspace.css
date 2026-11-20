@@ -633,13 +633,24 @@
 .size-fields label { display: grid; gap: 3px; }
 .size-fields button { grid-column: 1 / -1; }
 .view-mode button { display: inline-flex; align-items: center; gap: 6px; }
-.tag-list, .selected-filters { display: flex; flex-wrap: wrap; gap: 5px; }
-.selected-filters { padding: 6px var(--gutter); border-bottom: 1px solid var(--line); }
-.selected-filters button { display: flex; align-items: center; gap: 5px; min-height: 25px; max-width: 100%; padding: 2px 7px; font-size: 12px; overflow-wrap: anywhere; }
-.selected-filters .filter-chip { border: 1px solid var(--line); border-radius: 999px; padding-inline: 8px; text-align: start; }
-.selected-filters .filter-chip .filter-swatch { flex: none; }
-.selected-filters .icon { width: 12px; height: 12px; }
-.selected-filters .clear-filters { background: transparent; color: var(--muted); margin-left: auto; }
+.tag-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.selected-filters {
+  display: flex; align-items: center; gap: 8px; flex: none; min-width: 0;
+  padding: 5px var(--gutter); border-bottom: 1px solid var(--line);
+}
+.filter-chip-list {
+  display: flex; align-items: center; flex: 1; gap: 5px; min-width: 0;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: var(--muted) transparent;
+}
+.filter-chip-list > * { flex: none; }
+.filter-chip-list button:focus-visible { outline-offset: -2px; }
+.selected-filters .filter-chip {
+  display: flex; align-items: center; gap: 5px; min-height: 27px; max-width: 260px; padding: 2px 8px;
+  border: 1px solid var(--line); border-radius: 999px; text-align: start; font-size: 12px;
+}
+.filter-chip .filter-swatch { flex: none; }
+.filter-chip .icon { width: 12px; height: 12px; }
+.selected-filters .clear-filters { flex: none; min-height: 27px; padding: 2px 5px; background: transparent; color: var(--muted); font-size: 12px; }
 .filter-swatch { width: 12px; height: 12px; border-radius: 4px; border: 1px solid #fff4; }
 .asset-selection-summary {
   display: flex; align-items: center; gap: 8px; padding: 3px var(--gutter); border-bottom: 1px solid var(--line);
