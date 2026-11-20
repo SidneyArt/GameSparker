@@ -64,11 +64,17 @@ const paths = {
   box: 'M12 3 3 8v9l9 5 9-5V8z M3 8l9 5 9-5 M12 13v9',
 };
 
-export type IconName = keyof typeof paths;
+const colorWheelColors = ['#e36372', '#d58945', '#b9a03a', '#51a879', '#568cdb', '#a76eca'];
+
+export type IconName = keyof typeof paths | 'colorWheel';
 
 export function Icon({ name, className = '' }: { name: IconName; className?: string }) {
   return <svg className={'icon ' + className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65"
-    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={paths[name]} /></svg>;
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    {name === 'colorWheel' ? colorWheelColors.map((color, index) => <circle key={color} cx="12" cy="12" r="8.75"
+      stroke={color} strokeWidth="3.5" strokeLinecap="butt" pathLength="6" strokeDasharray="1 5"
+      transform={`rotate(${index * 60 - 90} 12 12)`} />) : <path d={paths[name]} />}
+  </svg>;
 }
 
 function watchViewport(notify: () => void) {

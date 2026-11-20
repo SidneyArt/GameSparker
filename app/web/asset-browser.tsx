@@ -279,7 +279,7 @@ interface BrowserProps {
   folder: string | null;
   folders: string[];
   includeSubfolders: boolean;
-  onIncludeSubfolders(value: boolean): void;
+  onIncludeSubfolders?(value: boolean): void;
   selection: ReadonlyMap<string, Reference>;
   location?: { id: string };
   directoryVisible: boolean;
@@ -419,7 +419,7 @@ export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncl
       <div className="library-filter-row">
         <div className="filterbar" role="group" aria-label="资源筛选">
           {filterKeys.filter(key => !hiddenFilters.includes(key)).map(key => <ToolPopover key={key} label={filterNames[key]} title={'按' + filterNames[key] + '筛选'}
-            selected={isActive(filters, key)} icon={key === 'color' ? 'eye' : undefined}>{(close, open) => control(key, close, open)}</ToolPopover>)}
+            selected={isActive(filters, key)} icon={key === 'color' ? 'colorWheel' : undefined}>{(close, open) => control(key, close, open)}</ToolPopover>)}
           <div className="filter-settings">
             <ToolPopover label="" title="筛选设置" icon="settings">{() =>
               <div className="filter-options filter-visibility" role="group" aria-label="显示在工具栏的筛选项">
@@ -434,8 +434,8 @@ export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncl
             }</ToolPopover>
           </div>
         </div>
-        {folder !== null && <label className="folder-recursion" title="显示当前目录及各级子目录中的文件">
-          <span>包含子目录</span>
+        {folder !== null && onIncludeSubfolders && <label className="folder-recursion" title="显示当前目录及各级子目录中的资源">
+          <span>仅展示资源</span>
           <input type="checkbox" role="switch" checked={includeSubfolders} onChange={event => onIncludeSubfolders(event.target.checked)} />
         </label>}
       </div>

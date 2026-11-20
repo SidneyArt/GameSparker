@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -9,6 +9,7 @@ import { agentAttachmentsSchema, prepareAttachments } from '../server/agent-atta
 import { AgentStage, turnPrompt } from '../server/agent-stage.ts';
 import { FileObjects, inspectImage, resizePng } from '../server/files.ts';
 import { hasTransparentMargin, prepareIconPng } from '../server/icon.ts';
+import { inspectMedia } from '../server/media.ts';
 import { iconTemplate } from '../shared/contracts.ts';
 import type { ReferenceSnapshot } from '../shared/contracts.ts';
 
@@ -34,6 +35,52 @@ test('external attachments keep their original bytes and only images reach the i
   assert.equal(await stage.readAttachmentText(inputs[2].id), undefined);
   assert.match(await stage.attachmentContext(), /角色动画约定/);
   await assert.rejects(stage.requestImage({ brief: 'test', versionId: inputs[2].id }), /请选择图片/);
+});
+
+test('mixed library references preserve original files, text and format details', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'gamesparker-library-references-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const files = new FileObjects(join(root, 'objects'));
+  const filenames = ['forest_leaf.png', 'pbr_model_credits.md', 'camp_lantern.glb', 'ember_loop.aseprite', 'forest_rain.wav', 'river_crossing.mp4'];
+  const samples = await Promise.all(filenames.map(async filename => {
+    const bytes = await readFile(new URL(`../examples/${filename}`, import.meta.url));
+    const object = await inspectMedia(bytes, filename);
+    await files.write(object, bytes);
+    const id = randomUUID();
+    const snapshot: ReferenceSnapshot = { assetId: randomUUID(), versionId: id, name: filename, comments: [], version: {
+      ...object, id, filename, ordinal: 1, baseId: null, state: 'published', author: 'test', note: '', createdAt: '', fileUrl: '',
+    } };
+    return { snapshot, bytes };
+  }));
+  const [png, markdown, model, sprite, audio, video] = samples;
+  const references = samples.map(sample => sample.snapshot);
+  const stage = await AgentStage.prepare(join(root, 'run'), references, files);
+  assert.deepEqual(await stage.images(), [{ mimeType: 'image/png', data: png.bytes.toString('base64') }]);
+  for (const sample of samples) assert.deepEqual(await stage.source(sample.snapshot.versionId), sample.bytes);
+  assert.deepEqual(await stage.readAttachmentText(markdown.snapshot.versionId, 8, 20), {
+    text: markdown.bytes.toString('utf8').slice(8, 28), nextOffset: 28,
+  });
+  const context = turnPrompt('查看所选文件', references, 6, [], undefined, await stage.attachmentContext());
+  for (const filename of filenames) assert(context.includes(filename));
+  assert(context.includes('PBR 与骨骼动画样本'));
+  const signal = new AbortController().signal;
+  const modelDetails = await stage.formatDetails(model.snapshot.versionId, signal);
+  assert(modelDetails && 'sceneElements' in modelDetails);
+  assert.match(modelDetails.sceneElements ?? '', /lantern/i);
+  const spriteDetails = await stage.formatDetails(sprite.snapshot.versionId, signal);
+  assert(spriteDetails && 'frameCount' in spriteDetails && (spriteDetails.frameCount ?? 0) > 1);
+  for (const sample of [model, sprite, audio, video]) {
+    assert.equal(await stage.readAttachmentText(sample.snapshot.versionId), undefined);
+    const first = await stage.readAttachmentChunk(sample.snapshot.versionId);
+    assert.equal(first.encoding, 'base64');
+    assert.deepEqual(Buffer.from(first.data, 'base64'), sample.bytes.subarray(0, first.nextOffset));
+    const lastOffset = sample.bytes.length - 5;
+    const last = await stage.readAttachmentChunk(sample.snapshot.versionId, lastOffset);
+    assert.deepEqual(Buffer.from(last.data, 'base64'), sample.bytes.subarray(lastOffset));
+    assert.equal(last.nextOffset, undefined);
+  }
+  await assert.rejects(stage.readAttachmentChunk(randomUUID()), /未授权/);
+  await assert.rejects(stage.requestImage({ brief: '参考模型', versionId: model.snapshot.versionId }), /请选择图片/);
 });
 
 test('icon template clears a matte and verifies the full transparent margins', async () => {

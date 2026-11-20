@@ -422,7 +422,10 @@
 .reference-chip button { display: inline-flex; align-items: center; gap: 4px; min-height: 29px; border-radius: 99px; background: transparent; padding: 2px 5px; font-size: 12px; }
 .reference-chip button:hover { background: #ffffff0e; }
 .reference-name { min-width: 0; }
+.reference-media { display: grid; place-items: center; flex: none; width: 22px; height: 20px; }
+.reference-media .media-placeholder { background: transparent; }
 .reference-chip img { width: 22px; height: 20px; border-radius: 2px; object-fit: contain; image-rendering: pixelated; }
+.reference-media img:is(.model-thumbnail, .video-poster) { image-rendering: auto; }
 .reference-chip .icon { width: 12px; height: 12px; }
 .reference-chip strong { font-weight: 600; color: #aeb7c4; }
 .markdown-quote-chip { gap: 6px; border-radius: 8px; padding-inline-start: 8px; }

@@ -218,6 +218,7 @@ export interface ReferenceSnapshot extends Reference {
 }
 
 export const maxAgentAttachmentBytes = 8 * 1024 ** 2;
+export const maxAgentReferenceBytes = 24 * 1024 ** 2;
 export const maxAgentReferences = 6;
 
 export interface TemporaryAnnotation { text: string; region: Region }
