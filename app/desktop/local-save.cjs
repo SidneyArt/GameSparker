@@ -1,5 +1,6 @@
+const { createHash } = require('node:crypto');
 const { constants, createWriteStream } = require('node:fs');
-const { copyFile, mkdtemp, realpath, rmdir, unlink } = require('node:fs/promises');
+const { copyFile, lstat, mkdtemp, readFile, realpath, rmdir, unlink } = require('node:fs/promises');
 const path = require('node:path');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
@@ -62,25 +63,39 @@ async function saveLocalAsset(stagedFile, directory, original, mime) {
   throw new Error('此目录中同名副本过多，请换一个目录。');
 }
 
-async function saveDownloadedAsset(response, directory, tempRoot) {
+async function matchesLocalAsset(file, sha256) {
+  try {
+    const info = await lstat(file);
+    return info.isFile() && info.size <= maxAssetBytes && createHash('sha256').update(await readFile(file)).digest('hex') === sha256;
+  } catch {
+    return false;
+  }
+}
+
+async function saveDownloadedAsset(response, directory, tempRoot, { imageOnly = true, sha256 } = {}) {
   const mime = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
-  if (!response.ok || !response.body || !Object.hasOwn(imageExtensions, mime)) {
+  const label = imageOnly ? '原图' : '原文件';
+  if (!response.ok || !Object.hasOwn(imageOnly ? imageExtensions : assetExtensions, mime) || (!response.body && mime !== 'text/markdown')) {
     await response.body?.cancel().catch(() => {});
-    throw new Error('无法读取选中版本的原图。');
+    throw new Error('无法读取选中版本的' + label + '。');
   }
   const encoded = /^attachment;\s*filename\*=UTF-8''(\S+)$/i.exec(response.headers.get('content-disposition') ?? '');
   const original = encoded ? decodeURIComponent(encoded[1]) : 'asset';
   const staging = await mkdtemp(path.join(tempRoot, 'gamesparker-save-'));
   const stagedFile = path.join(staging, 'asset');
+  const hash = sha256 && createHash('sha256');
   let bytes = 0;
   const limit = new Transform({ transform(chunk, _encoding, callback) {
     bytes += chunk.length;
-    if (bytes > maxAssetBytes) return callback(new Error('原图超出 24 MiB。'));
+    if (bytes > maxAssetBytes) return callback(new Error(label + '超出 24 MiB。'));
+    hash?.update(chunk);
     callback(null, chunk);
   } });
   try {
-    await pipeline(Readable.fromWeb(response.body), limit, createWriteStream(stagedFile, { flags: 'wx' }));
-    if (bytes === 0) throw new Error('原图内容为空。');
+    const source = response.body ? Readable.fromWeb(response.body) : Readable.from([]);
+    await pipeline(source, limit, createWriteStream(stagedFile, { flags: 'wx' }));
+    if (bytes === 0 && mime !== 'text/markdown') throw new Error(label + '内容为空。');
+    if (hash && hash.digest('hex') !== sha256) throw new Error('下载的文件校验失败。');
     return await saveLocalAsset(stagedFile, directory, original, mime);
   } finally {
     await unlink(stagedFile).catch(() => {});
@@ -88,4 +103,4 @@ async function saveDownloadedAsset(response, directory, tempRoot) {
   }
 }
 
-module.exports = { assetDownloadUrl, assetExtensions, isAssetDownload, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset };
+module.exports = { assetDownloadUrl, assetExtensions, isAssetDownload, matchesLocalAsset, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset };

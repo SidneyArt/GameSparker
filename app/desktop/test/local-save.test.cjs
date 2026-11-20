@@ -1,9 +1,10 @@
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const { mkdtemp, readFile, readdir, realpath, rmdir, unlink, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { assetDownloadUrl, isAssetDownload, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset } = require('../local-save.cjs');
+const { assetDownloadUrl, isAssetDownload, matchesLocalAsset, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset } = require('../local-save.cjs');
 
 test('workspace URLs permit HTTPS and private development addresses', () => {
   assert.equal(parseWorkspaceUrl(' https://example.com ').href, 'https://example.com/');
@@ -49,6 +50,28 @@ test('editor export uses the original bytes and cleans up the stage on success o
   const oversized = new ReadableStream({ pull(controller) { controller.enqueue(new Uint8Array(1024 * 1024)); } });
   await assert.rejects(saveDownloadedAsset(new Response(oversized, { headers }), directory, directory), /24 MiB/);
   assert.deepEqual(await readdir(directory), [filename]);
+});
+
+test('Explorer copies the exact version of supported non-image assets, including empty Markdown', async t => {
+  const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'gamesparker-explorer-test-')));
+  t.after(async () => {
+    for (const file of await readdir(directory)) await unlink(path.join(directory, file));
+    await rmdir(directory);
+  });
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+  const model = Buffer.from('original model bytes');
+  const headers = { 'content-type': 'model/gltf-binary', 'content-disposition': "attachment; filename*=UTF-8''model.glb" };
+  const filename = await saveDownloadedAsset(new Response(model, { headers }), directory, directory, { imageOnly: false, sha256: hash(model) });
+  assert.equal(filename, 'model.glb');
+  assert(await matchesLocalAsset(path.join(directory, filename), hash(model)));
+  await assert.rejects(saveDownloadedAsset(new Response(model, { headers }), directory, directory), /无法读取选中版本的原图/);
+  await assert.rejects(saveDownloadedAsset(new Response(model, { headers }), directory, directory, { imageOnly: false, sha256: hash('other version') }), /校验失败/);
+  const blank = await saveDownloadedAsset(new Response(null, { headers: {
+    'content-type': 'text/markdown; charset=utf-8', 'content-disposition': "attachment; filename*=UTF-8''blank.md",
+  } }), directory, directory, { imageOnly: false, sha256: hash('') });
+  assert.equal(blank, 'blank.md');
+  assert(await matchesLocalAsset(path.join(directory, blank), hash('')));
+  assert.deepEqual((await readdir(directory)).sort(), ['blank.md', 'model.glb']);
 });
 
 test('saving exact bytes handles concurrent collisions and sanitizes Windows names', async t => {

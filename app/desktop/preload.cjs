@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     ? ipcRenderer.invoke('desktop:choose-directory') : Promise.resolve(false),
   openInPhotoshop: filePath => navigator.userActivation.isActive
     ? ipcRenderer.invoke('desktop:open-in-photoshop', filePath) : Promise.resolve(null),
+  openInExplorer: target => navigator.userActivation.isActive
+    ? ipcRenderer.invoke('desktop:open-in-explorer', target) : Promise.resolve({ status: 'cancelled' }),
   setTheme: theme => ipcRenderer.send('desktop:set-theme', theme),
   versionFolders: {
     list: projectId => versionFolder('list', projectId),

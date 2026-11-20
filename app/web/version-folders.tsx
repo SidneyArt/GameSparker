@@ -87,8 +87,8 @@ async function sync(bridge: VersionFolderBridge, link: VersionFolderLink, progre
   } finally { await bridge.finish(scanId, updated); }
 }
 
-export function VersionFoldersDialog({ bridge, projectId, folders, current, close, changed }: {
-  bridge: VersionFolderBridge; projectId: string; folders: string[]; current: string | null; close(): void; changed(): void;
+export function VersionFoldersDialog({ bridge, projectId, folders, current, startAdding = false, close, changed }: {
+  bridge: VersionFolderBridge; projectId: string; folders: string[]; current: string | null; startAdding?: boolean; close(): void; changed(): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const running = useRef(true);
@@ -96,7 +96,7 @@ export function VersionFoldersDialog({ bridge, projectId, folders, current, clos
   const locked = useRef(false);
   const [links, setLinks] = useState<VersionFolderLink[]>([]);
   const [loading, setLoading] = useState(true);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(startAdding);
   const [name, setName] = useState('');
   const [remote, setRemote] = useState(current ?? '');
   const [choice, setChoice] = useState<{ id: string; directory: string }>();

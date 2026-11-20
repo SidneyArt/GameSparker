@@ -2,38 +2,48 @@ const { createHash, randomUUID } = require('node:crypto');
 const { constants } = require('node:fs');
 const { copyFile, lstat, mkdir, readFile, readdir, realpath, rename, unlink, writeFile } = require('node:fs/promises');
 const path = require('node:path');
-const { assetDownloadUrl, assetExtensions } = require('./local-save.cjs');
+const { assetDownloadUrl, assetExtensions, matchesLocalAsset } = require('./local-save.cjs');
 
 const formats = new Set(Object.values(assetExtensions).flat());
 const maximum = 24 * 1024 ** 2;
 const expiration = 15 * 60_000;
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const digest = /^[\da-f]{64}$/i;
+const remoteDirectory = /^(?:[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*)?$/;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const within = (root, target) => {
   const offset = path.relative(root, target);
   return Boolean(offset && !offset.startsWith('..' + path.sep) && offset !== '..' && !path.isAbsolute(offset));
 };
 
+function invalidPathPart(part) {
+  return !part || part === '.' || part === '..' || part.endsWith('.') || part.endsWith(' ')
+    || /[<>:"/\\|?*\x00-\x1f]/.test(part) || /^(?:con|nul|prn|aux|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i.test(part);
+}
+
 function checkRelative(filename) {
   if (typeof filename !== 'string' || filename.length > 420) throw new Error('文件路径无效。');
   const segments = filename.split('/');
-  if (segments.some(part => !part || part === '.' || part === '..' || part.endsWith('.') || part.endsWith(' ')
-    || /[<>:"/\\|?*\x00-\x1f]/.test(part) || /^(?:con|nul|prn|aux|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))) throw new Error('文件路径无效。');
+  if (segments.some(invalidPathPart)) throw new Error('文件路径无效。');
   if (!formats.has(path.extname(filename).toLowerCase())) throw new Error('本机版本目录不支持此文件格式。');
   return segments;
 }
 
-async function localPath(root, relative, createParents = false) {
-  const parts = checkRelative(relative);
+async function localDirectory(root, parts, createParents = false) {
   if (await realpath(root) !== root) throw new Error('本机目录已变更，请重新连接。');
   let parent = root;
-  for (const segment of parts.slice(0, -1)) {
+  for (const segment of parts) {
     const next = path.join(parent, segment);
     if (createParents) await mkdir(next).catch(error => { if (error.code !== 'EEXIST') throw error; });
     if (!within(root, next) || (await lstat(next)).isSymbolicLink() || !within(root, await realpath(next))) throw new Error('目录包含符号链接。');
     parent = next;
   }
+  return parent;
+}
+
+async function localPath(root, relative, createParents = false) {
+  const parts = checkRelative(relative);
+  const parent = await localDirectory(root, parts.slice(0, -1), createParents);
   const file = path.join(parent, parts.at(-1));
   if (!within(root, file)) throw new Error('文件不在已连接目录中。');
   return file;
@@ -129,7 +139,7 @@ class VersionFolders {
     const choice = this.choices.get(choiceId);
     if (!choice || choice.until < Date.now()) throw new Error('请重新选择本机目录。');
     if (typeof name !== 'string' || !name.trim() || name.length > 80 || !uuid.test(projectId)
-      || typeof remote !== 'string' || remote.length > 160 || !/^(?:[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*)?$/.test(remote)) throw new Error('连接信息无效。');
+      || typeof remote !== 'string' || remote.length > 160 || !remoteDirectory.test(remote)) throw new Error('连接信息无效。');
     const link = { id: randomUUID(), name: name.trim(), projectId, remote, directory: choice.directory };
     await this.change(links => {
       if ([...links.values()].some(item => item.projectId === projectId && (item.remote === remote || item.directory === choice.directory))) {
@@ -142,6 +152,30 @@ class VersionFolders {
   }
 
   remove(id) { return this.change(links => links.delete(id)); }
+
+  async explorerTarget(projectId, folder, asset) {
+    if (typeof projectId !== 'string' || !uuid.test(projectId) || typeof folder !== 'string'
+      || folder.length > 160 || !remoteDirectory.test(folder)) throw new Error('工作区目录无效。');
+    let link;
+    for (const item of this.links.values()) {
+      const coversFolder = !item.remote || item.remote === folder || folder.startsWith(item.remote + '/');
+      if (item.projectId === projectId && coversFolder && (!link || item.remote.length > link.remote.length)) link = item;
+    }
+    if (!link) return { status: 'unlinked' };
+    const parts = (link.remote ? folder.slice(link.remote.length + 1) : folder).split('/').filter(Boolean);
+    if (parts.some(invalidPathPart)) return { status: 'missing' };
+    try {
+      const directory = await localDirectory(link.directory, parts);
+      if (!(await lstat(directory)).isDirectory()) return { status: 'missing' };
+      if (!asset) return { path: directory };
+      if (typeof asset.filename !== 'string' || invalidPathPart(asset.filename)) return { status: 'missing' };
+      const file = path.join(directory, asset.filename);
+      if (within(link.directory, file) && await matchesLocalAsset(file, asset.sha256)) return { path: file };
+    } catch {
+      return { status: 'missing' };
+    }
+    return { status: 'missing' };
+  }
 
   async scan(id) {
     const link = this.links.get(id);
