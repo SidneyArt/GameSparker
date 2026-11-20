@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import type { Comment, Region, Version } from '../shared/contracts.ts';
+import type { Asset, Comment, Region, Version } from '../shared/contracts.ts';
 import { asepriteMime } from '../shared/media.ts';
-import { AsepritePreview, SequencePreview, sequenceFrameCounts } from './sequence-preview.tsx';
+import { AsepritePreview, SequenceControls } from './sequence-preview.tsx';
+import { automaticFrameCount, defaultSequenceFps, initialFrameCount, sequenceFrameCounts } from './sprite-sheet.ts';
 import { Icon } from './workspace-chrome.tsx';
 
 interface Props {
+  asset: Pick<Asset, 'name' | 'folder'>;
   version: Version;
   comments: Comment[];
   highlighted: string | null;
@@ -63,7 +65,7 @@ function VersionComparison({ left, right, versions, exit, restore, busy }: {
 
 const fittedView = { zoom: 100, pan: { x: 0, y: 0 } };
 
-export function Preview({ version, comments, highlighted, highlight, locate, region, onRegion, comparing, versions,
+export function Preview({ asset, version, comments, highlighted, highlight, locate, region, onRegion, comparing, versions,
   onExitCompare, onRestoreVersion, busy, readOnly }: Props) {
   const [{ zoom, pan }, setView] = useState(fittedView);
   const [marking, setDrawing] = useState(false);
@@ -71,7 +73,12 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
   const [draft, setDraft] = useState<Region | null>(null);
   const [channel, setChannel] = useState('RGBA');
   const [backdrop, setBackdrop] = useState('checker');
-  const [sequenceOpen, setSequenceOpen] = useState(false);
+  const [asepriteOpen, setAsepriteOpen] = useState(false);
+  const [sequenceMode, setSequenceMode] = useState<boolean>();
+  const [frameCount, setFrameCount] = useState<number>();
+  const [fps, setFps] = useState(defaultSequenceFps);
+  const [frameIndex, setFrameIndex] = useState(0);
+  const [playing, setPlaying] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches);
   const frame = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const drag = useRef<{ mode: 'draw' | 'pan'; x: number; y: number; moved: boolean } | null>(null);
@@ -79,7 +86,21 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
   const selectedComment = comments.find(comment => comment.id === highlighted && comment.region);
   const popup = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { setDrawing(false); setDraft(null); setChannel('RGBA'); setView(fittedView); setSequenceOpen(false); }, [version.id]);
+  const frameCounts = useMemo(() => sequenceFrameCounts(version), [version]);
+  const automatic = useMemo(() => automaticFrameCount(version, asset), [version, asset]);
+  const frames = frameCount ?? initialFrameCount(version, frameCounts);
+  const showSequence = frameCounts.length > 0 && (sequenceMode ?? (automatic > 1)) && !drawing && !region && !selectedComment;
+
+  useEffect(() => {
+    setDrawing(false); setDraft(null); setChannel('RGBA'); setView(fittedView); setAsepriteOpen(false);
+    setSequenceMode(undefined); setFrameCount(undefined); setFrameIndex(0); setFps(defaultSequenceFps);
+    setPlaying(!matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }, [version.id]);
+  useEffect(() => {
+    if (!showSequence || !playing || comparing) return;
+    const timer = window.setInterval(() => setFrameIndex(current => (current + 1) % frames), 1000 / fps);
+    return () => window.clearInterval(timer);
+  }, [showSequence, playing, comparing, frames, fps]);
   useEffect(() => {
     const area = stage.current, panel = popup.current;
     const anchor = selectedComment && frame.current?.querySelector(`[data-comment-id="${selectedComment.id}"]`);
@@ -97,7 +118,7 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
     observer.observe(area);
     observer.observe(panel);
     return () => observer.disconnect();
-  }, [selectedComment, zoom, pan, comparing]);
+  }, [selectedComment, zoom, pan, comparing, showSequence]);
 
   const point = (event: ReactPointerEvent) => {
     const box = frame.current!.getBoundingClientRect();
@@ -142,7 +163,6 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
     });
   }
   const aseprite = version.mime === asepriteMime;
-  const frameCounts = aseprite ? [] : sequenceFrameCounts(version);
 
   if (comparing) return <VersionComparison key={version.id + comparing.id} left={version} right={comparing} versions={versions}
     exit={onExitCompare} restore={onRestoreVersion} busy={busy} />;
@@ -166,11 +186,18 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
         <div className="channel-buttons" role="group" aria-label="图像通道">{['RGBA', 'R', 'G', 'B', 'A'].map(item =>
           <button key={item} aria-label={item} data-channel={item} aria-pressed={channel === item} onClick={() => setChannel(item)}>
             {item === 'RGBA' ? <><span className="red">R</span><span className="green">G</span><span className="blue">B</span>A</> : item}</button>)}</div>
-        {(aseprite || frameCounts.length > 0) && <button type="button" className="outline-control" aria-haspopup="dialog" onClick={() => setSequenceOpen(true)}>
+        {aseprite && <button type="button" className="outline-control" aria-haspopup="dialog" onClick={() => setAsepriteOpen(true)}>
           <Icon name="play" />序列帧预览
         </button>}
+        {frameCounts.length > 0 && <button type="button" className="outline-control" disabled={drawing || !!region || !!selectedComment}
+          onClick={() => { setSequenceMode(!showSequence); setView(fittedView); }}>
+          <Icon name={showSequence ? 'image' : 'play'} />{showSequence ? '原图预览' : '序列帧预览'}
+        </button>}
       </div>
-      {!readOnly && <button className="outline-control edge" aria-pressed={drawing} onClick={() => { setDrawing(!drawing); highlight(null); }}>
+      {!readOnly && <button className="outline-control edge" aria-pressed={drawing} onClick={() => {
+        if (!drawing && showSequence) { setSequenceMode(false); setView(fittedView); }
+        setDrawing(!drawing); highlight(null);
+      }}>
         <Icon name="square" />{drawing ? '退出框选' : '框选批注'}
       </button>}
     </div>
@@ -183,9 +210,13 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
           y: event.clientY - bounds.top - bounds.height / 2,
         });
       }}>
-      <div className="image-frame" ref={frame} style={{ transform, '--preview-scale': zoom / 100, '--aspect': version.width / version.height } as React.CSSProperties}>
-        <img src={src} alt={version.filename} draggable={false} />
-        {comments.map(comment => comment.region && <button key={comment.id} className="annotation" type="button" data-comment-id={comment.id} style={regionStyle(comment.region)}
+      <div className="image-frame" ref={frame} style={{
+        transform, '--preview-scale': zoom / 100, '--aspect': version.width / (version.height * (showSequence ? frames : 1)),
+        '--frame-count': frames, '--frame-index': frameIndex,
+      } as React.CSSProperties}>
+        {showSequence ? <span className="sequence-clip"><img className="sequence-strip" src={src} alt={version.filename} draggable={false} /></span>
+          : <img src={src} alt={version.filename} draggable={false} />}
+        {!showSequence && comments.map(comment => comment.region && <button key={comment.id} className="annotation" type="button" data-comment-id={comment.id} style={regionStyle(comment.region)}
           data-highlighted={highlighted === comment.id} data-resolved={comment.resolved} aria-label={`查看区域 ${comment.number} 的批注`} onClick={() => locate(comment.id)}
           onPointerEnter={() => !drawing && highlight(comment.id)} onPointerLeave={() => highlight(null)} onFocus={() => highlight(comment.id)} onBlur={() => highlight(null)}>
           <span>{comment.number}</span>
@@ -194,8 +225,10 @@ export function Preview({ version, comments, highlighted, highlight, locate, reg
       </div>
       {selectedComment && !drawing && <div ref={popup} role="tooltip" className="comment-tip" style={{ left: tip.x, top: Math.max(8, tip.y), visibility: tip.visible ? 'visible' : 'hidden' }}>{selectedComment.text}</div>}
     </div>
-    <footer className="preview-foot">{version.width} × {version.height} <span>滚轮缩放 · 拖动平移</span></footer>
-    {sequenceOpen && (aseprite ? <AsepritePreview version={version} backdrop={backdrop} close={() => setSequenceOpen(false)} />
-      : <SequencePreview version={version} counts={frameCounts} backdrop={backdrop} close={() => setSequenceOpen(false)} />)}
+    {showSequence ? <SequenceControls frames={frames} counts={frameCounts} fps={fps} playing={playing} frame={frameIndex}
+      setPlaying={setPlaying} setFrames={count => { setFrameIndex(0); setFrameCount(count); }} setFps={setFps}
+      seek={index => { setPlaying(false); setFrameIndex(index); }} />
+      : <footer className="preview-foot">{version.width} × {version.height} <span>滚轮缩放 · 拖动平移</span></footer>}
+    {asepriteOpen && <AsepritePreview version={version} backdrop={backdrop} close={() => setAsepriteOpen(false)} />}
   </>;
 }

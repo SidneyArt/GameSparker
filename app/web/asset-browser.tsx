@@ -473,7 +473,7 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
             <td><div className="asset-list-controls">{selectionButton(item, 'asset-selection')}
               <button className="plain asset-list-name" onClick={event => {
                 event.stopPropagation(); pickAsset(item, event);
-              }}><span className="table-thumb"><MediaThumbnail version={item.latest} /></span><span className="truncate">{item.name}</span></button>
+              }}><span className="table-thumb"><MediaThumbnail version={item.latest} asset={item} /></span><span className="truncate">{item.name}</span></button>
             </div></td>
             <td>{mimeNames[item.latest.mime]}</td><td>V{item.latest.ordinal}</td><td><span className="badge">{assetStateLabel(item.latest)}</span></td>
             <td className="truncate" title={item.latest.author}>{item.latest.author}</td>
@@ -498,7 +498,7 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
               if (event.key === 'Enter') { event.preventDefault(); onPick(item, true); }
               if (event.key === ' ') { event.preventDefault(); selectionAnchor.current = item.id; onSelect([item], 'toggle'); }
             }}>
-            <div className="thumbnail checker"><MediaThumbnail version={item.latest} />
+            <div className="thumbnail checker"><MediaThumbnail version={item.latest} asset={item} />
               <small className="thumb-format">{mimeNames[item.latest.mime]}</small><small className="thumb-version">V{item.latest.ordinal}</small>
               {selectionButton(item, 'asset-selection thumb-selection')}
               <div className="card-actions">
