@@ -634,10 +634,11 @@ export default function ModelPreview({ version, theme, comparing, versions, insp
     const sources = [{ version, scene: main }, { version: comparing, scene: other }];
     if (!onPictures) return;
     for (const source of sources) {
-      if (!source.scene || !source.version || source.version.thumbnailUrl || sentPictures.current.has(source.version.id)) continue;
-      const views = source.scene.catalogPictures();
-      sentPictures.current.add(source.version.id);
-      onPictures(source.version, views);
+      const { scene, version: item } = source;
+      if (!scene || !item || (item.thumbnailUrl && !item.modelThumbnailNeedsRefresh) || sentPictures.current.has(item.id)) continue;
+      sentPictures.current.add(item.id);
+      try { onPictures(item, scene.catalogPictures()); }
+      catch { /* A cover capture can be retried the next time the model opens. */ }
     }
   }, [version, comparing, main, other, onPictures]);
 

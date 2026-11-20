@@ -51,6 +51,7 @@ const storeWidth = (panel: string, width: number) => localStorage.setItem('games
 const fitWidth = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const directoryRailWidth = 44;
 const semanticAccuracyKey = 'gamesparker-semantic-accuracy';
+const defaultSemanticAccuracy = 50;
 
 export function Workspace({ project, projects, runner, choose, create, help, settings, canCreate, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
   const [gallery, setGallery] = useState<Gallery>(empty);
@@ -64,8 +65,10 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const [includeSubfolders, setIncludeSubfolders] = useState(false);
   const [query, setQuery] = useState('');
   const [semantic, setSemantic] = useState(false);
-  const [semanticAccuracy, setSemanticAccuracy] = useState(() =>
-    Math.min(100, Math.max(0, Math.round(Number(localStorage.getItem(semanticAccuracyKey)) || 0))));
+  const [semanticAccuracy, setSemanticAccuracy] = useState(() => {
+    const saved = Number(localStorage.getItem(semanticAccuracyKey) ?? defaultSemanticAccuracy);
+    return Number.isFinite(saved) ? Math.min(100, Math.max(0, Math.round(saved))) : defaultSemanticAccuracy;
+  });
   const [searchImage, setSearchImage] = useState<SearchImage>();
   const [searchRetry, setSearchRetry] = useState(0);
   const [filters, setFilters] = useState<AssetFilters>(blankFilters);
@@ -824,6 +827,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         }}
         directoryVisible={directoryVisible} onOpenDirectory={() => revealDirectory()}
         assets={visible} pending={palettePending} semanticActive={semanticSearch.active} semanticPending={semanticSearch.pending}
+        searchRevealKey={semanticSearch.revealKey}
         failures={paletteFailures} tags={gallery.tags} query={semantic ? '' : query}
         searchCriteria={semanticSearch.active ? <SemanticSearchCriteria text={query} image={searchImage}
           onClearText={() => setQuery('')} onClearImage={() => setSearchImage(undefined)} /> : undefined}

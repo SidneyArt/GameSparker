@@ -4,6 +4,7 @@ import { deflateSync } from 'node:zlib';
 import sharp from 'sharp';
 import { asepriteImage, asepriteInfo } from '../server/aseprite.ts';
 import { inspectMedia, readByteRange } from '../server/media.ts';
+import { modelCover } from '../server/model-previews.ts';
 
 function chunk(kind: number, content: Buffer) {
   const header = Buffer.alloc(6);
@@ -66,4 +67,32 @@ test('range requests support suffixes, clamp end offsets, and reject unsatisfiab
   assert.deepEqual(readByteRange('bytes=70-123', 100), { start: 70, end: 99 });
   assert.deepEqual(readByteRange('bytes=4-', 100), { start: 4, end: 99 });
   for (const invalid of ['bytes=100-', 'bytes=-0', 'bytes=4-2', 'bytes=1-2,6-7']) assert.equal(readByteRange(invalid, 100), undefined);
+});
+
+test('model covers fit the transparent silhouette and preserve the antialiased edge color', async () => {
+  const source = await sharp({ create: { width: 60, height: 24, channels: 4, background: { r: 214, g: 171, b: 96, alpha: .5 } } })
+    .extend({ top: 22, bottom: 34, left: 20, right: 59, background: '#00000000' }).png().toBuffer();
+  const { data, info } = await sharp(await modelCover(source)).raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual([info.width, info.height], [72, 30]);
+  assert.equal(data[3], 0);
+  const subject = (3 * info.width + 6) * 4;
+  assert.deepEqual([...data.subarray(subject, subject + 4)], [214, 171, 96, 128]);
+});
+
+test('legacy JPEG covers recover edge opacity from the old matte', async () => {
+  const width = 96, height = 80;
+  const data = Buffer.alloc(width * height * 3);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const inside = y >= 25 && y < 53 && x >= 27 && x <= 68;
+    const edge = x === 27 || x === 68;
+    const color = inside ? edge ? [140, 132, 123] : [230, 210, 181] : [50, 54, 65];
+    data.set(color, (y * width + x) * 3);
+  }
+  const jpeg = await sharp(data, { raw: { width, height, channels: 3 } }).jpeg({ quality: 100, chromaSubsampling: '4:4:4' }).toBuffer();
+  const { data: framed, info } = await sharp(await modelCover(jpeg)).raw().toBuffer({ resolveWithObject: true });
+  const row = Math.floor(info.height / 2) * info.width * 4;
+  const edge = framed.subarray(row, row + info.width * 4).findIndex((value, index) => index % 4 === 3 && value > 0);
+  assert(edge > 3);
+  assert(framed[row + edge] > 105 && framed[row + edge] < 155, 'the mixed edge is partially transparent');
+  assert(framed[row + edge - 3] > 215, 'the edge uses the subject color rather than the JPEG backdrop');
 });

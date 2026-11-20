@@ -9,6 +9,9 @@
 .workspace .semantic-toggle[aria-pressed='true'] {
   background: color-mix(in srgb, var(--blue) 15%, var(--panel)); color: var(--blue);
 }
+.workspace .search-box[data-semantic] {
+  box-shadow: inset 0 0 11px 2px color-mix(in srgb, var(--blue) 28%, transparent);
+}
 .search-edge-pulse {
   position: absolute; z-index: 1; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px);
   overflow: visible; pointer-events: none; opacity: 0; fill: none;
@@ -22,6 +25,13 @@
 @media (prefers-reduced-motion: no-preference) {
   .semantic-toggle > .search-edge-pulse { animation: search-edge-sweep 420ms linear; }
   .search-box > .search-edge-pulse { animation: search-edge-sweep 400ms linear; }
+  .asset-scroll[data-semantic-results] :is(.asset-card, .asset-table tr[data-asset]) {
+    animation: semantic-result-appear 140ms ease-out;
+  }
+}
+@keyframes semantic-result-appear {
+  from { opacity: 0; translate: 0 3px; }
+  to { opacity: 1; translate: 0 0; }
 }
 @keyframes search-edge-sweep {
   from { opacity: 0; stroke-dashoffset: 0; }

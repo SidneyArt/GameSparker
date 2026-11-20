@@ -27,6 +27,7 @@ export function useSemanticSearch({ path, enabled, text, image, kind, folder, as
     text: term || undefined, image: image?.dataUrl.split(',', 2)[1], kind, folder: folder ?? undefined,
     assetIds: assetIds?.split(',').filter(Boolean),
   } : undefined, [enabled, term, image, kind, folder, assetIds, assetRevision, capabilitiesRevision, retry, path]);
+  const revealKey = useMemo(() => query ? Symbol() : undefined, [query]);
   const lastRetry = useRef(0);
   const [response, setResponse] = useState<{ query: typeof query; result?: SemanticResult; error?: string }>();
   useEffect(() => {
@@ -52,7 +53,23 @@ export function useSemanticSearch({ path, enabled, text, image, kind, folder, as
     return () => { clearTimeout(timer); controller.abort(); };
   }, [query, path, retry]);
   const current = response?.query === query ? response : undefined;
-  return { active: Boolean(query), pending: Boolean(query && (!current || current.result?.pending)), result: current?.result, error: current?.error };
+  return { active: Boolean(query), pending: Boolean(query && (!current || current.result?.pending)), result: current?.result,
+    error: current?.error, revealKey };
+}
+
+export function useSemanticResultCount(total: number, key?: symbol) {
+  const [reveal, setReveal] = useState<{ key: symbol; count: number }>();
+  const gradual = key !== undefined && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const count = gradual ? Math.min(total, reveal?.key === key ? reveal.count : 1) : total;
+  useEffect(() => {
+    if (!gradual || key === undefined || count >= total) return;
+    // Give the first results individual steps and fill long, offscreen lists in larger batches.
+    const single = count < 20;
+    const next = Math.min(total, count + (single ? 1 : Math.ceil(total / 10)));
+    const timer = setTimeout(() => setReveal({ key, count: next }), single ? 32 : 16);
+    return () => clearTimeout(timer);
+  }, [total, key, gradual, count]);
+  return count;
 }
 
 function SearchEdgePulse() {
@@ -100,7 +117,7 @@ export function SearchControls({ value, onValue, semantic, onToggle, accuracy, o
   }
 
   return <div className="search-tools" data-dragging={dragging}>
-    <div className="search-box" onDragEnter={event => {
+    <div className="search-box" data-semantic={semantic || undefined} onDragEnter={event => {
       if (!semantic || !event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
       dragDepth.current++;

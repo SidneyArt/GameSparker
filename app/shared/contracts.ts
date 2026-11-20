@@ -129,6 +129,7 @@ export interface Version {
   createdAt: string;
   fileUrl: string;
   thumbnailUrl?: string;
+  modelThumbnailNeedsRefresh?: true;
 }
 
 export interface Asset {
