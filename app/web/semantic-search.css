@@ -21,7 +21,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .semantic-toggle > .search-edge-pulse { animation: search-edge-sweep 420ms linear; }
-  .search-box > .search-edge-pulse { animation: search-edge-sweep 560ms linear; }
+  .search-box > .search-edge-pulse { animation: search-edge-sweep 400ms linear; }
 }
 @keyframes search-edge-sweep {
   from { opacity: 0; stroke-dashoffset: 0; }
@@ -39,6 +39,12 @@
   border-radius: 6px;
 }
 .workspace .search-box .search-image-pick:hover { color: var(--blue); background: color-mix(in srgb, var(--blue) 11%, transparent); }
+.workspace .search-box .semantic-search-settings .tool-trigger { width: 24px; min-height: 24px; color: var(--muted); }
+.semantic-search-settings { flex: none; }
+.semantic-accuracy { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; padding: 3px; }
+.semantic-accuracy input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--blue); }
+.semantic-accuracy small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.semantic-accuracy small:last-child { justify-self: end; }
 .workspace .search-image-clear .icon { inset: 4px; opacity: .9; }
 .search-drop-hint {
   position: absolute;
@@ -53,29 +59,20 @@
   pointer-events: none;
   white-space: nowrap;
 }
-.semantic-summary {
+.semantic-search-feedback {
   display: grid;
-  gap: 7px;
-  flex: none;
-  padding: 7px var(--gutter);
-  border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--blue) 6%, var(--panel));
+  gap: 6px;
+  margin: 14px var(--gutter);
+  color: var(--muted);
   font-size: 12px;
 }
-.semantic-summary-heading, .semantic-feedback {
+.semantic-feedback {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 5px 8px;
   min-width: 0;
 }
-.semantic-summary-heading > .icon { width: 15px; height: 15px; color: var(--blue); }
-.semantic-summary-heading strong { font-size: 12px; }
-.semantic-scope {
-  max-width: 32%;
-  color: var(--muted);
-}
-.semantic-result-status { color: var(--muted); }
 .workspace .semantic-criterion {
   display: flex;
   align-items: center;
@@ -104,8 +101,6 @@
 .semantic-image-criterion button:hover { background: color-mix(in srgb, var(--blue) 14%, transparent); }
 .semantic-image-stage { grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: 12px; }
 .semantic-image-stage img { width: 100%; height: 100%; object-fit: contain; }
-.semantic-summary .semantic-progress { width: 100%; height: 4px; accent-color: var(--blue); }
-.semantic-feedback { color: var(--muted); }
 .semantic-feedback[role='alert'] span { color: color-mix(in srgb, #d96553 68%, var(--text)); }
 .workspace .semantic-feedback button { min-height: 25px; padding: 2px 5px; color: var(--blue); }
 @container (max-width: 440px) {
@@ -114,5 +109,6 @@
 @container (max-width: 310px) {
   .workspace .search-tools .search-box > .icon { display: none; }
   .workspace .search-box .search-image-pick { width: 19px; }
+  .workspace .search-box .semantic-search-settings .tool-trigger { width: 19px; }
   .workspace .semantic-toggle { padding-inline: 5px; }
 }

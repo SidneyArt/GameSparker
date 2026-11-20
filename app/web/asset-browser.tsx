@@ -308,6 +308,7 @@ interface BrowserProps {
   tags: Tag[];
   query: string;
   searchCriteria?: ReactNode;
+  searchFeedback?: ReactNode;
   clearSearch(): void;
   filters: AssetFilters;
   onFilters(next: AssetFilters): void;
@@ -327,7 +328,7 @@ interface BrowserProps {
 }
 
 export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, query,
-  searchCriteria, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
+  searchCriteria, searchFeedback, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const selectionAnchor = useRef<string>(undefined);
   useEffect(() => {
     const area = scrollRef.current;
@@ -470,7 +471,7 @@ export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncl
     </div>}
     {pending && <p className="empty-note" role="status">正在匹配主色…</p>}
     {failures > 0 && <p className="empty-note" role="status">{failures} 项素材暂时无法读取主色。</p>}
-    <AssetCollection assets={assets} folder={folder} folders={folders} selection={selection} selectionAnchor={selectionAnchor} location={location}
+    <AssetCollection assets={assets} folder={folder} folders={folders} selection={selection} selectionAnchor={selectionAnchor} location={location} searchFeedback={searchFeedback}
       favorites={favorites} layout={layout} thumb={thumb} scrollRef={scrollRef}
       onPick={onPick} onSelect={onSelect} onFavorite={onFavorite} onOpenFolder={onOpenFolder} onContext={onContext} onClearSelection={onClearSelection}
       emptyMessage={!pending && !semanticActive && !assets.length && !folders.length
@@ -479,11 +480,11 @@ export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncl
   </>;
 }
 
-type CollectionProps = Pick<BrowserProps, 'assets' | 'folder' | 'folders' | 'selection' | 'location' | 'favorites' | 'layout' | 'thumb' | 'scrollRef'
+type CollectionProps = Pick<BrowserProps, 'assets' | 'folder' | 'folders' | 'selection' | 'location' | 'searchFeedback' | 'favorites' | 'layout' | 'thumb' | 'scrollRef'
   | 'onPick' | 'onSelect' | 'onFavorite' | 'onOpenFolder' | 'onContext' | 'onClearSelection'> & { emptyMessage?: string; selectionAnchor: RefObject<string | undefined> };
 
 const AssetCollection = memo(function AssetCollection({ assets, folder, folders, selection, selectionAnchor, location, favorites, layout, thumb, scrollRef,
-  onPick, onSelect, onFavorite, onOpenFolder, onContext, onClearSelection, emptyMessage }: CollectionProps) {
+  onPick, onSelect, onFavorite, onOpenFolder, onContext, onClearSelection, emptyMessage, searchFeedback }: CollectionProps) {
   const folderPointerType = useRef('');
   useLayoutEffect(() => {
     if (!location) return;
@@ -624,6 +625,7 @@ const AssetCollection = memo(function AssetCollection({ assets, folder, folders,
         })}
       </div>}
       {emptyMessage && <p className="empty-note">{emptyMessage}</p>}
+      {searchFeedback}
     </div>
   );
 });

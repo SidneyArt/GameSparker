@@ -10,12 +10,12 @@ import type { ComposerReference, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { InlineMediaPreview, MediaPreview } from './media-preview.tsx';
 import { MediaThumbnail } from './media-thumbnail.tsx';
-import { SearchControls, SemanticSearchCriteria, SemanticSearchSummary, useSemanticSearch } from './semantic-search.tsx';
+import { SearchControls, SemanticSearchCriteria, SemanticSearchFeedback, useSemanticSearch } from './semantic-search.tsx';
 import type { SearchImage } from './semantic-search.tsx';
 import { VersionFoldersDialog } from './version-folders.tsx';
 import { Deliveries, Reviews } from './project-panels.tsx';
 import { Brand } from './brand.tsx';
-import { AssetBrowser, AssetDirectory, assetStateLabel, blankFilters, hasAssetFilters, matchesAsset, scopeNames, useColorFilter } from './asset-browser.tsx';
+import { AssetBrowser, AssetDirectory, assetStateLabel, blankFilters, hasAssetFilters, matchesAsset, useColorFilter } from './asset-browser.tsx';
 import type { AssetFilters, AssetLayout, AssetScope, AssetSelectionMode } from './asset-browser.tsx';
 import { AssetContextMenu } from './asset-context-menu.tsx';
 import type { AssetMenuItem, AssetMenuRequest, AssetMenuTarget, OpenAssetMenu } from './asset-context-menu.tsx';
@@ -50,6 +50,7 @@ const loadWidth = (panel: string) => Number(localStorage.getItem('gamesparker-ui
 const storeWidth = (panel: string, width: number) => localStorage.setItem('gamesparker-ui-width:' + panel, String(width));
 const fitWidth = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const directoryRailWidth = 44;
+const semanticAccuracyKey = 'gamesparker-semantic-accuracy';
 
 export function Workspace({ project, projects, runner, choose, create, help, settings, canCreate, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
   const [gallery, setGallery] = useState<Gallery>(empty);
@@ -63,6 +64,8 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const [includeSubfolders, setIncludeSubfolders] = useState(false);
   const [query, setQuery] = useState('');
   const [semantic, setSemantic] = useState(false);
+  const [semanticAccuracy, setSemanticAccuracy] = useState(() =>
+    Math.min(100, Math.max(0, Math.round(Number(localStorage.getItem(semanticAccuracyKey)) || 0))));
   const [searchImage, setSearchImage] = useState<SearchImage>();
   const [searchRetry, setSearchRetry] = useState(0);
   const [filters, setFilters] = useState<AssetFilters>(blankFilters);
@@ -653,7 +656,10 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const searchAssetRevision = semanticActive ? scopeAssets.map(item => `${item.latest.id}:${item.updatedAt}:${Boolean(item.latest.thumbnailUrl)}`).join(',') : undefined;
   const semanticSearch = useSemanticSearch({ path: prefix, enabled: semantic, text: query, image: searchImage, kind: searchKind, folder,
     assetIds: searchAssetIds, assetRevision: searchAssetRevision, capabilitiesRevision, retry: searchRetry });
-  const searchRanks = useMemo(() => new Map(semanticSearch.result?.hits.map((hit, rank) => [hit.versionId, rank])), [semanticSearch.result]);
+  const searchHits = semanticSearch.result?.hits;
+  const searchRanks = useMemo(() => new Map(searchHits
+    ?.filter(hit => semanticAccuracy === 0 || hit.score >= semanticAccuracy / 100)
+    .map((hit, rank) => [hit.versionId, rank])), [searchHits, semanticAccuracy]);
   const candidates = useMemo(() => semanticSearch.active ? scopeAssets.filter(item => searchRanks.has(item.latest.id))
     .sort((left, right) => searchRanks.get(left.latest.id)! - searchRanks.get(right.latest.id)!) : scopeAssets, [semanticSearch.active, scopeAssets, searchRanks]);
   const { rows: visible, pending: palettePending, failures: paletteFailures } = useColorFilter(candidates, filters.color, filters.colorAccuracy, trial ? 1 : 4);
@@ -730,7 +736,11 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           return <button key={key} aria-label={label} aria-current={active ? 'page' : undefined} data-active={active}
             onClick={() => key === 'delivery' ? showDelivery() : navigate(key)}><Icon name={icon} /><span>{label}</span></button>;
         })}</div>
-        <SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage}
+        <SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
+          onAccuracy={accuracy => {
+            setSemanticAccuracy(accuracy);
+            localStorage.setItem(semanticAccuracyKey, String(accuracy));
+          }}
           onToggle={() => {
             setSemantic(!semantic);
             if (semantic) setSearchImage(undefined);
@@ -817,15 +827,12 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         failures={paletteFailures} tags={gallery.tags} query={semantic ? '' : query}
         searchCriteria={semanticSearch.active ? <SemanticSearchCriteria text={query} image={searchImage}
           onClearText={() => setQuery('')} onClearImage={() => setSearchImage(undefined)} /> : undefined}
+        searchFeedback={semanticSearch.active && <SemanticSearchFeedback search={semanticSearch} count={visible.length} matchingColor={palettePending}
+          belowAccuracy={Boolean(searchHits?.length && !searchRanks.size)} onRetry={() => setSearchRetry(value => value + 1)} onSettings={settings} />}
         clearSearch={() => { setQuery(''); setSearchImage(undefined); }}
         filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder} onContext={showAssetMenu}
         onPick={pick} onSelect={selectAssets} onClearSelection={select} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
-        scrollRef={assetScroll} notices={<>
-          {semantic && <SemanticSearchSummary search={semanticSearch} scopeLabel={folder === null ? scopeNames[scope] : folder || '项目根目录'}
-            count={visible.length} matchingColor={palettePending}
-            onRetry={() => setSearchRetry(value => value + 1)} onSettings={settings} />}
-          {notices}
-        </>} />}
+        scrollRef={assetScroll} notices={notices} />}
       </div>
     </main>
     {view !== 'delivery' && <button type="button" className="plain-icon details-toggle" aria-label="切换详情面板"
