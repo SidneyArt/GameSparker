@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { iconTemplate, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes } from '../shared/contracts.ts';
-import type { AgentRun, Capabilities, CodexPreferences, Conversation, ConversationQuote, ImageTask, MarkdownQuote, Project, Reference, Runner, WorkspaceAction } from '../shared/contracts.ts';
+import type { AgentRun, Capabilities, CodexPreferences, Conversation, ConversationQuote, ImageTask, MarkdownQuote, Project, Reference, Runner, Version, WorkspaceAction } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
 import { AttachmentChip, encodeAttachment, isAttachmentImage } from './agent-attachment.tsx';
 import type { DraftAttachment } from './agent-attachment.tsx';
@@ -16,6 +16,7 @@ import { effortNames } from './agent-settings.tsx';
 import { ComposerMenu } from './composer-menu.tsx';
 import { QuoteChip, QuoteSelection, SentConversationQuotes } from './conversation-quotes.tsx';
 import type { DraftConversationQuote } from './conversation-quotes.tsx';
+import { MediaThumbnail, mediaIcon } from './media-thumbnail.tsx';
 import { Icon } from './workspace-chrome.tsx';
 // The Codex marks are from OpenAI's Windows app package.
 import codexOnDark from './codex-on-dark.png';
@@ -24,7 +25,8 @@ import './agent-panel.css';
 
 const AgentMarkdown = lazy(() => import('./agent-markdown.tsx'));
 
-export interface ComposerReference extends Reference { name: string; ordinal: number; preview: string; count: number }
+export interface ComposerReference extends Reference { name: string; version: Version; count: number }
+export interface ComposerReferenceLimits { total: number; images: number; imagesOnly?: boolean }
 export interface ComposerSuggestion { id: string; text?: string; templateMode?: ImageTask['mode'] }
 
 interface Props {
@@ -42,7 +44,7 @@ interface Props {
   onWorkspaceAction(action: WorkspaceAction): void;
   folder: string;
   suggestion?: ComposerSuggestion;
-  onDropReferences(refs: Reference[], limit: number): void;
+  onDropReferences(refs: Reference[], limits: ComposerReferenceLimits): void;
   history: boolean;
   setHistory(open: boolean): void;
   hidden: boolean;
@@ -64,7 +66,7 @@ const messageTime = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'nume
 const quoteLines = (quote: MarkdownQuote) => quote.startLine === quote.endLine
   ? `第 ${quote.startLine} 行` : `第 ${quote.startLine} 至 ${quote.endLine} 行`;
 const toolNames: Readonly<Record<string, string>> = {
-  find_assets: '查找素材', get_asset_version: '读取素材版本', list_comments: '读取批注',
+  find_assets: '查找素材', get_asset_version: '读取素材版本', read_attachment: '读取引用文件', list_comments: '读取批注',
   run_action: '处理素材', validate_candidate: '验证候选', generate_image: '生成图像', open_asset: '打开素材',
 };
 function RunActivity({ run }: { run: AgentRun }) {
@@ -95,7 +97,7 @@ function RunActivity({ run }: { run: AgentRun }) {
 }
 function updateSource(run: AgentRun) {
   const pinned = run.imageGeneration?.referenceVersionId;
-  return run.references.find(ref => !ref.candidateRunId && !ref.external && (!pinned || ref.versionId === pinned));
+  return run.references.find(ref => !ref.candidateRunId && !ref.external && imageMimes.includes(ref.version.mime) && (!pinned || ref.versionId === pinned));
 }
 
 export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onWorkspaceAction, folder, suggestion, onDropReferences,
@@ -136,18 +138,21 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const activeId = runs.find(active)?.id;
   const templateOpen = imageTask !== null;
   const imageCapability = imageTask?.backend === 'local' ? caps?.localImage : caps?.codexImage;
-  const outgoingRefs = imageTask?.mode === 'generate' ? [] : references;
+  const imageReferences = references.filter(ref => imageMimes.includes(ref.version.mime));
+  const referencesForEditing = imageTask?.mode === 'edit';
+  const outgoingRefs = imageTask?.mode === 'generate' ? [] : referencesForEditing ? imageReferences : references;
   const outgoingCandidate = imageTask?.mode === 'generate' ? undefined : candidateDraft;
   const outgoingAttachments = imageTask?.mode === 'generate' ? []
     : imageTask?.mode === 'edit' ? attachments.filter(({ file }) => isAttachmentImage(file)) : attachments;
   const candidateCount = Number(Boolean(outgoingCandidate));
   const attachedImageCount = outgoingAttachments.filter(({ file }) => isAttachmentImage(file)).length;
   const referenceCount = outgoingRefs.length + outgoingAttachments.length + candidateCount;
-  const imageCount = outgoingRefs.length + attachedImageCount + candidateCount;
+  const imageCount = (imageTask?.mode === 'generate' ? 0 : imageReferences.length) + attachedImageCount + candidateCount;
   const referenceLimit = imageTask ? 1 : maxAgentReferences;
   const imageLimit = trial || imageTask || runner === 'pi-local' ? 1 : maxAgentReferences;
   const tooManyReferences = referenceCount > referenceLimit || imageCount > imageLimit;
-  const hasOneImage = references.length + attachments.filter(({ file }) => isAttachmentImage(file)).length + Number(Boolean(candidateDraft)) === 1;
+  const hasOneImage = imageReferences.length + attachments.filter(({ file }) => isAttachmentImage(file)).length + Number(Boolean(candidateDraft)) === 1;
+  const selectedImage = Boolean(selected && imageMimes.includes(selected.version.mime));
   const missingReference = imageTask?.mode === 'edit' && referenceCount !== 1;
   const writable = !readOnly && project.role === 'owner';
   const disabled = loading || busy || !writable || Boolean(conversation?.archived);
@@ -514,8 +519,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           && 'assetId' in ref && typeof ref.assetId === 'string' && 'versionId' in ref && typeof ref.versionId === 'string')) {
           throw new Error('Invalid asset reference');
         }
-        const remaining = Math.min(referenceLimit - outgoingAttachments.length, imageLimit - attachedImageCount) - candidateCount;
-        if (remaining > 0) onDropReferences(refs, remaining);
+        const total = referenceLimit - outgoingAttachments.length - candidateCount;
+        const images = imageLimit - attachedImageCount - candidateCount;
+        if (total > 0) onDropReferences(refs, { total, images, imagesOnly: referencesForEditing });
         else setError('当前轮的引用已满。');
       }
       catch { setError('无法读取这次拖入的素材引用。'); }
@@ -559,7 +565,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
               {imageMimes.includes(ref.version.mime) ? <img src={ref.version.fileUrl} alt="" loading="lazy" /> : <Icon name="document" />}
               <span className="truncate">{ref.name}</span>
             </a> : <button className="plain" key={ref.versionId} title={ref.name} onClick={() => onInspect(ref)}>
-              <Icon name="image" /><span className="truncate">{ref.name}</span><small>V{ref.version.ordinal}</small>
+              <Icon name={mediaIcon(ref.version.mime)} /><span className="truncate">{ref.name}</span><small>V{ref.version.ordinal}</small>
             </button>)}</div>}
           {run.markdownQuote && <details className="sent-markdown-quote">
             <summary><Icon name="document" />{run.markdownQuote.filename} V{run.markdownQuote.ordinal} · {quoteLines(run.markdownQuote)}</summary>
@@ -660,7 +666,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           ? '将使用带临时批注的候选图' : `将使用 ${outgoingRefs[0]?.name ?? outgoingAttachments[0]?.file.name}`}</small>}
       </div>}
       {(referenceCount > 0 || markdownQuote || quotes.length > 0) && <div className="reference-list">{outgoingRefs.map(ref => <div className="reference-chip" key={ref.versionId}>
-        <button className="reference-name" onClick={() => onInspect(ref)} title={ref.name}><img src={ref.preview} alt="" /><span className="truncate">{ref.name}</span><strong>V{ref.ordinal}</strong></button>
+        <button className="reference-name" onClick={() => onInspect(ref)} title={ref.name}>
+          <span className="reference-media"><MediaThumbnail version={ref.version} /></span>
+          <span className="truncate">{ref.name}</span><strong>V{ref.version.ordinal}</strong>
+        </button>
         <button aria-label={`${ref.name} 的 ${ref.count} 条批注`} onClick={() => onInspect(ref)}><Icon name="chat" />{ref.count}</button>
         <button aria-label={`移除 ${ref.name}`} onClick={() => onRemove(ref.versionId)}><Icon name="close" /></button>
       </div>)}
@@ -689,8 +698,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
       <div className="composer-actions">
         {imageTask?.mode !== 'generate' && <ComposerMenu label="添加素材或模板" icon="plus" disabled={disabled} items={[
-          { value: 'reference', label: '引用选中素材', icon: 'image', detail: selected?.name ?? '先在资源库选中一张素材',
-            disabled: !selected || referenceCount >= referenceLimit || imageCount >= imageLimit },
+          { value: 'reference', label: '引用选中素材', icon: selected ? mediaIcon(selected.version.mime) : 'document',
+            detail: selected?.name ?? '先在资源库选中一个素材',
+            disabled: !selected || referenceCount >= referenceLimit || (referencesForEditing && !selectedImage) || (selectedImage && imageCount >= imageLimit) },
           { value: 'attachment', label: '添加外部文件', icon: 'document', disabled: referenceCount >= referenceLimit },
           ...(!imageTask ? [{ value: 'template', label: '从模板创作', icon: 'spark' as const, detail: iconTemplate.name, disabled: Boolean(activeId) }] : []),
         ]} onPick={action => {

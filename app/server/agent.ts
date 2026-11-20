@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type pg from 'pg';
-import { maxAgentReferences } from '../shared/contracts.ts';
+import { maxAgentReferenceBytes, maxAgentReferences } from '../shared/contracts.ts';
 import type { AgentRun, AgentTurnMetrics, Candidate, CandidateReference, CodexPreferences, Conversation, ConversationQuote, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
 import { imageMimes, mediaKind } from '../shared/media.ts';
 import { prepareAttachments, readRunAttachment } from './agent-attachments.ts';
@@ -15,7 +15,7 @@ import { transaction } from './database.ts';
 import { loadVersion, projectAssetCount, saveImage, snapshotReferences } from './library.ts';
 import { originalImageName, sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
-import { AgentStage, conversationQuoteContext, markdownQuoteContext, maxAgentReferenceBytes, stageSize, turnPrompt, workspaceInstructions } from './agent-stage.ts';
+import { AgentStage, conversationQuoteContext, markdownQuoteContext, stageSize, turnPrompt, workspaceInstructions } from './agent-stage.ts';
 import { connectionRevision } from './agent-settings.ts';
 import type { AgentSettings } from './agent-settings.ts';
 import { CodexRuntime } from './codex-runtime.ts';
@@ -101,8 +101,6 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
   const referenceCount = references.length + attachmentInput.length + Number(Boolean(candidateReference));
   if (referenceCount > maxAgentReferences) throw new AppError(400, '每轮最多添加六个引用或附件。');
   const attachments = await prepareAttachments(attachmentInput, projectId, id, login);
-  const imageCount = references.length + attachments.filter(({ ref }) => imageMimes.includes(ref.version.mime)).length
-    + Number(Boolean(candidateReference));
   return transaction(pool, async db => {
     if (config.trial || attachments.length) await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
     const conversation = (await db.query<Conversation>(`SELECT ${conversationFields} FROM conversations WHERE id=$1 AND login=$2 AND project_id=$3 FOR UPDATE`,
@@ -134,14 +132,12 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
     if (imageTask) {
       if (imageTask.mode === 'generate' && referenceCount) throw new AppError(400, '文生图无需引用，请切换参考图编辑或移除素材引用。');
       if (imageTask.mode === 'edit' && referenceCount !== 1) throw new AppError(400, '参考图编辑需要一张固定的参考图。');
-      if (attachments.some(({ ref }) => !imageMimes.includes(ref.version.mime))) throw new AppError(415, '参考图编辑需要 PNG、JPEG 或 WebP 图片。');
       if (imageTask.backend === 'codex' && !config.codexImage) throw new AppError(503, 'Codex Image 未启用。');
       if (imageTask.backend === 'local' && !config.imageLocalUrl) throw new AppError(503, '图像模型尚未配置。');
     } else if (conversation.runner === 'codex') {
       if (!config.codexChat) throw new AppError(503, '当前工作区未启用 Codex。');
     } else {
       if (!model) throw new AppError(503, '选择的内置 Agent 尚未配置语言模型。');
-      if (model.maxReferences && imageCount > model.maxReferences) throw new AppError(400, localReferenceLimit);
     }
     if ((await db.query("SELECT 1 FROM agent_runs WHERE conversation_id=$1 AND state IN ('queued','running')", [conversationId])).rowCount) {
       throw new AppError(409, '会话中的任务还在执行。');
@@ -166,8 +162,11 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       });
     }
     if (new Set(snapshot.map(ref => ref.versionId)).size !== snapshot.length) throw new AppError(400, '请避免重复引用同一编号。');
+    const imageCount = snapshot.filter(ref => imageMimes.includes(ref.version.mime)).length;
+    if (imageTask?.mode === 'edit' && imageCount !== 1) throw new AppError(415, '参考图编辑需要 PNG、JPEG 或 WebP 图片。');
+    if (model?.maxReferences && imageCount > model.maxReferences) throw new AppError(400, localReferenceLimit);
     if (snapshot.reduce((total, ref) => total + ref.version.bytes, 0) > maxAgentReferenceBytes) {
-      throw new AppError(413, '本轮引用和附件合计上限为 16 MiB。');
+      throw new AppError(413, '本轮引用和附件合计上限为 24 MiB。');
     }
     let markdownQuote: MarkdownQuote | undefined;
     if (markdownSelection) {
@@ -296,7 +295,7 @@ export class AgentWorker {
     const bytes = await this.readCandidate(run);
     const image = run.imageGeneration;
     const referenceVersion = image?.referenceVersionId ?? (run.imageTask ? run.references[0]?.versionId : undefined);
-    if (base && !run.references.some(ref => !ref.candidateRunId && !ref.external && ref.assetId === base.assetId &&
+    if (base && !run.references.some(ref => !ref.candidateRunId && !ref.external && imageMimes.includes(ref.version.mime) && ref.assetId === base.assetId &&
       (!referenceVersion || (ref.versionId === referenceVersion && ref.versionId === base.versionId)))) {
       throw new AppError(400, '请选择本轮引用的素材作为更新目标。');
     }

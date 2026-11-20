@@ -5,8 +5,9 @@ import { requireProject } from './access.ts';
 import type { AgentStage } from './agent-stage.ts';
 import { AppError } from './config.ts';
 import { commentsFor, gallery, listTags, loadVersion, replaceTags, updateAsset, versionsFor } from './library.ts';
+import { maxAgentReferenceBytes } from '../shared/contracts.ts';
 import type { ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
-import { imageMimes } from '../shared/media.ts';
+import { imageMimes, mediaKind } from '../shared/media.ts';
 
 export interface TurnSink {
   text(delta: string): void;
@@ -41,8 +42,10 @@ export function workspaceTools(pool: pg.Pool, projectId: string, login: string, 
       return run(input);
     } };
   }
-  const inspect = ({ version, name, comments }: ReturnType<AgentStage['lookup']>) =>
-    ({ name, width: version.width, height: version.height, sha256: version.sha256, ordinal: version.ordinal, comments });
+  const inspect = ({ version, name, comments }: ReturnType<AgentStage['lookup']>) => ({
+    name, filename: version.filename, mime: version.mime, kind: mediaKind(version.mime), bytes: version.bytes,
+    width: version.width || undefined, height: version.height || undefined, sha256: version.sha256, ordinal: version.ordinal, comments,
+  });
   const size = Type.Integer({ minimum: 1, maximum: stage.byteLimit === undefined ? 2048 : 1024 });
   const padding = Type.Integer({ minimum: 0, maximum: 256 });
   const tools = [
@@ -81,16 +84,17 @@ export function workspaceTools(pool: pg.Pool, projectId: string, login: string, 
         await replaceTags(pool, projectId, assetId, tagIds);
         return { value: { saved: true }, action: { type: 'refreshAssets' } };
       }),
-    tool('get_asset_version', '读取引用版本', 'Read the metadata and comments of a file explicitly attached to this message.',
+    tool('get_asset_version', '读取引用版本', 'Read file type, metadata, available format details and comments from a version attached to this message.',
       Type.Object({ versionId: id }, object), async ({ versionId }) => {
         const ref = stage.lookup(versionId);
-        const excerpt = ref.external && !imageMimes.includes(ref.version.mime) ? await stage.readAttachmentText(versionId) : undefined;
-        return { value: { ...inspect(ref), ...excerpt } };
+        const excerpt = ref.version.mime === 'text/markdown' || (ref.external && !imageMimes.includes(ref.version.mime))
+          ? await stage.readAttachmentText(versionId) : undefined;
+        return { value: { ...inspect(ref), ...await stage.formatDetails(versionId, signal), ...excerpt } };
       }),
-    tool('read_attachment', '读取会话附件', 'Read a UTF-8 text attachment from the current message. Continue with nextOffset if returned.',
-      Type.Object({ versionId: id, offset: Type.Optional(Type.Integer({ minimum: 0 })) }, object), async ({ versionId, offset }) => {
+    tool('read_attachment', '读取引用文件', 'Read a pinned file from this message. UTF-8 text uses character offsets; binary files return base64 chunks with byte offsets. Continue with nextOffset.',
+      Type.Object({ versionId: id, offset: Type.Optional(Type.Integer({ minimum: 0, maximum: maxAgentReferenceBytes })) }, object), async ({ versionId, offset }) => {
         const part = await stage.readAttachmentText(versionId, offset);
-        return { value: part ?? { message: '附件为二进制文件，无法按 UTF-8 文本读取。' } };
+        return { value: part ?? await stage.readAttachmentChunk(versionId, offset) };
       }),
     tool('run_action', '处理图片', 'Resize an attached image to a PNG canvas using nearest-neighbour sampling. Width and height include padding.',
       Type.Object({ versionId: id, width: size, height: size, padding }, object),

@@ -11,6 +11,7 @@ import { sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
 import { asepriteImage } from './aseprite.ts';
 import { isPngModelView } from './model-previews.ts';
+import { modelSceneTerms } from './media.ts';
 
 const command = promisify(execFile);
 const inputStart = "<|im_start|>system\nRepresent the user's input.<|im_end|>\n<|im_start|>user\n";
@@ -134,18 +135,6 @@ async function audioFrames(path: string, url: string) {
     if (stdout.length) vectors.push(await audioEmbedding(url, stdout));
   }
   return vectors;
-}
-
-function sceneTerms(bytes: Buffer, mime: string) {
-  try {
-    if (mime === 'model/gltf-binary' || mime === 'model/gltf+json') {
-      const source = mime === 'model/gltf-binary' ? bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)) : bytes.toString('utf8');
-      const model = JSON.parse(source) as { nodes?: { name?: string }[]; materials?: { name?: string }[]; animations?: { name?: string }[] };
-      return [...model.nodes ?? [], ...model.materials ?? [], ...model.animations ?? []].map(item => item.name).filter(Boolean).join('、').slice(0, 1400);
-    }
-    if (mime === 'model/obj') return [...bytes.toString('utf8').matchAll(/^(?:o|g|usemtl)[ \t]+(.+)$/gm)].map(match => match[1]).join('、').slice(0, 1400);
-  } catch {}
-  return '';
 }
 
 export class SemanticSearch {
@@ -273,7 +262,7 @@ export class SemanticSearch {
       : kind === 'video' ? await videoFrames(this.files.path(version.sha256))
       : kind === 'model' && version.thumbnailUrl ? (await this.db.query<{ views: Buffer[] }>('SELECT views FROM model_previews WHERE version_id=$1', [version.id])).rows[0]?.views ?? [] : [];
     const extra = kind === 'markdown' ? (await this.files.read(version.sha256)).toString('utf8').slice(0, 2000)
-      : kind === 'model' ? sceneTerms(await this.files.read(version.sha256), version.mime) : '';
+      : kind === 'model' ? modelSceneTerms(await this.files.read(version.sha256), version.mime) : '';
     const document = [kind && mediaLabels[kind], metadata, extra].filter(Boolean).join('\n').slice(0, 3500);
     const text = (await embeds(model, [modelInput(document)])).map(row => normalized(row));
     const visualInputs = await Promise.all(images.map(async image =>

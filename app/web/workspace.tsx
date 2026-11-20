@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Asset, Comment, Gallery, ImportedPackage, MarkdownExcerpt, MarkdownQuote, PackagePlan, Project, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
-import { exampleAssetFilename } from '../shared/contracts.ts';
+import { exampleAssetFilename, maxAgentReferences } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, mediaAccept, mediaKind, mimeNames } from '../shared/media.ts';
 import type { SemanticKind } from '../shared/media.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { AgentPanel } from './agent-panel.tsx';
-import type { ComposerReference, ComposerSuggestion } from './agent-panel.tsx';
+import type { ComposerReference, ComposerReferenceLimits, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { InlineMediaPreview, MediaPreview } from './media-preview.tsx';
 import { MediaThumbnail } from './media-thumbnail.tsx';
@@ -51,7 +51,7 @@ const storeWidth = (panel: string, width: number) => localStorage.setItem('games
 const fitWidth = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const directoryRailWidth = 44;
 const semanticAccuracyKey = 'gamesparker-semantic-accuracy';
-const defaultSemanticAccuracy = 50;
+const defaultSemanticAccuracy = 35;
 
 export function Workspace({ project, projects, runner, choose, create, help, settings, canCreate, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
   const [gallery, setGallery] = useState<Gallery>(empty);
@@ -289,7 +289,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   useLayoutEffect(() => {
     if (isLibrary && assetScroll.current) assetScroll.current.scrollTop = previousScroll.current;
   }, [isLibrary]);
-  async function attachReferences(incoming: Reference[], limit = trial ? 1 : 6) {
+  async function attachReferences(incoming: Reference[], limits: ComposerReferenceLimits = { total: maxAgentReferences, images: trial ? 1 : maxAgentReferences }) {
     if (!editable) return;
     const byAsset = new Map(gallery.assets.map(item => [item.id, item]));
     const unique = new Map(incoming.map(ref => [ref.versionId, ref]));
@@ -306,27 +306,36 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         version = pinned;
         count = notes.length;
       }
-      if (!imageMimes.includes(version.mime)) throw new Error('Agent 的素材引用支持 PNG、JPEG 和 WebP。');
-      return { ...ref, name: item.name, ordinal: version.ordinal, preview: version.fileUrl, count };
+      if (limits.imagesOnly && !imageMimes.includes(version.mime)) throw new Error('参考图编辑需要 PNG、JPEG 或 WebP 图片。');
+      return { ...ref, name: item.name, version, count };
     }));
     const loaded = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
     const failed = results.find(result => result.status === 'rejected');
     if (failed) setError(`有素材未能引用。${describeError(failed.reason)}`);
     if (!loaded.length) return;
-    const alreadyAttached = new Set(refs.map(item => item.versionId));
-    const added = loaded.filter(item => !alreadyAttached.has(item.versionId)).length;
-    const skipped = added - Math.max(0, limit - refs.length);
-    if (skipped > 0) {
-      setNotice(`当前每轮最多可引用 ${limit} 张素材，这次有 ${skipped} 张未添加。`);
-    }
-    showAgent(); setHistory(false);
-    setRefs(old => {
-      const next = new Map(old.map(item => [item.versionId, item]));
+    function combine(current: ComposerReference[]) {
+      const next = new Map(current.map(item => [item.versionId, item]));
+      let images = current.filter(item => imageMimes.includes(item.version.mime)).length;
+      let total = limits.imagesOnly ? images : current.length;
+      let skipped = 0;
       for (const ref of loaded) {
-        if (next.has(ref.versionId) || next.size < limit) next.set(ref.versionId, ref);
+        if (!next.has(ref.versionId)) {
+          const image = imageMimes.includes(ref.version.mime);
+          if (next.size >= maxAgentReferences || total >= limits.total || (image && images >= limits.images)) {
+            skipped++;
+            continue;
+          }
+          total++;
+          if (image) images++;
+        }
+        next.set(ref.versionId, ref);
       }
-      return [...next.values()];
-    });
+      return { items: [...next.values()], skipped };
+    }
+    const planned = combine(refs);
+    if (planned.skipped) setNotice(`当前轮的文件或图片引用额度已满，有 ${planned.skipped} 个素材未添加。`);
+    showAgent(); setHistory(false);
+    setRefs(current => current === refs ? planned.items : combine(current).items);
   }
   function attachRef(ref: Reference) { return attachReferences([ref]); }
   function attachMarkdown(excerpt: MarkdownExcerpt) {
@@ -336,7 +345,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   }
   const selectedKind = version && mediaKind(version.mime);
   const isImage = selectedKind === 'image';
-  const selected = asset && version && selection && imageMimes.includes(version.mime) ? { ...selection, name: asset.name, ordinal: version.ordinal, preview: version.fileUrl, count: comments.length } : null;
+  const selected = asset && version && selection ? { ...selection, name: asset.name, version, count: comments.length } : null;
 
   async function perform(work: () => Promise<void>) {
     setError(''); setNotice(''); setBusy(true);
@@ -646,15 +655,19 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const recent = useMemo(() => gallery.assets.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 8), [gallery.assets]);
   const favoriteAssets = useMemo(() => gallery.assets.filter(item => favorites.includes(item.id)), [gallery.assets, favorites]);
   const baseAssets = scope === 'recent' ? recent : scope === 'favorites' ? favoriteAssets : gallery.assets;
-  const semanticActive = semantic && Boolean(query.trim() || searchImage);
+  const queryText = query.trim();
+  const hasSearchInput = Boolean(queryText || searchImage);
+  const semanticActive = semantic && hasSearchInput;
+  const searching = semantic || hasSearchInput;
+  const filesOnly = searching || includeSubfolders;
+  const searchTerm = semantic ? '' : queryText.toLowerCase();
   const searchKind: SemanticKind = filters.type === 'alpha' || filters.type === 'opaque' ? 'image' : (filters.type || 'all') as SemanticKind;
   const filtering = hasAssetFilters(filters);
-  const searching = Boolean(query.trim() || searchImage || filtering);
   const scopeAssets = useMemo(() => baseAssets.filter(item => {
-    const inFolder = folder === null || item.folder === folder || (includeSubfolders && (!folder || item.folder.startsWith(folder + '/')));
-    return inFolder && matchesAsset(item, filters, semantic ? '' : query.trim().toLowerCase());
-  }), [baseAssets, filters, folder, includeSubfolders, query, semantic]);
-  const searchAssetIds = semanticActive && (filtering || scope !== 'all' || (folder !== null && !includeSubfolders))
+    const inFolder = folder === null || item.folder === folder || (filesOnly && (!folder || item.folder.startsWith(folder + '/')));
+    return inFolder && matchesAsset(item, filters, searchTerm);
+  }), [baseAssets, filesOnly, filters, folder, searchTerm]);
+  const searchAssetIds = semanticActive && (filtering || scope !== 'all')
     ? scopeAssets.map(item => item.id).join(',') : undefined;
   const searchAssetRevision = semanticActive ? scopeAssets.map(item => `${item.latest.id}:${item.updatedAt}:${Boolean(item.latest.thumbnailUrl)}`).join(',') : undefined;
   const semanticSearch = useSemanticSearch({ path: prefix, enabled: semantic, text: query, image: searchImage, kind: searchKind, folder,
@@ -666,8 +679,8 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const candidates = useMemo(() => semanticSearch.active ? scopeAssets.filter(item => searchRanks.has(item.latest.id))
     .sort((left, right) => searchRanks.get(left.latest.id)! - searchRanks.get(right.latest.id)!) : scopeAssets, [semanticSearch.active, scopeAssets, searchRanks]);
   const { rows: visible, pending: palettePending, failures: paletteFailures } = useColorFilter(candidates, filters.color, filters.colorAccuracy, trial ? 1 : 4);
-  const childFolders = useMemo(() => folder === null || searching || includeSubfolders ? [] : gallery.folders
-    .filter(item => item && item.split('/').slice(0, -1).join('/') === folder), [folder, searching, includeSubfolders, gallery.folders]);
+  const childFolders = useMemo(() => folder === null || filesOnly || filtering ? [] : gallery.folders
+    .filter(item => item && item.split('/').slice(0, -1).join('/') === folder), [folder, filesOnly, filtering, gallery.folders]);
   const tourSample = tour > 0 ? gallery.assets.find(item => item.latest.filename === exampleAssetFilename)
     ?? gallery.assets.find(item => item.latest.filename === 'regular_07.png') : undefined;
   const otherDrawerVisible = (agentCompact && agentDrawer) || (directoryVisible && !directoryDocked);
@@ -770,7 +783,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         if (action.type === 'openAsset') open(action.reference, true, action.tab);
         else void refresh().catch(cause => setError(describeError(cause)));
       }}
-      onDropReferences={(incoming, limit) => void attachReferences(incoming, limit)} />
+      onDropReferences={(incoming, limits) => void attachReferences(incoming, limits)} />
     <section className="studio-workspace" aria-label="项目工作区">
     <aside className="directory" aria-label="资产库目录" hidden={!isLibrary} inert={agentCompact && agentDrawer}>
       <header className="directory-heading">
@@ -819,7 +832,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
             onModelPictures={editable ? (item, views) => { void saveModelPictures(item.fileUrl, views).catch(() => {}); } : undefined} />}
       </> : <p className="empty-note" role="status">正在加载素材…</p>
       : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selectedReferences} location={assetLocation}
-        includeSubfolders={includeSubfolders} onIncludeSubfolders={next => {
+        includeSubfolders={includeSubfolders} onIncludeSubfolders={searching ? undefined : next => {
           setIncludeSubfolders(next);
           previousScroll.current = 0;
           assetScroll.current?.scrollTo(0, 0);
@@ -963,8 +976,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
             await api(versionPath! + '/publish', json('POST', {})); await refresh(); setVersions(await api<Version[]>(assetPath! + '/versions')); setNotice('已确认提交资源库。');
           })}>确认提交资源库</button>}
           {selected && editable && <button className="outline-control" onClick={() => void attachRef(selected)}>引用给 Agent</button>}
-          {editable && selected && <button className="primary creative-action" title="使用像素道具模板" onClick={() => {
-            if (!selected) return;
+          {editable && selected && imageMimes.includes(selected.version.mime) && <button className="primary creative-action" title="使用像素道具模板" onClick={() => {
             setRefs([selected]); showAgent(); setHistory(false);
             suggest({ id: operationId(), templateMode: 'edit' });
           }}><Icon name="spark" />AI 创作</button>}

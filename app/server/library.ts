@@ -405,7 +405,6 @@ export async function addComment(pool: pg.Pool, ref: Reference, login: string, t
 export async function snapshotReferences(db: Executor, projectId: string, refs: Reference[]): Promise<ReferenceSnapshot[]> {
   return Promise.all(refs.map(async ref => {
     const source = await loadVersion(db, projectId, ref);
-    if (!imageMimes.includes(source.version.mime)) throw new AppError(415, 'Agent 的素材引用支持 PNG、JPEG 和 WebP。');
     return { ...ref, ...source, comments: await commentsFor(db, ref.versionId) };
   }));
 }

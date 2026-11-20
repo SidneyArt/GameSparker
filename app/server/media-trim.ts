@@ -30,6 +30,22 @@ async function probeDuration(file: string, format: string) {
   return Number(stdout.trim());
 }
 
+export async function readMediaInfo(file: string, mime: string, signal: AbortSignal) {
+  const format = formats[mime];
+  if (!format) return;
+  try {
+    const { stdout } = await execute('ffprobe', [...common, '-f', format.input, '-show_entries',
+      'format=duration:stream=codec_type,codec_name,width,height,sample_rate,channels', '-of', 'json', file],
+    { signal, timeout: 8000, maxBuffer: 64 * 1024 });
+    const { format: properties, streams = [] } = JSON.parse(stdout) as { format?: { duration?: string }; streams?: unknown[] };
+    const durationSeconds = Number(properties?.duration);
+    return { durationSeconds: Number.isFinite(durationSeconds) ? durationSeconds : undefined, streams: streams.slice(0, 8) };
+  } catch {
+    signal.throwIfAborted();
+    return undefined;
+  }
+}
+
 export async function trimMedia(file: string, mime: string, start: number, end: number, limit: number) {
   const format = formats[mime];
   if (!format) throw new AppError(422, '此文件格式暂不支持快速剪辑。');

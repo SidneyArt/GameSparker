@@ -101,6 +101,18 @@ export async function inspectMedia(bytes: Buffer, filename: string): Promise<Fil
   throw new AppError(422, `无法识别 ${label} 文件内容，请检查格式。`);
 }
 
+export function modelSceneTerms(bytes: Buffer, mime: string) {
+  try {
+    if (mime === 'model/gltf-binary' || mime === 'model/gltf+json') {
+      const source = mime === 'model/gltf-binary' ? bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)) : bytes.toString('utf8');
+      const model = JSON.parse(source) as { nodes?: { name?: string }[]; materials?: { name?: string }[]; animations?: { name?: string }[] };
+      return [...model.nodes ?? [], ...model.materials ?? [], ...model.animations ?? []].map(item => item.name).filter(Boolean).join('、').slice(0, 1400);
+    }
+    if (mime === 'model/obj') return [...bytes.toString('utf8').matchAll(/^(?:o|g|usemtl)[ \t]+(.+)$/gm)].map(match => match[1]).join('、').slice(0, 1400);
+  } catch {}
+  return '';
+}
+
 export function readByteRange(header: string, size: number) {
   const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
   if (!match || !size || (!match[1] && !match[2])) return;

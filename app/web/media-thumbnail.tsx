@@ -5,7 +5,12 @@ import { mediaKind } from '../shared/media.ts';
 import { automaticFrameCount, defaultSequenceFps } from './sprite-sheet.ts';
 import { Icon } from './workspace-chrome.tsx';
 
-const icons = { model: 'box', audio: 'music', video: 'play', markdown: 'document' } as const;
+const icons = { image: 'image', model: 'box', audio: 'music', video: 'play', markdown: 'document' } as const;
+
+export function mediaIcon(mime: string) {
+  const kind = mediaKind(mime);
+  return kind ? icons[kind] : 'document';
+}
 
 let visibleSequences: IntersectionObserver | undefined;
 
@@ -43,5 +48,5 @@ export function MediaThumbnail({ version, alt = '', asset }: { version: Version;
   if (frames > 1) return <SequenceThumbnail version={version} alt={alt} frames={frames} />;
   if (kind === 'image' || version.thumbnailUrl) return <img className={kind === 'model' ? 'model-thumbnail' : undefined}
     src={version.thumbnailUrl ?? version.fileUrl} alt={alt} loading="lazy" draggable={false} />;
-  return <span className="media-placeholder"><Icon name={kind ? icons[kind] : 'document'} /></span>;
+  return <span className="media-placeholder"><Icon name={mediaIcon(version.mime)} /></span>;
 }
