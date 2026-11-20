@@ -254,7 +254,8 @@ interface BrowserProps {
   failures: number;
   tags: Tag[];
   query: string;
-  clearQuery(): void;
+  searchCriteria?: ReactNode;
+  clearSearch(): void;
   filters: AssetFilters;
   onFilters(next: AssetFilters): void;
   favorites: string[];
@@ -272,7 +273,7 @@ interface BrowserProps {
 }
 
 export function AssetBrowser({ scope, folder, folders, selection, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, query,
-  clearQuery, filters, onFilters, favorites, onFavorite, onOpenFolder, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
+  searchCriteria, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const folderPointerType = useRef('');
   const selectionAnchor = useRef<string>(undefined);
   const [hiddenFilters, setHiddenFilters] = useState<FilterName[]>(() => {
@@ -326,7 +327,7 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
   function filterChip(key: string, label: string, removalLabel: string, remove: () => void, color?: string) {
     return <button key={key} type="button" className="filter-chip" aria-label={removalLabel} title={removalLabel} onClick={remove}>
       {color && <span className="filter-swatch" style={{ background: color }} />}
-      <span>{label}</span><Icon name="close" />
+      <span className="truncate">{label}</span><Icon name="close" />
     </button>;
   }
 
@@ -436,10 +437,13 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
         <label className="field">{sizeLabel}<input aria-label={sizeLabel} type="range" min="104" max="272" step="8" value={thumb} onChange={event => onThumb(+event.target.value)} /></label>
       </>}</ToolPopover></div>
     </header>
-    {(active.length > 0 || query.trim()) && <div className="selected-filters" role="group" aria-label="已选筛选条件">
-      {active.flatMap(selectedChips)}
-      {query.trim() && filterChip('query', '搜索 · ' + query.trim(), '清除搜索', clearQuery)}
-      <button className="clear-filters" onClick={() => { onFilters(blankFilters); clearQuery(); }}>清空筛选</button>
+    {(active.length > 0 || query.trim() || searchCriteria) && <div className="selected-filters" role="group" aria-label="已选筛选条件">
+      <div className="filter-chip-list">
+        {searchCriteria}
+        {query.trim() && filterChip('query', '搜索 · ' + query.trim(), '清除搜索', clearSearch)}
+        {active.flatMap(selectedChips)}
+      </div>
+      <button type="button" className="clear-filters" onClick={() => { onFilters(blankFilters); clearSearch(); }}>清空筛选</button>
     </div>}
     {notices}
     {selection.size > 1 && <div className="asset-selection-summary">

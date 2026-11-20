@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ref } from 'react';
-import { formatForFilename, imageMimes, maxSearchImageBytes, mediaLabels } from '../shared/media.ts';
+import { formatForFilename, imageMimes, maxSearchImageBytes } from '../shared/media.ts';
 import type { SemanticKind, SemanticResult } from '../shared/media.ts';
 import { api, describeError, fileSize, json } from './api.ts';
 import { assetTypeOptions } from './asset-browser.tsx';
@@ -141,7 +141,7 @@ function SearchImageCriterion({ image, clear }: { image: SearchImage; clear(): v
     <span className="semantic-criterion semantic-image-criterion">
       <button type="button" className="semantic-image-open" aria-label={`预览参考图 ${image.name}`} aria-haspopup="dialog"
         title={title} onClick={() => preview.current?.showModal()}>
-        <img src={image.dataUrl} alt="" /><span className="truncate">{image.name}</span>
+        <Icon name="semantic" className="semantic-criterion-icon" /><img src={image.dataUrl} alt="" /><span className="truncate">{image.name}</span>
       </button>
       <button type="button" className="semantic-image-remove" aria-label="清除参考图" title="清除参考图" onClick={clear}>
         <Icon name="close" />
@@ -165,10 +165,22 @@ function SearchImageCriterion({ image, clear }: { image: SearchImage; clear(): v
   </>;
 }
 
-export function SemanticSearchSummary({ search, kind, scopeLabel, text, image, count, matchingColor, onClearText, onClearImage, onRetry, onSettings }: {
-  search: ReturnType<typeof useSemanticSearch>; kind: SemanticKind; scopeLabel: string; text: string; image?: SearchImage; count: number;
+export function SemanticSearchCriteria({ text, image, onClearText, onClearImage }: {
+  text: string; image?: SearchImage; onClearText(): void; onClearImage(): void;
+}) {
+  const description = text.trim();
+  return <>
+    {description && <button type="button" className="semantic-criterion" aria-label="清除搜索描述" title={description} onClick={onClearText}>
+      <Icon name="semantic" className="semantic-criterion-icon" /><span className="truncate">{description}</span><Icon name="close" />
+    </button>}
+    {image && <SearchImageCriterion image={image} clear={onClearImage} />}
+  </>;
+}
+
+export function SemanticSearchSummary({ search, scopeLabel, count, matchingColor, onRetry, onSettings }: {
+  search: ReturnType<typeof useSemanticSearch>; scopeLabel: string; count: number;
   matchingColor: boolean;
-  onClearText(): void; onClearImage(): void; onRetry(): void; onSettings?: () => void;
+  onRetry(): void; onSettings?: () => void;
 }) {
   const { result, pending, error } = search;
   const indexingTotal = result ? result.total - (result.modelsWithoutPreview ?? 0) : 0;
@@ -184,15 +196,8 @@ export function SemanticSearchSummary({ search, kind, scopeLabel, text, image, c
     <div className="semantic-summary-heading">
       <Icon name="semantic" /><strong>语义搜索</strong>
       <span className="semantic-scope truncate" title={scopeLabel}>{scopeLabel}</span>
-      {kind !== 'all' && <span className="semantic-scope">{mediaLabels[kind]}</span>}
       <span className="semantic-result-status" role="status">{summary}</span>
     </div>
-    {search.active && <div className="semantic-criteria">
-      {image && <SearchImageCriterion image={image} clear={onClearImage} />}
-      {text.trim() && <button type="button" className="semantic-criterion" aria-label="清除搜索描述" title={text.trim()} onClick={onClearText}>
-        <span className="truncate">{text.trim()}</span><Icon name="close" />
-      </button>}
-    </div>}
     {pending && indexingTotal > 0 && <progress className="semantic-progress" aria-label="语义索引进度" value={indexed} max={indexingTotal} />}
     {error && <div className="semantic-feedback" role="alert"><span>{error}</span>
       <button type="button" className="plain" onClick={onRetry}>重试</button>
