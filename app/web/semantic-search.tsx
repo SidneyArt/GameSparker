@@ -1,37 +1,58 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ref } from 'react';
-import { maxSearchImageBytes, mediaLabels } from '../shared/media.ts';
+import { formatForFilename, imageMimes, maxSearchImageBytes, mediaLabels } from '../shared/media.ts';
 import type { SemanticKind, SemanticResult } from '../shared/media.ts';
-import { api, describeError, json } from './api.ts';
+import { api, describeError, fileSize, json } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
+import './semantic-search.css';
 
-export interface SearchImage { name: string; dataUrl: string }
+export interface SearchImage { name: string; dataUrl: string; bytes: number }
 
-export function useSemanticSearch(path: string, enabled: boolean, text: string, image: SearchImage | undefined, kind: SemanticKind, folder: string | null, retry: number) {
-  const active = enabled && Boolean(text.trim() || image);
-  const key = active ? JSON.stringify([path, text.trim(), image?.dataUrl, kind, folder, retry]) : '';
-  const [response, setResponse] = useState<{ key: string; result?: SemanticResult; error?: string }>();
+interface SearchOptions {
+  path: string;
+  enabled: boolean;
+  text: string;
+  image?: SearchImage;
+  kind: SemanticKind;
+  folder: string | null;
+  assetIds?: string;
+  assetRevision?: string;
+  capabilitiesRevision: number;
+  retry: number;
+}
+
+export function useSemanticSearch({ path, enabled, text, image, kind, folder, assetIds, assetRevision, capabilitiesRevision, retry }: SearchOptions) {
+  const term = text.trim();
+  const query = useMemo(() => enabled && (term || image) ? {
+    text: term || undefined, image: image?.dataUrl.split(',', 2)[1], kind, folder: folder ?? undefined,
+    assetIds: assetIds?.split(',').filter(Boolean),
+  } : undefined, [enabled, term, image, kind, folder, assetIds, assetRevision, capabilitiesRevision, retry, path]);
+  const lastRetry = useRef(0);
+  const [response, setResponse] = useState<{ query: typeof query; result?: SemanticResult; error?: string }>();
   useEffect(() => {
-    if (!key) return;
+    if (!query) return;
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function request() {
+    let timer = setTimeout(() => {
+      const retryFailed = retry > lastRetry.current;
+      lastRetry.current = retry;
+      void request(retryFailed);
+    }, 280);
+    async function request(retryFailed = false) {
       try {
-        const result = await api<SemanticResult>(path + '/semantic-search', { ...json('POST', {
-          text: text.trim() || undefined, image: image?.dataUrl.split(',', 2)[1], kind, folder: folder ?? undefined,
-        }), signal: controller.signal });
+        const result = await api<SemanticResult>(path + '/semantic-search', {
+          ...json('POST', { ...query, retryFailed: retryFailed || undefined }), signal: controller.signal,
+        });
         if (controller.signal.aborted) return;
-        setResponse({ key, result });
-        if (result.pending) timer = setTimeout(() => void request(), 950);
+        setResponse({ query, result });
+        if (result.pending) timer = setTimeout(() => void request(), 1250);
       } catch (cause) {
-        if (!controller.signal.aborted) setResponse({ key, error: describeError(cause) });
+        if (!controller.signal.aborted) setResponse({ query, error: describeError(cause) });
       }
     }
-    timer = setTimeout(() => void request(), 300);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [key, path, text, image, kind, folder]);
-  const current = response?.key === key ? response : undefined;
-  return { active, pending: Boolean(active && (!current || current.result?.pending)), result: current?.result, error: current?.error };
+  }, [query, path, retry]);
+  const current = response?.query === query ? response : undefined;
+  return { active: Boolean(query), pending: Boolean(query && (!current || current.result?.pending)), result: current?.result, error: current?.error };
 }
 
 export function SearchControls({ value, onValue, semantic, onToggle, image, onImage, kind, onKind, inputRef }: {
@@ -41,48 +62,57 @@ export function SearchControls({ value, onValue, semantic, onToggle, image, onIm
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const request = useRef(0);
+  const dragDepth = useRef(0);
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     request.current++;
-    if (!semantic) setError('');
-  }, [semantic]);
+    setError('');
+    dragDepth.current = 0;
+    setDragging(false);
+  }, [semantic, image]);
 
   function select(file?: File) {
     if (!file) return;
-    if (!/^image\/(?:png|jpeg|webp)$/.test(file.type)) { setError('请选择 PNG、JPEG 或 WebP 图片。'); return; }
-    if (file.size > maxSearchImageBytes) { setError('搜索图片上限为 4 MiB。'); return; }
-    setError('');
     const revision = ++request.current;
+    const type = file.type || formatForFilename(file.name)?.[1] || '';
+    if (!imageMimes.includes(type)) { setError('请选择 PNG、JPEG 或 WebP 图片。'); return; }
+    if (!file.size || file.size > maxSearchImageBytes) { setError('请选择 4 MiB 以内的非空图片。'); return; }
+    setError('');
     const reader = new FileReader();
     reader.onload = () => {
       if (revision !== request.current || typeof reader.result !== 'string') return;
-      onImage({ name: file.name, dataUrl: reader.result });
-      if (kind === 'audio' || kind === 'markdown') onKind('all');
+      onImage({ name: file.name || '剪贴板图片', dataUrl: reader.result, bytes: file.size });
     };
     reader.onerror = () => { if (revision === request.current) setError('无法读取搜索图片。'); };
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(file.type ? file : new Blob([file], { type }));
   }
 
-  return <div className="search-tools">
-    {semantic && <select className="semantic-kind" aria-label="语义搜索类型" value={kind} onChange={event => onKind(event.target.value as SemanticKind)}>
-      <option value="all">{image ? '视觉资源' : '全部类型'}</option>
-      {Object.entries(mediaLabels).filter(([key]) => !image || key === 'image' || key === 'video' || key === 'model')
-        .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-    </select>}
-    <button type="button" className="plain-icon semantic-toggle" title="语义搜索" aria-label="语义搜索"
+  return <div className="search-tools" data-semantic={semantic} data-dragging={dragging}>
+    <button type="button" className="plain-icon semantic-toggle" title={semantic ? '关闭语义搜索' : '开启语义搜索'} aria-label="语义搜索"
       aria-pressed={semantic} onClick={onToggle}><Icon name="semantic" /></button>
-    <div className="search-box" onDragOver={event => {
-      if (semantic && event.dataTransfer.types.includes('Files')) event.preventDefault();
+    <div className="search-box" onDragEnter={event => {
+      if (!semantic || !event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      dragDepth.current++;
+      setDragging(true);
+    }} onDragLeave={() => {
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (!dragDepth.current) setDragging(false);
+    }} onDragOver={event => {
+      if (semantic && event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }
     }} onDrop={event => {
       if (!semantic || !event.dataTransfer.files.length) return;
       event.preventDefault();
+      dragDepth.current = 0;
+      setDragging(false);
       select(event.dataTransfer.files[0]);
     }}>
       {image && semantic ? <button type="button" title={image.name} aria-label="移除搜索图片" className="search-image-clear" onClick={() => {
         request.current++; setError(''); onImage();
       }}><img src={image.dataUrl} alt="" /><Icon name="close" /></button> : <Icon name="search" />}
       <input ref={inputRef} type="search" aria-label="搜索资源"
-        placeholder={semantic ? '描述素材或粘贴图片…' : '搜索资产、标签…'} value={value} maxLength={1500}
+        placeholder={semantic ? image ? '添加文字描述…' : '描述素材，或粘贴图片…' : '搜索资产、标签…'} value={value} maxLength={1500}
         onChange={event => onValue(event.target.value)}
         onPaste={event => {
           if (!semantic) return;
@@ -91,7 +121,56 @@ export function SearchControls({ value, onValue, semantic, onToggle, image, onIm
         }} />
       {semantic && <button type="button" className="search-image-pick" title="上传图片搜索" aria-label="上传图片搜索" onClick={() => picker.current?.click()}><Icon name="image" /></button>}
     </div>
+    {semantic && <select className="semantic-kind" aria-label="语义搜索类型" value={kind} onChange={event => onKind(event.target.value as SemanticKind)}>
+      <option value="all">{image ? '视觉资源' : '全部类型'}</option>
+      {Object.entries(mediaLabels).filter(([key]) => !image || key === 'image' || key === 'video' || key === 'model')
+        .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+    </select>}
     <input type="file" ref={picker} accept="image/png,image/jpeg,image/webp" hidden onChange={event => { select(event.target.files?.[0]); event.target.value = ''; }} />
+    {dragging && <span className="search-drop-hint" aria-hidden="true">松开以用图片搜索</span>}
     {error && <p className="search-attachment-error error" role="alert">{error}</p>}
   </div>;
+}
+
+export function SemanticSearchSummary({ search, kind, scopeLabel, text, image, count, matchingColor, onClearText, onClearImage, onRetry, onSettings }: {
+  search: ReturnType<typeof useSemanticSearch>; kind: SemanticKind; scopeLabel: string; text: string; image?: SearchImage; count: number;
+  matchingColor: boolean;
+  onClearText(): void; onClearImage(): void; onRetry(): void; onSettings?: () => void;
+}) {
+  const { result, pending, error } = search;
+  const indexingTotal = result ? result.total - (result.modelsWithoutPreview ?? 0) : 0;
+  const indexed = result ? indexingTotal - result.pending - result.failed : 0;
+  const summary = !search.active ? '输入描述，或粘贴、拖入参考图。'
+    : error ? '检索失败'
+      : !result ? '正在理解搜索内容…'
+        : !result.total ? '当前范围内没有该类型的素材。'
+          : pending ? `正在建立索引 · ${indexed} / ${indexingTotal} · ${count} 项结果`
+            : matchingColor ? '正在检查结果的主色…'
+              : count ? `${count} 项结果 · 按相关度排列` : '没有找到可匹配的素材。';
+  return <section className="semantic-summary" aria-label="语义搜索结果">
+    <div className="semantic-summary-heading">
+      <Icon name="semantic" /><strong>语义搜索</strong>
+      <span className="semantic-scope truncate" title={scopeLabel}>{scopeLabel}</span>
+      {kind !== 'all' && <span className="semantic-scope">{mediaLabels[kind]}</span>}
+      <span className="semantic-result-status" role="status">{summary}</span>
+    </div>
+    {search.active && <div className="semantic-criteria">
+      {image && <button type="button" className="semantic-criterion" aria-label="清除参考图" title={image.name + ' · ' + fileSize(image.bytes)} onClick={onClearImage}>
+        <img src={image.dataUrl} alt="" /><span className="truncate">{image.name}</span><Icon name="close" />
+      </button>}
+      {text.trim() && <button type="button" className="semantic-criterion" aria-label="清除搜索描述" title={text.trim()} onClick={onClearText}>
+        <span className="truncate">{text.trim()}</span><Icon name="close" />
+      </button>}
+    </div>}
+    {pending && indexingTotal > 0 && <progress className="semantic-progress" aria-label="语义索引进度" value={indexed} max={indexingTotal} />}
+    {error && <div className="semantic-feedback" role="alert"><span>{error}</span>
+      <button type="button" className="plain" onClick={onRetry}>重试</button>
+      {onSettings && <button type="button" className="plain" onClick={onSettings}>模型设置</button>}
+    </div>}
+    {!pending && Boolean(result?.failed) && <div className="semantic-feedback" role="status"><span>{result?.failed} 项索引失败。</span>
+      <button type="button" className="plain" onClick={onRetry}>重建失败项</button>
+    </div>}
+    {Boolean(result?.modelsWithoutPreview) && <small className="semantic-feedback">{result?.modelsWithoutPreview} 个模型暂无缩略图。打开模型生成缩略图后可用图片检索。</small>}
+    {result?.audioMetadataOnly && <small className="semantic-feedback">音频向量服务当前不可用，音频结果基于文件名和描述。</small>}
+  </section>;
 }

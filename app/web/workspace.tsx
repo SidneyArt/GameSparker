@@ -10,12 +10,12 @@ import type { ComposerReference, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { MediaPreview } from './media-preview.tsx';
 import { MediaThumbnail } from './media-thumbnail.tsx';
-import { SearchControls, useSemanticSearch } from './semantic-search.tsx';
+import { SearchControls, SemanticSearchSummary, useSemanticSearch } from './semantic-search.tsx';
 import type { SearchImage } from './semantic-search.tsx';
 import { VersionFoldersDialog } from './version-folders.tsx';
 import { Deliveries, Reviews } from './project-panels.tsx';
 import { Brand } from './brand.tsx';
-import { AssetBrowser, AssetDirectory, assetStateLabel, blankFilters, hasAssetFilters, matchesAsset, useColorFilter } from './asset-browser.tsx';
+import { AssetBrowser, AssetDirectory, assetStateLabel, blankFilters, hasAssetFilters, matchesAsset, scopeNames, useColorFilter } from './asset-browser.tsx';
 import type { AssetFilters, AssetLayout, AssetScope, AssetSelectionMode } from './asset-browser.tsx';
 import { Icon, PanelResize, ToolPopover, useViewportWidth } from './workspace-chrome.tsx';
 import { TrialFooter } from './trial.tsx';
@@ -523,22 +523,25 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     setFilters(current => ({ ...current, tags: current.tags.includes(id) ? current.tags.filter(tag => tag !== id) : [...current.tags, id] }));
   }
 
-  const semanticSearch = useSemanticSearch(prefix, semantic, query, searchImage, searchKind, folder, searchRetry + capabilitiesRevision);
-  const searchRanks = useMemo(() => new Map(semanticSearch.result?.hits.map((hit, rank) => [hit.versionId, rank])), [semanticSearch.result]);
-  const searching = Boolean(query.trim() || semanticSearch.active || hasAssetFilters(filters));
   const canConfirm = editable && version?.id === asset?.latest.id && version?.state === 'draft'
     && version.reviewState !== 'pending' && version.reviewState !== 'changes';
   const recent = useMemo(() => gallery.assets.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 8), [gallery.assets]);
   const favoriteAssets = useMemo(() => gallery.assets.filter(item => favorites.includes(item.id)), [gallery.assets, favorites]);
   const baseAssets = scope === 'recent' ? recent : scope === 'favorites' ? favoriteAssets : gallery.assets;
-  const candidates = useMemo(() => {
-    const rows = baseAssets.filter(item => {
-      const inFolder = folder === null || item.folder === folder || (searching && (!folder || item.folder.startsWith(folder + '/')));
-      return inFolder && (!semanticSearch.active || searchRanks.has(item.latest.id))
-        && matchesAsset(item, filters, semantic ? '' : query.trim().toLowerCase());
-    });
-    return semanticSearch.active ? rows.sort((left, right) => searchRanks.get(left.latest.id)! - searchRanks.get(right.latest.id)!) : rows;
-  }, [baseAssets, filters, folder, query, searching, semantic, semanticSearch.active, searchRanks]);
+  const semanticActive = semantic && Boolean(query.trim() || searchImage);
+  const filtering = hasAssetFilters(filters);
+  const searching = Boolean(query.trim() || searchImage || filtering);
+  const scopeAssets = useMemo(() => baseAssets.filter(item => {
+    const inFolder = folder === null || item.folder === folder || (searching && (!folder || item.folder.startsWith(folder + '/')));
+    return inFolder && matchesAsset(item, filters, semantic ? '' : query.trim().toLowerCase());
+  }), [baseAssets, filters, folder, query, searching, semantic]);
+  const searchAssetIds = semanticActive && (filtering || scope !== 'all') ? scopeAssets.map(item => item.id).join(',') : undefined;
+  const searchAssetRevision = semanticActive ? scopeAssets.map(item => `${item.latest.id}:${item.updatedAt}:${Boolean(item.latest.thumbnailUrl)}`).join(',') : undefined;
+  const semanticSearch = useSemanticSearch({ path: prefix, enabled: semantic, text: query, image: searchImage, kind: searchKind, folder,
+    assetIds: searchAssetIds, assetRevision: searchAssetRevision, capabilitiesRevision, retry: searchRetry });
+  const searchRanks = useMemo(() => new Map(semanticSearch.result?.hits.map((hit, rank) => [hit.versionId, rank])), [semanticSearch.result]);
+  const candidates = useMemo(() => semanticSearch.active ? scopeAssets.filter(item => searchRanks.has(item.latest.id))
+    .sort((left, right) => searchRanks.get(left.latest.id)! - searchRanks.get(right.latest.id)!) : scopeAssets, [semanticSearch.active, scopeAssets, searchRanks]);
   const { rows: visible, pending: palettePending, failures: paletteFailures } = useColorFilter(candidates, filters.color, filters.colorAccuracy, trial ? 1 : 4);
   const childFolders = folder === null || searching ? [] : gallery.folders.filter(item => item && item.split('/').slice(0, -1).join('/') === folder);
   const browseAssets = previewFromReview ? [] : visible.some(item => item.id === asset?.id) ? visible : baseAssets;
@@ -556,10 +559,6 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const notices = <>
     {error && !packageImport && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
     {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
-    {semanticSearch.error && <p className="main-alert error" role="alert">{semanticSearch.error} <button onClick={() => setSearchRetry(value => value + 1)}>重试</button></p>}
-    {semanticSearch.result && semanticSearch.result.pending > 0 && <p className="main-alert" role="status">正在建立语义索引，已处理 {semanticSearch.result.total - semanticSearch.result.pending} / {semanticSearch.result.total} 项。</p>}
-    {!semanticSearch.pending && Boolean(semanticSearch.result?.failed) && <p className="main-alert" role="status">
-      {semanticSearch.result?.failed} 项暂未能建立语义索引。<button onClick={() => setSearchRetry(value => value + 1)}>重新搜索</button></p>}
     {tour > 0 && editable && <div className="tour" role="region" aria-label="示例工程引导">
       <strong>{['预览一张素材', '交给 Agent', '检查 Godot 交付'][tour - 1]}</strong>
       <span>{[tourSample ? `打开${tourSample.name}，查看源文件与版本。` : '加载示例素材。', '将图标固定到会话，试做透明道具。', '已入库的素材可以生成 ZIP，并检查 Godot 导入。'][tour - 1]}</span>
@@ -626,6 +625,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
             else { if (!isLibrary) navigate('assets'); searchInput.current?.focus(); }
           }} onKind={setSearchKind} onImage={image => {
             setSearchImage(image);
+            if (image) setSearchKind(kind => kind === 'audio' || kind === 'markdown' ? 'all' : kind);
             if (image && !isLibrary) navigate('assets');
           }} onValue={value => {
             setQuery(value);
@@ -692,10 +692,17 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       </> : <p className="empty-note" role="status">正在加载素材…</p>
       : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selectedReferences}
         directoryVisible={directoryVisible} onOpenDirectory={() => { expandDirectory(); setScopeHighlight(value => value + 1); }}
-        assets={visible} pending={palettePending || (semanticSearch.pending && !visible.length)} failures={paletteFailures} tags={gallery.tags} query={query} clearQuery={() => setQuery('')}
+        assets={visible} pending={palettePending} semanticActive={semanticSearch.active} semanticPending={semanticSearch.pending}
+        failures={paletteFailures} tags={gallery.tags} query={semantic ? '' : query} clearQuery={() => setQuery('')}
         filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder}
         onPick={pick} onSelect={selectAssets} onClearSelection={() => select()} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
-        scrollRef={assetScroll} notices={notices} />}
+        scrollRef={assetScroll} notices={<>
+          {semantic && <SemanticSearchSummary search={semanticSearch} kind={searchKind} scopeLabel={folder === null ? scopeNames[scope] : folder || '项目根目录'}
+            text={query} image={searchImage} count={visible.length} matchingColor={palettePending}
+            onClearText={() => setQuery('')} onClearImage={() => setSearchImage(undefined)}
+            onRetry={() => setSearchRetry(value => value + 1)} onSettings={settings} />}
+          {notices}
+        </>} />}
       </div>
     </main>
     <aside className="inspector" aria-label={view === 'reviews' ? '版本评审' : '资源详情'} hidden={view === 'delivery'}>
