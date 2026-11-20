@@ -19,6 +19,8 @@ export const passes = {
 export type ModelPass = keyof typeof passes;
 type DrawPass = ModelPass | 'wire-fill';
 export type ModelPose = { direction: THREE.Vector3; distance: number; target: THREE.Vector3 };
+export type ModelProjection = 'perspective' | 'orthographic';
+export const defaultModelFov = 42;
 export type ModelMesh = THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>;
 export type MaterialSlot = 'map' | 'normalMap' | 'roughnessMap' | 'metalnessMap' | 'emissiveMap' | 'alphaMap' | 'aoMap';
 export type Surface = THREE.MeshStandardMaterial;
@@ -96,7 +98,9 @@ export class ModelScene {
   readonly meshes: ModelMesh[] = [];
   readonly surfaces: Surface[] = [];
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(42, 1, .01, 10000);
+  private readonly perspectiveCamera = new THREE.PerspectiveCamera(defaultModelFov, 1, .01, 10000);
+  private readonly orthographicCamera = new THREE.OrthographicCamera();
+  get camera() { return this.controls.object as THREE.PerspectiveCamera | THREE.OrthographicCamera; }
   readonly renderer: THREE.WebGLRenderer;
   readonly controls: OrbitControls;
   readonly grid: THREE.GridHelper;
@@ -116,6 +120,10 @@ export class ModelScene {
   private extraTextures = new Set<THREE.Texture>();
   private detailNormals = new Map<Surface, DetailNormal>();
   private selectedMaterial = new THREE.MeshBasicMaterial({ color: 0xe86a4b });
+  private pulseMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffa06a, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+  });
+  private pulse?: { mesh: ModelMesh; started?: number };
   private raycaster = new THREE.Raycaster();
   private uvTexture = texturePattern('uv');
   private matcap = texturePattern('matcap');
@@ -151,9 +159,7 @@ export class ModelScene {
   private ssrEnabled = false;
   pass: ModelPass = 'shaded';
   breakdown: ModelPass[] = [];
-  selected?: ModelMesh;
   selectedSurface?: Surface;
-  highlight = false;
 
   constructor(canvas: HTMLCanvasElement, object: THREE.Object3D, clips: THREE.AnimationClip[], flipTextures: boolean) {
     this.object = object;
@@ -170,7 +176,7 @@ export class ModelScene {
     this.sliceScene.add(this.sliceMask);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = false;
-    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls = new OrbitControls(this.perspectiveCamera, canvas);
     this.controls.enableDamping = true;
     this.controls.addEventListener('change', () => {
       this.requestRender();
@@ -232,7 +238,7 @@ export class ModelScene {
     this.scene.environment = this.defaultEnv.texture;
     this.mixer = new THREE.AnimationMixer(object);
     this.mixer.addEventListener('finished', () => this.animationChanged?.(this.action?.time ?? 0));
-    if (canvas.clientWidth && canvas.clientHeight) this.camera.aspect = canvas.clientWidth / canvas.clientHeight;
+    if (canvas.clientWidth && canvas.clientHeight) this.perspectiveCamera.aspect = canvas.clientWidth / canvas.clientHeight;
     this.resetCamera();
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(canvas);
@@ -244,8 +250,8 @@ export class ModelScene {
     const { clientWidth, clientHeight } = this.renderer.domElement;
     if (!clientWidth || !clientHeight) return;
     const pose = this.pose();
-    this.camera.aspect = clientWidth / clientHeight;
-    this.camera.updateProjectionMatrix();
+    this.perspectiveCamera.aspect = clientWidth / clientHeight;
+    this.updateProjection();
     this.controls.maxDistance = this.size * 25 * this.fitScale();
     this.setPose(pose);
     const budget = this.softwareRendering ? 520_000 : 1_500_000;
@@ -255,7 +261,36 @@ export class ModelScene {
     this.requestRender();
   }
 
-  private fitScale() { return 1 / Math.min(1, this.camera.aspect); }
+  private fitScale() { return 1 / Math.min(1, this.perspectiveCamera.aspect); }
+
+  private halfFov() { return Math.tan(THREE.MathUtils.degToRad(this.perspectiveCamera.fov / 2)); }
+
+  private updateProjection() {
+    const ortho = this.orthographicCamera;
+    ortho.top = this.size * this.fitScale() * this.halfFov();
+    ortho.bottom = -ortho.top;
+    ortho.right = ortho.top * this.perspectiveCamera.aspect;
+    ortho.left = -ortho.right;
+    ortho.near = this.perspectiveCamera.near;
+    ortho.far = this.perspectiveCamera.far;
+    ortho.updateProjectionMatrix();
+    this.perspectiveCamera.updateProjectionMatrix();
+  }
+
+  setCameraSettings(projection: ModelProjection, fov: number) {
+    const pose = this.pose();
+    const previousZoom = this.halfFov();
+    const next = projection === 'orthographic' ? this.orthographicCamera : this.perspectiveCamera;
+    if (this.camera !== next) {
+      pose.distance *= previousZoom / Math.tan(THREE.MathUtils.degToRad(fov / 2));
+      this.controls.object = next;
+      this.controls.minZoom = 1 / 25;
+      this.controls.maxZoom = 20;
+    }
+    this.perspectiveCamera.fov = fov;
+    this.updateProjection();
+    this.setPose(pose);
+  }
 
   onPose(callback?: (pose: ModelPose) => void) { this.poseChanged = callback; }
   setBreakdown(passes: ModelPass[]) {
@@ -272,36 +307,42 @@ export class ModelScene {
   }
   pose(): ModelPose {
     const offset = this.camera.position.clone().sub(this.controls.target);
-    return { direction: offset.clone().normalize(), distance: offset.length() / (this.size * this.fitScale()),
+    return { direction: offset.normalize(), distance: this.camera === this.orthographicCamera ? 1 / this.camera.zoom :
+      this.camera.position.distanceTo(this.controls.target) / (this.size * this.fitScale()),
       target: this.controls.target.clone().sub(this.center).divideScalar(this.size) };
   }
 
   setPose(pose: ModelPose) {
     this.syncing = true;
     this.controls.target.copy(pose.target).multiplyScalar(this.size).add(this.center);
-    this.camera.position.copy(pose.direction).multiplyScalar(this.size * pose.distance * this.fitScale()).add(this.controls.target);
+    const orthographic = this.camera === this.orthographicCamera;
+    if (orthographic) {
+      this.camera.zoom = 1 / pose.distance;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.position.copy(pose.direction).multiplyScalar(this.size * (orthographic ? 4 : pose.distance * this.fitScale())).add(this.controls.target);
     this.controls.update();
     this.syncing = false;
     this.requestRender();
   }
 
   resetCamera(direction = new THREE.Vector3(.7, .45, 1)) {
-    this.camera.near = this.size / 350;
-    this.camera.far = this.size * 350;
-    this.camera.updateProjectionMatrix();
+    this.perspectiveCamera.near = this.size / 350;
+    this.perspectiveCamera.far = this.size * 350;
+    this.updateProjection();
     this.controls.minDistance = this.size * .05;
     this.controls.maxDistance = this.size * 25 * this.fitScale();
     direction.normalize();
     const right = this.camera.up.clone().cross(direction).normalize();
     const up = direction.clone().cross(right);
-    const safeHalfHeight = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * .82;
-    const safeHalfWidth = safeHalfHeight * this.camera.aspect;
+    const safeHalfHeight = this.halfFov() * .82;
+    const safeHalfWidth = safeHalfHeight * this.perspectiveCamera.aspect;
     const corner = new THREE.Vector3();
     const { min, max } = this.bounds;
     let distance = this.size * .5;
     for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
       corner.set(x, y, z).sub(this.center);
-      distance = Math.max(distance, corner.dot(direction) +
+      distance = Math.max(distance, (this.camera === this.perspectiveCamera ? corner.dot(direction) : 0) +
         Math.max(Math.abs(corner.dot(right)) / safeHalfWidth, Math.abs(corner.dot(up)) / safeHalfHeight));
     }
     this.setPose({ direction, distance: distance / (this.size * this.fitScale()), target: new THREE.Vector3() });
@@ -336,10 +377,14 @@ export class ModelScene {
     this.key.position.set(Math.cos(radians) * 2, 2.3, Math.sin(radians) * 2).multiplyScalar(this.size).add(this.center);
   }
 
-  async setEnvironment(file?: File) {
+  async setEnvironment(source?: File | string) {
     const request = ++this.environmentRequest;
-    const texture = file ? new HDRLoader().parse(await file.arrayBuffer()) : undefined;
+    const buffer = typeof source === 'string' ? await fetch(source).then(response => {
+      if (!response.ok) throw new Error('无法加载内置 HDRI。');
+      return response.arrayBuffer();
+    }) : await source?.arrayBuffer();
     if (this.disposed || request !== this.environmentRequest) return;
+    const texture = buffer ? new HDRLoader().parse(buffer) : undefined;
     const next = texture && new THREE.DataTexture(texture.data, texture.width, texture.height, THREE.RGBAFormat, texture.type);
     if (next) {
       next.mapping = THREE.EquirectangularReflectionMapping;
@@ -369,7 +414,7 @@ export class ModelScene {
     if (this.disposed || !this.ssrEnabled || this.ssr) return;
     const { clientWidth, clientHeight } = this.renderer.domElement;
     const composer = new EffectComposer(this.renderer);
-    const pass = new SSRPass({ renderer: this.renderer, scene: this.scene, camera: this.camera, width: clientWidth, height: clientHeight,
+    const pass = new SSRPass({ renderer: this.renderer, scene: this.scene, camera: this.perspectiveCamera, width: clientWidth, height: clientHeight,
       selects: this.meshes, groundReflector: null });
     pass.resolutionScale = .5;
     pass.maxDistance = this.size * 2;
@@ -560,7 +605,42 @@ export class ModelScene {
   private assignPass(pass: DrawPass) {
     const output = (item: THREE.Material) => item === this.selectedSurface ? this.selectedMaterial : this.materialFor(item, pass);
     for (const [mesh, material] of this.original) {
-      mesh.material = this.highlight && mesh === this.selected ? this.selectedMaterial : Array.isArray(material) ? material.map(output) : output(material);
+      mesh.material = Array.isArray(material) ? material.map(output) : output(material);
+    }
+  }
+
+  highlightMesh(mesh?: ModelMesh) {
+    this.pulse = mesh ? { mesh } : undefined;
+    this.requestRender();
+  }
+
+  private renderHighlight() {
+    if (!this.pulse) return;
+    const now = performance.now();
+    this.pulse.started ??= now;
+    const { mesh, started } = this.pulse;
+    const progress = (now - started) / 1000;
+    if (progress >= 1) { this.pulse = undefined; return; }
+    this.requestRender();
+    const material = mesh.material;
+    const background = this.scene.background;
+    const cameraMask = this.camera.layers.mask;
+    const meshMask = mesh.layers.mask;
+    if (!(cameraMask & meshMask)) return;
+    this.pulseMaterial.opacity = .8 * (1 - progress);
+    this.pulseMaterial.side = (Array.isArray(material) ? material[0] : material)?.side ?? THREE.FrontSide;
+    mesh.material = this.pulseMaterial;
+    this.renderer.autoClear = false;
+    this.scene.background = null;
+    mesh.layers.set(31);
+    this.camera.layers.set(31);
+    try { this.renderer.render(this.scene, this.camera); }
+    finally {
+      mesh.material = material;
+      mesh.layers.mask = meshMask;
+      this.camera.layers.mask = cameraMask;
+      this.scene.background = background;
+      this.renderer.autoClear = true;
     }
   }
 
@@ -605,7 +685,7 @@ export class ModelScene {
       }
       const mask = this.sliceMask.material.uniforms;
       const size = renderer.getSize(new THREE.Vector2());
-      mask.slope.value = Math.tan(THREE.MathUtils.degToRad(breakdownTilt)) / this.camera.aspect;
+      mask.slope.value = Math.tan(THREE.MathUtils.degToRad(breakdownTilt)) / this.perspectiveCamera.aspect;
       const overhang = Math.abs(mask.slope.value) / 2;
       const offset = (this.reveal - 1) * (1 + 2 * overhang);
       this.renderer.domElement.parentElement?.style.setProperty('--model-slice-offset', offset * 100 + '%');
@@ -642,12 +722,13 @@ export class ModelScene {
         this.renderSlices(this.breakdown);
       } else {
         const pass = this.breakdown[0] ?? this.pass;
-        if (useEffects && this.ssrEnabled && this.ssr && pass === 'shaded') {
+        if (useEffects && this.ssrEnabled && this.ssr && pass === 'shaded' && this.camera === this.perspectiveCamera) {
           this.assignPass(pass);
           this.ssr.composer.render();
         } else if (pass === 'wireframe') this.renderSlices([pass]);
         else this.renderModel(pass);
       }
+      if (useEffects) this.renderHighlight();
     } finally {
       for (const [mesh, material] of this.original) mesh.material = material;
     }
@@ -683,11 +764,11 @@ export class ModelScene {
   }
 
   catalogPictures() {
-    const previous = { pose: this.pose(), pass: this.pass, breakdown: this.breakdown, grid: this.grid.visible, aspect: this.camera.aspect };
+    const previous = { pose: this.pose(), pass: this.pass, breakdown: this.breakdown, grid: this.grid.visible, aspect: this.perspectiveCamera.aspect };
     const restoredSize = this.renderer.getSize(new THREE.Vector2());
     this.renderer.setSize(320, 320, false);
-    this.camera.aspect = 1;
-    this.camera.updateProjectionMatrix();
+    this.perspectiveCamera.aspect = 1;
+    this.updateProjection();
     this.pass = 'shaded';
     this.breakdown = [];
     this.grid.visible = false;
@@ -701,8 +782,8 @@ export class ModelScene {
       this.pass = previous.pass;
       this.breakdown = previous.breakdown;
       this.grid.visible = previous.grid;
-      this.camera.aspect = previous.aspect;
-      this.camera.updateProjectionMatrix();
+      this.perspectiveCamera.aspect = previous.aspect;
+      this.updateProjection();
       this.setPose(previous.pose);
       this.renderer.setSize(restoredSize.x, restoredSize.y, false);
       this.render();
@@ -726,6 +807,7 @@ export class ModelScene {
     this.sliceMask.geometry.dispose();
     this.sliceMask.material.dispose();
     this.selectedMaterial.dispose();
+    this.pulseMaterial.dispose();
     this.variants.forEach(variants => variants.forEach(material => material.dispose()));
     this.detailNormals.forEach(item => item.detail.close());
     const textures = new Set(this.extraTextures);

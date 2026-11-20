@@ -768,8 +768,19 @@
 .model-viewport-actions { position: absolute; z-index: 3; inset: 12px auto auto 12px; display: grid; gap: 4px; }
 .workspace .model-viewport-actions .plain-icon { width: 32px; height: 32px; padding: 6px; color: white; background: #22293570; border-radius: 7px; }
 .workspace .model-viewport-actions .plain-icon:is(:hover, :focus-visible) { background: #283447d9; }
-.workspace .model-viewport-actions .plain-icon[aria-pressed='true'] { color: #8bf0da; background: #183c40e0; }
+.workspace .model-viewport-actions .plain-icon:is([aria-pressed='true'], [aria-expanded='true']) { color: #8bf0da; background: #183c40e0; }
 .model-viewport-actions .icon { width: 20px; height: 20px; }
+.model-viewport-settings {
+  position: absolute; z-index: 4; inset: 12px auto auto 52px; width: min(270px, calc(100% - 64px)); max-height: calc(100% - 24px);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 8px 24px #0005;
+}
+.model-topology {
+  position: absolute; inset: auto auto 12px 12px; pointer-events: none;
+  border-spacing: 0; padding: 4px 6px; border-radius: 5px; background: #1b2432b8; color: #f4f8ff;
+  font-size: 11px; line-height: 1.45; font-variant-numeric: tabular-nums;
+}
+.model-topology :is(th, td) { padding: 1px 5px; text-align: end; }
+.model-topology th:first-child { text-align: start; }
 .model-pane:first-child .model-version { left: 54px; }
 .model-pane:first-child .model-slice:first-child span { left: 46px; }
 .model-orientation { position: absolute; z-index: 3; inset: 10px 12px auto auto; width: 80px; height: 80px;
