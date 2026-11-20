@@ -29,4 +29,6 @@ export interface SemanticResult {
   pending: number;
   failed: number;
   total: number;
+  modelsWithoutPreview?: number;
+  audioMetadataOnly?: boolean;
 }

@@ -250,12 +250,17 @@ app.post('/api/projects/:projectId/semantic-search', { bodyLimit: maxSearchImage
   if (!model) throw new AppError(503, '尚未配置语义搜索模型。');
   const input = z.object({ text: text(1500).optional(), image: z.string().min(1).max(Math.ceil(maxSearchImageBytes / 3) * 4).optional(),
     kind: z.enum(['all', 'image', 'video', 'audio', 'model', 'markdown']).default('all'), folder: folderPath.optional(),
+    assetIds: z.array(identifier).optional(), retryFailed: z.boolean().optional(),
   }).refine(value => value.text || value.image, '请输入搜索描述或添加图片。').parse(request.body);
   const image = input.image && Buffer.from(input.image, 'base64');
   if (image && image.length > maxSearchImageBytes) throw new AppError(413, '搜索图片上限为 4 MiB。');
   const assets = (await transaction(db, tx => gallery(tx, id))).assets;
-  const candidates = input.folder ? assets.filter(item => item.folder === input.folder || item.folder.startsWith(input.folder + '/')) : assets;
-  return semanticSearch.search(model, candidates, { text: input.text, image: image || undefined, kind: input.kind }, agentSettings.model('pi-local'));
+  const ids = input.assetIds && new Set(input.assetIds);
+  const candidates = assets.filter(item => (!ids || ids.has(item.id))
+    && (!input.folder || item.folder === input.folder || item.folder.startsWith(input.folder + '/')));
+  return semanticSearch.search(model, candidates, {
+    text: input.text, image: image || undefined, kind: input.kind, retryFailed: input.retryFailed,
+  }, agentSettings.model('pi-local'));
 });
 app.get('/api/projects/:projectId/members', async request => {
   const { id } = await project(request);

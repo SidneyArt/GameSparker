@@ -248,6 +248,8 @@ interface BrowserProps {
   onOpenDirectory(): void;
   assets: Asset[];
   pending: boolean;
+  semanticActive?: boolean;
+  semanticPending?: boolean;
   failures: number;
   tags: Tag[];
   query: string;
@@ -268,7 +270,7 @@ interface BrowserProps {
   notices: ReactNode;
 }
 
-export function AssetBrowser({ scope, folder, folders, selection, directoryVisible, onOpenDirectory, assets, pending, failures, tags, query,
+export function AssetBrowser({ scope, folder, folders, selection, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, query,
   clearQuery, filters, onFilters, favorites, onFavorite, onOpenFolder, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const folderPointerType = useRef('');
   const selectionAnchor = useRef<string>(undefined);
@@ -284,7 +286,7 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
     { path: '', name: '项目根目录' },
     ...parts.map((name, index) => ({ name, path: parts.slice(0, index + 1).join('/') })),
   ];
-  const count = <span className="badge">{pending ? '…' : assets.length}</span>;
+  const count = <span className="badge">{(pending || semanticPending) && !assets.length ? '…' : assets.length}</span>;
   const sizeLabel = layout === 'grid' ? '网格大小' : '列表行高';
 
   function dragAsset(item: Asset, event: DragEvent) {
@@ -511,7 +513,7 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
           </article>;
         })}
       </div>}
-      {!pending && !assets.length && !folders.length && <p className="empty-note">{active.length || query.trim() ? '没有找到匹配的素材。'
+      {!pending && !semanticActive && !assets.length && !folders.length && <p className="empty-note">{active.length || query.trim() ? '没有找到匹配的素材。'
         : scope === 'favorites' ? '还没有收藏的素材。' : '将素材拖到这里，或点击导入素材。'}</p>}
     </div>
   </>;

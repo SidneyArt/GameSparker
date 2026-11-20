@@ -22,7 +22,8 @@ type Model = { url: string; model: string; audioUrl?: string };
 type Input = string | { content: ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] };
 interface Vectors { text: number[][]; visual: number[][]; audio?: number[][] }
 interface Cached { fingerprint: string; vectors: Vectors }
-interface Query { text?: string; image?: Buffer; kind: SemanticKind }
+interface Query { text?: string; image?: Buffer; kind: SemanticKind; retryFailed?: boolean }
+interface IndexJob { work(): Promise<void>; scopeSize: number }
 
 export function normalized(vector: number[], dimensions = vectorWidth) {
   const projected = vector.slice(0, dimensions);
@@ -149,11 +150,11 @@ function sceneTerms(bytes: Buffer, mime: string) {
 export class SemanticSearch {
   private readonly db: pg.Pool;
   private readonly files: FileObjects;
-  private readonly queue = new Map<string, () => Promise<void>>();
+  private readonly queue = new Map<string, IndexJob>();
   private readonly failures = new Map<string, number>();
   private readonly queryEmbeddings = new Map<string, Promise<number[]>>();
   private readonly audioQueries = new Map<string, Promise<number[]>>();
-  private running = false;
+  private indexing?: string;
 
   constructor(db: pg.Pool, files: FileObjects) { this.db = db; this.files = files; }
 
@@ -190,7 +191,8 @@ export class SemanticSearch {
       return (!query.image || kind === 'image' || kind === 'video' || kind === 'model') && (query.kind === 'all' || query.kind === kind);
     });
     if (!candidates.length) return { hits: [], pending: 0, failed: 0, total: 0 };
-    const audio = !query.image && model.audioUrl && query.text && candidates.some(item => mediaKind(item.latest.mime) === 'audio')
+    const includeAudio = candidates.some(item => mediaKind(item.latest.mime) === 'audio');
+    const audio = includeAudio && model.audioUrl && query.text
       ? this.audioForQuery(model.audioUrl, query.text, translator).catch(() => undefined) : undefined;
     const [vector, indexed, audioVector] = await Promise.all([this.vectorForQuery(model, revision, query), this.db.query<Cached & { versionId: string }>(
       'SELECT version_id AS "versionId",fingerprint,vectors FROM semantic_vectors WHERE version_id=ANY($1::uuid[])',
@@ -198,8 +200,13 @@ export class SemanticSearch {
     ), audio]);
     const ready = new Map(indexed.rows.map(row => [row.versionId, row]));
     const result: SemanticResult = { hits: [], pending: 0, failed: 0, total: candidates.length };
+    if (includeAudio && !audioVector) result.audioMetadataOnly = true;
     for (const item of candidates) {
       const version = item.latest;
+      if (query.image && mediaKind(version.mime) === 'model' && !version.thumbnailUrl) {
+        result.modelsWithoutPreview = (result.modelsWithoutPreview ?? 0) + 1;
+        continue;
+      }
       const metadata = [item.name, version.filename, item.description, ...item.tags.map(tag => tag.name)].join('\n').slice(0, 3000);
       const fingerprint = sha256(JSON.stringify([revision, version.sha256, metadata, version.thumbnailUrl]));
       const cached = ready.get(version.id);
@@ -212,26 +219,49 @@ export class SemanticSearch {
         continue;
       }
       const key = version.id + ':' + fingerprint;
+      if (query.retryFailed) this.failures.delete(key);
       if ((this.failures.get(key) ?? 0) > Date.now()) { result.failed++; continue; }
       result.pending++;
-      if (this.queue.size < queueSize && !this.queue.has(key)) this.queue.set(key, () => this.index(model, item, metadata, fingerprint));
+      this.enqueue(key, { work: () => this.index(model, item, metadata, fingerprint), scopeSize: candidates.length });
     }
     this.start();
     result.hits.sort((first, second) => second.score - first.score);
     return result;
   }
 
+  private enqueue(key: string, job: IndexJob) {
+    if (this.indexing === key) return;
+    const queued = this.queue.get(key);
+    if (queued) {
+      queued.scopeSize = Math.min(queued.scopeSize, job.scopeSize);
+      return;
+    }
+    if (this.queue.size >= queueSize) {
+      let broaderKey: string | undefined;
+      let broaderSize = job.scopeSize;
+      for (const [candidate, { scopeSize }] of this.queue) {
+        if (scopeSize <= broaderSize) continue;
+        broaderKey = candidate;
+        broaderSize = scopeSize;
+      }
+      if (!broaderKey) return;
+      this.queue.delete(broaderKey);
+    }
+    this.queue.set(key, job);
+  }
+
   private start() {
-    if (this.running || !this.queue.size) return;
-    this.running = true;
+    if (this.indexing || !this.queue.size) return;
     void (async () => {
-      for (const [key, work] of this.queue) {
+      while (this.queue.size) {
+        const [key, { work }] = Array.from(this.queue).reduce((best, next) => next[1].scopeSize < best[1].scopeSize ? next : best);
+        this.queue.delete(key);
+        this.indexing = key;
         try { await work(); }
         catch { this.failures.set(key, Date.now() + 60_000); }
-        finally { this.queue.delete(key); }
       }
       for (const [key, expiration] of this.failures) if (expiration < Date.now()) this.failures.delete(key);
-      this.running = false;
+      this.indexing = undefined;
     })();
   }
 
