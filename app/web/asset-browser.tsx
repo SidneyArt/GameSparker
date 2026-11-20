@@ -20,11 +20,12 @@ export const assetStateLabel = (v: Version) => states[assetState(v)];
 const sizeFields = { minWidth: '最小宽度', maxWidth: '最大宽度', minHeight: '最小高度', maxHeight: '最大高度' };
 const filterNames = { color: '颜色', tags: '标签', size: '尺寸', comment: '批注', link: '链接', date: '日期', type: '类型', format: '格式', status: '状态' };
 type FilterName = keyof typeof filterNames;
+export const assetTypeOptions: Readonly<Record<string, string>> = { ...mediaLabels, alpha: '带透明通道', opaque: '无透明通道' };
 const choices: Record<Exclude<FilterName, 'color' | 'tags' | 'size'>, Readonly<Record<string, string>>> = {
   comment: { with: '有批注', without: '无批注' },
   link: { with: '来自交付包', without: '无交付来源' },
   date: { '1': '过去 24 小时', '7': '最近七天', '30': '最近一个月', '90': '最近 90 天' },
-  type: { ...mediaLabels, alpha: '带透明通道', opaque: '无透明通道' },
+  type: assetTypeOptions,
   format: mimeNames,
   status: states,
 };
