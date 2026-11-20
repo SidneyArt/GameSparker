@@ -783,11 +783,10 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       </header>
       <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} recent={recent.length}
         scope={scope} folder={folder} reveal={directoryReveal} enabled={editable} busy={busy} compact={!directoryVisible}
-        onScope={changeScope} onFolder={changeFolder} onContext={showAssetMenu} onExpand={expandDirectory}
+        onScope={changeScope} onFolder={changeFolder} onContext={showAssetMenu}
         onImport={() => uploadInput.current?.click()} onImportFolder={() => folderInput.current?.click()} onImportPackage={() => packageInput.current?.click()}
         onVersionFolders={desktop?.versionFolders && editable ? () => setVersionFolderDialog({ folder }) : undefined}
-        onFolderAdd={async path => { await api(prefix + '/folders', json('POST', { folder: path })); await refresh(); }}
-        onTagAdd={() => newDialog('tags')} onTag={quickTag} />
+        onFolderAdd={async path => { await api(prefix + '/folders', json('POST', { folder: path })); await refresh(); }} />
       {directoryDocked && <PanelResize side="directory" width={directorySize} min={180} max={maxDirectory}
         commit={width => { setDirectoryWidth(width); storeWidth('directory', width); }} collapse={collapseDirectory} />}
     </aside>
@@ -828,7 +827,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         directoryVisible={directoryVisible} onOpenDirectory={() => revealDirectory()}
         assets={visible} pending={palettePending} semanticActive={semanticSearch.active} semanticPending={semanticSearch.pending}
         searchRevealKey={semanticSearch.revealKey}
-        failures={paletteFailures} tags={gallery.tags} query={semantic ? '' : query}
+        failures={paletteFailures} tags={gallery.tags} onTagAdd={editable ? () => newDialog('tags') : undefined} query={semantic ? '' : query}
         searchCriteria={semanticSearch.active ? <SemanticSearchCriteria text={query} image={searchImage}
           onClearText={() => setQuery('')} onClearImage={() => setSearchImage(undefined)} /> : undefined}
         searchFeedback={semanticSearch.active && <SemanticSearchFeedback search={semanticSearch} count={visible.length} matchingColor={palettePending}
@@ -920,7 +919,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
               if (description !== asset.description) void perform(async () => { await api(assetPath!, json('PATCH', { description })); await refresh(); });
             }} />
             <section className="detail-section" aria-label="文件信息"><strong className="detail-label">文件信息</strong>
-              <dl className="file-facts"><dt>源文件</dt><dd>{version.filename}</dd><dt>目录</dt><dd>{asset.folder || '项目根目录'}</dd>
+              <dl className="file-facts"><dt>源文件</dt><dd>{version.filename}</dd><dt>目录</dt><dd>{asset.folder || '根目录'}</dd>
                 {isImage && <><dt>尺寸</dt><dd>{version.width} × {version.height}</dd></>}<dt>大小</dt><dd>{fileSize(version.bytes)}</dd>
                 <dt>更新时间</dt><dd>{new Date(asset.updatedAt).toLocaleString('zh-CN')}</dd>
                 <dt>SHA-256</dt><dd title={version.sha256}><code>{version.sha256.slice(0, 12)}</code></dd></dl>
@@ -1001,7 +1000,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     {packageImport && editable && <div className="modal-backdrop" onClick={event => { if (!busy && event.currentTarget === event.target) setPackageImport(undefined); }}>
       <section className="modal" role="dialog" aria-modal="true" aria-label="预检交付包">
         <header className="section-heading"><h3>预检交付包</h3><button aria-label="关闭" disabled={busy} onClick={() => setPackageImport(undefined)}>×</button></header>
-        <p className="muted">目标目录 {packageImport.plan.folder || '项目根目录'}</p>
+        <p className="muted">目标目录 {packageImport.plan.folder || '根目录'}</p>
         <ul className="package-preview">{packageImport.plan.entries.map(entry => <li key={entry.sourceVersionId}>
           <strong>{entry.name}</strong> <small>{entry.width} × {entry.height}</small>
           {entry.sourceName !== entry.name && <small className="package-rename">原名 {entry.sourceName} · 同名已重命名</small>}

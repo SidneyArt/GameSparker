@@ -186,7 +186,7 @@ export function VersionFoldersDialog({ bridge, projectId, folders, current, star
           </header>
           <dl className="version-folder-paths">
             <div><dt>本机目录</dt><dd title={link.directory}>{link.directory}</dd></div>
-            <div><dt>工作区目录</dt><dd title={link.remote || '项目根目录'}>{link.remote || '项目根目录'}</dd></div>
+            <div><dt>工作区目录</dt><dd title={link.remote || '根目录'}>{link.remote || '根目录'}</dd></div>
           </dl>
           {active ? <div className="version-folder-progress">
             <span role="status">{active.stopping ? '正在停止…' : active.progress
@@ -215,7 +215,7 @@ export function VersionFoldersDialog({ bridge, projectId, folders, current, star
           <button type="button" disabled={busy} onClick={choose}>选择目录</button></span></label>
         <label className="field">名称<input value={name} required maxLength={80} disabled={busy} onChange={event => setName(event.target.value)} /></label>
         <label className="field">工作区目录<select value={remote} disabled={busy} onChange={event => setRemote(event.target.value)}>
-          <option value="">项目根目录</option>
+          <option value="">根目录</option>
           {folders.filter(Boolean).map(folder => <option key={folder} value={folder}>{folder}</option>)}
         </select></label>
         <div className="row"><button type="button" disabled={busy} onClick={resetForm}>取消</button>
