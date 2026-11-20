@@ -22,7 +22,7 @@ const thumbnailSize = { min: 104, max: 272, step: 8 };
 const sizeFields = { minWidth: '最小宽度', maxWidth: '最大宽度', minHeight: '最小高度', maxHeight: '最大高度' };
 const filterNames = { color: '颜色', tags: '标签', size: '尺寸', comment: '批注', link: '链接', date: '日期', type: '类型', format: '格式', status: '状态' };
 type FilterName = keyof typeof filterNames;
-export const assetTypeOptions: Readonly<Record<string, string>> = { ...mediaLabels, alpha: '带透明通道', opaque: '无透明通道' };
+const assetTypeOptions: Readonly<Record<string, string>> = { ...mediaLabels, alpha: '带透明通道', opaque: '无透明通道' };
 const choices: Record<Exclude<FilterName, 'color' | 'tags' | 'size'>, Readonly<Record<string, string>>> = {
   comment: { with: '有批注', without: '无批注' },
   link: { with: '来自交付包', without: '无交付来源' },
@@ -510,8 +510,8 @@ const AssetCollection = memo(function AssetCollection({ assets, folder, folders,
   function folderActivation(path: string) {
     return {
       title: path + ' · 双击打开',
-      onPointerDown: (event: PointerEvent<HTMLButtonElement>) => { folderPointerType.current = event.pointerType; },
-      onClick: (event: MouseEvent<HTMLButtonElement>) => {
+      onPointerDown: (event: PointerEvent<HTMLElement>) => { folderPointerType.current = event.pointerType; },
+      onClick: (event: MouseEvent<HTMLElement>) => {
         const pointerType = 'pointerType' in event.nativeEvent ? event.nativeEvent.pointerType : folderPointerType.current;
         folderPointerType.current = '';
         if (event.detail === 0 || pointerType === 'touch') onOpenFolder(path);
@@ -531,10 +531,11 @@ const AssetCollection = memo(function AssetCollection({ assets, folder, folders,
       {layout === 'list' ? <table className="asset-table">
         <thead><tr><th>名称</th><th>格式</th><th>版本</th><th>状态</th><th>负责人</th></tr></thead>
         <tbody>
-          {folders.map(path => <tr key={path} onContextMenu={event => onContext(event, { folder: path })}>
+          {folders.map(path => <tr key={path} className="folder-list-row"
+            onContextMenu={event => onContext(event, { folder: path })} {...folderActivation(path)}>
             <td><div className="asset-list-controls">
               <span className="asset-list-selection-spacer" aria-hidden="true" />
-              <button className="plain asset-list-name folder-list-button" type="button" aria-haspopup="menu" {...folderActivation(path)}>
+              <button className="plain asset-list-name folder-list-button" type="button" aria-haspopup="menu">
                 <span className="table-thumb"><Icon name="folder" /></span><span className="truncate">{path.split('/').at(-1)}</span>
               </button>
             </div></td>

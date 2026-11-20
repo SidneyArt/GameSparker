@@ -711,14 +711,11 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           return <button key={key} aria-label={label} aria-current={active ? 'page' : undefined} data-active={active}
             onClick={() => key === 'delivery' ? showDelivery() : navigate(key)}><Icon name={icon} /><span>{label}</span></button>;
         })}</div>
-        <SearchControls inputRef={searchInput} value={query} semantic={semantic} type={filters.type} image={searchImage}
+        <SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage}
           onToggle={() => {
             setSemantic(!semantic);
             if (semantic) setSearchImage(undefined);
             else { if (!isLibrary) navigate('assets'); searchInput.current?.focus(); }
-          }} onType={type => {
-            setFilters(current => ({ ...current, type }));
-            if (!isLibrary) navigate('assets');
           }} onImage={image => {
             setSearchImage(image);
             if (image) setFilters(current => current.type === 'audio' || current.type === 'markdown' ? { ...current, type: '' } : current);

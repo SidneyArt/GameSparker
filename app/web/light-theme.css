@@ -75,7 +75,7 @@
   :is(.utility-rail .logo-button:hover, .workspace .plain:hover:not(:disabled), .workspace .plain-icon:hover:not(:disabled),
     .outline-control:hover:not(:disabled), .tabstrip button:hover:not([data-active='true']),
     .conversation-row:hover, .directory-row:hover, .tool-menu > :is(button, a):hover,
-    .reference-chip button:hover, .asset-table tr[data-active]:hover, .delivery-list label:hover) { background: var(--raised); }
+    .reference-chip button:hover, .asset-table tr:is([data-active], .folder-list-row):hover, .delivery-list label:hover) { background: var(--raised); }
   :is(.tabstrip button[data-active='true'], .detail-tabs button[data-active='true'],
     .workspace .composer-trigger:hover:not(:disabled), .workspace .composer-trigger[aria-expanded='true'],
     .workspace .composer-menu-item:hover:not(:disabled)) { background: var(--raised); color: var(--text); }
