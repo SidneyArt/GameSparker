@@ -112,7 +112,8 @@ interface DirectoryProps {
   scopeHighlight: number;
   enabled: boolean;
   busy: boolean;
-  hidden: boolean;
+  compact: boolean;
+  onExpand(): void;
   onScope(scope: AssetScope): void;
   onFolder(path: string, keepDirectory?: boolean): void;
   onContext: OpenAssetMenu;
@@ -125,12 +126,13 @@ interface DirectoryProps {
   onTag(id: string): void;
 }
 
-export function AssetDirectory({ gallery, favorites, recent, scope, folder, scopeHighlight, enabled, busy, hidden, onScope, onFolder, onContext, onImport, onImportFolder,
+export function AssetDirectory({ gallery, favorites, recent, scope, folder, scopeHighlight, enabled, busy, compact, onExpand, onScope, onFolder, onContext, onImport, onImportFolder,
   onImportPackage, onVersionFolders, onFolderAdd, onTagAdd, onTag }: DirectoryProps) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [folderDraft, setFolderDraft] = useState<{ parent: string; name: string; error?: string }>();
   const [creatingFolder, setCreatingFolder] = useState(false);
   const activeScopeRow = useRef<HTMLButtonElement>(null);
+  const tagsPanel = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const row = activeScopeRow.current;
     if (!scopeHighlight || !row) return;
@@ -145,18 +147,20 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, scop
   }, [scopeHighlight]);
   const folders = new Map<string, string[]>();
   const counts = new Map<string, number>();
-  for (const item of gallery.folders) {
-    if (!item) continue;
-    const parent = item.split('/').slice(0, -1).join('/');
-    const siblings = folders.get(parent);
-    if (siblings) siblings.push(item);
-    else folders.set(parent, [item]);
-  }
-  for (const asset of gallery.assets) {
-    const parts = asset.folder ? asset.folder.split('/') : [];
-    for (let count = 0; count <= parts.length; count++) {
-      const ancestor = parts.slice(0, count).join('/');
-      counts.set(ancestor, (counts.get(ancestor) ?? 0) + 1);
+  if (!compact) {
+    for (const item of gallery.folders) {
+      if (!item) continue;
+      const parent = item.split('/').slice(0, -1).join('/');
+      const siblings = folders.get(parent);
+      if (siblings) siblings.push(item);
+      else folders.set(parent, [item]);
+    }
+    for (const asset of gallery.assets) {
+      const parts = asset.folder ? asset.folder.split('/') : [];
+      for (let count = 0; count <= parts.length; count++) {
+        const ancestor = parts.slice(0, count).join('/');
+        counts.set(ancestor, (counts.get(ancestor) ?? 0) + 1);
+      }
     }
   }
   const navCounts = { all: gallery.assets.length, favorites, recent };
@@ -231,10 +235,11 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, scop
       </div>}
     </div>;
   }
-  return <div id="asset-directory" className="directory-content" inert={hidden}>
-    {enabled && <div className="asset-actions">
-      <button className="primary" disabled={busy} onClick={onImport}><Icon name="import" />导入素材</button>
-      <ToolPopover label="" title="更多导入方式" icon="down">{close => <>
+  return <div id="asset-directory" className="directory-content" data-compact={compact}>
+    {enabled && <div className="asset-actions" title={compact ? '导入素材' : undefined}>
+      {!compact && <button className="primary" disabled={busy} onClick={onImport}><Icon name="import" />导入素材</button>}
+      <ToolPopover label="" title={compact ? '导入素材' : '更多导入方式'} icon={compact ? 'import' : 'down'}>{close => <>
+        {compact && <button disabled={busy} onClick={() => { close(); onImport(); }}><Icon name="import" />导入素材</button>}
         <button disabled={busy} onClick={() => { close(); onImportFolder(); }}><Icon name="folder" />导入文件夹</button>
         <button disabled={busy} onClick={() => { close(); onImportPackage(); }}><Icon name="box" />导入交付 ZIP</button>
         {onVersionFolders && <button disabled={busy} onClick={() => { close(); onVersionFolders(); }}><Icon name="link" />本机版本目录</button>}
@@ -243,12 +248,22 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, scop
     <div className="directory-scopes">
       {(Object.keys(scopeNames) as AssetScope[]).map(item => <button className="directory-scope" key={item}
         ref={scope === item && folder === null ? activeScopeRow : undefined} data-active={scope === item && folder === null}
-        onClick={() => onScope(item)}>
+        aria-label={scopeNames[item]} title={compact ? scopeNames[item] : undefined} onClick={() => onScope(item)}>
         <Icon name={scopeIcons[item]} /><span>{scopeNames[item]}</span><small>{navCounts[item]}</small>
       </button>)}
+      {compact && <>
+        <button type="button" className="directory-scope" data-active={folder === ''} aria-label="项目根目录"
+          title="项目根目录" onClick={() => onFolder('')}><Icon name="folder" /></button>
+        <button type="button" className="directory-scope" aria-label="标签与整理" title="标签与整理" onClick={() => {
+          onExpand();
+          const tags = tagsPanel.current;
+          if (tags) tags.open = true;
+          requestAnimationFrame(() => tags?.querySelector('summary')?.focus());
+        }}><Icon name="tag" /></button>
+      </>}
     </div>
-    <div className="directory-tree">{branch('', 0)}</div>
-    <details className="directory-tags disclosure">
+    {!compact && <div className="directory-tree">{branch('', 0)}</div>}
+    <details ref={tagsPanel} className="directory-tags disclosure" hidden={compact}>
       <summary>标签与整理</summary>
       <div className="tag-list">{gallery.tags.map(tag => <button key={tag.id} onClick={() => onTag(tag.id)}>{tag.name}</button>)}
         {enabled && <button onClick={onTagAdd}>＋ 新建标签</button>}</div>

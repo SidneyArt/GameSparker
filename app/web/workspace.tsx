@@ -49,6 +49,7 @@ const themeOptions = [['light', 'sun', '浅色主题'], ['dark', 'moon', '深色
 const loadWidth = (panel: string) => Number(localStorage.getItem('gamesparker-ui-width:' + panel)) || 0;
 const storeWidth = (panel: string, width: number) => localStorage.setItem('gamesparker-ui-width:' + panel, String(width));
 const fitWidth = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const directoryRailWidth = 44;
 
 export function Workspace({ project, projects, runner, choose, create, help, settings, canCreate, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
   const [gallery, setGallery] = useState<Gallery>(empty);
@@ -146,7 +147,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const preferredDetail = fitWidth(detailWidth || (wide ? 340 : 320), 280, 520);
   const maxDirectory = fitWidth(panelBudget - (detailsDocked ? preferredDetail : 0), 180, 360);
   const directorySize = fitWidth(directoryWidth || (wide ? 200 : viewportWidth < 1440 ? 180 : 188), 180, maxDirectory);
-  const maxDetail = fitWidth(panelBudget - (directoryDocked ? directorySize : 0), 280, 520);
+  const maxDetail = fitWidth(panelBudget - (directoryDocked ? directorySize : isLibrary ? directoryRailWidth : 0), 280, 520);
   const detailSize = fitWidth(preferredDetail, 280, maxDetail);
   const prefix = `/projects/${project.id}`;
   const asset = gallery.assets.find(item => item.id === selection?.assetId);
@@ -643,7 +644,8 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const showBackdrop = otherDrawerVisible || (detailCompact && detailsVisible);
   const shellClasses = ['workspace', trial && 'trial-workspace',
     agentDocked && 'agent-docked', agentVisible && 'agent-visible', detailsDocked && 'details-docked',
-    detailsVisible && 'details-visible', directoryDocked && 'directory-docked', directoryVisible && 'directory-visible'].filter(Boolean).join(' ');
+    detailsVisible && 'details-visible', isLibrary && 'library-open',
+    directoryDocked && 'directory-docked', directoryVisible && 'directory-visible'].filter(Boolean).join(' ');
   const notices = <>
     {error && !packageImport && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
     {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
@@ -662,6 +664,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
 
   return <div className={shellClasses} style={{
     '--agent-panel': agentSize + 'px', '--directory-width': (directoryCanDock ? directorySize : 236) + 'px', '--detail-panel': detailSize + 'px',
+    '--directory-rail-width': directoryRailWidth + 'px',
   } as CSSProperties}>
     <aside className="utility-rail" aria-label="快捷栏">
       <button className="logo-button" aria-controls="agent-panel" aria-expanded={agentVisible}
@@ -738,21 +741,24 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       }}
       onDropReferences={(incoming, limit) => void attachReferences(incoming, limit)} />
     <section className="studio-workspace" aria-label="项目工作区">
-    <aside className="directory" aria-label="资产库目录" hidden={!isLibrary}>
+    <aside className="directory" aria-label="资产库目录" hidden={!isLibrary} inert={agentCompact && agentDrawer}>
+      <header className="directory-heading">
+        <button ref={directoryToggle} type="button" className="plain directory-toggle" aria-label={directoryVisible ? '收起目录' : '展开目录'}
+          title={directoryVisible ? '收起目录' : '展开目录'} aria-controls="asset-directory" aria-expanded={directoryVisible}
+          onClick={directoryVisible ? collapseDirectory : expandDirectory}>
+          <Icon name={directoryVisible ? 'sidebarClose' : 'sidebarOpen'} />
+        </button>
+        {directoryVisible && <strong className="truncate" title={project.name}>{project.name}</strong>}
+      </header>
       <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} recent={recent.length}
-        scope={scope} folder={folder} scopeHighlight={scopeHighlight} enabled={editable} busy={busy} hidden={!directoryVisible}
-        onScope={changeScope} onFolder={changeFolder} onContext={showAssetMenu}
+        scope={scope} folder={folder} scopeHighlight={scopeHighlight} enabled={editable} busy={busy} compact={!directoryVisible}
+        onScope={changeScope} onFolder={changeFolder} onContext={showAssetMenu} onExpand={expandDirectory}
         onImport={() => uploadInput.current?.click()} onImportFolder={() => folderInput.current?.click()} onImportPackage={() => packageInput.current?.click()}
         onVersionFolders={desktop?.versionFolders && editable ? () => setVersionFolderDialog({ folder }) : undefined}
         onFolderAdd={async path => { await api(prefix + '/folders', json('POST', { folder: path })); await refresh(); }}
         onTagAdd={() => newDialog('tags')} onTag={quickTag} />
       {directoryDocked && <PanelResize side="directory" width={directorySize} min={180} max={maxDirectory}
         commit={width => { setDirectoryWidth(width); storeWidth('directory', width); }} collapse={collapseDirectory} />}
-      <button ref={directoryToggle} type="button" className="directory-toggle" aria-label={directoryVisible ? '收起目录' : '展开目录'}
-        title={directoryVisible ? '收起目录' : '展开目录'} aria-controls="asset-directory" aria-expanded={directoryVisible}
-        inert={agentCompact && agentDrawer} onClick={directoryVisible ? collapseDirectory : expandDirectory}>
-        <Icon name="down" />
-      </button>
     </aside>
     <main className="workspace-main" aria-label={viewTabs.find(([key]) => key === view)?.[2]} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
       onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); void importAssets(Array.from(event.dataTransfer.files)); } }}>
