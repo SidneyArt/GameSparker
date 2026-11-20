@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { flushSync } from 'react-dom';
 
 // Shared with the icon language in prototype/src/artwork.js.
 const paths = {
@@ -108,48 +108,51 @@ export function PanelResize({ side, width, min, max, commit, collapse }: {
   commit(width: number): void;
   collapse?(): void;
 }) {
-  const pointer = useRef<{ id: number; x: number; width: number } | null>(null);
-  const guide = useRef<HTMLDivElement>(null);
+  const pointer = useRef<{ id: number; x: number; width: number; next: number; grid: HTMLElement; frame?: number } | null>(null);
   const clamp = (value: number) => Math.max(min, Math.min(max, value));
   const direction = side === 'details' ? -1 : 1;
   function cancel() {
+    const drag = pointer.current;
+    if (!drag) return;
+    if (drag.frame !== undefined) cancelAnimationFrame(drag.frame);
+    drag.grid.classList.remove('sizing-' + side);
+    drag.grid.style.removeProperty('--live-panel-width');
     pointer.current = null;
-    if (guide.current) guide.current.hidden = true;
   }
+  useLayoutEffect(() => cancel, [side]);
   function targetWidth(x: number, drag: { x: number; width: number }) {
     const requested = drag.width + (x - drag.x) * direction;
     return collapse && requested < min - 28 ? 0 : clamp(requested);
   }
-  return <><div className={'panel-resizer resizer-' + side} role="separator" tabIndex={0} aria-orientation="vertical"
+  return <div className={'panel-resizer resizer-' + side} role="separator" tabIndex={0} aria-orientation="vertical"
     aria-label={'调整 ' + panelNames[side] + ' 宽度'} aria-controls={panelIds[side]} aria-valuenow={width} aria-valuemin={min} aria-valuemax={max}
     title={collapse ? '拖动调整目录宽度' : '拖动调整宽度 · 双击恢复默认'}
     onPointerDown={event => {
-      if (event.button !== 0 || !event.isPrimary || pointer.current || !guide.current) return;
-      const rect = event.currentTarget.getBoundingClientRect();
-      pointer.current = { id: event.pointerId, x: event.clientX, width };
+      if (event.button !== 0 || !event.isPrimary || pointer.current) return;
+      const grid = event.currentTarget.closest<HTMLElement>(side === 'agent' ? '.workspace' : '.studio-workspace')!;
+      pointer.current = { id: event.pointerId, x: event.clientX, width, next: width, grid };
+      grid.style.setProperty('--live-panel-width', width + 'px');
+      grid.classList.add('sizing-' + side);
       event.currentTarget.setPointerCapture(event.pointerId);
-      Object.assign(guide.current.style, { left: (side === 'details' ? rect.left : rect.right - 2) + 'px',
-        top: rect.top + 'px', height: rect.height + 'px', transform: 'translateX(0)' });
-      guide.current.hidden = false;
     }} onPointerMove={event => {
       const drag = pointer.current;
-      if (drag?.id !== event.pointerId || !guide.current) return;
-      guide.current.style.transform = `translateX(${(targetWidth(event.clientX, drag) - drag.width) * direction}px)`;
+      if (drag?.id !== event.pointerId) return;
+      drag.next = targetWidth(event.clientX, drag);
+      if (drag.frame !== undefined) return;
+      drag.frame = requestAnimationFrame(() => {
+        drag.frame = undefined;
+        drag.grid.style.setProperty('--live-panel-width', drag.next + 'px');
+      });
     }} onPointerUp={event => {
       const drag = pointer.current;
       if (drag?.id !== event.pointerId) return;
       const next = targetWidth(event.clientX, drag);
-      cancel();
-      if (!next && collapse) { collapse(); return; }
-      if (next === drag.width) return;
-      // Skip the grid transition when applying the release position.
-      const workspace = event.currentTarget.closest('.workspace')!;
-      workspace.classList.add('resize-commit');
       try {
-        flushSync(() => commit(next));
-        workspace.getBoundingClientRect();
-      } finally { workspace.classList.remove('resize-commit'); }
-    }} onLostPointerCapture={cancel} onPointerCancel={cancel} onDoubleClick={() => {
+        if (!next && collapse) flushSync(collapse);
+        else if (next !== drag.width) flushSync(() => commit(next));
+      } finally { cancel(); }
+    }} onLostPointerCapture={event => { if (pointer.current?.id === event.pointerId) cancel(); }}
+    onPointerCancel={event => { if (pointer.current?.id === event.pointerId) cancel(); }} onDoubleClick={() => {
       if (!collapse) commit(0);
     }} onKeyDown={event => {
       if (collapse && (event.key === 'Enter' || event.key === ' ' || (event.key === 'ArrowLeft' && width <= min))) {
@@ -160,5 +163,5 @@ export function PanelResize({ side, width, min, max, commit, collapse }: {
       event.preventDefault();
       const next = clamp(width + change * direction);
       commit(next);
-    }} />{createPortal(<div ref={guide} className="panel-resize-guide" hidden aria-hidden="true" />, document.body)}</>;
+    }} />;
 }
