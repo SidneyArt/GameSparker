@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { Icon } from './workspace-chrome.tsx';
 import type { IconName } from './workspace-chrome.tsx';
 
@@ -8,6 +8,7 @@ interface MenuItem {
   label: string;
   detail?: string;
   icon?: IconName;
+  logo?: ReactNode;
   disabled?: boolean;
 }
 
@@ -84,7 +85,7 @@ export function ComposerMenu({ label, icon, items, value, disabled, compact, emp
           if (!popup.current?.matches(':popover-open')) event.currentTarget.click();
         }
       }}>
-      <Icon name={icon} />
+      {selected?.logo ?? <Icon name={icon} />}
       {value !== undefined && <><span className="composer-trigger-value truncate">{selected?.label ?? label}</span><Icon name="down" className="composer-caret" /></>}
     </button>
     <div ref={popup} id={popupId} className="composer-menu" popover="auto" onBeforeToggle={event => {
@@ -109,7 +110,7 @@ export function ComposerMenu({ label, icon, items, value, disabled, compact, emp
             trigger.current?.focus();
             if (item.value !== value) onPick(item.value);
           }}>
-          {item.icon && <Icon name={item.icon} />}
+          {item.logo ?? (item.icon && <Icon name={item.icon} />)}
           <span className="composer-menu-copy"><span>{item.label}</span>{item.detail && <small>{item.detail}</small>}</span>
           {value === item.value && <Icon name="check" className="composer-menu-check" />}
         </button>)}

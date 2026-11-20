@@ -725,7 +725,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     </header>
     <AgentPanel project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision} references={refs} markdownQuote={markdownQuote}
       selected={selected} onReference={attachRef}
-      hidden={!agentVisible} history={history} setHistory={setHistory} readOnly={readOnly} trial={Boolean(trial)}
+      hidden={!agentVisible} history={history} setHistory={setHistory} readOnly={readOnly} trial={Boolean(trial)} showCodexQuota={Boolean(settings)}
       resizer={agentDocked && <PanelResize side="agent" width={agentSize} min={280} max={maxAgent}
         commit={width => { setAgentWidth(width); storeWidth('agent', width); }} />}
       onRemove={id => setRefs(items => items.filter(item => item.versionId !== id))}

@@ -30,6 +30,7 @@ export interface CodexBinding {
   device?: { verificationUrl: string; userCode: string };
   error?: string;
 }
+export interface CodexWeeklyQuota { usedPercent: number; resetsAt: string | null }
 export const exampleProjectName = '林地营地 · 入门工程';
 export const exampleAssetFilename = 'waystone.png';
 export type Role = 'owner' | 'reviewer';
@@ -225,6 +226,10 @@ export interface MarkdownExcerpt { text: string; startLine: number; endLine: num
 export interface MarkdownSelection extends Reference, MarkdownExcerpt {}
 export interface MarkdownQuote extends MarkdownSelection { filename: string; ordinal: number }
 
+export const maxConversationQuotes = 6;
+export const maxConversationQuoteChars = 6_000;
+export interface ConversationQuote { runId: string; role: 'user' | 'assistant'; text: string }
+
 export interface Conversation {
   id: string;
   title: string;
@@ -283,6 +288,7 @@ export interface AgentRun {
   prompt: string;
   references: ReferenceSnapshot[];
   markdownQuote: MarkdownQuote | null;
+  conversationQuotes?: ConversationQuote[];
   imageTask: ImageTask | null;
   imageGeneration: ImageGeneration | null;
   model: string | null;

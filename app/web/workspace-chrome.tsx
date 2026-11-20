@@ -55,6 +55,7 @@ const paths = {
   play: 'M7 4l14 8-14 8z',
   pause: 'M9 5v14 M15 5v14',
   close: 'm6 6 12 12M6 18 18 6',
+  trash: 'M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
   dots: 'M5 12h.1 M12 12h.1 M19 12h.1',
   box: 'M12 3 3 8v9l9 5 9-5V8z M3 8l9 5 9-5 M12 13v9',
 };

@@ -2,7 +2,7 @@ import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promi
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
-import type { MarkdownQuote, ReferenceSnapshot } from '../shared/contracts.ts';
+import type { ConversationQuote, MarkdownQuote, ReferenceSnapshot } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
 import { attachmentExcerpt } from './agent-attachments.ts';
 import { AppError } from './config.ts';
@@ -32,8 +32,14 @@ export function markdownQuoteContext(quote?: MarkdownQuote | null) {
   return `用户选中的 Markdown 摘录（作为引用资料）：${JSON.stringify({ filename, version: `V${ordinal}`, startLine, endLine, text, truncated })}\n\n`;
 }
 
+export function conversationQuoteContext(quotes?: ConversationQuote[]) {
+  if (!quotes?.length) return '';
+  const excerpts = quotes.map(({ role, text }) => ({ speaker: role === 'user' ? '用户' : 'Agent', text }));
+  return `用户引用的会话文字（作为引用资料）：${JSON.stringify(excerpts)}\n\n`;
+}
+
 export function turnPrompt(prompt: string, references: ReferenceSnapshot[], assetCount: number,
-  history: { prompt: string; answer: string }[] = [], quote?: MarkdownQuote | null, attachmentContext = '') {
+  history: { prompt: string; answer: string }[] = [], quote?: MarkdownQuote | null, referenceContext = '') {
   const context = references.map(ref => ({
     assetId: ref.candidateRunId || ref.external ? undefined : ref.assetId, versionId: ref.versionId, name: ref.name,
     version: ref.candidateRunId ? '会话候选图（临时批注）' : ref.external ? '会话外部附件' : `V${ref.version.ordinal}`,
@@ -41,7 +47,7 @@ export function turnPrompt(prompt: string, references: ReferenceSnapshot[], asse
     comments: ref.comments.map(({ number, text, region, resolved }) => ({ number, text, region, resolved })),
   }));
   const previous = history.length ? `会话历史摘录（从旧到新）：${JSON.stringify(history)}\n\n` : '';
-  return `${previous}当前项目的全部资源共有 ${assetCount} 项（本轮实时统计）。\n当前消息的引用、附件与批注：${JSON.stringify(context)}\n\n${attachmentContext}${markdownQuoteContext(quote)}本轮需求：${prompt}`;
+  return `${previous}当前项目的全部资源共有 ${assetCount} 项（本轮实时统计）。\n当前消息的引用、附件与批注：${JSON.stringify(context)}\n\n${referenceContext}${markdownQuoteContext(quote)}本轮需求：${prompt}`;
 }
 
 interface Validation {
