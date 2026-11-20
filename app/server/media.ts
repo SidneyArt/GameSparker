@@ -1,9 +1,47 @@
+import { execFile } from 'node:child_process';
 import { extname } from 'node:path';
+import { promisify } from 'node:util';
 import { asepriteMime, maxMarkdownBytes, mediaFormats } from '../shared/media.ts';
 import { asepriteInfo } from './aseprite.ts';
 import { AppError } from './config.ts';
 import { inspectImage, maxImageBytes, sha256 } from './files.ts';
 import type { FileObject } from './files.ts';
+
+const execute = promisify(execFile);
+const videoPosters = new Map<string, Buffer>();
+const pendingPosters = new Map<string, Promise<Buffer>>();
+const posterWorkers = [Promise.resolve(), Promise.resolve()];
+let nextPosterWorker = 0;
+
+export async function videoPoster(path: string, mime: string) {
+  const input = mime === 'video/mp4' ? 'mov' : mime === 'video/webm' ? 'matroska' : undefined;
+  if (!input) throw new AppError(415, '此素材没有视频封面。');
+  const cached = videoPosters.get(path);
+  if (cached) {
+    videoPosters.delete(path);
+    videoPosters.set(path, cached);
+    return cached;
+  }
+  const pending = pendingPosters.get(path);
+  if (pending) return pending;
+  if (pendingPosters.size >= 32) throw new AppError(429, '视频封面正在生成，请稍后再试。');
+  const worker = nextPosterWorker++ % posterWorkers.length;
+  const job = posterWorkers[worker].then(async () => {
+    const { stdout } = await execute('ffmpeg', ['-nostdin', '-v', 'error', '-threads', '1',
+      '-protocol_whitelist', 'file,pipe', '-f', input, '-i', path, '-map', '0:V:0', '-frames:v', '1',
+      '-vf', 'scale=448:448:force_original_aspect_ratio=decrease', '-c:v', 'mjpeg', '-threads', '1', '-f', 'image2pipe', '-'],
+    { encoding: 'buffer', timeout: 12_000, maxBuffer: 512 * 1024 }).catch(() => {
+      throw new AppError(422, '无法读取视频的开头画面。');
+    });
+    if (!stdout.length) throw new AppError(422, '视频中没有可用于封面的画面。');
+    videoPosters.set(path, stdout);
+    if (videoPosters.size > 128) videoPosters.delete(videoPosters.keys().next().value!);
+    return stdout;
+  }).finally(() => pendingPosters.delete(path));
+  pendingPosters.set(path, job);
+  posterWorkers[worker] = job.then(() => {}, () => {});
+  return job;
+}
 
 function gltfDocument(source: string) {
   const document = JSON.parse(source);

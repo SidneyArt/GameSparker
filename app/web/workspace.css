@@ -19,6 +19,7 @@
   --agent-track: 0px;
   --detail-track: 0px;
   --directory-track: 0px;
+  --panel-resizer-width: 8px;
   --gutter: clamp(10px, .9vw, 18px);
   --motion: 220ms cubic-bezier(.2, .7, .2, 1);
   --agent-grid-width: var(--agent-track);
@@ -205,7 +206,6 @@
   --agent-grid-width: var(--live-panel-width);
 }
 .sizing-agent .assistant-panel { width: 100%; }
-.sizing-agent .agent-panel-body { width: 100%; }
 .studio-workspace.sizing-directory {
   --directory-grid-width: var(--live-panel-width);
 }
@@ -214,7 +214,7 @@
 }
 .studio-workspace.sizing-directory > .directory { grid-area: 1 / 1 / 2 / 2; width: 100%; }
 .sizing-details > .inspector { grid-area: 1 / 3 / 2 / 4; width: 100%; }
-.panel-resizer { position: absolute; top: 0; bottom: 0; width: 8px; cursor: col-resize; touch-action: none; user-select: none; z-index: 2; }
+.panel-resizer { position: absolute; top: 0; bottom: 0; width: var(--panel-resizer-width); cursor: col-resize; touch-action: none; user-select: none; z-index: 2; }
 .resizer-agent, .resizer-directory { right: 0; }
 .resizer-details { left: 0; }
 .panel-resizer::after { content: ''; position: absolute; inset: 0 2px; transition: background 120ms; }
@@ -249,13 +249,14 @@
   visibility: hidden;
 }
 .agent-visible .assistant-panel { visibility: visible; }
+.agent-docked .assistant-panel { padding-inline-end: var(--panel-resizer-width); }
 .agent-panel-body {
   container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  width: var(--agent-panel);
+  width: 100%;
 }
 .agent-session-heading { display: flex; align-items: center; gap: 8px; min-height: var(--topbar-height); padding-inline: 14px 8px; flex: none; }
 .agent-session-heading .icon { color: #a7adb7; }
@@ -458,6 +459,7 @@
 }
 .directory[hidden] { display: none; }
 .directory-visible .directory { width: min(var(--directory-width), 100%); }
+.directory-docked .directory { padding-inline-end: var(--panel-resizer-width); }
 .directory-visible:not(.directory-docked) .directory { box-shadow: 12px 0 26px #0004; }
 .directory-heading {
   display: flex; align-items: center; flex: none; gap: 6px; min-height: 40px; padding: 4px 6px;
@@ -951,6 +953,7 @@
   visibility: hidden;
 }
 .details-visible .inspector { translate: 0 0; pointer-events: auto; }
+.details-docked .inspector { padding-inline-start: var(--panel-resizer-width); }
 .details-visible .inspector::before, .details-visible :is(.inspector-heading-content, .inspector-content) {
   visibility: visible;
 }
@@ -1235,7 +1238,6 @@
     width: min(360px, calc(100vw - var(--rail-width) - 14px));
     box-shadow: 14px 0 28px #0005;
   }
-  .agent-panel-body { width: 100%; }
 }
 @media (max-width: 760px) {
   .workspace { --rail-width: 44px; }
