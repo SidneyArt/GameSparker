@@ -765,12 +765,31 @@
 .model-slice span { position: absolute; inset: 11px auto auto 5px; writing-mode: vertical-rl; white-space: nowrap; border-radius: 4px; padding: 6px 4px; }
 .model-slice:first-child { transform: none; left: 7px !important; background: none; }
 .model-pane:has(.model-version) .model-slice span { top: 37px; }
-.model-orientation { position: absolute; inset: 13px 13px auto auto; padding: 3px; border: 1px solid #8999b554; border-radius: 11px;
-  background: #1a2032bf; display: grid; justify-items: center; color: #dce7fb; }
-.model-orientation > button .icon { width: 21px; height: 21px; }
-.model-orientation > div { display: flex; gap: 2px; border-top: 1px solid #bac7dc46; padding-top: 2px; }
-.workspace .model-orientation .plain-icon { color: inherit; width: 27px; height: 25px; min-height: 0; padding: 0; }
-.workspace .model-orientation .plain-icon:hover { background: #6b83ae56; }
+.model-viewport-actions { position: absolute; z-index: 3; inset: 12px auto auto 12px; display: grid; gap: 4px; }
+.workspace .model-viewport-actions .plain-icon { width: 32px; height: 32px; padding: 6px; color: white; background: #22293570; border-radius: 7px; }
+.workspace .model-viewport-actions .plain-icon:is(:hover, :focus-visible) { background: #283447d9; }
+.workspace .model-viewport-actions .plain-icon[aria-pressed='true'] { color: #8bf0da; background: #183c40e0; }
+.model-viewport-actions .icon { width: 20px; height: 20px; }
+.model-pane:first-child .model-version { left: 54px; }
+.model-pane:first-child .model-slice:first-child span { left: 46px; }
+.model-orientation { position: absolute; z-index: 3; inset: 10px 12px auto auto; width: 80px; height: 80px;
+  display: grid; place-items: center; perspective: 260px; touch-action: none; user-select: none; cursor: grab; }
+.model-orientation:active, .model-orientation:active button { cursor: grabbing; }
+.model-orientation::before { content: ''; position: absolute; bottom: 4px; width: 68px; height: 10px; border-radius: 50%;
+  border: 1px solid #becada99; background: #29324038; pointer-events: none; }
+.model-orientation-cube { position: relative; width: 42px; height: 42px; transform-style: preserve-3d; }
+.workspace .model-orientation-cube button { position: absolute; inset: 0; display: grid; place-items: center; padding: 0;
+  border: 1px solid #8792a2; border-radius: 2px; background: #d2d7df; color: #29313e; backface-visibility: hidden;
+  font: 600 10px/1 system-ui, sans-serif; text-transform: capitalize; cursor: inherit; transform: var(--face) translateZ(21px); }
+.model-orientation-cube [data-face='front'] { --face: rotateY(0deg); }
+.model-orientation-cube [data-face='back'] { --face: rotateY(180deg); }
+.model-orientation-cube [data-face='left'] { --face: rotateY(-90deg); }
+.model-orientation-cube [data-face='right'] { --face: rotateY(90deg); }
+.model-orientation-cube [data-face='top'] { --face: rotateX(90deg); }
+.model-orientation-cube [data-face='bottom'] { --face: rotateX(-90deg); }
+.workspace .model-orientation-cube :is([data-face='right'], [data-face='left']) { background: #adb8c7; }
+.workspace .model-orientation-cube [data-face='top'] { background: #e6eaf0; }
+.workspace .model-orientation-cube button:is(:hover, :focus-visible) { background: #a6d8ef; border-color: #578daa; }
 .model-animation { position: relative; z-index: 1; display: flex; align-items: center; gap: 4px; padding: 5px 8px; background: var(--panel); }
 .model-animation select { max-width: 40%; }
 .model-animation input { flex: 1; min-width: 36px; }
@@ -791,9 +810,6 @@
 .model-slider { display: grid; grid-template-columns: 1fr auto; gap: 2px; }
 .model-slider input { grid-column: 1 / -1; min-width: 0; width: 100%; }
 .model-slider output, .model-map small { color: var(--muted); font-variant-numeric: tabular-nums; }
-.model-breakdown-switch { border: 1px solid var(--line); border-radius: 8px; padding: 5px; min-height: 32px; }
-.model-breakdown-switch:has(input:checked) { background: color-mix(in srgb, var(--panel) 85%, var(--blue)); border-color: color-mix(in srgb, var(--line) 45%, var(--blue)); }
-.model-breakdown-switch .icon { width: 13px; height: 13px; }
 .model-pass-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
 .model-pass-picker .model-check { position: relative; min-height: 28px; padding: 3px; font-size: 11px; }
 .model-pass-picker small { margin-inline-start: auto; color: var(--blue); font-size: 10px; }

@@ -5,6 +5,8 @@ import { flushSync } from 'react-dom';
 // Shared with the icon language in prototype/src/artwork.js.
 const paths = {
   image: 'M3 3h18v18H3z M3 17l5-6 4 4 4-7 5 9 M8 7h.01',
+  camera: 'M3 7h4l2-3h6l2 3h4v13H3z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
+  channelStrips: 'M2 5l8 14 M8 5l8 14 M14 5l8 14',
   document: 'M5 3h9l5 5v13H5z M14 3v5h5 M8 12h8 M8 16h6',
   music: 'M9 18V5l12-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
