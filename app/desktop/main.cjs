@@ -3,7 +3,7 @@ const { createHash } = require('node:crypto');
 const { mkdtempSync, readFileSync } = require('node:fs');
 const { mkdir, realpath, rmdir, unlink } = require('node:fs/promises');
 const path = require('node:path');
-const { assetDownloadUrl, isAssetDownload, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset } = require('./local-save.cjs');
+const { assetDownloadUrl, isAssetDownload, matchesLocalAsset, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset } = require('./local-save.cjs');
 const { findPhotoshop, openPhotoshop } = require('./photoshop.cjs');
 const { VersionFolders } = require('./version-folders.cjs');
 
@@ -25,6 +25,8 @@ function configuredWorkspace() {
 async function openWorkspace(workspace) {
   let directory;
   let choosing = false;
+  let exploring = false;
+  const savedAssets = new Map();
   const workspaceKey = createHash('sha256').update(workspace.origin).digest('hex').slice(0, 16);
   const partition = 'persist:gamesparker-' + workspaceKey;
   const userData = app.getPath('userData');
@@ -40,16 +42,23 @@ async function openWorkspace(workspace) {
     webPreferences: { session: browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: path.join(__dirname, 'preload.cjs') } });
   const workspaceContents = window.webContents;
+  const fetchAsset = url => browserSession.fetch(url, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(60_000) });
+
+  async function saveAssetCopy(url, target, options) {
+    const filename = await saveDownloadedAsset(await fetchAsset(url), target, app.getPath('temp'), options);
+    savedAssets.set(url, { directory: target, filename });
+    return filename;
+  }
 
   function showError(message) {
     if (!window.isDestroyed()) void dialog.showMessageBox(window, { type: 'error', title: 'GameSparker', message });
   }
 
-  async function chooseDirectory() {
+  async function chooseDirectory(title = '选择素材保存目录') {
     if (choosing) return false;
     choosing = true;
     try {
-      const chosen = await dialog.showOpenDialog(window, { title: '选择素材保存目录',
+      const chosen = await dialog.showOpenDialog(window, { title,
         defaultPath: directory ?? app.getPath('downloads'), properties: ['openDirectory'] });
       if (chosen.canceled || !chosen.filePaths[0]) return false;
       directory = await realpath(chosen.filePaths[0]);
@@ -77,8 +86,7 @@ async function openWorkspace(workspace) {
     remove: id => versionFolders.remove(id),
     scan: id => versionFolders.scan(id),
     read: (id, relative) => versionFolders.read(id, relative),
-    download: (id, change) => versionFolders.download(id, change, workspace.origin,
-      url => browserSession.fetch(url, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(60_000) })),
+    download: (id, change) => versionFolders.download(id, change, workspace.origin, fetchAsset),
     finish: (id, baseline) => versionFolders.finish(id, baseline),
   };
   for (const [action, handler] of Object.entries(versionFolderActions)) {
@@ -88,6 +96,44 @@ async function openWorkspace(workspace) {
     });
   }
   ipcMain.handle('desktop:choose-directory', event => fromWorkspace(event) ? chooseDirectory() : false);
+  ipcMain.handle('desktop:open-in-explorer', async (event, request) => {
+    if (!fromWorkspace(event) || exploring) return { status: 'cancelled' };
+    const { projectId, folder, asset } = request ?? {};
+    const url = asset && assetDownloadUrl(asset.fileUrl, workspace.origin);
+    if (asset && (!url || !asset.fileUrl.startsWith('/api/projects/' + projectId + '/')
+      || typeof asset.sha256 !== 'string' || !/^[\da-f]{64}$/.test(asset.sha256))) {
+      return { status: 'error', message: '无法识别选中版本的地址。' };
+    }
+    exploring = true;
+    let filename;
+    try {
+      const local = await versionFolders.explorerTarget(projectId, folder, asset);
+      if (local.path) {
+        if (asset) shell.showItemInFolder(local.path);
+        else if (await shell.openPath(local.path)) throw new Error('无法打开文件夹。');
+        return { status: 'opened' };
+      }
+      if (!asset) return local;
+      const saved = savedAssets.get(url);
+      if (saved && await realpath(saved.directory).catch(() => null) === saved.directory) {
+        const file = path.join(saved.directory, saved.filename);
+        if (await matchesLocalAsset(file, asset.sha256)) {
+          shell.showItemInFolder(file);
+          return { status: 'opened' };
+        }
+      }
+      if (!directory && !(await chooseDirectory('选择原文件保存目录'))) return { status: 'cancelled' };
+      const target = directory;
+      filename = await saveAssetCopy(url, target, { imageOnly: false, sha256: asset.sha256 });
+      shell.showItemInFolder(path.join(target, filename));
+      return { status: 'opened', filename };
+    } catch {
+      return { status: 'error', message: filename ? '原文件已保存，未能在资源管理器中定位。'
+        : '无法在资源管理器中打开。请检查本机目录和工作区连接。' };
+    } finally {
+      exploring = false;
+    }
+  });
   ipcMain.handle('desktop:open-in-photoshop', async (event, filePath) => {
     if (!fromWorkspace(event)) return null;
     const url = assetDownloadUrl(filePath, workspace.origin);
@@ -98,8 +144,7 @@ async function openWorkspace(workspace) {
       if (!photoshop) return { error: '找不到 Photoshop。请确认本机已安装 Adobe Photoshop。' };
       if (!directory && !(await chooseDirectory())) return null;
       const target = directory;
-      const response = await browserSession.fetch(url, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(60_000) });
-      filename = await saveDownloadedAsset(response, target, app.getPath('temp'));
+      filename = await saveAssetCopy(url, target);
       await openPhotoshop(photoshop, path.join(target, filename));
       return { filename };
     } catch {
@@ -149,8 +194,9 @@ async function openWorkspace(workspace) {
   browserSession.on('will-download', (event, item, contents) => {
     const target = directory;
     const mime = item.getMimeType().split(';', 1)[0].trim().toLowerCase();
+    const urls = item.getURLChain();
     if (!target || contents !== workspaceContents || !item.hasUserGesture() || item.getInitiatorOrigin() !== workspace.origin
-        || !isAssetDownload(item.getURLChain(), mime, workspace.origin)) return;
+        || !isAssetDownload(urls, mime, workspace.origin)) return;
     const original = item.getFilename();
     let staging;
     try {
@@ -167,6 +213,7 @@ async function openWorkspace(workspace) {
         if (state === 'cancelled') return;
         if (state !== 'completed') throw new Error('下载中断');
         const filename = await saveLocalAsset(stagedFile, target, original, mime);
+        savedAssets.set(urls[0], { directory: target, filename });
         if (!workspaceContents.isDestroyed()) workspaceContents.send('desktop:asset-saved', filename);
       } catch {
         showError('未能保存原文件。请检查连接和保存目录后重试。');

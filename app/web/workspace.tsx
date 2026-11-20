@@ -17,6 +17,8 @@ import { Deliveries, Reviews } from './project-panels.tsx';
 import { Brand } from './brand.tsx';
 import { AssetBrowser, AssetDirectory, assetStateLabel, blankFilters, hasAssetFilters, matchesAsset, scopeNames, useColorFilter } from './asset-browser.tsx';
 import type { AssetFilters, AssetLayout, AssetScope, AssetSelectionMode } from './asset-browser.tsx';
+import { AssetContextMenu } from './asset-context-menu.tsx';
+import type { AssetMenuItem, AssetMenuRequest, AssetMenuTarget, OpenAssetMenu } from './asset-context-menu.tsx';
 import { Icon, PanelResize, ToolPopover, useViewportWidth } from './workspace-chrome.tsx';
 import { TrialFooter } from './trial.tsx';
 import { desktop } from './desktop.ts';
@@ -97,7 +99,8 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const [detailWidth, setDetailWidth] = useState(() => loadWidth('details'));
   const [reviewDetail, setReviewDetail] = useState<HTMLDivElement | null>(null);
   const [pane, setPane] = useState<'projects' | 'tags' | 'member' | 'review' | null>(null);
-  const [versionFoldersOpen, setVersionFoldersOpen] = useState(false);
+  const [versionFolderDialog, setVersionFolderDialog] = useState<{ folder: string | null; connect?: boolean }>();
+  const [assetMenu, setAssetMenu] = useState<AssetMenuRequest>();
   const [packageImport, setPackageImport] = useState<{ file: File; plan: PackagePlan; operation: string }>();
   const [formText, setFormText] = useState('');
   const [formAux, setFormAux] = useState('');
@@ -250,6 +253,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     if (preview) {
       if (assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
       setDirectoryDrawer(false);
+      setAssetMenu(undefined);
     }
     if (ref.assetId !== selection?.assetId) setTagPickerAsset(undefined);
     const kind = mediaKind(gallery.assets.find(item => item.id === ref.assetId)?.latest.mime ?? '');
@@ -337,6 +341,21 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       if (!result) return;
       if ('error' in result) setError(result.error);
       else setNotice(`已保存 ${result.filename} 并发送到 Photoshop。`);
+    });
+  }
+
+  async function openInExplorer(folder: string, version?: Version) {
+    const open = desktop?.openInExplorer;
+    if (!open || busy) return;
+    await perform(async () => {
+      const asset = version && { fileUrl: version.fileUrl, filename: version.filename, sha256: version.sha256 };
+      const result = await open({ projectId: project.id, folder, asset });
+      if (result.status === 'unlinked') {
+        if (editable && desktop?.versionFolders) setVersionFolderDialog({ folder, connect: true });
+        else setError('请先为工作区目录连接本机文件夹。');
+      } else if (result.status === 'missing') setError('找不到对应的本机文件夹。请检查本机版本目录连接和同步状态。');
+      else if (result.status === 'error') setError(result.message);
+      else if (result.status === 'opened' && result.filename) setNotice('已保存并定位 ' + result.filename);
     });
   }
 
@@ -468,9 +487,12 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     });
   }
 
-  const changeFolder = useCallback((next: string | null) => {
-    setScope('all'); setFolder(next); setLarge(false); select(undefined); setDirectoryDrawer(false);
-    if (directoryCrowded && directoryDrawer) closeDetails();
+  const changeFolder = useCallback((next: string | null, keepDirectory = false) => {
+    setScope('all'); setFolder(next); setLarge(false); select(undefined);
+    if (!keepDirectory) {
+      setDirectoryDrawer(false);
+      if (directoryCrowded && directoryDrawer) closeDetails();
+    }
     previousScroll.current = 0;
     assetScroll.current?.scrollTo(0, 0);
   }, [directoryCrowded, directoryDrawer, closeDetails, select]);
@@ -479,6 +501,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   function navigate(next: typeof view) {
     if (isLibrary && assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
     setView(next); setLarge(false); setPreviewFromReview(false); setDirectoryDrawer(false); setDetailsDrawer(false);
+    setAssetMenu(undefined);
   }
   function showReview(versionId: string) { setReviewFocus(versionId); navigate('reviews'); }
   function showDelivery(id?: string) {
@@ -544,6 +567,47 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     setFavorites(next);
     localStorage.setItem('gamesparker-favorites:' + project.id, JSON.stringify(next));
   }, [favorites, project.id]);
+
+  const showAssetMenu = useCallback<OpenAssetMenu>((event, target) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const trigger = event.target instanceof Element ? event.target.closest<HTMLElement>('button, [tabindex]') : null;
+    const anchor = trigger && event.currentTarget.contains(trigger) ? trigger
+      : event.currentTarget.querySelector<HTMLElement>('.directory-select, .asset-list-name') ?? event.currentTarget;
+    const keyboard = event.clientX === 0 && event.clientY === 0;
+    const bounds = keyboard ? anchor.getBoundingClientRect() : undefined;
+    setAssetMenu({ target, anchor, x: bounds?.left ?? event.clientX, y: bounds?.bottom ?? event.clientY });
+  }, []);
+
+  function assetMenuItems(target: AssetMenuTarget): AssetMenuItem[] {
+    const explorer: AssetMenuItem = {
+      label: '在资源管理器中打开', icon: 'folder', disabled: busy || !desktop?.openInExplorer,
+      title: !desktop?.openInExplorer ? (desktop ? '请更新 Windows 客户端' : '请使用 Windows 客户端') : undefined,
+      run: () => {
+        if ('asset' in target) void openInExplorer(target.asset.folder, target.asset.latest);
+        else void openInExplorer(target.folder);
+      },
+    };
+    if ('asset' in target) {
+      const { asset } = target;
+      const image = mediaKind(asset.latest.mime) === 'image';
+      return [
+        { label: '预览素材', icon: 'eye', run: () => pick(asset, true) },
+        explorer,
+        { label: image ? '下载原图' : '下载原文件', icon: 'download', href: asset.latest.fileUrl + '?download=1' },
+        { label: favorites.includes(asset.id) ? '取消收藏' : '收藏', icon: 'bookmark', run: () => favorite(asset.id) },
+      ];
+    }
+    const items: AssetMenuItem[] = [];
+    if (!target.background) items.push({ label: '打开文件夹', icon: 'folder', run: () => changeFolder(target.folder) });
+    else if (editable) items.push({ label: '导入素材', icon: 'import', disabled: busy, run: () => uploadInput.current?.click() });
+    if (target.disclosure) items.push({
+      label: target.disclosure.expanded ? '折叠子文件夹' : '展开子文件夹',
+      icon: 'down', run: target.disclosure.toggle,
+    });
+    if (target.addFolder) items.push({ label: '新建子文件夹', icon: 'plus', run: target.addFolder });
+    return [...items, explorer];
+  }
   function quickTag(id: string) {
     setLarge(false);
     setFilters(current => ({ ...current, tags: current.tags.includes(id) ? current.tags.filter(tag => tag !== id) : [...current.tags, id] }));
@@ -676,9 +740,9 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     <aside className="directory" aria-label="资产库目录" hidden={!isLibrary}>
       <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} recent={recent.length}
         scope={scope} folder={folder} scopeHighlight={scopeHighlight} enabled={editable} busy={busy} hidden={!directoryVisible}
-        onScope={changeScope} onFolder={changeFolder}
+        onScope={changeScope} onFolder={changeFolder} onContext={showAssetMenu}
         onImport={() => uploadInput.current?.click()} onImportFolder={() => folderInput.current?.click()} onImportPackage={() => packageInput.current?.click()}
-        onVersionFolders={desktop?.versionFolders && editable ? () => setVersionFoldersOpen(true) : undefined}
+        onVersionFolders={desktop?.versionFolders && editable ? () => setVersionFolderDialog({ folder }) : undefined}
         onFolderAdd={async path => { await api(prefix + '/folders', json('POST', { folder: path })); await refresh(); }}
         onTagAdd={() => newDialog('tags')} onTag={quickTag} />
       {directoryDocked && <PanelResize side="directory" width={directorySize} min={180} max={maxDirectory}
@@ -724,7 +788,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         searchCriteria={semanticSearch.active ? <SemanticSearchCriteria text={query} image={searchImage}
           onClearText={() => setQuery('')} onClearImage={() => setSearchImage(undefined)} /> : undefined}
         clearSearch={() => { setQuery(''); setSearchImage(undefined); }}
-        filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder}
+        filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder} onContext={showAssetMenu}
         onPick={pick} onSelect={selectAssets} onClearSelection={select} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
         scrollRef={assetScroll} notices={<>
           {semantic && <SemanticSearchSummary search={semanticSearch} scopeLabel={folder === null ? scopeNames[scope] : folder || '项目根目录'}
@@ -734,18 +798,21 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         </>} />}
       </div>
     </main>
+    {view !== 'delivery' && <button type="button" className="plain-icon details-toggle" aria-label="切换详情面板"
+      title={detailsVisible ? '收起详情面板' : '展开详情面板'} aria-controls="workspace-inspector"
+      aria-expanded={detailsVisible} inert={otherDrawerVisible} onClick={detailsVisible ? closeDetails : showDetails}>
+      <Icon name="sidebarOpen" className="details-open-icon" /><Icon name="sidebarClose" className="details-close-icon" />
+    </button>}
     <aside className="inspector" aria-label={view === 'reviews' ? '版本评审' : '资源详情'} hidden={view === 'delivery'}>
       <div className="inspector-body">
       <header className="inspector-heading">
-        <button type="button" className="plain-icon details-toggle" aria-label="切换详情面板"
-          title={detailsVisible ? '收起详情面板' : '展开详情面板'} aria-controls="workspace-inspector"
-          aria-expanded={detailsVisible} inert={otherDrawerVisible} onClick={detailsVisible ? closeDetails : showDetails}>
-          <Icon name="sidebarOpen" className="details-open-icon" /><Icon name="sidebarClose" className="details-close-icon" />
-        </button>
         <div className="inspector-heading-content" inert={!detailsVisible}>
         <strong>{view === 'reviews' ? '版本评审' : '资源详情'}</strong><span className="edge" />
         {view === 'assets' && asset && version && <ToolPopover label="" title="资源操作" icon="dots">{close => <>
           <a href={version.fileUrl + '?download=1'}><Icon name={isImage ? 'image' : 'document'} />{isImage ? '下载原图' : '下载原文件'}</a>
+          {desktop?.openInExplorer && <button disabled={busy} onClick={() => { close(); void openInExplorer(asset.folder, version); }}>
+            <Icon name="folder" />在资源管理器中打开
+          </button>}
           {imageMimes.includes(version.mime) && desktop?.openInPhotoshop && <button disabled={busy} onClick={() => { close(); void openInPhotoshop(version.fileUrl); }}>
             <Icon name="image" />用 Photoshop 打开
           </button>}
@@ -873,8 +940,11 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       <span>私有工作区</span><span className="edge">{fileSize(gallery.quota.used)} / {fileSize(gallery.quota.limit)}</span>
       <button onClick={help}>首次设置与帮助</button>
     </>}</footer>
-    {versionFoldersOpen && desktop?.versionFolders && <VersionFoldersDialog bridge={desktop.versionFolders} projectId={project.id}
-      folders={gallery.folders} current={folder} close={() => setVersionFoldersOpen(false)}
+    {isLibrary && assetMenu && <AssetContextMenu request={assetMenu} items={assetMenuItems(assetMenu.target)}
+      onClose={() => setAssetMenu(current => current === assetMenu ? undefined : current)} />}
+    {versionFolderDialog && desktop?.versionFolders && <VersionFoldersDialog bridge={desktop.versionFolders} projectId={project.id}
+      folders={gallery.folders} current={versionFolderDialog.folder} startAdding={versionFolderDialog.connect}
+      close={() => setVersionFolderDialog(undefined)}
       changed={() => { void refresh().catch(cause => setError(describeError(cause))); }} />}
     <input ref={uploadInput} type="file" accept={mediaAccept} hidden multiple onChange={event => { void importAssets(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
     <input ref={element => { folderInput.current = element; element?.setAttribute('webkitdirectory', ''); }}

@@ -3,6 +3,7 @@ import type { CSSProperties, DragEvent, MouseEvent, PointerEvent, ReactNode, Ref
 import type { Asset, Gallery, Reference, Tag, Version } from '../shared/contracts.ts';
 import { mediaKind, mediaLabels, mimeNames } from '../shared/media.ts';
 import { api, describeError } from './api.ts';
+import type { OpenAssetMenu } from './asset-context-menu.tsx';
 import { ColorFilter, toRgb } from './color-filter.tsx';
 import { MediaThumbnail } from './media-thumbnail.tsx';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
@@ -113,7 +114,8 @@ interface DirectoryProps {
   busy: boolean;
   hidden: boolean;
   onScope(scope: AssetScope): void;
-  onFolder(path: string): void;
+  onFolder(path: string, keepDirectory?: boolean): void;
+  onContext: OpenAssetMenu;
   onImport(): void;
   onImportFolder(): void;
   onImportPackage(): void;
@@ -123,7 +125,7 @@ interface DirectoryProps {
   onTag(id: string): void;
 }
 
-export function AssetDirectory({ gallery, favorites, recent, scope, folder, scopeHighlight, enabled, busy, hidden, onScope, onFolder, onImport, onImportFolder,
+export function AssetDirectory({ gallery, favorites, recent, scope, folder, scopeHighlight, enabled, busy, hidden, onScope, onFolder, onContext, onImport, onImportFolder,
   onImportPackage, onVersionFolders, onFolderAdd, onTagAdd, onTag }: DirectoryProps) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [folderDraft, setFolderDraft] = useState<{ parent: string; name: string; error?: string }>();
@@ -177,21 +179,35 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, scop
     const name = path.split('/').at(-1) || '项目根目录';
     const children = folders.get(path) ?? [];
     const addingHere = enabled && folderDraft?.parent === path;
-    const isClosed = !addingHere && (closed[path] ?? (depth >= 2));
+    const hasChildren = children.length > 0;
+    const isClosed = closed[path] ?? (depth >= 2);
+    const canAdd = enabled && !busy && !creatingFolder && path.length < 159;
+    function toggle() { setClosed(current => ({ ...current, [path]: !(current[path] ?? (depth >= 2)) })); }
+    function addFolder() {
+      setClosed(current => ({ ...current, [path]: false }));
+      setFolderDraft({ parent: path, name: '' });
+    }
+    const disclosureLabel = isClosed ? '展开' : '折叠';
     return <div key={path}>
-      <div className="directory-row" data-active={scope === 'all' && folder === path} style={{ '--depth': depth } as CSSProperties}>
-        {children.length > 0 ? <button className="directory-chevron" type="button" aria-expanded={!isClosed}
-          aria-label={(isClosed ? '展开 ' : '收起 ') + name} onClick={() => setClosed({ ...closed, [path]: !isClosed })}><Icon name="down" /></button>
+      <div className="directory-row" data-active={scope === 'all' && folder === path} style={{ '--depth': depth } as CSSProperties}
+        onContextMenu={event => onContext(event, { folder: path, disclosure: hasChildren ? { expanded: !isClosed, toggle } : undefined,
+          addFolder: canAdd ? addFolder : undefined })}
+        onDoubleClick={event => {
+          if (hasChildren && event.target instanceof Element && !event.target.closest('.directory-chevron, .directory-add')) toggle();
+        }}>
+        {hasChildren ? <button className="directory-chevron" type="button" aria-expanded={!isClosed}
+          aria-label={(isClosed ? '展开 ' : '收起 ') + name} onClick={event => { if (event.detail < 2) toggle(); }}><Icon name="down" /></button>
           : <span className="directory-chevron" />}
-        <button className="directory-select" aria-current={scope === 'all' && folder === path ? 'true' : undefined}
-          title={path || name} onClick={() => onFolder(path)}><Icon name="folder" /><span className="truncate">{name}</span></button>
+        <button className="directory-select" aria-current={scope === 'all' && folder === path ? 'true' : undefined} aria-haspopup="menu"
+          title={(path || name) + (hasChildren ? ' · 双击' + disclosureLabel : '')} onClick={event => {
+            if (event.detail > 1 && hasChildren) return;
+            const touch = 'pointerType' in event.nativeEvent && event.nativeEvent.pointerType === 'touch';
+            onFolder(path, hasChildren && event.detail === 1 && !touch);
+          }}><Icon name="folder" /><span className="truncate">{name}</span></button>
         <span className="directory-row-end">
           <small>{counts.get(path) ?? 0}</small>
           {enabled && <button type="button" className="plain-icon directory-add" aria-label={`在 ${name} 下新建文件夹`}
-            title="新建子文件夹" disabled={busy || creatingFolder || path.length >= 159} onClick={() => {
-              setClosed(current => ({ ...current, [path]: false }));
-              setFolderDraft({ parent: path, name: '' });
-            }}><Icon name="plus" /></button>}
+            title="新建子文件夹" disabled={!canAdd} onClick={addFolder}><Icon name="plus" /></button>}
         </span>
       </div>
       {(children.length > 0 || addingHere) && <div className="directory-branch" data-expanded={!isClosed} inert={isClosed}>
@@ -261,6 +277,7 @@ interface BrowserProps {
   favorites: string[];
   onFavorite(id: string): void;
   onOpenFolder(path: string): void;
+  onContext: OpenAssetMenu;
   onPick(asset: Asset, large?: boolean): void;
   onSelect(assets: Asset[], mode: AssetSelectionMode): void;
   onClearSelection(): void;
@@ -273,7 +290,7 @@ interface BrowserProps {
 }
 
 export function AssetBrowser({ scope, folder, folders, selection, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, query,
-  searchCriteria, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
+  searchCriteria, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const selectionAnchor = useRef<string>(undefined);
   const [hiddenFilters, setHiddenFilters] = useState<FilterName[]>(() => {
     try {
@@ -398,20 +415,20 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
     </div>}
     {pending && <p className="empty-note" role="status">正在匹配主色…</p>}
     {failures > 0 && <p className="empty-note" role="status">{failures} 项素材暂时无法读取主色。</p>}
-    <AssetCollection assets={assets} folders={folders} selection={selection} selectionAnchor={selectionAnchor}
+    <AssetCollection assets={assets} folder={folder} folders={folders} selection={selection} selectionAnchor={selectionAnchor}
       favorites={favorites} layout={layout} thumb={thumb} scrollRef={scrollRef}
-      onPick={onPick} onSelect={onSelect} onFavorite={onFavorite} onOpenFolder={onOpenFolder} onClearSelection={onClearSelection}
+      onPick={onPick} onSelect={onSelect} onFavorite={onFavorite} onOpenFolder={onOpenFolder} onContext={onContext} onClearSelection={onClearSelection}
       emptyMessage={!pending && !semanticActive && !assets.length && !folders.length
         ? active.length || query.trim() ? '没有找到匹配的素材。' : scope === 'favorites' ? '还没有收藏的素材。' : '将素材拖到这里，或点击导入素材。'
         : undefined} />
   </>;
 }
 
-type CollectionProps = Pick<BrowserProps, 'assets' | 'folders' | 'selection' | 'favorites' | 'layout' | 'thumb' | 'scrollRef'
-  | 'onPick' | 'onSelect' | 'onFavorite' | 'onOpenFolder' | 'onClearSelection'> & { emptyMessage?: string; selectionAnchor: RefObject<string | undefined> };
+type CollectionProps = Pick<BrowserProps, 'assets' | 'folder' | 'folders' | 'selection' | 'favorites' | 'layout' | 'thumb' | 'scrollRef'
+  | 'onPick' | 'onSelect' | 'onFavorite' | 'onOpenFolder' | 'onContext' | 'onClearSelection'> & { emptyMessage?: string; selectionAnchor: RefObject<string | undefined> };
 
-const AssetCollection = memo(function AssetCollection({ assets, folders, selection, selectionAnchor, favorites, layout, thumb, scrollRef,
-  onPick, onSelect, onFavorite, onOpenFolder, onClearSelection, emptyMessage }: CollectionProps) {
+const AssetCollection = memo(function AssetCollection({ assets, folder, folders, selection, selectionAnchor, favorites, layout, thumb, scrollRef,
+  onPick, onSelect, onFavorite, onOpenFolder, onContext, onClearSelection, emptyMessage }: CollectionProps) {
   const folderPointerType = useRef('');
 
   function dragAsset(item: Asset, event: DragEvent) {
@@ -468,7 +485,8 @@ const AssetCollection = memo(function AssetCollection({ assets, folders, selecti
   }
 
   return (
-    <div className="asset-scroll" ref={scrollRef} style={{ '--thumb': thumb + 'px' } as CSSProperties} onClick={clearOnBackground} onKeyDown={event => {
+    <div className="asset-scroll" ref={scrollRef} style={{ '--thumb': thumb + 'px' } as CSSProperties} onClick={clearOnBackground}
+      onContextMenu={event => onContext(event, { folder: folder ?? '', background: true })} onKeyDown={event => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
         event.preventDefault();
         onSelect(assets, 'replace');
@@ -477,22 +495,23 @@ const AssetCollection = memo(function AssetCollection({ assets, folders, selecti
       {layout === 'list' ? <table className="asset-table">
         <thead><tr><th>名称</th><th>格式</th><th>版本</th><th>状态</th><th>负责人</th></tr></thead>
         <tbody>
-          {folders.map(path => <tr key={path}>
+          {folders.map(path => <tr key={path} onContextMenu={event => onContext(event, { folder: path })}>
             <td><div className="asset-list-controls">
               <span className="asset-list-selection-spacer" aria-hidden="true" />
-              <button className="plain asset-list-name folder-list-button" type="button" {...folderActivation(path)}>
+              <button className="plain asset-list-name folder-list-button" type="button" aria-haspopup="menu" {...folderActivation(path)}>
                 <span className="table-thumb"><Icon name="folder" /></span><span className="truncate">{path.split('/').at(-1)}</span>
               </button>
             </div></td>
             <td colSpan={4} />
           </tr>)}
           {assets.map(item => <tr key={item.id} data-asset={item.id} data-active={selection.has(item.id)}
+            onContextMenu={event => onContext(event, { asset: item })}
             draggable onDragStart={event => dragAsset(item, event)}
             onClick={event => pickAsset(item, event)} onDoubleClick={event => {
               if (!event.shiftKey && !event.ctrlKey && !event.metaKey) onPick(item, true);
             }}>
             <td><div className="asset-list-controls">{selectionButton(item, 'asset-selection')}
-              <button className="plain asset-list-name" onClick={event => {
+              <button className="plain asset-list-name" aria-haspopup="menu" onClick={event => {
                 event.stopPropagation(); pickAsset(item, event);
               }}><span className="table-thumb"><MediaThumbnail version={item.latest} asset={item} /></span><span className="truncate">{item.name}</span></button>
             </div></td>
@@ -503,7 +522,8 @@ const AssetCollection = memo(function AssetCollection({ assets, folders, selecti
       </table> : <div className="asset-gallery" onClick={clearOnBackground}>
         {folders.map(path => {
           const name = path.split('/').at(-1);
-          return <button className="folder-card" key={path} type="button" aria-label={'打开文件夹 ' + name} {...folderActivation(path)}>
+          return <button className="folder-card" key={path} type="button" aria-label={'打开文件夹 ' + name} aria-haspopup="menu"
+            onContextMenu={event => onContext(event, { folder: path })} {...folderActivation(path)}>
             <span className="thumbnail"><Icon name="folder" /></span>
             <span className="asset-card-title"><strong className="truncate">{name}</strong><span className="asset-caption-meta"><small>文件夹</small></span></span>
           </button>;
@@ -511,6 +531,7 @@ const AssetCollection = memo(function AssetCollection({ assets, folders, selecti
         {assets.map(item => {
           const marked = favorites.includes(item.id), selected = selection.has(item.id);
           return <article className="asset-card" key={item.id} data-asset={item.id} data-active={selected} tabIndex={0} aria-label={item.name}
+            onContextMenu={event => onContext(event, { asset: item })}
             draggable onDragStart={event => dragAsset(item, event)}
             onClick={event => pickAsset(item, event)} onDoubleClick={event => {
               if (!event.shiftKey && !event.ctrlKey && !event.metaKey) onPick(item, true);

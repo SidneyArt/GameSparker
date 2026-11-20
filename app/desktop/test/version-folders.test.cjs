@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { createHash, randomUUID } = require('node:crypto');
-const { mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
+const { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
@@ -43,4 +43,36 @@ test('version folders keep their baseline and guard the selected local path agai
   const next = await reopened.scan(link.id);
   assert.equal(next.baseline['sub/remote.md'], hash('remote'));
   await reopened.finish(next.scanId);
+});
+
+test('Explorer resolves the most specific project link and stays inside its local directory', async t => {
+  const sandbox = await realpath(await mkdtemp(path.join(tmpdir(), 'gamesparker-version-explorer-')));
+  t.after(() => rm(sandbox, { recursive: true, force: true }));
+  const root = path.join(sandbox, 'project');
+  const modelRoot = path.join(sandbox, 'models');
+  const selectedFile = path.join(modelRoot, 'props', 'piece.glb');
+  await mkdir(path.join(root, 'models'), { recursive: true });
+  await mkdir(path.dirname(selectedFile), { recursive: true });
+  await writeFile(selectedFile, 'selected version');
+  await symlink(root, path.join(modelRoot, 'outside'), 'junction');
+  const registry = new VersionFolders(path.join(sandbox, 'links.json'));
+  const projectId = randomUUID();
+  await registry.create({ name: 'Root', projectId, remote: '', choiceId: (await registry.choose(root)).id });
+  await registry.create({ name: 'Models', projectId, remote: 'models', choiceId: (await registry.choose(modelRoot)).id });
+
+  assert.deepEqual(await registry.explorerTarget(projectId, ''), { path: root });
+  assert.deepEqual(await registry.explorerTarget(projectId, 'models/props'), { path: path.dirname(selectedFile) });
+  assert.deepEqual(await registry.explorerTarget(projectId, 'models/props', {
+    filename: 'piece.glb', sha256: hash('selected version'),
+  }), { path: selectedFile });
+  assert.deepEqual(await registry.explorerTarget(projectId, 'models/props', {
+    filename: 'piece.glb', sha256: hash('a different version'),
+  }), { status: 'missing' });
+  assert.deepEqual(await registry.explorerTarget(projectId, 'models/props', {
+    filename: '../piece.glb', sha256: hash('selected version'),
+  }), { status: 'missing' });
+  assert.deepEqual(await registry.explorerTarget(projectId, 'models/outside'), { status: 'missing' });
+  assert.deepEqual(await registry.explorerTarget(projectId, 'models-extra'), { status: 'missing' });
+  assert.deepEqual(await registry.explorerTarget(randomUUID(), 'models'), { status: 'unlinked' });
+  await assert.rejects(registry.explorerTarget(projectId, 'models/../props'), /工作区目录无效/);
 });

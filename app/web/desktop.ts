@@ -1,6 +1,14 @@
 export type Theme = 'light' | 'dark';
 export type ThemePreference = Theme | 'system';
 
+export interface ExplorerRequest {
+  projectId: string;
+  folder: string;
+  asset?: { fileUrl: string; filename: string; sha256: string };
+}
+type ExplorerResult = { status: 'opened'; filename?: string } | { status: 'unlinked' | 'missing' | 'cancelled' }
+  | { status: 'error'; message: string };
+
 export interface VersionFolderLink { id: string; projectId: string; name: string; directory: string; remote: string }
 export interface LocalVersionFile { relative: string; sha256?: string; bytes?: number; error?: string }
 export interface VersionFolderBridge {
@@ -19,6 +27,7 @@ declare global {
     gameSparkerDesktop?: {
       chooseSaveDirectory(): Promise<boolean>;
       openInPhotoshop?(filePath: string): Promise<{ filename: string } | { error: string } | null>;
+      openInExplorer?(target: ExplorerRequest): Promise<ExplorerResult>;
       setTheme(preference: ThemePreference): void;
       versionFolders?: VersionFolderBridge;
       onAssetSaved(callback: (filename: string) => void): () => void;
