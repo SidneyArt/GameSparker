@@ -6,6 +6,7 @@ import type { Texture } from 'three';
 import type { Version } from '../shared/contracts.ts';
 import { describeError } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
+import { ModelPassPicker } from './model-pass-picker.tsx';
 import { breakdownTilt, defaultModelFov, loadModel, ModelScene, passes } from './model-scene.ts';
 import type { MaterialSlot, ModelMesh, ModelPass, ModelProjection, Surface } from './model-scene.ts';
 
@@ -16,7 +17,7 @@ const views = {
 } as const;
 const sections = [['meshes', '网格', 'box'],
   ['materials', '材质', 'layers'], ['lighting', '灯光', 'sun']] as const;
-const defaultBreakdown: ModelPass[] = ['base', 'normal', 'roughness', 'wireframe'];
+const defaultBreakdown: ModelPass[] = ['base', 'normal', 'metalness', 'roughness', 'wireframe'];
 const backgrounds = [['#313641', '蓝灰'], ['#6a6c74', '中灰'], ['#f1f0ed', '浅灰'], ['#191b1e', '炭黑']] as const;
 const hdriPresets = [
   ['studio_small_03', '摄影棚'],
@@ -614,7 +615,9 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
   const settingsButton = useRef<HTMLButtonElement>(null);
   const [pass, setPass] = useState<ModelPass>('shaded');
   const [isBreakdown, setBreakdown] = useState(false);
-  const [breakdownPasses, setBreakdownPasses] = useState(defaultBreakdown);
+  const [passOptions, setPassOptions] = useState(() => [...defaultBreakdown, ...passKeys.filter(key => !defaultBreakdown.includes(key))]
+    .map(key => ({ key, enabled: defaultBreakdown.includes(key) })));
+  const breakdownPasses = useMemo(() => passOptions.filter(option => option.enabled).map(option => option.key), [passOptions]);
   const [meshIndex, setMeshIndex] = useState(0);
   const [highlightSelection, setHighlightSelection] = useState(true);
   const [grid, setGrid] = useState(true);
@@ -757,7 +760,7 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
         <button ref={settingsButton} className="plain-icon" disabled={!main} aria-label="视图设置" title="视图设置"
           aria-expanded={settingsOpen} onClick={() => setSettingsOpen(open => !open)}><Icon name="settings" /></button>
         <button className="plain-icon" disabled={!main} aria-label="截图" title="截图" onClick={() => void snapshot()}><Icon name="camera" /></button>
-        <button className="plain-icon" disabled={!main} aria-label="材质通道斜切" title="材质通道斜切" aria-pressed={isBreakdown}
+        <button className="plain-icon" disabled={!main} aria-label="多通道效果预览" title="多通道效果预览" aria-pressed={isBreakdown}
           onClick={() => setBreakdown(active => !active)}><Icon name="channelStrips" /></button>
       </div>
       {main && <Orientation scene={main} stopRotation={() => setRotating(false)} resetCamera={() => camera('perspective')} />}
@@ -776,12 +779,9 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
           <label className="model-check"><input type="checkbox" checked={showStats} onChange={event => setShowStats(event.target.checked)} />显示网格统计</label>
           <label className="field">显示通道<select aria-label="显示通道" value={pass} onChange={event => setPass(event.target.value as ModelPass)}>
             {passKeys.map(key => <option key={key} value={key}>{passes[key]}</option>)}</select></label>
-          <div className="model-setting-heading"><strong>斜切通道</strong></div>
-          <div className="model-pass-picker" aria-label="斜切通道">{passKeys.map(key => <label className="model-check" key={key}>
-            <input type="checkbox" aria-label={passes[key]} checked={breakdownPasses.includes(key)}
-              disabled={breakdownPasses.includes(key) ? breakdownPasses.length <= 2 : breakdownPasses.length >= 5}
-              onChange={event => setBreakdownPasses(event.target.checked ? [...breakdownPasses, key] : breakdownPasses.filter(item => item !== key))} />
-            {passes[key]}{breakdownPasses.includes(key) && <small aria-hidden="true">{breakdownPasses.indexOf(key) + 1}</small>}</label>)}</div>
+          <div className="model-setting-heading"><strong>多通道效果预览</strong></div>
+          <ModelPassPicker options={passOptions} selected={breakdownPasses} change={setPassOptions} />
+          <div className="model-setting-heading"><strong>渲染特性</strong></div>
           <label className="model-check"><input type="checkbox" checked={reflections && projection === 'perspective'}
             disabled={isBreakdown || pass !== 'shaded' || projection === 'orthographic'}
             onChange={event => setReflections(event.target.checked)} />屏幕空间反射</label>
