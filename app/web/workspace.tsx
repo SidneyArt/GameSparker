@@ -51,7 +51,7 @@ const storeWidth = (panel: string, width: number) => localStorage.setItem('games
 const fitWidth = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const directoryRailWidth = 44;
 const semanticAccuracyKey = 'gamesparker-semantic-accuracy';
-const defaultSemanticAccuracy = 35;
+const defaultSemanticAccuracy = 45;
 
 export function Workspace({ project, projects, runner, choose, create, help, settings, canCreate, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
   const [gallery, setGallery] = useState<Gallery>(empty);
