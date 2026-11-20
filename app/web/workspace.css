@@ -754,13 +754,14 @@
 .model-catalog-canvas { position: fixed; inset: 0 auto auto -1000px; width: 320px; height: 320px; pointer-events: none; }
 .model-status { position: absolute; inset: 50% 8% auto; text-align: center; color: #e0e5ed; pointer-events: none; }
 .model-status.error { color: #ffd0bf; }
-.model-version, .model-passes span { padding: 2px 7px; color: #f0f5fc; background: #202a3bd9; font-size: 11px; }
-.model-version { position: absolute; z-index: 1; inset: 9px auto auto 9px; border: 1px solid #63718a; border-radius: 4px; }
+.model-version { position: absolute; z-index: 1; inset: 9px auto auto 9px; border: 1px solid #63718a; border-radius: 4px;
+  padding: 2px 7px; color: #f0f5fc; background: #202a3bd9; font-size: 11px; }
 .model-passes { position: absolute; inset: 0; pointer-events: none; translate: var(--model-slice-offset, 0%) 0; }
 .model-canvas-area:has(.model-passes) { overflow: hidden; }
-.model-slice { position: absolute; inset-block: 0; width: 1px; background: #dce8ff94; transform: skewX(var(--model-slice-tilt)); }
-.model-slice span { position: absolute; inset: 11px auto auto 5px; writing-mode: vertical-rl; white-space: nowrap; border-radius: 4px; padding: 6px 4px; }
-.model-slice:first-child { transform: none; left: 7px !important; background: none; }
+.model-slice { position: absolute; inset-block: 0; width: 1px; background: #dce8ff94; transform-origin: top left; transform: skewX(var(--model-slice-tilt)); }
+.model-slice span { position: absolute; top: 12px; left: -4px; white-space: nowrap; transform-origin: top left;
+  transform: skewX(calc(0deg - var(--model-slice-tilt))) rotate(calc(90deg - var(--model-slice-tilt)));
+  color: #f0f5fc; font-size: 13px; font-weight: 600; line-height: 1.2; text-shadow: 0 1px 3px #18202e, 0 0 2px #18202e; }
 .model-pane:has(.model-version) .model-slice span { top: 37px; }
 .model-viewport-actions { position: absolute; z-index: 3; inset: 12px auto auto 12px; display: grid; gap: 4px; }
 .workspace .model-viewport-actions .plain-icon { width: 32px; height: 32px; padding: 6px; color: white; background: #22293570; border-radius: 7px; }
@@ -779,7 +780,6 @@
 .model-topology :is(th, td) { padding: 1px 5px; text-align: end; }
 .model-topology th:first-child { text-align: start; }
 .model-pane:first-child .model-version { left: 54px; }
-.model-pane:first-child .model-slice:first-child span { left: 46px; }
 .model-orientation { position: absolute; z-index: 3; inset: 8px 10px auto auto; width: 94px; height: 92px;
   display: grid; place-items: center; touch-action: none; user-select: none; cursor: grab;
   --cube-light: #999da3; --cube-shadow: #585b61; --cube-ink: #32363c; --ring: #868b92; --bearing: #b5bac2; }
