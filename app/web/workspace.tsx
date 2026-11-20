@@ -22,7 +22,7 @@ import type { AssetMenuItem, AssetMenuRequest, AssetMenuTarget, OpenAssetMenu } 
 import { Icon, PanelResize, ToolPopover, useViewportWidth } from './workspace-chrome.tsx';
 import { TrialFooter } from './trial.tsx';
 import { desktop } from './desktop.ts';
-import type { ThemePreference } from './desktop.ts';
+import type { Theme, ThemePreference } from './desktop.ts';
 
 interface Props {
   project: Project;
@@ -33,6 +33,7 @@ interface Props {
   help(): void;
   settings?: () => void;
   capabilitiesRevision: number;
+  theme: Theme;
   themePreference: ThemePreference;
   onTheme(preference: ThemePreference): void;
   canCreate: boolean;
@@ -49,7 +50,7 @@ const loadWidth = (panel: string) => Number(localStorage.getItem('gamesparker-ui
 const storeWidth = (panel: string, width: number) => localStorage.setItem('gamesparker-ui-width:' + panel, String(width));
 const fitWidth = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
-export function Workspace({ project, projects, runner, choose, create, help, settings, canCreate, trial, capabilitiesRevision, themePreference, onTheme }: Props) {
+export function Workspace({ project, projects, runner, choose, create, help, settings, canCreate, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
   const [gallery, setGallery] = useState<Gallery>(empty);
   const [view, setView] = useState<'assets' | 'reviews' | 'delivery'>('assets');
   const [reviewFocus, setReviewFocus] = useState<string>();
@@ -773,7 +774,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
             if (id !== version.id) open({ assetId: asset.id, versionId: id }, true, tab);
           }}
           onRestoreVersion={editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
-          : <MediaPreview key={version.id} version={version} comparing={compare} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
+          : <MediaPreview key={version.id} version={version} theme={theme} comparing={compare} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
             inspector={previewInspector} toolsVisible={previewToolsVisible} showTools={showPreviewTools}
             saveMarkdown={editable && version.id === asset.latest.id ? source => saveEditedVersion(new Blob([source]), version.filename) : undefined}
             onMarkdownSelection={editable ? attachMarkdown : undefined}

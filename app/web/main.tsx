@@ -111,7 +111,7 @@ function App() {
     {project ? <Workspace key={project.id} project={project} projects={bootstrap.projects} runner={bootstrap.setup.runner} choose={choose}
       create={() => { setName(''); setCreating(true); }} help={setup} settings={bootstrap.canCreate && !bootstrap.trial ? () => setSettingsOpen(true) : undefined}
       canCreate={bootstrap.canCreate} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
-      themePreference={themePreference} onTheme={setThemePreference} /> :
+      theme={theme} themePreference={themePreference} onTheme={setThemePreference} /> :
       <main className="splash"><Brand name /><p>暂无可打开的项目。</p><div className="row">
         {bootstrap.canCreate && <button className="primary" onClick={() => setCreating(true)}>新建工程</button>}
         {bootstrap.canCreate && !bootstrap.trial && <button onClick={() => setSettingsOpen(true)}>模型设置</button>}

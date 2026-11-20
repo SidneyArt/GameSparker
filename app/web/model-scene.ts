@@ -11,6 +11,7 @@ import type { EffectComposer } from 'three/addons/postprocessing/EffectComposer.
 import type { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { SSRPass } from 'three/addons/postprocessing/SSRPass.js';
 import type { Version } from '../shared/contracts.ts';
+import type { Theme } from './desktop.ts';
 
 export const passes = {
   shaded: '材质', base: '基础颜色', normal: '法线', roughness: '粗糙度', metalness: '金属度', emissive: '自发光',
@@ -20,10 +21,15 @@ export type ModelPass = keyof typeof passes;
 type DrawPass = ModelPass | 'wire-fill';
 export type ModelPose = { direction: THREE.Vector3; distance: number; target: THREE.Vector3 };
 export type ModelProjection = 'perspective' | 'orthographic';
+export type ModelNavigation = { pan: number; rotate: number; zoom: number; panButton: 'right' | 'middle'; rightButton: boolean; doubleClick: boolean };
+export const defaultModelNavigation: ModelNavigation = { pan: 1, rotate: 1, zoom: 1, panButton: 'right', rightButton: true, doubleClick: true };
 export const defaultModelFov = 42;
+export const modelBackgrounds: Record<Theme, string> = { light: '#e6e9ee', dark: '#313641' };
 export type ModelMesh = THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>;
-export type MaterialSlot = 'map' | 'normalMap' | 'roughnessMap' | 'metalnessMap' | 'emissiveMap' | 'alphaMap' | 'aoMap';
-export type Surface = THREE.MeshStandardMaterial;
+export type MaterialSlot = 'map' | 'normalMap' | 'roughnessMap' | 'metalnessMap' | 'emissiveMap' | 'alphaMap' | 'aoMap'
+  | 'clearcoatMap' | 'clearcoatRoughnessMap' | 'clearcoatNormalMap' | 'transmissionMap' | 'thicknessMap' | 'sheenColorMap'
+  | 'sheenRoughnessMap' | 'specularIntensityMap' | 'specularColorMap' | 'anisotropyMap' | 'iridescenceMap';
+export type Surface = THREE.MeshPhysicalMaterial;
 export const breakdownTilt = 12;
 // Each selected pass ends at a labeled divider. The final strip shows the current material view.
 export function channelBoundary(index: number, count: number) { return (index + 1) / (count + 1); }
@@ -99,6 +105,7 @@ function channelMaterial(texture: THREE.Texture | null, value: number, channel: 
 export class ModelScene {
   readonly meshes: ModelMesh[] = [];
   readonly surfaces: Surface[] = [];
+  readonly cameras: (THREE.PerspectiveCamera | THREE.OrthographicCamera)[] = [];
   readonly scene = new THREE.Scene();
   private readonly perspectiveCamera = new THREE.PerspectiveCamera(defaultModelFov, 1, .01, 10000);
   private readonly orthographicCamera = new THREE.OrthographicCamera();
@@ -106,12 +113,16 @@ export class ModelScene {
   readonly renderer: THREE.WebGLRenderer;
   readonly controls: OrbitControls;
   readonly grid: THREE.GridHelper;
+  private readonly shadowFloor: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
   readonly ambient = new THREE.HemisphereLight(0xe0edff, 0x4f4956, 1.2);
   readonly key = new THREE.DirectionalLight(0xfff6e5, 2.4);
-  readonly defaultBackground = new THREE.Color(0x313641);
+  private solidBackground = new THREE.Color();
+  private theme: Theme;
+  private backdrop = 'theme';
   readonly mixer: THREE.AnimationMixer;
   readonly clips: THREE.AnimationClip[];
   readonly object: THREE.Object3D;
+  private readonly pivot = new THREE.Group();
   readonly defaultEnv: THREE.WebGLRenderTarget;
   readonly size: number;
   readonly center: THREE.Vector3;
@@ -161,17 +172,20 @@ export class ModelScene {
   private clipIndex = -1;
   private poseChanged?: (pose: ModelPose) => void;
   private animationChanged?: (time: number) => void;
+  private doubleSided = false;
   private ssr?: { composer: EffectComposer; pass: SSRPass; output: OutputPass };
   private ssrEnabled = false;
+  private materialSample?: { scene: THREE.Scene; sphere: THREE.Mesh; camera: THREE.PerspectiveCamera };
   pass: ModelPass = 'shaded';
   private breakdown: ModelPass[] = [];
   onBreakdownChange?: (passes: ModelPass[]) => void;
   selectedSurface?: Surface;
 
-  constructor(canvas: HTMLCanvasElement, object: THREE.Object3D, clips: THREE.AnimationClip[], flipTextures: boolean) {
+  constructor(canvas: HTMLCanvasElement, object: THREE.Object3D, clips: THREE.AnimationClip[], flipTextures: boolean, theme: Theme = 'dark') {
     this.object = object;
     this.clips = clips;
     this.flipTextures = flipTextures;
+    this.theme = theme;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true });
     const gl = this.renderer.getContext();
     const driver = gl.getExtension('WEBGL_debug_renderer_info');
@@ -199,30 +213,51 @@ export class ModelScene {
     this.size = Math.max(box.getSize(new THREE.Vector3()).length(), .001);
     this.grid = new THREE.GridHelper(this.size * 2, 16, 0x7788a3, 0x536074);
     this.grid.position.set(this.center.x, box.min.y, this.center.z);
+    this.shadowFloor = new THREE.Mesh(new THREE.PlaneGeometry(this.size * 4, this.size * 4), new THREE.ShadowMaterial({ opacity: .16 }));
+    this.shadowFloor.rotation.x = -Math.PI / 2;
+    this.shadowFloor.position.copy(this.grid.position).y -= this.size * .0002;
+    this.shadowFloor.receiveShadow = true;
+    this.shadowFloor.visible = false;
     this.key.castShadow = true;
+    this.key.shadow.normalBias = this.size * .001;
     this.key.shadow.camera.left = this.key.shadow.camera.bottom = -this.size;
     this.key.shadow.camera.right = this.key.shadow.camera.top = this.size;
     this.key.shadow.camera.far = this.size * 8;
     this.key.target.position.copy(this.center);
     this.setLightAngle(40);
-    this.scene.add(object, this.grid, this.ambient, this.key, this.key.target);
-    this.scene.background = this.defaultBackground;
+    const offset = new THREE.Group();
+    offset.position.copy(this.center).negate();
+    offset.add(object);
+    this.pivot.position.copy(this.center);
+    this.pivot.add(offset);
+    this.scene.add(this.pivot, this.grid, this.shadowFloor, this.ambient, this.key, this.key.target);
+    this.updateBackground();
     const converted = new Map<THREE.Material, Surface>();
     const surfaceFor = (material: THREE.Material) => {
-      const source = material as THREE.MeshPhongMaterial;
-      if (!source.isMeshPhongMaterial) return material;
-      const saved = converted.get(source);
+      const standard = material as Surface;
+      const phong = material as THREE.MeshPhongMaterial;
+      if (standard.isMeshPhysicalMaterial || (!standard.isMeshStandardMaterial && !phong.isMeshPhongMaterial)) return material;
+      const saved = converted.get(material);
       if (saved) return saved;
-      const surface = new THREE.MeshStandardMaterial({ name: source.name, color: source.color, map: source.map,
-        emissive: source.emissive, emissiveMap: source.emissiveMap, emissiveIntensity: source.emissiveIntensity,
-        normalMap: source.normalMap, normalScale: source.normalScale, bumpMap: source.bumpMap, bumpScale: source.bumpScale,
-        alphaMap: source.alphaMap, transparent: source.transparent, opacity: source.opacity, side: source.side,
-        vertexColors: source.vertexColors, roughness: Math.sqrt(2 / (source.shininess + 2)) });
-      converted.set(source, surface);
-      source.dispose();
+      const surface = new THREE.MeshPhysicalMaterial();
+      if (standard.isMeshStandardMaterial) {
+        THREE.MeshStandardMaterial.prototype.copy.call(surface, standard);
+        surface.defines = { STANDARD: '', PHYSICAL: '' };
+      } else {
+        THREE.Material.prototype.copy.call(surface, phong);
+        surface.color.copy(phong.color);
+        surface.emissive.copy(phong.emissive);
+        surface.normalScale.copy(phong.normalScale);
+        Object.assign(surface, { map: phong.map, emissiveMap: phong.emissiveMap, emissiveIntensity: phong.emissiveIntensity,
+          normalMap: phong.normalMap, bumpMap: phong.bumpMap, bumpScale: phong.bumpScale, alphaMap: phong.alphaMap,
+          aoMap: phong.aoMap, aoMapIntensity: phong.aoMapIntensity, roughness: Math.sqrt(2 / (phong.shininess + 2)) });
+      }
+      converted.set(material, surface);
+      material.dispose();
       return surface;
     };
     object.traverse(part => {
+      if (part instanceof THREE.PerspectiveCamera || part instanceof THREE.OrthographicCamera) this.cameras.push(part);
       if (!(part as ModelMesh).isMesh) return;
       const mesh = part as ModelMesh;
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(surfaceFor) : surfaceFor(mesh.material);
@@ -264,6 +299,7 @@ export class ModelScene {
     const budget = this.softwareRendering ? 520_000 : 1_500_000;
     const ratio = Math.min(devicePixelRatio, this.softwareRendering ? 1 : 2, Math.sqrt(budget / (clientWidth * clientHeight)));
     this.renderer.setDrawingBufferSize(clientWidth, clientHeight, ratio);
+    this.ssr?.composer.setPixelRatio(ratio);
     this.ssr?.composer.setSize(clientWidth, clientHeight);
     this.requestRender();
   }
@@ -297,6 +333,31 @@ export class ModelScene {
     this.perspectiveCamera.fov = fov;
     this.updateProjection();
     this.setPose(pose);
+  }
+
+  setNavigation(settings: ModelNavigation) {
+    const { controls } = this;
+    controls.panSpeed = settings.pan;
+    controls.rotateSpeed = settings.rotate;
+    controls.zoomSpeed = settings.zoom;
+    controls.mouseButtons.MIDDLE = settings.panButton === 'middle' ? THREE.MOUSE.PAN : THREE.MOUSE.DOLLY;
+    controls.mouseButtons.RIGHT = !settings.rightButton ? null : settings.panButton === 'right' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+  }
+
+  useModelCamera(index: number) {
+    const source = this.cameras[index];
+    const projection = source instanceof THREE.OrthographicCamera ? 'orthographic' : 'perspective';
+    const fov = source instanceof THREE.PerspectiveCamera ? source.fov : this.perspectiveCamera.fov;
+    this.setCameraSettings(projection, fov);
+    const position = source.getWorldPosition(new THREE.Vector3());
+    const forward = source.getWorldDirection(new THREE.Vector3());
+    const distance = Math.max(this.size * .05, this.center.clone().sub(position).dot(forward));
+    const target = position.clone().addScaledVector(forward, distance).sub(this.center).divideScalar(this.size);
+    const scale = source instanceof THREE.OrthographicCamera
+      ? (source.top - source.bottom) / (2 * source.zoom * this.orthographicCamera.top) : distance / (this.size * this.fitScale());
+    this.setPose({ direction: forward.negate(), distance: scale, target });
+    this.poseChanged?.(this.pose());
+    return { projection, fov } as const;
   }
 
   onPose(callback?: (pose: ModelPose) => void) { this.poseChanged = callback; }
@@ -358,17 +419,39 @@ export class ModelScene {
   }
 
   pick(x: number, y: number) {
+    return this.surfaceHit(x, y)?.object;
+  }
+
+  private surfaceHit(x: number, y: number) {
     const area = this.renderer.domElement.getBoundingClientRect();
     if (!area.width || !area.height) return;
     this.raycaster.setFromCamera(new THREE.Vector2(
       (x - area.left) / area.width * 2 - 1,
       1 - (y - area.top) / area.height * 2,
     ), this.camera);
-    return this.raycaster.intersectObjects(this.meshes.filter(mesh => mesh.visible), false)
-      .find(hit => {
+    if (this.doubleSided) this.assignPass('shaded', false);
+    try {
+      return this.raycaster.intersectObjects(this.meshes.filter(mesh => mesh.visible), false).find(hit => {
         for (let node = hit.object.parent; node; node = node.parent) if (!node.visible) return false;
         return true;
-      })?.object as ModelMesh | undefined;
+      });
+    } finally { if (this.doubleSided) this.restoreMaterials(); }
+  }
+
+  measurePoint(x: number, y: number) {
+    const point = this.surfaceHit(x, y)?.point;
+    if (point || !this.grid.visible) return point;
+    const gridPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.grid.position.y);
+    const ground = this.raycaster.ray.intersectPlane(gridPlane, new THREE.Vector3());
+    if (ground && Math.abs(ground.x - this.center.x) <= this.size && Math.abs(ground.z - this.center.z) <= this.size) return ground;
+  }
+
+  centerOnPoint(x: number, y: number) {
+    const point = this.surfaceHit(x, y)?.point;
+    if (!point) return;
+    this.camera.position.add(point.clone().sub(this.controls.target));
+    this.controls.target.copy(point);
+    this.controls.update();
   }
 
   focusMesh(mesh: ModelMesh) {
@@ -380,9 +463,30 @@ export class ModelScene {
     this.poseChanged?.(this.pose());
   }
 
-  setLightAngle(angle: number) {
-    const radians = THREE.MathUtils.degToRad(angle);
-    this.key.position.set(Math.cos(radians) * 2, 2.3, Math.sin(radians) * 2).multiplyScalar(this.size).add(this.center);
+  rotateModel(axis?: 'x' | 'y' | 'z') {
+    if (axis) {
+      const direction = new THREE.Vector3();
+      direction[axis] = 1;
+      this.pivot.rotateOnWorldAxis(direction, Math.PI / 2);
+    } else this.pivot.quaternion.identity();
+    this.pivot.updateMatrixWorld(true);
+    this.bounds.setFromObject(this.pivot);
+    this.grid.position.y = this.bounds.min.y;
+    this.shadowFloor.position.y = this.bounds.min.y - this.size * .0002;
+    this.requestRender();
+  }
+
+  setLightAngle(azimuth: number, elevation = 49) {
+    const radians = THREE.MathUtils.degToRad(azimuth);
+    const height = THREE.MathUtils.degToRad(elevation);
+    const horizontal = Math.cos(height);
+    this.key.position.set(Math.cos(radians) * horizontal, Math.sin(height), Math.sin(radians) * horizontal)
+      .multiplyScalar(this.size * 3.05).add(this.center);
+  }
+
+  setShadows(visible: boolean) {
+    this.renderer.shadowMap.enabled = visible;
+    this.shadowFloor.visible = visible;
   }
 
   async setEnvironment(source?: File | string) {
@@ -400,8 +504,14 @@ export class ModelScene {
     this.updateBackground();
   }
 
-  showEnvironment(visible: boolean, background = '#313641', panoramaUrl?: string) {
-    this.defaultBackground.set(background);
+  setTheme(theme: Theme) {
+    if (theme === this.theme) return;
+    this.theme = theme;
+    this.updateBackground();
+  }
+
+  showEnvironment(visible: boolean, background: string, panoramaUrl?: string) {
+    this.backdrop = background;
     this.backgroundVisible = visible;
     const url = visible ? panoramaUrl : undefined;
     if (url !== this.panoramaUrl) {
@@ -422,7 +532,19 @@ export class ModelScene {
 
   private updateBackground() {
     const texture = this.panorama?.image ? this.panorama : this.environment;
-    this.scene.background = this.backgroundVisible && texture ? texture : this.defaultBackground;
+    this.solidBackground.set(this.backdrop === 'theme' ? modelBackgrounds[this.theme] : this.backdrop);
+    const { r, g, b } = this.solidBackground;
+    const light = r * .2126 + g * .7152 + b * .0722 > .4;
+    const line = new THREE.Color(light ? 0xbfc7d2 : 0x536074);
+    const axes = new THREE.Color(light ? 0x949fb0 : 0x7788a3);
+    const colors = this.grid.geometry.getAttribute('color');
+    const axisStart = (colors.count - 4) / 2;
+    for (let index = 0; index < colors.count; index++) {
+      const color = index >= axisStart && index < axisStart + 4 ? axes : line;
+      colors.setXYZ(index, color.r, color.g, color.b);
+    }
+    colors.needsUpdate = true;
+    this.scene.background = this.backgroundVisible && texture ? texture : this.solidBackground;
     this.requestRender();
   }
   rotateEnvironment(degrees: number) { this.scene.environmentRotation.y = this.scene.backgroundRotation.y = THREE.MathUtils.degToRad(degrees); }
@@ -456,9 +578,10 @@ export class ModelScene {
     this.animationChanged = callback;
     this.action = this.clips[index] && this.mixer.clipAction(this.clips[index]).reset().play();
     if (this.action) this.action.paused = true;
-    callback(0);
-    this.requestRender();
+    this.seek(0);
   }
+
+  setPlaybackSpeed(speed: number) { if (this.action) this.action.timeScale = speed; }
 
   play(playing: boolean) {
     if (!this.action) return;
@@ -493,7 +616,7 @@ export class ModelScene {
       texture.flipY = false;
       texture.userData = { ...texture.userData, gamesparkerFlipY: flipped };
       texture.needsUpdate = true;
-      texture.colorSpace = slot === 'map' || slot === 'emissiveMap' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      texture.colorSpace = ['map', 'emissiveMap', 'sheenColorMap', 'specularColorMap'].includes(slot) ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       this.extraTextures.add(texture);
     }
     if (slot === 'normalMap') this.clearDetailNormal(surface);
@@ -588,15 +711,24 @@ export class ModelScene {
     this.invalidate(surface);
   }
 
-  async exportModel() {
+  async exportModel(includeOrientation = false) {
     const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
-    const model = await new GLTFExporter().parseAsync(this.object, { binary: true, onlyVisible: false, animations: this.clips, maxTextureSize: 4096 });
+    const root = includeOrientation && Math.abs(this.pivot.quaternion.w) < 1 - 1e-8 ? this.pivot : this.object;
+    const model = await new GLTFExporter().parseAsync(root, { binary: true, onlyVisible: false, animations: this.clips, maxTextureSize: 4096 });
     if (!(model instanceof ArrayBuffer)) throw new Error('无法生成 GLB。');
     return new Blob([model], { type: 'model/gltf-binary' });
   }
 
+  setDoubleSided(enabled: boolean) {
+    if (enabled === this.doubleSided) return;
+    this.doubleSided = enabled;
+    for (const material of this.surfaces) this.invalidate(material);
+    this.selectedMaterial.side = enabled ? THREE.DoubleSide : THREE.FrontSide;
+    this.selectedMaterial.needsUpdate = true;
+  }
+
   private materialFor(material: THREE.Material, pass: DrawPass) {
-    if (pass === 'shaded') return material;
+    if (pass === 'shaded' && !this.doubleSided) return material;
     let saved = this.variants.get(material);
     if (!saved) { saved = new Map(); this.variants.set(material, saved); }
     const existing = saved.get(pass);
@@ -604,6 +736,7 @@ export class ModelScene {
     const surface = material as Surface;
     let variant: THREE.Material;
     switch (pass) {
+      case 'shaded': variant = material.clone(); break;
       case 'wire-fill': variant = new THREE.MeshBasicMaterial({ color: 0xb8c8d7, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }); break;
       case 'wireframe': variant = new THREE.MeshBasicMaterial({ color: 0x26374d, wireframe: true }); break;
       case 'uv': variant = new THREE.MeshBasicMaterial({ map: this.uvTexture }); break;
@@ -617,20 +750,29 @@ export class ModelScene {
       case 'emissive': variant = new THREE.MeshBasicMaterial({ map: surface.emissiveMap ?? null,
         color: surface.emissive?.clone().multiplyScalar(surface.emissiveIntensity) ?? 0x000000 }); break;
       case 'matcap': variant = new THREE.MeshMatcapMaterial({ matcap: this.matcap, normalMap: surface.normalMap ?? null }); break;
-      case 'specular': variant = new THREE.MeshBasicMaterial({ color: (surface.color?.clone() ?? new THREE.Color(1, 1, 1))
-        .lerp(new THREE.Color(.04, .04, .04), 1 - (surface.metalness ?? 0)) }); break;
+      case 'specular': {
+        const reflection = surface.isMeshPhysicalMaterial ? surface.specularColor.clone()
+          .multiplyScalar(surface.specularIntensity * ((surface.ior - 1) / (surface.ior + 1)) ** 2) : new THREE.Color(.04, .04, .04);
+        const base = surface.color?.clone() ?? new THREE.Color(1, 1, 1);
+        variant = new THREE.MeshBasicMaterial({ color: reflection.lerp(base, surface.metalness ?? 0) });
+        break;
+      }
     }
-    variant.side = material.side;
-    variant.toneMapped = false;
+    variant.side = this.doubleSided ? THREE.DoubleSide : material.side;
+    if (pass !== 'shaded') variant.toneMapped = false;
     saved.set(pass, variant);
     return variant;
   }
 
-  private assignPass(pass: DrawPass) {
-    const output = (item: THREE.Material) => item === this.selectedSurface ? this.selectedMaterial : this.materialFor(item, pass);
+  private assignPass(pass: DrawPass, highlight = true) {
+    const output = (item: THREE.Material) => highlight && item === this.selectedSurface ? this.selectedMaterial : this.materialFor(item, pass);
     for (const [mesh, material] of this.original) {
       mesh.material = Array.isArray(material) ? material.map(output) : output(material);
     }
+  }
+
+  private restoreMaterials() {
+    for (const [mesh, material] of this.original) mesh.material = material;
   }
 
   highlightMesh(mesh?: ModelMesh) {
@@ -652,7 +794,7 @@ export class ModelScene {
     const meshMask = mesh.layers.mask;
     if (!(cameraMask & meshMask)) return;
     this.pulseMaterial.opacity = .8 * (1 - progress);
-    this.pulseMaterial.side = (Array.isArray(material) ? material[0] : material)?.side ?? THREE.FrontSide;
+    this.pulseMaterial.side = this.doubleSided ? THREE.DoubleSide : (Array.isArray(material) ? material[0] : material)?.side ?? THREE.FrontSide;
     mesh.material = this.pulseMaterial;
     this.renderer.autoClear = false;
     this.scene.background = null;
@@ -754,7 +896,7 @@ export class ModelScene {
       }
       if (useEffects) this.renderHighlight();
     } finally {
-      for (const [mesh, material] of this.original) mesh.material = material;
+      this.restoreMaterials();
     }
   }
 
@@ -789,9 +931,75 @@ export class ModelScene {
     if (this.frame === undefined) this.previous = 0;
   };
 
-  capture() {
+  private withDrawingSize(width: number, height: number, ratio: number, draw: () => void) {
+    const restore = this.renderer.getSize(new THREE.Vector2());
+    const originalRatio = this.renderer.getPixelRatio();
+    this.renderer.setDrawingBufferSize(width, height, ratio);
+    try { draw(); }
+    finally {
+      this.renderer.setDrawingBufferSize(restore.x, restore.y, originalRatio);
+      this.requestRender();
+    }
+  }
+
+  copyFrame(context: CanvasRenderingContext2D) {
     this.render();
-    return new Promise<Blob | null>(resolve => this.renderer.domElement.toBlob(resolve));
+    context.drawImage(this.renderer.domElement, 0, 0, context.canvas.width, context.canvas.height);
+  }
+
+  capture(longEdge?: number, sampling = 1) {
+    if (!longEdge) {
+      this.render();
+      return new Promise<Blob | null>(resolve => this.renderer.domElement.toBlob(resolve));
+    }
+    const size = this.renderer.getSize(new THREE.Vector2());
+    const scale = longEdge / Math.max(size.x, size.y);
+    const snapshot = document.createElement('canvas');
+    snapshot.width = Math.max(1, Math.round(size.x * scale));
+    snapshot.height = Math.max(1, Math.round(size.y * scale));
+    const budget = this.softwareRendering ? 5_000_000 : 10_000_000;
+    const ratio = Math.min(sampling, Math.sqrt(budget / (snapshot.width * snapshot.height)), this.renderer.capabilities.maxTextureSize / longEdge);
+    const context = snapshot.getContext('2d')!;
+    context.imageSmoothingQuality = 'high';
+    const composer = this.ssr?.composer;
+    const originalRatio = this.renderer.getPixelRatio();
+    this.withDrawingSize(snapshot.width, snapshot.height, ratio, () => {
+      try {
+        composer?.setPixelRatio(ratio);
+        composer?.setSize(snapshot.width, snapshot.height);
+        this.copyFrame(context);
+      } finally {
+        composer?.setPixelRatio(originalRatio);
+        composer?.setSize(size.x, size.y);
+      }
+    });
+    return new Promise<Blob | null>(resolve => snapshot.toBlob(resolve));
+  }
+
+  drawMaterial(surface: Surface, canvas: HTMLCanvasElement) {
+    if (this.disposed) return;
+    if (!this.materialSample) {
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(40, 1, .1, 10);
+      camera.position.z = 3.4;
+      const sphere = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), surface);
+      const fill = new THREE.HemisphereLight(0xe0edff, 0x4f4956, 1);
+      const key = new THREE.DirectionalLight(0xfff6e5, 2);
+      key.position.set(-2, 3, 4);
+      scene.add(sphere, fill, key);
+      this.materialSample = { scene, sphere, camera };
+    }
+    const { scene, sphere, camera } = this.materialSample;
+    sphere.material = surface;
+    scene.background = this.solidBackground;
+    scene.environment = this.scene.environment;
+    scene.environmentIntensity = this.scene.environmentIntensity;
+    scene.environmentRotation.copy(this.scene.environmentRotation);
+    this.withDrawingSize(canvas.width, canvas.height, 1, () => {
+      this.renderer.render(scene, camera);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(this.renderer.domElement, 0, 0);
+    });
   }
 
   catalogPictures() {
@@ -803,6 +1011,8 @@ export class ModelScene {
     this.pass = 'shaded';
     this.breakdown = [];
     this.grid.visible = false;
+    const background = this.scene.background;
+    this.scene.background = new THREE.Color(modelBackgrounds.dark);
     try {
       return [[.65, .35, 1], [0, 0, 1], [-1, .24, -.7]].map(direction => {
         this.setPose({ direction: new THREE.Vector3(...direction).normalize(), distance: 1.6, target: new THREE.Vector3() });
@@ -813,6 +1023,7 @@ export class ModelScene {
       this.pass = previous.pass;
       this.breakdown = previous.breakdown;
       this.grid.visible = previous.grid;
+      this.scene.background = background;
       this.perspectiveCamera.aspect = previous.aspect;
       this.updateProjection();
       this.setPose(previous.pose);
@@ -840,6 +1051,9 @@ export class ModelScene {
     this.sliceMask.material.dispose();
     this.selectedMaterial.dispose();
     this.pulseMaterial.dispose();
+    this.materialSample?.sphere.geometry.dispose();
+    this.shadowFloor.geometry.dispose();
+    this.shadowFloor.material.dispose();
     this.variants.forEach(variants => variants.forEach(material => material.dispose()));
     this.detailNormals.forEach(item => item.detail.close());
     const textures = new Set(this.extraTextures);
