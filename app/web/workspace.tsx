@@ -700,7 +700,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
             {compare ? <span className="badge version-label">版本对比</span>
               : <span className="badge version-label">查看版本 <b>{versionLabel(version)}</b></span>}</div>
         </header>
-        {isImage ? <Preview version={version} versions={versions} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate}
+        {isImage ? <Preview asset={asset} version={version} versions={versions} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate}
           region={readOnly ? null : region} readOnly={readOnly} busy={busy} comparing={compare} onExitCompare={id => {
             setCompare(null);
             if (id !== version.id) open({ assetId: asset.id, versionId: id }, true, tab);
@@ -763,7 +763,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         {detailTab !== 'preview' && <div className="detail-scroll" key={detailTab}>
           {detailTab === 'info' && <>
             {!large && <button className="detail-preview" aria-label={isImage ? '打开大图预览' : '打开素材预览'}
-              onClick={() => selection && open(selection)}><MediaThumbnail version={version} alt={asset.name} /></button>}
+              onClick={() => selection && open(selection)}><MediaThumbnail version={version} asset={asset} alt={asset.name} /></button>}
             {palette.length > 0 && <div className="palette" aria-label="素材主色"><small>主色</small>{palette.map(color =>
               <button key={color} aria-label={'按相近颜色筛选 ' + color} title={color} style={{ backgroundColor: color }} onClick={() => {
                 navigate('assets'); setFilters(current => ({ ...current, color }));
