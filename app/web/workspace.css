@@ -1,4 +1,8 @@
 /* Workspace geometry and motion follow prototype/GameSparker-ui.html. */
+/* Docking changes the grid once. The panels animate independently over it. */
+@property --agent-grid-width { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --directory-grid-width { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --detail-grid-width { syntax: '<length>'; inherits: false; initial-value: 0px; }
 .workspace {
   --base: #202124;
   --panel: #28292d;
@@ -17,20 +21,24 @@
   --detail-track: 0px;
   --directory-track: 0px;
   --gutter: clamp(10px, .9vw, 18px);
-  --motion: 220ms cubic-bezier(.2, .7, .2, 1);
+  --panel-duration: 220ms;
+  --motion: var(--panel-duration) cubic-bezier(.2, .7, .2, 1);
+  --agent-grid-width: var(--agent-track);
   display: grid;
   position: relative;
   height: 100dvh;
   overflow: hidden;
   overflow: clip;
-  grid-template-columns: var(--rail-width) var(--agent-track) minmax(0, 1fr);
+  grid-template-columns: var(--rail-width) var(--agent-grid-width) minmax(0, 1fr);
   grid-template-rows: var(--topbar-height) minmax(0, 1fr) var(--status-height);
   background: var(--base);
   color: var(--text);
   font-size: 13px;
-  transition: grid-template-columns var(--motion);
 }
-.workspace.agent-docked { --agent-track: var(--agent-panel); }
+.workspace.agent-docked {
+  --agent-track: var(--agent-panel);
+  transition: --agent-grid-width 0s var(--panel-duration);
+}
 .workspace.directory-docked { --directory-track: var(--directory-width); }
 .workspace.details-docked { --detail-track: var(--detail-panel); }
 .workspace h2, .workspace h3 { font-size: 14px; color: #e5e7eb; }
@@ -184,6 +192,8 @@
   --details-toggle-gap: 6px;
   --details-toggle-space: calc(var(--details-toggle-width) + 2 * var(--details-toggle-gap));
   --directory-toggle-width: 8px;
+  --directory-grid-width: var(--directory-track);
+  --detail-grid-width: var(--detail-track);
   grid-column: 3;
   grid-row: 2;
   position: relative;
@@ -191,18 +201,31 @@
   overflow: clip;
   min-width: 0;
   min-height: 0;
-  grid-template-columns: var(--directory-track) minmax(0, 1fr) var(--detail-track);
+  grid-template-columns: var(--directory-grid-width) minmax(0, 1fr) var(--detail-grid-width);
   grid-template-rows: minmax(0, 1fr);
-  transition: grid-template-columns var(--motion);
+  transition: --directory-grid-width 0s var(--directory-dock-delay, 0s), --detail-grid-width 0s var(--detail-dock-delay, 0s);
 }
+.directory-docked .studio-workspace { --directory-dock-delay: var(--panel-duration); }
+.details-docked .studio-workspace { --detail-dock-delay: var(--panel-duration); }
 /* This frame-local width belongs only to the grid, so moving a divider does not
    invalidate inherited styles throughout the asset library. */
 @property --live-panel-width { syntax: '<length>'; inherits: false; initial-value: 0px; }
-.workspace.sizing-agent { grid-template-columns: var(--rail-width) var(--live-panel-width) minmax(0, 1fr); transition: none; }
+.workspace.sizing-agent {
+  --agent-grid-width: var(--live-panel-width);
+  transition: none;
+}
+.sizing-agent .assistant-panel { width: 100%; }
 .sizing-agent .agent-panel-body { width: 100%; }
-.studio-workspace.sizing-directory { grid-template-columns: var(--live-panel-width) minmax(0, 1fr) var(--detail-track); transition: none; }
-.studio-workspace.sizing-details { grid-template-columns: var(--directory-track) minmax(0, 1fr) var(--live-panel-width); transition: none; }
-.sizing-details > .inspector { grid-area: 1 / 3; width: 100%; }
+.studio-workspace.sizing-directory {
+  --directory-grid-width: var(--live-panel-width);
+  transition: none;
+}
+.studio-workspace.sizing-details {
+  --detail-grid-width: var(--live-panel-width);
+  transition: none;
+}
+.sizing-directory > .directory { grid-area: 1 / 1 / 2 / 2; width: 100%; }
+.sizing-details > .inspector { grid-area: 1 / 3 / 2 / 4; width: 100%; }
 .panel-resizer { position: absolute; top: 0; bottom: 0; width: 8px; cursor: col-resize; touch-action: none; user-select: none; z-index: 2; }
 .resizer-agent, .resizer-directory { right: 0; }
 .resizer-details { left: 0; }
@@ -231,6 +254,8 @@
   grid-column: 2;
   grid-row: 1 / 3;
   position: relative;
+  width: var(--agent-panel);
+  z-index: 9;
   overflow: hidden;
   background: #272a2f;
   border-right: 1px solid #444950;
@@ -455,15 +480,12 @@
   pointer-events: none; translate: -100% 0; transition: translate var(--motion);
 }
 .directory-visible .directory { translate: 0 0; pointer-events: auto; }
-.directory-inline .directory {
-  position: relative; inset: auto; grid-area: 1 / 1; width: 100%; translate: none; transition: none;
-}
 .directory-content {
   height: 100%; overflow: auto; background: var(--panel); border-inline-end: 1px solid var(--line);
   opacity: 0; visibility: hidden; transition: opacity var(--motion), visibility 0s 220ms;
 }
 .directory-visible .directory-content { opacity: 1; visibility: visible; transition: opacity var(--motion); }
-.directory-inline .directory-content { overflow-x: hidden; transition: none; }
+.directory-docked .directory-content { overflow-x: hidden; }
 .directory-visible:not(.directory-docked) .directory-content { box-shadow: 12px 0 26px #0004; }
 .directory-toggle {
   position: absolute; inset: calc(50% - 10px) auto auto 100%; translate: 0 -50%; display: grid; place-items: center;
@@ -511,9 +533,12 @@
 .directory-chevron { display: grid; place-items: center; flex: 0 0 15px; width: 15px; min-height: 25px; padding: 0; background: transparent; color: #94a0ad; }
 .directory-chevron .icon { width: 9px; height: 9px; transition: transform var(--motion); }
 .directory-chevron[aria-expanded='false'] .icon { transform: rotate(-90deg); }
-.directory-branch { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--motion), opacity var(--motion); }
-.directory-branch[data-expanded='true'] { grid-template-rows: 1fr; opacity: 1; }
-.directory-branch > div { min-height: 0; overflow: hidden; }
+.directory-branch {
+  display: none; opacity: 0;
+  transition: opacity 140ms ease, display 140ms allow-discrete;
+}
+.directory-branch[data-expanded='true'] { display: block; opacity: 1; }
+@starting-style { .directory-branch[data-expanded='true'] { opacity: 0; } }
 .directory-tags { margin: 10px 9px 16px; }
 .directory-tags .tag-list { padding-top: 6px; }
 
@@ -1167,13 +1192,12 @@
 }
 
 @supports selector(::details-content) {
-  .disclosure { interpolate-size: allow-keywords; }
   .disclosure::details-content {
-    height: 0;
-    overflow: clip;
-    transition: height var(--motion, 220ms ease), content-visibility 220ms allow-discrete;
+    opacity: 0;
+    transition: opacity 140ms ease, content-visibility 140ms allow-discrete;
   }
-  .disclosure[open]::details-content { height: auto; }
+  .disclosure[open]::details-content { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .disclosure::details-content { transition: none; } }
 }
 @container (min-width: 756px) {
   .library-toolbar {

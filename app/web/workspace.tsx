@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Asset, Comment, Gallery, ImportedPackage, MarkdownExcerpt, MarkdownQuote, PackagePlan, Project, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename } from '../shared/contracts.ts';
@@ -134,8 +134,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const detailsDocked = view !== 'delivery' && !detailCompact && !collapseDetail;
   const detailsVisible = view !== 'delivery' && (detailCompact ? detailsDrawer : detailsDocked);
   const directoryCanDock = !directoryCompact && !(detailsDocked && directoryCrowded);
-  const directoryInline = isLibrary && directoryCanDock;
-  const directoryDocked = directoryInline && !directoryCollapsed;
+  const directoryDocked = isLibrary && directoryCanDock && !directoryCollapsed;
   const directoryVisible = directoryDocked || (isLibrary && !directoryCanDock && directoryDrawer);
   const maxAgent = fitWidth(viewportWidth - 832, 280, 640);
   const agentSize = fitWidth(agentWidth || (wide ? 360 : viewportWidth < 1440 ? 300 : 320), 280, maxAgent);
@@ -214,11 +213,11 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     toggleAgent(false);
     if (agentCompact) { setAgentDrawer(true); setDirectoryDrawer(false); setDetailsDrawer(false); }
   }
-  function showDetails() {
+  const showDetails = useCallback(() => {
     toggleDetail(false);
     if (detailCompact) { setDetailsDrawer(true); setDirectoryDrawer(false); setAgentDrawer(false); }
-  }
-  function closeDetails() { toggleDetail(true); setDetailsDrawer(false); }
+  }, [detailCompact]);
+  const closeDetails = useCallback(() => { toggleDetail(true); setDetailsDrawer(false); }, []);
   function showPreviewTools() { setTab('preview'); showDetails(); }
   function collapseDirectory() {
     setDirectoryWidth(loadWidth('directory'));
@@ -232,8 +231,8 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       setDirectoryDrawer(true); setAgentDrawer(false); setDetailsDrawer(false);
     }
   }
-  function select(ref?: Reference) { setSelections(ref ? [ref] : []); }
-  function selectAssets(items: Asset[], mode: AssetSelectionMode) {
+  const select = useCallback((ref?: Reference) => { setSelections(ref ? [ref] : []); }, []);
+  const selectAssets = useCallback((items: Asset[], mode: AssetSelectionMode) => {
     const next = items.map(item => ({ assetId: item.id, versionId: item.latest.id }));
     setTab('info'); setTagPickerAsset(undefined);
     setSelections(current => {
@@ -245,8 +244,8 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       }
       return [...byId.values()];
     });
-  }
-  function open(ref: Reference, preview = true, details: typeof tab = 'info', revealDetails = true) {
+  }, []);
+  const open = useCallback((ref: Reference, preview = true, details: typeof tab = 'info', revealDetails = true) => {
     if (view === 'reviews') { setPreviewFromReview(true); setReviewFocus(ref.versionId); }
     if (preview) {
       if (assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
@@ -259,11 +258,11 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     if (!revealDetails) return;
     if (!detailCompact || !preview || details !== 'info') showDetails();
     else setDetailsDrawer(false);
-  }
-  function pick(item: Asset, preview = false) {
+  }, [view, selection?.assetId, gallery.assets, detailCompact, select, showDetails]);
+  const pick = useCallback((item: Asset, preview = false) => {
     if (!preview && item.id === selection?.assetId) { select(undefined); return; }
     open({ assetId: item.id, versionId: item.latest.id }, preview, 'info', false);
-  }
+  }, [selection?.assetId, open, select]);
   function closePreview() {
     setLarge(false); setCompare(null); setHighlight(null); setDirectoryDrawer(false);
     if (previewFromReview) { setView('reviews'); setPreviewFromReview(false); }
@@ -469,12 +468,12 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     });
   }
 
-  function changeFolder(next: string | null) {
+  const changeFolder = useCallback((next: string | null) => {
     setScope('all'); setFolder(next); setLarge(false); select(undefined); setDirectoryDrawer(false);
     if (directoryCrowded && directoryDrawer) closeDetails();
     previousScroll.current = 0;
     assetScroll.current?.scrollTo(0, 0);
-  }
+  }, [directoryCrowded, directoryDrawer, closeDetails, select]);
   function changeScope(next: AssetScope) { changeFolder(null); setScope(next); }
   function newDialog(next: typeof pane) { setFormText(''); setFormAux(''); setPane(next); }
   function navigate(next: typeof view) {
@@ -540,11 +539,11 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     return () => window.removeEventListener('keydown', shortcuts);
   });
 
-  function favorite(id: string) {
+  const favorite = useCallback((id: string) => {
     const next = favorites.includes(id) ? favorites.filter(item => item !== id) : [...favorites, id];
     setFavorites(next);
     localStorage.setItem('gamesparker-favorites:' + project.id, JSON.stringify(next));
-  }
+  }, [favorites, project.id]);
   function quickTag(id: string) {
     setLarge(false);
     setFilters(current => ({ ...current, tags: current.tags.includes(id) ? current.tags.filter(tag => tag !== id) : [...current.tags, id] }));
@@ -571,14 +570,15 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const candidates = useMemo(() => semanticSearch.active ? scopeAssets.filter(item => searchRanks.has(item.latest.id))
     .sort((left, right) => searchRanks.get(left.latest.id)! - searchRanks.get(right.latest.id)!) : scopeAssets, [semanticSearch.active, scopeAssets, searchRanks]);
   const { rows: visible, pending: palettePending, failures: paletteFailures } = useColorFilter(candidates, filters.color, filters.colorAccuracy, trial ? 1 : 4);
-  const childFolders = folder === null || searching ? [] : gallery.folders.filter(item => item && item.split('/').slice(0, -1).join('/') === folder);
+  const childFolders = useMemo(() => folder === null || searching ? [] : gallery.folders
+    .filter(item => item && item.split('/').slice(0, -1).join('/') === folder), [folder, searching, gallery.folders]);
   const tourSample = tour > 0 ? gallery.assets.find(item => item.latest.filename === exampleAssetFilename)
     ?? gallery.assets.find(item => item.latest.filename === 'regular_07.png') : undefined;
   const otherDrawerVisible = (agentCompact && agentDrawer) || (directoryVisible && !directoryDocked);
   const showBackdrop = otherDrawerVisible || (detailCompact && detailsVisible);
   const shellClasses = ['workspace', trial && 'trial-workspace',
     agentDocked && 'agent-docked', agentVisible && 'agent-visible', detailsDocked && 'details-docked',
-    detailsVisible && 'details-visible', directoryInline && 'directory-inline', directoryDocked && 'directory-docked', directoryVisible && 'directory-visible'].filter(Boolean).join(' ');
+    detailsVisible && 'details-visible', directoryDocked && 'directory-docked', directoryVisible && 'directory-visible'].filter(Boolean).join(' ');
   const notices = <>
     {error && !packageImport && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
     {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
@@ -725,7 +725,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           onClearText={() => setQuery('')} onClearImage={() => setSearchImage(undefined)} /> : undefined}
         clearSearch={() => { setQuery(''); setSearchImage(undefined); }}
         filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder}
-        onPick={pick} onSelect={selectAssets} onClearSelection={() => select()} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
+        onPick={pick} onSelect={selectAssets} onClearSelection={select} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
         scrollRef={assetScroll} notices={<>
           {semantic && <SemanticSearchSummary search={semanticSearch} scopeLabel={folder === null ? scopeNames[scope] : folder || '项目根目录'}
             count={visible.length} matchingColor={palettePending}
