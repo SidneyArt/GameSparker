@@ -401,7 +401,7 @@ const ringSegments = Array.from({ length: 48 }, (_, i) => {
 });
 const bearings = ['N', 'E', 'S', 'W'].map((label, i) => ({ label, position: ringPoint(i * Math.PI / 2, 45) }));
 
-function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(): void }) {
+function Orientation({ scene, stopRotation, resetCamera }: { scene: ModelScene; stopRotation(): void; resetCamera(): void }) {
   const cube = useRef<SVGSVGElement>(null);
   const compass = useRef<SVGSVGElement>(null);
   const suppressClick = useRef(false);
@@ -477,7 +477,7 @@ function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(
     controls.update();
     controls.enableDamping = damping;
   }
-  return <div className="model-orientation" role="group" aria-label="视角方块" title="拖动旋转，点击面、边或顶点对齐视角"
+  return <div className="model-orientation" role="group" aria-label="视角方块" aria-description="拖动旋转，点击面、边或顶点对齐视角"
     onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0) return;
       suppressClick.current = false;
@@ -511,6 +511,8 @@ function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(
     }}
     onLostPointerCapture={() => { gesture.current = null; }}
     onPointerCancel={() => { gesture.current = null; }}>
+    <button type="button" className="plain-icon model-orientation-home" aria-label="重置相机" title="重置相机"
+      onPointerDown={event => event.stopPropagation()} onClick={resetCamera}><Icon name="home" /></button>
     <svg className="model-orientation-ring" ref={compass} viewBox="-50 -50 100 100" aria-hidden="true">
       <g className="model-compass-rim">{ringSegments.map((_, i) => <polygon key={i} />)}</g>
       <g className="model-compass-surface">{ringSegments.map((segment, i) => <polygon key={i} points={segment.surface} />)}</g>
@@ -521,15 +523,17 @@ function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(
         pauseOrbit();
         aim(facet.direction.clone().multiplyScalar(scene.camera.position.distanceTo(controls.target)));
       }
-      return <g key={facet.id} role="button" tabIndex={0} data-face={facet.id} aria-label={facet.label + '视角'}
+      const corner = facet.rank === 3;
+      return <g key={facet.id} role="button" tabIndex={0} data-face={facet.id} data-corner={corner || undefined} aria-label={facet.label + '视角'}
         style={{ '--facet-light': facet.light } as CSSProperties}
         onClick={event => { if (!event.detail || !suppressClick.current) snap(); }}
         onKeyDown={event => {
           if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); snap(); }
         }}>
-        <polygon /><title>{facet.label}</title>
+        <polygon />{!corner && <title>{facet.label}</title>}
         {!facet.face && <polygon className="model-facet-hit" />}
         {facet.face && <text textAnchor="middle" dy=".32em">{facet.id}</text>}
+        {corner && <text className="model-corner-label" aria-hidden="true" textAnchor="middle" y="68">{facet.label}</text>}
       </g>;
     })}</svg>
   </div>;
@@ -728,7 +732,6 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
   return <div className="model-preview">
     <div className="preview-tools model-toolbar">
       <div className="model-toolbar-group">
-      <button className="plain" disabled={!main} onClick={() => camera('perspective')}><Icon name="refresh" />重置相机</button>
       <select aria-label="相机视角" disabled={!main} defaultValue="" onChange={event => {
         camera(event.target.value as keyof typeof views); event.target.value = '';
       }}><option value="" disabled>视角</option>{Object.entries(views).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}</select>
@@ -767,7 +770,7 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
         <button className="plain-icon" disabled={!main} aria-label="材质通道斜切" title="材质通道斜切" aria-pressed={isBreakdown}
           onClick={() => setBreakdown(active => !active)}><Icon name="channelStrips" /></button>
       </div>
-      {main && <Orientation scene={main} stopRotation={() => setRotating(false)} />}
+      {main && <Orientation scene={main} stopRotation={() => setRotating(false)} resetCamera={() => camera('perspective')} />}
         {settingsOpen && <div ref={settingsPanel} className="model-settings model-viewport-settings" role="region" aria-label="视图设置">
           <div className="model-setting-heading"><strong>视图设置</strong></div>
           <label className="field">相机投影<select value={projection} onChange={event => setProjection(event.target.value as ModelProjection)}>
