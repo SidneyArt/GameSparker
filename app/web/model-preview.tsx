@@ -6,17 +6,23 @@ import type { Texture } from 'three';
 import type { Version } from '../shared/contracts.ts';
 import { describeError } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
-import { breakdownTilt, loadModel, ModelScene, passes } from './model-scene.ts';
-import type { MaterialSlot, ModelMesh, ModelPass, Surface } from './model-scene.ts';
+import { breakdownTilt, defaultModelFov, loadModel, ModelScene, passes } from './model-scene.ts';
+import type { MaterialSlot, ModelMesh, ModelPass, ModelProjection, Surface } from './model-scene.ts';
 
 const passKeys = Object.keys(passes) as ModelPass[];
 const views = {
   perspective: ['透视', [.7, .45, 1]], front: ['前', [0, 0, 1]], back: ['后', [0, 0, -1]],
   left: ['左', [-1, 0, 0]], right: ['右', [1, 0, 0]], top: ['上', [0, 1, .0001]], bottom: ['下', [0, -1, .0001]],
 } as const;
-const sections = [['view', '视图', 'monitor'], ['meshes', '网格', 'box'],
+const sections = [['meshes', '网格', 'box'],
   ['materials', '材质', 'layers'], ['lighting', '灯光', 'sun']] as const;
+const defaultBreakdown: ModelPass[] = ['base', 'normal', 'roughness', 'wireframe'];
 const backgrounds = [['#313641', '蓝灰'], ['#6a6c74', '中灰'], ['#f1f0ed', '浅灰'], ['#191b1e', '炭黑']] as const;
+const hdriPresets = [
+  ['studio_small_03', '摄影棚'],
+  ['kloofendal_43d_clear_puresky', '晴朗天空'],
+  ['venice_sunset', '威尼斯日落'],
+] as const;
 const mapSlots: [MaterialSlot, string][] = [
   ['map', '基础颜色'], ['normalMap', '法线'], ['roughnessMap', '粗糙度'], ['metalnessMap', '金属度'],
   ['emissiveMap', '自发光'], ['alphaMap', '透明度'], ['aoMap', '环境遮蔽'],
@@ -136,18 +142,13 @@ function UvPreview({ mesh, texture, active }: { mesh: ModelMesh; texture?: Textu
   </div>;
 }
 
-function MeshControls({ scene, active, index, select }: { scene: ModelScene; active: boolean; index: number; select(index: number): void }) {
+function MeshControls({ scene, active, index, select, highlight, setHighlight }: {
+  scene: ModelScene; active: boolean; index: number; select(index: number): void; highlight: boolean; setHighlight(value: boolean): void;
+}) {
   const [hidden, setHidden] = useState(() => new Set(scene.meshes.flatMap((mesh, row) => mesh.visible ? [] : [row])));
-  const [highlight, setHighlight] = useState(true);
   const [isolated, setIsolated] = useState(false);
   const [query, setQuery] = useState('');
   const selected = scene.meshes[index];
-  useEffect(() => {
-    scene.selected = selected;
-    scene.highlight = highlight && active;
-    scene.requestRender();
-    return () => { scene.highlight = false; scene.requestRender(); };
-  }, [scene, selected, highlight, active]);
   useEffect(() => {
     scene.meshes.forEach((mesh, row) => { mesh.visible = isolated ? row === index : !hidden.has(row); });
     scene.requestRender();
@@ -159,7 +160,8 @@ function MeshControls({ scene, active, index, select }: { scene: ModelScene; act
   const label = (mesh: ModelMesh, row: number) => mesh.name || `网格 ${row + 1}`;
   const vertices = selected.geometry.getAttribute('position').count;
   const triangles = Math.floor((selected.geometry.getIndex()?.count ?? vertices) / 3);
-  const material = Array.isArray(selected.material) ? selected.material[0] : selected.material;
+  const original = scene.original.get(selected);
+  const material = Array.isArray(original) ? original[0] : original;
   const visibleRows = scene.meshes.map((mesh, row) => ({ mesh, row })).filter(({ mesh, row }) => label(mesh, row).toLowerCase().includes(query.trim().toLowerCase()));
   return <>
     <div className="model-setting-heading"><strong>对象列表</strong><small>{scene.meshes.length} 个网格</small></div>
@@ -179,7 +181,7 @@ function MeshControls({ scene, active, index, select }: { scene: ModelScene; act
     </div>
     <label className="model-check"><input type="checkbox" checked={highlight} onChange={event => setHighlight(event.target.checked)} />高亮选中网格</label>
     <dl className="model-mesh-stats"><div><dt>顶点</dt><dd>{vertices.toLocaleString()}</dd></div><div><dt>三角面</dt><dd>{triangles.toLocaleString()}</dd></div></dl>
-    <UvPreview key={selected.uuid} mesh={selected} texture={(material as Surface).map} active={active} />
+    <UvPreview key={selected.uuid} mesh={selected} texture={(material as Surface | undefined)?.map} active={active} />
   </>;
 }
 
@@ -287,7 +289,7 @@ function LightControls({ targets }: { targets: ModelScene[] }) {
   const [background, setBackground] = useState(false);
   const [canvasColor, setCanvasColor] = useState<string>(backgrounds[0][0]);
   const [shadows, setShadows] = useState(false);
-  const [hdr, setHdr] = useState<File>();
+  const [hdr, setHdr] = useState<File | string>();
   const [error, setError] = useState('');
   const [environmentRevision, setEnvironmentRevision] = useState(0);
   useEffect(() => {
@@ -300,7 +302,8 @@ function LightControls({ targets }: { targets: ModelScene[] }) {
   }, [targets, intensity, angle, ambient, environment, rotation, background, canvasColor, shadows, environmentRevision]);
   useEffect(() => {
     let current = true;
-    void Promise.all(targets.map(stage => stage.setEnvironment(hdr))).then(() => {
+    const source = typeof hdr === 'string' ? `/hdri/${hdr}.hdr` : hdr;
+    void Promise.all(targets.map(stage => stage.setEnvironment(source))).then(() => {
       if (current) setEnvironmentRevision(revision => revision + 1);
     }).catch(cause => { if (current) setError(describeError(cause)); });
     return () => { current = false; };
@@ -324,13 +327,22 @@ function LightControls({ targets }: { targets: ModelScene[] }) {
     <Slider label="环境光强度" value={environment} max={5} change={setEnvironment} />
     <Slider label="环境贴图旋转" value={rotation} max={360} step={1} change={setRotation} />
     <label className="model-check"><input type="checkbox" checked={shadows} onChange={event => setShadows(event.target.checked)} />实时阴影</label>
-    <label className="model-check"><input type="checkbox" checked={background} onChange={event => setBackground(event.target.checked)} />显示 HDRI 背景</label>
+    <label className="model-check"><input type="checkbox" checked={background && !!hdr} onChange={event => {
+      setBackground(event.target.checked);
+      if (event.target.checked && !hdr) setHdr(hdriPresets[0][0]);
+    }} />显示 HDRI 背景</label>
+    <label className="field">HDRI 环境<select value={hdr instanceof File ? 'custom' : hdr ?? ''} onChange={event => {
+      setError(''); setHdr(event.target.value || undefined);
+    }}>
+      <option value="">默认环境光</option>
+      {hdriPresets.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      {hdr instanceof File && <option value="custom">{hdr.name}</option>}
+    </select></label>
     <label className="button model-upload"><Icon name="import" />选择 HDRI<input type="file" accept=".hdr" aria-label="选择 HDRI" onChange={event => {
       const file = event.target.files?.[0];
       if (file) void load(file);
       event.target.value = '';
     }} /></label>
-    {hdr && <div className="row"><small className="truncate" title={hdr.name}>{hdr.name}</small><button onClick={() => void load()}>恢复默认环境</button></div>}
     {error && <p className="error" role="alert">{error}</p>}
   </>;
 }
@@ -405,6 +417,44 @@ function ChannelStrips({ active }: { active: ModelPass[] }) {
     <div key={key} className="model-slice" style={{ left: index / active.length * 100 + '%' }}><span>{passes[key]}</span></div>)}</div>;
 }
 
+const topologyLabels = ['顶点', '边', '面', '三角面', 'UV'];
+const topologyCache = new WeakMap<ModelMesh['geometry'], number[]>();
+
+function topology(mesh: ModelMesh) {
+  const { geometry } = mesh;
+  const cached = topologyCache.get(geometry);
+  if (cached) return cached;
+  const vertices = geometry.getAttribute('position').count;
+  const index = geometry.getIndex();
+  const faces = Math.floor((index?.count ?? vertices) / 3);
+  const edges = new Set<number>();
+  if (index) {
+    const add = (a: number, b: number) => edges.add(Math.min(a, b) * vertices + Math.max(a, b));
+    for (let offset = 0; offset < faces * 3; offset += 3) {
+      const a = index.getX(offset), b = index.getX(offset + 1), c = index.getX(offset + 2);
+      add(a, b); add(b, c); add(c, a);
+    }
+  }
+  const counts = [vertices, index ? edges.size : faces * 3, faces, faces, geometry.getAttribute('uv')?.count ?? 0];
+  topologyCache.set(geometry, counts);
+  return counts;
+}
+
+function TopologyStats({ scene, selected }: { scene: ModelScene; selected: number }) {
+  const total = useMemo(() => {
+    const sum = topologyLabels.map(() => 0);
+    for (const mesh of scene.meshes) topology(mesh).forEach((count, index) => { sum[index] += count; });
+    return sum;
+  }, [scene]);
+  const mesh = scene.meshes[selected];
+  const counts = mesh ? topology(mesh) : [];
+  return <table className="model-topology" aria-label="网格统计" title="按导入后的三角网格统计，UV 为第一套纹理坐标">
+    <thead><tr><th scope="col">网格统计</th><th scope="col">总计</th><th scope="col">选中</th></tr></thead>
+    <tbody>{topologyLabels.map((label, index) => <tr key={label}><th scope="row">{label}</th>
+      <td>{total[index].toLocaleString()}</td><td>{(counts[index] ?? 0).toLocaleString()}</td></tr>)}</tbody>
+  </table>;
+}
+
 function AnimationControls({ scene }: { scene: ModelScene }) {
   const [clip, setClip] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -428,11 +478,18 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
 }) {
   const [main, setMain] = useState<ModelScene>();
   const [other, setOther] = useState<ModelScene>();
-  const [section, setSection] = useState<(typeof sections)[number][0]>('view');
+  const [section, setSection] = useState<(typeof sections)[number][0]>('meshes');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [projection, setProjection] = useState<ModelProjection>('perspective');
+  const [fov, setFov] = useState(defaultModelFov);
+  const [showStats, setShowStats] = useState(false);
+  const settingsPanel = useRef<HTMLDivElement>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
   const [pass, setPass] = useState<ModelPass>('shaded');
   const [isBreakdown, setBreakdown] = useState(false);
-  const [breakdownPasses, setBreakdownPasses] = useState<ModelPass[]>(['base','normal','roughness','wireframe']);
+  const [breakdownPasses, setBreakdownPasses] = useState(defaultBreakdown);
   const [meshIndex, setMeshIndex] = useState(0);
+  const [highlightSelection, setHighlightSelection] = useState(true);
   const [grid, setGrid] = useState(true);
   const [rotating, setRotating] = useState(false);
   const [reflections, setReflections] = useState(false);
@@ -447,6 +504,27 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
   const sentPictures = useRef(new Set<string>());
   const activePasses = isBreakdown ? breakdownPasses : [];
   const targets = useMemo(() => [main, other].filter((scene): scene is ModelScene => Boolean(scene)), [main, other]);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    settingsPanel.current?.querySelector('select')?.focus({ preventScroll: true });
+    function dismiss(event: globalThis.PointerEvent) {
+      const target = event.target as Node;
+      if (!settingsPanel.current?.contains(target) && !settingsButton.current?.contains(target)) setSettingsOpen(false);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setSettingsOpen(false);
+      settingsButton.current?.focus();
+    }
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('keydown', escape, true);
+    };
+  }, [settingsOpen]);
 
   useEffect(() => {
     const sources = [{ version, scene: main }, { version: comparing, scene: other }];
@@ -471,8 +549,14 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
   }, [main, other, pass, isBreakdown, breakdownPasses, grid, rotating, synchronized]);
 
   useEffect(() => {
-    for (const stage of [main, other]) if (stage) void stage.reflections(reflections).catch(cause => { setError(describeError(cause)); setReflections(false); });
-  }, [main, other, reflections]);
+    for (const stage of targets) stage.setCameraSettings(projection, fov);
+  }, [targets, projection, fov]);
+
+  useEffect(() => {
+    for (const stage of targets) void stage.reflections(reflections && projection === 'perspective').catch(cause => {
+      setError(describeError(cause)); setReflections(false);
+    });
+  }, [targets, reflections, projection]);
 
   useEffect(() => {
     if (!main || !other || !synchronized) return;
@@ -483,10 +567,14 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
   }, [main, other, synchronized]);
 
   function camera(view: keyof typeof views) { for (const stage of targets) stage.resetCamera(new Vector3(...views[view][1])); }
+  function selectMesh(index: number) {
+    setMeshIndex(index);
+    if (highlightSelection) main?.highlightMesh(main.meshes[index]);
+  }
   function pick(x: number, y: number) {
     if (!toolsVisible || section !== 'meshes' || !main) return;
     const mesh = main.pick(x, y);
-    if (mesh) setMeshIndex(main.meshes.indexOf(mesh));
+    if (mesh) selectMesh(main.meshes.indexOf(mesh));
   }
   function moveWipe(event: PointerEvent<HTMLDivElement>) {
     const bounds = event.currentTarget.parentElement!.getBoundingClientRect();
@@ -524,7 +612,7 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
       <button className="plain" aria-label="地面网格" aria-pressed={grid} onClick={() => setGrid(!grid)}><Icon name="grid" />网格</button>
       <button className="plain" aria-pressed={rotating} onClick={() => setRotating(!rotating)}>自动旋转</button>
       </div>
-      {!toolsVisible && <button className="plain edge" onClick={showTools}><Icon name="settings" />预览设置</button>}
+      {!toolsVisible && <button className="plain edge" onClick={showTools}><Icon name="layers" />模型面板</button>}
     </div>
     {error && <p className="error model-inline-error" role="alert">{error}</p>}
     <div className="model-body">
@@ -534,6 +622,7 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
           <ModelCanvas key={version.id} version={version} ready={readyMain} pick={pick}>
             {comparing && <span className="model-version">V{version.ordinal}</span>}
             {activePasses.length > 1 && <ChannelStrips active={activePasses} />}
+            {main && showStats && <TopologyStats scene={main} selected={meshIndex} />}
           </ModelCanvas>
           {main && main.clips.length > 0 && <AnimationControls key={version.id} scene={main} />}
         </div>
@@ -549,25 +638,30 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
         }} onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) moveWipe(event); }}><Icon name="split" /></div>}
       </div>
       <div className="model-viewport-actions" role="group" aria-label="视口工具">
+        <button ref={settingsButton} className="plain-icon" disabled={!main} aria-label="视图设置" title="视图设置"
+          aria-expanded={settingsOpen} onClick={() => setSettingsOpen(open => !open)}><Icon name="settings" /></button>
         <button className="plain-icon" disabled={!main} aria-label="截图" title="截图" onClick={() => void snapshot()}><Icon name="camera" /></button>
         <button className="plain-icon" disabled={!main} aria-label="材质通道斜切" title="材质通道斜切" aria-pressed={isBreakdown}
           onClick={() => setBreakdown(active => !active)}><Icon name="channelStrips" /></button>
       </div>
       {main && <Orientation scene={main} stopRotation={() => setRotating(false)} />}
-    </div>
-    {main && inspector && createPortal(<div className="model-controls" aria-label="3D 查看器设置">
-        <div className="model-tabs" aria-label="3D 查看器面板">{sections.map(([key, label, icon]) => <button className="plain" key={key}
-          aria-pressed={section === key} onClick={() => setSection(key)}><Icon name={icon} />{label}</button>)}</div>
-        <div className="model-settings" hidden={section !== 'view'}>
-          <div className="model-setting-heading"><strong>显示模式</strong></div>
+        {settingsOpen && <div ref={settingsPanel} className="model-settings model-viewport-settings" role="region" aria-label="视图设置">
+          <div className="model-setting-heading"><strong>视图设置</strong></div>
+          <label className="field">相机投影<select value={projection} onChange={event => setProjection(event.target.value as ModelProjection)}>
+            <option value="perspective">透视</option><option value="orthographic">正交</option>
+          </select></label>
+          {projection === 'perspective' && <Slider label="相机 FOV（°）" min={15} max={100} step={1} value={fov} change={setFov} />}
+          <label className="model-check"><input type="checkbox" checked={showStats} onChange={event => setShowStats(event.target.checked)} />显示网格统计</label>
           <label className="field">显示通道<select aria-label="显示通道" value={pass} onChange={event => setPass(event.target.value as ModelPass)}>
             {passKeys.map(key => <option key={key} value={key}>{passes[key]}</option>)}</select></label>
-          {isBreakdown && <div className="model-pass-picker" aria-label="斜切通道">{passKeys.map(key => <label className="model-check" key={key}>
+          <div className="model-setting-heading"><strong>斜切通道</strong></div>
+          <div className="model-pass-picker" aria-label="斜切通道">{passKeys.map(key => <label className="model-check" key={key}>
             <input type="checkbox" aria-label={passes[key]} checked={breakdownPasses.includes(key)}
               disabled={breakdownPasses.includes(key) ? breakdownPasses.length <= 2 : breakdownPasses.length >= 5}
               onChange={event => setBreakdownPasses(event.target.checked ? [...breakdownPasses, key] : breakdownPasses.filter(item => item !== key))} />
-            {passes[key]}{breakdownPasses.includes(key) && <small aria-hidden="true">{breakdownPasses.indexOf(key) + 1}</small>}</label>)}</div>}
-          <label className="model-check"><input type="checkbox" checked={reflections} disabled={isBreakdown || pass !== 'shaded'}
+            {passes[key]}{breakdownPasses.includes(key) && <small aria-hidden="true">{breakdownPasses.indexOf(key) + 1}</small>}</label>)}</div>
+          <label className="model-check"><input type="checkbox" checked={reflections && projection === 'perspective'}
+            disabled={isBreakdown || pass !== 'shaded' || projection === 'orthographic'}
             onChange={event => setReflections(event.target.checked)} />屏幕空间反射</label>
           {versions.length > 1 && <div className="model-compare-controls">
             <label className="field">版本对比
@@ -589,8 +683,13 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
                 min={0} max={100} step={1} value={comparisonLevel} change={setComparisonLevel} />}
             </>}
           </div>}
-        </div>
-        <div className="model-settings" hidden={section !== 'meshes'}><MeshControls key={version.id} scene={main} index={meshIndex} select={setMeshIndex}
+        </div>}
+    </div>
+    {main && inspector && createPortal(<div className="model-controls" aria-label="3D 查看器设置">
+        <div className="model-tabs" aria-label="3D 查看器面板">{sections.map(([key, label, icon]) => <button className="plain" key={key}
+          aria-pressed={section === key} onClick={() => setSection(key)}><Icon name={icon} />{label}</button>)}</div>
+        <div className="model-settings" hidden={section !== 'meshes'}><MeshControls key={version.id} scene={main} index={meshIndex} select={selectMesh}
+          highlight={highlightSelection} setHighlight={value => { setHighlightSelection(value); if (!value) main.highlightMesh(); }}
           active={section === 'meshes' && toolsVisible} /></div>
         <div className="model-settings" hidden={section !== 'materials'}><MaterialControls key={version.id} scene={main}
           active={section === 'materials' && toolsVisible} edited={() => setEdited(true)} />
