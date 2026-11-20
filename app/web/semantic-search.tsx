@@ -3,7 +3,7 @@ import type { Ref } from 'react';
 import { formatForFilename, imageMimes, maxSearchImageBytes } from '../shared/media.ts';
 import type { SemanticKind, SemanticResult } from '../shared/media.ts';
 import { api, describeError, fileSize, json } from './api.ts';
-import { Icon } from './workspace-chrome.tsx';
+import { Icon, ToolPopover } from './workspace-chrome.tsx';
 import './semantic-search.css';
 
 export interface SearchImage { name: string; dataUrl: string; bytes: number }
@@ -63,8 +63,9 @@ function SearchEdgePulse() {
   </svg>;
 }
 
-export function SearchControls({ value, onValue, semantic, onToggle, image, onImage, inputRef }: {
+export function SearchControls({ value, onValue, semantic, onToggle, accuracy, onAccuracy, image, onImage, inputRef }: {
   value: string; onValue(value: string): void; semantic: boolean; onToggle(): void;
+  accuracy: number; onAccuracy(value: number): void;
   image?: SearchImage; onImage(value?: SearchImage): void;
   inputRef: Ref<HTMLInputElement>;
 }) {
@@ -127,7 +128,19 @@ export function SearchControls({ value, onValue, semantic, onToggle, image, onIm
           const file = [...event.clipboardData.files].find(item => item.type.startsWith('image/'));
           if (file) { event.preventDefault(); select(file); }
         }} />
-      {semantic && <button type="button" className="search-image-pick" title="上传图片搜索" aria-label="上传图片搜索" onClick={() => picker.current?.click()}><Icon name="image" /></button>}
+      {semantic && <>
+        <button type="button" className="search-image-pick" title="上传图片搜索" aria-label="上传图片搜索" onClick={() => picker.current?.click()}><Icon name="image" /></button>
+        <div className="semantic-search-settings">
+          <ToolPopover label="" title="语义搜索设置" icon="settings">
+            {() => <label className="semantic-accuracy">
+              <span>匹配准确度</span><small aria-hidden="true">{accuracy}%</small>
+              <input type="range" min="0" max="100" value={accuracy} aria-label="匹配准确度"
+                aria-valuetext={accuracy === 0 ? '0%，显示全部' : `${accuracy}%`} onChange={event => onAccuracy(event.currentTarget.valueAsNumber)} />
+              <small>0% 显示全部</small><small>100% 最严格</small>
+            </label>}
+          </ToolPopover>
+        </div>
+      </>}
       <button type="button" className="semantic-toggle" title={semantic ? '关闭 AI 模式' : '开启 AI 模式'} aria-pressed={semantic}
         onPointerEnter={event => { if (!semantic && event.pointerType !== 'touch') setHoverPulse(true); }}
         onPointerLeave={() => setHoverPulse(false)} onPointerDown={() => setHoverPulse(false)}
@@ -187,28 +200,20 @@ export function SemanticSearchCriteria({ text, image, onClearText, onClearImage 
   </>;
 }
 
-export function SemanticSearchSummary({ search, scopeLabel, count, matchingColor, onRetry, onSettings }: {
-  search: ReturnType<typeof useSemanticSearch>; scopeLabel: string; count: number;
-  matchingColor: boolean;
+export function SemanticSearchFeedback({ search, count, matchingColor, belowAccuracy, onRetry, onSettings }: {
+  search: ReturnType<typeof useSemanticSearch>; count: number;
+  matchingColor: boolean; belowAccuracy: boolean;
   onRetry(): void; onSettings?: () => void;
 }) {
   const { result, pending, error } = search;
   const indexingTotal = result ? result.total - (result.modelsWithoutPreview ?? 0) : 0;
   const indexed = result ? indexingTotal - result.pending - result.failed : 0;
-  const summary = !search.active ? '输入描述，或粘贴、拖入参考图。'
-    : error ? '检索失败'
-      : !result ? '正在理解搜索内容…'
-        : !result.total ? '当前范围内没有该类型的素材。'
-          : pending ? `正在建立索引 · ${indexed} / ${indexingTotal} · ${count} 项结果`
-            : matchingColor ? '正在检查结果的主色…'
-              : count ? `${count} 项结果 · 按相关度排列` : '没有找到可匹配的素材。';
-  return <section className="semantic-summary" aria-label="语义搜索结果">
-    <div className="semantic-summary-heading">
-      <Icon name="semantic" /><strong>语义搜索</strong>
-      <span className="semantic-scope truncate" title={scopeLabel}>{scopeLabel}</span>
-      <span className="semantic-result-status" role="status">{summary}</span>
-    </div>
-    {pending && indexingTotal > 0 && <progress className="semantic-progress" aria-label="语义索引进度" value={indexed} max={indexingTotal} />}
+  const message = pending ? result ? `正在建立索引 · ${indexed} / ${indexingTotal}` : '正在理解搜索内容…'
+    : !error && !count && !matchingColor && (belowAccuracy ? '没有达到当前匹配准确度的结果。'
+      : result?.total ? '没有找到可匹配的素材。' : '当前范围内没有该类型的素材。');
+  if (!search.active || !(message || error || result?.failed || result?.modelsWithoutPreview || result?.audioMetadataOnly)) return null;
+  return <div className="semantic-search-feedback">
+    {message && <span role="status">{message}</span>}
     {error && <div className="semantic-feedback" role="alert"><span>{error}</span>
       <button type="button" className="plain" onClick={onRetry}>重试</button>
       {onSettings && <button type="button" className="plain" onClick={onSettings}>模型设置</button>}
@@ -218,5 +223,5 @@ export function SemanticSearchSummary({ search, scopeLabel, count, matchingColor
     </div>}
     {Boolean(result?.modelsWithoutPreview) && <small className="semantic-feedback">{result?.modelsWithoutPreview} 个模型暂无缩略图。打开模型生成缩略图后可用图片检索。</small>}
     {result?.audioMetadataOnly && <small className="semantic-feedback">音频向量服务当前不可用，音频结果基于文件名和描述。</small>}
-  </section>;
+  </div>;
 }

@@ -81,14 +81,16 @@ export function InlineMediaPreview({ version, title, open }: { version: Version;
     </button>
     {!video && <audio {...mediaProps} hidden />}
     <div className="detail-media-transport">
-      <button type="button" className="plain-icon" aria-label="后退 5 秒" title="后退 5 秒" disabled={!duration || unplayable} onClick={() => seekBy(-5)}>
-        <Icon name="arrow" className="back-arrow" />
-      </button>
-      <button type="button" className="plain-icon detail-media-play" aria-label={paused ? '播放' : '暂停'} title={paused ? '播放' : '暂停'}
-        disabled={unplayable} onClick={togglePlayback}><Icon name={paused ? 'play' : 'pause'} /></button>
-      <button type="button" className="plain-icon" aria-label="前进 5 秒" title="前进 5 秒" disabled={!duration || unplayable} onClick={() => seekBy(5)}>
-        <Icon name="arrow" />
-      </button>
+      <div className="detail-media-actions">
+        <button type="button" className="plain-icon" aria-label="后退 5 秒" title="后退 5 秒" disabled={!duration || unplayable} onClick={() => seekBy(-5)}>
+          <Icon name="arrow" className="back-arrow" />
+        </button>
+        <button type="button" className="plain-icon detail-media-play" aria-label={paused ? '播放' : '暂停'} title={paused ? '播放' : '暂停'}
+          disabled={unplayable} onClick={togglePlayback}><Icon name={paused ? 'play' : 'pause'} /></button>
+        <button type="button" className="plain-icon" aria-label="前进 5 秒" title="前进 5 秒" disabled={!duration || unplayable} onClick={() => seekBy(5)}>
+          <Icon name="arrow" />
+        </button>
+      </div>
       <small>{mediaTime(elapsed)} / {mediaTime(duration)}</small>
     </div>
     {error && <small className="muted" role="status">{error}</small>}
