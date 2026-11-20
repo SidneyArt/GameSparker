@@ -101,25 +101,31 @@ export async function recordFolders(db: Executor, projectId: string, folder: str
   }
 }
 
-type VersionRow = Omit<Version, 'fileUrl' | 'thumbnailUrl'> & { assetId: string; hasPreview: boolean };
+type VersionRow = Omit<Version, 'fileUrl' | 'thumbnailUrl' | 'modelThumbnailNeedsRefresh'> & {
+  assetId: string; hasPreview: boolean; hasModelCover: boolean;
+};
 const selectVersion = `SELECT v.id,v.asset_id AS "assetId",v.ordinal,v.base_id AS "baseId",
   CASE WHEN v.published_at IS NULL THEN 'draft' ELSE 'published' END AS state,
   v.filename,f.mime,f.sha256,f.bytes::float8,f.width,f.height,f.alpha,
   v.author,v.note,v.created_at AS "createdAt",r.state AS "reviewState",
-  EXISTS(SELECT 1 FROM model_previews mp WHERE mp.version_id=v.id) AS "hasPreview",
+  mp.version_id IS NOT NULL AS "hasPreview", mp.cover IS NOT NULL AS "hasModelCover",
   CASE WHEN v.provenance ? 'packageSha256' THEN jsonb_build_object(
     'projectId',v.provenance->>'sourceProject','assetId',v.provenance->>'sourceAsset',
     'versionId',v.provenance->>'sourceVersion','packageSha256',v.provenance->>'packageSha256'
   ) END AS source
   FROM asset_versions v JOIN file_objects f USING (sha256) JOIN assets a ON a.id=v.asset_id
-  LEFT JOIN reviews r ON r.version_id=v.id`;
+  LEFT JOIN reviews r ON r.version_id=v.id LEFT JOIN model_previews mp ON mp.version_id=v.id`;
 
 function toVersion(projectId: string, row: VersionRow): Version {
-  const { assetId, hasPreview, ...version } = row;
+  const { assetId, hasPreview, hasModelCover, ...version } = row;
   const prefix = `/api/projects/${projectId}/assets/${assetId}/versions/${row.id}`;
-  const thumbnailUrl = hasPreview ? prefix + '/thumbnail?alpha=1' : mediaKind(row.mime) === 'video' ? prefix + '/thumbnail'
+  const thumbnailUrl = hasPreview ? prefix + (hasModelCover ? '/thumbnail?model-cover=2' : '/thumbnail?model-cover=2-legacy')
+    : mediaKind(row.mime) === 'video' ? prefix + '/thumbnail'
     : row.mime === asepriteMime ? prefix + '/sprite-frames/0' : undefined;
-  return { ...version, fileUrl: prefix + '/file', ...(thumbnailUrl ? { thumbnailUrl } : {}) };
+  return {
+    ...version, fileUrl: prefix + '/file', ...(thumbnailUrl ? { thumbnailUrl } : {}),
+    ...(hasPreview && !hasModelCover ? { modelThumbnailNeedsRefresh: true as const } : {}),
+  };
 }
 
 export async function versionsFor(db: Executor, projectId: string, assetId: string) {

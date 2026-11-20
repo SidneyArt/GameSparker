@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS model_previews (
   version_id uuid PRIMARY KEY REFERENCES asset_versions(id) ON DELETE CASCADE,
   views bytea[] NOT NULL CHECK (cardinality(views) BETWEEN 1 AND 4)
 );
+ALTER TABLE model_previews ADD COLUMN IF NOT EXISTS cover bytea;
 
 CREATE TABLE IF NOT EXISTS semantic_vectors (
   version_id uuid PRIMARY KEY REFERENCES asset_versions(id) ON DELETE CASCADE,

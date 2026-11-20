@@ -6,6 +6,7 @@ import { api, describeError } from './api.ts';
 import type { OpenAssetMenu } from './asset-context-menu.tsx';
 import { ColorFilter, toRgb } from './color-filter.tsx';
 import { MediaThumbnail } from './media-thumbnail.tsx';
+import { useSemanticResultCount } from './semantic-search.tsx';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 import type { IconName } from './workspace-chrome.tsx';
 
@@ -304,6 +305,7 @@ interface BrowserProps {
   pending: boolean;
   semanticActive?: boolean;
   semanticPending?: boolean;
+  searchRevealKey?: symbol;
   failures: number;
   tags: Tag[];
   query: string;
@@ -328,7 +330,7 @@ interface BrowserProps {
 }
 
 export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, query,
-  searchCriteria, searchFeedback, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
+  searchRevealKey, searchCriteria, searchFeedback, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const selectionAnchor = useRef<string>(undefined);
   useEffect(() => {
     const area = scrollRef.current;
@@ -471,7 +473,8 @@ export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncl
     </div>}
     {pending && <p className="empty-note" role="status">正在匹配主色…</p>}
     {failures > 0 && <p className="empty-note" role="status">{failures} 项素材暂时无法读取主色。</p>}
-    <AssetCollection assets={assets} folder={folder} folders={folders} selection={selection} selectionAnchor={selectionAnchor} location={location} searchFeedback={searchFeedback}
+    <AssetCollection assets={assets} folder={folder} folders={folders} selection={selection} selectionAnchor={selectionAnchor} location={location}
+      searchFeedback={searchFeedback} searchRevealKey={searchRevealKey}
       favorites={favorites} layout={layout} thumb={thumb} scrollRef={scrollRef}
       onPick={onPick} onSelect={onSelect} onFavorite={onFavorite} onOpenFolder={onOpenFolder} onContext={onContext} onClearSelection={onClearSelection}
       emptyMessage={!pending && !semanticActive && !assets.length && !folders.length
@@ -480,11 +483,13 @@ export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncl
   </>;
 }
 
-type CollectionProps = Pick<BrowserProps, 'assets' | 'folder' | 'folders' | 'selection' | 'location' | 'searchFeedback' | 'favorites' | 'layout' | 'thumb' | 'scrollRef'
+type CollectionProps = Pick<BrowserProps, 'assets' | 'folder' | 'folders' | 'selection' | 'location' | 'searchFeedback' | 'searchRevealKey' | 'favorites' | 'layout' | 'thumb' | 'scrollRef'
   | 'onPick' | 'onSelect' | 'onFavorite' | 'onOpenFolder' | 'onContext' | 'onClearSelection'> & { emptyMessage?: string; selectionAnchor: RefObject<string | undefined> };
 
-const AssetCollection = memo(function AssetCollection({ assets, folder, folders, selection, selectionAnchor, location, favorites, layout, thumb, scrollRef,
-  onPick, onSelect, onFavorite, onOpenFolder, onContext, onClearSelection, emptyMessage, searchFeedback }: CollectionProps) {
+const AssetCollection = memo(function AssetCollection({ assets: results, folder, folders, selection, selectionAnchor, location, favorites, layout, thumb, scrollRef,
+  onPick, onSelect, onFavorite, onOpenFolder, onContext, onClearSelection, emptyMessage, searchFeedback, searchRevealKey }: CollectionProps) {
+  const resultCount = useSemanticResultCount(results.length, searchRevealKey);
+  const assets = resultCount < results.length ? results.slice(0, resultCount) : results;
   const folderPointerType = useRef('');
   useLayoutEffect(() => {
     if (!location) return;
@@ -553,7 +558,8 @@ const AssetCollection = memo(function AssetCollection({ assets, folder, folders,
   }
 
   return (
-    <div className="asset-scroll" ref={scrollRef} style={{ '--thumb': thumb + 'px' } as CSSProperties} onClick={clearOnBackground}
+    <div className="asset-scroll" ref={scrollRef} data-semantic-results={searchRevealKey !== undefined || undefined}
+      style={{ '--thumb': thumb + 'px' } as CSSProperties} onClick={clearOnBackground}
       onContextMenu={event => onContext(event, { folder: folder ?? '', background: true })} onKeyDown={event => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
         event.preventDefault();

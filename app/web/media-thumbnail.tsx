@@ -41,6 +41,7 @@ export function MediaThumbnail({ version, alt = '', asset }: { version: Version;
   if (kind === 'video') return <VideoThumbnail key={version.thumbnailUrl} src={version.thumbnailUrl} alt={alt} />;
   const frames = asset ? automaticFrameCount(version, asset) : 1;
   if (frames > 1) return <SequenceThumbnail version={version} alt={alt} frames={frames} />;
-  if (kind === 'image' || version.thumbnailUrl) return <img src={version.thumbnailUrl ?? version.fileUrl} alt={alt} loading="lazy" draggable={false} />;
+  if (kind === 'image' || version.thumbnailUrl) return <img className={kind === 'model' ? 'model-thumbnail' : undefined}
+    src={version.thumbnailUrl ?? version.fileUrl} alt={alt} loading="lazy" draggable={false} />;
   return <span className="media-placeholder"><Icon name={kind ? icons[kind] : 'document'} /></span>;
 }

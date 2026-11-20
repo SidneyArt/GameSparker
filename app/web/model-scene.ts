@@ -402,20 +402,25 @@ export class ModelScene {
     this.controls.minDistance = this.size * .05;
     this.controls.maxDistance = this.size * 25 * this.fitScale();
     direction.normalize();
-    const right = this.camera.up.clone().cross(direction).normalize();
+    const distance = this.fittedDistance(direction, this.camera.up, this.halfFov() * .82, this.perspectiveCamera.aspect,
+      this.camera === this.perspectiveCamera);
+    this.setPose({ direction, distance: distance / (this.size * this.fitScale()), target: new THREE.Vector3() });
+    this.poseChanged?.(this.pose());
+  }
+
+  private fittedDistance(direction: THREE.Vector3, upAxis: THREE.Vector3, safeHalfHeight: number, aspect: number, perspective: boolean) {
+    const right = upAxis.clone().cross(direction).normalize();
     const up = direction.clone().cross(right);
-    const safeHalfHeight = this.halfFov() * .82;
-    const safeHalfWidth = safeHalfHeight * this.perspectiveCamera.aspect;
+    const safeHalfWidth = safeHalfHeight * aspect;
     const corner = new THREE.Vector3();
     const { min, max } = this.bounds;
     let distance = this.size * .5;
     for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
       corner.set(x, y, z).sub(this.center);
-      distance = Math.max(distance, (this.camera === this.perspectiveCamera ? corner.dot(direction) : 0) +
+      distance = Math.max(distance, (perspective ? corner.dot(direction) : 0) +
         Math.max(Math.abs(corner.dot(right)) / safeHalfWidth, Math.abs(corner.dot(up)) / safeHalfHeight));
     }
-    this.setPose({ direction, distance: distance / (this.size * this.fitScale()), target: new THREE.Vector3() });
-    this.poseChanged?.(this.pose());
+    return distance;
   }
 
   pick(x: number, y: number) {
@@ -882,19 +887,19 @@ export class ModelScene {
     }
   }
 
-  private render(useEffects = true) {
+  private render() {
     try {
       if (this.breakdown.length > 1) {
         this.renderSlices(this.breakdown);
       } else {
         const pass = this.breakdown[0] ?? this.pass;
-        if (useEffects && this.ssrEnabled && this.ssr && pass === 'shaded' && this.camera === this.perspectiveCamera) {
+        if (this.ssrEnabled && this.ssr && pass === 'shaded' && this.camera === this.perspectiveCamera) {
           this.assignPass(pass);
           this.ssr.composer.render();
         } else if (pass === 'wireframe') this.renderSlices([pass]);
         else this.renderModel(pass);
       }
-      if (useEffects) this.renderHighlight();
+      this.renderHighlight();
     } finally {
       this.restoreMaterials();
     }
@@ -1003,30 +1008,27 @@ export class ModelScene {
   }
 
   catalogPictures() {
-    const previous = { pose: this.pose(), pass: this.pass, breakdown: this.breakdown, grid: this.grid.visible,
-      shadow: this.shadowFloor.visible, aspect: this.perspectiveCamera.aspect, background: this.scene.background };
-    this.perspectiveCamera.aspect = 1;
-    this.updateProjection();
-    this.pass = 'shaded';
-    this.breakdown = [];
+    const previous = { grid: this.grid.visible, shadow: this.shadowFloor.visible, background: this.scene.background };
+    const camera = new THREE.PerspectiveCamera(defaultModelFov, 1, this.size / 350, this.size * 350);
+    const safeHalfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * .9;
     this.grid.visible = false;
     this.shadowFloor.visible = false;
     this.scene.background = null;
     try {
-      return this.withDrawingSize(320, 320, 1, () => [[.65, .35, 1], [0, 0, 1], [-1, .24, -.7]].map(direction => {
-        this.setPose({ direction: new THREE.Vector3(...direction).normalize(), distance: 1.6, target: new THREE.Vector3() });
-        this.render(false);
+      this.assignPass('shaded', false);
+      return this.withDrawingSize(320, 320, 1, () => [[.65, .35, 1], [0, 0, 1], [-1, .24, -.7]].map(view => {
+        const direction = new THREE.Vector3(...view).normalize();
+        const distance = this.fittedDistance(direction, camera.up, safeHalfHeight, camera.aspect, true);
+        camera.position.copy(this.center).addScaledVector(direction, distance);
+        camera.lookAt(this.center);
+        this.renderer.render(this.scene, camera);
         return this.renderer.domElement.toDataURL('image/png').split(',', 2)[1];
       }));
     } finally {
-      this.pass = previous.pass;
-      this.breakdown = previous.breakdown;
+      this.restoreMaterials();
       this.grid.visible = previous.grid;
       this.shadowFloor.visible = previous.shadow;
       this.scene.background = previous.background;
-      this.perspectiveCamera.aspect = previous.aspect;
-      this.updateProjection();
-      this.setPose(previous.pose);
       this.render();
     }
   }
