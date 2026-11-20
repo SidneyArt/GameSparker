@@ -196,12 +196,13 @@
   grid-template-rows: minmax(0, 1fr);
   transition: grid-template-columns var(--motion);
 }
-.panel-resizing, .panel-resizing * { cursor: col-resize !important; user-select: none; transition: none !important; }
-.panel-resizer { position: absolute; top: 0; bottom: 0; width: 8px; cursor: col-resize; touch-action: none; z-index: 2; }
+.workspace.resize-commit, .resize-commit > .studio-workspace { transition: none; }
+.panel-resize-guide { position: fixed; z-index: 100; width: 2px; pointer-events: none; background: #7ca7e6; will-change: transform; }
+.panel-resizer { position: absolute; top: 0; bottom: 0; width: 8px; cursor: col-resize; touch-action: none; user-select: none; z-index: 2; }
 .resizer-agent, .resizer-directory { right: 0; }
 .resizer-details { left: 0; }
 .panel-resizer::after { content: ''; position: absolute; inset: 0 2px; transition: background 120ms; }
-.panel-resizer:is(:hover, :focus-visible)::after, .panel-resizing .panel-resizer:focus::after { background: #7ca7e6; }
+.panel-resizer:is(:hover, :focus-visible)::after { background: #7ca7e6; }
 .resizer-details::before { content: ''; position: absolute; top: calc(50% - 9px); left: 0; width: 3px; height: 18px; border-radius: 2px; background: #687180; }
 .workspace-backdrop {
   position: absolute;
