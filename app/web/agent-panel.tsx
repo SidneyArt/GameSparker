@@ -647,8 +647,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           {run.model && <small>{run.model}</small>}</header>
           <RunActivity run={run} />
           {run.answer && <div className="agent-answer" data-quote-role="assistant">
-            {active(run) ? <p>{run.answer}</p>
-              : <Suspense fallback={<p className="preserve">{run.answer}</p>}><AgentMarkdown answer={run.answer} /></Suspense>}
+            <Suspense fallback={null}><AgentMarkdown answer={run.answer} /></Suspense>
           </div>}
           {run.error && <p className="error" role="alert">{run.error}</p>}
           {run.imageGeneration && !run.candidate && <a className="original-image" href={run.imageGeneration.original.fileUrl} target="_blank" rel="noreferrer">
