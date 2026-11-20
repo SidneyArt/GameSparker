@@ -347,16 +347,78 @@ function LightControls({ targets }: { targets: ModelScene[] }) {
   </>;
 }
 
-const cubeFaces = ['front', 'right', 'back', 'left', 'top', 'bottom'] as const;
+// A bevel gives each edge and corner its own visible, clickable surface.
+const cubeHalf = 24;
+const cubeInset = 15;
+const cubeVertices: Vector3[] = [];
+for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
+  cubeVertices.push(new Vector3(x * cubeHalf, y * cubeInset, z * cubeInset),
+    new Vector3(x * cubeInset, y * cubeHalf, z * cubeInset), new Vector3(x * cubeInset, y * cubeInset, z * cubeHalf));
+}
+
+function cubeFacet(x: number, y: number, z: number) {
+  const names = [x < 0 ? 'left' : x > 0 ? 'right' : '', y < 0 ? 'bottom' : y > 0 ? 'top' : '',
+    z < 0 ? 'back' : z > 0 ? 'front' : ''].filter(Boolean) as (Exclude<keyof typeof views, 'perspective'>)[];
+  const kind = ['面', '边', '顶点'][names.length - 1];
+  const direction = new Vector3(x, y, z).normalize();
+  // SVG coordinates point down on Y. Order the polygon around its outward normal.
+  const axis = new Vector3(x, -y, z);
+  const vertices = cubeVertices.filter(point => point.dot(axis) === cubeHalf + (names.length - 1) * cubeInset);
+  const normal = axis.normalize();
+  const right = x || z ? new Vector3(normal.z, 0, -normal.x).normalize() : new Vector3(1, 0, 0);
+  const down = normal.clone().cross(right);
+  const center = vertices.reduce((sum, vertex) => sum.add(vertex), new Vector3()).divideScalar(vertices.length);
+  const angle = (vertex: Vector3) => {
+    const offset = vertex.clone().sub(center);
+    return Math.atan2(offset.dot(down), offset.dot(right));
+  };
+  vertices.sort((a, b) => angle(a) - angle(b));
+  const light = y * .15 - x * .09 + z * .06 + .5;
+  return { id: names.join('-'), label: names.map(name => views[name][0]).join('') + kind,
+    direction, vertices, normal, center, right, down, light, face: names.length === 1 };
+}
+
+const cubeFacets: ReturnType<typeof cubeFacet>[] = [];
+for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) {
+  if (x || y || z) cubeFacets.push(cubeFacet(x, y, z));
+}
 
 function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(): void }) {
-  const cube = useRef<HTMLDivElement>(null);
+  const cube = useRef<SVGSVGElement>(null);
+  const compass = useRef<HTMLDivElement>(null);
   const suppressClick = useRef(false);
   const gesture = useRef<{ id: number; x: number; y: number; orbit: Spherical; dragged: boolean } | null>(null);
-  const { camera, controls } = scene;
+  const { controls } = scene;
   useEffect(() => {
+    let lastPitch: number, lastYaw: number;
     function align() {
-      if (cube.current) cube.current.style.transform = `rotateX(${controls.getPolarAngle() - Math.PI / 2}rad) rotateY(${-controls.getAzimuthalAngle()}rad)`;
+      const pitch = controls.getPolarAngle() - Math.PI / 2;
+      const yaw = controls.getAzimuthalAngle();
+      if (pitch === lastPitch && yaw === lastYaw) return;
+      lastPitch = pitch;
+      lastYaw = yaw;
+      // Project the bevels once per camera change. The SVG paths are also the hit areas.
+      const horizontal = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      const toward = new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+      const vertical = toward.clone().cross(horizontal);
+      cubeFacets.forEach((facet, index) => {
+        const group = cube.current?.children[index];
+        if (!group) return;
+        const visible = facet.normal.dot(toward) > .001;
+        group.setAttribute('display', visible ? 'inline' : 'none');
+        if (!visible) return;
+        group.firstElementChild?.setAttribute('points', facet.vertices.map(v => v.dot(horizontal) + ',' + v.dot(vertical)).join(' '));
+        if (facet.face) {
+          const matrix = [facet.right.dot(horizontal), facet.right.dot(vertical), facet.down.dot(horizontal),
+            facet.down.dot(vertical), facet.center.dot(horizontal), facet.center.dot(vertical)];
+          group.querySelector('text')?.setAttribute('transform', 'matrix(' + matrix.join(' ') + ')');
+        }
+      });
+      if (compass.current) {
+        const flatten = .24 + .24 * Math.abs(Math.sin(pitch));
+        compass.current.style.transform = `scaleY(${flatten}) rotate(${yaw}rad)`;
+        compass.current.style.setProperty('--bearing-label', `rotate(${-yaw}rad) scaleY(${1 / flatten})`);
+      }
     }
     align();
     controls.addEventListener('change', align);
@@ -364,7 +426,7 @@ function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(
   }, [controls]);
 
   function aim(offset: Vector3) {
-    camera.position.copy(controls.target).add(offset);
+    scene.camera.position.copy(controls.target).add(offset);
     controls.update();
   }
   function pauseOrbit() {
@@ -376,13 +438,13 @@ function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(
     controls.update();
     controls.enableDamping = damping;
   }
-  return <div className="model-orientation" role="group" aria-label="视角方块" title="拖动旋转，点击方块面切换视角"
+  return <div className="model-orientation" role="group" aria-label="视角方块" title="拖动旋转，点击面、边或顶点对齐视角"
     onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0) return;
       suppressClick.current = false;
       pauseOrbit();
       gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: false,
-        orbit: new Spherical().setFromVector3(camera.position.clone().sub(controls.target)) };
+        orbit: new Spherical().setFromVector3(scene.camera.position.clone().sub(controls.target)) };
       (event.target as Element).setPointerCapture(event.pointerId);
     }}
     onPointerMove={event => {
@@ -403,12 +465,24 @@ function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(
     }}
     onLostPointerCapture={() => { gesture.current = null; }}
     onPointerCancel={() => { gesture.current = null; }}>
-    <div className="model-orientation-cube" ref={cube}>{cubeFaces.map(face =>
-      <button key={face} type="button" data-face={face} aria-label={views[face][0] + '视角'} onClick={event => {
-        if (event.detail && suppressClick.current) return;
+    <div className="model-orientation-ring" ref={compass} aria-hidden="true">
+      {['N', 'E', 'S', 'W'].map(bearing => <span key={bearing}>{bearing}</span>)}
+    </div>
+    <svg className="model-orientation-cube" ref={cube} viewBox="-40 -40 80 80">{cubeFacets.map(facet => {
+      function snap() {
         pauseOrbit();
-        aim(new Vector3(...views[face][1]).normalize().multiplyScalar(camera.position.distanceTo(controls.target)));
-      }}>{face}</button>)}</div>
+        aim(facet.direction.clone().multiplyScalar(scene.camera.position.distanceTo(controls.target)));
+      }
+      return <g key={facet.id} role="button" tabIndex={0} data-face={facet.id} aria-label={facet.label + '视角'}
+        style={{ '--facet-light': facet.light } as CSSProperties}
+        onClick={event => { if (!event.detail || !suppressClick.current) snap(); }}
+        onKeyDown={event => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); snap(); }
+        }}>
+        <polygon /><title>{facet.label}</title>
+        {facet.face && <text textAnchor="middle" dy=".32em">{facet.id}</text>}
+      </g>;
+    })}</svg>
   </div>;
 }
 
