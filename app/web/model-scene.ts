@@ -134,9 +134,10 @@ export class ModelScene {
   }));
   private environment?: THREE.DataTexture;
   private observer: ResizeObserver;
-  private frame = 0;
+  private frame?: number;
   private previous = 0;
   private disposed = false;
+  private readonly softwareRendering: boolean;
   private flipTextures: boolean;
   private environmentRequest = 0;
   private syncing = false;
@@ -157,14 +158,22 @@ export class ModelScene {
     this.clips = clips;
     this.flipTextures = flipTextures;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true });
+    const gl = this.renderer.getContext();
+    const driver = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererName = driver ? gl.getParameter(driver.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    this.softwareRendering = /swiftshader|llvmpipe|software|basic render|\bwarp\b/i.test(String(rendererName));
+    // Refraction samples an extra render of the scene. It does not need the same resolution as the visible canvas.
+    this.renderer.transmissionResolutionScale = this.softwareRendering ? .35 : .65;
     this.sliceMask.frustumCulled = false;
     this.sliceScene.add(this.sliceMask);
-    this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = false;
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
-    this.controls.addEventListener('change', () => { if (!this.syncing) this.poseChanged?.(this.pose()); });
+    this.controls.addEventListener('change', () => {
+      this.requestRender();
+      if (!this.syncing) this.poseChanged?.(this.pose());
+    });
     const box = new THREE.Box3().setFromObject(object);
     if (box.isEmpty()) {
       this.controls.dispose(); this.renderer.dispose();
@@ -215,7 +224,7 @@ export class ModelScene {
     });
     const studio = new RoomEnvironment();
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.defaultEnv = pmrem.fromScene(studio);
+    this.defaultEnv = pmrem.fromScene(studio, 0, .1, 100, { size: this.softwareRendering ? 64 : 128 });
     studio.dispose();
     pmrem.dispose();
     this.scene.environment = this.defaultEnv.texture;
@@ -226,7 +235,7 @@ export class ModelScene {
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(canvas);
     this.resize();
-    this.frame = requestAnimationFrame(this.draw);
+    this.requestRender();
   }
 
   private resize() {
@@ -237,8 +246,11 @@ export class ModelScene {
     this.camera.updateProjectionMatrix();
     this.controls.maxDistance = this.size * 25 * this.fitScale();
     this.setPose(pose);
-    this.renderer.setSize(clientWidth, clientHeight, false);
+    const budget = this.softwareRendering ? 520_000 : 1_500_000;
+    const ratio = Math.min(devicePixelRatio, this.softwareRendering ? 1 : 2, Math.sqrt(budget / (clientWidth * clientHeight)));
+    this.renderer.setDrawingBufferSize(clientWidth, clientHeight, ratio);
     this.ssr?.composer.setSize(clientWidth, clientHeight);
+    this.requestRender();
   }
 
   private fitScale() { return 1 / Math.min(1, this.camera.aspect); }
@@ -256,6 +268,7 @@ export class ModelScene {
     this.camera.position.copy(pose.direction).multiplyScalar(this.size * pose.distance * this.fitScale()).add(this.controls.target);
     this.controls.update();
     this.syncing = false;
+    this.requestRender();
   }
 
   resetCamera(direction = new THREE.Vector3(.7, .45, 1)) {
@@ -322,6 +335,7 @@ export class ModelScene {
     this.environment?.dispose();
     this.environment = next;
     this.scene.environment = next ?? this.defaultEnv.texture;
+    this.requestRender();
   }
 
   showEnvironment(visible: boolean, background = '#313641') {
@@ -332,6 +346,7 @@ export class ModelScene {
 
   async reflections(enabled: boolean) {
     this.ssrEnabled = enabled;
+    this.requestRender();
     if (!enabled || this.ssr) return;
     const [{ EffectComposer }, { SSRPass }, { OutputPass }] = await Promise.all([
       import('three/addons/postprocessing/EffectComposer.js'), import('three/addons/postprocessing/SSRPass.js'),
@@ -349,6 +364,7 @@ export class ModelScene {
     composer.addPass(pass);
     composer.addPass(output);
     this.ssr = { composer, pass, output };
+    this.requestRender();
   }
 
   chooseClip(index: number, callback: (time: number) => void) {
@@ -358,14 +374,20 @@ export class ModelScene {
     this.action = this.clips[index] && this.mixer.clipAction(this.clips[index]).reset().play();
     if (this.action) this.action.paused = true;
     callback(0);
+    this.requestRender();
   }
 
-  play(playing: boolean) { if (this.action) this.action.paused = !playing; }
+  play(playing: boolean) {
+    if (!this.action) return;
+    this.action.paused = !playing;
+    this.requestRender();
+  }
   seek(time: number) {
     if (!this.action) return;
     this.action.time = THREE.MathUtils.clamp(time, 0, this.clips[this.clipIndex].duration);
     this.mixer.update(0);
     this.animationChanged?.(this.action.time);
+    this.requestRender();
   }
 
   async materialTexture(surface: Surface, slot: MaterialSlot, file?: File) {
@@ -468,6 +490,7 @@ export class ModelScene {
   invalidate(surface: THREE.Material) {
     this.variants.get(surface)?.forEach(material => material.dispose());
     this.variants.delete(surface);
+    this.requestRender();
   }
 
   resetMaterial(surface: Surface) {
@@ -567,15 +590,24 @@ export class ModelScene {
         return;
       }
       const mask = this.sliceMask.material.uniforms;
+      const size = renderer.getSize(new THREE.Vector2());
       mask.slope.value = Math.tan(THREE.MathUtils.degToRad(breakdownTilt)) / this.camera.aspect;
+      const overhang = Math.abs(mask.slope.value) / 2;
+      renderer.setScissorTest(true);
       for (const [index, pass] of passes.entries()) {
+        const start = index / passes.length;
+        const end = (index + 1) / passes.length;
+        const left = Math.max(0, Math.floor((start - overhang) * size.x));
+        const right = Math.min(size.x, Math.ceil((end + overhang) * size.x));
+        renderer.setScissor(left, 0, right - left, size.y);
         renderer.clearStencil();
-        mask.start.value = index === 0 ? -1 - mask.slope.value : index / passes.length;
-        mask.end.value = index === passes.length - 1 ? 2 + mask.slope.value : (index + 1) / passes.length;
+        mask.start.value = index === 0 ? -1 - overhang : start;
+        mask.end.value = index === passes.length - 1 ? 2 + overhang : end;
         renderer.render(this.sliceScene, this.camera);
         this.renderModel(pass, true);
       }
     } finally {
+      renderer.setScissorTest(false);
       renderer.autoClear = true;
       this.grid.visible = showGrid;
       this.scene.background = background;
@@ -599,7 +631,12 @@ export class ModelScene {
     }
   }
 
+  requestRender() {
+    if (!this.disposed && this.frame === undefined) this.frame = requestAnimationFrame(this.draw);
+  }
+
   private draw = (time: number) => {
+    this.frame = undefined;
     const delta = this.previous ? Math.min((time - this.previous) / 1000, .1) : 0;
     this.previous = time;
     if (this.action && !this.action.paused) {
@@ -608,7 +645,8 @@ export class ModelScene {
     }
     this.controls.update(delta);
     this.render();
-    this.frame = requestAnimationFrame(this.draw);
+    if (this.controls.autoRotate || (this.action && !this.action.paused)) this.requestRender();
+    if (this.frame === undefined) this.previous = 0;
   };
 
   capture() {
@@ -645,7 +683,7 @@ export class ModelScene {
 
   dispose() {
     this.disposed = true;
-    cancelAnimationFrame(this.frame);
+    if (this.frame !== undefined) cancelAnimationFrame(this.frame);
     this.observer.disconnect();
     this.controls.dispose();
     this.mixer.stopAllAction();

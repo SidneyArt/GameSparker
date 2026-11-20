@@ -947,12 +947,12 @@
   border-bottom: 1px solid var(--line);
 }
 .gallery-heading { gap: 8px 12px; min-height: 53px; padding: 8px var(--gutter); }
-.gallery-heading button, .resource-navigation button { min-height: 35px; }
+.gallery-heading button { min-height: 35px; }
 .preview-identity { display: flex; align-items: center; flex: 1; gap: 9px; min-width: 0; }
 .preview-identity strong { color: #e7ebef; font-size: 14px; }
 .version-label { color: var(--muted); }
 .version-label b { margin-left: 4px; color: #e7ebef; }
-.resource-navigation, .preview-view-tools, .preview-zoom { display: flex; align-items: center; gap: 5px; }
+.preview-view-tools, .preview-zoom { display: flex; align-items: center; gap: 5px; }
 .preview-tools { min-height: 46px; padding: 6px 12px; background: #292c30; }
 .preview-view-tools { flex-wrap: wrap; }
 .preview-zoom { gap: 2px; }
@@ -1106,7 +1106,6 @@
   .library-crumb { max-width: 42cqw; }
 }
 @container (max-width: 495px) {
-  .resource-navigation button span { display: none; }
   .asset-table :is(th, td):nth-child(5) { display: none; }
   .review-table-row { grid-template-columns: minmax(0, 1.55fr) minmax(0, .75fr) minmax(0, .85fr); }
   .review-table-row > :nth-child(3) { display: none; }
