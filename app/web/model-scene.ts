@@ -772,8 +772,9 @@ export class ModelScene {
     }
     this.controls.update(delta);
     if (this.revealProgress !== this.revealTarget) {
+      const duration = this.revealTarget ? 480 : 320;
       // Keep a slow WebGL frame from skipping the entire sweep.
-      const step = THREE.MathUtils.clamp((time - this.revealFrame) / 480, 0, .25);
+      const step = THREE.MathUtils.clamp((time - this.revealFrame) / duration, 0, .25);
       this.revealFrame = time;
       this.revealProgress = this.revealTarget ? Math.min(1, this.revealProgress + step) : Math.max(0, this.revealProgress - step);
       if (this.revealProgress !== this.revealTarget) this.requestRender();
