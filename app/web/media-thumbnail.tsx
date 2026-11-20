@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Asset, Version } from '../shared/contracts.ts';
 import { mediaKind } from '../shared/media.ts';
@@ -29,8 +29,16 @@ function SequenceThumbnail({ version, alt, frames }: { version: Version; alt: st
   </span>;
 }
 
+function VideoThumbnail({ src, alt }: { src?: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  return src && !failed
+    ? <img className="video-poster" src={src} alt={alt} loading="lazy" draggable={false} onError={() => setFailed(true)} />
+    : <span className="media-placeholder"><Icon name="play" /></span>;
+}
+
 export function MediaThumbnail({ version, alt = '', asset }: { version: Version; alt?: string; asset?: Pick<Asset, 'name' | 'folder'> }) {
   const kind = mediaKind(version.mime);
+  if (kind === 'video') return <VideoThumbnail key={version.thumbnailUrl} src={version.thumbnailUrl} alt={alt} />;
   const frames = asset ? automaticFrameCount(version, asset) : 1;
   if (frames > 1) return <SequenceThumbnail version={version} alt={alt} frames={frames} />;
   if (kind === 'image' || version.thumbnailUrl) return <img src={version.thumbnailUrl ?? version.fileUrl} alt={alt} loading="lazy" draggable={false} />;

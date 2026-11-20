@@ -8,7 +8,7 @@ import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { AgentPanel } from './agent-panel.tsx';
 import type { ComposerReference, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
-import { MediaPreview } from './media-preview.tsx';
+import { InlineMediaPreview, MediaPreview } from './media-preview.tsx';
 import { MediaThumbnail } from './media-thumbnail.tsx';
 import { SearchControls, SemanticSearchCriteria, SemanticSearchSummary, useSemanticSearch } from './semantic-search.tsx';
 import type { SearchImage } from './semantic-search.tsx';
@@ -326,7 +326,8 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     setMarkdownQuote({ ...selection, ...excerpt, filename: version.filename, ordinal: version.ordinal });
     showAgent(); setHistory(false);
   }
-  const isImage = version && mediaKind(version.mime) === 'image';
+  const selectedKind = version && mediaKind(version.mime);
+  const isImage = selectedKind === 'image';
   const selected = asset && version && selection && imageMimes.includes(version.mime) ? { ...selection, name: asset.name, ordinal: version.ordinal, preview: version.fileUrl, count: comments.length } : null;
 
   async function perform(work: () => Promise<void>) {
@@ -849,8 +850,10 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         {previewTabTitle && <div className="inspector-format" hidden={detailTab !== 'preview'} ref={setPreviewInspector} />}
         {detailTab !== 'preview' && <div className="detail-scroll" key={detailTab}>
           {detailTab === 'info' && <>
-            {!large && <button className="detail-preview" aria-label={isImage ? '打开大图预览' : '打开素材预览'}
-              onClick={() => selection && open(selection)}><MediaThumbnail version={version} asset={asset} alt={asset.name} /></button>}
+            {!large && (selectedKind === 'video' || selectedKind === 'audio'
+              ? detailsVisible && <InlineMediaPreview key={version.id} version={version} title={asset.name} open={() => selection && open(selection)} />
+              : <button className="detail-preview" aria-label={isImage ? '打开大图预览' : '打开素材预览'}
+                onClick={() => selection && open(selection)}><MediaThumbnail version={version} asset={asset} alt={asset.name} /></button>)}
             {palette.length > 0 && <div className="palette" aria-label="素材主色"><small>主色</small>{palette.map(color =>
               <button key={color} aria-label={'按相近颜色筛选 ' + color} title={color} style={{ backgroundColor: color }} onClick={() => {
                 navigate('assets'); setFilters(current => ({ ...current, color }));

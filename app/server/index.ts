@@ -22,7 +22,7 @@ import { FileObjects, maxImageBytes } from './files.ts';
 import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-task.ts';
 import { addComment, commentsFor, createProject, folderPath, gallery, identifier, importAssetPackage, loadVersion, projectsFor,
   recordFolders, regionSchema, replaceTags, saveAsset, saveImage, setAssetTag, updateAsset, versionsFor } from './library.ts';
-import { readByteRange } from './media.ts';
+import { readByteRange, videoPoster } from './media.ts';
 import { trimMedia } from './media-trim.ts';
 import { checkModel, listModels } from './model.ts';
 import { listReviews, publishVersion, reviewAction } from './reviews.ts';
@@ -352,6 +352,10 @@ app.get(versionPath + '/file', async (request, reply) => {
 app.get(versionPath + '/thumbnail', async (request, reply) => {
   const { id } = await project(request);
   const { version } = await loadVersion(db, id, reference.parse(request.params));
+  if (mediaKind(version.mime) === 'video') {
+    const poster = await videoPoster(files.path(version.sha256), version.mime);
+    return reply.type('image/jpeg').header('Cache-Control', 'private, max-age=3600').send(poster);
+  }
   const row = (await db.query<{ thumb: Buffer }>('SELECT views[1] AS thumb FROM model_previews WHERE version_id=$1', [version.id])).rows[0];
   if (!row) throw new AppError(404, '此版本还没有预览图。');
   return reply.type('image/jpeg').header('Cache-Control', 'private, max-age=3600').send(row.thumb);

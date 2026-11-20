@@ -6,6 +6,7 @@ import { hasMinimumClipDuration, mediaKind, mimeNames } from '../shared/media.ts
 import { describeError, operationId } from './api.ts';
 import { desktop } from './desktop.ts';
 import type { Theme } from './desktop.ts';
+import { MediaThumbnail } from './media-thumbnail.tsx';
 import { Icon } from './workspace-chrome.tsx';
 import './media-preview.css';
 
@@ -20,6 +21,79 @@ function mediaTime(seconds: number) {
 }
 
 const waveformBars = 128;
+
+export function InlineMediaPreview({ version, title, open }: { version: Version; title: string; open(): void }) {
+  const element = useRef<HTMLMediaElement | null>(null);
+  const [paused, setPaused] = useState(true);
+  const [elapsed, setElapsed] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [started, setStarted] = useState(false);
+  const [unplayable, setUnplayable] = useState(false);
+  const [error, setError] = useState('');
+  const video = mediaKind(version.mime) === 'video';
+
+  useEffect(() => {
+    const media = element.current;
+    return () => media?.pause();
+  }, []);
+
+  function togglePlayback() {
+    const media = element.current;
+    if (!media) return;
+    setError('');
+    if (!media.paused) { media.pause(); return; }
+    void media.play().catch(cause => {
+      if (cause?.name !== 'AbortError') setError('无法开始播放，请重试。');
+    });
+  }
+
+  function seekBy(seconds: number) {
+    const media = element.current;
+    if (!media || !duration || unplayable) return;
+    media.currentTime = Math.min(duration, Math.max(0, media.currentTime + seconds));
+    setElapsed(media.currentTime);
+    setStarted(true);
+  }
+
+  const mediaProps = {
+    ref: (media: HTMLMediaElement | null) => { element.current = media; },
+    src: version.fileUrl,
+    preload: 'metadata' as const,
+    onDurationChange: () => {
+      const value = element.current?.duration ?? 0;
+      setDuration(Number.isFinite(value) ? value : 0);
+    },
+    onTimeUpdate: () => setElapsed(element.current?.currentTime ?? 0),
+    onPlaying: () => setStarted(true),
+    onPlay: () => setPaused(false),
+    onPause: () => setPaused(true),
+    onEnded: () => setPaused(true),
+    onError: () => {
+      setUnplayable(true);
+      setError('当前播放器无法解码此文件。');
+    },
+  };
+
+  return <section className="detail-media" aria-label={video ? '详情视频预览' : '详情音频预览'}>
+    <button className="detail-preview detail-media-cover" type="button" aria-label="打开素材预览" onClick={open}>
+      {video && <video {...mediaProps} playsInline hidden={!started || unplayable} />}
+      {(!video || !started || unplayable) && <MediaThumbnail version={version} alt={title} />}
+    </button>
+    {!video && <audio {...mediaProps} hidden />}
+    <div className="detail-media-transport">
+      <button type="button" className="plain-icon" aria-label="后退 5 秒" title="后退 5 秒" disabled={!duration || unplayable} onClick={() => seekBy(-5)}>
+        <Icon name="arrow" className="back-arrow" />
+      </button>
+      <button type="button" className="plain-icon detail-media-play" aria-label={paused ? '播放' : '暂停'} title={paused ? '播放' : '暂停'}
+        disabled={unplayable} onClick={togglePlayback}><Icon name={paused ? 'play' : 'pause'} /></button>
+      <button type="button" className="plain-icon" aria-label="前进 5 秒" title="前进 5 秒" disabled={!duration || unplayable} onClick={() => seekBy(5)}>
+        <Icon name="arrow" />
+      </button>
+      <small>{mediaTime(elapsed)} / {mediaTime(duration)}</small>
+    </div>
+    {error && <small className="muted" role="status">{error}</small>}
+  </section>;
+}
 
 function AudioWaveform({ version, complete, duration }: { version: Version; complete: number; duration: number }) {
   const [peaks, setPeaks] = useState<number[]>([]);
@@ -191,7 +265,7 @@ function TimedMediaPreview({ version, video, inspector, toolsVisible, showTools,
 
   return <section className="time-media-preview" data-video={video} data-expanded={expanded || undefined} ref={section} aria-label={video ? '视频预览' : '音频预览'}>
     <div className="media-stage">
-      {video ? <video {...mediaProps} playsInline aria-label={version.filename} />
+      {video ? <video {...mediaProps} poster={version.thumbnailUrl} playsInline aria-label={version.filename} />
         : <div className="audio-stage">
           <span className="audio-stage-icon"><Icon name="music" /></span>
           <strong className="truncate" title={version.filename}>{version.filename}</strong>
