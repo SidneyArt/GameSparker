@@ -544,10 +544,6 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     .sort((left, right) => searchRanks.get(left.latest.id)! - searchRanks.get(right.latest.id)!) : scopeAssets, [semanticSearch.active, scopeAssets, searchRanks]);
   const { rows: visible, pending: palettePending, failures: paletteFailures } = useColorFilter(candidates, filters.color, filters.colorAccuracy, trial ? 1 : 4);
   const childFolders = folder === null || searching ? [] : gallery.folders.filter(item => item && item.split('/').slice(0, -1).join('/') === folder);
-  const browseAssets = previewFromReview ? [] : visible.some(item => item.id === asset?.id) ? visible : baseAssets;
-  const previewIndex = browseAssets.findIndex(item => item.id === asset?.id);
-  const assetBefore = previewIndex > 0 ? browseAssets[previewIndex - 1] : undefined;
-  const assetAfter = previewIndex >= 0 ? browseAssets[previewIndex + 1] : undefined;
   const tourSample = tour > 0 ? gallery.assets.find(item => item.latest.filename === exampleAssetFilename)
     ?? gallery.assets.find(item => item.latest.filename === 'regular_07.png') : undefined;
   const otherDrawerVisible = (agentCompact && agentDrawer) || (directoryVisible && !directoryDocked);
@@ -674,10 +670,6 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           <div className="preview-identity"><strong className="truncate" title={asset.name}>{asset.name}</strong>
             {compare ? <span className="badge version-label">版本对比</span>
               : <span className="badge version-label">查看版本 <b>{versionLabel(version)}</b></span>}</div>
-          <div className="resource-navigation">
-            <button className="outline-control" aria-label="上一个资源" disabled={!assetBefore} onClick={() => assetBefore && pick(assetBefore, true)}><Icon name="arrow" className="back-arrow" /><span>上一个资源</span></button>
-            <button className="outline-control" aria-label="下一个资源" disabled={!assetAfter} onClick={() => assetAfter && pick(assetAfter, true)}><span>下一个资源</span><Icon name="arrow" /></button>
-          </div>
         </header>
         {isImage ? <Preview version={version} versions={versions} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate}
           region={readOnly ? null : region} readOnly={readOnly} busy={busy} comparing={compare} onExitCompare={id => {

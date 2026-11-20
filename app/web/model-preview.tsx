@@ -59,13 +59,14 @@ function ModelCanvas({ version, ready, pick, children }: {
   </div>;
 }
 
-function UvPreview({ mesh, texture }: { mesh: ModelMesh; texture?: Texture | null }) {
+function UvPreview({ mesh, texture, active }: { mesh: ModelMesh; texture?: Texture | null; active: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const channels = ['uv', 'uv1', 'uv2', 'uv3'].filter(name => mesh.geometry.hasAttribute(name));
   const [channel, setChannel] = useState(channels[0] ?? '');
   const [showTexture, setShowTexture] = useState(false);
   const textureMatches = Boolean(texture && texture.channel === (channel === 'uv' ? 0 : +channel.slice(2)));
   useEffect(() => {
+    if (!active) return;
     const ctx = canvas.current?.getContext('2d');
     const uv = mesh.geometry.getAttribute(channel);
     if (!ctx || !uv) return;
@@ -73,9 +74,8 @@ function UvPreview({ mesh, texture }: { mesh: ModelMesh; texture?: Texture | nul
     const tile = size - 2 * inset;
     const index = mesh.geometry.getIndex();
     const cardinality = index?.count ?? uv.count;
+    const stride = Math.max(1, Math.ceil(cardinality / 300_000)) * 3;
     ctx.clearRect(0, 0, size, size);
-    ctx.save();
-    ctx.beginPath(); ctx.rect(inset, inset, tile, tile); ctx.clip();
     for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
       ctx.fillStyle = (x + y) % 2 ? '#263043' : '#202939';
       ctx.fillRect(inset + x * tile / 8, inset + y * tile / 8, tile / 8, tile / 8);
@@ -89,25 +89,40 @@ function UvPreview({ mesh, texture }: { mesh: ModelMesh; texture?: Texture | nul
         ctx.restore();
       }
     }
-    ctx.beginPath();
-    ctx.strokeStyle = showTexture ? '#e7f7ff' : '#8fbcff';
-    ctx.lineWidth = .55;
-    const stride = Math.max(1, Math.ceil(cardinality / 300_000)) * 3;
-    for (let offset = 0; offset + 2 < cardinality; offset += stride) {
-      for (let vertex = 0; vertex < 3; vertex++) {
-        const coordinate = index?.getX(offset + vertex) ?? offset + vertex;
-        const x = inset + uv.getX(coordinate) * tile;
-        const y = size - inset - uv.getY(coordinate) * tile;
-        if (vertex === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-    }
-    ctx.stroke();
-    ctx.restore();
     ctx.strokeStyle = '#586a86';
+    ctx.lineWidth = 1;
     ctx.strokeRect(inset, inset, tile, tile);
-  }, [mesh, channel, showTexture, texture, textureMatches]);
+    let offset = 0;
+    let frame = requestAnimationFrame(drawTriangles);
+    function drawTriangles() {
+      if (!ctx || !uv) return;
+      const endOfFrame = Math.min(cardinality, offset + stride * 2_048);
+      const deadline = performance.now() + 6;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(inset, inset, tile, tile); ctx.clip();
+      ctx.strokeStyle = showTexture ? '#e7f7ff' : '#8fbcff';
+      ctx.lineWidth = .55;
+      // A single path covering a dense UV map can block Canvas2D tessellation for seconds.
+      do {
+        const endOfBatch = Math.min(endOfFrame, offset + stride * 128);
+        ctx.beginPath();
+        for (; offset + 2 < cardinality && offset < endOfBatch; offset += stride) {
+          for (let vertex = 0; vertex < 3; vertex++) {
+            const coordinate = index?.getX(offset + vertex) ?? offset + vertex;
+            const x = inset + uv.getX(coordinate) * tile;
+            const y = size - inset - uv.getY(coordinate) * tile;
+            if (vertex === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.closePath();
+        }
+        ctx.stroke();
+      } while (offset + 2 < cardinality && offset < endOfFrame && performance.now() < deadline);
+      ctx.restore();
+      if (offset + 2 < cardinality) frame = requestAnimationFrame(drawTriangles);
+    }
+    return () => cancelAnimationFrame(frame);
+  }, [active, mesh, channel, showTexture, texture, textureMatches]);
   return <div className="model-uv">
     {channels.length ? <><div className="model-setting-heading"><strong>UV 展开</strong>
       <select aria-label="UV 通道" value={channel} onChange={event => setChannel(event.target.value)}>
@@ -129,10 +144,12 @@ function MeshControls({ scene, active, index, select }: { scene: ModelScene; act
   useEffect(() => {
     scene.selected = selected;
     scene.highlight = highlight && active;
-    return () => { scene.highlight = false; };
+    scene.requestRender();
+    return () => { scene.highlight = false; scene.requestRender(); };
   }, [scene, selected, highlight, active]);
   useEffect(() => {
     scene.meshes.forEach((mesh, row) => { mesh.visible = isolated ? row === index : !hidden.has(row); });
+    scene.requestRender();
   }, [scene, index, hidden, isolated]);
   useEffect(() => {
     if (active) document.querySelector('.model-object [aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
@@ -161,7 +178,7 @@ function MeshControls({ scene, active, index, select }: { scene: ModelScene; act
     </div>
     <label className="model-check"><input type="checkbox" checked={highlight} onChange={event => setHighlight(event.target.checked)} />高亮选中网格</label>
     <dl className="model-mesh-stats"><div><dt>顶点</dt><dd>{vertices.toLocaleString()}</dd></div><div><dt>三角面</dt><dd>{triangles.toLocaleString()}</dd></div></dl>
-    <UvPreview key={selected.uuid} mesh={selected} texture={(material as Surface).map} />
+    <UvPreview key={selected.uuid} mesh={selected} texture={(material as Surface).map} active={active} />
   </>;
 }
 
@@ -190,7 +207,8 @@ function MaterialControls({ scene, active, edited }: { scene: ModelScene; active
   const surface = scene.surfaces[index];
   useEffect(() => {
     scene.selectedSurface = active && highlight ? surface : undefined;
-    return () => { scene.selectedSurface = undefined; };
+    scene.requestRender();
+    return () => { scene.selectedSurface = undefined; scene.requestRender(); };
   }, [scene, surface, active, highlight]);
   if (!surface) return <p className="empty-note">模型没有材质。</p>;
   function change(update: (surface: Surface) => void) {
@@ -276,6 +294,7 @@ function LightControls({ targets }: { targets: ModelScene[] }) {
       stage.key.intensity = intensity; stage.setLightAngle(angle); stage.ambient.intensity = ambient;
       stage.scene.environmentIntensity = environment; stage.rotateEnvironment(rotation);
       stage.showEnvironment(background, canvasColor); stage.renderer.shadowMap.enabled = shadows;
+      stage.requestRender();
     }
   }, [targets, intensity, angle, ambient, environment, rotation, background, canvasColor, shadows, environmentRevision]);
   useEffect(() => {
@@ -389,6 +408,7 @@ export default function ModelPreview({ version, comparing, versions, onCompare, 
       stage.breakdown = isBreakdown ? breakdownPasses : [];
       stage.grid.visible = grid;
       stage.controls.autoRotate = rotating && (!synchronized || stage === main);
+      stage.requestRender();
     }
   }, [main, other, pass, isBreakdown, breakdownPasses, grid, rotating, synchronized]);
 
