@@ -43,12 +43,14 @@ function ModelCanvas({ version, ready, pick, children }: {
   const canvas = useRef<HTMLCanvasElement>(null);
   const press = useRef<{ x: number; y: number }>(null);
   const [status, setStatus] = useState('');
+  const [visiblePasses, setVisiblePasses] = useState<ModelPass[]>([]);
   useEffect(() => {
     const request = new AbortController();
     let scene: ModelScene | undefined;
     void loadModel(version, request.signal).then(({ object, clips }) => {
       if (request.signal.aborted || !canvas.current) return;
       scene = new ModelScene(canvas.current, object, clips, !version.mime.includes('gltf'));
+      scene.onBreakdownChange = setVisiblePasses;
       ready(scene);
       setStatus('ready');
     }).catch(cause => { if (!request.signal.aborted) setStatus(describeError(cause)); });
@@ -63,6 +65,7 @@ function ModelCanvas({ version, ready, pick, children }: {
         if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5) pick?.(event.clientX, event.clientY);
       }} />
     {status !== 'ready' && <p className={status ? 'error model-status' : 'model-status'} role={status ? 'alert' : 'status'}>{status || '正在读取 3D 模型…'}</p>}
+    {visiblePasses.length > 1 && <ChannelStrips active={visiblePasses} />}
     {children}
   </div>;
 }
@@ -632,7 +635,6 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
   const readyMain = useCallback((scene?: ModelScene) => setMain(scene), []);
   const readyOther = useCallback((scene?: ModelScene) => setOther(scene), []);
   const sentPictures = useRef(new Set<string>());
-  const activePasses = isBreakdown ? breakdownPasses : [];
   const targets = useMemo(() => [main, other].filter((scene): scene is ModelScene => Boolean(scene)), [main, other]);
 
   useEffect(() => {
@@ -740,7 +742,6 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
         <div className="model-pane">
           <ModelCanvas key={version.id} version={version} ready={readyMain} pick={pick}>
             {comparing && <span className="model-version">V{version.ordinal}</span>}
-            {activePasses.length > 1 && <ChannelStrips active={activePasses} />}
             {main && showStats && <TopologyStats scene={main} selected={meshIndex} />}
           </ModelCanvas>
           {main && main.clips.length > 0 && <AnimationControls key={version.id} scene={main} />}
@@ -748,7 +749,6 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
         {comparing && <div className="model-pane">
           <ModelCanvas key={comparing.id} version={comparing} ready={readyOther}>
             <span className="model-version">V{comparing.ordinal}</span>
-            {activePasses.length > 1 && <ChannelStrips active={activePasses} />}
           </ModelCanvas>
           {other && other.clips.length > 0 && <AnimationControls key={comparing.id} scene={other} />}
         </div>}

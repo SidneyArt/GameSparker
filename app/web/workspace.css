@@ -756,12 +756,12 @@
 .model-status.error { color: #ffd0bf; }
 .model-version { position: absolute; z-index: 1; inset: 9px auto auto 9px; border: 1px solid #63718a; border-radius: 4px;
   padding: 2px 7px; color: #f0f5fc; background: #202a3bd9; font-size: 11px; }
-.model-passes { position: absolute; inset: 0; pointer-events: none; translate: var(--model-slice-offset, 0%) 0; }
+.model-passes { position: absolute; inset: 0; pointer-events: none; translate: var(--model-slice-offset, -200%) 0; }
 .model-canvas-area:has(.model-passes) { overflow: hidden; }
 .model-slice { position: absolute; inset-block: 0; width: 1px; background: #dce8ff94; transform-origin: top left; transform: skewX(var(--model-slice-tilt)); }
 .model-slice span { position: absolute; top: 12px; left: -4px; white-space: nowrap; transform-origin: top left;
   transform: skewX(calc(0deg - var(--model-slice-tilt))) rotate(calc(90deg - var(--model-slice-tilt)));
-  color: #f0f5fc; font-size: 13px; font-weight: 600; line-height: 1.2; text-shadow: 0 1px 3px #18202e, 0 0 2px #18202e; }
+  color: #f0f5fc; font-size: 13px; font-weight: 400; letter-spacing: .06em; line-height: 1.2; text-shadow: 0 1px 3px #18202e, 0 0 2px #18202e; }
 .model-pane:has(.model-version) .model-slice span { top: 37px; }
 .model-viewport-actions { position: absolute; z-index: 3; inset: 12px auto auto 12px; display: grid; gap: 4px; }
 .workspace .model-viewport-actions .plain-icon { width: 32px; height: 32px; padding: 6px; color: white; background: #22293570; border-radius: 7px; }
