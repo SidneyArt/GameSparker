@@ -349,7 +349,7 @@ function LightControls({ targets }: { targets: ModelScene[] }) {
 
 // A bevel gives each edge and corner its own visible, clickable surface.
 const cubeHalf = 24;
-const cubeInset = 15;
+const cubeInset = 22;
 const cubeVertices: Vector3[] = [];
 for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
   cubeVertices.push(new Vector3(x * cubeHalf, y * cubeInset, z * cubeInset),
@@ -375,19 +375,37 @@ function cubeFacet(x: number, y: number, z: number) {
   vertices.sort((a, b) => angle(a) - angle(b));
   const light = y * .15 - x * .09 + z * .06 + .5;
   return { id: names.join('-'), label: names.map(name => views[name][0]).join('') + kind,
-    direction, vertices, normal, center, right, down, light, face: names.length === 1 };
+    direction, vertices, normal, center, right, down, light, rank: names.length, face: names.length === 1 };
 }
 
 const cubeFacets: ReturnType<typeof cubeFacet>[] = [];
 for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) {
   if (x || y || z) cubeFacets.push(cubeFacet(x, y, z));
 }
+cubeFacets.sort((a, b) => a.rank - b.rank);
+
+// The compass lies on the model's XZ plane just below the cube (SVG Y points down).
+const ringRadius = 39;
+const ringHeight = 29;
+function ringPoint(angle: number, radius: number, y = ringHeight) {
+  return new Vector3(Math.sin(angle) * radius, y, -Math.cos(angle) * radius);
+}
+const ringSegments = Array.from({ length: 48 }, (_, i) => {
+  const angle = Math.PI * i / 24;
+  const next = Math.PI * (i + 1) / 24;
+  const outer = ringPoint(angle, ringRadius);
+  const end = ringPoint(next, ringRadius);
+  return { surface: [outer, end, ringPoint(next, 34), ringPoint(angle, 34)].map(v => v.x + ',' + v.z).join(' '),
+    normal: ringPoint((angle + next) / 2, 1, 0),
+    rim: [outer, end, ringPoint(next, ringRadius, ringHeight + 2), ringPoint(angle, ringRadius, ringHeight + 2)] };
+});
+const bearings = ['N', 'E', 'S', 'W'].map((label, i) => ({ label, position: ringPoint(i * Math.PI / 2, 45) }));
 
 function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(): void }) {
   const cube = useRef<SVGSVGElement>(null);
-  const compass = useRef<HTMLDivElement>(null);
+  const compass = useRef<SVGSVGElement>(null);
   const suppressClick = useRef(false);
-  const gesture = useRef<{ id: number; x: number; y: number; orbit: Spherical; dragged: boolean } | null>(null);
+  const gesture = useRef<{ id: number; x: number; y: number; orbit: Spherical; dragged: boolean; ring: boolean; bearing: number } | null>(null);
   const { controls } = scene;
   useEffect(() => {
     let lastPitch: number, lastYaw: number;
@@ -401,13 +419,16 @@ function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(
       const horizontal = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
       const toward = new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
       const vertical = toward.clone().cross(horizontal);
+      const points = (vertices: Vector3[]) => vertices.map(v => v.dot(horizontal) + ',' + v.dot(vertical)).join(' ');
       cubeFacets.forEach((facet, index) => {
         const group = cube.current?.children[index];
         if (!group) return;
         const visible = facet.normal.dot(toward) > .001;
         group.setAttribute('display', visible ? 'inline' : 'none');
         if (!visible) return;
-        group.firstElementChild?.setAttribute('points', facet.vertices.map(v => v.dot(horizontal) + ',' + v.dot(vertical)).join(' '));
+        const outline = points(facet.vertices);
+        group.firstElementChild?.setAttribute('points', outline);
+        group.querySelector('.model-facet-hit')?.setAttribute('points', outline);
         if (facet.face) {
           const matrix = [facet.right.dot(horizontal), facet.right.dot(vertical), facet.down.dot(horizontal),
             facet.down.dot(vertical), facet.center.dot(horizontal), facet.center.dot(vertical)];
@@ -415,9 +436,21 @@ function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(
         }
       });
       if (compass.current) {
-        const flatten = .24 + .24 * Math.abs(Math.sin(pitch));
-        compass.current.style.transform = `scaleY(${flatten}) rotate(${yaw}rad)`;
-        compass.current.style.setProperty('--bearing-label', `rotate(${-yaw}rad) scaleY(${1 / flatten})`);
+        const [rims, surface, labels] = compass.current.children;
+        // All top segments share a plane. This same camera basis also flips the
+        // compass over when the camera passes underneath the model.
+        surface.setAttribute('transform', `matrix(${horizontal.x} ${vertical.x} ${horizontal.z} ${vertical.z} 0 ${ringHeight * vertical.y})`);
+        ringSegments.forEach((segment, i) => {
+          const visible = segment.normal.dot(toward) > 0;
+          rims.children[i].setAttribute('display', visible ? 'inline' : 'none');
+          if (visible) rims.children[i].setAttribute('points', points(segment.rim));
+        });
+        bearings.forEach(({ position }, i) => {
+          const farSide = position.x * toward.x + position.z * toward.z < -1;
+          labels.children[i].setAttribute('display', farSide && Math.abs(toward.y) < .12 ? 'none' : 'inline');
+          labels.children[i].setAttribute('x', String(position.dot(horizontal)));
+          labels.children[i].setAttribute('y', String(position.dot(vertical)));
+        });
       }
     }
     align();
@@ -428,6 +461,12 @@ function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(
   function aim(offset: Vector3) {
     scene.camera.position.copy(controls.target).add(offset);
     controls.update();
+  }
+  function ringBearing(x: number, y: number, orbit: Spherical) {
+    const bounds = compass.current!.getBoundingClientRect();
+    const dx = x - bounds.left - bounds.width / 2;
+    const dy = y - bounds.top - bounds.height / 2 - ringHeight * Math.sin(orbit.phi);
+    return Math.atan2(dy / Math.cos(orbit.phi), dx);
   }
   function pauseOrbit() {
     controls.autoRotate = false;
@@ -443,9 +482,12 @@ function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(
       if (!event.isPrimary || event.button !== 0) return;
       suppressClick.current = false;
       pauseOrbit();
-      gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: false,
-        orbit: new Spherical().setFromVector3(scene.camera.position.clone().sub(controls.target)) };
-      (event.target as Element).setPointerCapture(event.pointerId);
+      const orbit = new Spherical().setFromVector3(scene.camera.position.clone().sub(controls.target));
+      const target = event.target as Element;
+      const ring = !!compass.current?.contains(target);
+      gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: false, orbit, ring,
+        bearing: ring ? ringBearing(event.clientX, event.clientY, orbit) : 0 };
+      (ring ? event.currentTarget : target).setPointerCapture(event.pointerId);
     }}
     onPointerMove={event => {
       const start = gesture.current;
@@ -454,8 +496,12 @@ function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(
       if (!start.dragged && Math.hypot(dx, dy) < 4) return;
       start.dragged = true;
       const orbit = start.orbit.clone();
-      orbit.theta -= dx * .012;
-      orbit.phi = Math.max(0, Math.min(Math.PI, orbit.phi - dy * .012));
+      if (start.ring && Math.abs(Math.cos(orbit.phi)) > .15) {
+        orbit.theta += ringBearing(event.clientX, event.clientY, orbit) - start.bearing;
+      } else {
+        orbit.theta -= dx * .012;
+        if (!start.ring) orbit.phi = Math.max(0, Math.min(Math.PI, orbit.phi - dy * .012));
+      }
       aim(new Vector3().setFromSpherical(orbit.makeSafe()));
     }}
     onPointerUp={event => {
@@ -465,9 +511,11 @@ function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(
     }}
     onLostPointerCapture={() => { gesture.current = null; }}
     onPointerCancel={() => { gesture.current = null; }}>
-    <div className="model-orientation-ring" ref={compass} aria-hidden="true">
-      {['N', 'E', 'S', 'W'].map(bearing => <span key={bearing}>{bearing}</span>)}
-    </div>
+    <svg className="model-orientation-ring" ref={compass} viewBox="-50 -50 100 100" aria-hidden="true">
+      <g className="model-compass-rim">{ringSegments.map((_, i) => <polygon key={i} />)}</g>
+      <g className="model-compass-surface">{ringSegments.map((segment, i) => <polygon key={i} points={segment.surface} />)}</g>
+      <g>{bearings.map(({ label }) => <text key={label} textAnchor="middle" dy=".32em">{label}</text>)}</g>
+    </svg>
     <svg className="model-orientation-cube" ref={cube} viewBox="-40 -40 80 80">{cubeFacets.map(facet => {
       function snap() {
         pauseOrbit();
@@ -480,6 +528,7 @@ function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(
           if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); snap(); }
         }}>
         <polygon /><title>{facet.label}</title>
+        {!facet.face && <polygon className="model-facet-hit" />}
         {facet.face && <text textAnchor="middle" dy=".32em">{facet.id}</text>}
       </g>;
     })}</svg>
