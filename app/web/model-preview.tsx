@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import { Vector3 } from 'three';
 import type { Texture } from 'three';
@@ -362,8 +363,9 @@ function AnimationControls({ scene }: { scene: ModelScene }) {
   </div>;
 }
 
-export default function ModelPreview({ version, comparing, versions, onCompare, onExit, onPictures, save }: {
+export default function ModelPreview({ version, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, onPictures, save }: {
   version: Version; comparing: Version | null; versions: Version[]; onCompare(version: Version): void; onExit(): void;
+  inspector: HTMLElement | null; toolsVisible: boolean; showTools(): void;
   onPictures?(version: Version, views: string[]): void;
   save?(data: Blob, filename: string): Promise<void>;
 }) {
@@ -380,7 +382,6 @@ export default function ModelPreview({ version, comparing, versions, onCompare, 
   const [synchronized, setSynchronized] = useState(true);
   const [comparisonMode, setComparisonMode] = useState<'split' | 'overlay' | 'wipe'>('split');
   const [comparisonLevel, setComparisonLevel] = useState(50);
-  const [settingsOpen, setSettingsOpen] = useState(true);
   const [error, setError] = useState('');
   const [edited, setEdited] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -405,7 +406,7 @@ export default function ModelPreview({ version, comparing, versions, onCompare, 
     for (const stage of [main, other]) {
       if (!stage) continue;
       stage.pass = pass;
-      stage.breakdown = isBreakdown ? breakdownPasses : [];
+      stage.setBreakdown(isBreakdown ? breakdownPasses : []);
       stage.grid.visible = grid;
       stage.controls.autoRotate = rotating && (!synchronized || stage === main);
       stage.requestRender();
@@ -426,7 +427,7 @@ export default function ModelPreview({ version, comparing, versions, onCompare, 
 
   function camera(view: keyof typeof views) { for (const stage of targets) stage.resetCamera(new Vector3(...views[view][1])); }
   function pick(x: number, y: number) {
-    if (!settingsOpen || section !== 'meshes' || !main) return;
+    if (!toolsVisible || section !== 'meshes' || !main) return;
     const mesh = main.pick(x, y);
     if (mesh) setMeshIndex(main.meshes.indexOf(mesh));
   }
@@ -467,24 +468,7 @@ export default function ModelPreview({ version, comparing, versions, onCompare, 
       <button className="plain" aria-pressed={rotating} onClick={() => setRotating(!rotating)}>自动旋转</button>
       <button className="plain" disabled={!main} onClick={() => void snapshot()}><Icon name="image" />截图</button>
       </div>
-      <div className="model-toolbar-group model-toolbar-end">
-      {save && edited && <button className="primary" disabled={saving} onClick={() => void saveMaterialVersion()}>保存材质为新版本</button>}
-      <select className="edge" aria-label="对比版本" value={comparing?.id ?? ''} disabled={versions.length < 2} onChange={event => {
-        const next = versions.find(item => item.id === event.target.value);
-        if (next) onCompare(next); else onExit();
-      }}><option value="">对比版本</option>{versions.filter(item => item.id !== version.id).map(item => <option key={item.id} value={item.id}>V{item.ordinal}</option>)}</select>
-      {comparing && <>
-        <select aria-label="版本对比方式" value={comparisonMode} onChange={event => {
-          const mode = event.target.value as typeof comparisonMode;
-          setComparisonMode(mode);
-          if (mode !== 'split') setSynchronized(true);
-        }}><option value="split">并排</option><option value="overlay">叠加</option><option value="wipe">擦拭</option></select>
-        <button className="plain" disabled={comparisonMode !== 'split'} aria-pressed={synchronized} onClick={() => setSynchronized(!synchronized)}>同步视角</button>
-        {comparisonMode !== 'split' && <input type="range" aria-label={comparisonMode === 'overlay' ? '叠加透明度' : '擦拭分界线'}
-          min={0} max={100} value={comparisonLevel} onChange={event => setComparisonLevel(+event.target.value)} />}
-      </>}
-      <button className="plain-icon" aria-label="3D 查看器设置" title="3D 查看器设置" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}><Icon name="sidebarClose" /></button>
-      </div>
+      {!toolsVisible && <button className="plain edge" onClick={showTools}><Icon name="settings" />预览设置</button>}
     </div>
     {error && <p className="error model-inline-error" role="alert">{error}</p>}
     <div className="model-body">
@@ -509,7 +493,8 @@ export default function ModelPreview({ version, comparing, versions, onCompare, 
           event.currentTarget.setPointerCapture(event.pointerId); moveWipe(event);
         }} onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) moveWipe(event); }}><Icon name="split" /></div>}
       </div>
-      {main && <aside className="model-controls" aria-label="3D 查看器设置" hidden={!settingsOpen}>
+    </div>
+    {main && inspector && createPortal(<div className="model-controls" aria-label="3D 查看器设置">
         <div className="model-tabs" aria-label="3D 查看器面板">{sections.map(([key, label, icon]) => <button className="plain" key={key}
           aria-pressed={section === key} onClick={() => setSection(key)}><Icon name={icon} />{label}</button>)}</div>
         <div className="model-settings" hidden={section !== 'view'}>
@@ -517,7 +502,7 @@ export default function ModelPreview({ version, comparing, versions, onCompare, 
           <label className="field">显示通道<select aria-label="显示通道" value={pass} onChange={event => setPass(event.target.value as ModelPass)}>
             {passKeys.map(key => <option key={key} value={key}>{passes[key]}</option>)}</select></label>
           <label className="model-check model-breakdown-switch"><input type="checkbox" checked={isBreakdown}
-            onChange={event => setBreakdown(event.target.checked)} /><Icon name="split" />并列显示材质通道</label>
+            onChange={event => setBreakdown(event.target.checked)} /><Icon name="split" />材质通道斜切</label>
           {isBreakdown && <div className="model-pass-picker" aria-label="斜切通道">{passKeys.map(key => <label className="model-check" key={key}>
             <input type="checkbox" aria-label={passes[key]} checked={breakdownPasses.includes(key)}
               disabled={breakdownPasses.includes(key) ? breakdownPasses.length <= 2 : breakdownPasses.length >= 5}
@@ -525,13 +510,34 @@ export default function ModelPreview({ version, comparing, versions, onCompare, 
             {passes[key]}{breakdownPasses.includes(key) && <small aria-hidden="true">{breakdownPasses.indexOf(key) + 1}</small>}</label>)}</div>}
           <label className="model-check"><input type="checkbox" checked={reflections} disabled={isBreakdown || pass !== 'shaded'}
             onChange={event => setReflections(event.target.checked)} />屏幕空间反射</label>
+          {versions.length > 1 && <div className="model-compare-controls">
+            <label className="field">版本对比
+              <select aria-label="对比版本" value={comparing?.id ?? ''} onChange={event => {
+                const next = versions.find(item => item.id === event.target.value);
+                if (next) onCompare(next); else onExit();
+              }}><option value="">关闭对比</option>{versions.filter(item => item.id !== version.id).map(item =>
+                  <option key={item.id} value={item.id}>V{item.ordinal}</option>)}</select>
+            </label>
+            {comparing && <>
+              <select aria-label="版本对比方式" value={comparisonMode} onChange={event => {
+                const mode = event.target.value as typeof comparisonMode;
+                setComparisonMode(mode);
+                if (mode !== 'split') setSynchronized(true);
+              }}><option value="split">并排</option><option value="overlay">叠加</option><option value="wipe">擦拭</option></select>
+              <button className="plain" disabled={comparisonMode !== 'split'} aria-pressed={synchronized}
+                onClick={() => setSynchronized(!synchronized)}>同步视角</button>
+              {comparisonMode !== 'split' && <Slider label={comparisonMode === 'overlay' ? '叠加透明度' : '擦拭分界线'}
+                min={0} max={100} step={1} value={comparisonLevel} change={setComparisonLevel} />}
+            </>}
+          </div>}
         </div>
         <div className="model-settings" hidden={section !== 'meshes'}><MeshControls key={version.id} scene={main} index={meshIndex} select={setMeshIndex}
-          active={section === 'meshes' && settingsOpen} /></div>
+          active={section === 'meshes' && toolsVisible} /></div>
         <div className="model-settings" hidden={section !== 'materials'}><MaterialControls key={version.id} scene={main}
-          active={section === 'materials' && settingsOpen} edited={() => setEdited(true)} /></div>
+          active={section === 'materials' && toolsVisible} edited={() => setEdited(true)} />
+          {save && edited && <button className="primary" disabled={saving} onClick={() => void saveMaterialVersion()}>保存材质为新版本</button>}
+        </div>
         <div className="model-settings" hidden={section !== 'lighting'}><LightControls key={version.id} targets={targets} /></div>
-      </aside>}
-    </div>
+    </div>, inspector)}
   </div>;
 }

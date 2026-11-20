@@ -40,6 +40,8 @@ const paths = {
   list: 'M8 5h13 M8 12h13 M8 19h13 M3 5h.1 M3 12h.1 M3 19h.1',
   link: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
   check: 'm5 12 4 4L19 6',
+  copy: 'M8 8h13v13H8z M16 8V3H3v13h5',
+  edit: 'm4 16-1 5 5-1L21 7l-4-4L4 16z M14 6l4 4',
   refresh: 'M20 7a9 9 0 0 0-15-2L2 8 M2 2v6h6 M4 17a9 9 0 0 0 15 2l3-3 M16 16h6v6',
   square: 'M3 3h18v18H3z',
   play: 'M7 4l14 8-14 8z',

@@ -91,7 +91,7 @@
     .workspace .plain-icon[aria-pressed='true'],
     .directory-scope[data-active='true'] .icon, .workspace .tool-trigger[aria-expanded='true'],
     .workspace .tool-trigger[data-active='true'], .workspace .composer-trigger[data-emphasis='true'],
-    .composer-menu-check, .intro-symbol, .assistant-message header .icon, .run-status, .asset-info-title .plain-icon) { color: var(--blue); }
+    .composer-menu-check, .intro-symbol, .assistant-message header .icon, .asset-info-title .plain-icon) { color: var(--blue); }
   .workspace .agent-send { background: var(--action); color: #ffffff; }
   .workspace .agent-send:hover:not(:disabled) { background: var(--action-hover); }
   .workspace .agent-send:disabled { background: var(--surface); color: var(--muted); }

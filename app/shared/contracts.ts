@@ -217,6 +217,10 @@ export interface ReferenceSnapshot extends Reference {
 export interface TemporaryAnnotation { text: string; region: Region }
 export interface CandidateReference { runId: string; annotations: TemporaryAnnotation[] }
 
+export interface MarkdownExcerpt { text: string; startLine: number; endLine: number; truncated?: boolean }
+export interface MarkdownSelection extends Reference, MarkdownExcerpt {}
+export interface MarkdownQuote extends MarkdownSelection { filename: string; ordinal: number }
+
 export interface Conversation {
   id: string;
   title: string;
@@ -258,6 +262,7 @@ export interface AgentRun {
   status: JobStatus;
   prompt: string;
   references: ReferenceSnapshot[];
+  markdownQuote: MarkdownQuote | null;
   imageTask: ImageTask | null;
   imageGeneration: ImageGeneration | null;
   model: string | null;
@@ -266,4 +271,5 @@ export interface AgentRun {
   candidate: Candidate | null;
   error: string | null;
   createdAt: string;
+  updatedAt: string;
 }

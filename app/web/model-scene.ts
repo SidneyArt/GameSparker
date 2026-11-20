@@ -136,6 +136,8 @@ export class ModelScene {
   private observer: ResizeObserver;
   private frame?: number;
   private previous = 0;
+  private revealStart?: number;
+  private reveal = 1;
   private disposed = false;
   private readonly softwareRendering: boolean;
   private flipTextures: boolean;
@@ -256,6 +258,18 @@ export class ModelScene {
   private fitScale() { return 1 / Math.min(1, this.camera.aspect); }
 
   onPose(callback?: (pose: ModelPose) => void) { this.poseChanged = callback; }
+  setBreakdown(passes: ModelPass[]) {
+    if (passes.length > 1 && this.breakdown.length < 2 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.revealStart = undefined;
+      this.reveal = 0;
+      this.renderer.domElement.parentElement?.style.setProperty('--model-slice-offset', '-140%');
+    } else if (passes.length < 2) {
+      this.reveal = 1;
+      this.renderer.domElement.parentElement?.style.removeProperty('--model-slice-offset');
+    }
+    this.breakdown = passes;
+    this.requestRender();
+  }
   pose(): ModelPose {
     const offset = this.camera.position.clone().sub(this.controls.target);
     return { direction: offset.clone().normalize(), distance: offset.length() / (this.size * this.fitScale()),
@@ -593,18 +607,26 @@ export class ModelScene {
       const size = renderer.getSize(new THREE.Vector2());
       mask.slope.value = Math.tan(THREE.MathUtils.degToRad(breakdownTilt)) / this.camera.aspect;
       const overhang = Math.abs(mask.slope.value) / 2;
+      const offset = (this.reveal - 1) * (1 + 2 * overhang);
+      this.renderer.domElement.parentElement?.style.setProperty('--model-slice-offset', offset * 100 + '%');
       renderer.setScissorTest(true);
-      for (const [index, pass] of passes.entries()) {
-        const start = index / passes.length;
-        const end = (index + 1) / passes.length;
+      const paint = (pass: ModelPass, start: number, end: number) => {
         const left = Math.max(0, Math.floor((start - overhang) * size.x));
         const right = Math.min(size.x, Math.ceil((end + overhang) * size.x));
+        if (left >= right) return;
         renderer.setScissor(left, 0, right - left, size.y);
         renderer.clearStencil();
-        mask.start.value = index === 0 ? -1 - overhang : start;
-        mask.end.value = index === passes.length - 1 ? 2 + overhang : end;
+        mask.start.value = start;
+        mask.end.value = end;
         renderer.render(this.sliceScene, this.camera);
         this.renderModel(pass, true);
+      };
+      const sweepEdge = 1 + overhang + offset;
+      if (this.reveal < 1) paint(this.pass, sweepEdge, 2 + overhang);
+      for (const [index, pass] of passes.entries()) {
+        const start = index === 0 ? -1 - overhang : index / passes.length + offset;
+        const end = index === passes.length - 1 ? sweepEdge : (index + 1) / passes.length + offset;
+        paint(pass, start, end);
       }
     } finally {
       renderer.setScissorTest(false);
@@ -644,6 +666,12 @@ export class ModelScene {
       if (time % 100 < Math.max(delta * 1000, 1)) this.animationChanged?.(this.action.time);
     }
     this.controls.update(delta);
+    if (this.reveal < 1) {
+      this.revealStart ??= time;
+      const remaining = Math.max(0, 1 - (time - this.revealStart) / 480);
+      this.reveal = 1 - remaining ** 3;
+      if (this.reveal < 1) this.requestRender();
+    }
     this.render();
     if (this.controls.autoRotate || (this.action && !this.action.paused)) this.requestRender();
     if (this.frame === undefined) this.previous = 0;

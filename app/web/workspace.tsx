@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { Asset, Comment, Gallery, ImportedPackage, PackagePlan, Project, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
+import type { Asset, Comment, Gallery, ImportedPackage, MarkdownExcerpt, MarkdownQuote, PackagePlan, Project, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, mediaAccept, mediaKind, mimeNames } from '../shared/media.ts';
 import type { SemanticKind } from '../shared/media.ts';
@@ -77,11 +77,13 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const [large, setLarge] = useState(false);
   const [previewFromReview, setPreviewFromReview] = useState(false);
   const [compare, setCompare] = useState<Version | null>(null);
-  const [tab, setTab] = useState<'info' | 'comments' | 'versions'>('info');
+  const [tab, setTab] = useState<'info' | 'comments' | 'versions' | 'preview'>('info');
+  const [previewInspector, setPreviewInspector] = useState<HTMLDivElement | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   const [region, setRegion] = useState<Region | null>(null);
   const [feedback, setFeedback] = useState('');
   const [refs, setRefs] = useState<ComposerReference[]>([]);
+  const [markdownQuote, setMarkdownQuote] = useState<MarkdownQuote>();
   const [suggestion, suggest] = useState<ComposerSuggestion>();
   const [collapseAgent, toggleAgent] = useState(false);
   const [collapseDetail, toggleDetail] = useState(false);
@@ -134,8 +136,9 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const detailsDocked = view !== 'delivery' && !detailCompact && !collapseDetail;
   const detailsVisible = view !== 'delivery' && (detailCompact ? detailsDrawer : detailsDocked);
   const directoryCanDock = !directoryCompact && !(detailsDocked && directoryCrowded);
-  const directoryDocked = isLibrary && directoryCanDock && !directoryCollapsed;
-  const directoryVisible = isLibrary && (directoryDocked || directoryDrawer);
+  const directoryInline = isLibrary && directoryCanDock;
+  const directoryDocked = directoryInline && !directoryCollapsed;
+  const directoryVisible = directoryDocked || (isLibrary && !directoryCanDock && directoryDrawer);
   const maxAgent = fitWidth(viewportWidth - 832, 280, 640);
   const agentSize = fitWidth(agentWidth || (wide ? 360 : viewportWidth < 1440 ? 300 : 320), 280, maxAgent);
   const panelBudget = viewportWidth - 52 - (agentDocked ? agentSize : 0) - 320;
@@ -151,6 +154,11 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const versionPath = version && `${assetPath}/versions/${version.id}`;
   const readOnly = Boolean(trial && trial.state !== 'active');
   const editable = project.role === 'owner' && !readOnly;
+  const previewKind = view === 'assets' && large && version ? mediaKind(version.mime) : undefined;
+  const canTrim = (previewKind === 'audio' || previewKind === 'video') && editable && version?.id === asset?.latest.id;
+  const previewTabTitle = previewKind === 'model' ? '预览' : previewKind === 'markdown' ? '大纲' : canTrim ? '剪辑' : undefined;
+  const detailTab = tab === 'preview' && !previewTabTitle ? 'info' : tab;
+  const previewToolsVisible = detailTab === 'preview' && detailsVisible;
   const tagPickerOpen = editable && Boolean(asset && tagPickerAsset === asset.id);
   const availableTags = tagPickerOpen && asset ? gallery.tags.filter(tag => !asset.tags.some(item => item.id === tag.id)) : [];
   const lastTag = asset?.tags.at(-1);
@@ -169,6 +177,9 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     void refresh().catch(cause => setError(describeError(cause)));
   }, [prefix]);
   useEffect(() => desktop?.onAssetSaved(filename => setNotice(`已保存 ${filename}`)), []);
+  useEffect(() => {
+    if (directoryCanDock) setDirectoryDrawer(false);
+  }, [directoryCanDock]);
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => void refresh().catch(cause => setError(describeError(cause))), 1200);
@@ -210,6 +221,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     if (detailCompact) { setDetailsDrawer(true); setDirectoryDrawer(false); setAgentDrawer(false); }
   }
   function closeDetails() { toggleDetail(true); setDetailsDrawer(false); }
+  function showPreviewTools() { setTab('preview'); showDetails(); }
   function collapseDirectory() {
     setDirectoryWidth(loadWidth('directory'));
     setDirectoryDrawer(false);
@@ -238,9 +250,14 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   }
   function open(ref: Reference, preview = true, details: typeof tab = 'info', revealDetails = true) {
     if (view === 'reviews') { setPreviewFromReview(true); setReviewFocus(ref.versionId); }
-    if (preview && assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
+    if (preview) {
+      if (assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
+      setDirectoryDrawer(false);
+    }
     if (ref.assetId !== selection?.assetId) setTagPickerAsset(undefined);
-    setView('assets'); setLarge(preview); setTab(details); select(ref);
+    const kind = mediaKind(gallery.assets.find(item => item.id === ref.assetId)?.latest.mime ?? '');
+    setView('assets'); setLarge(preview); select(ref);
+    setTab(preview && details === 'info' && (kind === 'model' || kind === 'markdown') ? 'preview' : details);
     if (!revealDetails) return;
     if (!detailCompact || !preview || details !== 'info') showDetails();
     else setDetailsDrawer(false);
@@ -250,7 +267,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     open({ assetId: item.id, versionId: item.latest.id }, preview, 'info', false);
   }
   function closePreview() {
-    setLarge(false); setCompare(null); setHighlight(null);
+    setLarge(false); setCompare(null); setHighlight(null); setDirectoryDrawer(false);
     if (previewFromReview) { setView('reviews'); setPreviewFromReview(false); }
   }
   useLayoutEffect(() => {
@@ -296,6 +313,11 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     });
   }
   function attachRef(ref: Reference) { return attachReferences([ref]); }
+  function attachMarkdown(excerpt: MarkdownExcerpt) {
+    if (!selection || !version || !editable) return;
+    setMarkdownQuote({ ...selection, ...excerpt, filename: version.filename, ordinal: version.ordinal });
+    showAgent(); setHistory(false);
+  }
   const isImage = version && mediaKind(version.mime) === 'image';
   const selected = asset && version && selection && imageMimes.includes(version.mime) ? { ...selection, name: asset.name, ordinal: version.ordinal, preview: version.fileUrl, count: comments.length } : null;
 
@@ -412,6 +434,13 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     });
     await refresh();
     setCompare(null);
+    open(ref, true, 'versions', false);
+  }
+
+  async function saveTrimmedVersion(start: number, end: number, trimId: string) {
+    if (!versionPath || !canTrim) return;
+    const ref = await api<Reference>(versionPath + '/trim', json('POST', { operationId: trimId, start, end }));
+    await refresh();
     open(ref, true, 'versions', false);
   }
 
@@ -550,7 +579,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const showBackdrop = otherDrawerVisible || (detailCompact && detailsVisible);
   const shellClasses = ['workspace', trial && 'trial-workspace',
     agentDocked && 'agent-docked', agentVisible && 'agent-visible', detailsDocked && 'details-docked',
-    detailsVisible && 'details-visible', directoryDocked && 'directory-docked', directoryVisible && 'directory-visible',
+    detailsVisible && 'details-visible', directoryInline && 'directory-inline', directoryDocked && 'directory-docked', directoryVisible && 'directory-visible',
     resizing && 'panel-resizing'].filter(Boolean).join(' ');
   const notices = <>
     {error && !packageImport && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
@@ -629,11 +658,13 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           }} />
       </nav>
     </header>
-    <AgentPanel project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision} references={refs} selected={selected} onReference={attachRef}
+    <AgentPanel project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision} references={refs} markdownQuote={markdownQuote}
+      selected={selected} onReference={attachRef}
       hidden={!agentVisible} history={history} setHistory={setHistory} readOnly={readOnly} trial={Boolean(trial)}
       resizer={agentDocked && <PanelResize side="agent" width={agentSize} min={280} max={maxAgent}
         update={setAgentWidth} commit={width => storeWidth('agent', width)} onDragging={setResizing} />}
-      onRemove={id => setRefs(items => items.filter(item => item.versionId !== id))} onInspect={ref => open(ref, true, 'comments')}
+      onRemove={id => setRefs(items => items.filter(item => item.versionId !== id))}
+      onRemoveMarkdownQuote={quote => setMarkdownQuote(current => current === quote ? undefined : current)} onInspect={ref => open(ref, true, 'comments')}
       onSaved={ref => { void refresh().then(() => open(ref, true, 'versions')); }} folder={folder ?? ''} suggestion={suggestion}
       onWorkspaceAction={action => {
         if (action.type === 'openAsset') open(action.reference, true, action.tab);
@@ -678,7 +709,10 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           }}
           onRestoreVersion={editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
           : <MediaPreview key={version.id} version={version} comparing={compare} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
+            inspector={previewInspector} toolsVisible={previewToolsVisible} showTools={showPreviewTools}
             saveMarkdown={editable && version.id === asset.latest.id ? source => saveEditedVersion(new Blob([source]), version.filename) : undefined}
+            onMarkdownSelection={editable ? attachMarkdown : undefined}
+            saveTrim={canTrim ? saveTrimmedVersion : undefined}
             saveModel={editable && version.id === asset.latest.id ? saveEditedVersion : undefined}
             onModelPictures={editable ? (item, views) => { void saveModelPictures(item.fileUrl, views).catch(() => {}); } : undefined} />}
       </> : <p className="empty-note" role="status">正在加载素材…</p>
@@ -722,10 +756,14 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       {view === 'reviews' ? <div className="review-detail-target" ref={setReviewDetail} />
         : selections.length > 1 ? <p className="empty-note">已选择 {selections.length} 项素材。</p>
         : !asset || !version ? <p className="empty-note">选中素材查看详情。</p> : <>
-        <nav className="detail-tabs" aria-label="资源详情页签">{(['info', 'comments', 'versions'] as const).map((item, index) => <button key={item}
-          aria-pressed={tab === item} data-active={tab === item} onClick={() => setTab(item)}>{['信息', '批注', '版本'][index]}</button>)}</nav>
-        <div className="detail-scroll" key={tab}>
-          {tab === 'info' && <>
+        <nav className="detail-tabs" aria-label="资源详情页签">
+          {([['info', '信息'], ['comments', '批注'], ['versions', '版本'], ['preview', previewTabTitle]] as const).map(([item, label]) => label &&
+            <button key={item} type="button" aria-pressed={detailTab === item} data-active={detailTab === item}
+              onClick={() => setTab(item)}>{label}</button>)}
+        </nav>
+        {previewTabTitle && <div className="inspector-format" hidden={detailTab !== 'preview'} ref={setPreviewInspector} />}
+        {detailTab !== 'preview' && <div className="detail-scroll" key={detailTab}>
+          {detailTab === 'info' && <>
             {!large && <button className="detail-preview" aria-label={isImage ? '打开大图预览' : '打开素材预览'}
               onClick={() => selection && open(selection)}><MediaThumbnail version={version} alt={asset.name} /></button>}
             {palette.length > 0 && <div className="palette" aria-label="素材主色"><small>主色</small>{palette.map(color =>
@@ -780,7 +818,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
               {selected && editable && <button className="outline-control" onClick={() => void attachRef(selected)}>引用给 Agent</button>}
             </details>
           </>}
-          {tab === 'comments' && <>
+          {detailTab === 'comments' && <>
             <h3>{asset.name}</h3><p className="muted">{versionLabel(version)} · {comments.length} 条批注</p>
             {comments.map(comment => <div key={comment.id} ref={highlight === comment.id ? reviewRow : undefined} className="comment" data-active={highlight === comment.id}
               onPointerEnter={() => comment.region && setHighlight(comment.id)} onPointerLeave={() => setHighlight(null)}>
@@ -795,7 +833,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
               {region && <button onClick={() => setRegion(null)}>取消框选</button>}
             </div>}
           </>}
-          {tab === 'versions' && <>
+          {detailTab === 'versions' && <>
             <h3>{asset.name}</h3>
             {version.source && <p className="muted" title={version.source.versionId}>来自交付包 · 源版本 {version.source.versionId.slice(0, 8)}</p>}
             {editable && <button disabled={busy} onClick={() => versionInput.current?.click()}>导入更新草稿</button>}
@@ -805,7 +843,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
                 {editable && <button disabled={busy} onClick={() => restoreVersion(item.id)}>恢复为草稿</button>}</div>}
             </div>)}</div>
           </>}
-        </div>
+        </div>}
         <footer className="detail-actions">
           {version.reviewState ? <button onClick={() => showReview(version.id)}>查看评审</button>
             : canConfirm && <button onClick={openReview}>送审</button>}

@@ -3,15 +3,16 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type pg from 'pg';
-import type { AgentRun, Candidate, CandidateReference, CodexPreferences, Conversation, ImageGeneration, ImageTask, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
+import type { AgentRun, Candidate, CandidateReference, CodexPreferences, Conversation, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
+import { mediaKind } from '../shared/media.ts';
 import { AppError } from './config.ts';
 import type { Config } from './config.ts';
 import type { Executor } from './database.ts';
 import { transaction } from './database.ts';
-import { projectAssetCount, saveImage, snapshotReferences } from './library.ts';
+import { loadVersion, projectAssetCount, saveImage, snapshotReferences } from './library.ts';
 import { originalImageName, sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
-import { AgentStage, stageSize, turnPrompt, workspaceInstructions } from './agent-stage.ts';
+import { AgentStage, markdownQuoteContext, stageSize, turnPrompt, workspaceInstructions } from './agent-stage.ts';
 import { connectionRevision } from './agent-settings.ts';
 import type { AgentSettings } from './agent-settings.ts';
 import { CodexRuntime } from './codex-runtime.ts';
@@ -23,9 +24,9 @@ import type { ModelCallKind } from './trial-budget.ts';
 
 const localReferenceLimit = '所选模型每轮支持一张原图引用。';
 const conversationFields = 'id,title,runner,codex_model AS "codexModel",codex_preferences AS "codexPreferences",draft,archived,updated_at AS "updatedAt"';
-const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.references_snapshot AS references,
+const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.references_snapshot AS references,r.markdown_quote AS "markdownQuote",
   r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,
-  r.answer,r.tools,r.candidate,r.error,r.created_at AS "createdAt"`;
+  r.answer,r.tools,r.candidate,r.error,r.created_at AS "createdAt",r.updated_at AS "updatedAt"`;
 
 export async function listConversations(db: Executor, projectId: string, login: string) {
   return (await db.query<Conversation>(`SELECT ${conversationFields} FROM conversations WHERE project_id=$1 AND login=$2 ORDER BY updated_at DESC`, [projectId, login])).rows;
@@ -64,15 +65,16 @@ export async function getRun(db: Executor, projectId: string, login: string, id:
 
 export async function enqueueRun(pool: pg.Pool, projectId: string, login: string, conversationId: string, id: string,
   prompt: string, references: Reference[], imageTask: ImageTask | undefined, config: Config, settings: AgentSettings,
-  candidateReference?: CandidateReference) {
+  candidateReference?: CandidateReference, markdownSelection?: MarkdownSelection) {
   return transaction(pool, async db => {
     if (config.trial) await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
     const conversation = (await db.query<Conversation>(`SELECT ${conversationFields} FROM conversations WHERE id=$1 AND login=$2 AND project_id=$3 FOR UPDATE`,
       [conversationId, login, projectId])).rows[0];
     if (!conversation) throw new AppError(404, '找不到该会话。');
     if (conversation.archived) throw new AppError(409, '请先恢复会话。');
-    const replay = (await db.query<{ conversation_id: string; prompt: string; references_snapshot: ReferenceSnapshot[]; image_task: ImageTask | null }>(
-      'SELECT conversation_id,prompt,references_snapshot,image_task FROM agent_runs WHERE id=$1', [id])).rows[0];
+    const replay = (await db.query<{ conversation_id: string; prompt: string; references_snapshot: ReferenceSnapshot[]; image_task: ImageTask | null;
+      markdown_quote: MarkdownQuote | null }>(
+      'SELECT conversation_id,prompt,references_snapshot,image_task,markdown_quote FROM agent_runs WHERE id=$1', [id])).rows[0];
     if (replay) {
       const previous = replay.references_snapshot.filter(ref => !ref.candidateRunId).map(({ assetId, versionId }) => ({ assetId, versionId }));
       const candidate = replay.references_snapshot.find(ref => ref.candidateRunId);
@@ -80,7 +82,9 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
         isDeepStrictEqual(candidate?.comments.map(({ text, region }) => ({ text, region })), candidateReference?.annotations);
       const sameTask = replay.image_task?.template === imageTask?.template && replay.image_task?.mode === imageTask?.mode
         && replay.image_task?.backend === imageTask?.backend;
-      if (replay.conversation_id !== conversationId || replay.prompt !== prompt || !isDeepStrictEqual(previous, references) || !sameTask || !sameCandidate) {
+      const { filename: _filename, ordinal: _ordinal, ...previousSelection } = replay.markdown_quote ?? {};
+      const sameQuote = isDeepStrictEqual(replay.markdown_quote ? previousSelection : undefined, markdownSelection);
+      if (replay.conversation_id !== conversationId || replay.prompt !== prompt || !isDeepStrictEqual(previous, references) || !sameTask || !sameCandidate || !sameQuote) {
         throw new AppError(409, '任务编号已使用。');
       }
       return getRun(db, projectId, login, id);
@@ -120,11 +124,17 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
         })),
       });
     }
+    let markdownQuote: MarkdownQuote | undefined;
+    if (markdownSelection) {
+      const { version } = await loadVersion(db, projectId, markdownSelection);
+      if (mediaKind(version.mime) !== 'markdown') throw new AppError(400, '只能引用 Markdown 文档中的文字。');
+      markdownQuote = { ...markdownSelection, filename: version.filename, ordinal: version.ordinal };
+    }
     const stageBytes = config.trial ? await reserveTrialRun(db, projectId, snapshot) : 0;
     await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes,
-      requested_model,requested_codex_preferences,requested_connection) VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10)`,
+      requested_model,requested_codex_preferences,requested_connection,markdown_quote) VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11)`,
     [id, conversationId, conversation.runner, prompt, JSON.stringify(snapshot), imageTask, stageBytes, conversation.codexModel,
-      conversation.codexPreferences, model ? connectionRevision(model) : null]);
+      conversation.codexPreferences, model ? connectionRevision(model) : null, markdownQuote]);
     await db.query("UPDATE conversations SET draft='',title=(CASE WHEN title='新会话' THEN $2 ELSE title END),updated_at=now() WHERE id=$1",
       [conversationId, [...prompt].slice(0, 24).join('')]);
     return getRun(db, projectId, login, id);
@@ -281,7 +291,8 @@ export class AgentWorker {
       };
       const originalUrl = `/api/projects/${item.projectId}/runs/${item.id}/original`;
       if (item.imageTask) {
-        await runImageTask(this.config, item.imageTask, item.prompt, stage, originalUrl, signal, sink, async image => {
+        const prompt = item.markdownQuote ? markdownQuoteContext(item.markdownQuote) + '本轮需求：' + item.prompt : item.prompt;
+        await runImageTask(this.config, item.imageTask, prompt, stage, originalUrl, signal, sink, async image => {
           await this.db.query("UPDATE agent_runs SET image_generation=$2,model=$3 WHERE id=$1 AND state='running'", [item.id, image, image.model]);
         }, charge);
       } else {
@@ -306,15 +317,15 @@ export class AgentWorker {
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, model.model]);
           const compatible = item.piConnection ? item.piConnection === revision : !custom;
           const transcript = compatible ? item.piSession : null;
-          const prompt = turnPrompt(item.prompt, item.references, assetCount, transcript ? transfer : history(recent));
+          const prompt = turnPrompt(item.prompt, item.references, assetCount, transcript ? transfer : history(recent), item.markdownQuote);
           piSession = await runPi(model, stage, prompt, signal, sink, tools, instructions, transcript, charge);
         } else if (item.runner === 'codex') {
           if (!this.config.codexChat) throw new AppError(503, '当前工作区未启用 Codex。');
           const result = await this.codex.run({
             directory: join(this.config.dataDir, 'agent-sessions', item.conversationId), stage,
             threadId: item.codexThread, model: item.requestedModel, preferences: item.requestedCodexPreferences, signal, sink, tools, instructions,
-            text: turnPrompt(item.prompt, item.references, assetCount, history(recent)),
-            resumeText: turnPrompt(item.prompt, item.references, assetCount, transfer),
+            text: turnPrompt(item.prompt, item.references, assetCount, history(recent), item.markdownQuote),
+            resumeText: turnPrompt(item.prompt, item.references, assetCount, transfer, item.markdownQuote),
             rememberThread: async id => {
               await this.db.query('UPDATE conversations SET codex_thread=$2 WHERE id=$1', [item.conversationId, id]);
             },

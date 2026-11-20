@@ -389,8 +389,10 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
     }}>{Object.entries(sizeFields).map(([name, label]) => <label key={name}>{label}<input type="number" min="1" max="32768" name={name}
       placeholder="不限" key={filters.size[name as keyof typeof sizeFields] ?? 'all'}
       defaultValue={filters.size[name as keyof typeof sizeFields]} /></label>)}<button type="submit" className="primary">应用</button></form>;
-    return <div className="filter-options">{Object.entries({ '': '不限', ...choices[key] }).map(([value, label]) =>
-      <button key={value} type="button" data-active={filters[key] === value} onClick={() => { onFilters({ ...filters, [key]: value }); close(); }}>{label}</button>
+    return <div className="filter-options filter-choice-options">{Object.entries({ '': '不限', ...choices[key] }).map(([value, label]) =>
+      <button key={value} type="button" aria-pressed={filters[key] === value} onClick={() => { onFilters({ ...filters, [key]: value }); close(); }}>
+        <span>{label}</span>{filters[key] === value && <Icon name="check" />}
+      </button>
     )}</div>;
   }
 
