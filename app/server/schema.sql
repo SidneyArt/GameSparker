@@ -187,6 +187,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_active_run_per_conversation ON agent_runs(
   WHERE state IN ('queued', 'running');
 
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_task jsonb;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS markdown_quote jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_generation jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_model text;

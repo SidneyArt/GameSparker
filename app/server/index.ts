@@ -22,6 +22,7 @@ import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-tas
 import { addComment, commentsFor, createProject, folderPath, gallery, identifier, importAssetPackage, loadVersion, projectsFor,
   recordFolders, regionSchema, replaceTags, saveAsset, saveImage, setAssetTag, updateAsset, versionsFor } from './library.ts';
 import { readByteRange } from './media.ts';
+import { trimMedia } from './media-trim.ts';
 import { checkModel, listModels } from './model.ts';
 import { listReviews, publishVersion, reviewAction } from './reviews.ts';
 import { checkEmbedding, SemanticSearch } from './semantic-search.ts';
@@ -30,7 +31,7 @@ import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, 
 import { trialPackageBytes, trialStatus, trialUploadBytes } from './trial-budget.ts';
 import { exampleProjectName } from '../shared/contracts.ts';
 import type { Capabilities, Capability, Role, Setup } from '../shared/contracts.ts';
-import { asepriteMime, imageMimes, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
+import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 
 const defaults = readConfig(process.env);
 const agentSettings = new AgentSettings(defaults);
@@ -310,6 +311,19 @@ app.post(path + '/versions', { bodyLimit: uploadLimit }, async (request, reply) 
   return reply.code(201).send(await saveAsset(db, files, { ...input, projectId: id, actor: request.login, bytes: request.body, base, autoTag: Boolean(config.vision) }));
 });
 app.get(path + '/versions', async request => versionsFor(db, (await project(request)).id, idParam(request, 'assetId')));
+app.post(versionPath + '/trim', async (request, reply) => {
+  const { id } = await project(request, 'owner');
+  const base = reference.parse(request.params);
+  const { operationId, start, end } = z.object({
+    operationId: identifier,
+    start: z.number().min(0), end: z.number().positive(),
+  }).refine(range => hasMinimumClipDuration(range.start, range.end), '剪辑片段至少需要 0.05 秒。').parse(request.body);
+  const { version } = await loadVersion(db, id, base);
+  const bytes = await trimMedia(files.path(version.sha256), version.mime, start, end, uploadLimit);
+  const note = '快速剪辑 ' + start.toFixed(3) + '–' + end.toFixed(3) + ' 秒';
+  return reply.code(201).send(await saveAsset(db, files, { projectId: id, actor: request.login, operationId,
+    filename: version.filename, folder: '', bytes, base, note }));
+});
 app.get(versionPath + '/file', async (request, reply) => {
   const { id } = await project(request);
   const { version } = await loadVersion(db, id, reference.parse(request.params));
@@ -459,6 +473,11 @@ app.post(versionPath + '/review', async request => {
 });
 
 const conversations = '/api/projects/:projectId/conversations';
+const markdownLine = z.number().int().min(1).max(maxMarkdownBytes + 1);
+const markdownSelection = reference.extend({
+  text: z.string().max(maxMarkdownQuoteChars).refine(value => Boolean(value.trim()) && !value.includes('\u0000'), 'Markdown 摘录为空或格式无效。'),
+  startLine: markdownLine, endLine: markdownLine, truncated: z.literal(true).optional(),
+}).refine(value => value.endLine >= value.startLine, 'Markdown 摘录的行号无效。');
 app.get(conversations, async request => listConversations(db, (await project(request)).id, request.login));
 app.post(conversations, async request => {
   const { id } = await project(request, 'owner');
@@ -477,10 +496,10 @@ app.post(conversations + '/:conversationId/runs', async (request, reply) => {
   const candidateReference = z.object({ runId: identifier, annotations: z.array(z.object({ text: text(1000), region: regionSchema })).min(1).max(12) });
   const input = z.object({
     id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional(),
-    candidateReference: candidateReference.optional(),
+    candidateReference: candidateReference.optional(), markdownSelection: markdownSelection.optional(),
   }).parse(request.body);
   return reply.code(202).send(await enqueueRun(db, id, request.login, idParam(request, 'conversationId'), input.id, input.prompt,
-    input.references, input.imageTask, config, agentSettings, input.candidateReference));
+    input.references, input.imageTask, config, agentSettings, input.candidateReference, input.markdownSelection));
 });
 const runPath = '/api/projects/:projectId/runs/:runId';
 app.get(runPath, async request => getRun(db, (await project(request)).id, request.login, idParam(request, 'runId')));

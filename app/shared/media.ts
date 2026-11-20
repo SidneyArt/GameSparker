@@ -22,7 +22,9 @@ export const mediaKind = (mime: string): MediaKind | undefined => Object.hasOwn(
 export const asepriteMime = mediaFormats.aseprite[1];
 export const imageMimes = Object.entries(kinds).filter(([mime, kind]) => kind === 'image' && mime !== asepriteMime).map(([mime]) => mime);
 export const maxMarkdownBytes = 2 * 1024 ** 2;
+export const maxMarkdownQuoteChars = 6_000;
 export const maxSearchImageBytes = 4 * 1024 ** 2;
+export const hasMinimumClipDuration = (start: number, end: number) => end - start + 1e-7 >= .05;
 export type SemanticKind = 'all' | MediaKind;
 export interface SemanticResult {
   hits: { assetId: string; versionId: string; score: number }[];

@@ -1,14 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { iconTemplate } from '../shared/contracts.ts';
-import type { AgentRun, Capabilities, CodexPreferences, Conversation, ImageTask, Project, Reference, Runner, WorkspaceAction } from '../shared/contracts.ts';
+import type { AgentRun, Capabilities, CodexPreferences, Conversation, ImageTask, MarkdownQuote, Project, Reference, Runner, WorkspaceAction } from '../shared/contracts.ts';
 import { api, describeError, json, operationId } from './api.ts';
-import { Brand } from './brand.tsx';
+import { AgentCopy } from './agent-copy.tsx';
 import { CandidatePreviewDialog } from './candidate-preview.tsx';
 import type { CandidatePreview } from './candidate-preview.tsx';
 import { effortNames } from './agent-settings.tsx';
 import { ComposerMenu } from './composer-menu.tsx';
 import { Icon } from './workspace-chrome.tsx';
+import './agent-panel.css';
+
+const AgentMarkdown = lazy(() => import('./agent-markdown.tsx'));
 
 export interface ComposerReference extends Reference { name: string; ordinal: number; preview: string; count: number }
 export interface ComposerSuggestion { id: string; text?: string; templateMode?: ImageTask['mode'] }
@@ -18,9 +21,11 @@ interface Props {
   defaultRunner: Runner;
   capabilitiesRevision: number;
   references: ComposerReference[];
+  markdownQuote?: MarkdownQuote;
   selected: ComposerReference | null;
   onReference(ref: ComposerReference): void;
   onRemove(versionId: string): void;
+  onRemoveMarkdownQuote(quote: MarkdownQuote): void;
   onInspect(ref: Reference): void;
   onSaved(ref: Reference): void;
   onWorkspaceAction(action: WorkspaceAction): void;
@@ -39,12 +44,44 @@ const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
 const runnerNames: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '内置 Agent', codex: 'Codex' };
 const imageBackends = { codex: 'Codex Image', local: 'Stable Diffusion v1.5' };
 const speedNames: Record<string, string> = { fast: '快速', priority: '快速', ultrafast: '极速' };
+const quoteLines = (quote: MarkdownQuote) => quote.startLine === quote.endLine
+  ? `第 ${quote.startLine} 行` : `第 ${quote.startLine} 至 ${quote.endLine} 行`;
+const toolNames: Readonly<Record<string, string>> = {
+  find_assets: '查找素材', get_asset_version: '读取素材版本', list_comments: '读取批注',
+  run_action: '处理素材', validate_candidate: '验证候选', generate_image: '生成图像', open_asset: '打开素材',
+};
+function RunActivity({ run }: { run: AgentRun }) {
+  const [clock, setClock] = useState(Date.now);
+  const running = active(run);
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
+  const ended = running ? clock : Date.parse(run.updatedAt || run.createdAt);
+  const seconds = Math.max(0, Math.floor((ended - Date.parse(run.createdAt)) / 1000));
+  const elapsed = (seconds >= 60 ? Math.floor(seconds / 60) + ' 分 ' : '') + seconds % 60 + ' 秒';
+  const status = run.status === 'queued' ? '排队中' : run.status === 'running' ? '正在处理'
+    : run.status === 'cancelled' ? '已停止' : run.status === 'failed' ? '处理失败' : '本轮已完成';
+  const tools = run.tools.filter(tool => tool.phase === 'started').length || run.tools.length;
+  const label = <><span className="agent-activity-dot" data-running={running} /><strong>{status}</strong><small>{elapsed}</small></>;
+  if (!tools) return <div className="agent-activity-line">{label}</div>;
+  return <details className="agent-activity">
+    <summary>{label}<span className="edge" /><small>工具活动 {tools}</small><Icon name="down" /></summary>
+    <ul>{run.tools.map((event, index) => <li key={index}>
+      <Icon name={event.phase === 'started' ? 'clock' : 'check'} />
+      <span>{toolNames[event.name.replace(/^gamesparker_/, '')] ?? event.name}</span>
+      <small>{event.phase === 'started' ? '开始' : '完成'}</small>
+      {event.detail && <code>{event.detail}</code>}
+    </li>)}</ul>
+  </details>;
+}
 function updateSource(run: AgentRun) {
   const pinned = run.imageGeneration?.referenceVersionId;
   return run.references.find(ref => !ref.candidateRunId && (!pinned || ref.versionId === pinned));
 }
 
-export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, selected, onReference, onRemove, onInspect, onSaved, onWorkspaceAction, folder, suggestion, onDropReferences,
+export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onWorkspaceAction, folder, suggestion, onDropReferences,
   history, setHistory, hidden, resizer, readOnly, trial }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
@@ -59,9 +96,14 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const [busy, setBusy] = useState(false);
   const [archiving, setArchiving] = useState<string>();
   const [error, setError] = useState('');
+  const [historyQuery, setHistoryQuery] = useState('');
+  const [jumpVisible, setJumpVisible] = useState(false);
   const [imagePreview, setImagePreview] = useState<CandidatePreview>();
   const [candidateDraft, setCandidateDraft] = useState<CandidatePreview>();
   const messages = useRef<HTMLDivElement>(null);
+  const messageRows = useRef<HTMLDivElement>(null);
+  const lastScrollTop = useRef(0);
+  const atLatest = useRef(true);
   const archiveSummary = useRef<HTMLElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const conversationRevision = useRef(0);
@@ -88,6 +130,24 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const codexTiers = (codexChoice?.serviceTiers ?? []).filter(tier => tier.id !== 'default');
   const effort = codexPreferences?.effort ?? '';
   const speed = codexPreferences?.serviceTier ?? '';
+  const modelConnection = caps?.[runner];
+
+  function jumpToLatest() {
+    const box = messages.current;
+    if (!box) return;
+    atLatest.current = true; setJumpVisible(false);
+    box.scrollTop = box.scrollHeight;
+    lastScrollTop.current = box.scrollTop;
+  }
+  useLayoutEffect(() => {
+    const box = messages.current, rows = messageRows.current;
+    if (!box || !rows) return;
+    if (atLatest.current) jumpToLatest();
+    else box.scrollTop = lastScrollTop.current;
+    const resize = new ResizeObserver(() => { if (atLatest.current) jumpToLatest(); });
+    resize.observe(box); resize.observe(rows);
+    return () => resize.disconnect();
+  }, [history]);
 
   function openTemplate(mode: ImageTask['mode']) {
     setImageTask(current => ({
@@ -170,6 +230,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
 
   function select(item: Conversation) {
     if (conversation?.id !== item.id) {
+      atLatest.current = true; setJumpVisible(false);
       setRunner(item.runner); setCodexModel(item.codexModel ?? null); setCodexPreferences(item.codexPreferences ?? null);
       setDraft(item.draft); setRuns([]); setImageTask(null);
       setCandidateDraft(undefined);
@@ -218,17 +279,22 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     setBusy(true); setError('');
     try {
       const current = conversation ?? await create();
+      const markdownSelection = markdownQuote && {
+        assetId: markdownQuote.assetId, versionId: markdownQuote.versionId, text: markdownQuote.text,
+        startLine: markdownQuote.startLine, endLine: markdownQuote.endLine, truncated: markdownQuote.truncated,
+      };
       const run = await api<AgentRun>(`${endpoint}/conversations/${current.id}/runs`, json('POST', {
         id: operationId(), prompt, imageTask: imageTask ?? undefined,
         references: outgoingRefs.map(({ assetId, versionId }) => ({ assetId, versionId })),
         candidateReference: outgoingCandidate && { runId: outgoingCandidate.runId, annotations: outgoingCandidate.annotations },
+        markdownSelection,
       }));
       setDraft('');
       setImageTask(null);
       if (outgoingCandidate) setCandidateDraft(current => current === outgoingCandidate ? undefined : current);
+      if (markdownQuote) onRemoveMarkdownQuote(markdownQuote);
+      atLatest.current = true; setJumpVisible(false);
       setRuns(previous => previous.some(item => item.id === run.id) ? previous : [...previous, run]);
-      const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
-      setTimeout(() => messages.current?.scrollTo({ top: messages.current.scrollHeight, behavior }), 0);
       void loadConversations().catch(() => {});
     } catch (cause) { setDraft(prompt); setImageTask(imageTask); setError(describeError(cause)); }
     finally { setBusy(false); }
@@ -249,6 +315,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   function showImage(preview: CandidatePreview) {
     setImagePreview(candidateDraft?.runId === preview.runId ? candidateDraft : preview);
   }
+  function editPrompt(prompt: string) {
+    setDraft(current => current.trim() && current !== prompt ? [current, prompt].join('\n\n').slice(0, 8000) : prompt);
+    setImageTask(null);
+    requestAnimationFrame(() => composerInput.current?.focus());
+  }
 
   function conversationRow(item: Conversation) {
     const action = item.archived ? '恢复会话' : '归档会话';
@@ -263,8 +334,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       </button>}
     </div>;
   }
-  const currentSessions = conversations.filter(item => !item.archived);
-  const archivedSessions = conversations.filter(item => item.archived);
+  const filteredSessions = conversations.filter(item => item.title.toLocaleLowerCase().includes(historyQuery.trim().toLocaleLowerCase()));
+  const currentTitle = conversations.find(item => item.id === conversation?.id)?.title ?? conversation?.title ?? '新会话';
+  const currentSessions = filteredSessions.filter(item => !item.archived);
+  const archivedSessions = filteredSessions.filter(item => item.archived);
 
   return <aside id="agent-panel" className="assistant-panel" aria-label="Agent 对话" inert={hidden}
     onDragOver={event => {
@@ -291,7 +364,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     <div className="agent-panel-body">
     <header className="agent-session-heading">
       <Icon name={history ? 'history' : 'chat'} />
-      <strong>{history ? '会话历史' : conversation?.title ?? '新会话'}</strong>
+      <strong title={history ? undefined : currentTitle}>{history ? '会话历史' : currentTitle}</strong>
       <div className="agent-session-actions">
         <button className="plain-icon" aria-label={history ? '返回会话' : '会话历史'} title={history ? '返回会话' : '会话历史'}
           aria-expanded={history} onClick={() => setHistory(!history)}><Icon name={history ? 'arrow' : 'history'} className={history ? 'back-arrow' : ''} /></button>
@@ -300,7 +373,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       </div>
     </header>
     {history ? <div className="conversation-list" aria-label="会话记录">
-      {!currentSessions.length && <p className="muted">暂无会话记录。</p>}
+      <label className="agent-history-search"><Icon name="search" />
+        <input type="search" aria-label="搜索会话" placeholder="搜索会话" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} />
+      </label>
+      {!currentSessions.length && <p className="muted">{historyQuery ? '没有匹配的会话。' : '暂无会话记录。'}</p>}
       {currentSessions.map(conversationRow)}
       <details className="conversation-archives">
         <summary ref={archiveSummary}><Icon name="archive" /><span>已归档</span><Icon name="down" className="chevron edge" /></summary>
@@ -309,25 +385,47 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div>
       </details>
       {error && <p role="alert" className="error">{error}</p>}
-    </div> : <div className="messages" ref={messages} aria-label="会话消息">
-      <div className="assistant-empty" aria-hidden="true" data-empty={runs.length === 0}><Brand name /></div>
+    </div> : <div className="agent-conversation">
+      <div className="messages" ref={messages} aria-label="会话消息" onScroll={event => {
+        const box = event.currentTarget;
+        lastScrollTop.current = box.scrollTop;
+        atLatest.current = box.scrollHeight - box.scrollTop - box.clientHeight < 75;
+        setJumpVisible(!atLatest.current);
+      }}>
+      <div ref={messageRows}>
+      {loading && <small className="agent-loading" role="status">正在读取会话…</small>}
       {runs.map(run => <article className="run" key={run.id}>
+        <div className="agent-user-turn">
         <div className="user-message"><p>{run.prompt}</p>
-          <small>{run.references.filter(ref => !ref.candidateRunId).map(ref => `${ref.name} V${ref.version.ordinal}`).join('、')}</small>
+          {run.references.some(ref => !ref.candidateRunId) && <div className="agent-sent-assets">{run.references.filter(ref => !ref.candidateRunId).map(ref =>
+            <button className="plain" key={ref.versionId} title={ref.name} onClick={() => onInspect(ref)}>
+              <Icon name="image" /><span className="truncate">{ref.name}</span><small>V{ref.version.ordinal}</small>
+            </button>)}</div>}
+          {run.markdownQuote && <details className="sent-markdown-quote">
+            <summary><Icon name="document" />{run.markdownQuote.filename} V{run.markdownQuote.ordinal} · {quoteLines(run.markdownQuote)}</summary>
+            <p>{run.markdownQuote.text}{run.markdownQuote.truncated && '…'}</p>
+          </details>}
           {run.references.map(ref => ref.candidateRunId && <button key={ref.versionId} className="candidate-sent-reference"
             aria-haspopup="dialog" onClick={() => showImage({ runId: ref.candidateRunId!, image: ref.version,
               annotations: ref.comments.flatMap(({ text, region }) => region ? [{ text, region }] : []) })}>
             <Icon name="image" />候选图 · {ref.comments.length} 条临时批注
           </button>)}
         </div>
+        <div className="agent-message-actions">
+          <AgentCopy text={run.prompt} label="复制用户消息" />
+          <button className="plain-icon" aria-label="带回输入框编辑" title="带回输入框编辑" disabled={disabled || Boolean(activeId)}
+            onClick={() => editPrompt(run.prompt)}><Icon name="edit" /></button>
+        </div>
+        </div>
         <div className="assistant-message"><header><Icon name="spark" /><strong>{run.imageTask ? imageBackends[run.imageTask.backend] : runnerNames[run.runner]}</strong>
           {run.model && <small>{run.model}</small>}</header>
-          {active(run) && <span className="run-status" role="status">{run.status === 'queued' ? '排队中' : '处理中'}</span>}
-          {run.answer && <p className="preserve">{run.answer}</p>}
-          {run.error && <p className="error">{run.error}</p>}{run.status === 'cancelled' && <p>已停止</p>}
-          {run.tools.length > 0 && <details className="disclosure"><summary>工具记录 · {run.tools.length}</summary><ul className="tool-log">{run.tools.map((event, index) => <li key={index}>{event.name} · {event.phase === 'started' ? '开始' : '完成'}{event.detail && <code>{event.detail}</code>}</li>)}</ul></details>}
-          {run.imageGeneration && <a className="original-image" href={run.imageGeneration.original.fileUrl} target="_blank" rel="noreferrer">
-            查看模型原图 · {run.imageGeneration.original.width} × {run.imageGeneration.original.height}
+          <RunActivity run={run} />
+          {run.answer && <div className="agent-answer">
+            <Suspense fallback={<p className="preserve">{run.answer}</p>}><AgentMarkdown answer={run.answer} /></Suspense>
+          </div>}
+          {run.error && <p className="error" role="alert">{run.error}</p>}
+          {run.imageGeneration && !run.candidate && <a className="original-image" href={run.imageGeneration.original.fileUrl} target="_blank" rel="noreferrer">
+            查看模型原图
           </a>}
           {Boolean(run.imageGeneration?.previous?.length) && <details className="disclosure"><summary>重试原图</summary>
             <ul className="tool-log">{run.imageGeneration?.previous?.map(item => <li key={item.attempt}>
@@ -335,21 +433,28 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
             </li>)}</ul>
           </details>}
           {run.candidate && <div className="candidate">
+            <div className="agent-candidate-heading"><strong>候选图</strong>
+              {run.imageGeneration && <a className="edge" href={run.imageGeneration.original.fileUrl} target="_blank" rel="noreferrer">模型原图</a>}
+            </div>
             <button type="button" className="candidate-preview" aria-label="预览候选图片" aria-haspopup="dialog"
               onClick={() => run.candidate && showImage({ runId: run.id, image: run.candidate, annotations: [] })}>
               <img className="checker" src={run.candidate.fileUrl} alt="" />
             </button>
-            <span>{run.candidate.width} × {run.candidate.height} · PNG</span>
+            <div className="agent-candidate-info"><span>{run.candidate.width} × {run.candidate.height} · PNG</span>
             <small>{run.imageGeneration && !run.imageTask
               ? (run.candidate.transparentPixels ? 'PNG 文件已检查 · 存在透明像素' : 'PNG 文件已检查 · 全图不透明')
-              : run.candidate.checks.join(' · ')}</small>
-            {run.candidate.saved ? <button onClick={() => onInspect(run.candidate!.saved!)}>查看已保存草稿</button> : writable && <div className="row">
+              : run.candidate.checks.join(' · ')}</small></div>
+            {run.candidate.saved ? <button className="agent-candidate-open" onClick={() => onInspect(run.candidate!.saved!)}>查看已保存草稿</button> : writable && <div className="row agent-candidate-actions">
               <button className="primary" disabled={busy} onClick={() => void save(run, false)}>保存草稿</button>
               {updateSource(run) && <button disabled={busy} onClick={() => void save(run, true)}>保存为更新草稿</button>}
             </div>}
           </div>}
+          {run.answer && !active(run) && <div className="agent-message-actions"><AgentCopy text={run.answer} label="复制 Agent 回复" /></div>}
         </div>
       </article>)}
+      </div>
+      </div>
+      {jumpVisible && <button className="agent-jump-latest outline-control" onClick={jumpToLatest}><Icon name="down" />跳到最新</button>}
     </div>}
     {!history && !readOnly && (!trial || writable) && <div className="composer">
       {!runs.length && !imageTask && project.role === 'owner' && <>
@@ -382,7 +487,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         {imageTask.mode === 'edit' && <small>{missingReference ? '请引用一张参考图。' : outgoingCandidate
           ? '将使用带临时批注的候选图' : `将使用 ${outgoingRefs[0].name} V${outgoingRefs[0].ordinal}`}</small>}
       </div>}
-      {referenceCount > 0 && <div className="reference-list">{outgoingRefs.map(ref => <div className="reference-chip" key={ref.versionId}>
+      {(referenceCount > 0 || markdownQuote) && <div className="reference-list">{outgoingRefs.map(ref => <div className="reference-chip" key={ref.versionId}>
         <button className="reference-name" onClick={() => onInspect(ref)} title={ref.name}><img src={ref.preview} alt="" /><span className="truncate">{ref.name}</span><strong>V{ref.ordinal}</strong></button>
         <button aria-label={`${ref.name} 的 ${ref.count} 条批注`} onClick={() => onInspect(ref)}><Icon name="chat" />{ref.count}</button>
         <button aria-label={`移除 ${ref.name}`} onClick={() => onRemove(ref.versionId)}><Icon name="close" /></button>
@@ -392,6 +497,14 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
             <img src={outgoingCandidate.image.fileUrl} alt="" /><span className="truncate">候选图</span><Icon name="chat" />{outgoingCandidate.annotations.length}
           </button>
           <button aria-label="移除候选图引用" onClick={() => setCandidateDraft(undefined)}><Icon name="close" /></button>
+        </div>}
+        {markdownQuote && <div className="reference-chip markdown-quote-chip" aria-label="Markdown 摘录">
+          <Icon name="document" />
+          <div className="markdown-quote-label" title={markdownQuote.text}>
+            <strong className="truncate">{markdownQuote.filename} · {quoteLines(markdownQuote)}</strong>
+            <span className="truncate">{markdownQuote.text}{markdownQuote.truncated && '…'}</span>
+          </div>
+          <button aria-label="移除 Markdown 摘录" onClick={() => onRemoveMarkdownQuote(markdownQuote)}><Icon name="close" /></button>
         </div>}
       </div>}
       <textarea ref={composerInput} aria-label="Agent 需求" placeholder={conversation?.archived ? '已归档的会话' : imageTask?.mode === 'generate'
@@ -442,7 +555,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
             </button>}
       </div>
       </div>
-      <div className="composer-status"><span><Icon name="monitor" />{trial ? '限额试用' : '私有工作区'}</span><span className="composer-shortcut">Shift + Enter 换行</span></div>
+      <div className="composer-status">
+        <span className="agent-model-state" data-ready={modelConnection?.available}>{activeId ? '任务进行中' : modelConnection
+          ? modelConnection.available ? '模型已连接' : '模型不可用' : '正在检查模型…'}</span>
+        <span className="composer-shortcut">Shift + Enter 换行</span>
+      </div>
     </div>}
     </div>
     {imagePreview && <CandidatePreviewDialog preview={imagePreview} close={() => setImagePreview(undefined)}
