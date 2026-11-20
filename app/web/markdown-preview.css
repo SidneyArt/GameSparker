@@ -7,7 +7,8 @@
 }
 .markdown-toolbar { justify-content: space-between; gap: 5px; }
 .media-segments { display: flex; gap: 2px; border-radius: 7px; padding: 2px; background: var(--base); }
-.media-segments button { white-space: nowrap; }
+.media-segments button { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.media-segments .icon { flex: none; width: 14px; height: 14px; }
 .markdown-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .markdown-actions button { display: inline-flex; align-items: center; gap: 5px; }
 .md-document {
@@ -47,6 +48,7 @@
 }
 .md-editor[data-mode='live'] .cm-scroller { font-family: inherit; }
 .md-editor .cm-content { padding: var(--md-page-padding); caret-color: var(--text); }
+.md-editor .cm-editor :is(.cm-cursor, .cm-dropCursor) { border-left-color: var(--text); }
 .md-editor[data-mode='live'] .cm-content { max-width: calc(78ch + 2 * var(--md-page-padding)); margin-inline: auto; }
 .md-editor .cm-line { padding-inline: 0; }
 .md-editor .cm-line:where(.md-live-h1, .md-live-h2, .md-live-h3, .md-live-h4, .md-live-h5, .md-live-h6) { line-height: 1.35; }

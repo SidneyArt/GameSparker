@@ -115,7 +115,6 @@ interface DirectoryProps {
   enabled: boolean;
   busy: boolean;
   compact: boolean;
-  onExpand(): void;
   onScope(scope: AssetScope): void;
   onFolder(path: string, keepDirectory?: boolean): void;
   onContext: OpenAssetMenu;
@@ -124,18 +123,15 @@ interface DirectoryProps {
   onImportPackage(): void;
   onVersionFolders?(): void;
   onFolderAdd(path: string): Promise<void>;
-  onTagAdd(): void;
-  onTag(id: string): void;
 }
 
-export function AssetDirectory({ gallery, favorites, recent, scope, folder, reveal, enabled, busy, compact, onExpand, onScope, onFolder, onContext, onImport, onImportFolder,
-  onImportPackage, onVersionFolders, onFolderAdd, onTagAdd, onTag }: DirectoryProps) {
+export function AssetDirectory({ gallery, favorites, recent, scope, folder, reveal, enabled, busy, compact, onScope, onFolder, onContext, onImport, onImportFolder,
+  onImportPackage, onVersionFolders, onFolderAdd }: DirectoryProps) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [folderDraft, setFolderDraft] = useState<{ parent: string; name: string; error?: string }>();
   const [creatingFolder, setCreatingFolder] = useState(false);
   const activeScopeRow = useRef<HTMLButtonElement>(null);
   const revealedFolderRow = useRef<HTMLDivElement>(null);
-  const tagsPanel = useRef<HTMLDetailsElement>(null);
   useLayoutEffect(() => {
     if (!reveal) return;
     if (reveal.folder) {
@@ -199,7 +195,7 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, reve
     finally { setCreatingFolder(false); }
   }
   function branch(path: string, depth: number) {
-    const name = path.split('/').at(-1) || '项目根目录';
+    const name = path.split('/').at(-1) || '根目录';
     const children = folders.get(path) ?? [];
     const addingHere = enabled && folderDraft?.parent === path;
     const hasChildren = children.length > 0;
@@ -271,23 +267,10 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, reve
         aria-label={scopeNames[item]} title={compact ? scopeNames[item] : undefined} onClick={() => onScope(item)}>
         <Icon name={scopeIcons[item]} /><span>{scopeNames[item]}</span><small>{navCounts[item]}</small>
       </button>)}
-      {compact && <>
-        <button type="button" className="directory-scope" data-active={folder === ''} aria-label="项目根目录"
-          title="项目根目录" onClick={() => onFolder('')}><Icon name="folder" /></button>
-        <button type="button" className="directory-scope" aria-label="标签与整理" title="标签与整理" onClick={() => {
-          onExpand();
-          const tags = tagsPanel.current;
-          if (tags) tags.open = true;
-          requestAnimationFrame(() => tags?.querySelector('summary')?.focus());
-        }}><Icon name="tag" /></button>
-      </>}
+      {compact && <button type="button" className="directory-scope" data-active={folder === ''} aria-label="根目录"
+        title="根目录" onClick={() => onFolder('')}><Icon name="folder" /></button>}
     </div>
     {!compact && <div className="directory-tree">{branch('', 0)}</div>}
-    <details ref={tagsPanel} className="directory-tags disclosure" hidden={compact}>
-      <summary>标签与整理</summary>
-      <div className="tag-list">{gallery.tags.map(tag => <button key={tag.id} onClick={() => onTag(tag.id)}>{tag.name}</button>)}
-        {enabled && <button onClick={onTagAdd}>＋ 新建标签</button>}</div>
-    </details>
   </div>;
 }
 
@@ -308,6 +291,7 @@ interface BrowserProps {
   searchRevealKey?: symbol;
   failures: number;
   tags: Tag[];
+  onTagAdd?(): void;
   query: string;
   searchCriteria?: ReactNode;
   searchFeedback?: ReactNode;
@@ -329,7 +313,7 @@ interface BrowserProps {
   notices: ReactNode;
 }
 
-export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, query,
+export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, onTagAdd, query,
   searchRevealKey, searchCriteria, searchFeedback, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const selectionAnchor = useRef<string>(undefined);
   useEffect(() => {
@@ -353,7 +337,7 @@ export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncl
   const active = filterKeys.filter(key => isActive(filters, key));
   const parts = folder ? folder.split('/') : [];
   const breadcrumbs = [
-    { path: '', name: '项目根目录' },
+    { path: '', name: '根目录' },
     ...parts.map((name, index) => ({ name, path: parts.slice(0, index + 1).join('/') })),
   ];
   const count = <span className="badge">{(pending || semanticPending) && !assets.length ? '…' : assets.length}</span>;
@@ -391,12 +375,17 @@ export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncl
       apply={(color, colorAccuracy) => {
         onFilters({ ...filters, color, colorAccuracy }); close();
       }} />;
-    if (key === 'tags') return <div className="filter-options">
-      {tags.map(tag => <label key={tag.id}><input type="checkbox" checked={filters.tags.includes(tag.id)} onChange={event => onFilters({
-        ...filters, tags: event.target.checked ? [...filters.tags, tag.id] : filters.tags.filter(id => id !== tag.id),
-      })} />{tag.name}</label>)}
-      {tags.length === 0 && <small>此项目还没有标签。</small>}
-      <button type="button" onClick={close}>完成</button>
+    if (key === 'tags') return <div className="tag-filter-menu">
+      <div className="filter-options" role="group" aria-label="项目标签">
+        {tags.map(tag => <label key={tag.id}><input type="checkbox" checked={filters.tags.includes(tag.id)} onChange={event => onFilters({
+          ...filters, tags: event.target.checked ? [...filters.tags, tag.id] : filters.tags.filter(id => id !== tag.id),
+        })} />{tag.name}</label>)}
+        {tags.length === 0 && <small>此项目还没有标签。</small>}
+      </div>
+      <footer className="tag-filter-actions">
+        {onTagAdd && <button type="button" className="plain" onClick={() => { close(); onTagAdd(); }}><Icon name="plus" />新建标签</button>}
+        <button type="button" className="plain" onClick={close}>完成</button>
+      </footer>
     </div>;
     if (key === 'size') return <form className="filter-form size-fields" onSubmit={event => {
       event.preventDefault();

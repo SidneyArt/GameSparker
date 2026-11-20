@@ -494,9 +494,9 @@
 .directory-row[data-active='true'] { background: var(--active); }
 .directory-row:hover { background: #ffffff09; }
 .directory-row[data-active='true']:hover { background: var(--active); }
-.directory-select { flex: 1; min-height: 28px; padding: 2px 6px 2px 0; gap: 5px; }
+.directory-select { flex: 1; min-height: 28px; padding: 2px 6px 2px 0; }
 .directory-select:hover:not(:disabled) { background: transparent; }
-.directory-select .icon { width: 13px; height: 13px; color: #9cabbc; }
+.directory-select .icon { flex: none; width: 16px; height: 16px; color: #9cabbc; }
 .directory-row-end { position: relative; display: grid; align-items: center; flex: 0 0 26px; height: 26px; padding-inline-end: 6px; }
 .workspace .directory-row-end .directory-add {
   position: absolute; inset: 0; width: 26px; min-width: 26px; height: 26px; min-height: 26px;
@@ -516,11 +516,7 @@
 .directory-chevron .icon { width: 9px; height: 9px; }
 .directory-chevron[aria-expanded='false'] .icon { transform: rotate(-90deg); }
 .directory-tree > div > .directory-row > .directory-chevron { margin-inline-start: -5px; }
-.directory-tree > div > .directory-row > .directory-select { gap: 7px; }
-.directory-tree > div > .directory-row > .directory-select .icon { width: 16px; height: 16px; }
 .directory-branch:not([data-expanded='true']) { display: none; }
-.directory-tags { margin: 10px 9px 16px; }
-.directory-tags .tag-list { padding-top: 6px; }
 
 .workspace-main { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }
 .workspace-scene { display: flex; flex: 1; min-height: 0; flex-direction: column; }
@@ -613,6 +609,10 @@
 .theme-options button[aria-pressed='true'] { background: var(--active); border-color: transparent; }
 .theme-check { margin-left: auto; }
 .filter-options, .filter-form { display: grid; gap: 4px; }
+.tag-filter-menu .filter-options { max-height: min(232px, calc(100dvh - 108px)); overflow-y: auto; scrollbar-width: thin; }
+.tag-filter-actions { display: flex; justify-content: space-between; gap: 4px; padding-top: 4px; margin-top: 4px; border-top: 1px solid var(--line); }
+.tag-filter-actions button { display: inline-flex; align-items: center; gap: 4px; }
+.tag-filter-actions button:last-child { margin-inline-start: auto; }
 .filter-options button { text-align: left; min-height: 29px; background: transparent; }
 .filter-choice-options button { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .workspace .filter-choice-options button[aria-pressed='true'] { background: var(--active); }

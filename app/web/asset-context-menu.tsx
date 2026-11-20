@@ -53,7 +53,7 @@ export function AssetContextMenu({ request, items, onClose }: {
     request.anchor.focus({ preventScroll: true });
   }
   const { target } = request;
-  const name = 'asset' in target ? target.asset.name : target.folder.split('/').at(-1) || '项目根目录';
+  const name = 'asset' in target ? target.asset.name : target.folder.split('/').at(-1) || '根目录';
   return <div className="tool-menu asset-context-menu" ref={popup} popover="auto" role="menu" tabIndex={-1} aria-label={name + '的操作'}
     onContextMenu={event => event.preventDefault()}
     onToggle={event => { if (event.newState === 'closed') onClose(); }}

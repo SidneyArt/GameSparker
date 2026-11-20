@@ -19,7 +19,7 @@ import { Icon } from './workspace-chrome.tsx';
 import './markdown-preview.css';
 
 type Mode = 'reading' | 'live' | 'source';
-const documentModes = [['reading', '阅读模式'], ['live', '编辑模式'], ['source', '源码模式']] as const;
+const documentModes = [['live', '编辑模式', 'edit'], ['reading', '阅读模式', 'bookOpen'], ['source', '源码模式', 'code']] as const;
 const modeExtension = (mode: Mode): Extension => mode === 'live' ? markdownLive : [
   lineNumbers(), syntaxHighlighting(defaultHighlightStyle),
 ];
@@ -207,8 +207,8 @@ export default function MarkdownPreview({ version, inspector, toolsVisible, show
 }) {
   const [source, setSource] = useState<string>();
   const [draft, setDraft] = useState('');
-  const [mode, setMode] = useState<Mode>('reading');
-  const [editorStarted, setEditorStarted] = useState(false);
+  const [mode, setMode] = useState<Mode>(save ? 'live' : 'reading');
+  const [editorStarted, setEditorStarted] = useState(Boolean(save));
   const [position, setPosition] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -277,8 +277,8 @@ export default function MarkdownPreview({ version, inspector, toolsVisible, show
   return <section className="markdown-preview" aria-label="Markdown 预览">
     <div className="preview-tools markdown-toolbar">
       <div className="media-segments" role="group" aria-label="Markdown 显示模式">
-        {documentModes.map(([value, label]) => <button type="button" key={value} className="plain"
-          aria-pressed={mode === value} onClick={() => chooseMode(value)} disabled={source === undefined}>{label}</button>)}
+        {documentModes.map(([value, label, icon]) => <button type="button" key={value} className="plain"
+          aria-pressed={mode === value} onClick={() => chooseMode(value)} disabled={source === undefined}><Icon name={icon} />{label}</button>)}
       </div>
       <div className="markdown-actions">
         {dirty && <><small>有未保存的修改</small><button className="primary" disabled={saving} onClick={() => void persist()}>
