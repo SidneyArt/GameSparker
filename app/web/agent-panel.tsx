@@ -4,6 +4,7 @@ import { iconTemplate } from '../shared/contracts.ts';
 import type { AgentRun, Capabilities, CodexPreferences, Conversation, ImageTask, MarkdownQuote, Project, Reference, Runner, WorkspaceAction } from '../shared/contracts.ts';
 import { api, describeError, json, operationId } from './api.ts';
 import { AgentCopy } from './agent-copy.tsx';
+import { Brand } from './brand.tsx';
 import { CandidatePreviewDialog } from './candidate-preview.tsx';
 import type { CandidatePreview } from './candidate-preview.tsx';
 import { effortNames } from './agent-settings.tsx';
@@ -386,6 +387,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       </details>
       {error && <p role="alert" className="error">{error}</p>}
     </div> : <div className="agent-conversation">
+      <div className="agent-welcome" aria-hidden="true" data-empty={!loading && runs.length === 0}><Brand name /></div>
       <div className="messages" ref={messages} aria-label="会话消息" onScroll={event => {
         const box = event.currentTarget;
         lastScrollTop.current = box.scrollTop;
