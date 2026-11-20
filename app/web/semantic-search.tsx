@@ -3,7 +3,6 @@ import type { Ref } from 'react';
 import { formatForFilename, imageMimes, maxSearchImageBytes } from '../shared/media.ts';
 import type { SemanticKind, SemanticResult } from '../shared/media.ts';
 import { api, describeError, fileSize, json } from './api.ts';
-import { assetTypeOptions } from './asset-browser.tsx';
 import { Icon } from './workspace-chrome.tsx';
 import './semantic-search.css';
 
@@ -56,9 +55,17 @@ export function useSemanticSearch({ path, enabled, text, image, kind, folder, as
   return { active: Boolean(query), pending: Boolean(query && (!current || current.result?.pending)), result: current?.result, error: current?.error };
 }
 
-export function SearchControls({ value, onValue, semantic, onToggle, image, onImage, type, onType, inputRef }: {
+function SearchEdgePulse() {
+  return <svg className="search-edge-pulse" aria-hidden="true" focusable="false">
+    <rect pathLength="100" strokeDasharray="19 81" opacity=".28" />
+    <rect pathLength="100" strokeDasharray="10 90" opacity=".60" />
+    <rect pathLength="100" strokeDasharray="4 96" />
+  </svg>;
+}
+
+export function SearchControls({ value, onValue, semantic, onToggle, image, onImage, inputRef }: {
   value: string; onValue(value: string): void; semantic: boolean; onToggle(): void;
-  image?: SearchImage; onImage(value?: SearchImage): void; type: string; onType(value: string): void;
+  image?: SearchImage; onImage(value?: SearchImage): void;
   inputRef: Ref<HTMLInputElement>;
 }) {
   const picker = useRef<HTMLInputElement>(null);
@@ -66,6 +73,7 @@ export function SearchControls({ value, onValue, semantic, onToggle, image, onIm
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
+  const [pulse, setPulse] = useState(0);
   useEffect(() => {
     request.current++;
     setError('');
@@ -89,9 +97,7 @@ export function SearchControls({ value, onValue, semantic, onToggle, image, onIm
     reader.readAsDataURL(file.type ? file : new Blob([file], { type }));
   }
 
-  return <div className="search-tools" data-semantic={semantic} data-dragging={dragging}>
-    <button type="button" className="plain-icon semantic-toggle" title={semantic ? '关闭语义搜索' : '开启语义搜索'} aria-label="语义搜索"
-      aria-pressed={semantic} onClick={onToggle}><Icon name="semantic" /></button>
+  return <div className="search-tools" data-dragging={dragging}>
     <div className="search-box" onDragEnter={event => {
       if (!semantic || !event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
@@ -121,13 +127,12 @@ export function SearchControls({ value, onValue, semantic, onToggle, image, onIm
           if (file) { event.preventDefault(); select(file); }
         }} />
       {semantic && <button type="button" className="search-image-pick" title="上传图片搜索" aria-label="上传图片搜索" onClick={() => picker.current?.click()}><Icon name="image" /></button>}
+      <button type="button" className="semantic-toggle" title={semantic ? '关闭 AI 模式' : '开启 AI 模式'} aria-pressed={semantic}
+        onClick={() => { setPulse(value => value + 1); onToggle(); }}>
+        <Icon name="semantic" /><span>AI 模式</span><SearchEdgePulse />
+      </button>
+      {pulse > 0 && <SearchEdgePulse key={pulse} />}
     </div>
-    <select className="search-kind" aria-label="搜索类型" value={type} onChange={event => onType(event.target.value)}>
-      <option value="">{image ? '视觉资源' : '全部类型'}</option>
-      {Object.entries(assetTypeOptions).map(([key, label]) => (
-        <option key={key} value={key} disabled={Boolean(image) && (key === 'audio' || key === 'markdown')}>{label}</option>
-      ))}
-    </select>
     <input type="file" ref={picker} accept="image/png,image/jpeg,image/webp" hidden onChange={event => { select(event.target.files?.[0]); event.target.value = ''; }} />
     {dragging && <span className="search-drop-hint" aria-hidden="true">松开以用图片搜索</span>}
     {error && <p className="search-attachment-error error" role="alert">{error}</p>}

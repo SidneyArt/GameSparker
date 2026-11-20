@@ -1,9 +1,33 @@
-.workspace .search-tools[data-semantic='true'] :is(.semantic-toggle[aria-pressed='true'], .search-box) {
-  border-color: var(--line);
-  background: var(--surface);
-  box-shadow: inset 0 0 8px color-mix(in srgb, var(--blue) 32%, transparent);
+.workspace .semantic-toggle {
+  --search-edge-radius: 12px;
+  position: relative; display: flex; align-items: center; flex: none; gap: 4px;
+  height: 24px; min-height: 24px; padding: 0 7px; border-radius: 999px;
+  background: var(--panel); color: var(--text); white-space: nowrap; font-size: 12px;
 }
-.workspace .search-tools[data-semantic='true'] .semantic-toggle[aria-pressed='true'] { color: var(--blue); }
+.workspace .semantic-toggle .icon { width: 13px; height: 13px; }
+.workspace .semantic-toggle:hover { background: color-mix(in srgb, var(--muted) 14%, var(--panel)); }
+.workspace .semantic-toggle[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--blue) 15%, var(--panel)); color: var(--blue);
+}
+.search-edge-pulse {
+  position: absolute; z-index: 1; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px);
+  overflow: visible; pointer-events: none; opacity: 0; fill: none;
+  stroke: color-mix(in srgb, var(--blue) 70%, #5d9dff); stroke-width: 1.5px;
+  filter: drop-shadow(0 0 3px var(--blue));
+}
+.search-edge-pulse rect {
+  x: .75px; y: .75px; width: calc(100% - 1.5px); height: calc(100% - 1.5px);
+  rx: var(--search-edge-radius, 8px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .semantic-toggle:is(:hover, :focus-visible) > .search-edge-pulse { animation: search-edge-sweep 650ms linear; }
+  .search-box > .search-edge-pulse { animation: search-edge-sweep 850ms linear; }
+}
+@keyframes search-edge-sweep {
+  from { opacity: 0; stroke-dashoffset: 0; }
+  12%, 84% { opacity: 1; }
+  to { opacity: 0; stroke-dashoffset: 100; }
+}
 .workspace .search-tools[data-dragging='true'] .search-box {
   background: color-mix(in srgb, var(--blue) 17%, var(--panel));
 }
@@ -12,8 +36,7 @@
   min-height: 24px;
   display: grid;
   place-items: center;
-  border-left: 1px solid var(--line);
-  border-radius: 0 4px 4px 0;
+  border-radius: 6px;
 }
 .workspace .search-box .search-image-pick:hover { color: var(--blue); background: color-mix(in srgb, var(--blue) 11%, transparent); }
 .workspace .search-image-clear .icon { inset: 4px; opacity: .9; }
@@ -86,10 +109,10 @@
 .semantic-feedback[role='alert'] span { color: color-mix(in srgb, #d96553 68%, var(--text)); }
 .workspace .semantic-feedback button { min-height: 25px; padding: 2px 5px; color: var(--blue); }
 @container (max-width: 440px) {
-  .workspace .search-tools .search-kind { width: 74px; }
-  .workspace .search-tools .search-box { padding-inline: 4px; gap: 3px; }
+  .workspace .search-tools .search-box { padding-inline-start: 4px; gap: 3px; }
 }
 @container (max-width: 310px) {
   .workspace .search-tools .search-box > .icon { display: none; }
-  .workspace .search-box .search-image-pick { width: 19px; border-left: 0; }
+  .workspace .search-box .search-image-pick { width: 19px; }
+  .workspace .semantic-toggle { padding-inline: 5px; }
 }
