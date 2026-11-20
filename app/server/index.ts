@@ -24,6 +24,7 @@ import { addComment, commentsFor, createProject, folderPath, gallery, identifier
   recordFolders, regionSchema, replaceTags, saveAsset, saveImage, setAssetTag, updateAsset, versionsFor } from './library.ts';
 import { readByteRange, videoPoster } from './media.ts';
 import { trimMedia } from './media-trim.ts';
+import { modelCover, normalizeModelView } from './model-previews.ts';
 import { checkModel, listModels } from './model.ts';
 import { listReviews, publishVersion, reviewAction } from './reviews.ts';
 import { checkEmbedding, SemanticSearch } from './semantic-search.ts';
@@ -358,19 +359,17 @@ app.get(versionPath + '/thumbnail', async (request, reply) => {
   }
   const row = (await db.query<{ thumb: Buffer }>('SELECT views[1] AS thumb FROM model_previews WHERE version_id=$1', [version.id])).rows[0];
   if (!row) throw new AppError(404, '此版本还没有预览图。');
-  return reply.type('image/jpeg').header('Cache-Control', 'private, max-age=3600').send(row.thumb);
+  return reply.type('image/png').header('Cache-Control', 'private, max-age=3600').send(await modelCover(row.thumb));
 });
-app.post(versionPath + '/model-previews', { bodyLimit: 1024 * 1024 }, async request => {
+app.post(versionPath + '/model-previews', { bodyLimit: 3 * 1024 * 1024 }, async request => {
   const { id } = await project(request, 'owner');
   const { version } = await loadVersion(db, id, reference.parse(request.params));
   if (mediaKind(version.mime) !== 'model') throw new AppError(415, '此素材不是 3D 模型。');
-  const { views } = z.object({ views: z.array(z.string().min(1).max(245_760)).min(1).max(4) }).parse(request.body);
+  const { views } = z.object({ views: z.array(z.string().min(1).max(640 * 1024)).min(1).max(4) }).parse(request.body);
   const images: Buffer[] = [];
   try {
     for (const view of views) {
-      const image = sharp(Buffer.from(view, 'base64'), { limitInputPixels: 1_048_576, failOn: 'warning' });
-      if ((await image.metadata()).format !== 'jpeg') throw new Error('Invalid thumbnail format.');
-      images.push(await image.resize(448, 448, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer());
+      images.push(await normalizeModelView(Buffer.from(view, 'base64')));
     }
   } catch { throw new AppError(422, '无法读取 3D 预览图。'); }
   await db.query('INSERT INTO model_previews (version_id,views) VALUES ($1,$2) ON CONFLICT DO NOTHING', [version.id, images]);
