@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties, DragEvent, MouseEvent, PointerEvent, ReactNode, Ref } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
+import type { CSSProperties, DragEvent, MouseEvent, PointerEvent, ReactNode, Ref, RefObject } from 'react';
 import type { Asset, Gallery, Reference, Tag, Version } from '../shared/contracts.ts';
 import { mediaKind, mediaLabels, mimeNames } from '../shared/media.ts';
 import { api, describeError } from './api.ts';
@@ -274,7 +274,6 @@ interface BrowserProps {
 
 export function AssetBrowser({ scope, folder, folders, selection, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, query,
   searchCriteria, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
-  const folderPointerType = useRef('');
   const selectionAnchor = useRef<string>(undefined);
   const [hiddenFilters, setHiddenFilters] = useState<FilterName[]>(() => {
     try {
@@ -290,39 +289,6 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
   ];
   const count = <span className="badge">{(pending || semanticPending) && !assets.length ? '…' : assets.length}</span>;
   const sizeLabel = layout === 'grid' ? '网格大小' : '列表行高';
-
-  function dragAsset(item: Asset, event: DragEvent) {
-    const references = selection.size > 1 && selection.has(item.id) ? [...selection.values()]
-      : [{ assetId: item.id, versionId: item.latest.id }];
-    event.dataTransfer.effectAllowed = 'copy';
-    event.dataTransfer.setData('application/x-gamesparker-ref', JSON.stringify(references));
-  }
-
-  function pickAsset(item: Asset, event: MouseEvent) {
-    const additive = event.ctrlKey || event.metaKey;
-    if (event.shiftKey) {
-      const index = assets.findIndex(asset => asset.id === item.id);
-      const anchor = selection.size ? assets.findIndex(asset => asset.id === selectionAnchor.current) : -1;
-      const start = anchor < 0 ? index : anchor;
-      if (anchor < 0) selectionAnchor.current = item.id;
-      onSelect(assets.slice(Math.min(start, index), Math.max(start, index) + 1), additive ? 'add' : 'replace');
-      return;
-    }
-    selectionAnchor.current = item.id;
-    if (additive) onSelect([item], 'toggle');
-    else onPick(item, event.detail === 0);
-  }
-
-  function selectionButton(item: Asset, className: string) {
-    const selected = selection.has(item.id);
-    const label = (selected ? '取消选择 ' : '选择 ') + item.name;
-    return <button type="button" className={className} aria-label={label} title={label} aria-pressed={selected}
-      onDoubleClick={event => event.stopPropagation()} onClick={event => {
-        event.stopPropagation();
-        selectionAnchor.current = item.id;
-        onSelect([item], 'toggle');
-      }}>{selected && <Icon name="check" />}</button>;
-  }
 
   function filterChip(key: string, label: string, removalLabel: string, remove: () => void, color?: string) {
     return <button key={key} type="button" className="filter-chip" aria-label={removalLabel} title={removalLabel} onClick={remove}>
@@ -349,26 +315,6 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
     const value = key === 'color' ? filters.color : choices[key][filters[key]] ?? filters[key];
     return filterChip(key, `${filterNames[key]} · ${value}`, '清除' + filterNames[key],
       () => onFilters({ ...filters, [key]: '' }), key === 'color' ? value : undefined);
-  }
-
-  function clearOnBackground(event: MouseEvent<HTMLDivElement>) {
-    if (event.target === event.currentTarget) {
-      selectionAnchor.current = undefined;
-      onClearSelection();
-    }
-  }
-
-  function folderActivation(path: string) {
-    return {
-      title: path + ' · 双击打开',
-      onPointerDown: (event: PointerEvent<HTMLButtonElement>) => { folderPointerType.current = event.pointerType; },
-      onClick: (event: MouseEvent<HTMLButtonElement>) => {
-        const pointerType = 'pointerType' in event.nativeEvent ? event.nativeEvent.pointerType : folderPointerType.current;
-        folderPointerType.current = '';
-        if (event.detail === 0 || pointerType === 'touch') onOpenFolder(path);
-      },
-      onDoubleClick: () => onOpenFolder(path),
-    };
   }
 
   function control(key: FilterName, close: () => void, open: boolean) {
@@ -452,6 +398,76 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
     </div>}
     {pending && <p className="empty-note" role="status">正在匹配主色…</p>}
     {failures > 0 && <p className="empty-note" role="status">{failures} 项素材暂时无法读取主色。</p>}
+    <AssetCollection assets={assets} folders={folders} selection={selection} selectionAnchor={selectionAnchor}
+      favorites={favorites} layout={layout} thumb={thumb} scrollRef={scrollRef}
+      onPick={onPick} onSelect={onSelect} onFavorite={onFavorite} onOpenFolder={onOpenFolder} onClearSelection={onClearSelection}
+      emptyMessage={!pending && !semanticActive && !assets.length && !folders.length
+        ? active.length || query.trim() ? '没有找到匹配的素材。' : scope === 'favorites' ? '还没有收藏的素材。' : '将素材拖到这里，或点击导入素材。'
+        : undefined} />
+  </>;
+}
+
+type CollectionProps = Pick<BrowserProps, 'assets' | 'folders' | 'selection' | 'favorites' | 'layout' | 'thumb' | 'scrollRef'
+  | 'onPick' | 'onSelect' | 'onFavorite' | 'onOpenFolder' | 'onClearSelection'> & { emptyMessage?: string; selectionAnchor: RefObject<string | undefined> };
+
+const AssetCollection = memo(function AssetCollection({ assets, folders, selection, selectionAnchor, favorites, layout, thumb, scrollRef,
+  onPick, onSelect, onFavorite, onOpenFolder, onClearSelection, emptyMessage }: CollectionProps) {
+  const folderPointerType = useRef('');
+
+  function dragAsset(item: Asset, event: DragEvent) {
+    const references = selection.size > 1 && selection.has(item.id) ? [...selection.values()]
+      : [{ assetId: item.id, versionId: item.latest.id }];
+    event.dataTransfer.effectAllowed = 'copy';
+    event.dataTransfer.setData('application/x-gamesparker-ref', JSON.stringify(references));
+  }
+
+  function pickAsset(item: Asset, event: MouseEvent) {
+    const additive = event.ctrlKey || event.metaKey;
+    if (event.shiftKey) {
+      const index = assets.findIndex(asset => asset.id === item.id);
+      const anchor = selection.size ? assets.findIndex(asset => asset.id === selectionAnchor.current) : -1;
+      const start = anchor < 0 ? index : anchor;
+      if (anchor < 0) selectionAnchor.current = item.id;
+      onSelect(assets.slice(Math.min(start, index), Math.max(start, index) + 1), additive ? 'add' : 'replace');
+      return;
+    }
+    selectionAnchor.current = item.id;
+    if (additive) onSelect([item], 'toggle');
+    else onPick(item, event.detail === 0);
+  }
+
+  function selectionButton(item: Asset, className: string) {
+    const selected = selection.has(item.id);
+    const label = (selected ? '取消选择 ' : '选择 ') + item.name;
+    return <button type="button" className={className} aria-label={label} title={label} aria-pressed={selected}
+      onDoubleClick={event => event.stopPropagation()} onClick={event => {
+        event.stopPropagation();
+        selectionAnchor.current = item.id;
+        onSelect([item], 'toggle');
+      }}>{selected && <Icon name="check" />}</button>;
+  }
+
+  function clearOnBackground(event: MouseEvent<HTMLDivElement>) {
+    if (event.target === event.currentTarget) {
+      selectionAnchor.current = undefined;
+      onClearSelection();
+    }
+  }
+
+  function folderActivation(path: string) {
+    return {
+      title: path + ' · 双击打开',
+      onPointerDown: (event: PointerEvent<HTMLButtonElement>) => { folderPointerType.current = event.pointerType; },
+      onClick: (event: MouseEvent<HTMLButtonElement>) => {
+        const pointerType = 'pointerType' in event.nativeEvent ? event.nativeEvent.pointerType : folderPointerType.current;
+        folderPointerType.current = '';
+        if (event.detail === 0 || pointerType === 'touch') onOpenFolder(path);
+      },
+      onDoubleClick: () => onOpenFolder(path),
+    };
+  }
+
+  return (
     <div className="asset-scroll" ref={scrollRef} style={{ '--thumb': thumb + 'px' } as CSSProperties} onClick={clearOnBackground} onKeyDown={event => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
         event.preventDefault();
@@ -520,8 +536,7 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
           </article>;
         })}
       </div>}
-      {!pending && !semanticActive && !assets.length && !folders.length && <p className="empty-note">{active.length || query.trim() ? '没有找到匹配的素材。'
-        : scope === 'favorites' ? '还没有收藏的素材。' : '将素材拖到这里，或点击导入素材。'}</p>}
+      {emptyMessage && <p className="empty-note">{emptyMessage}</p>}
     </div>
-  </>;
-}
+  );
+});
