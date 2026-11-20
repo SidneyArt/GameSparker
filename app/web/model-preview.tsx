@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
-import { Vector3 } from 'three';
+import { Spherical, Vector3 } from 'three';
 import type { Texture } from 'three';
 import type { Version } from '../shared/contracts.ts';
 import { describeError } from './api.ts';
@@ -335,11 +335,68 @@ function LightControls({ targets }: { targets: ModelScene[] }) {
   </>;
 }
 
-function Orientation({ reset }: { reset(view: keyof typeof views): void }) {
-  return <div className="model-orientation" aria-label="方向快捷切换">
-    <button className="plain-icon" type="button" onClick={() => reset('perspective')} aria-label="透视视角" title="透视视角"><Icon name="box" /></button>
-    <div>{([['front', '前'], ['right', '右'], ['top', '上']] as const).map(([view, label]) => <button className="plain-icon" key={view}
-      type="button" onClick={() => reset(view)} aria-label={label + '视角'} title={label + '视角'}>{label}</button>)}</div>
+const cubeFaces = ['front', 'right', 'back', 'left', 'top', 'bottom'] as const;
+
+function Orientation({ scene, stopRotation }: { scene: ModelScene; stopRotation(): void }) {
+  const cube = useRef<HTMLDivElement>(null);
+  const suppressClick = useRef(false);
+  const gesture = useRef<{ id: number; x: number; y: number; orbit: Spherical; dragged: boolean } | null>(null);
+  const { camera, controls } = scene;
+  useEffect(() => {
+    function align() {
+      if (cube.current) cube.current.style.transform = `rotateX(${controls.getPolarAngle() - Math.PI / 2}rad) rotateY(${-controls.getAzimuthalAngle()}rad)`;
+    }
+    align();
+    controls.addEventListener('change', align);
+    return () => controls.removeEventListener('change', align);
+  }, [controls]);
+
+  function aim(offset: Vector3) {
+    camera.position.copy(controls.target).add(offset);
+    controls.update();
+  }
+  function pauseOrbit() {
+    controls.autoRotate = false;
+    stopRotation();
+    // Flush any damping left by a canvas drag before taking over the camera.
+    const damping = controls.enableDamping;
+    controls.enableDamping = false;
+    controls.update();
+    controls.enableDamping = damping;
+  }
+  return <div className="model-orientation" role="group" aria-label="视角方块" title="拖动旋转，点击方块面切换视角"
+    onPointerDown={event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      suppressClick.current = false;
+      pauseOrbit();
+      gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: false,
+        orbit: new Spherical().setFromVector3(camera.position.clone().sub(controls.target)) };
+      (event.target as Element).setPointerCapture(event.pointerId);
+    }}
+    onPointerMove={event => {
+      const start = gesture.current;
+      if (!start || start.id !== event.pointerId) return;
+      const dx = event.clientX - start.x, dy = event.clientY - start.y;
+      if (!start.dragged && Math.hypot(dx, dy) < 4) return;
+      start.dragged = true;
+      const orbit = start.orbit.clone();
+      orbit.theta -= dx * .012;
+      orbit.phi = Math.max(0, Math.min(Math.PI, orbit.phi - dy * .012));
+      aim(new Vector3().setFromSpherical(orbit.makeSafe()));
+    }}
+    onPointerUp={event => {
+      if (gesture.current?.id !== event.pointerId) return;
+      suppressClick.current = gesture.current.dragged;
+      gesture.current = null;
+    }}
+    onLostPointerCapture={() => { gesture.current = null; }}
+    onPointerCancel={() => { gesture.current = null; }}>
+    <div className="model-orientation-cube" ref={cube}>{cubeFaces.map(face =>
+      <button key={face} type="button" data-face={face} aria-label={views[face][0] + '视角'} onClick={event => {
+        if (event.detail && suppressClick.current) return;
+        pauseOrbit();
+        aim(new Vector3(...views[face][1]).normalize().multiplyScalar(camera.position.distanceTo(controls.target)));
+      }}>{face}</button>)}</div>
   </div>;
 }
 
@@ -466,7 +523,6 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
       }}><option value="" disabled>视角</option>{Object.entries(views).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}</select>
       <button className="plain" aria-label="地面网格" aria-pressed={grid} onClick={() => setGrid(!grid)}><Icon name="grid" />网格</button>
       <button className="plain" aria-pressed={rotating} onClick={() => setRotating(!rotating)}>自动旋转</button>
-      <button className="plain" disabled={!main} onClick={() => void snapshot()}><Icon name="image" />截图</button>
       </div>
       {!toolsVisible && <button className="plain edge" onClick={showTools}><Icon name="settings" />预览设置</button>}
     </div>
@@ -478,7 +534,6 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
           <ModelCanvas key={version.id} version={version} ready={readyMain} pick={pick}>
             {comparing && <span className="model-version">V{version.ordinal}</span>}
             {activePasses.length > 1 && <ChannelStrips active={activePasses} />}
-            {main && !comparing && activePasses.length < 2 && <Orientation reset={camera} />}
           </ModelCanvas>
           {main && main.clips.length > 0 && <AnimationControls key={version.id} scene={main} />}
         </div>
@@ -493,6 +548,12 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
           event.currentTarget.setPointerCapture(event.pointerId); moveWipe(event);
         }} onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) moveWipe(event); }}><Icon name="split" /></div>}
       </div>
+      <div className="model-viewport-actions" role="group" aria-label="视口工具">
+        <button className="plain-icon" disabled={!main} aria-label="截图" title="截图" onClick={() => void snapshot()}><Icon name="camera" /></button>
+        <button className="plain-icon" disabled={!main} aria-label="材质通道斜切" title="材质通道斜切" aria-pressed={isBreakdown}
+          onClick={() => setBreakdown(active => !active)}><Icon name="channelStrips" /></button>
+      </div>
+      {main && <Orientation scene={main} stopRotation={() => setRotating(false)} />}
     </div>
     {main && inspector && createPortal(<div className="model-controls" aria-label="3D 查看器设置">
         <div className="model-tabs" aria-label="3D 查看器面板">{sections.map(([key, label, icon]) => <button className="plain" key={key}
@@ -501,8 +562,6 @@ export default function ModelPreview({ version, comparing, versions, inspector, 
           <div className="model-setting-heading"><strong>显示模式</strong></div>
           <label className="field">显示通道<select aria-label="显示通道" value={pass} onChange={event => setPass(event.target.value as ModelPass)}>
             {passKeys.map(key => <option key={key} value={key}>{passes[key]}</option>)}</select></label>
-          <label className="model-check model-breakdown-switch"><input type="checkbox" checked={isBreakdown}
-            onChange={event => setBreakdown(event.target.checked)} /><Icon name="split" />材质通道斜切</label>
           {isBreakdown && <div className="model-pass-picker" aria-label="斜切通道">{passKeys.map(key => <label className="model-check" key={key}>
             <input type="checkbox" aria-label={passes[key]} checked={breakdownPasses.includes(key)}
               disabled={breakdownPasses.includes(key) ? breakdownPasses.length <= 2 : breakdownPasses.length >= 5}
