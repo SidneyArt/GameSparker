@@ -186,6 +186,13 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 CREATE UNIQUE INDEX IF NOT EXISTS one_active_run_per_conversation ON agent_runs(conversation_id)
   WHERE state IN ('queued', 'running');
 
+CREATE TABLE IF NOT EXISTS agent_run_attachments (
+  run_id uuid NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+  id uuid NOT NULL,
+  content bytea NOT NULL,
+  PRIMARY KEY (run_id, id)
+);
+
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_task jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS markdown_quote jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_generation jsonb;

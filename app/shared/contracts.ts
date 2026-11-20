@@ -212,7 +212,11 @@ export interface ReferenceSnapshot extends Reference {
   version: Version;
   comments: Comment[];
   candidateRunId?: string;
+  external?: true;
 }
+
+export const maxAgentAttachmentBytes = 8 * 1024 ** 2;
+export const maxAgentReferences = 6;
 
 export interface TemporaryAnnotation { text: string; region: Region }
 export interface CandidateReference { runId: string; annotations: TemporaryAnnotation[] }

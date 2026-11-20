@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
+import { agentAttachmentsSchema, prepareAttachments } from '../server/agent-attachments.ts';
 import { AgentStage, turnPrompt } from '../server/agent-stage.ts';
 import { FileObjects, inspectImage, resizePng } from '../server/files.ts';
 import { hasTransparentMargin, prepareIconPng } from '../server/icon.ts';
@@ -12,6 +13,28 @@ import { iconTemplate } from '../shared/contracts.ts';
 import type { ReferenceSnapshot } from '../shared/contracts.ts';
 
 const image = () => sharp({ create: { width: 12, height: 8, channels: 3, background: '#c69e4d' } }).png().toBuffer();
+
+test('external attachments keep their original bytes and only images reach the image input', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'gamesparker-attachments-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const png = await image();
+  const note = '角色动画约定。'.repeat(700);
+  const binary = Buffer.from([0, 1, 2, 255]);
+  const inputs = [
+    { id: randomUUID(), filename: 'clipboard.png', data: png.toString('base64') },
+    { id: randomUUID(), filename: 'notes.txt', data: Buffer.from(note).toString('base64') },
+    { id: randomUUID(), filename: 'data.bin', data: binary.toString('base64') },
+  ];
+  const files = await prepareAttachments(agentAttachmentsSchema.parse(inputs), randomUUID(), randomUUID(), 'test-owner');
+  const stage = await AgentStage.prepare(join(root, 'run'), files.map(({ ref }) => ref), new FileObjects(root), undefined,
+    undefined, async ref => files.find(file => file.ref === ref)!.bytes);
+  assert.deepEqual(await stage.images(), [{ mimeType: 'image/png', data: png.toString('base64') }]);
+  assert.deepEqual(await stage.source(inputs[2].id), binary);
+  assert.deepEqual(await stage.readAttachmentText(inputs[1].id, 4000), { text: note.slice(4000), nextOffset: undefined });
+  assert.equal(await stage.readAttachmentText(inputs[2].id), undefined);
+  assert.match(await stage.attachmentContext(), /角色动画约定/);
+  await assert.rejects(stage.requestImage({ brief: 'test', versionId: inputs[2].id }), /请选择图片/);
+});
 
 test('icon template clears a matte and verifies the full transparent margins', async () => {
   const source = await sharp({ create: { width: 48, height: 40, channels: 3, background: '#ff00ff' } })

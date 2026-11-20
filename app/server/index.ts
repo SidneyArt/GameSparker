@@ -11,6 +11,7 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { protect, requireProject } from './access.ts';
 import { AgentWorker, createConversation, enqueueRun, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
+import { agentAttachmentsSchema, readRunAttachment } from './agent-attachments.ts';
 import { AgentSettings, agentConnectionSchema, imageConnectionSchema, modelProbeSchema, semanticConnectionSchema, visionConnectionSchema } from './agent-settings.ts';
 import { asepriteImage, asepriteInfo } from './aseprite.ts';
 import { maxDeliveryAssets, maxPackageInputBytes, planAssetPackage, readAssetPackage } from './asset-package.ts';
@@ -29,7 +30,7 @@ import { checkEmbedding, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialPackageBytes, trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { exampleProjectName } from '../shared/contracts.ts';
+import { exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences } from '../shared/contracts.ts';
 import type { Capabilities, Capability, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 
@@ -85,7 +86,7 @@ async function project(request: FastifyRequest, role?: Role) {
   return requireProject(db, projectId, request.login, role);
 }
 
-const referencesSchema = z.array(reference).max(6).refine(items => new Set(items.map(item => item.versionId)).size === items.length, '请避免重复引用同一版本。');
+const referencesSchema = z.array(reference).max(maxAgentReferences).refine(items => new Set(items.map(item => item.versionId)).size === items.length, '请避免重复引用同一版本。');
 
 function idParam(request: FastifyRequest, name: string) {
   return identifier.parse((request.params as Record<string, string>)[name]);
@@ -491,18 +492,29 @@ app.patch(conversations + '/:conversationId', async request => {
   return updateConversation(db, id, request.login, idParam(request, 'conversationId'), patch);
 });
 app.get(conversations + '/:conversationId/runs', async request => listRuns(db, (await project(request)).id, request.login, idParam(request, 'conversationId')));
-app.post(conversations + '/:conversationId/runs', async (request, reply) => {
+app.post(conversations + '/:conversationId/runs', { bodyLimit: Math.ceil(maxAgentAttachmentBytes / 3) * 4 + 512 * 1024 }, async (request, reply) => {
   const { id } = await project(request, 'owner');
   const candidateReference = z.object({ runId: identifier, annotations: z.array(z.object({ text: text(1000), region: regionSchema })).min(1).max(12) });
   const input = z.object({
     id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional(),
-    candidateReference: candidateReference.optional(), markdownSelection: markdownSelection.optional(),
+    candidateReference: candidateReference.optional(), markdownSelection: markdownSelection.optional(), attachments: agentAttachmentsSchema.optional(),
   }).parse(request.body);
   return reply.code(202).send(await enqueueRun(db, id, request.login, idParam(request, 'conversationId'), input.id, input.prompt,
-    input.references, input.imageTask, config, agentSettings, input.candidateReference, input.markdownSelection));
+    input.references, input.imageTask, config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments));
 });
 const runPath = '/api/projects/:projectId/runs/:runId';
 app.get(runPath, async request => getRun(db, (await project(request)).id, request.login, idParam(request, 'runId')));
+app.get(runPath + '/attachments/:attachmentId', async (request, reply) => {
+  const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
+  const attachmentId = idParam(request, 'attachmentId').toLowerCase();
+  const ref = run.references.find(item => item.external && item.versionId === attachmentId);
+  if (!ref) throw new AppError(404, '找不到本轮附件。');
+  const bytes = await readRunAttachment(db, run.id, ref);
+  if (!imageMimes.includes(ref.version.mime)) {
+    reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(ref.version.filename).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16))}`);
+  }
+  return reply.type(ref.version.mime).header('Cache-Control', 'private, no-store').send(bytes);
+});
 app.get(runPath + '/events', async (request, reply) => {
   const { id } = await project(request);
   let run = await getRun(db, id, request.login, idParam(request, 'runId'));
