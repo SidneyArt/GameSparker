@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import type { Version } from '../shared/contracts.ts';
 import { maxMarkdownBytes, mediaKind, mimeNames } from '../shared/media.ts';
 import { describeError } from './api.ts';
+import { desktop } from './desktop.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './media-preview.css';
 
@@ -120,6 +121,7 @@ function TimedMediaPreview({ version, video }: { version: Version; video: boolea
   const [repeat, setRepeat] = useState(false);
   const [rate, setRate] = useState(1);
   const [fullScreen, setFullScreen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState('');
   const [unplayable, setUnplayable] = useState(false);
   const ready = duration > 0 && !unplayable;
@@ -130,6 +132,14 @@ function TimedMediaPreview({ version, video }: { version: Version; video: boolea
     document.addEventListener('fullscreenchange', changed);
     return () => document.removeEventListener('fullscreenchange', changed);
   }, []);
+  useEffect(() => {
+    if (!expanded) return;
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape') { event.preventDefault(); setExpanded(false); }
+    }
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [expanded]);
 
   function togglePlayback() {
     const media = element.current;
@@ -147,10 +157,16 @@ function TimedMediaPreview({ version, video }: { version: Version; video: boolea
     setElapsed(media.currentTime);
   }
   async function toggleFullScreen() {
+    if (expanded || desktop || !document.fullscreenEnabled) {
+      setExpanded(value => !value);
+      return;
+    }
     try {
       if (fullScreen) await document.exitFullscreen();
       else await section.current?.requestFullscreen();
-    } catch { setError('当前窗口无法切换全屏。'); }
+    } catch {
+      if (!fullScreen) setExpanded(true);
+    }
   }
 
   const mediaProps = {
@@ -165,7 +181,7 @@ function TimedMediaPreview({ version, video }: { version: Version; video: boolea
     onError: () => { setError('当前播放器无法解码此文件。'); setUnplayable(true); },
   };
 
-  return <section className="time-media-preview" data-video={video} ref={section} aria-label={video ? '视频预览' : '音频预览'}>
+  return <section className="time-media-preview" data-video={video} data-expanded={expanded || undefined} ref={section} aria-label={video ? '视频预览' : '音频预览'}>
     <div className="media-stage">
       {video ? <video {...mediaProps} playsInline aria-label={version.filename} />
         : <div className="audio-stage">
@@ -207,7 +223,9 @@ function TimedMediaPreview({ version, video }: { version: Version; video: boolea
             if (element.current) element.current.playbackRate = value;
             setRate(value);
           }}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map(speed => <option value={speed} key={speed}>{speed}×</option>)}</select>
-          {video && document.fullscreenEnabled && <button className="plain" onClick={() => void toggleFullScreen()}>{fullScreen ? '退出全屏' : '全屏'}</button>}
+          {video && <button className="plain" onClick={() => void toggleFullScreen()}>
+            {expanded ? '退出全窗口' : fullScreen ? '退出全屏' : desktop || !document.fullscreenEnabled ? '全窗口' : '全屏'}
+          </button>}
         </div>
       </div>
     </div>
