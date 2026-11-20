@@ -152,8 +152,8 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, reve
       const locatingFolder = reveal.folder !== undefined;
       const row = locatingFolder ? revealedFolderRow.current : activeScopeRow.current;
       if (!row) return;
-      row.scrollIntoView({ block: locatingFolder ? 'center' : 'nearest', inline: 'nearest' });
-      if (locatingFolder) row.querySelector<HTMLButtonElement>('.directory-select')?.focus({ preventScroll: true });
+      row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (locatingFolder) return;
       const highlight = {
         backgroundColor: 'color-mix(in srgb, var(--blue) 28%, var(--panel))',
         boxShadow: 'inset 0 0 0 1px var(--blue)',
@@ -297,6 +297,7 @@ interface BrowserProps {
   includeSubfolders: boolean;
   onIncludeSubfolders(value: boolean): void;
   selection: ReadonlyMap<string, Reference>;
+  location?: { id: string };
   directoryVisible: boolean;
   onOpenDirectory(): void;
   assets: Asset[];
@@ -325,7 +326,7 @@ interface BrowserProps {
   notices: ReactNode;
 }
 
-export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, query,
+export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, query,
   searchCriteria, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const selectionAnchor = useRef<string>(undefined);
   useEffect(() => {
@@ -469,7 +470,7 @@ export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncl
     </div>}
     {pending && <p className="empty-note" role="status">正在匹配主色…</p>}
     {failures > 0 && <p className="empty-note" role="status">{failures} 项素材暂时无法读取主色。</p>}
-    <AssetCollection assets={assets} folder={folder} folders={folders} selection={selection} selectionAnchor={selectionAnchor}
+    <AssetCollection assets={assets} folder={folder} folders={folders} selection={selection} selectionAnchor={selectionAnchor} location={location}
       favorites={favorites} layout={layout} thumb={thumb} scrollRef={scrollRef}
       onPick={onPick} onSelect={onSelect} onFavorite={onFavorite} onOpenFolder={onOpenFolder} onContext={onContext} onClearSelection={onClearSelection}
       emptyMessage={!pending && !semanticActive && !assets.length && !folders.length
@@ -478,12 +479,24 @@ export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncl
   </>;
 }
 
-type CollectionProps = Pick<BrowserProps, 'assets' | 'folder' | 'folders' | 'selection' | 'favorites' | 'layout' | 'thumb' | 'scrollRef'
+type CollectionProps = Pick<BrowserProps, 'assets' | 'folder' | 'folders' | 'selection' | 'location' | 'favorites' | 'layout' | 'thumb' | 'scrollRef'
   | 'onPick' | 'onSelect' | 'onFavorite' | 'onOpenFolder' | 'onContext' | 'onClearSelection'> & { emptyMessage?: string; selectionAnchor: RefObject<string | undefined> };
 
-const AssetCollection = memo(function AssetCollection({ assets, folder, folders, selection, selectionAnchor, favorites, layout, thumb, scrollRef,
+const AssetCollection = memo(function AssetCollection({ assets, folder, folders, selection, selectionAnchor, location, favorites, layout, thumb, scrollRef,
   onPick, onSelect, onFavorite, onOpenFolder, onContext, onClearSelection, emptyMessage }: CollectionProps) {
   const folderPointerType = useRef('');
+  useLayoutEffect(() => {
+    if (!location) return;
+    const item = scrollRef.current?.querySelector<HTMLElement>(`[data-asset="${CSS.escape(location.id)}"]`);
+    if (!item) return;
+    selectionAnchor.current = location.id;
+    item.scrollIntoView({ block: 'center', inline: 'nearest' });
+    (item.querySelector<HTMLElement>('.asset-list-name') ?? item).focus({ preventScroll: true });
+    const highlight = { backgroundColor: 'color-mix(in srgb, var(--blue) 32%, var(--panel))', boxShadow: 'inset 0 0 0 2px var(--blue)' };
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const animation = item.animate(reducedMotion ? [highlight, highlight] : [{ ...highlight, offset: .25 }], 800);
+    return () => animation.cancel();
+  }, [location, scrollRef, selectionAnchor]);
 
   function dragAsset(item: Asset, event: DragEvent) {
     const references = selection.size > 1 && selection.has(item.id) ? [...selection.values()]

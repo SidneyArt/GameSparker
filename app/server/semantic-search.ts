@@ -10,6 +10,7 @@ import type { ModelConfig } from './config.ts';
 import { sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
 import { asepriteImage } from './aseprite.ts';
+import { isPngModelView } from './model-previews.ts';
 
 const command = promisify(execFile);
 const inputStart = "<|im_start|>system\nRepresent the user's input.<|im_end|>\n<|im_start|>user\n";
@@ -208,7 +209,7 @@ export class SemanticSearch {
         continue;
       }
       const metadata = [item.name, version.filename, item.description, ...item.tags.map(tag => tag.name)].join('\n').slice(0, 3000);
-      const fingerprint = sha256(JSON.stringify([revision, version.sha256, metadata, version.thumbnailUrl]));
+      const fingerprint = sha256(JSON.stringify([revision, version.sha256, metadata, version.thumbnailUrl?.split('?')[0]]));
       const cached = ready.get(version.id);
       if (cached?.fingerprint === fingerprint) {
         const channels = query.image ? cached.vectors.visual : [...cached.vectors.visual, ...cached.vectors.text];
@@ -275,7 +276,9 @@ export class SemanticSearch {
       : kind === 'model' ? sceneTerms(await this.files.read(version.sha256), version.mime) : '';
     const document = [kind && mediaLabels[kind], metadata, extra].filter(Boolean).join('\n').slice(0, 3500);
     const text = (await embeds(model, [modelInput(document)])).map(row => normalized(row));
-    const visual = images.length ? (await embeds(model, images.map(image => modelInput('', image)))).map(row => normalized(row)) : [];
+    const visualInputs = await Promise.all(images.map(async image =>
+      modelInput('', kind === 'model' && isPngModelView(image) ? await thumbnail(image) : image)));
+    const visual = visualInputs.length ? (await embeds(model, visualInputs)).map(row => normalized(row)) : [];
     const audio = kind === 'audio' && model.audioUrl ? await audioFrames(this.files.path(version.sha256), model.audioUrl) : undefined;
     await this.db.query(`INSERT INTO semantic_vectors(version_id,fingerprint,vectors) VALUES ($1,$2,$3)
       ON CONFLICT(version_id) DO UPDATE SET fingerprint=EXCLUDED.fingerprint,vectors=EXCLUDED.vectors`,

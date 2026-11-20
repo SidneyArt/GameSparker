@@ -117,7 +117,7 @@ const selectVersion = `SELECT v.id,v.asset_id AS "assetId",v.ordinal,v.base_id A
 function toVersion(projectId: string, row: VersionRow): Version {
   const { assetId, hasPreview, ...version } = row;
   const prefix = `/api/projects/${projectId}/assets/${assetId}/versions/${row.id}`;
-  const thumbnailUrl = hasPreview || mediaKind(row.mime) === 'video' ? prefix + '/thumbnail'
+  const thumbnailUrl = hasPreview ? prefix + '/thumbnail?alpha=1' : mediaKind(row.mime) === 'video' ? prefix + '/thumbnail'
     : row.mime === asepriteMime ? prefix + '/sprite-frames/0' : undefined;
   return { ...version, fileUrl: prefix + '/file', ...(thumbnailUrl ? { thumbnailUrl } : {}) };
 }

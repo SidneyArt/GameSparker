@@ -96,6 +96,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const [directoryDrawer, setDirectoryDrawer] = useState(false);
   const [directoryCollapsed, setDirectoryCollapsed] = useState(false);
   const [directoryReveal, setDirectoryReveal] = useState<{ folder?: string }>();
+  const [assetLocation, setAssetLocation] = useState<{ id: string }>();
   const [detailsDrawer, setDetailsDrawer] = useState(false);
   const [agentWidth, setAgentWidth] = useState(() => loadWidth('agent'));
   const [directoryWidth, setDirectoryWidth] = useState(() => loadWidth('directory'));
@@ -259,6 +260,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     if (view === 'reviews') { setPreviewFromReview(true); setReviewFocus(ref.versionId); }
     if (preview) {
       if (assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
+      setAssetLocation(undefined);
       setDirectoryDrawer(false);
       setAssetMenu(undefined);
     }
@@ -497,6 +499,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
 
   const changeFolder = useCallback((next: string | null, keepDirectory = false) => {
     setScope('all'); setFolder(next); setLarge(false); select(undefined);
+    setAssetLocation(undefined);
     if (!keepDirectory) {
       setDirectoryDrawer(false);
       if (directoryCrowded && directoryDrawer) closeDetails();
@@ -505,11 +508,22 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     assetScroll.current?.scrollTo(0, 0);
   }, [directoryCrowded, directoryDrawer, closeDetails, select]);
   function changeScope(next: AssetScope) { changeFolder(null); setScope(next); }
+  function locateAsset(asset: Asset) {
+    changeFolder(asset.folder);
+    setIncludeSubfolders(false);
+    setQuery(''); setSearchImage(undefined); setFilters(blankFilters);
+    if (directoryCanDock) expandDirectory();
+    setDirectoryReveal({ folder: asset.folder });
+    setTab('info');
+    select({ assetId: asset.id, versionId: asset.latest.id });
+    setAssetLocation({ id: asset.id });
+  }
   function newDialog(next: typeof pane) { setFormText(''); setFormAux(''); setPane(next); }
   function navigate(next: typeof view) {
     if (isLibrary && assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
     setView(next); setLarge(false); setPreviewFromReview(false); setDirectoryDrawer(false); setDetailsDrawer(false);
     setAssetMenu(undefined);
+    setAssetLocation(undefined);
   }
   function showReview(versionId: string) { setReviewFocus(versionId); navigate('reviews'); }
   function showDelivery(id?: string) {
@@ -600,7 +614,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       const { asset } = target;
       const image = mediaKind(asset.latest.mime) === 'image';
       return [
-        { label: '在项目目录中定位', icon: 'branch', run: () => revealDirectory(asset.folder) },
+        { label: '在项目目录中定位', icon: 'folderLocate', run: () => locateAsset(asset) },
         explorer,
         { label: image ? '下载原图' : '下载原文件', icon: 'download', href: asset.latest.fileUrl + '?download=1' },
         { label: favorites.includes(asset.id) ? '取消收藏' : '收藏', icon: 'bookmark', run: () => favorite(asset.id) },
@@ -792,7 +806,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
             saveModel={editable && version.id === asset.latest.id ? saveEditedVersion : undefined}
             onModelPictures={editable ? (item, views) => { void saveModelPictures(item.fileUrl, views).catch(() => {}); } : undefined} />}
       </> : <p className="empty-note" role="status">正在加载素材…</p>
-      : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selectedReferences}
+      : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selectedReferences} location={assetLocation}
         includeSubfolders={includeSubfolders} onIncludeSubfolders={next => {
           setIncludeSubfolders(next);
           previousScroll.current = 0;

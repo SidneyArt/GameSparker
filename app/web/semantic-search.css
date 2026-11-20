@@ -20,7 +20,7 @@
   rx: var(--search-edge-radius, 8px);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .semantic-toggle[aria-pressed='false']:is(:hover, :focus-visible):not(:active) > .search-edge-pulse { animation: search-edge-sweep 420ms linear; }
+  .semantic-toggle > .search-edge-pulse { animation: search-edge-sweep 420ms linear; }
   .search-box > .search-edge-pulse { animation: search-edge-sweep 560ms linear; }
 }
 @keyframes search-edge-sweep {

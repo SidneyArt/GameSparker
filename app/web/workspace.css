@@ -143,7 +143,7 @@
   z-index: 9;
 }
 .workspace-tabs { display: flex; align-items: center; flex: 1; gap: 4px; min-width: 0; padding-right: 12px; }
-.tabstrip { display: flex; align-items: center; flex: 1; min-width: max-content; gap: 4px; }
+.tabstrip { display: flex; align-items: center; flex: 1; min-width: max-content; gap: 4px; padding-inline-start: 6px; }
 .tabstrip button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 4px 9px; background: transparent; flex: none; }
 .tabstrip button[data-active='true'] { background: #393c44; color: #e0e8f4; }
 .tabstrip button[data-active='true'] .icon { color: #b8cff1; }

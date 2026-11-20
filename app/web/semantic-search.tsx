@@ -73,7 +73,8 @@ export function SearchControls({ value, onValue, semantic, onToggle, image, onIm
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
-  const [pulse, setPulse] = useState(0);
+  const [hoverPulse, setHoverPulse] = useState(false);
+  const [activationPulse, setActivationPulse] = useState(false);
   useEffect(() => {
     request.current++;
     setError('');
@@ -128,10 +129,14 @@ export function SearchControls({ value, onValue, semantic, onToggle, image, onIm
         }} />
       {semantic && <button type="button" className="search-image-pick" title="上传图片搜索" aria-label="上传图片搜索" onClick={() => picker.current?.click()}><Icon name="image" /></button>}
       <button type="button" className="semantic-toggle" title={semantic ? '关闭 AI 模式' : '开启 AI 模式'} aria-pressed={semantic}
-        onClick={() => { setPulse(value => value + 1); onToggle(); }}>
-        <Icon name="semantic" /><span>AI 模式</span><SearchEdgePulse />
+        onPointerEnter={event => { if (!semantic && event.pointerType !== 'touch') setHoverPulse(true); }}
+        onPointerLeave={() => setHoverPulse(false)} onPointerDown={() => setHoverPulse(false)}
+        onFocus={event => { if (!semantic && event.currentTarget.matches(':focus-visible')) setHoverPulse(true); }}
+        onBlur={() => setHoverPulse(false)}
+        onClick={() => { setHoverPulse(false); setActivationPulse(!semantic); onToggle(); }}>
+        <Icon name="semantic" /><span>AI 模式</span>{!semantic && hoverPulse && <SearchEdgePulse />}
       </button>
-      {pulse > 0 && <SearchEdgePulse key={pulse} />}
+      {semantic && activationPulse && <SearchEdgePulse />}
     </div>
     <input type="file" ref={picker} accept="image/png,image/jpeg,image/webp" hidden onChange={event => { select(event.target.files?.[0]); event.target.value = ''; }} />
     {dragging && <span className="search-drop-hint" aria-hidden="true">松开以用图片搜索</span>}

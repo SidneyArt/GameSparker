@@ -186,7 +186,7 @@ export class ModelScene {
     this.clips = clips;
     this.flipTextures = flipTextures;
     this.theme = theme;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, stencil: true });
     const gl = this.renderer.getContext();
     const driver = gl.getExtension('WEBGL_debug_renderer_info');
     const rendererName = driver ? gl.getParameter(driver.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
@@ -931,11 +931,11 @@ export class ModelScene {
     if (this.frame === undefined) this.previous = 0;
   };
 
-  private withDrawingSize(width: number, height: number, ratio: number, draw: () => void) {
+  private withDrawingSize<T>(width: number, height: number, ratio: number, draw: () => T) {
     const restore = this.renderer.getSize(new THREE.Vector2());
     const originalRatio = this.renderer.getPixelRatio();
     this.renderer.setDrawingBufferSize(width, height, ratio);
-    try { draw(); }
+    try { return draw(); }
     finally {
       this.renderer.setDrawingBufferSize(restore.x, restore.y, originalRatio);
       this.requestRender();
@@ -1003,31 +1003,30 @@ export class ModelScene {
   }
 
   catalogPictures() {
-    const previous = { pose: this.pose(), pass: this.pass, breakdown: this.breakdown, grid: this.grid.visible, aspect: this.perspectiveCamera.aspect };
-    const restoredSize = this.renderer.getSize(new THREE.Vector2());
-    this.renderer.setSize(320, 320, false);
+    const previous = { pose: this.pose(), pass: this.pass, breakdown: this.breakdown, grid: this.grid.visible,
+      shadow: this.shadowFloor.visible, aspect: this.perspectiveCamera.aspect, background: this.scene.background };
     this.perspectiveCamera.aspect = 1;
     this.updateProjection();
     this.pass = 'shaded';
     this.breakdown = [];
     this.grid.visible = false;
-    const background = this.scene.background;
-    this.scene.background = new THREE.Color(modelBackgrounds.dark);
+    this.shadowFloor.visible = false;
+    this.scene.background = null;
     try {
-      return [[.65, .35, 1], [0, 0, 1], [-1, .24, -.7]].map(direction => {
+      return this.withDrawingSize(320, 320, 1, () => [[.65, .35, 1], [0, 0, 1], [-1, .24, -.7]].map(direction => {
         this.setPose({ direction: new THREE.Vector3(...direction).normalize(), distance: 1.6, target: new THREE.Vector3() });
         this.render(false);
-        return this.renderer.domElement.toDataURL('image/jpeg', .87).split(',', 2)[1];
-      });
+        return this.renderer.domElement.toDataURL('image/png').split(',', 2)[1];
+      }));
     } finally {
       this.pass = previous.pass;
       this.breakdown = previous.breakdown;
       this.grid.visible = previous.grid;
-      this.scene.background = background;
+      this.shadowFloor.visible = previous.shadow;
+      this.scene.background = previous.background;
       this.perspectiveCamera.aspect = previous.aspect;
       this.updateProjection();
       this.setPose(previous.pose);
-      this.renderer.setSize(restoredSize.x, restoredSize.y, false);
       this.render();
     }
   }

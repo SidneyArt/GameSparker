@@ -19,6 +19,7 @@ const paths = {
   search: 'M21 21l-5-5 M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16',
   semantic: 'M20 20l-4-4 M16.5 12.5a6.5 6.5 0 1 1-6-9.5 M17 2v7 M13.5 5.5h7 M8 9h.01 M11 13h.01',
   folder: 'M3 7V5h6l2 2h10v13H3z',
+  folderLocate: 'M20 9V7H11L9 5H3v14h8 M18 21a5 5 0 1 1 0-10 5 5 0 0 1 0 10z M18 14.5v3 M16.5 16h3',
   split: 'M3 3h18v18H3z M12 3v18',
   sidebarOpen: 'M3 4.5h18v15H3z M9 4.5v15 M13 9l3 3-3 3',
   sidebarClose: 'M3 4.5h18v15H3z M9 4.5v15 M16 9l-3 3 3 3',
