@@ -10,7 +10,7 @@ import staticFiles from '@fastify/static';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { protect, requireProject } from './access.ts';
-import { AgentWorker, createConversation, enqueueRun, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
+import { AgentWorker, createConversation, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
 import { agentAttachmentsSchema, readRunAttachment } from './agent-attachments.ts';
 import { AgentSettings, agentConnectionSchema, imageConnectionSchema, modelProbeSchema, semanticConnectionSchema, visionConnectionSchema } from './agent-settings.ts';
 import { asepriteImage, asepriteInfo } from './aseprite.ts';
@@ -492,6 +492,11 @@ app.patch(conversations + '/:conversationId', async request => {
   return updateConversation(db, id, request.login, idParam(request, 'conversationId'), patch);
 });
 app.get(conversations + '/:conversationId/runs', async request => listRuns(db, (await project(request)).id, request.login, idParam(request, 'conversationId')));
+app.post(conversations + '/:conversationId/fork', async (request, reply) => {
+  const { id } = await project(request, 'owner');
+  const input = z.object({ id: identifier, runId: identifier }).parse(request.body);
+  return reply.code(201).send(await forkConversation(db, id, request.login, idParam(request, 'conversationId'), input.runId, input.id));
+});
 app.post(conversations + '/:conversationId/runs', { bodyLimit: Math.ceil(maxAgentAttachmentBytes / 3) * 4 + 512 * 1024 }, async (request, reply) => {
   const { id } = await project(request, 'owner');
   const candidateReference = z.object({ runId: identifier, annotations: z.array(z.object({ text: text(1000), region: regionSchema })).min(1).max(12) });

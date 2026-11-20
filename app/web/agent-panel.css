@@ -43,10 +43,13 @@
   width: 27px; min-width: 27px; height: 26px; min-height: 26px;
 }
 .agent-message-actions .plain-icon .icon, .agent-code-toolbar .plain-icon .icon { width: 13px; height: 13px; }
+.agent-message-time { font-size: 11px; margin-inline-start: 4px; white-space: nowrap; }
 @media (hover: hover) {
   .agent-message-actions { opacity: .55; transition: opacity 120ms ease; }
   .agent-user-turn:hover .agent-message-actions, .assistant-message:hover .agent-message-actions,
   .agent-message-actions:focus-within { opacity: 1; }
+  .agent-message-time { visibility: hidden; }
+  .assistant-message:is(:hover, :focus-within) .agent-message-time { visibility: visible; }
 }
 .agent-sr-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .agent-conversation .assistant-message { display: grid; gap: 8px; min-width: 0; padding: 0; }
@@ -62,7 +65,7 @@
 .agent-activity summary .icon { width: 12px; height: 12px; }
 .agent-activity[open] summary .icon { rotate: 180deg; }
 .agent-activity .edge { margin-inline-start: auto; }
-.agent-activity-dot, .agent-model-state::before { display: inline-block; width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--muted); }
+.agent-activity-dot { display: inline-block; width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--muted); }
 .agent-activity-dot[data-running='true'] { background: var(--blue); animation: agent-breathe 1.2s ease-in-out infinite; }
 @keyframes agent-breathe { 50% { opacity: .42; } }
 @media (prefers-reduced-motion: reduce) { .agent-activity-dot[data-running='true'] { animation: none; } }
@@ -102,7 +105,37 @@
   background: var(--base); color: var(--muted); border: 1px solid var(--line); border-radius: 7px; padding: 2px 6px;
 }
 .workspace .agent-history-search input { width: 100%; border: 0; background: transparent; padding: 4px; }
-.agent-model-state { display: flex; align-items: center; gap: 5px; }
-.agent-model-state::before { content: ''; }
-.agent-model-state[data-ready='true']::before { background: var(--green); }
-.agent-model-state[data-ready='false']::before { background: #d38473; }
+.agent-metrics {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 2px 5px; padding-block-start: 4px; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.workspace .agent-stat {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; min-height: 23px;
+  border-radius: 5px; background: transparent; color: var(--muted); font-size: 11px; white-space: nowrap;
+}
+.workspace .agent-stat:is(:hover, :focus-visible, [aria-expanded='true']) { background: var(--raised); color: var(--text); }
+.agent-stat .icon, .agent-stat-popover .icon { width: 13px; height: 13px; flex: none; }
+.agent-context-ring {
+  display: grid; place-items: center; width: 12px; height: 12px; border-radius: 50%;
+  background: conic-gradient(currentColor var(--context-used), var(--line) 0);
+}
+.agent-context-ring::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--panel); }
+.agent-stat-popover {
+  position: fixed; inset: auto; margin: 0; box-sizing: border-box; padding: 9px 11px 10px;
+  max-height: calc(100dvh - 90px); overflow: auto; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); box-shadow: 0 6px 20px #0003; color: var(--text);
+  font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.agent-stat-popover header { display: flex; align-items: center; gap: 5px; min-height: 24px; }
+.agent-stat-popover header strong { font-weight: 600; }
+.agent-stat-popover header span { margin-inline-start: auto; color: var(--muted); }
+.agent-stat-popover dl {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; margin: 4px 0 0;
+  border-block-start: 1px solid var(--line); padding-block-start: 8px; color: var(--muted);
+}
+.agent-stat-popover dd { margin: 0; text-align: end; color: var(--text); }
+.agent-stat-popover p { margin: 6px 0 0; color: var(--muted); }
+.agent-context-details { display: grid; gap: 6px; margin-block-start: 4px; color: var(--muted); }
+.agent-context-details progress { width: 100%; height: 6px; accent-color: var(--blue); }
+@container (max-width: 445px) { .agent-stat-rounds { display: none; } }
+@container (max-width: 351px) { .agent-stat-token-count { display: none; } }

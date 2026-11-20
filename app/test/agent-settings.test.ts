@@ -9,7 +9,7 @@ import { AgentSettings } from '../server/agent-settings.ts';
 import { AgentStage } from '../server/agent-stage.ts';
 import { CodexRuntime } from '../server/codex-runtime.ts';
 import { readConfig } from '../server/config.ts';
-import { runPi } from '../server/pi.ts';
+import { forkPiTranscript, runPi } from '../server/pi.ts';
 
 const testConfig = { DATABASE_URL: 'postgresql://localhost/test' };
 
@@ -68,6 +68,8 @@ test('custom Pi credentials travel literally and reasoning effort reaches the se
     for (const frame of [choices({ role: 'assistant', content: '测试完成。' }, null), choices({}, 'stop')]) {
       response.write(`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture', choices: frame })}\n\n`);
     }
+    response.write(`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture', choices: [],
+      usage: { prompt_tokens: 160, completion_tokens: 12, total_tokens: 172, prompt_tokens_details: { cached_tokens: 80 } } })}\n\n`);
     response.end('data: [DONE]\n\n');
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -76,13 +78,27 @@ test('custom Pi credentials travel literally and reasoning effort reaches the se
   assert(address && typeof address === 'object');
   const key = '!test-$literal';
   let answer = '';
-  await runPi({ url: `http://127.0.0.1:${address.port}/v1`, key, model: 'fixture', context: 8192,
-    protocol: 'openai', effort: 'high' }, new AgentStage(directory, []), '回复测试文本。', AbortSignal.timeout(8000),
-  { text: text => { answer += text; }, tool() {} }, [], '测试对话。', null);
+  const config = { url: `http://127.0.0.1:${address.port}/v1`, key, model: 'fixture', context: 8192,
+    protocol: 'openai' as const, effort: 'high' as const };
+  const stage = new AgentStage(directory, []);
+  const first = await runPi(config, stage, '回复测试文本。', AbortSignal.timeout(8000),
+    { text: text => { answer += text; }, tool() {} }, [], '测试对话。', null);
   assert.equal(answer, '测试完成。');
   assert.equal(requests[0].authorization, 'Bearer ' + key);
   assert.equal(requests[0].body.reasoning_effort, 'high');
   assert.equal(requests[0].body.model, 'fixture');
+  assert.deepEqual(first.metrics?.tokens, { uncachedInput: 80, cachedInput: 80, output: 12 });
+  assert.equal(first.metrics?.context?.limit, 8192);
+  assert.equal(first.metrics?.throughput?.tokens, 12);
+  assert(first.leaf);
+  const next = await runPi(config, stage, '此轮发生在分支点之后。', AbortSignal.timeout(8000),
+    { text() {}, tool() {} }, [], '测试对话。', first.transcript);
+  assert.match(next.transcript, /此轮发生在分支点之后/);
+  const fork = forkPiTranscript(next.transcript, first.leaf, directory);
+  assert(fork);
+  assert.match(fork, /回复测试文本/);
+  assert.doesNotMatch(fork, /此轮发生在分支点之后/);
+  assert.notEqual(JSON.parse(fork.split('\n')[0]).id, JSON.parse(first.transcript.split('\n')[0]).id);
 });
 
 test('Codex exposes native model options and sends the selected effort and speed to the turn', async t => {
@@ -102,12 +118,26 @@ test('Codex exposes native model options and sends the selected effort and speed
       if (method === 'model/list') result = { data: [{ id: 'fixture', isDefault: true, defaultReasoningEffort: 'medium',
         supportedReasoningEfforts: [{ reasoningEffort: 'high' }], serviceTiers: [{ id: 'priority', name: 'Fast' }] }] };
       if (method === 'thread/start') result = { thread: { id: 'thread' }, sandbox: { type: 'readOnly' }, model: 'fixture' };
+      if (method === 'thread/fork') {
+        writeFileSync('fork.json', JSON.stringify(params));
+        result = { thread: { id: 'branch' }, sandbox: { type: 'readOnly' }, model: 'fixture' };
+      }
+      if (method === 'thread/turns/list') result = { data: [{ id: 'source-turn' }] };
       if (method === 'turn/start') {
         writeFileSync('turn.json', JSON.stringify(params));
         result = { turn: { id: 'turn' } };
       }
       send({ id, result });
-      if (method === 'turn/start') send({ method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } });
+      if (method === 'turn/start') {
+        const threadId = params.threadId;
+        send({ method: 'item/agentMessage/delta', params: { threadId, turnId: 'turn', delta: '测试完成。' } });
+        const last = { totalTokens: 75, inputTokens: 60, cachedInputTokens: 30, outputTokens: 15 };
+        const total = { totalTokens: 150, inputTokens: 120, cachedInputTokens: 60, outputTokens: 30 };
+        const usage = { method: 'thread/tokenUsage/updated', params: { threadId, turnId: 'turn', tokenUsage: { last, total, modelContextWindow: 1000 } } };
+        send(usage);
+        send(usage);
+        send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn', status: 'completed' } } });
+      }
     });
   `);
   assert.equal((await runtime.startLogin()).device?.userCode, 'TEST-CODE');
@@ -120,4 +150,19 @@ test('Codex exposes native model options and sends the selected effort and speed
   const wire = JSON.parse(await readFile(join(directory, 'turn.json'), 'utf8'));
   assert.equal(wire.effort, 'high');
   assert.equal(wire.serviceTierForTurn, 'priority');
+  assert.deepEqual(run.metrics?.tokens, { uncachedInput: 30, cachedInput: 30, output: 15 });
+  assert.deepEqual(run.metrics?.context, { used: 75, limit: 1000, output: 15 });
+  assert.deepEqual(run.checkpoint, { threadId: 'thread', turnId: 'turn' });
+  const branch = await runtime.run({ directory, stage: new AgentStage(directory, []), model: 'fixture',
+    fork: { threadId: 'source', turnId: 'source-turn' }, text: 'fallback history', resumeText: 'resume', instructions: '',
+    tools: [], signal: AbortSignal.timeout(8000), sink: { text() {}, tool() {} }, async rememberThread() {} });
+  const fork = JSON.parse(await readFile(join(directory, 'fork.json'), 'utf8'));
+  assert.equal(fork.lastTurnId, 'source-turn');
+  assert.equal(branch.checkpoint.threadId, 'branch');
+  assert.equal(JSON.parse(await readFile(join(directory, 'turn.json'), 'utf8')).input[0].text, 'resume');
+  const fallback = await runtime.run({ directory, stage: new AgentStage(directory, []), model: 'fixture',
+    fork: { threadId: 'source', turnId: 'unconfirmed-turn' }, text: 'fallback history', resumeText: 'resume', instructions: '',
+    tools: [], signal: AbortSignal.timeout(8000), sink: { text() {}, tool() {} }, async rememberThread() {} });
+  assert.equal(fallback.checkpoint.threadId, 'thread');
+  assert.equal(JSON.parse(await readFile(join(directory, 'turn.json'), 'utf8')).input[0].text, 'fallback history');
 });

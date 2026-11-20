@@ -259,6 +259,22 @@ export interface Candidate {
   saved?: Reference;
 }
 
+export interface AgentTokenUsage {
+  uncachedInput: number;
+  cachedInput: number;
+  output: number;
+}
+
+export interface AgentTurnMetrics {
+  steps: number;
+  modelMs: number;
+  toolMs: number;
+  firstTokenMs?: number;
+  tokens?: AgentTokenUsage;
+  throughput?: { tokens: number; milliseconds: number };
+  context?: { used: number; limit: number; estimated?: boolean; output?: number };
+}
+
 export interface AgentRun {
   id: string;
   conversationId: string;
@@ -274,6 +290,7 @@ export interface AgentRun {
   tools: ToolEvent[];
   candidate: Candidate | null;
   error: string | null;
+  metrics?: AgentTurnMetrics | null;
   createdAt: string;
   updatedAt: string;
 }

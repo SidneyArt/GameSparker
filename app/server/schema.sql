@@ -205,6 +205,10 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_connection text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pi_session text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pi_connection text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_thread text;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS fork_run_id uuid REFERENCES agent_runs(id) ON DELETE SET NULL;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS checkpoint jsonb;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS metrics jsonb;
+CREATE INDEX IF NOT EXISTS agent_runs_by_conversation ON agent_runs(conversation_id, created_at, id);
 
 DO $$
 DECLARE
