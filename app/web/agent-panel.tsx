@@ -1,7 +1,10 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { iconTemplate } from '../shared/contracts.ts';
+import { iconTemplate, maxAgentAttachmentBytes, maxAgentReferences } from '../shared/contracts.ts';
 import type { AgentRun, Capabilities, CodexPreferences, Conversation, ImageTask, MarkdownQuote, Project, Reference, Runner, WorkspaceAction } from '../shared/contracts.ts';
+import { imageMimes } from '../shared/media.ts';
+import { AttachmentChip, encodeAttachment, isAttachmentImage } from './agent-attachment.tsx';
+import type { DraftAttachment } from './agent-attachment.tsx';
 import { api, describeError, json, operationId } from './api.ts';
 import { AgentCopy } from './agent-copy.tsx';
 import { Brand } from './brand.tsx';
@@ -79,7 +82,7 @@ function RunActivity({ run }: { run: AgentRun }) {
 }
 function updateSource(run: AgentRun) {
   const pinned = run.imageGeneration?.referenceVersionId;
-  return run.references.find(ref => !ref.candidateRunId && (!pinned || ref.versionId === pinned));
+  return run.references.find(ref => !ref.candidateRunId && !ref.external && (!pinned || ref.versionId === pinned));
 }
 
 export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onWorkspaceAction, folder, suggestion, onDropReferences,
@@ -90,6 +93,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const [codexModel, setCodexModel] = useState<string | null>(null);
   const [codexPreferences, setCodexPreferences] = useState<CodexPreferences | null>(null);
   const [draft, setDraft] = useState('');
+  const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const [imageTask, setImageTask] = useState<ImageTask | null>(null);
   const [caps, setCaps] = useState<Capabilities>();
   const [runs, setRuns] = useState<AgentRun[]>([]);
@@ -107,6 +111,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const atLatest = useRef(true);
   const archiveSummary = useRef<HTMLElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const attachmentPicker = useRef<HTMLInputElement>(null);
   const conversationRevision = useRef(0);
   const workspaceAction = useRef(onWorkspaceAction);
   const applied = useRef<{ runId: string; count: number } | undefined>(undefined);
@@ -117,11 +122,20 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const imageCapability = imageTask?.backend === 'local' ? caps?.localImage : caps?.codexImage;
   const outgoingRefs = imageTask?.mode === 'generate' ? [] : references;
   const outgoingCandidate = imageTask?.mode === 'generate' ? undefined : candidateDraft;
-  const referenceCount = outgoingRefs.length + Number(Boolean(outgoingCandidate));
-  const referenceLimit = trial || imageTask || runner === 'pi-local' ? 1 : 6;
+  const outgoingAttachments = imageTask?.mode === 'generate' ? []
+    : imageTask?.mode === 'edit' ? attachments.filter(({ file }) => isAttachmentImage(file)) : attachments;
+  const candidateCount = Number(Boolean(outgoingCandidate));
+  const attachedImageCount = outgoingAttachments.filter(({ file }) => isAttachmentImage(file)).length;
+  const referenceCount = outgoingRefs.length + outgoingAttachments.length + candidateCount;
+  const imageCount = outgoingRefs.length + attachedImageCount + candidateCount;
+  const referenceLimit = imageTask ? 1 : maxAgentReferences;
+  const imageLimit = trial || imageTask || runner === 'pi-local' ? 1 : maxAgentReferences;
+  const tooManyReferences = referenceCount > referenceLimit || imageCount > imageLimit;
+  const hasOneImage = references.length + attachments.filter(({ file }) => isAttachmentImage(file)).length + Number(Boolean(candidateDraft)) === 1;
   const missingReference = imageTask?.mode === 'edit' && referenceCount !== 1;
   const writable = !readOnly && project.role === 'owner';
   const disabled = loading || busy || !writable || Boolean(conversation?.archived);
+  const canAttach = !disabled && !history && imageTask?.mode !== 'generate';
   const selectionDisabled = disabled || Boolean(activeId);
   const piModels: Array<'pi' | 'pi-local'> = trial ? ['pi-local'] : ['pi', 'pi-local'];
   const defaultPi = caps?.pi.available ? 'pi' : caps?.['pi-local'].available ? 'pi-local' : defaultRunner === 'codex' ? 'pi' : defaultRunner;
@@ -229,12 +243,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     return () => clearTimeout(timer);
   }, [conversation, draft, endpoint, writable]);
 
-  function select(item: Conversation) {
+  function select(item: Conversation, keepDraft = false) {
     if (conversation?.id !== item.id) {
       atLatest.current = true; setJumpVisible(false);
       setRunner(item.runner); setCodexModel(item.codexModel ?? null); setCodexPreferences(item.codexPreferences ?? null);
-      setDraft(item.draft); setRuns([]); setImageTask(null);
-      setCandidateDraft(undefined);
+      setRuns([]);
+      if (!keepDraft) { setDraft(item.draft); setImageTask(null); setCandidateDraft(undefined); setAttachments([]); }
     }
     setConversation(item); setHistory(false);
   }
@@ -250,9 +264,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     } catch (cause) { setError(describeError(cause)); }
     finally { setArchiving(undefined); }
   }
-  async function create() {
+  async function create(keepDraft = false) {
     const item = await api<Conversation>(endpoint + '/conversations', json('POST', { runner, codexModel, codexPreferences }));
-    setConversations(rows => [item, ...rows]); select(item); return item;
+    setConversations(rows => [item, ...rows]); select(item, keepDraft); return item;
   }
   async function createNew() {
     if (loading || busy || !writable) return;
@@ -276,10 +290,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }
   async function send() {
     const prompt = draft.trim();
-    if (!prompt || disabled || activeId || missingReference || (imageTask && imageCapability?.available === false)) return;
+    if (!prompt || disabled || activeId || missingReference || tooManyReferences || (imageTask && imageCapability?.available === false)) return;
     setBusy(true); setError('');
     try {
-      const current = conversation ?? await create();
+      const files = await Promise.all(outgoingAttachments.map(encodeAttachment));
+      const current = conversation ?? await create(true);
       const markdownSelection = markdownQuote && {
         assetId: markdownQuote.assetId, versionId: markdownQuote.versionId, text: markdownQuote.text,
         startLine: markdownQuote.startLine, endLine: markdownQuote.endLine, truncated: markdownQuote.truncated,
@@ -287,11 +302,16 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       const run = await api<AgentRun>(`${endpoint}/conversations/${current.id}/runs`, json('POST', {
         id: operationId(), prompt, imageTask: imageTask ?? undefined,
         references: outgoingRefs.map(({ assetId, versionId }) => ({ assetId, versionId })),
+        attachments: files.length ? files : undefined,
         candidateReference: outgoingCandidate && { runId: outgoingCandidate.runId, annotations: outgoingCandidate.annotations },
         markdownSelection,
       }));
       setDraft('');
       setImageTask(null);
+      if (files.length) {
+        const sent = new Set(files.map(file => file.id));
+        setAttachments(previous => previous.filter(file => !sent.has(file.id)));
+      }
       if (outgoingCandidate) setCandidateDraft(current => current === outgoingCandidate ? undefined : current);
       if (markdownQuote) onRemoveMarkdownQuote(markdownQuote);
       atLatest.current = true; setJumpVisible(false);
@@ -299,6 +319,30 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       void loadConversations().catch(() => {});
     } catch (cause) { setDraft(prompt); setImageTask(imageTask); setError(describeError(cause)); }
     finally { setBusy(false); }
+  }
+
+  function addAttachments(files: File[]) {
+    if (!canAttach) return;
+    const added: DraftAttachment[] = [];
+    const failures: string[] = [];
+    let bytes = attachments.reduce((total, item) => total + item.file.size, 0);
+    let images = imageCount;
+    for (const file of files) {
+      if (!file.size) { failures.push(file.name + ' 是空文件或目录。'); continue; }
+      if (referenceCount + added.length >= referenceLimit) { failures.push(`当前每轮最多添加 ${referenceLimit} 个引用或附件。`); break; }
+      const image = isAttachmentImage(file);
+      if (imageTask && !image) { failures.push('参考图编辑支持 PNG、JPEG 和 WebP 图片。'); continue; }
+      if (image && images >= imageLimit) { failures.push(`当前每轮最多引用 ${imageLimit} 张图片。`); continue; }
+      if (bytes + file.size > maxAgentAttachmentBytes) { failures.push('外部附件合计上限为 8 MiB。'); continue; }
+      bytes += file.size;
+      if (image) images++;
+      added.push({ id: operationId(), file });
+    }
+    setError([...new Set(failures)].join(' '));
+    if (added.length) {
+      setAttachments(previous => [...previous, ...added]);
+      composerInput.current?.focus({ preventScroll: true });
+    }
   }
 
   async function save(run: AgentRun, replace: boolean) {
@@ -341,14 +385,24 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const archivedSessions = filteredSessions.filter(item => item.archived);
 
   return <aside id="agent-panel" className="assistant-panel" aria-label="Agent 对话" inert={hidden}
-    onDragOver={event => {
-    if (writable && event.dataTransfer.types.includes('application/x-gamesparker-ref')) {
+    onPaste={event => {
+      const files = [...event.clipboardData.files];
+      if (!files.length) return;
       event.preventDefault();
-      event.dataTransfer.dropEffect = 'copy';
+      addAttachments(files);
+    }}
+    onDragOver={event => {
+    if (event.dataTransfer.types.includes('Files') || event.dataTransfer.types.includes('application/x-gamesparker-ref')) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = canAttach ? 'copy' : 'none';
     }
   }} onDrop={event => {
     const data = event.dataTransfer.getData('application/x-gamesparker-ref');
-    if (writable && data) {
+    const files = [...event.dataTransfer.files];
+    if (files.length) {
+      event.preventDefault();
+      addAttachments(files);
+    } else if (canAttach && data) {
       event.preventDefault();
       try {
         const parsed: unknown = JSON.parse(data);
@@ -357,7 +411,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           && 'assetId' in ref && typeof ref.assetId === 'string' && 'versionId' in ref && typeof ref.versionId === 'string')) {
           throw new Error('Invalid asset reference');
         }
-        onDropReferences(refs, referenceLimit);
+        const remaining = Math.min(referenceLimit - outgoingAttachments.length, imageLimit - attachedImageCount) - candidateCount;
+        if (remaining > 0) onDropReferences(refs, remaining);
+        else setError('当前轮的引用已满。');
       }
       catch { setError('无法读取这次拖入的素材引用。'); }
     }
@@ -400,7 +456,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         <div className="agent-user-turn">
         <div className="user-message"><p>{run.prompt}</p>
           {run.references.some(ref => !ref.candidateRunId) && <div className="agent-sent-assets">{run.references.filter(ref => !ref.candidateRunId).map(ref =>
-            <button className="plain" key={ref.versionId} title={ref.name} onClick={() => onInspect(ref)}>
+            ref.external ? <a className="button attachment-download" key={ref.versionId} href={ref.version.fileUrl} download={ref.name}
+              title={'下载附件 ' + ref.name}>
+              {imageMimes.includes(ref.version.mime) ? <img src={ref.version.fileUrl} alt="" loading="lazy" /> : <Icon name="document" />}
+              <span className="truncate">{ref.name}</span>
+            </a> : <button className="plain" key={ref.versionId} title={ref.name} onClick={() => onInspect(ref)}>
               <Icon name="image" /><span className="truncate">{ref.name}</span><small>V{ref.version.ordinal}</small>
             </button>)}</div>}
           {run.markdownQuote && <details className="sent-markdown-quote">
@@ -461,17 +521,19 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     {!history && !readOnly && (!trial || writable) && <div className="composer">
       {!runs.length && !imageTask && project.role === 'owner' && <>
         <div className="composer-intro"><span className="intro-symbol"><Icon name="spark" /></span><div>
-          <strong>{references.length ? '想怎么处理这些素材？' : '开始对话'}</strong>
-          <p>{references.length ? '写下你的需求，或试试快捷建议。' : '从资源库拖入素材，或通过「＋」引用选中素材。'}</p>
+          <strong>{referenceCount ? '想怎么处理这些素材？' : '开始对话'}</strong>
+          <p>{referenceCount ? '写下你的需求，或试试快捷建议。' : '拖入素材，或粘贴图片和文件。'}</p>
         </div></div>
         <div className="composer-quick-actions" aria-label="快捷建议">
-          <button disabled={disabled} onClick={() => openTemplate(references.length === 1 ? 'edit' : 'generate')}><Icon name="image" />从模板创作</button>
+          <button disabled={disabled} onClick={() => openTemplate(hasOneImage ? 'edit' : 'generate')}><Icon name="image" />从模板创作</button>
           <button disabled={disabled || !references.length} onClick={() => {
             setDraft('整理引用素材的标签和描述，先给出建议。'); composerInput.current?.focus();
           }}><Icon name="tag" />整理资源标签</button>
         </div>
       </>}
       {error && <p role="alert" className="error">{error}</p>}
+      {tooManyReferences && <p role="alert" className="error">{referenceCount > referenceLimit
+        ? `当前每轮最多添加 ${referenceLimit} 个引用或附件。` : `当前每轮最多引用 ${imageLimit} 张图片。`}</p>}
       <div className="composer-surface">
       {imageTask && <div className="image-task">
         <div className="row"><strong>{iconTemplate.name}</strong><small>{iconTemplate.size} × {iconTemplate.size} · RGBA PNG</small>
@@ -487,13 +549,15 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div>
         <small>{imageCapability?.detail ?? '正在检测图像模型'}</small>
         {imageTask.mode === 'edit' && <small>{missingReference ? '请引用一张参考图。' : outgoingCandidate
-          ? '将使用带临时批注的候选图' : `将使用 ${outgoingRefs[0].name} V${outgoingRefs[0].ordinal}`}</small>}
+          ? '将使用带临时批注的候选图' : `将使用 ${outgoingRefs[0]?.name ?? outgoingAttachments[0]?.file.name}`}</small>}
       </div>}
       {(referenceCount > 0 || markdownQuote) && <div className="reference-list">{outgoingRefs.map(ref => <div className="reference-chip" key={ref.versionId}>
         <button className="reference-name" onClick={() => onInspect(ref)} title={ref.name}><img src={ref.preview} alt="" /><span className="truncate">{ref.name}</span><strong>V{ref.ordinal}</strong></button>
         <button aria-label={`${ref.name} 的 ${ref.count} 条批注`} onClick={() => onInspect(ref)}><Icon name="chat" />{ref.count}</button>
         <button aria-label={`移除 ${ref.name}`} onClick={() => onRemove(ref.versionId)}><Icon name="close" /></button>
       </div>)}
+        {outgoingAttachments.map(item => <AttachmentChip key={item.id} file={item.file}
+          remove={() => setAttachments(previous => previous.filter(file => file.id !== item.id))} />)}
         {outgoingCandidate && <div className="reference-chip">
           <button className="reference-name" aria-label="编辑候选图临时批注" aria-haspopup="dialog" onClick={() => showImage(outgoingCandidate)}>
             <img src={outgoingCandidate.image.fileUrl} alt="" /><span className="truncate">候选图</span><Icon name="chat" />{outgoingCandidate.annotations.length}
@@ -510,17 +574,23 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div>}
       </div>}
       <textarea ref={composerInput} aria-label="Agent 需求" placeholder={conversation?.archived ? '已归档的会话' : imageTask?.mode === 'generate'
-        ? '例如 黄铜提灯，青绿色灯芯，复古像素风' : referenceCount ? '描述想做的修改…' : '描述你的需求，或拖入素材…'} disabled={disabled} maxLength={8000} value={draft} onChange={event => setDraft(event.target.value)}
+        ? '例如 黄铜提灯，青绿色灯芯，复古像素风' : referenceCount ? '描述想做的修改…' : '描述需求，或拖入、粘贴文件…'} disabled={disabled} maxLength={8000} value={draft} onChange={event => setDraft(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
       <div className="composer-actions">
         {imageTask?.mode !== 'generate' && <ComposerMenu label="添加素材或模板" icon="plus" disabled={disabled} items={[
           { value: 'reference', label: '引用选中素材', icon: 'image', detail: selected?.name ?? '先在资源库选中一张素材',
-            disabled: !selected || references.length >= referenceLimit },
+            disabled: !selected || referenceCount >= referenceLimit || imageCount >= imageLimit },
+          { value: 'attachment', label: '添加外部文件', icon: 'document', disabled: referenceCount >= referenceLimit },
           ...(!imageTask ? [{ value: 'template', label: '从模板创作', icon: 'spark' as const, detail: iconTemplate.name, disabled: Boolean(activeId) }] : []),
         ]} onPick={action => {
           if (action === 'reference' && selected) onReference(selected);
-          if (action === 'template') openTemplate(references.length === 1 ? 'edit' : 'generate');
+          if (action === 'attachment') attachmentPicker.current?.click();
+          if (action === 'template') openTemplate(hasOneImage ? 'edit' : 'generate');
         }} />}
+        <input type="file" ref={attachmentPicker} hidden multiple onChange={event => {
+          addAttachments(Array.from(event.target.files ?? []));
+          event.target.value = '';
+        }} />
         <div className="composer-providers" aria-label="Agent 配置">
           {!imageTask && <>
             {!trial && <ComposerMenu label="Agent" icon="agent" value={runner === 'codex' ? 'codex' : 'pi'} disabled={selectionDisabled} items={[
@@ -552,7 +622,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div>
           {activeId ? <button className="agent-send agent-stop" aria-label="停止" title="停止任务" onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeId}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}><Icon name="square" /></button>
             : <button className={imageTask ? 'agent-send agent-create' : 'agent-send'} aria-label={imageTask ? '开始创作' : '发送 Agent 需求'} title="发送 · Enter"
-              disabled={disabled || !draft.trim() || missingReference || Boolean(imageTask && imageCapability?.available === false)} onClick={() => void send()}>
+              disabled={disabled || !draft.trim() || missingReference || tooManyReferences || Boolean(imageTask && imageCapability?.available === false)} onClick={() => void send()}>
               <Icon name={imageTask ? 'spark' : 'up'} />{imageTask && '开始创作'}
             </button>}
       </div>
