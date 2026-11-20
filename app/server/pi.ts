@@ -1,7 +1,9 @@
 import { join } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, defineTool, parseSessionEntries } from '@earendil-works/pi-coding-agent';
 import type { WorkspaceAction } from '../shared/contracts.ts';
+import { TurnMeasurements } from './agent-metrics.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { ModelConfig } from './config.ts';
@@ -19,6 +21,23 @@ function withoutImageHistory(transcript: string) {
     }
   }
   return entries.map(entry => JSON.stringify(entry)).join('\n') + '\n';
+}
+
+export function forkPiTranscript(transcript: string, leaf: string, cwd: string) {
+  const entries = parseSessionEntries(transcript);
+  const header = entries[0];
+  if (header?.type !== 'session') return undefined;
+  const byId = new Map(entries.flatMap(entry => entry.type === 'session' ? [] : [[entry.id, entry] as const]));
+  const branch = [];
+  for (let id: string | null = leaf; id;) {
+    const entry = byId.get(id);
+    if (!entry) return undefined;
+    branch.push(entry);
+    byId.delete(id);
+    id = entry.parentId;
+  }
+  return [{ ...header, id: randomUUID(), cwd, parentSession: undefined }, ...branch.reverse()]
+    .map(entry => JSON.stringify(entry)).join('\n') + '\n';
 }
 
 export async function runPi(config: ModelConfig, stage: AgentStage, prompt: string, signal: AbortSignal, sink: TurnSink,
@@ -96,12 +115,26 @@ export async function runPi(config: ModelConfig, stage: AgentStage, prompt: stri
   }
   const abort = () => { void session.abort().catch(() => {}); };
   signal.addEventListener('abort', abort, { once: true });
+  const measurements = new TurnMeasurements();
   const unsubscribe = session.subscribe(event => {
-    if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
-      sink.text(event.assistantMessageEvent.delta);
+    if (event.type === 'turn_start') {
+      measurements.beginStep();
+    } else if (event.type === 'message_update') {
+      const update = event.assistantMessageEvent;
+      if (update.type === 'text_delta' || update.type === 'thinking_delta' || update.type === 'toolcall_delta' || update.type === 'toolcall_start') {
+        measurements.outputStarted();
+      }
+      if (update.type === 'text_delta') sink.text(update.delta);
+    } else if (event.type === 'message_end' && event.message.role === 'assistant') {
+      const { usage, stopReason } = event.message;
+      if (stopReason !== 'aborted' && stopReason !== 'error') measurements.endStep(usage.totalTokens > 0 ? {
+        uncachedInput: usage.input + usage.cacheWrite, cachedInput: usage.cacheRead, output: usage.output,
+      } : undefined);
     } else if (event.type === 'tool_execution_start') {
+      measurements.beginTool(event.toolCallId);
       sink.tool({ name: event.toolName, phase: 'started' });
     } else if (event.type === 'tool_execution_end') {
+      measurements.endTool(event.toolCallId);
       const { content, details } = event.result as { content: unknown; details?: { action?: WorkspaceAction } };
       sink.tool({ name: event.toolName, phase: 'finished', detail: JSON.stringify(content).slice(0, 1800), action: details?.action });
     }
@@ -125,7 +158,12 @@ export async function runPi(config: ModelConfig, stage: AgentStage, prompt: stri
     const candidate = await stage.candidate();
     if (candidate) sink.text('\n\n' + candidate.checks.join(' · ') + '。可以保存为草稿。');
     const updated = await readFile(journal, 'utf8');
-    return singleImage ? withoutImageHistory(updated) : updated;
+    const context = session.getContextUsage();
+    const metrics = measurements.snapshot(context?.tokens == null ? undefined : {
+      used: context.tokens, limit: context.contextWindow, estimated: true,
+      output: last?.role === 'assistant' && last.usage.totalTokens > 0 ? last.usage.output : undefined,
+    });
+    return { transcript: singleImage ? withoutImageHistory(updated) : updated, leaf: session.sessionManager.getLeafId(), metrics };
   } finally {
     signal.removeEventListener('abort', abort);
     unsubscribe();

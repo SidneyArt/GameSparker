@@ -7,6 +7,7 @@ import { AttachmentChip, encodeAttachment, isAttachmentImage } from './agent-att
 import type { DraftAttachment } from './agent-attachment.tsx';
 import { api, describeError, json, operationId } from './api.ts';
 import { AgentCopy } from './agent-copy.tsx';
+import { AgentMetrics } from './agent-metrics.tsx';
 import { Brand } from './brand.tsx';
 import { CandidatePreviewDialog } from './candidate-preview.tsx';
 import type { CandidatePreview } from './candidate-preview.tsx';
@@ -48,6 +49,7 @@ const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
 const runnerNames: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '内置 Agent', codex: 'Codex' };
 const imageBackends = { codex: 'Codex Image', local: 'Stable Diffusion v1.5' };
 const speedNames: Record<string, string> = { fast: '快速', priority: '快速', ultrafast: '极速' };
+const messageTime = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const quoteLines = (quote: MarkdownQuote) => quote.startLine === quote.endLine
   ? `第 ${quote.startLine} 行` : `第 ${quote.startLine} 至 ${quote.endLine} 行`;
 const toolNames: Readonly<Record<string, string>> = {
@@ -145,7 +147,6 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const codexTiers = (codexChoice?.serviceTiers ?? []).filter(tier => tier.id !== 'default');
   const effort = codexPreferences?.effort ?? '';
   const speed = codexPreferences?.serviceTier ?? '';
-  const modelConnection = caps?.[runner];
 
   function jumpToLatest() {
     const box = messages.current;
@@ -273,6 +274,18 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     setBusy(true); setError('');
     try { await create(); }
     catch (cause) { setError(describeError(cause)); }
+    finally { setBusy(false); }
+  }
+  async function fork(run: AgentRun) {
+    if (!conversation || !writable || busy) return;
+    setBusy(true); setError('');
+    try {
+      const item = await api<Conversation>(`${endpoint}/conversations/${conversation.id}/fork`, json('POST', { id: operationId(), runId: run.id }));
+      conversationRevision.current++;
+      setConversations(rows => [item, ...rows.filter(row => row.id !== item.id)]);
+      select(item);
+      requestAnimationFrame(() => composerInput.current?.focus({ preventScroll: true }));
+    } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
   async function switchRunner(next: Runner, model = codexModel, preferences = codexPreferences) {
@@ -474,8 +487,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           </button>)}
         </div>
         <div className="agent-message-actions">
-          <AgentCopy text={run.prompt} label="复制用户消息" />
-          <button className="plain-icon" aria-label="带回输入框编辑" title="带回输入框编辑" disabled={disabled || Boolean(activeId)}
+          <AgentCopy text={run.prompt} label="复制" />
+          <button className="plain-icon" aria-label="编辑" title="编辑" disabled={disabled || Boolean(activeId)}
             onClick={() => editPrompt(run.prompt)}><Icon name="edit" /></button>
         </div>
         </div>
@@ -511,7 +524,14 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
               {updateSource(run) && <button disabled={busy} onClick={() => void save(run, true)}>保存为更新草稿</button>}
             </div>}
           </div>}
-          {run.answer && !active(run) && <div className="agent-message-actions"><AgentCopy text={run.answer} label="复制 Agent 回复" /></div>}
+          {!active(run) && (run.answer || run.candidate) && <div className="agent-message-actions">
+            {run.answer && <AgentCopy text={run.answer} label="复制" />}
+            {writable && <button type="button" className="plain-icon" aria-label="在新聊天中创建分支" title="在新聊天中创建分支"
+              disabled={busy} onClick={() => void fork(run)}><Icon name="branch" /></button>}
+            <time className="agent-message-time" dateTime={run.updatedAt} title={new Date(run.updatedAt).toLocaleString('zh-CN')}>
+              {messageTime.format(new Date(run.updatedAt))}
+            </time>
+          </div>}
         </div>
       </article>)}
       </div>
@@ -627,11 +647,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
             </button>}
       </div>
       </div>
-      <div className="composer-status">
-        <span className="agent-model-state" data-ready={modelConnection?.available}>{activeId ? '任务进行中' : modelConnection
-          ? modelConnection.available ? '模型已连接' : '模型不可用' : '正在检查模型…'}</span>
-        <span className="composer-shortcut">Shift + Enter 换行</span>
-      </div>
+      <AgentMetrics runs={runs} />
     </div>}
     </div>
     {imagePreview && <CandidatePreviewDialog preview={imagePreview} close={() => setImagePreview(undefined)}

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type pg from 'pg';
 import { maxAgentReferences } from '../shared/contracts.ts';
-import type { AgentRun, Candidate, CandidateReference, CodexPreferences, Conversation, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
+import type { AgentRun, AgentTurnMetrics, Candidate, CandidateReference, CodexPreferences, Conversation, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
 import { imageMimes, mediaKind } from '../shared/media.ts';
 import { prepareAttachments, readRunAttachment } from './agent-attachments.ts';
 import type { AttachmentInput } from './agent-attachments.ts';
@@ -19,9 +19,10 @@ import { AgentStage, markdownQuoteContext, maxAgentReferenceBytes, stageSize, tu
 import { connectionRevision } from './agent-settings.ts';
 import type { AgentSettings } from './agent-settings.ts';
 import { CodexRuntime } from './codex-runtime.ts';
+import type { CodexCheckpoint } from './codex-runtime.ts';
 import { workspaceTools } from './agent-tools.ts';
 import { recordConversationImage, runCodexChatImage, runImageTask, runLocalChatImage } from './image-task.ts';
-import { runPi } from './pi.ts';
+import { forkPiTranscript, runPi } from './pi.ts';
 import { chargeTrialModel, reserveTrialRun, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
 import type { ModelCallKind } from './trial-budget.ts';
 
@@ -29,7 +30,22 @@ const localReferenceLimit = '所选模型每轮支持一张原图引用。';
 const conversationFields = 'id,title,runner,codex_model AS "codexModel",codex_preferences AS "codexPreferences",draft,archived,updated_at AS "updatedAt"';
 const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.references_snapshot AS references,r.markdown_quote AS "markdownQuote",
   r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,
-  r.answer,r.tools,r.candidate,r.error,r.created_at AS "createdAt",r.updated_at AS "updatedAt"`;
+  r.answer,r.tools,r.candidate,r.error,r.metrics,r.created_at AS "createdAt",r.updated_at AS "updatedAt"`;
+
+// Each fork pins an existing turn. A branch of a branch follows the same cutoffs
+// without copying files, run records, or messages that came after the selected turn.
+const conversationHistory = `WITH RECURSIVE history(conversation_id, cutoff_at, cutoff_id) AS (
+  SELECT id, NULL::timestamptz, NULL::uuid FROM conversations WHERE project_id=$1 AND login=$2 AND id=$3
+  UNION ALL
+  SELECT parent.id, anchor.created_at, anchor.id FROM history h
+  JOIN conversations child ON child.id=h.conversation_id
+  JOIN agent_runs anchor ON anchor.id=child.fork_run_id
+  JOIN conversations parent ON parent.id=anchor.conversation_id AND parent.project_id=$1 AND parent.login=$2
+)`;
+const historyRuns = `FROM history h JOIN agent_runs r ON r.conversation_id=h.conversation_id
+  AND (h.cutoff_id IS NULL OR (r.created_at,r.id)<=(h.cutoff_at,h.cutoff_id))`;
+
+type RunCheckpoint = (CodexCheckpoint & { runtime: 'codex' }) | { runtime: 'pi'; leaf: string };
 
 export async function listConversations(db: Executor, projectId: string, login: string) {
   return (await db.query<Conversation>(`SELECT ${conversationFields} FROM conversations WHERE project_id=$1 AND login=$2 ORDER BY updated_at DESC`, [projectId, login])).rows;
@@ -40,6 +56,19 @@ export async function createConversation(db: Executor, projectId: string, login:
   return (await db.query<Conversation>(`INSERT INTO conversations(id,project_id,login,runner,codex_model,codex_preferences)
     VALUES ($1,$2,$3,$4,$5,$6) RETURNING ${conversationFields}`,
   [randomUUID(), projectId, login, runner, codexModel, codexPreferences])).rows[0];
+}
+
+export async function forkConversation(db: Executor, projectId: string, login: string, conversationId: string, runId: string, id: string) {
+  const fork = (await db.query<Conversation>(`${conversationHistory}
+    INSERT INTO conversations(id,project_id,login,title,runner,codex_model,codex_preferences,fork_run_id)
+    SELECT $5,$1,$2,'分支 · ' || left(r.prompt,32),r.runner,r.requested_model,r.requested_codex_preferences,r.id
+    ${historyRuns} WHERE r.id=$4 AND r.state NOT IN ('queued','running') AND (r.answer<>'' OR r.candidate IS NOT NULL)
+    ON CONFLICT (id) DO NOTHING RETURNING ${conversationFields}`, [projectId, login, conversationId, runId, id])).rows[0];
+  if (fork) return fork;
+  const existing = (await db.query<Conversation>(`SELECT ${conversationFields} FROM conversations
+    WHERE project_id=$1 AND login=$2 AND fork_run_id=$3 AND id=$4`, [projectId, login, runId, id])).rows[0];
+  if (!existing) throw new AppError(404, '找不到可创建分支的回复。');
+  return existing;
 }
 
 export async function updateConversation(db: Executor, projectId: string, login: string, id: string,
@@ -55,8 +84,8 @@ export async function updateConversation(db: Executor, projectId: string, login:
 }
 
 export async function listRuns(db: Executor, projectId: string, login: string, conversationId: string) {
-  return (await db.query<AgentRun>(`SELECT ${runFields} FROM agent_runs r JOIN conversations c ON c.id=r.conversation_id
-    WHERE c.project_id=$1 AND c.login=$2 AND c.id=$3 ORDER BY r.created_at,r.id`, [projectId, login, conversationId])).rows;
+  return (await db.query<AgentRun>(`${conversationHistory} SELECT ${runFields} ${historyRuns} ORDER BY r.created_at,r.id`,
+    [projectId, login, conversationId])).rows;
 }
 
 export async function getRun(db: Executor, projectId: string, login: string, id: string) {
@@ -171,6 +200,7 @@ interface WorkItem extends AgentRun {
   projectId: string; login: string; expiresAt: Date | null; stageBytes: number; requestedModel: string | null;
   piSession: string | null; codexThread: string | null; piConnection: string | null;
   requestedCodexPreferences: CodexPreferences | null; requestedConnection: string | null;
+  forkRunId: string | null;
 }
 
 export class AgentWorker {
@@ -286,7 +316,7 @@ export class AgentWorker {
       RETURNING ${runFields},c.project_id AS "projectId",c.login,t.expires_at AS "expiresAt",r.stage_bytes::float8 AS "stageBytes",
         r.requested_model AS "requestedModel",r.requested_codex_preferences AS "requestedCodexPreferences",
         r.requested_connection AS "requestedConnection",c.pi_session AS "piSession",c.pi_connection AS "piConnection",
-        c.codex_thread AS "codexThread"`)).rows[0];
+        c.codex_thread AS "codexThread",c.fork_run_id AS "forkRunId"`)).rows[0];
     if (!item) return;
     const controller = new AbortController();
     this.active.set(item.id, controller);
@@ -298,6 +328,7 @@ export class AgentWorker {
     let answer = '', tools: ToolEvent[] = [], status: 'succeeded' | 'failed' | 'cancelled' = 'succeeded', error: string | null = null;
     let candidate: Candidate | null = null, pending = Promise.resolve(), nextUpdateAt = 0, piSession: string | undefined;
     let revision: string | undefined;
+    let checkpoint: RunCheckpoint | undefined, metrics: AgentTurnMetrics | undefined;
     const flush = (force = false) => {
       if (!force && Date.now() < nextUpdateAt) return;
       nextUpdateAt = Date.now() + 220;
@@ -330,9 +361,9 @@ export class AgentWorker {
         const compact = Boolean(model?.maxReferences);
         const images = item.references.filter(ref => imageMimes.includes(ref.version.mime));
         if (model?.maxReferences && images.length > model.maxReferences) throw new AppError(400, localReferenceLimit);
-        const recent = (await this.db.query<{ prompt: string; answer: string; runner: Runner }>(`SELECT prompt,answer,runner FROM agent_runs
-          WHERE conversation_id=$1 AND id<>$2 AND state='succeeded' AND image_task IS NULL ORDER BY created_at DESC LIMIT $3`,
-        [item.conversationId, item.id, compact ? 2 : 6])).rows;
+        const recent = (await this.db.query<{ prompt: string; answer: string; runner: Runner }>(`${conversationHistory}
+          SELECT r.prompt,r.answer,r.runner ${historyRuns} WHERE r.id<>$4 AND (r.id=$5 OR (r.state='succeeded' AND r.image_task IS NULL))
+          ORDER BY r.created_at DESC,r.id DESC LIMIT $6`, [item.projectId, item.login, item.conversationId, item.id, item.forkRunId, compact ? 2 : 6])).rows;
         const history = (rows: typeof recent) => [...rows].reverse()
           .map(entry => ({ prompt: entry.prompt.slice(0, compact ? 600 : 2000), answer: entry.answer.slice(0, compact ? 700 : 2600) }));
         const handoff = recent.findIndex(entry => (entry.runner === 'codex') === (item.runner === 'codex'));
@@ -341,18 +372,29 @@ export class AgentWorker {
         const tools = workspaceTools(this.db, item.projectId, item.login, stage, signal, canGenerate);
         const assetCount = await projectAssetCount(this.db, item.projectId);
         const attachmentContext = await stage.attachmentContext();
+        const fork = item.forkRunId && (model ? !item.piSession : !item.codexThread)
+          ? (await this.db.query<{ checkpoint: RunCheckpoint | null; transcript: string | null; connection: string | null }>(
+            `SELECT r.checkpoint, CASE WHEN $4 THEN c.pi_session END AS transcript,c.pi_connection AS connection
+            FROM agent_runs r JOIN conversations c ON c.id=r.conversation_id WHERE r.id=$1 AND c.project_id=$2 AND c.login=$3`,
+            [item.forkRunId, item.projectId, item.login, Boolean(model)])).rows[0] : undefined;
         let madeImage = false;
         if (model) {
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, model.model]);
           const compatible = item.piConnection ? item.piConnection === revision : !custom;
-          const transcript = compatible ? item.piSession : null;
+          const inherited = fork?.checkpoint?.runtime === 'pi' && fork.connection === revision && fork.transcript
+            ? forkPiTranscript(fork.transcript, fork.checkpoint.leaf, stage.directory) : undefined;
+          const transcript = (compatible ? item.piSession : null) ?? inherited ?? null;
           const prompt = turnPrompt(item.prompt, item.references, assetCount, transcript ? transfer : history(recent), item.markdownQuote, attachmentContext);
-          piSession = await runPi(model, stage, prompt, signal, sink, tools, instructions, transcript, charge);
+          const result = await runPi(model, stage, prompt, signal, sink, tools, instructions, transcript, charge);
+          piSession = result.transcript;
+          metrics = result.metrics;
+          if (result.leaf) checkpoint = { runtime: 'pi', leaf: result.leaf };
         } else if (item.runner === 'codex') {
           if (!this.config.codexChat) throw new AppError(503, '当前工作区未启用 Codex。');
           const result = await this.codex.run({
             directory: join(this.config.dataDir, 'agent-sessions', item.conversationId), stage,
             threadId: item.codexThread, model: item.requestedModel, preferences: item.requestedCodexPreferences, signal, sink, tools, instructions,
+            fork: fork?.checkpoint?.runtime === 'codex' ? fork.checkpoint : undefined,
             text: turnPrompt(item.prompt, item.references, assetCount, history(recent), item.markdownQuote, attachmentContext),
             resumeText: turnPrompt(item.prompt, item.references, assetCount, transfer, item.markdownQuote, attachmentContext),
             rememberThread: async id => {
@@ -360,6 +402,8 @@ export class AgentWorker {
             },
           });
           signal.throwIfAborted();
+          checkpoint = { ...result.checkpoint, runtime: 'codex' };
+          metrics = result.metrics;
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, result.model]);
           if (result.image) {
             const ref = images.length === 1 ? images[0].versionId : undefined;
@@ -404,8 +448,8 @@ export class AgentWorker {
               status = 'failed'; candidate = null; error = '试用存储不足，无法保存本轮会话。';
             }
           }
-          const finished = await db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,updated_at=now()
-            WHERE id=$1 AND state='running'`, [item.id, status, answer, JSON.stringify(tools), candidate, error]);
+          const finished = await db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,metrics=$7,checkpoint=$8,updated_at=now()
+            WHERE id=$1 AND state='running'`, [item.id, status, answer, JSON.stringify(tools), candidate, error, metrics, status === 'succeeded' ? checkpoint : null]);
           if (finished.rowCount && status === 'succeeded' && piSession) {
             await db.query('UPDATE conversations SET pi_session=$2,pi_connection=$3 WHERE id=$1', [item.conversationId, piSession, revision]);
           }

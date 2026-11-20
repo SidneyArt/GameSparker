@@ -381,7 +381,7 @@
   line-height: 1.65;
 }
 .composer textarea::placeholder { color: #a5abb5; }
-.composer-actions, .composer-providers, .composer-status { display: flex; align-items: center; gap: 4px; }
+.composer-actions, .composer-providers { display: flex; align-items: center; gap: 4px; }
 .composer-actions { padding-top: 5px; border-top: 1px solid #ffffff0b; }
 .composer-providers { flex: 1; min-width: 0; justify-content: flex-end; }
 .composer-providers > .composer-picker:first-child:nth-last-child(2) { flex-shrink: 0; }
@@ -434,9 +434,6 @@
 .workspace .agent-stop { background: #465366; color: #dceaff; }
 .workspace .agent-stop:hover:not(:disabled) { background: #546783; }
 .workspace .agent-stop .icon { width: 12px; height: 12px; fill: currentColor; }
-.composer-status { justify-content: space-between; gap: 8px; padding: 6px 4px 0; color: #a1aab8; font-size: 11px; }
-.composer-status span { display: inline-flex; align-items: center; gap: 5px; }
-.composer-status .icon { width: 13px; height: 13px; }
 .reference-list { display: flex; flex-wrap: wrap; gap: 4px; max-height: min(102px, 15vh); overflow: auto; }
 .reference-chip { display: flex; gap: 1px; align-items: center; max-width: 100%; min-width: 0; border: 1px solid #ffffff10; border-radius: 99px; background: #ffffff0b; }
 .reference-chip button { display: inline-flex; align-items: center; gap: 4px; min-height: 29px; border-radius: 99px; background: transparent; padding: 2px 5px; font-size: 12px; }
@@ -471,7 +468,6 @@
   }
   .workspace .composer-menu-item { min-height: 43px; }
   .composer-menu::backdrop { background: #10131660; }
-  .composer-shortcut { display: none !important; }
 }
 @media (prefers-reduced-motion: reduce) { .composer-menu:popover-open { animation: none; } }
 

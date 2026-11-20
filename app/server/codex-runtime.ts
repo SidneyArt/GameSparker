@@ -2,9 +2,10 @@ import { mkdir } from 'node:fs/promises';
 import { CodexRpc, scopedCodexConfig } from './codex-rpc.ts';
 import { imageFromThread, type CodexImageItem } from './codex-image.ts';
 import { AppError, type Config } from './config.ts';
+import { TurnMeasurements } from './agent-metrics.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
-import type { AgentModel, CodexBinding, CodexPreferences } from '../shared/contracts.ts';
+import type { AgentModel, AgentTurnMetrics, CodexBinding, CodexPreferences } from '../shared/contracts.ts';
 
 const prefix = 'gamesparker_';
 type Tools = ReturnType<typeof workspaceTools>;
@@ -14,7 +15,10 @@ type Model = { id: string; model?: string; displayName?: string; isDefault?: boo
 type DeviceLogin = NonNullable<CodexBinding['device']> & { loginId: string; rpc: CodexRpc };
 type Thread = { thread: { id: string }; model?: string; sandbox?: { type?: string }; activePermissionProfile?: { id?: string } };
 type Turn = { id: string; status: string; error?: { message?: string } };
-type Event = { threadId?: string; turnId?: string; turn?: Turn; delta?: string; item?: CodexImageItem };
+export type CodexCheckpoint = { threadId: string; turnId: string };
+type TokenCounts = { totalTokens: number; inputTokens: number; cachedInputTokens: number; outputTokens: number };
+type TokenUsage = { total: TokenCounts; last: TokenCounts; modelContextWindow: number | null };
+type Event = { threadId?: string; turnId?: string; turn?: Turn; delta?: string; item?: CodexImageItem; tokenUsage?: TokenUsage };
 type ToolCall = { threadId?: string; turnId?: string; tool?: string; callId?: string; arguments?: unknown };
 
 export class CodexRuntime {
@@ -157,6 +161,7 @@ export class CodexRuntime {
   }
 
   async run(options: { directory: string; stage: AgentStage; threadId?: string | null; model: string | null; preferences?: CodexPreferences | null;
+    fork?: CodexCheckpoint;
     text: string; resumeText: string; instructions: string; tools: Tools; signal: AbortSignal; sink: TurnSink;
     rememberThread(id: string): Promise<void> }) {
     const { directory, text, resumeText, instructions, model, tools, signal, sink } = options;
@@ -185,10 +190,23 @@ export class CodexRuntime {
         description: tool.description, inputSchema: tool.schema }));
       let opened: Thread | undefined;
       if (options.threadId) {
-        try { opened = await rpc.request<Thread>('thread/resume', { ...settings, threadId: options.threadId }); }
+        try { opened = await rpc.request<Thread>('thread/resume', { ...settings, threadId: options.threadId, excludeTurns: true }); }
         catch (error) {
           if (!/thread (?:not found|.*does not exist)|no rollout found|failed to (?:load|find).*rollout|not found.*thread/i.test(String(error))) throw error;
         }
+      }
+      if (!opened && !options.threadId && options.fork) {
+        const { threadId, turnId } = options.fork;
+        const forkSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
+        const branch = await rpc.request<Thread>('thread/fork', { ...settings, threadId, lastTurnId: turnId, excludeTurns: true }, forkSignal)
+          .catch(() => undefined);
+        if (branch?.thread.id && branch.thread.id !== threadId) {
+          const latest = await rpc.request<{ data: Turn[] }>('thread/turns/list', { threadId: branch.thread.id, limit: 1,
+            sortDirection: 'desc', itemsView: 'notLoaded' }, forkSignal).catch(() => undefined);
+          // Only use the provider branch if it confirms the requested cutoff.
+          if (latest?.data[0]?.id === turnId) opened = branch;
+        }
+        signal.throwIfAborted();
       }
       const resumed = Boolean(opened);
       if (!opened) opened = await rpc.request<Thread>('thread/start', { ...settings, dynamicTools });
@@ -206,6 +224,9 @@ export class CodexRuntime {
       let turnId: string | undefined;
       let output: CodexImageItem | undefined, imageFailure = false, streamed = false;
       const calls = new Map<string, Promise<unknown>>();
+      const measurements = new TurnMeasurements();
+      let lastTotals: TokenCounts | undefined;
+      let context: AgentTurnMetrics['context'];
       let running = true;
       rpc.notify = (method, raw) => {
         if (!raw || typeof raw !== 'object') return;
@@ -213,9 +234,35 @@ export class CodexRuntime {
         if (event.threadId !== threadId) return;
         if (method === 'turn/started' && !turnId) turnId = event.turn?.id;
         if (turnId && (event.turn?.id ?? event.turnId) && (event.turn?.id ?? event.turnId) !== turnId) return;
+        if (event.delta && (method === 'item/agentMessage/delta' || method === 'item/reasoning/textDelta' || method === 'item/reasoning/summaryTextDelta')) {
+          measurements.outputStarted();
+        }
+        if (method === 'thread/tokenUsage/updated' && event.tokenUsage) {
+          const { total, last, modelContextWindow } = event.tokenUsage;
+          if (last && Number.isFinite(last.totalTokens) && modelContextWindow && modelContextWindow > 0) {
+            context = { used: last.totalTokens, limit: modelContextWindow, output: last.outputTokens };
+          }
+          if (last && total && Number.isFinite(total.totalTokens) && total.totalTokens > 0 && total.totalTokens !== lastTotals?.totalTokens) {
+            const previous = lastTotals;
+            const incremental = previous && total.totalTokens > previous.totalTokens;
+            const input = incremental ? total.inputTokens - previous.inputTokens : last.inputTokens;
+            const cached = incremental ? total.cachedInputTokens - previous.cachedInputTokens : last.cachedInputTokens;
+            const outputTokens = incremental ? total.outputTokens - previous.outputTokens : last.outputTokens;
+            const counts = [input, cached, outputTokens];
+            if (counts.every(count => Number.isFinite(count) && count >= 0)) {
+              measurements.endStep({ uncachedInput: Math.max(0, input - cached), cachedInput: cached, output: outputTokens });
+              measurements.beginStep();
+              lastTotals = total;
+            }
+          }
+        }
         if (method === 'item/agentMessage/delta' && event.delta) { streamed = true; sink.text(event.delta); }
-        if (method === 'item/started' && event.item?.type === 'imageGeneration') sink.tool({ name: 'Codex Image', phase: 'started' });
+        if (method === 'item/started' && event.item?.type === 'imageGeneration') {
+          measurements.beginTool('image:' + event.item.id);
+          sink.tool({ name: 'Codex Image', phase: 'started' });
+        }
         if (method === 'item/completed' && event.item?.type === 'imageGeneration') {
+          measurements.endTool('image:' + event.item.id);
           if (event.item.status === 'completed' && !event.item.failure) output = event.item;
           else imageFailure = true;
         }
@@ -234,6 +281,8 @@ export class CodexRuntime {
         const tool = tools.find(item => item.name === name);
         if (!tool) throw new Error('当前任务未注册该工具。');
         const pending = (async () => {
+          const measurementId = 'tool:' + call.callId;
+          measurements.beginTool(measurementId);
           sink.tool({ name: tool.name, phase: 'started' });
           try {
             const result = await tool.execute(call.arguments);
@@ -245,12 +294,13 @@ export class CodexRuntime {
             const message = error instanceof AppError ? error.message : '工作区工具执行失败。';
             sink.tool({ name: tool.name, phase: 'finished', detail: message });
             return { success: false, contentItems: [{ type: 'inputText', text: message }] };
-          }
+          } finally { measurements.endTool(measurementId); }
         })();
         calls.set(call.callId, pending);
         return pending;
       };
       try {
+        measurements.beginStep();
         const started = await rpc.request<{ turn: Turn }>('turn/start', { threadId, input, ...(model ? { model } : {}), effort,
           serviceTierForTurn: preferences?.serviceTier ?? undefined },
           AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
@@ -266,7 +316,8 @@ export class CodexRuntime {
           if (turn.status !== 'completed') throw new AppError(502, 'Codex 未完成本轮请求。');
         } finally { signal.removeEventListener('abort', stop); }
         if (imageFailure && !output) throw new AppError(502, 'Codex 图像生成未完成。');
-        return { model: model ?? opened.model ?? null,
+        if (!lastTotals) measurements.endStep();
+        return { model: model ?? opened.model ?? null, checkpoint: { threadId, turnId }, metrics: measurements.snapshot(context),
           image: output && this.config.codexImage ? { bytes: await imageFromThread(output, threadId, rpc.environment),
             providerRef: output.id ?? turnId } : undefined };
       } catch (error) {
