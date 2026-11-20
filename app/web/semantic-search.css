@@ -76,6 +76,16 @@
 .workspace .semantic-criterion:hover { border-color: var(--blue); }
 .semantic-criterion img { width: 22px; height: 22px; object-fit: cover; border-radius: 3px; }
 .semantic-criterion .icon { flex: none; width: 12px; height: 12px; color: var(--muted); }
+.workspace .semantic-image-criterion { gap: 0; padding: 0; }
+.semantic-image-criterion button {
+  display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 25px; padding: 1px 5px;
+  border: 0; background: transparent; color: inherit;
+}
+.semantic-image-open { cursor: zoom-in; }
+.semantic-image-open img, .semantic-image-remove { flex: none; }
+.semantic-image-criterion button:hover { background: color-mix(in srgb, var(--blue) 14%, transparent); }
+.semantic-image-stage { grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: 12px; }
+.semantic-image-stage img { width: 100%; height: 100%; object-fit: contain; }
 .semantic-summary .semantic-progress { width: 100%; height: 4px; accent-color: var(--blue); }
 .semantic-feedback { color: var(--muted); }
 .semantic-feedback[role='alert'] span { color: color-mix(in srgb, #d96553 68%, var(--text)); }

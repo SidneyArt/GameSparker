@@ -132,6 +132,37 @@ export function SearchControls({ value, onValue, semantic, onToggle, image, onIm
   </div>;
 }
 
+function SearchImageCriterion({ image, clear }: { image: SearchImage; clear(): void }) {
+  const preview = useRef<HTMLDialogElement>(null);
+  const title = image.name + ' · ' + fileSize(image.bytes);
+  return <>
+    <span className="semantic-criterion semantic-image-criterion">
+      <button type="button" className="semantic-image-open" aria-label={`预览参考图 ${image.name}`} aria-haspopup="dialog"
+        title={title} onClick={() => preview.current?.showModal()}>
+        <img src={image.dataUrl} alt="" /><span className="truncate">{image.name}</span>
+      </button>
+      <button type="button" className="semantic-image-remove" aria-label="清除参考图" title="清除参考图" onClick={clear}>
+        <Icon name="close" />
+      </button>
+    </span>
+    <dialog ref={preview} className="agent-image-dialog" aria-label="参考图预览" onClick={event => {
+      if (event.target === event.currentTarget) event.currentTarget.close();
+    }}>
+      <div className="agent-image-content">
+        <header>
+          <span className="truncate" title={title}>{title}</span>
+          <button type="button" className="plain-icon" aria-label="关闭图片预览" title="关闭图片预览" onClick={() => preview.current?.close()}>
+            <Icon name="close" />
+          </button>
+        </header>
+        <div className="agent-image-stage checker semantic-image-stage">
+          <img src={image.dataUrl} alt={image.name} draggable={false} loading="lazy" />
+        </div>
+      </div>
+    </dialog>
+  </>;
+}
+
 export function SemanticSearchSummary({ search, kind, scopeLabel, text, image, count, matchingColor, onClearText, onClearImage, onRetry, onSettings }: {
   search: ReturnType<typeof useSemanticSearch>; kind: SemanticKind; scopeLabel: string; text: string; image?: SearchImage; count: number;
   matchingColor: boolean;
@@ -155,9 +186,7 @@ export function SemanticSearchSummary({ search, kind, scopeLabel, text, image, c
       <span className="semantic-result-status" role="status">{summary}</span>
     </div>
     {search.active && <div className="semantic-criteria">
-      {image && <button type="button" className="semantic-criterion" aria-label="清除参考图" title={image.name + ' · ' + fileSize(image.bytes)} onClick={onClearImage}>
-        <img src={image.dataUrl} alt="" /><span className="truncate">{image.name}</span><Icon name="close" />
-      </button>}
+      {image && <SearchImageCriterion image={image} clear={onClearImage} />}
       {text.trim() && <button type="button" className="semantic-criterion" aria-label="清除搜索描述" title={text.trim()} onClick={onClearText}>
         <span className="truncate">{text.trim()}</span><Icon name="close" />
       </button>}
