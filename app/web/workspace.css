@@ -789,6 +789,10 @@
 .model-orientation:is(:hover, :has(:focus-visible)) {
   --cube-light: #fafbff; --cube-shadow: #a5afbd; --cube-ink: #283344; --ring: #b8c2ce; --bearing: #f5f8fd; }
 .model-orientation:active { cursor: grabbing; }
+.workspace .model-orientation-home { position: absolute; z-index: 1; top: -5px; left: -9px; width: 24px; height: 24px;
+  padding: 5px; border: 0; border-radius: 5px; color: var(--bearing); background: transparent; cursor: pointer; }
+.workspace .model-orientation-home:is(:hover, :focus-visible) { color: white; background: #283447c9; }
+.model-orientation-home .icon { width: 14px; height: 14px; }
 .model-orientation-ring { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 100px; height: 100px; overflow: visible; pointer-events: none; }
 .model-orientation-ring :is(polygon, text) { pointer-events: auto; }
 .model-compass-rim polygon { fill: var(--cube-shadow); }
@@ -799,10 +803,15 @@
 .model-orientation-ring text { fill: var(--bearing); font: bold 8px/1 system-ui, sans-serif; paint-order: stroke; stroke: #2a3039; stroke-width: 1.4px; }
 .model-orientation-cube { position: relative; width: 80px; height: 80px; overflow: visible; pointer-events: none; }
 .model-orientation-cube g { pointer-events: visiblePainted; }
+.model-orientation-cube [data-corner] { cursor: url('./viewcube-corner-cursor.svg') 12 12, crosshair; }
 .model-orientation-cube polygon {
   fill: color-mix(in srgb, var(--cube-light) calc(var(--facet-light) * 100%), var(--cube-shadow));
   stroke: var(--cube-shadow); stroke-width: .35; stroke-linejoin: round; transition: fill .1s ease; }
 .model-orientation-cube text { fill: var(--cube-ink); pointer-events: none; font: 600 9px/1 system-ui, sans-serif; text-transform: capitalize; }
+.model-orientation-cube .model-corner-label { display: none; fill: #f4f8ff; stroke: #27303b; stroke-width: 3px;
+  stroke-linejoin: round; paint-order: stroke; font-size: 11px; }
+.model-orientation-cube g:hover .model-corner-label,
+.model-orientation-cube:not(:has(g:hover)) g:focus-visible .model-corner-label { display: inline; }
 .model-orientation-cube g:is(:hover, :focus-visible) polygon:first-child { fill: #80c5ff; stroke: #438cc4; }
 .model-orientation-cube g:is(:active, :focus-visible) polygon:first-child { stroke: #edf6ff; stroke-width: 1px; }
 .model-orientation-cube g .model-facet-hit { fill: transparent; stroke: transparent; stroke-width: 6px; stroke-linejoin: round; pointer-events: all; }
