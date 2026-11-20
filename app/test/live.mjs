@@ -37,7 +37,11 @@ assert.deepEqual((await request('/bootstrap')).setup, setup);
 const tutorial = await request('/projects', 'POST', { tutorial: true });
 const tutorialGallery = await request(`/projects/${tutorial.id}/gallery`);
 if (tutorial.name === exampleProjectName) {
-  assert.deepEqual(tutorialGallery.assets.map(item => item.latest.filename).sort(), ['forest_leaf.png', 'trail_ember.png', exampleAssetFilename]);
+  const filenames = new Set(tutorialGallery.assets.map(item => item.latest.filename));
+  for (const filename of ['camp_lantern.glb', 'coin_chime.wav', 'ember_loop.aseprite', 'ember_loop.png',
+    'forest_leaf.png', 'forest_rain.wav', 'media_guide.md', 'river_crossing.mp4', 'trail_ember.png', 'trail_marker.obj', exampleAssetFilename]) {
+    assert(filenames.has(filename), `Missing tutorial sample ${filename}`);
+  }
 } else {
   assert(tutorialGallery.assets.some(item => item.latest.filename === 'regular_07.png'));
 }
