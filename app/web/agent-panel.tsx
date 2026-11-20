@@ -123,6 +123,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const messageRows = useRef<HTMLDivElement>(null);
   const lastScrollTop = useRef(0);
   const atLatest = useRef(true);
+  const runJump = useRef<AbortController | undefined>(undefined);
+  const runHighlight = useRef<Animation | undefined>(undefined);
   const archiveSummary = useRef<HTMLElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const attachmentPicker = useRef<HTMLInputElement>(null);
@@ -160,21 +162,70 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const effort = codexPreferences?.effort ?? '';
   const speed = codexPreferences?.serviceTier ?? '';
 
+  function cancelRunJump() {
+    runJump.current?.abort();
+    runJump.current = undefined;
+  }
+  function updateScrollPosition(box: HTMLDivElement) {
+    lastScrollTop.current = box.scrollTop;
+    if (runJump.current) return;
+    atLatest.current = box.scrollHeight - box.scrollTop - box.clientHeight < 75;
+    setJumpVisible(!atLatest.current);
+  }
   function jumpToLatest() {
     const box = messages.current;
     if (!box) return;
+    cancelRunJump();
     atLatest.current = true; setJumpVisible(false);
     box.scrollTop = box.scrollHeight;
     lastScrollTop.current = box.scrollTop;
   }
-  function jumpToRun(id: string) {
+  function jumpToRun(id: string, onArrival: () => void) {
     const box = messages.current;
     const turn = messageRows.current?.querySelector<HTMLElement>(`[data-agent-run="${id}"]`);
     if (!box || !turn) return;
-    box.scrollTop += turn.getBoundingClientRect().top - box.getBoundingClientRect().top - 10;
-    lastScrollTop.current = box.scrollTop;
-    atLatest.current = box.scrollHeight - box.scrollTop - box.clientHeight < 75;
-    setJumpVisible(!atLatest.current);
+    cancelRunJump();
+    runHighlight.current?.cancel();
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const destination = () => Math.max(0, Math.min(turn.offsetTop - 10, box.scrollHeight - box.clientHeight));
+    const top = destination();
+    const arrive = () => {
+      cancelRunJump();
+      // A late image or detail panel resize can move this turn during the scroll.
+      box.scrollTo({ top: destination(), behavior: 'instant' });
+      updateScrollPosition(box);
+      onArrival();
+      const highlight = turn.animate(reducedMotion ? [{ opacity: 1 }, { opacity: 1 }]
+        : [{ opacity: 0 }, { opacity: 1, offset: 0.16 }, { opacity: 0 }],
+      { pseudoElement: '::after', duration: 800, easing: 'ease-out' });
+      runHighlight.current = highlight;
+      highlight.onfinish = () => { if (runHighlight.current === highlight) runHighlight.current = undefined; };
+    };
+    if (reducedMotion || Math.abs(box.scrollTop - top) <= 1) { arrive(); return; }
+
+    atLatest.current = false;
+    const controller = new AbortController();
+    runJump.current = controller;
+    const { signal } = controller;
+    const reached = () => Math.abs(box.scrollTop - Math.min(top, box.scrollHeight - box.clientHeight)) <= 2;
+    const settle = () => { if (reached()) arrive(); };
+    const interrupt = () => {
+      cancelRunJump();
+      box.scrollTo({ top: box.scrollTop, behavior: 'instant' });
+      updateScrollPosition(box);
+    };
+    box.addEventListener('scrollend', settle, { signal });
+    box.addEventListener('wheel', interrupt, { passive: true, signal });
+    box.addEventListener('pointerdown', interrupt, { passive: true, signal });
+    // Check the resting position if the browser never dispatches scrollend.
+    const timeout = window.setTimeout(() => { if (reached()) arrive(); else interrupt(); }, 1400);
+    let quiet = 0;
+    if (!Reflect.has(box, 'onscrollend')) box.addEventListener('scroll', () => {
+      window.clearTimeout(quiet);
+      quiet = window.setTimeout(settle, 100);
+    }, { passive: true, signal });
+    signal.addEventListener('abort', () => { window.clearTimeout(timeout); window.clearTimeout(quiet); }, { once: true });
+    box.scrollTo({ top, behavior: 'smooth' });
   }
   useLayoutEffect(() => {
     const box = messages.current, rows = messageRows.current;
@@ -183,7 +234,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     else box.scrollTop = lastScrollTop.current;
     const resize = new ResizeObserver(() => { if (atLatest.current) jumpToLatest(); });
     resize.observe(box); resize.observe(rows);
-    return () => resize.disconnect();
+    return () => { resize.disconnect(); cancelRunJump(); runHighlight.current?.cancel(); };
   }, [history]);
 
   function openTemplate(mode: ImageTask['mode']) {
@@ -267,6 +318,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
 
   function select(item: Conversation, keepDraft = false) {
     if (conversation?.id !== item.id) {
+      cancelRunJump(); runHighlight.current?.cancel();
       atLatest.current = true; setJumpVisible(false);
       setRunner(item.runner); setCodexModel(item.codexModel ?? null); setCodexPreferences(item.codexPreferences ?? null);
       setRuns([]);
@@ -350,6 +402,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       }
       if (outgoingCandidate) setCandidateDraft(current => current === outgoingCandidate ? undefined : current);
       if (markdownQuote) onRemoveMarkdownQuote(markdownQuote);
+      cancelRunJump();
       atLatest.current = true; setJumpVisible(false);
       setRuns(previous => previous.some(item => item.id === run.id) ? previous : [...previous, run]);
       void loadConversations().catch(() => {});
@@ -494,12 +547,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       {error && <p role="alert" className="error">{error}</p>}
     </div> : <div className="agent-conversation" data-message-rail={runs.length > 0 || undefined}>
       <div className="agent-welcome" aria-hidden="true" data-empty={!loading && runs.length === 0}><Brand name /></div>
-      <div className="messages" ref={messages} aria-label="会话消息" onScroll={event => {
-        const box = event.currentTarget;
-        lastScrollTop.current = box.scrollTop;
-        atLatest.current = box.scrollHeight - box.scrollTop - box.clientHeight < 75;
-        setJumpVisible(!atLatest.current);
-      }}>
+      <div className="messages" ref={messages} aria-label="会话消息" onScroll={event => updateScrollPosition(event.currentTarget)}>
       <div ref={messageRows}>
       {loading && <small className="agent-loading" role="status">正在读取会话…</small>}
       {runs.map(run => <article className="run" key={run.id} data-agent-run={run.id}>
