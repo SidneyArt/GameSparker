@@ -784,30 +784,27 @@
 .model-pane:first-child .model-version { left: 54px; }
 .model-pane:first-child .model-slice:first-child span { left: 46px; }
 .model-orientation { position: absolute; z-index: 3; inset: 8px 10px auto auto; width: 94px; height: 92px;
-  display: grid; place-items: center; perspective: 320px; touch-action: none; user-select: none; cursor: grab;
+  display: grid; place-items: center; touch-action: none; user-select: none; cursor: grab;
   --cube-light: #999da3; --cube-shadow: #585b61; --cube-ink: #32363c; --ring: #868b92; --bearing: #b5bac2; }
 .model-orientation:is(:hover, :has(:focus-visible)) {
   --cube-light: #fafbff; --cube-shadow: #a5afbd; --cube-ink: #283344; --ring: #b8c2ce; --bearing: #f5f8fd; }
 .model-orientation:active { cursor: grabbing; }
-.model-orientation-ring { position: absolute; left: 6px; top: 25px; width: 82px; height: 82px; pointer-events: none; }
-.model-orientation-ring::before { content: ''; position: absolute; inset: 0; border-radius: 50%;
-  background: conic-gradient(var(--bearing) 0deg 15deg, transparent 15deg 345deg, var(--bearing) 345deg),
-    repeating-conic-gradient(var(--ring) 0deg 28deg, #57606d 28deg 30deg);
-  mask: radial-gradient(closest-side, transparent 80%, #000 82%); }
-.model-orientation-ring::after { content: ''; position: absolute; inset: -4px auto auto calc(50% - 4px);
-  width: 8px; height: 10px; background: var(--bearing); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.model-orientation-ring span { position: absolute; left: 50%; top: 50%; translate: -50% -50%; transform: var(--bearing-label);
-  color: var(--bearing); font: bold 8px/1 system-ui, sans-serif; text-shadow: 0 1px 2px #18212e; }
-.model-orientation-ring span:nth-child(1) { top: -9%; }
-.model-orientation-ring span:nth-child(2) { left: 104%; }
-.model-orientation-ring span:nth-child(3) { top: 109%; }
-.model-orientation-ring span:nth-child(4) { left: -4%; }
-.model-orientation-cube { position: relative; width: 80px; height: 80px; overflow: visible; }
+.model-orientation-ring { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 100px; height: 100px; overflow: visible; pointer-events: none; }
+.model-orientation-ring :is(polygon, text) { pointer-events: auto; }
+.model-compass-rim polygon { fill: var(--cube-shadow); }
+.model-compass-rim polygon:nth-child(4n+1) { fill: var(--bearing); }
+.model-compass-surface polygon { fill: var(--ring); stroke: var(--ring); stroke-width: .35; }
+.model-compass-surface polygon:nth-child(4n+1) { fill: var(--cube-shadow); stroke: var(--cube-shadow); }
+.model-compass-surface polygon:first-child, .model-compass-surface polygon:last-child { fill: var(--bearing); stroke: var(--bearing); }
+.model-orientation-ring text { fill: var(--bearing); font: bold 8px/1 system-ui, sans-serif; paint-order: stroke; stroke: #2a3039; stroke-width: 1.4px; }
+.model-orientation-cube { position: relative; width: 80px; height: 80px; overflow: visible; pointer-events: none; }
+.model-orientation-cube g { pointer-events: visiblePainted; }
 .model-orientation-cube polygon {
   fill: color-mix(in srgb, var(--cube-light) calc(var(--facet-light) * 100%), var(--cube-shadow));
   stroke: var(--cube-shadow); stroke-width: .35; stroke-linejoin: round; transition: fill .1s ease; }
 .model-orientation-cube text { fill: var(--cube-ink); pointer-events: none; font: 600 9px/1 system-ui, sans-serif; text-transform: capitalize; }
-.model-orientation-cube g:is(:hover, :focus-visible) polygon { fill: #80c5ff; stroke: #438cc4; }
+.model-orientation-cube g:is(:hover, :focus-visible) polygon:first-child { fill: #80c5ff; stroke: #438cc4; }
+.model-orientation-cube g .model-facet-hit { fill: transparent; stroke: transparent; stroke-width: 6px; stroke-linejoin: round; pointer-events: all; }
 .model-orientation-cube g:focus-visible { outline: none; }
 .model-animation { position: relative; z-index: 1; display: flex; align-items: center; gap: 4px; padding: 5px 8px; background: var(--panel); }
 .model-animation select { max-width: 40%; }
