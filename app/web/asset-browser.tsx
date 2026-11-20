@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import type { CSSProperties, DragEvent, MouseEvent, PointerEvent, ReactNode, Ref, RefObject } from 'react';
+import type { CSSProperties, Dispatch, DragEvent, MouseEvent, PointerEvent, ReactNode, RefObject, SetStateAction } from 'react';
 import type { Asset, Gallery, Reference, Tag, Version } from '../shared/contracts.ts';
 import { mediaKind, mediaLabels, mimeNames } from '../shared/media.ts';
 import { api, describeError } from './api.ts';
@@ -17,6 +17,7 @@ const scopeIcons: Record<AssetScope, IconName> = { all: 'grid', favorites: 'book
 const states = { draft: '草稿', published: '已入库', pending: '待评审', changes: '待修改' } as const;
 export const assetState = (v: Version) => v.reviewState === 'pending' || v.reviewState === 'changes' ? v.reviewState : v.state;
 export const assetStateLabel = (v: Version) => states[assetState(v)];
+const thumbnailSize = { min: 104, max: 272, step: 8 };
 
 const sizeFields = { minWidth: '最小宽度', maxWidth: '最大宽度', minHeight: '最小高度', maxHeight: '最大高度' };
 const filterNames = { color: '颜色', tags: '标签', size: '尺寸', comment: '批注', link: '链接', date: '日期', type: '类型', format: '格式', status: '状态' };
@@ -275,6 +276,8 @@ interface BrowserProps {
   scope: AssetScope;
   folder: string | null;
   folders: string[];
+  includeSubfolders: boolean;
+  onIncludeSubfolders(value: boolean): void;
   selection: ReadonlyMap<string, Reference>;
   directoryVisible: boolean;
   onOpenDirectory(): void;
@@ -299,14 +302,26 @@ interface BrowserProps {
   layout: AssetLayout;
   onLayout(layout: AssetLayout): void;
   thumb: number;
-  onThumb(thumb: number): void;
-  scrollRef: Ref<HTMLDivElement>;
+  onThumb: Dispatch<SetStateAction<number>>;
+  scrollRef: RefObject<HTMLDivElement | null>;
   notices: ReactNode;
 }
 
-export function AssetBrowser({ scope, folder, folders, selection, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, query,
+export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, query,
   searchCriteria, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const selectionAnchor = useRef<string>(undefined);
+  useEffect(() => {
+    const area = scrollRef.current;
+    if (!area) return;
+    function resizeThumbnails(event: WheelEvent) {
+      if (!event.ctrlKey || !event.deltaY) return;
+      event.preventDefault();
+      const { min, max, step } = thumbnailSize;
+      onThumb(size => Math.max(min, Math.min(max, size - Math.sign(event.deltaY) * step)));
+    }
+    area.addEventListener('wheel', resizeThumbnails, { passive: false });
+    return () => area.removeEventListener('wheel', resizeThumbnails);
+  }, [onThumb, scrollRef]);
   const [hiddenFilters, setHiddenFilters] = useState<FilterName[]>(() => {
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(hiddenFiltersKey) ?? '[]');
@@ -377,7 +392,7 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
   }
 
   return <>
-    <header className="library-toolbar">
+    <header className="library-toolbar" data-folder={folder !== null || undefined}>
       <div className="library-crumb">
         {folder === null ? <button type="button" className="plain library-scope" aria-label={scopeNames[scope]}
           title="打开资产库目录" aria-controls="asset-directory" aria-expanded={directoryVisible} onClick={onOpenDirectory}>
@@ -390,29 +405,35 @@ export function AssetBrowser({ scope, folder, folders, selection, directoryVisib
           </span>)}</nav>
         {count}</>}
       </div>
-      <div className="filterbar" role="group" aria-label="资源筛选">
-        {filterKeys.filter(key => !hiddenFilters.includes(key)).map(key => <ToolPopover key={key} label={filterNames[key]} title={'按' + filterNames[key] + '筛选'}
-          selected={isActive(filters, key)} icon={key === 'color' ? 'eye' : undefined}>{(close, open) => control(key, close, open)}</ToolPopover>)}
-        <div className="filter-settings">
-          <ToolPopover label="" title="筛选设置" icon="settings">{() =>
-            <div className="filter-options filter-visibility" role="group" aria-label="显示在工具栏的筛选项">
-              {filterKeys.map(key => <label key={key}>
-                <input type="checkbox" checked={!hiddenFilters.includes(key)} onChange={event => {
-                  const next = event.target.checked ? hiddenFilters.filter(item => item !== key) : [...hiddenFilters, key];
-                  setHiddenFilters(next);
-                  localStorage.setItem(hiddenFiltersKey, JSON.stringify(next));
-                }} />{filterNames[key]}
-              </label>)}
-            </div>
-          }</ToolPopover>
+      <div className="library-filter-row">
+        <div className="filterbar" role="group" aria-label="资源筛选">
+          {filterKeys.filter(key => !hiddenFilters.includes(key)).map(key => <ToolPopover key={key} label={filterNames[key]} title={'按' + filterNames[key] + '筛选'}
+            selected={isActive(filters, key)} icon={key === 'color' ? 'eye' : undefined}>{(close, open) => control(key, close, open)}</ToolPopover>)}
+          <div className="filter-settings">
+            <ToolPopover label="" title="筛选设置" icon="settings">{() =>
+              <div className="filter-options filter-visibility" role="group" aria-label="显示在工具栏的筛选项">
+                {filterKeys.map(key => <label key={key}>
+                  <input type="checkbox" checked={!hiddenFilters.includes(key)} onChange={event => {
+                    const next = event.target.checked ? hiddenFilters.filter(item => item !== key) : [...hiddenFilters, key];
+                    setHiddenFilters(next);
+                    localStorage.setItem(hiddenFiltersKey, JSON.stringify(next));
+                  }} />{filterNames[key]}
+                </label>)}
+              </div>
+            }</ToolPopover>
+          </div>
         </div>
+        {folder !== null && <label className="folder-recursion" title="显示当前目录及各级子目录中的文件">
+          <span>包含子目录</span>
+          <input type="checkbox" role="switch" checked={includeSubfolders} onChange={event => onIncludeSubfolders(event.target.checked)} />
+        </label>}
       </div>
       <div className="library-view"><ToolPopover label="视图" title="资源视图" icon="grid">{() => <>
         <div className="row view-mode">
           <button aria-pressed={layout === 'grid'} onClick={() => onLayout('grid')}><Icon name="grid" />网格</button>
           <button aria-pressed={layout === 'list'} onClick={() => onLayout('list')}><Icon name="list" />列表</button>
         </div>
-        <label className="field">{sizeLabel}<input aria-label={sizeLabel} type="range" min="104" max="272" step="8" value={thumb} onChange={event => onThumb(+event.target.value)} /></label>
+        <label className="field">{sizeLabel}<input aria-label={sizeLabel} type="range" {...thumbnailSize} value={thumb} onChange={event => onThumb(+event.target.value)} /></label>
       </>}</ToolPopover></div>
     </header>
     {(active.length > 0 || query.trim() || searchCriteria) && <div className="selected-filters" role="group" aria-label="已选筛选条件">

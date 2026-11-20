@@ -514,6 +514,9 @@
 .directory-chevron { display: grid; place-items: center; flex: 0 0 15px; width: 15px; min-height: 25px; padding: 0; background: transparent; color: #94a0ad; }
 .directory-chevron .icon { width: 9px; height: 9px; }
 .directory-chevron[aria-expanded='false'] .icon { transform: rotate(-90deg); }
+.directory-tree > div > .directory-row > .directory-chevron { margin-inline-start: -5px; }
+.directory-tree > div > .directory-row > .directory-select { gap: 7px; }
+.directory-tree > div > .directory-row > .directory-select .icon { width: 16px; height: 16px; }
 .directory-branch:not([data-expanded='true']) { display: none; }
 .directory-tags { margin: 10px 9px 16px; }
 .directory-tags .tag-list { padding-top: 6px; }
@@ -558,7 +561,23 @@
 }
 .details-toggle[aria-expanded='true'] .details-open-icon,
 .details-toggle[aria-expanded='false'] .details-close-icon { visibility: hidden; }
-.filterbar { grid-area: filters; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 3px; }
+.library-filter-row { grid-area: filters; display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 3px; min-width: 0; }
+.folder-recursion {
+  display: flex; align-items: center; flex: none; gap: 6px; min-height: 31px;
+  margin-inline-start: auto; color: var(--muted); white-space: nowrap; font-size: 12px; cursor: pointer;
+}
+.folder-recursion:hover, .folder-recursion:has(input:checked) { color: var(--text); }
+.folder-recursion input {
+  appearance: none; display: grid; align-items: center; width: 28px; height: 16px;
+  padding: 2px; margin: 0; border: 1px solid color-mix(in srgb, var(--muted) 65%, var(--panel));
+  border-radius: 999px; background: var(--surface); cursor: pointer;
+}
+.folder-recursion input::before {
+  content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--muted);
+}
+.folder-recursion input:checked { background: var(--blue); border-color: var(--blue); }
+.folder-recursion input:checked::before { justify-self: end; background: #fff; }
 .workspace .tool-trigger { display: inline-flex; gap: 3px; align-items: center; justify-content: center; padding: 2px 4px; background: transparent; color: #bfc2cb; }
 .filterbar .tool-trigger { min-height: 31px; }
 .workspace .tool-trigger:hover, .workspace .tool-trigger[aria-expanded='true'], .workspace .tool-trigger[data-active='true'] { background: var(--active); color: #ccdcf4; }
@@ -1193,7 +1212,7 @@
 }
 
 @container (min-width: 756px) {
-  .library-toolbar {
+  .library-toolbar:not([data-folder]) {
     grid-template: 'folder filters view' minmax(var(--library-heading-height), auto) / minmax(90px, auto) minmax(0, 1fr) auto;
     padding-block-end: 0;
   }

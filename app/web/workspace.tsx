@@ -60,6 +60,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const [thumb, setThumb] = useState(168);
   const [scope, setScope] = useState<AssetScope>('all');
   const [folder, setFolder] = useState<string | null>(null);
+  const [includeSubfolders, setIncludeSubfolders] = useState(false);
   const [query, setQuery] = useState('');
   const [semantic, setSemantic] = useState(false);
   const [searchImage, setSearchImage] = useState<SearchImage>();
@@ -625,10 +626,11 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const filtering = hasAssetFilters(filters);
   const searching = Boolean(query.trim() || searchImage || filtering);
   const scopeAssets = useMemo(() => baseAssets.filter(item => {
-    const inFolder = folder === null || item.folder === folder || (searching && (!folder || item.folder.startsWith(folder + '/')));
+    const inFolder = folder === null || item.folder === folder || (includeSubfolders && (!folder || item.folder.startsWith(folder + '/')));
     return inFolder && matchesAsset(item, filters, semantic ? '' : query.trim().toLowerCase());
-  }), [baseAssets, filters, folder, query, searching, semantic]);
-  const searchAssetIds = semanticActive && (filtering || scope !== 'all') ? scopeAssets.map(item => item.id).join(',') : undefined;
+  }), [baseAssets, filters, folder, includeSubfolders, query, semantic]);
+  const searchAssetIds = semanticActive && (filtering || scope !== 'all' || (folder !== null && !includeSubfolders))
+    ? scopeAssets.map(item => item.id).join(',') : undefined;
   const searchAssetRevision = semanticActive ? scopeAssets.map(item => `${item.latest.id}:${item.updatedAt}:${Boolean(item.latest.thumbnailUrl)}`).join(',') : undefined;
   const semanticSearch = useSemanticSearch({ path: prefix, enabled: semantic, text: query, image: searchImage, kind: searchKind, folder,
     assetIds: searchAssetIds, assetRevision: searchAssetRevision, capabilitiesRevision, retry: searchRetry });
@@ -636,8 +638,8 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const candidates = useMemo(() => semanticSearch.active ? scopeAssets.filter(item => searchRanks.has(item.latest.id))
     .sort((left, right) => searchRanks.get(left.latest.id)! - searchRanks.get(right.latest.id)!) : scopeAssets, [semanticSearch.active, scopeAssets, searchRanks]);
   const { rows: visible, pending: palettePending, failures: paletteFailures } = useColorFilter(candidates, filters.color, filters.colorAccuracy, trial ? 1 : 4);
-  const childFolders = useMemo(() => folder === null || searching ? [] : gallery.folders
-    .filter(item => item && item.split('/').slice(0, -1).join('/') === folder), [folder, searching, gallery.folders]);
+  const childFolders = useMemo(() => folder === null || searching || includeSubfolders ? [] : gallery.folders
+    .filter(item => item && item.split('/').slice(0, -1).join('/') === folder), [folder, searching, includeSubfolders, gallery.folders]);
   const tourSample = tour > 0 ? gallery.assets.find(item => item.latest.filename === exampleAssetFilename)
     ?? gallery.assets.find(item => item.latest.filename === 'regular_07.png') : undefined;
   const otherDrawerVisible = (agentCompact && agentDrawer) || (directoryVisible && !directoryDocked);
@@ -789,6 +791,11 @@ export function Workspace({ project, projects, runner, choose, create, help, set
             onModelPictures={editable ? (item, views) => { void saveModelPictures(item.fileUrl, views).catch(() => {}); } : undefined} />}
       </> : <p className="empty-note" role="status">正在加载素材…</p>
       : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selectedReferences}
+        includeSubfolders={includeSubfolders} onIncludeSubfolders={next => {
+          setIncludeSubfolders(next);
+          previousScroll.current = 0;
+          assetScroll.current?.scrollTo(0, 0);
+        }}
         directoryVisible={directoryVisible} onOpenDirectory={() => { expandDirectory(); setScopeHighlight(value => value + 1); }}
         assets={visible} pending={palettePending} semanticActive={semanticSearch.active} semanticPending={semanticSearch.pending}
         failures={paletteFailures} tags={gallery.tags} query={semantic ? '' : query}
