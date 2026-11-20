@@ -349,7 +349,7 @@ function LightControls({ targets }: { targets: ModelScene[] }) {
 
 // A bevel gives each edge and corner its own visible, clickable surface.
 const cubeHalf = 24;
-const cubeInset = 22;
+const cubeInset = 19;
 const cubeVertices: Vector3[] = [];
 for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
   cubeVertices.push(new Vector3(x * cubeHalf, y * cubeInset, z * cubeInset),

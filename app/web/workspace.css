@@ -804,8 +804,9 @@
   stroke: var(--cube-shadow); stroke-width: .35; stroke-linejoin: round; transition: fill .1s ease; }
 .model-orientation-cube text { fill: var(--cube-ink); pointer-events: none; font: 600 9px/1 system-ui, sans-serif; text-transform: capitalize; }
 .model-orientation-cube g:is(:hover, :focus-visible) polygon:first-child { fill: #80c5ff; stroke: #438cc4; }
+.model-orientation-cube g:is(:active, :focus-visible) polygon:first-child { stroke: #edf6ff; stroke-width: 1px; }
 .model-orientation-cube g .model-facet-hit { fill: transparent; stroke: transparent; stroke-width: 6px; stroke-linejoin: round; pointer-events: all; }
-.model-orientation-cube g:focus-visible { outline: none; }
+.model-orientation-cube g:focus { outline: none; }
 .model-animation { position: relative; z-index: 1; display: flex; align-items: center; gap: 4px; padding: 5px 8px; background: var(--panel); }
 .model-animation select { max-width: 40%; }
 .model-animation input { flex: 1; min-width: 36px; }
