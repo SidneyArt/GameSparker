@@ -95,7 +95,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const [agentDrawer, setAgentDrawer] = useState(false);
   const [directoryDrawer, setDirectoryDrawer] = useState(false);
   const [directoryCollapsed, setDirectoryCollapsed] = useState(false);
-  const [scopeHighlight, setScopeHighlight] = useState(0);
+  const [directoryReveal, setDirectoryReveal] = useState<{ folder?: string }>();
   const [detailsDrawer, setDetailsDrawer] = useState(false);
   const [agentWidth, setAgentWidth] = useState(() => loadWidth('agent'));
   const [directoryWidth, setDirectoryWidth] = useState(() => loadWidth('directory'));
@@ -236,6 +236,10 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     if (!directoryCanDock) {
       setDirectoryDrawer(true); setAgentDrawer(false); setDetailsDrawer(false);
     }
+  }
+  function revealDirectory(folder?: string) {
+    expandDirectory();
+    setDirectoryReveal({ folder });
   }
   const select = useCallback((ref?: Reference) => { setSelections(ref ? [ref] : []); }, []);
   const selectAssets = useCallback((items: Asset[], mode: AssetSelectionMode) => {
@@ -595,7 +599,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       const { asset } = target;
       const image = mediaKind(asset.latest.mime) === 'image';
       return [
-        { label: '预览素材', icon: 'eye', run: () => pick(asset, true) },
+        { label: '在项目目录中定位', icon: 'branch', run: () => revealDirectory(asset.folder) },
         explorer,
         { label: image ? '下载原图' : '下载原文件', icon: 'download', href: asset.latest.fileUrl + '?download=1' },
         { label: favorites.includes(asset.id) ? '取消收藏' : '收藏', icon: 'bookmark', run: () => favorite(asset.id) },
@@ -750,7 +754,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         {directoryVisible && <strong className="truncate" title={project.name}>{project.name}</strong>}
       </header>
       <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} recent={recent.length}
-        scope={scope} folder={folder} scopeHighlight={scopeHighlight} enabled={editable} busy={busy} compact={!directoryVisible}
+        scope={scope} folder={folder} reveal={directoryReveal} enabled={editable} busy={busy} compact={!directoryVisible}
         onScope={changeScope} onFolder={changeFolder} onContext={showAssetMenu} onExpand={expandDirectory}
         onImport={() => uploadInput.current?.click()} onImportFolder={() => folderInput.current?.click()} onImportPackage={() => packageInput.current?.click()}
         onVersionFolders={desktop?.versionFolders && editable ? () => setVersionFolderDialog({ folder }) : undefined}
@@ -793,7 +797,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           previousScroll.current = 0;
           assetScroll.current?.scrollTo(0, 0);
         }}
-        directoryVisible={directoryVisible} onOpenDirectory={() => { expandDirectory(); setScopeHighlight(value => value + 1); }}
+        directoryVisible={directoryVisible} onOpenDirectory={() => revealDirectory()}
         assets={visible} pending={palettePending} semanticActive={semanticSearch.active} semanticPending={semanticSearch.pending}
         failures={paletteFailures} tags={gallery.tags} query={semantic ? '' : query}
         searchCriteria={semanticSearch.active ? <SemanticSearchCriteria text={query} image={searchImage}

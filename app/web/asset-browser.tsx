@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, Dispatch, DragEvent, MouseEvent, PointerEvent, ReactNode, RefObject, SetStateAction } from 'react';
 import type { Asset, Gallery, Reference, Tag, Version } from '../shared/contracts.ts';
 import { mediaKind, mediaLabels, mimeNames } from '../shared/media.ts';
@@ -110,7 +110,7 @@ interface DirectoryProps {
   recent: number;
   scope: AssetScope;
   folder: string | null;
-  scopeHighlight: number;
+  reveal?: { folder?: string };
   enabled: boolean;
   busy: boolean;
   compact: boolean;
@@ -127,25 +127,42 @@ interface DirectoryProps {
   onTag(id: string): void;
 }
 
-export function AssetDirectory({ gallery, favorites, recent, scope, folder, scopeHighlight, enabled, busy, compact, onExpand, onScope, onFolder, onContext, onImport, onImportFolder,
+export function AssetDirectory({ gallery, favorites, recent, scope, folder, reveal, enabled, busy, compact, onExpand, onScope, onFolder, onContext, onImport, onImportFolder,
   onImportPackage, onVersionFolders, onFolderAdd, onTagAdd, onTag }: DirectoryProps) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [folderDraft, setFolderDraft] = useState<{ parent: string; name: string; error?: string }>();
   const [creatingFolder, setCreatingFolder] = useState(false);
   const activeScopeRow = useRef<HTMLButtonElement>(null);
+  const revealedFolderRow = useRef<HTMLDivElement>(null);
   const tagsPanel = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const row = activeScopeRow.current;
-    if (!scopeHighlight || !row) return;
-    row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    const highlight = {
-      backgroundColor: 'color-mix(in srgb, var(--blue) 28%, var(--panel))',
-      boxShadow: 'inset 0 0 0 1px var(--blue)',
-    };
-    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const animation = row.animate(reducedMotion ? [highlight, highlight] : [{ ...highlight, offset: 0.35 }], 720);
-    return () => animation.cancel();
-  }, [scopeHighlight]);
+  useLayoutEffect(() => {
+    if (!reveal) return;
+    if (reveal.folder) {
+      const parts = reveal.folder.split('/');
+      setClosed(current => {
+        const next = { ...current };
+        for (let depth = 0; depth < parts.length; depth++) {
+          next[parts.slice(0, depth).join('/')] = false;
+        }
+        return next;
+      });
+    }
+    let animation: Animation | undefined;
+    const frame = requestAnimationFrame(() => {
+      const locatingFolder = reveal.folder !== undefined;
+      const row = locatingFolder ? revealedFolderRow.current : activeScopeRow.current;
+      if (!row) return;
+      row.scrollIntoView({ block: locatingFolder ? 'center' : 'nearest', inline: 'nearest' });
+      if (locatingFolder) row.querySelector<HTMLButtonElement>('.directory-select')?.focus({ preventScroll: true });
+      const highlight = {
+        backgroundColor: 'color-mix(in srgb, var(--blue) 28%, var(--panel))',
+        boxShadow: 'inset 0 0 0 1px var(--blue)',
+      };
+      const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      animation = row.animate(reducedMotion ? [highlight, highlight] : [{ ...highlight, offset: 0.35 }], 720);
+    });
+    return () => { cancelAnimationFrame(frame); animation?.cancel(); };
+  }, [reveal]);
   const folders = new Map<string, string[]>();
   const counts = new Map<string, number>();
   if (!compact) {
@@ -194,7 +211,8 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, scop
     }
     const disclosureLabel = isClosed ? '展开' : '折叠';
     return <div key={path}>
-      <div className="directory-row" data-active={scope === 'all' && folder === path} style={{ '--depth': depth } as CSSProperties}
+      <div className="directory-row" ref={reveal?.folder === path ? revealedFolderRow : undefined}
+        data-active={scope === 'all' && folder === path} style={{ '--depth': depth } as CSSProperties}
         onContextMenu={event => onContext(event, { folder: path, disclosure: hasChildren ? { expanded: !isClosed, toggle } : undefined,
           addFolder: canAdd ? addFolder : undefined })}
         onDoubleClick={event => {
@@ -583,8 +601,6 @@ const AssetCollection = memo(function AssetCollection({ assets, folder, folders,
               <div className="card-actions">
                 <button className="plain-icon" data-marked={marked} aria-pressed={marked} aria-label={marked ? '取消收藏' : '收藏'}
                   onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onFavorite(item.id); }}><Icon name="bookmark" /></button>
-                <button className="plain-icon" aria-label={mediaKind(item.latest.mime) === 'image' ? '大图预览' : '预览素材'} onDoubleClick={event => event.stopPropagation()}
-                  onClick={event => { event.stopPropagation(); onPick(item, true); }}><Icon name="eye" /></button>
               </div>
             </div>
             <div className="asset-card-title"><strong className="truncate" title={item.name}>{item.name}</strong>

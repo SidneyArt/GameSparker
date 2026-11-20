@@ -20,8 +20,8 @@
   rx: var(--search-edge-radius, 8px);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .semantic-toggle:is(:hover, :focus-visible) > .search-edge-pulse { animation: search-edge-sweep 650ms linear; }
-  .search-box > .search-edge-pulse { animation: search-edge-sweep 850ms linear; }
+  .semantic-toggle[aria-pressed='false']:is(:hover, :focus-visible) > .search-edge-pulse { animation: search-edge-sweep 420ms linear; }
+  .search-box > .search-edge-pulse { animation: search-edge-sweep 560ms linear; }
 }
 @keyframes search-edge-sweep {
   from { opacity: 0; stroke-dashoffset: 0; }
