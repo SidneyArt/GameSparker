@@ -1,10 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { AgentRun } from '../shared/contracts.ts';
+import type { AgentRun, CodexWeeklyQuota } from '../shared/contracts.ts';
+import { api } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
 
 const number = new Intl.NumberFormat('zh-CN');
 const decimal = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
+const quotaDate = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const tokens = (value: number) => value >= 1_000_000 ? decimal.format(value / 1_000_000) + 'M'
   : value >= 1000 ? decimal.format(value / 1000) + 'K' : number.format(value);
 const duration = (ms: number) => ms >= 60_000 ? `${Math.floor(ms / 60_000)} 分 ${Math.floor(ms / 1000) % 60} 秒`
@@ -37,7 +39,7 @@ function summarize(runs: AgentRun[]) {
     rate: timedMs > 0 ? decimal.format(timedTokens * 1000 / timedMs) + ' tok/s' : '— tok/s' };
 }
 
-function StatPopover({ title, summary, children }: { title: string; summary: ReactNode; children: ReactNode }) {
+function StatPopover({ title, summary, children }: { title: string; summary: ReactNode; children: ReactNode | ((open: boolean) => ReactNode) }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -76,11 +78,35 @@ function StatPopover({ title, summary, children }: { title: string; summary: Rea
       onToggle={event => {
         setOpen(event.newState === 'open');
         if (event.newState === 'closed') pinned.current = false;
-      }}>{children}</div>
+      }}>{typeof children === 'function' ? children(open) : children}</div>
   </>;
 }
 
-export function AgentMetrics({ runs }: { runs: AgentRun[] }) {
+function WeeklyQuota({ open }: { open: boolean }) {
+  const [weekly, setWeekly] = useState<CodexWeeklyQuota | null>();
+  const [failed, setFailed] = useState(false);
+  const loadedAt = useRef(0);
+  useEffect(() => {
+    if (!open || Date.now() - loadedAt.current < 20_000) return;
+    const controller = new AbortController();
+    setFailed(false);
+    void api<{ weekly: CodexWeeklyQuota | null }>('/agent-settings/codex-usage', { signal: controller.signal }).then(result => {
+      if (controller.signal.aborted) return;
+      setWeekly(result.weekly);
+      loadedAt.current = Date.now();
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [open]);
+  return <section className="agent-weekly-quota" aria-label="Codex 每周额度">
+    <header><strong>Codex 每周额度</strong>{weekly && !failed && <span>已用 {decimal.format(weekly.usedPercent)}%</span>}</header>
+    {failed ? <small>暂时无法读取额度</small> : weekly ? <>
+      <progress aria-label="Codex 每周额度已用" max={100} value={Math.min(weekly.usedPercent, 100)} data-near-limit={weekly.usedPercent >= 80} />
+      <small>{weekly.resetsAt ? <><time dateTime={weekly.resetsAt}>{quotaDate.format(new Date(weekly.resetsAt))}</time> 重置</> : '重置时间暂不可用'}</small>
+    </> : <small>{weekly === null ? '暂无每周额度数据' : '正在读取额度…'}</small>}
+  </section>;
+}
+
+export function AgentMetrics({ runs, codexRevision }: { runs: AgentRun[]; codexRevision?: number }) {
   const s = useMemo(() => summarize(runs), [runs]);
   const { context } = s;
   const percent = context ? Math.min(100, Math.max(0, Math.round(context.used / context.limit * 100))) : undefined;
@@ -107,13 +133,16 @@ export function AgentMetrics({ runs }: { runs: AgentRun[] }) {
     </StatPopover>
     <StatPopover title="上下文占用" summary={<><span className="agent-context-ring" aria-hidden="true"
       style={{ '--context-used': `${percent ?? 0}%` } as CSSProperties} /><span>{percent === undefined ? '上下文 —' : percent + '%'}</span></>}>
-      <header><strong>上下文占用{percent !== undefined && ` ${percent}%`}</strong>
-        {context && <span>{context.estimated ? '约 ' : ''}{tokens(context.used)} / {tokens(context.limit)} tok</span>}
-      </header>
-      {context ? <div className="agent-context-details">
-        <progress aria-label="上下文占用" max={context.limit} value={Math.min(context.used, context.limit)} />
-        {context.output !== undefined && <small>最近一次模型回复生成了 {number.format(context.output)} 个 token。</small>}
-      </div> : <p>暂无实测数据</p>}
+      {open => <>
+        <header><strong>上下文占用{percent !== undefined && ` ${percent}%`}</strong>
+          {context && <span>{context.estimated ? '约 ' : ''}{tokens(context.used)} / {tokens(context.limit)} tok</span>}
+        </header>
+        {context ? <div className="agent-context-details">
+          <progress aria-label="上下文占用" max={context.limit} value={Math.min(context.used, context.limit)} />
+          {context.output !== undefined && <small>最近一次模型回复生成了 {number.format(context.output)} 个 token。</small>}
+        </div> : <p>暂无实测数据</p>}
+        {codexRevision !== undefined && <WeeklyQuota key={codexRevision} open={open} />}
+      </>}
     </StatPopover>
   </div>;
 }

@@ -109,11 +109,18 @@ test('Codex exposes native model options and sends the selected effort and speed
     const { createInterface } = require('node:readline');
     const { writeFileSync } = require('node:fs');
     const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
+    let quotaReads = 0;
     createInterface({ input: process.stdin }).on('line', line => {
       const { id, method, params } = JSON.parse(line);
       if (!id) return;
       let result = {};
       if (method === 'account/read') result = { account: { type: 'chatgpt', email: null } };
+      if (method === 'account/rateLimits/read') {
+        const short = { usedPercent: 12, windowDurationMins: 300, resetsAt: null };
+        const week = { usedPercent: 87, windowDurationMins: 10080, resetsAt: 1795190400 };
+        result = quotaReads++ === 0 ? { rateLimits: { primary: short }, rateLimitsByLimitId: { codex: { primary: short, secondary: week } } }
+          : { rateLimits: { limitId: 'codex', primary: { ...week, usedPercent: 0, resetsAt: null } } };
+      }
       if (method === 'account/login/start') result = { type: 'chatgptDeviceCode', loginId: 'device', userCode: 'TEST-CODE', verificationUrl: 'https://auth.openai.com/codex/device' };
       if (method === 'model/list') result = { data: [{ id: 'fixture', isDefault: true, defaultReasoningEffort: 'medium',
         supportedReasoningEfforts: [{ reasoningEffort: 'high' }], serviceTiers: [{ id: 'priority', name: 'Fast' }] }] };
@@ -141,7 +148,10 @@ test('Codex exposes native model options and sends the selected effort and speed
     });
   `);
   assert.equal((await runtime.startLogin()).device?.userCode, 'TEST-CODE');
+  assert.equal(await runtime.weeklyQuota(), null);
   assert.equal((await runtime.cancelLogin()).device, undefined);
+  assert.deepEqual(await runtime.weeklyQuota(), { usedPercent: 87, resetsAt: new Date(1795190400 * 1000).toISOString() });
+  assert.deepEqual(await runtime.weeklyQuota(), { usedPercent: 0, resetsAt: null });
   assert.equal((await runtime.probe()).models[0].serviceTiers?.[0].id, 'priority');
   const run = await runtime.run({ directory, stage: new AgentStage(directory, []), model: 'fixture',
     preferences: { effort: 'high', serviceTier: 'priority' }, text: 'test', resumeText: 'test', instructions: '',

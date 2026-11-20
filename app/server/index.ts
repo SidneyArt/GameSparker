@@ -30,7 +30,7 @@ import { checkEmbedding, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialPackageBytes, trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences } from '../shared/contracts.ts';
+import { exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes } from '../shared/contracts.ts';
 import type { Capabilities, Capability, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 
@@ -207,6 +207,10 @@ app.get('/api/agent-settings/codex-login', request => {
   settingsOwner(request);
   capabilities = undefined;
   return agents.codexBinding();
+});
+app.get('/api/agent-settings/codex-usage', async request => {
+  settingsOwner(request);
+  return { weekly: await agents.codexWeeklyQuota() };
 });
 app.post('/api/agent-settings/codex-login', request => {
   settingsOwner(request);
@@ -479,6 +483,11 @@ const markdownSelection = reference.extend({
   text: z.string().max(maxMarkdownQuoteChars).refine(value => Boolean(value.trim()) && !value.includes('\u0000'), 'Markdown 摘录为空或格式无效。'),
   startLine: markdownLine, endLine: markdownLine, truncated: z.literal(true).optional(),
 }).refine(value => value.endLine >= value.startLine, 'Markdown 摘录的行号无效。');
+const conversationQuotes = z.array(z.object({
+  runId: identifier.transform(id => id.toLowerCase()), role: z.enum(['user', 'assistant']),
+  text: text(maxConversationQuoteChars).refine(value => !value.includes('\u0000'), '引用文字格式无效。'),
+})).max(maxConversationQuotes).refine(quotes => quotes.reduce((total, quote) => total + quote.text.length, 0) <= maxConversationQuoteChars,
+  `会话引用合计最多 ${maxConversationQuoteChars} 个字符。`);
 app.get(conversations, async request => listConversations(db, (await project(request)).id, request.login));
 app.post(conversations, async request => {
   const { id } = await project(request, 'owner');
@@ -503,9 +512,10 @@ app.post(conversations + '/:conversationId/runs', { bodyLimit: Math.ceil(maxAgen
   const input = z.object({
     id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional(),
     candidateReference: candidateReference.optional(), markdownSelection: markdownSelection.optional(), attachments: agentAttachmentsSchema.optional(),
+    conversationQuotes: conversationQuotes.optional(),
   }).parse(request.body);
   return reply.code(202).send(await enqueueRun(db, id, request.login, idParam(request, 'conversationId'), input.id, input.prompt,
-    input.references, input.imageTask, config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments));
+    input.references, input.imageTask, config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes));
 });
 const runPath = '/api/projects/:projectId/runs/:runId';
 app.get(runPath, async request => getRun(db, (await project(request)).id, request.login, idParam(request, 'runId')));

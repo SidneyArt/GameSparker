@@ -5,7 +5,7 @@ import { AppError, type Config } from './config.ts';
 import { TurnMeasurements } from './agent-metrics.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
-import type { AgentModel, AgentTurnMetrics, CodexBinding, CodexPreferences } from '../shared/contracts.ts';
+import type { AgentModel, AgentTurnMetrics, CodexBinding, CodexPreferences, CodexWeeklyQuota } from '../shared/contracts.ts';
 
 const prefix = 'gamesparker_';
 type Tools = ReturnType<typeof workspaceTools>;
@@ -20,6 +20,8 @@ type TokenCounts = { totalTokens: number; inputTokens: number; cachedInputTokens
 type TokenUsage = { total: TokenCounts; last: TokenCounts; modelContextWindow: number | null };
 type Event = { threadId?: string; turnId?: string; turn?: Turn; delta?: string; item?: CodexImageItem; tokenUsage?: TokenUsage };
 type ToolCall = { threadId?: string; turnId?: string; tool?: string; callId?: string; arguments?: unknown };
+type RateLimitWindow = { usedPercent: number; windowDurationMins: number | null; resetsAt: number | null };
+type RateLimitBucket = { limitId?: string | null; primary?: RateLimitWindow | null; secondary?: RateLimitWindow | null };
 
 export class CodexRuntime {
   private connection?: Promise<CodexRpc>;
@@ -99,6 +101,23 @@ export class CodexRuntime {
       const device = this.device && { verificationUrl: this.device.verificationUrl, userCode: this.device.userCode };
       return { available: true, account, device, error: this.loginError };
     } catch { return { available: false, account: null, error: '无法连接 Codex App Server。' }; }
+    finally { this.probes--; this.scheduleIdle(); }
+  }
+
+  async weeklyQuota(): Promise<CodexWeeklyQuota | null> {
+    if (!this.config.codexChat || this.device || this.starting) return null;
+    this.probes++;
+    try {
+      const rpc = await this.server();
+      const { rateLimits, rateLimitsByLimitId } = await rpc.request<{
+        rateLimits?: RateLimitBucket; rateLimitsByLimitId?: Record<string, RateLimitBucket> | null;
+      }>('account/rateLimits/read', {}, AbortSignal.timeout(6000));
+      const bucket = rateLimitsByLimitId?.codex ?? (rateLimits?.limitId && rateLimits.limitId !== 'codex' ? undefined : rateLimits);
+      const weekly = [bucket?.primary, bucket?.secondary].find(window => window?.windowDurationMins === 7 * 24 * 60);
+      if (!weekly || !Number.isFinite(weekly.usedPercent) || weekly.usedPercent < 0) return null;
+      const reset = weekly.resetsAt === null ? undefined : new Date(weekly.resetsAt * 1000);
+      return { usedPercent: weekly.usedPercent, resetsAt: reset && Number.isFinite(reset.getTime()) ? reset.toISOString() : null };
+    } catch { throw new AppError(502, '暂时无法读取 Codex 额度。'); }
     finally { this.probes--; this.scheduleIdle(); }
   }
 

@@ -1,19 +1,25 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { iconTemplate, maxAgentAttachmentBytes, maxAgentReferences } from '../shared/contracts.ts';
-import type { AgentRun, Capabilities, CodexPreferences, Conversation, ImageTask, MarkdownQuote, Project, Reference, Runner, WorkspaceAction } from '../shared/contracts.ts';
+import { iconTemplate, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes } from '../shared/contracts.ts';
+import type { AgentRun, Capabilities, CodexPreferences, Conversation, ConversationQuote, ImageTask, MarkdownQuote, Project, Reference, Runner, WorkspaceAction } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
 import { AttachmentChip, encodeAttachment, isAttachmentImage } from './agent-attachment.tsx';
 import type { DraftAttachment } from './agent-attachment.tsx';
 import { api, describeError, json, operationId } from './api.ts';
 import { AgentCopy } from './agent-copy.tsx';
+import { AgentMessageRail } from './agent-message-rail.tsx';
 import { AgentMetrics } from './agent-metrics.tsx';
 import { Brand } from './brand.tsx';
 import { CandidatePreviewDialog } from './candidate-preview.tsx';
 import type { CandidatePreview } from './candidate-preview.tsx';
 import { effortNames } from './agent-settings.tsx';
 import { ComposerMenu } from './composer-menu.tsx';
+import { QuoteChip, QuoteSelection, SentConversationQuotes } from './conversation-quotes.tsx';
+import type { DraftConversationQuote } from './conversation-quotes.tsx';
 import { Icon } from './workspace-chrome.tsx';
+// The Codex marks are from OpenAI's Windows app package.
+import codexOnDark from './codex-on-dark.png';
+import codexOnLight from './codex-on-light.png';
 import './agent-panel.css';
 
 const AgentMarkdown = lazy(() => import('./agent-markdown.tsx'));
@@ -43,9 +49,14 @@ interface Props {
   resizer?: ReactNode;
   readOnly?: boolean;
   trial?: boolean;
+  showCodexQuota?: boolean;
 }
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
+const builtinLogo = <span className="agent-provider-logo" aria-hidden="true"><Brand /></span>;
+const codexLogo = <span className="agent-provider-logo" aria-hidden="true">
+  <img className="codex-on-dark" src={codexOnDark} alt="" /><img className="codex-on-light" src={codexOnLight} alt="" />
+</span>;
 const runnerNames: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '内置 Agent', codex: 'Codex' };
 const imageBackends = { codex: 'Codex Image', local: 'Stable Diffusion v1.5' };
 const speedNames: Record<string, string> = { fast: '快速', priority: '快速', ultrafast: '极速' };
@@ -88,7 +99,7 @@ function updateSource(run: AgentRun) {
 }
 
 export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onWorkspaceAction, folder, suggestion, onDropReferences,
-  history, setHistory, hidden, resizer, readOnly, trial }: Props) {
+  history, setHistory, hidden, resizer, readOnly, trial, showCodexQuota }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
   const [runner, setRunner] = useState(defaultRunner);
@@ -96,6 +107,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const [codexPreferences, setCodexPreferences] = useState<CodexPreferences | null>(null);
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
+  const [quotes, setQuotes] = useState<DraftConversationQuote[]>([]);
   const [imageTask, setImageTask] = useState<ImageTask | null>(null);
   const [caps, setCaps] = useState<Capabilities>();
   const [runs, setRuns] = useState<AgentRun[]>([]);
@@ -154,6 +166,15 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     atLatest.current = true; setJumpVisible(false);
     box.scrollTop = box.scrollHeight;
     lastScrollTop.current = box.scrollTop;
+  }
+  function jumpToRun(id: string) {
+    const box = messages.current;
+    const turn = messageRows.current?.querySelector<HTMLElement>(`[data-agent-run="${id}"]`);
+    if (!box || !turn) return;
+    box.scrollTop += turn.getBoundingClientRect().top - box.getBoundingClientRect().top - 10;
+    lastScrollTop.current = box.scrollTop;
+    atLatest.current = box.scrollHeight - box.scrollTop - box.clientHeight < 75;
+    setJumpVisible(!atLatest.current);
   }
   useLayoutEffect(() => {
     const box = messages.current, rows = messageRows.current;
@@ -249,7 +270,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       atLatest.current = true; setJumpVisible(false);
       setRunner(item.runner); setCodexModel(item.codexModel ?? null); setCodexPreferences(item.codexPreferences ?? null);
       setRuns([]);
-      if (!keepDraft) { setDraft(item.draft); setImageTask(null); setCandidateDraft(undefined); setAttachments([]); }
+      if (!keepDraft) { setDraft(item.draft); setImageTask(null); setCandidateDraft(undefined); setAttachments([]); setQuotes([]); }
     }
     setConversation(item); setHistory(false);
   }
@@ -317,10 +338,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         references: outgoingRefs.map(({ assetId, versionId }) => ({ assetId, versionId })),
         attachments: files.length ? files : undefined,
         candidateReference: outgoingCandidate && { runId: outgoingCandidate.runId, annotations: outgoingCandidate.annotations },
+        conversationQuotes: quotes.length ? quotes.map(({ id: _id, ...quote }) => quote) : undefined,
         markdownSelection,
       }));
       setDraft('');
       setImageTask(null);
+      setQuotes([]);
       if (files.length) {
         const sent = new Set(files.map(file => file.id));
         setAttachments(previous => previous.filter(file => !sent.has(file.id)));
@@ -332,6 +355,20 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       void loadConversations().catch(() => {});
     } catch (cause) { setDraft(prompt); setImageTask(imageTask); setError(describeError(cause)); }
     finally { setBusy(false); }
+  }
+
+  function addQuote(quote: ConversationQuote) {
+    if (disabled || !conversation) return false;
+    if (!quotes.some(item => item.runId === quote.runId && item.role === quote.role && item.text === quote.text)) {
+      if (quotes.length >= maxConversationQuotes) { setError(`每轮最多添加 ${maxConversationQuotes} 条会话引用。`); return false; }
+      if (quotes.reduce((total, item) => total + item.text.length, quote.text.length) > maxConversationQuoteChars) {
+        setError(`会话引用合计最多 ${maxConversationQuoteChars} 个字符。`); return false;
+      }
+      setQuotes(current => [...current, { ...quote, id: operationId() }]);
+    }
+    setError('');
+    requestAnimationFrame(() => composerInput.current?.focus({ preventScroll: true }));
+    return true;
   }
 
   function addAttachments(files: File[]) {
@@ -455,7 +492,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div>
       </details>
       {error && <p role="alert" className="error">{error}</p>}
-    </div> : <div className="agent-conversation">
+    </div> : <div className="agent-conversation" data-message-rail={runs.length > 0 || undefined}>
       <div className="agent-welcome" aria-hidden="true" data-empty={!loading && runs.length === 0}><Brand name /></div>
       <div className="messages" ref={messages} aria-label="会话消息" onScroll={event => {
         const box = event.currentTarget;
@@ -465,9 +502,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       }}>
       <div ref={messageRows}>
       {loading && <small className="agent-loading" role="status">正在读取会话…</small>}
-      {runs.map(run => <article className="run" key={run.id}>
+      {runs.map(run => <article className="run" key={run.id} data-agent-run={run.id}>
         <div className="agent-user-turn">
-        <div className="user-message"><p>{run.prompt}</p>
+        <div className="user-message"><p data-quote-role="user">{run.prompt}</p>
           {run.references.some(ref => !ref.candidateRunId) && <div className="agent-sent-assets">{run.references.filter(ref => !ref.candidateRunId).map(ref =>
             ref.external ? <a className="button attachment-download" key={ref.versionId} href={ref.version.fileUrl} download={ref.name}
               title={'下载附件 ' + ref.name}>
@@ -480,6 +517,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
             <summary><Icon name="document" />{run.markdownQuote.filename} V{run.markdownQuote.ordinal} · {quoteLines(run.markdownQuote)}</summary>
             <p>{run.markdownQuote.text}{run.markdownQuote.truncated && '…'}</p>
           </details>}
+          {Boolean(run.conversationQuotes?.length) && <SentConversationQuotes quotes={run.conversationQuotes!} />}
           {run.references.map(ref => ref.candidateRunId && <button key={ref.versionId} className="candidate-sent-reference"
             aria-haspopup="dialog" onClick={() => showImage({ runId: ref.candidateRunId!, image: ref.version,
               annotations: ref.comments.flatMap(({ text, region }) => region ? [{ text, region }] : []) })}>
@@ -495,7 +533,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         <div className="assistant-message"><header><Icon name="spark" /><strong>{run.imageTask ? imageBackends[run.imageTask.backend] : runnerNames[run.runner]}</strong>
           {run.model && <small>{run.model}</small>}</header>
           <RunActivity run={run} />
-          {run.answer && <div className="agent-answer">
+          {run.answer && <div className="agent-answer" data-quote-role="assistant">
             <Suspense fallback={<p className="preserve">{run.answer}</p>}><AgentMarkdown answer={run.answer} /></Suspense>
           </div>}
           {run.error && <p className="error" role="alert">{run.error}</p>}
@@ -536,6 +574,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       </article>)}
       </div>
       </div>
+      {runs.length > 0 && <AgentMessageRail key={conversation?.id} runs={runs} scroll={messages} jump={jumpToRun} />}
+      <QuoteSelection scroll={messages} enabled={!disabled && !hidden && Boolean(conversation)} onAdd={addQuote} />
       {jumpVisible && <button className="agent-jump-latest outline-control" onClick={jumpToLatest}><Icon name="down" />跳到最新</button>}
     </div>}
     {!history && !readOnly && (!trial || writable) && <div className="composer">
@@ -571,13 +611,16 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         {imageTask.mode === 'edit' && <small>{missingReference ? '请引用一张参考图。' : outgoingCandidate
           ? '将使用带临时批注的候选图' : `将使用 ${outgoingRefs[0]?.name ?? outgoingAttachments[0]?.file.name}`}</small>}
       </div>}
-      {(referenceCount > 0 || markdownQuote) && <div className="reference-list">{outgoingRefs.map(ref => <div className="reference-chip" key={ref.versionId}>
+      {(referenceCount > 0 || markdownQuote || quotes.length > 0) && <div className="reference-list">{outgoingRefs.map(ref => <div className="reference-chip" key={ref.versionId}>
         <button className="reference-name" onClick={() => onInspect(ref)} title={ref.name}><img src={ref.preview} alt="" /><span className="truncate">{ref.name}</span><strong>V{ref.ordinal}</strong></button>
         <button aria-label={`${ref.name} 的 ${ref.count} 条批注`} onClick={() => onInspect(ref)}><Icon name="chat" />{ref.count}</button>
         <button aria-label={`移除 ${ref.name}`} onClick={() => onRemove(ref.versionId)}><Icon name="close" /></button>
       </div>)}
         {outgoingAttachments.map(item => <AttachmentChip key={item.id} file={item.file}
           remove={() => setAttachments(previous => previous.filter(file => file.id !== item.id))} />)}
+        {quotes.length > 0 && <QuoteChip quotes={quotes} clear={() => setQuotes([])}
+          remove={id => setQuotes(current => current.filter(quote => quote.id !== id))}
+          update={(id, text) => setQuotes(current => current.map(quote => quote.id === id ? { ...quote, text } : quote))} />}
         {outgoingCandidate && <div className="reference-chip">
           <button className="reference-name" aria-label="编辑候选图临时批注" aria-haspopup="dialog" onClick={() => showImage(outgoingCandidate)}>
             <img src={outgoingCandidate.image.fileUrl} alt="" /><span className="truncate">候选图</span><Icon name="chat" />{outgoingCandidate.annotations.length}
@@ -614,8 +657,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         <div className="composer-providers" aria-label="Agent 配置">
           {!imageTask && <>
             {!trial && <ComposerMenu label="Agent" icon="agent" value={runner === 'codex' ? 'codex' : 'pi'} disabled={selectionDisabled} items={[
-              { value: 'pi', label: '内置 Agent', detail: '使用 GameSparker 配置的模型' },
-              { value: 'codex', label: 'Codex', detail: caps?.codex.available === false ? '当前连接不可用' : '使用 Codex App Server', disabled: caps?.codex.available === false },
+              { value: 'pi', label: '内置 Agent', logo: builtinLogo, detail: '使用 GameSparker 配置的模型' },
+              { value: 'codex', label: 'Codex', logo: codexLogo, detail: caps?.codex.available === false ? '当前连接不可用' : '使用 Codex App Server', disabled: caps?.codex.available === false },
             ]} onPick={provider => void switchRunner(provider === 'codex' ? 'codex' : defaultPi)} />}
             {runner === 'codex' ? <>
               <ComposerMenu label="模型" icon="chip" emphasis value={codexModel ?? ''} disabled={selectionDisabled || !caps?.codex.available} items={[
@@ -647,7 +690,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
             </button>}
       </div>
       </div>
-      <AgentMetrics runs={runs} />
+      <AgentMetrics runs={runs} codexRevision={showCodexQuota ? capabilitiesRevision : undefined} />
     </div>}
     </div>
     {imagePreview && <CandidatePreviewDialog preview={imagePreview} close={() => setImagePreview(undefined)}

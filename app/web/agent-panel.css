@@ -15,6 +15,30 @@
 .agent-welcome .brand strong { font-size: clamp(22px, 9cqi, 30px); font-weight: 650; line-height: 1.15; }
 @media (prefers-reduced-motion: reduce) { .agent-welcome { transition: none; } }
 .agent-conversation .messages { padding: 16px clamp(12px, 4.2cqi, 22px) 20px; overscroll-behavior: contain; }
+.agent-conversation[data-message-rail] .messages { padding-inline-start: calc(clamp(12px, 4.2cqi, 22px) + 16px); }
+.agent-message-rail {
+  position: absolute; inset: 0 auto 0 0; z-index: 1; display: flex; align-items: flex-start; width: 25px; pointer-events: none;
+}
+.agent-message-ticks {
+  display: flex; flex-direction: column; align-items: stretch; width: 100%; max-height: 100%; padding-block: 11px;
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: none; pointer-events: auto;
+}
+.workspace .agent-message-ticks button {
+  display: flex; align-items: center; flex: none; width: 100%; height: 9px; min-height: 0; padding: 0 0 0 7px;
+  border: 0; border-radius: 0; background: transparent; color: var(--muted);
+}
+.agent-message-ticks button span { width: 9px; height: 2px; border-radius: 99px; background: currentColor; opacity: .4; }
+.agent-message-ticks button:is(:hover, :focus-visible, [aria-current]) span { width: 15px; opacity: 1; }
+.agent-message-ticks button[aria-current] span { height: 3px; background: var(--blue); }
+.agent-message-ticks button:focus-visible { outline-offset: -1px; }
+.agent-message-tick-preview {
+  position: absolute; left: 26px; translate: 0 -50%; pointer-events: none;
+  width: max-content; max-width: min(250px, calc(var(--agent-panel) - 58px), calc(100vw - 88px)); padding: 5px 8px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); box-shadow: 0 3px 10px #0003;
+  font-size: 12px; line-height: 1.35;
+}
+.agent-message-tick-preview span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+@media (hover: none) { .workspace .agent-message-ticks button { height: 24px; } }
 .agent-loading { display: block; padding: 6px 3px; }
 .agent-conversation .run { gap: 10px; margin-bottom: 24px; }
 .agent-conversation .run + .run { padding-block-start: 7px; }
@@ -36,6 +60,33 @@
 .attachment-name {
   display: inline-flex; align-items: center; gap: 5px; min-width: 0;
   padding-inline: 6px 2px; font-size: 12px;
+}
+.workspace .quote-selection-action {
+  position: absolute; z-index: 3; display: inline-flex; align-items: center; gap: 4px; padding: 4px 7px;
+  min-height: 26px; width: max-content; border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
+  color: var(--text); box-shadow: 0 3px 10px #0004; font-size: 12px; white-space: nowrap; user-select: none;
+}
+.workspace .quote-selection-action:hover { background: var(--raised); }
+.workspace .quote-selection-action .icon { width: 13px; height: 13px; }
+.agent-provider-logo { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; }
+.composer-trigger .agent-provider-logo { width: 14px; height: 14px; }
+.agent-provider-logo :is(.brand, svg, img) { display: block; width: 100%; height: 100%; }
+.agent-provider-logo .codex-on-light, :root[data-theme='light'] .agent-provider-logo .codex-on-dark { display: none; }
+:root[data-theme='light'] .agent-provider-logo .codex-on-light { display: block; }
+.conversation-quote-chip { padding-inline-start: 1px; }
+.conversation-quote-chip button:first-child { padding-inline: 7px; }
+.conversation-quote-entry + .conversation-quote-entry { margin-block-start: 8px; padding-block-start: 6px; border-block-start: 1px solid var(--line); }
+.conversation-quote-entry .edge { margin-inline-start: auto; }
+.workspace .conversation-quote-entry .plain-icon { width: 24px; height: 24px; min-height: 24px; }
+.conversation-quote-entry :is(p, textarea) { white-space: pre-wrap; overflow-wrap: anywhere; }
+.conversation-quote-entry textarea { display: block; width: 100%; margin-block: 5px; padding: 6px; font: inherit; }
+.conversation-quote-edit-actions { justify-content: flex-end; }
+.sent-conversation-quotes { margin-top: 5px; max-width: 100%; }
+.sent-conversation-quotes summary { color: var(--muted); font-size: 11px; }
+.sent-conversation-quotes summary .icon { width: 12px; height: 12px; margin-inline: 3px; }
+.sent-conversation-quotes blockquote {
+  margin: 5px 0 0; padding-inline-start: 7px; border-inline-start: 2px solid var(--line); font-size: 12px;
+  max-height: 125px; overflow: auto; white-space: pre-wrap;
 }
 .agent-message-actions { display: flex; align-items: center; gap: 2px; color: var(--muted); }
 .agent-user-turn > .agent-message-actions { margin-top: 2px; }
@@ -136,6 +187,9 @@
 .agent-stat-popover dd { margin: 0; text-align: end; color: var(--text); }
 .agent-stat-popover p { margin: 6px 0 0; color: var(--muted); }
 .agent-context-details { display: grid; gap: 6px; margin-block-start: 4px; color: var(--muted); }
-.agent-context-details progress { width: 100%; height: 6px; accent-color: var(--blue); }
+.agent-stat-popover progress { width: 100%; height: 6px; accent-color: var(--blue); }
+.agent-weekly-quota { display: grid; gap: 4px; margin-block-start: 10px; padding-block-start: 7px; border-block-start: 1px solid var(--line); }
+.agent-weekly-quota small { color: var(--muted); }
+.agent-weekly-quota progress[data-near-limit='true'] { accent-color: #b98335; }
 @container (max-width: 445px) { .agent-stat-rounds { display: none; } }
 @container (max-width: 351px) { .agent-stat-token-count { display: none; } }
