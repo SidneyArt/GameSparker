@@ -35,16 +35,28 @@ const tutorialPngs = [
   ['forest_leaf.png', '林地羽叶', 'source/icons', ['像素画', '透明背景', '道具']],
 ] as const;
 
+const tutorialMedia = [
+  ['ember_loop.png', '营火余烬 · 序列帧', 'examples/2d', ['像素画', '透明背景', '特效']],
+  ['ember_loop.aseprite', '营火余烬 · Aseprite', 'examples/2d', ['像素画', '透明背景', '特效']],
+  ['camp_lantern.glb', '营地提灯', 'examples/models', ['道具']],
+  ['trail_marker.obj', '林间路标石', 'examples/models', ['道具']],
+  ['coin_chime.wav', '金币提示音', 'examples/audio', []],
+  ['forest_rain.wav', '林间雨声', 'examples/audio', []],
+  ['river_crossing.mp4', '小船过河', 'examples/video', ['像素画', '场景']],
+  ['media_guide.md', '多媒体样本说明', 'examples/docs', []],
+] as const;
+
 export async function projectsFor(db: Executor, login: string) {
   return (await db.query<Project>(`SELECT p.id, p.name, p.tutorial, m.role, p.created_at AS "createdAt"
     FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.login=$1
     ORDER BY p.tutorial DESC, p.created_at DESC`, [login])).rows;
 }
 
-async function tutorialImages() {
-  return Promise.all(tutorialPngs.map(async ([filename, label, folder, names]) => {
+async function tutorialAssets(includeMedia: boolean) {
+  const samples = includeMedia ? [...tutorialPngs, ...tutorialMedia] : tutorialPngs;
+  return Promise.all(samples.map(async ([filename, label, folder, names]) => {
     const bytes = await readFile(new URL('../examples/' + filename, import.meta.url));
-    return { object: await inspectImage(bytes), bytes, filename, label, folder, names };
+    return { object: await inspectMedia(bytes, filename), bytes, filename, label, folder, names };
   }));
 }
 
@@ -54,7 +66,7 @@ export async function createProjectRecord(db: Executor, files: FileObjects, logi
     const existing = (await projectsFor(db, login)).find(project => project.tutorial);
     if (existing) return existing;
   }
-  const examples = tutorial ? await tutorialImages() : [];
+  const examples = tutorial ? await tutorialAssets(!files.trial) : [];
   if (examples.reduce((bytes, item) => bytes + item.object.bytes, 0) > quota) throw new AppError(409, '项目额度不足以放入示例素材。');
   await files.lockWrites(db);
   const id = randomUUID();
