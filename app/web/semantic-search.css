@@ -1,16 +1,14 @@
-.workspace .search-tools[data-semantic='true'] { gap: 5px; }
-.workspace .search-tools[data-semantic='true'] .search-box {
-  flex: 1 1 218px;
-  width: clamp(110px, 17vw, 254px);
-  border-color: color-mix(in srgb, var(--blue) 40%, var(--line));
+.workspace .search-tools[data-semantic='true'] :is(.semantic-toggle[aria-pressed='true'], .search-box) {
+  border-color: color-mix(in srgb, var(--blue) 66%, var(--line));
+  background: var(--surface);
+  box-shadow: inset 0 0 8px color-mix(in srgb, var(--blue) 32%, transparent);
 }
+.workspace .search-tools[data-semantic='true'] .semantic-toggle[aria-pressed='true'] { color: var(--blue); }
 .workspace .search-tools[data-semantic='true'] .search-box:focus-within { border-color: var(--blue); }
-.workspace .search-tools[data-semantic='true'] .search-box input { min-width: 0; }
 .workspace .search-tools[data-dragging='true'] .search-box {
   border-color: var(--blue);
   background: color-mix(in srgb, var(--blue) 17%, var(--panel));
 }
-.workspace .search-tools .semantic-kind { flex: none; width: 92px; min-width: 0; border-radius: 7px; text-overflow: ellipsis; }
 .workspace .search-box .search-image-pick {
   width: 26px;
   min-height: 24px;
@@ -90,10 +88,11 @@
 .semantic-feedback { color: var(--muted); }
 .semantic-feedback[role='alert'] span { color: color-mix(in srgb, #d96553 68%, var(--text)); }
 .workspace .semantic-feedback button { min-height: 25px; padding: 2px 5px; color: var(--blue); }
-@media (max-width: 640px) {
-  .workspace .search-tools .semantic-kind { width: clamp(54px, 18vw, 70px); }
-  .workspace .search-tools[data-semantic='true'] .search-box { width: min(26vw, 140px); min-width: 61px; padding-inline: 4px; gap: 3px; }
+@container (max-width: 440px) {
+  .workspace .search-tools .search-kind { width: 74px; }
+  .workspace .search-tools .search-box { padding-inline: 4px; gap: 3px; }
 }
-@media (max-width: 360px) {
-  .workspace .search-tools[data-semantic='true'] .search-box > .icon { display: none; }
+@container (max-width: 310px) {
+  .workspace .search-tools .search-box > .icon { display: none; }
+  .workspace .search-box .search-image-pick { width: 19px; border-left: 0; }
 }

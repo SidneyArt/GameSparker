@@ -3,6 +3,7 @@ import type { Ref } from 'react';
 import { formatForFilename, imageMimes, maxSearchImageBytes, mediaLabels } from '../shared/media.ts';
 import type { SemanticKind, SemanticResult } from '../shared/media.ts';
 import { api, describeError, fileSize, json } from './api.ts';
+import { assetTypeOptions } from './asset-browser.tsx';
 import { Icon } from './workspace-chrome.tsx';
 import './semantic-search.css';
 
@@ -55,9 +56,9 @@ export function useSemanticSearch({ path, enabled, text, image, kind, folder, as
   return { active: Boolean(query), pending: Boolean(query && (!current || current.result?.pending)), result: current?.result, error: current?.error };
 }
 
-export function SearchControls({ value, onValue, semantic, onToggle, image, onImage, kind, onKind, inputRef }: {
+export function SearchControls({ value, onValue, semantic, onToggle, image, onImage, type, onType, inputRef }: {
   value: string; onValue(value: string): void; semantic: boolean; onToggle(): void;
-  image?: SearchImage; onImage(value?: SearchImage): void; kind: SemanticKind; onKind(value: SemanticKind): void;
+  image?: SearchImage; onImage(value?: SearchImage): void; type: string; onType(value: string): void;
   inputRef: Ref<HTMLInputElement>;
 }) {
   const picker = useRef<HTMLInputElement>(null);
@@ -121,11 +122,12 @@ export function SearchControls({ value, onValue, semantic, onToggle, image, onIm
         }} />
       {semantic && <button type="button" className="search-image-pick" title="上传图片搜索" aria-label="上传图片搜索" onClick={() => picker.current?.click()}><Icon name="image" /></button>}
     </div>
-    {semantic && <select className="semantic-kind" aria-label="语义搜索类型" value={kind} onChange={event => onKind(event.target.value as SemanticKind)}>
-      <option value="all">{image ? '视觉资源' : '全部类型'}</option>
-      {Object.entries(mediaLabels).filter(([key]) => !image || key === 'image' || key === 'video' || key === 'model')
-        .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-    </select>}
+    <select className="search-kind" aria-label="搜索类型" value={type} onChange={event => onType(event.target.value)}>
+      <option value="">{image ? '视觉资源' : '全部类型'}</option>
+      {Object.entries(assetTypeOptions).map(([key, label]) => (
+        <option key={key} value={key} disabled={Boolean(image) && (key === 'audio' || key === 'markdown')}>{label}</option>
+      ))}
+    </select>
     <input type="file" ref={picker} accept="image/png,image/jpeg,image/webp" hidden onChange={event => { select(event.target.files?.[0]); event.target.value = ''; }} />
     {dragging && <span className="search-drop-hint" aria-hidden="true">松开以用图片搜索</span>}
     {error && <p className="search-attachment-error error" role="alert">{error}</p>}

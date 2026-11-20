@@ -58,7 +58,6 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const [folder, setFolder] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [semantic, setSemantic] = useState(false);
-  const [searchKind, setSearchKind] = useState<SemanticKind>('all');
   const [searchImage, setSearchImage] = useState<SearchImage>();
   const [searchRetry, setSearchRetry] = useState(0);
   const [filters, setFilters] = useState<AssetFilters>(blankFilters);
@@ -557,6 +556,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const favoriteAssets = useMemo(() => gallery.assets.filter(item => favorites.includes(item.id)), [gallery.assets, favorites]);
   const baseAssets = scope === 'recent' ? recent : scope === 'favorites' ? favoriteAssets : gallery.assets;
   const semanticActive = semantic && Boolean(query.trim() || searchImage);
+  const searchKind: SemanticKind = filters.type === 'alpha' || filters.type === 'opaque' ? 'image' : (filters.type || 'all') as SemanticKind;
   const filtering = hasAssetFilters(filters);
   const searching = Boolean(query.trim() || searchImage || filtering);
   const scopeAssets = useMemo(() => baseAssets.filter(item => {
@@ -641,14 +641,17 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           return <button key={key} aria-label={label} aria-current={active ? 'page' : undefined} data-active={active}
             onClick={() => key === 'delivery' ? showDelivery() : navigate(key)}><Icon name={icon} /><span>{label}</span></button>;
         })}</div>
-        <SearchControls inputRef={searchInput} value={query} semantic={semantic} kind={searchKind} image={searchImage}
+        <SearchControls inputRef={searchInput} value={query} semantic={semantic} type={filters.type} image={searchImage}
           onToggle={() => {
             setSemantic(!semantic);
             if (semantic) setSearchImage(undefined);
             else { if (!isLibrary) navigate('assets'); searchInput.current?.focus(); }
-          }} onKind={setSearchKind} onImage={image => {
+          }} onType={type => {
+            setFilters(current => ({ ...current, type }));
+            if (!isLibrary) navigate('assets');
+          }} onImage={image => {
             setSearchImage(image);
-            if (image) setSearchKind(kind => kind === 'audio' || kind === 'markdown' ? 'all' : kind);
+            if (image) setFilters(current => current.type === 'audio' || current.type === 'markdown' ? { ...current, type: '' } : current);
             if (image && !isLibrary) navigate('assets');
           }} onValue={value => {
             setQuery(value);
