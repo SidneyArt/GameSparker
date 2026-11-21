@@ -167,3 +167,5 @@ form.host-manager-content { max-width: 640px; }
   .host-model-editor { padding: 10px 6px 14px; }
   .settings-content .agent-setting-columns { grid-template-columns: 1fr; }
 }
+.blender-host-settings { display: grid; gap: 12px; margin-top: 24px; }
+.blender-host-settings .host-manager-actions { justify-content: flex-start; margin: 0; }

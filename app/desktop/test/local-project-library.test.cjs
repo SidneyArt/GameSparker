@@ -55,3 +55,49 @@ test('local project reads changes, additions and deletions from its bound direct
   assert.deepEqual((await library.catalog(id)).files, []);
   await assert.rejects(library.catalog(randomUUID()), /未绑定/);
 });
+
+test('local Blender save rejects unindexed collisions and commits only after both files are verified on disk', async t => {
+  const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'gamesparker-blender-save-')));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const id = randomUUID(), runId = randomUUID();
+  const directories = { link: () => ({ host: { kind: 'local' }, directory }),
+    folders: { withManagedLink: (_id, work) => work() } };
+  const files = { glb: Buffer.from('GLB preview'), blend: Buffer.from('Blender scene') };
+  const intent = { runId, folder: '', basename: 'Tower', sha256: hash(files.glb), blendSha256: hash(files.blend) };
+  const saved = { glb: { assetId: randomUUID(), versionId: randomUUID() }, blend: { assetId: randomUUID(), versionId: randomUUID() } };
+  const posted = [];
+  let concurrentWrite = false, rejectCommit = false, loseAck = true;
+  const origin = 'https://workspace.example';
+  const library = localProjectLibrary(directories, origin, async (url, init) => {
+    assert(url.startsWith(origin + '/api/projects/' + id + '/runs/' + runId + '/blender-model/'));
+    const ext = url.split('/').at(-1);
+    if (ext === 'save') {
+      const body = JSON.parse(init.body);
+      posted.push(body.basename);
+      for (const ext of ['glb', 'blend']) assert.deepEqual(await readFile(path.join(directory, body.basename + '.' + ext)), files[ext]);
+      if (rejectCommit) return Response.json({ error: '项目空间不足' }, { status: 409 });
+      if (loseAck) { loseAck = false; throw new Error('连接中断'); }
+      return Response.json(saved);
+    }
+    if (concurrentWrite && ext === 'blend') await writeFile(path.join(directory,'Race.blend'), '其他进程');
+    return new Response(files[ext]);
+  });
+  await writeFile(path.join(directory,'Tower.blend'), ''); // A zero-byte file is intentionally absent from the catalog.
+  assert.equal((await library.catalog(id)).files.length, 0);
+  assert.match((await library.saveModel(id,intent,false)).rejected, /同名/);
+  assert.deepEqual(posted, []);
+  assert.equal(await readFile(path.join(directory,'Tower.blend'),'utf8'), '');
+  await assert.rejects(lstat(path.join(directory,'Tower.glb')), { code: 'ENOENT' });
+  concurrentWrite = true;
+  assert.match((await library.saveModel(id,{ ...intent, basename: 'Race' },false)).rejected, /同名/);
+  await assert.rejects(lstat(path.join(directory,'Race.glb')), { code: 'ENOENT' });
+  assert.equal(await readFile(path.join(directory,'Race.blend'),'utf8'), '其他进程');
+  concurrentWrite = false;
+  const renamed = { ...intent, basename: 'Gate' };
+  await assert.rejects(library.saveModel(id,renamed,false), /连接中断/);
+  assert.deepEqual(await library.saveModel(id,renamed,true), { saved });
+  assert.deepEqual(posted, ['Gate','Gate']);
+  rejectCommit = true;
+  assert.match((await library.saveModel(id,{ ...intent, basename: 'Rejected' },false)).rejected, /空间不足/);
+  for (const ext of ['glb','blend']) await assert.rejects(lstat(path.join(directory, 'Rejected.' + ext)), { code: 'ENOENT' });
+});

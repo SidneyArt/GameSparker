@@ -138,8 +138,8 @@ export function ToolPopover({ label, title, icon, selected, placement = 'below',
   </div>;
 }
 
-const panelNames = { agent: '调整 Agent 宽度', directory: '调整 目录 宽度', details: '调整 详情 宽度', 'folder-favorites': '调整收藏文件夹高度', shortcuts: '调整快捷入口高度' };
-const panelIds = { agent: 'agent-panel', directory: 'asset-directory', details: 'workspace-inspector', 'folder-favorites': 'directory-favorites', shortcuts: 'directory-shortcuts' };
+const panelNames = { panes: '调整左右栏宽度', directory: '调整 目录 宽度', details: '调整 详情 宽度', 'folder-favorites': '调整收藏文件夹高度', shortcuts: '调整快捷入口高度' };
+const panelIds = { panes: 'project-workspace', directory: 'asset-directory', details: 'workspace-inspector', 'folder-favorites': 'directory-favorites', shortcuts: 'directory-shortcuts' };
 
 export function PanelResize({ side, size, min, max, commit, collapse, toggle }: {
   side: keyof typeof panelNames;
@@ -174,7 +174,7 @@ export function PanelResize({ side, size, min, max, commit, collapse, toggle }: 
     title={toggle ? '拖动调整高度 · 点击折叠或展开' : collapse ? '拖动调整目录宽度' : '拖动调整宽度 · 双击恢复默认'}
     onPointerDown={event => {
       if (event.button !== 0 || !event.isPrimary || pointer.current) return;
-      const layout = event.currentTarget.closest<HTMLElement>(horizontal ? '.directory-content' : side === 'agent' ? '.workspace' : '.studio-workspace');
+      const layout = event.currentTarget.closest<HTMLElement>(horizontal ? '.directory-content' : side === 'panes' ? '.workspace' : '.studio-workspace');
       if (!layout) return;
       pointer.current = { id: event.pointerId, start: coordinate(event), size, next: size, moved: false, layout };
       layout.style.setProperty(cssSize, size + 'px');

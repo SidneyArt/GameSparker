@@ -5,7 +5,7 @@ import { isIP } from 'node:net';
 import type { Readable, Writable } from 'node:stream';
 import { AppError } from './config.ts';
 
-export type AgentHostMethod = 'settings' | 'describe' | 'turn' | 'model' | 'writeAsset';
+export type AgentHostMethod = 'settings' | 'describe' | 'turn' | 'model' | 'blender' | 'blenderList' | 'writeAsset';
 type TransportEvent = 'text' | 'tool' | 'thread';
 type TransportCall = 'tool' | 'validation' | 'candidate' | 'approval';
 type Launch = (args: string[]) => ChildProcessWithoutNullStreams;
@@ -125,7 +125,7 @@ export class AgentHostConnection {
       catch { this.close(); }
     };
     const abort = () => cancel(options.signal?.reason);
-    const timeout = setTimeout(() => cancel(new AppError(504, '远程 Agent 请求超时。')), method === 'turn' || method === 'model' ? 390_000 : 45_000);
+    const timeout = setTimeout(() => cancel(new AppError(504, '远程 Agent 请求超时。')), method === 'turn' || method === 'model' || method === 'blender' ? 390_000 : 45_000);
     timeout.unref();
     options.signal?.addEventListener('abort', abort, { once: true });
     this.pending.set(id, {
@@ -285,7 +285,7 @@ export class RemoteAgentTransport implements AgentHostTransport {
   async request<T>(destination: string, method: AgentHostMethod, params: unknown, options: AgentHostRequestOptions = {}): Promise<T> {
     options.signal?.throwIfAborted();
     if (this.closed) throw closedError();
-    if (method !== 'settings' && method !== 'describe' && method !== 'turn' && method !== 'model') throw new AppError(400, '远程 Agent 操作无效。');
+    if (method !== 'settings' && method !== 'describe' && method !== 'turn' && method !== 'model' && method !== 'blender' && method !== 'blenderList') throw new AppError(400, '远程 Agent 操作无效。');
     const { key, args } = target(destination);
     if (this.active >= maxConcurrent) throw new AppError(503, '远程 Agent 请求过多，请稍后重试。');
     let connection = this.connections.get(key);

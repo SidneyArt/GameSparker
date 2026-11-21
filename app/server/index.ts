@@ -1,4 +1,7 @@
+import { listBlenderInputs } from './blender.ts';
+import { projectExecutionPath } from './agent-permissions.ts';
 import { createReadStream } from 'node:fs';
+import { candidateKind, candidateNotes, createVisualNote, noteBodyLimit, visualImage } from './visual-annotations.ts';
 import { mkdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
@@ -195,6 +198,16 @@ async function hostCapabilities(destination?: string): Promise<Capabilities> {
     return remoteAgentCapabilities(undefined, cause instanceof AppError ? cause.message : '无法连接远程 Agent。');
   }
 }
+
+app.get('/api/projects/:projectId/blender-inputs', async (request, reply) => {
+  const selected = await project(request, 'owner');
+  if (projectRunsOnDesktop(selected)) throw desktopAgentUnavailable();
+  const query = z.object({ path: z.string().max(1024).default(''), offset: z.coerce.number().int().min(0).max(1_000_000).default(0) }).parse(request.query);
+  const params = { ...query, projectDirectory: projectExecutionPath(selected.location, config.localMode) };
+  reply.header('Cache-Control', 'private, no-store');
+  const destination = remoteAgentDestination(config, selected.location);
+  return destination ? agents.remoteAgents.request(destination, 'blenderList', params) : listBlenderInputs(agentSettings, params);
+});
 
 app.get('/api/projects/:projectId/capabilities', async (request, reply) => {
   const access = await project(request, 'owner');
@@ -604,6 +617,23 @@ app.patch(versionPath + '/comments/:commentId', async request => {
 });
 
 const conversations = '/api/projects/:projectId/conversations';
+app.get(versionPath + '/visual-notes', async request => {
+  const ref = reference.parse(request.params);
+  await loadVersion(db, (await project(request)).id, ref);
+  return (await commentsFor(db,ref.versionId)).flatMap(comment => comment.visual ? [comment.visual] : []);
+});
+app.post(versionPath + '/visual-notes', { bodyLimit: noteBodyLimit }, async request => {
+  const access = await project(request);
+  const ref = reference.parse(request.params);
+  await loadVersion(db, access.id, ref);
+  return createVisualNote(db, access.id, request.login, request.body, { versionId: ref.versionId });
+});
+app.get('/api/projects/:projectId/visual-notes/:noteId/image', async (request, reply) => {
+  const { id } = await project(request);
+  const { marked } = z.object({ marked: z.literal('1').optional() }).parse(request.query);
+  return reply.type('image/png').header('Cache-Control','private, max-age=3600')
+    .send(await visualImage(db,id,idParam(request,'noteId'),Boolean(marked),request.login));
+});
 const markdownLine = z.number().int().min(1).max(maxMarkdownBytes + 1);
 const markdownSelection = reference.extend({
   text: z.string().max(maxMarkdownQuoteChars).refine(value => Boolean(value.trim()) && !value.includes('\u0000'), 'Markdown 摘录为空或格式无效。'),
@@ -698,6 +728,27 @@ app.post(desktopRunPath, { bodyLimit: 256 * 1024 }, async (request, reply) => {
   return reply.code(204).send();
 });
 const runPath = '/api/projects/:projectId/runs/:runId';
+async function noteCandidate(request: FastifyRequest) {
+  const { id: projectId } = await project(request);
+  const runId = idParam(request, 'runId');
+  const run = await getRun(db,projectId,request.login,runId);
+  const kind = candidateKind.parse((request.params as { kind: string }).kind);
+  if (kind === 'game' && run.status === 'running') {
+    const { revision } = z.object({ revision: z.string().regex(/^[a-f0-9]{64}$/) }).parse(request.query);
+    await agents.readGame(run, revision);
+  } else if (!(kind === 'image' ? run.candidate : kind === 'model' ? run.blenderModel : run.htmlGame)) {
+    throw new AppError(404, '此任务没有对应的候选文件。');
+  }
+  return { projectId, runId, kind };
+}
+app.get(runPath + '/:kind/visual-notes', async request => {
+  const { runId, kind } = await noteCandidate(request);
+  return candidateNotes(db,runId,kind);
+});
+app.post(runPath + '/:kind/visual-notes', { bodyLimit: noteBodyLimit }, async request => {
+  const source = await noteCandidate(request);
+  return createVisualNote(db,source.projectId,request.login,request.body,source);
+});
 app.get(runPath, async request => getRun(db, (await project(request)).id, request.login, idParam(request, 'runId')));
 app.post(runPath + '/approvals/:approvalId', async request => {
   settingsOwner(request);
@@ -788,6 +839,19 @@ app.post(runPath + '/cancel', async request => {
 app.get(runPath + '/candidate', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
   return reply.type('image/png').header('Cache-Control', 'private, no-store').send(await agents.readCandidate(run));
+});
+app.get(runPath + '/blender-model/:format', async (request, reply) => {
+  const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
+  const { format } = z.object({ format: z.enum(['glb', 'blend']) }).parse(request.params);
+  return reply.type(format === 'glb' ? 'model/gltf-binary' : 'application/x-blender')
+    .header('Cache-Control', 'private, no-store').send(await agents.readBlender(run, format));
+});
+app.post(runPath + '/blender-model/save', async request => {
+  const { id } = await project(request, 'owner');
+  const run = await getRun(db, id, request.login, idParam(request, 'runId'));
+  const { folder, basename, localWritten } = z.object({ folder: folderPath, basename: z.string().min(1).max(120).optional(),
+    localWritten: z.boolean().optional() }).parse(request.body);
+  return agents.saveBlender(run, id, request.login, folder, basename, localWritten);
 });
 app.get(runPath + '/html-game', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));

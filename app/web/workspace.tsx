@@ -7,7 +7,12 @@ import type { SemanticKind } from '../shared/media.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { AgentPanel } from './agent-panel.tsx';
 import { useAgentBrowser } from './agent-browser.ts';
-import { browserTabLabel, HtmlBrowser, type BrowserDocument, type BrowserTab } from './html-browser.tsx';
+import type { BrowserDocument } from './html-browser.tsx';
+import { AnnotatedHtmlBrowser, annotationFile, annotationPrompt } from './annotation-bindings.tsx';
+import { VisualNoteViewer, type AnnotationActions } from './visual-annotation.tsx';
+import type { VisualNote } from '../shared/visual-annotations.ts';
+import { WorkspaceTabs } from './workspace-tabs.tsx';
+import { addBrowserTab, closeBrowserTab, layoutKey, moveTab, readLayout, selectTab, sideOf, sides, type Side } from './workspace-layout.ts';
 import type { ComposerAttachments, ComposerReference, ComposerReferenceLimits, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { InlineMediaPreview, MediaPreview } from './media-preview.tsx';
@@ -62,7 +67,6 @@ const empty: Gallery = { assets: [], tags: [], folders: [], quota: { limit: 1, u
 const tagStatus = { queued: '等待匹配标签', running: '正在识别图片', matched: '已匹配项目标签', empty: '没有匹配的标签', failed: '标签匹配失败', superseded: '已保留手动标签' };
 const spritePrompt = '用引用素材制作一张 128 × 128 的透明 PNG 道具图标，保留像素边缘，检查实际尺寸和透明区域。';
 const versionLabel = (item: Version) => `V${item.ordinal}`;
-const viewTabs = [['assets', 'image', '资产'], ['versions', 'branch', '版本管理']] as const;
 const themeOptions = [['light', 'sun', '浅色主题'], ['dark', 'moon', '深色主题'], ['system', 'monitor', '跟随系统']] as const;
 const loadWidth = (panel: string) => Number(localStorage.getItem('gamesparker-ui-width:' + panel)) || 0;
 const storeWidth = (panel: string, width: number) => localStorage.setItem('gamesparker-ui-width:' + panel, String(width));
@@ -86,10 +90,13 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const ready = online && loaded?.revision === connection.revision;
   const gallery = ready ? loaded.gallery : empty;
   const [libraryError, setLibraryError] = useState('');
-  const [view, setView] = useState<'assets' | 'versions' | 'browser'>('assets');
-  const [browserTabs, setBrowserTabs] = useState<BrowserTab[]>([]);
-  const [browserId, setBrowserId] = useState('');
-  const tabs = useRef<HTMLDivElement>(null);
+  const [panes, setPanes] = useState(() => readLayout(project.id));
+  const browserTabs = panes.browsers;
+  useEffect(() => {
+    try { localStorage.setItem(layoutKey(project.id), JSON.stringify(panes)); } catch {}
+  }, [project.id, panes]);
+  const activate = useCallback((id: string) => setPanes(current => selectTab(current, id)), []);
+  const focusSide = (side: Side) => setPanes(current => current.focus === side ? current : { ...current, focus: side });
   const composerAttachments = useRef<ComposerAttachments>(null);
   const [layout, setLayout] = useState<AssetLayout>('grid');
   const [thumb, setThumb] = useState(168);
@@ -118,6 +125,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const selectedReferences = useMemo(() => new Map(selections.map(item => [item.assetId, item])), [selections]);
   const [versions, setVersions] = useState<Version[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
+  const [viewNote,setViewNote] = useState<VisualNote>();
   const [palette, setPalette] = useState<string[]>([]);
   const [large, setLarge] = useState(false);
   const [compare, setCompare] = useState<Version | null>(null);
@@ -130,15 +138,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [markdownQuote, setMarkdownQuote] = useState<MarkdownQuote>();
   const markdownDrafts = useRef(new Map<string, string>());
   const [suggestion, suggest] = useState<ComposerSuggestion>();
-  const [collapseAgent, toggleAgent] = useState(false);
   const [collapseDetail, toggleDetail] = useState(true);
   const [history, setHistory] = useState(false);
-  const [agentDrawer, setAgentDrawer] = useState(false);
   const [directoryCollapsed, setDirectoryCollapsed] = useState(false);
   const [directoryReveal, setDirectoryReveal] = useState<{ folder?: string }>();
   const [assetLocation, setAssetLocation] = useState<{ id: string }>();
   const [detailsDrawer, setDetailsDrawer] = useState(false);
-  const [agentWidth, setAgentWidth] = useState(() => loadWidth('agent'));
   const [directoryWidth, setDirectoryWidth] = useState(() => loadWidth('directory'));
   const [detailWidth, setDetailWidth] = useState(() => loadWidth('details'));
   const [pane, setPane] = useState<'projects' | 'tags' | null>(null);
@@ -166,26 +171,38 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const tagRegion = useRef<HTMLDivElement>(null);
   const tagPickerButton = useRef<HTMLButtonElement>(null);
   const viewportWidth = useViewportWidth();
-  const agentCompact = viewportWidth <= 1100;
-  const detailCompact = viewportWidth <= 760;
+  const compact = viewportWidth <= 820;
+  const visibleTab = (id: string) => {
+    const side = sideOf(panes, id);
+    return panes[side].active === id && (!compact || panes.focus === side);
+  };
+  const assetSide = sideOf(panes, 'assets');
+  const agentSide = sideOf(panes, 'agent');
+  const assetVisible = visibleTab('assets');
+  const agentVisible = visibleTab('agent');
+  const versionsVisible = visibleTab('versions');
+  const [openedVersions, setOpenedVersions] = useState(versionsVisible);
+  useEffect(() => { if (versionsVisible) setOpenedVersions(true); }, [versionsVisible]);
+  const railWidth = viewportWidth <= 760 ? 44 : 52;
+  const maxLeft = Math.max(240, viewportWidth - railWidth - 260);
+  const leftWidth = fitWidth(panes.width || (viewportWidth >= 1750 ? 360 : viewportWidth < 1440 ? 300 : 320), 240, maxLeft);
+  const assetWidth = compact ? viewportWidth - railWidth : assetSide === 'left' ? leftWidth : viewportWidth - railWidth - leftWidth;
+  const detailCompact = assetWidth < 650;
   const wide = viewportWidth >= 1750;
-  const isLibrary = online && view === 'assets' && !large;
-  const agentDocked = !agentCompact && !collapseAgent;
-  const agentVisible = agentCompact ? agentDrawer : agentDocked;
-  const hasInspector = view === 'assets';
+  const isLibrary = online && assetVisible && !large;
+  const hasInspector = assetVisible;
   const detailsDocked = online && hasInspector && !detailCompact && !collapseDetail;
   const detailsVisible = online && hasInspector && (detailCompact ? detailsDrawer : detailsDocked);
   const directoryVisible = isLibrary && !directoryCollapsed;
-  const maxAgent = fitWidth(viewportWidth - 832, 280, 640);
-  const agentSize = fitWidth(agentWidth || (wide ? 360 : viewportWidth < 1440 ? 300 : 320), 280, maxAgent);
-  const panelBudget = viewportWidth - 52 - (agentDocked ? agentSize : 0) - (viewportWidth <= 720 ? 180 : 320);
+  const panelBudget = assetWidth - (assetWidth <= 720 ? 140 : 270);
   const preferredDetail = fitWidth(detailWidth || (wide ? 340 : 320), 280, 520);
-  const directoryMinimum = viewportWidth <= 550 ? 140 : 180;
+  const directoryMinimum = assetWidth <= 550 ? Math.min(140, Math.max(44, assetWidth - 155)) : 180;
   const maxDirectory = fitWidth(panelBudget - (detailsDocked ? preferredDetail : 0), directoryMinimum, 360);
   const directorySize = fitWidth(directoryWidth || (wide ? 200 : viewportWidth < 1440 ? 180 : 188), directoryMinimum, maxDirectory);
   const maxDetail = fitWidth(panelBudget - (directoryVisible ? directorySize : isLibrary ? directoryRailWidth : 0), 280, 520);
   const detailSize = fitWidth(preferredDetail, 280, maxDetail);
   const prefix = `/projects/${project.id}`;
+  const readOnly = !online || Boolean(trial && trial.state !== 'active');
   const asset = gallery.assets.find(item => item.id === picked?.assetId);
   const pinnedFile = picked && markdownDrafts.current.has(picked.versionId);
   const selection = !versioned && !pinnedFile && asset && picked?.versionId !== asset.latest.id
@@ -193,7 +210,26 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const version = asset?.latest.id === selection?.versionId ? asset?.latest : versions.find(item => item.id === selection?.versionId);
   const assetPath = asset && `${prefix}/assets/${asset.id}`;
   const versionPath = version && `${assetPath}/versions/${version.id}`;
-  const readOnly = !online || Boolean(trial && trial.state !== 'active');
+  const currentVersionPath = useRef(versionPath);
+  currentVersionPath.current = versionPath;
+  async function attachNote(note: VisualNote, source?: string) {
+    const file = await annotationFile(note);
+    if (!composerAttachments.current?.add([file],annotationPrompt(note,source))) throw new Error('当前会话无法添加批注，请检查附件数量及大小。');
+    showAgent();
+  }
+  const annotationActions: AnnotationActions | undefined = versionPath && !readOnly ? {
+    notes: comments.flatMap(comment => comment.visual ? [comment.visual] : []),
+    attach: note => attachNote(note,version?.filename),
+    async save(input) {
+      const note = await api<VisualNote>(versionPath + '/visual-notes',json('POST',input));
+      void api<Comment[]>(versionPath + '/comments').then(rows => {
+        if (currentVersionPath.current === versionPath) setComments(rows);
+        setRefs(previous => previous.map(ref => ref.versionId === version?.id ? { ...ref,count: rows.length } : ref));
+      }).catch(cause => setError(describeError(cause)));
+      void refresh().catch(cause => setError(describeError(cause)));
+      return note;
+    },
+  } : undefined;
   const editable = project.role === 'owner' && !readOnly;
   const remoteProject = project.location?.host.kind === 'ssh' || connection.source === 'ssh';
   const localProject = project.location?.host.kind === 'local';
@@ -201,7 +237,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   function saveFile<T extends Reference>(work: () => Promise<T>) {
     return localLibrary ? localLibrary.save(work, ref => [ref]) : work();
   }
-  const previewKind = view === 'assets' && large && version ? mediaKind(version.mime) : undefined;
+  const previewKind = assetVisible && large && version ? mediaKind(version.mime) : undefined;
   const markdownPreviewVersion = editable && previewKind === 'markdown' ? version?.id : undefined;
   useLayoutEffect(() => { setMarkdownQuote(undefined); }, [markdownPreviewVersion]);
   const canTrim = (previewKind === 'audio' || previewKind === 'video') && editable && version?.id === asset?.latest.id;
@@ -291,12 +327,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   }, [prefix, online, selection?.assetId, selection?.versionId]);
 
   function showAgent() {
-    toggleAgent(false);
-    if (agentCompact) { setAgentDrawer(true); setDetailsDrawer(false); }
+    activate('agent'); setDetailsDrawer(false);
   }
   const showDetails = useCallback(() => {
     toggleDetail(false);
-    if (detailCompact) { setDetailsDrawer(true); setAgentDrawer(false); }
+    if (detailCompact) setDetailsDrawer(true);
   }, [detailCompact]);
   const closeDetails = useCallback(() => { toggleDetail(true); setDetailsDrawer(false); }, []);
   function showPreviewTools() { setTab('preview'); showDetails(); }
@@ -328,19 +363,17 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   }, []);
   const revealBrowser = useCallback((id: string) => {
     if (assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
-    setBrowserId(id); setView('browser'); setLarge(false);
-    setAssetMenu(undefined); setDetailsDrawer(false); setAgentDrawer(false);
-  }, []);
+    activate(id); setAssetMenu(undefined); setDetailsDrawer(false);
+  }, [activate]);
   const addAgentBrowser = useCallback((id: string) => {
-    setBrowserTabs(previous => [...previous, { id, agent: true }]);
+    setPanes(current => addBrowserTab(current, { id, agent: true }, sideOf(current, 'agent') === 'left' ? 'right' : 'left'));
   }, []);
   const agentBrowserEnabled = Boolean(desktop?.browser?.control) && !readOnly;
   const browserAgent = useAgentBrowser(project.id, agentBrowserEnabled, addAgentBrowser, revealBrowser);
-  const addBrowser = useCallback((initial?: BrowserTarget) => {
+  const addBrowser = useCallback((initial?: BrowserTarget, side?: Side, sourceId?: string) => {
     const id = operationId();
-    setBrowserTabs(previous => [...previous, { id, initial }]);
-    revealBrowser(id);
-  }, [revealBrowser]);
+    setPanes(current => addBrowserTab(current, { id, initial }, side ?? sideOf(current, sourceId ?? 'assets')));
+  }, []);
   const openBrowser = useCallback((document?: BrowserDocument) => {
     const existing = document && browserTabs.find(tab => {
       const target = tab.target ?? tab.initial;
@@ -349,39 +382,18 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     if (existing) revealBrowser(existing.id);
     else addBrowser(document && { kind: 'document', document });
   }, [browserTabs, addBrowser, revealBrowser]);
-  const openBrowserLink = useCallback((url: string) => addBrowser({ kind: 'url', url }), [addBrowser]);
+  const openBrowserLink = useCallback((url: string, sourceId: string) => addBrowser({ kind: 'url', url }, undefined, sourceId), [addBrowser]);
   const updateBrowser = useCallback((id: string, state: BrowserState) => {
-    setBrowserTabs(previous => previous.map(tab => tab.id === id ? { ...tab, target: state.target, title: state.title } : tab));
+    setPanes(current => ({ ...current, browsers: current.browsers.map(tab => tab.id === id ? { ...tab, target: state.target, title: state.title } : tab) }));
   }, []);
-  useLayoutEffect(() => {
-    const current = tabs.current?.querySelector('[aria-current="page"]');
-    current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [view, browserId, browserTabs]);
-  useEffect(() => {
-    const strip = tabs.current;
-    if (!strip) return;
-    function scrollTabs(event: WheelEvent) {
-      if (event.ctrlKey || event.deltaX || !strip || strip.scrollWidth <= strip.clientWidth) return;
-      event.preventDefault();
-      strip.scrollLeft += event.deltaMode === 1 ? event.deltaY * 24 : event.deltaY;
-    }
-    strip.addEventListener('wheel', scrollTabs, { passive: false });
-    return () => strip.removeEventListener('wheel', scrollTabs);
-  }, []);
-  function attachBrowserFiles(files: File[]) {
-    if (!composerAttachments.current?.add(files)) return false;
-    if (agentCompact) { setDetailsDrawer(false); setAgentDrawer(true); }
-    else toggleAgent(false);
+  function attachBrowserFiles(files: File[], context?: string) {
+    if (!composerAttachments.current?.add(files,context)) return false;
+    showAgent();
     return true;
   }
   function closeBrowser(id: string) {
     browserAgent.close(id);
-    const index = browserTabs.findIndex(tab => tab.id === id);
-    const next = browserTabs.filter(tab => tab.id !== id);
-    setBrowserTabs(next);
-    if (id !== browserId) return;
-    setBrowserId(next[Math.min(index, next.length - 1)]?.id ?? '');
-    if (!next.length && view === 'browser') navigate('assets');
+    setPanes(current => closeBrowserTab(current, id));
   }
   const open = useCallback((ref: Reference, preview = true, details: typeof tab = 'info', revealDetails = true) => {
     const item = gallery.assets.find(entry => entry.id === ref.assetId);
@@ -396,13 +408,13 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     }
     if (ref.assetId !== selection?.assetId) setTagPickerAsset(undefined);
     const kind = mediaKind(item?.latest.mime ?? '');
-    setView('assets'); setLarge(preview); select(ref);
+    activate('assets'); setLarge(preview); select(ref);
     const nextTab = details === 'versions' && !versioned ? 'info' : details;
     setTab(preview && nextTab === 'info' && (kind === 'model' || kind === 'markdown') ? 'preview' : nextTab);
     if (!revealDetails) return;
     if (!detailCompact || !preview || details !== 'info') showDetails();
     else setDetailsDrawer(false);
-  }, [view, versioned, selection?.assetId, gallery.assets, detailCompact, select, showDetails, openBrowser, prefix]);
+  }, [activate, versioned, selection?.assetId, gallery.assets, detailCompact, select, showDetails, openBrowser, prefix]);
   const pick = useCallback((item: Asset, preview = false) => {
     if (!preview && item.id === selection?.assetId) { select(undefined); return; }
     open({ assetId: item.id, versionId: item.latest.id }, preview, 'info', false);
@@ -651,14 +663,19 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setAssetLocation({ id: asset.id });
   }
   function newDialog(next: typeof pane) { setFormText(''); setFormAux(''); setPane(next); }
-  function navigate(next: typeof view) {
+  function navigate(next: 'assets' | 'versions') {
     if (isLibrary && assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
-    setView(next); setLarge(false); setDetailsDrawer(false);
+    activate(next); if (next === 'assets') setLarge(false); setDetailsDrawer(false);
     setAssetMenu(undefined);
     setAssetLocation(undefined);
   }
   function showSearchResults() {
-    if (!isLibrary) navigate('assets');
+    if (!isLibrary) {
+      navigate('assets');
+      if (compact && panes.focus !== assetSide && document.activeElement === searchInput.current) {
+        requestAnimationFrame(() => searchInput.current?.focus({ preventScroll: true }));
+      }
+    }
     previousScroll.current = 0;
     assetScroll.current?.scrollTo(0, 0);
   }
@@ -715,9 +732,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       }
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector(':popover-open, dialog[open]')) return;
       if (pane) setPane(null);
-      else if (agentCompact && agentDrawer) setAgentDrawer(false);
       else if (detailCompact && detailsDrawer) setDetailsDrawer(false);
-      else if (large) closePreview();
+      else if (large && assetVisible && panes.focus === assetSide) closePreview();
     }
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
@@ -828,10 +844,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     .filter(item => item && item.split('/').slice(0, -1).join('/') === folder), [folder, filesOnly, filtering, gallery.folders]);
   const tourSample = tour > 0 ? gallery.assets.find(item => item.latest.filename === exampleAssetFilename)
     ?? gallery.assets.find(item => item.latest.filename === 'regular_07.png') : undefined;
-  const otherDrawerVisible = agentCompact && agentDrawer;
-  const showBackdrop = otherDrawerVisible || (detailCompact && detailsVisible);
-  const shellClasses = ['workspace', trial && 'trial-workspace',
-    agentDocked && 'agent-docked', agentVisible && 'agent-visible', detailsDocked && 'details-docked',
+  const showBackdrop = detailCompact && detailsVisible;
+  const shellClasses = ['workspace', 'split-workspace', trial && 'trial-workspace', compact && 'single-pane',
+    agentVisible && 'agent-visible', detailsDocked && 'details-docked',
     detailsVisible && 'details-visible', isLibrary && 'library-open',
     directoryVisible && 'directory-docked'].filter(Boolean).join(' ');
   const notices = <>
@@ -856,18 +871,19 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   };
   const createOnFilteredHost = () => create(projectHostForCreation(hosts, projectPreferences));
 
-  return <div className={shellClasses} style={{
-    '--agent-panel': agentSize + 'px', '--directory-width': directorySize + 'px', '--detail-panel': detailSize + 'px',
+  function focusContent(target: EventTarget) {
+    const side = target instanceof Element && target.closest<HTMLElement>('.pane-content')?.dataset.side;
+    if (side === 'left' || side === 'right') focusSide(side);
+  }
+  return <div className={shellClasses} onFocusCapture={event => focusContent(event.target)}
+    onPointerDownCapture={event => focusContent(event.target)} style={{
+    '--left-pane': leftWidth + 'px', '--directory-width': directorySize + 'px', '--detail-panel': detailSize + 'px',
     '--directory-rail-width': directoryRailWidth + 'px',
   } as CSSProperties}>
     <aside className="utility-rail" aria-label="快捷栏">
-      <button className="logo-button" aria-controls="agent-panel" aria-expanded={agentVisible}
-        aria-label={agentVisible ? '收起 Agent' : '展开 Agent'} title={agentVisible ? '收起 Agent' : '展开 Agent'} onClick={() => {
-          if (agentVisible) { if (agentCompact) setAgentDrawer(false); else toggleAgent(true); }
-          else showAgent();
-        }}>
+      <button className="logo-button" aria-controls="agent-panel" aria-label="打开当前会话" title="打开当前会话" onClick={showAgent}>
         <Brand />
-        <Icon name={agentVisible ? 'sidebarClose' : 'sidebarOpen'} />
+        <Icon name="chat" />
       </button>
       <ProjectPickerPopover {...picker} create={canCreate ? create : undefined} manageHosts={manageHosts} />
       <ProjectRail {...picker} />
@@ -886,42 +902,27 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         <button className="account-avatar" aria-label="当前工程" title="当前工程" onClick={() => newDialog('projects')}>{trial ? '访' : '我'}</button>
       </div>
     </aside>
-    <header className="topbar" aria-label="项目工具栏">
-      <nav className="workspace-tabs" aria-label="工作区页面">
-        <div className="workspace-tab-area">
-        <div className="tabstrip" ref={tabs}>{viewTabs.map(([key, icon, label]) => {
-          const active = view === key;
-          return <button key={key} aria-label={label} aria-current={active ? 'page' : undefined} data-active={active}
-            onClick={() => navigate(key)}><Icon name={icon} /><span>{label}</span></button>;
-        })}
-          {browserTabs.map(tab => {
-            const title = browserTabLabel(tab), current = view === 'browser' && browserId === tab.id;
-            return <div key={tab.id} className="browser-tab" data-active={current} onAuxClick={event => { if (event.button === 1) closeBrowser(tab.id); }}>
-              <button type="button" title={title} aria-label={title} aria-current={current ? 'page' : undefined} onClick={() => revealBrowser(tab.id)}>
-                <Icon name="globe" /><span className="truncate">{title}</span>
-              </button>
-              <button className="browser-tab-close" title="关闭浏览器页" aria-label={'关闭 ' + title} onClick={() => closeBrowser(tab.id)}><Icon name="close" /></button>
-            </div>;
-          })}
-        </div>
-        {online && <ToolPopover label="" title="新建页面" icon="plus">{close => <button onClick={() => { close(); addBrowser(); }}><Icon name="globe" />新建浏览器页</button>}</ToolPopover>}
-        </div>
-        {online && <SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
+    {sides.map(side => <WorkspaceTabs key={side} layout={panes} side={side} compact={compact} online={online}
+      focus={focusSide} select={activate} move={(id, dest, before) => setPanes(current => moveTab(current, id, dest, before))}
+      create={dest => addBrowser(undefined, dest)} close={closeBrowser}
+      search={online && side === (compact ? panes.focus : 'right') && <SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
           onAccuracy={accuracy => {
             setSemanticAccuracy(accuracy);
             localStorage.setItem(semanticAccuracyKey, String(accuracy));
           }}
           onToggle={toggleSearchMode} onImage={changeSearchImage} onValue={changeSearchText}
-          onClear={clearSearchText} />}
-      </nav>
-    </header>
+          onClear={clearSearchText} />} />)}
+    {sides.map(side => !panes[side].active && <section key={side} data-side={side} className="pane-content empty-pane"
+      hidden={compact && panes.focus !== side} aria-label={(side === 'left' ? '左' : '右') + '栏空白页'}><Brand name /></section>)}
+    {!compact && <PanelResize side="panes" size={leftWidth} min={240} max={maxLeft}
+      commit={width => setPanes(current => ({ ...current, width }))} />}
+    <div className="pane-content" data-side={agentSide} hidden={!agentVisible}>
     <AgentPanel project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision + connection.revision} references={refs} markdownQuote={markdownQuote}
       selected={selected} onReference={attachRef} attachmentRef={composerAttachments}
       hidden={!agentVisible} history={history} setHistory={setHistory} readOnly={readOnly} trial={Boolean(trial)} showCodexQuota={Boolean(settings)}
-      resizer={agentDocked && <PanelResize side="agent" size={agentSize} min={280} max={maxAgent}
-        commit={width => { setAgentWidth(width); storeWidth('agent', width); }} />}
       onRemove={id => setRefs(items => items.filter(item => item.versionId !== id))}
       onRemoveMarkdownQuote={quote => setMarkdownQuote(current => current === quote ? undefined : current)} onInspect={ref => open(ref, true, 'comments')}
+      theme={theme} saveModelPair={(intent, mutate) => localLibrary ? localLibrary.saveModel(intent) : mutate()}
       saveFile={saveFile} onPreviewGame={openBrowser} onBrowserRun={agentBrowserEnabled ? browserAgent.start : undefined} onSaved={(ref, gameFilename) => {
         void refresh().then(() => {
           if (gameFilename) openBrowser({ filename: gameFilename, previewUrl: `/api${prefix}/assets/${ref.assetId}/versions/${ref.versionId}/html-preview` });
@@ -933,9 +934,21 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         if (action.type === 'refreshAssets') void refresh().catch(cause => setError(describeError(cause)));
       }}
       onDropReferences={(incoming, limits) => void attachReferences(incoming, limits)} />
-    <section className="studio-workspace" aria-label="项目工作区">
+    </div>
+    <section className="pane-content pane-version" data-side={sideOf(panes, 'versions')} aria-label="版本管理" hidden={!versionsVisible}>
+      {(versionsVisible || openedVersions) && online && <VersionManagement project={project} editable={editable}
+        configure={configureProject && !project.tutorial && project.location ? () => configureProject(project, !project.location?.svnUrl) : undefined}
+        create={canCreate ? createOnFilteredHost : undefined} changed={refresh} />}
+      {!online && <p className="empty-note">工程主机未连接</p>}
+    </section>
+    {browserTabs.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}
+      hidden={!visibleTab(tab.id)} aria-label="浏览器页">
+      <AnnotatedHtmlBrowser projectId={project.id} attachNote={note => attachNote(note)} tab={tab} assets={gallery.assets} visible={visibleTab(tab.id)} focused={panes[panes.focus].active === tab.id}
+        onActivate={activate} work={browserAgent.workByTab.get(tab.id)} onChange={updateBrowser} onOpen={openBrowserLink} onAttach={readOnly ? undefined : attachBrowserFiles} />
+    </section>)}
+    <section className="studio-workspace pane-content" id="project-workspace" data-side={assetSide} hidden={!assetVisible} aria-label="项目工作区">
     {online ? <>
-    <aside className="directory" aria-label="资产库目录" hidden={!isLibrary} inert={agentCompact && agentDrawer}>
+    <aside className="directory" aria-label="资产库目录" hidden={!isLibrary}>
       <header className="directory-heading">
         <button ref={directoryToggle} type="button" className="plain directory-toggle" aria-label={directoryVisible ? '收起目录' : '展开目录'}
           title={directoryVisible ? '收起目录' : '展开目录'} aria-controls="asset-directory" aria-expanded={directoryVisible}
@@ -958,16 +971,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       {directoryVisible && <PanelResize side="directory" size={directorySize} min={directoryMinimum} max={maxDirectory}
         commit={width => { setDirectoryWidth(width); storeWidth('directory', width); }} collapse={collapseDirectory} />}
     </aside>
-    <main className="workspace-main" aria-label={view === 'browser' ? '浏览器页' : viewTabs.find(([key]) => key === view)?.[2]} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
-      onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); if (view === 'assets') void importAssets(Array.from(event.dataTransfer.files)); } }}>
+    <main className="workspace-main" aria-label="资产" onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
+      onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); void importAssets(Array.from(event.dataTransfer.files)); } }}>
       {!isLibrary && notices}
-      {browserTabs.map(tab => <HtmlBrowser key={tab.id} tab={tab} assets={gallery.assets} visible={view === 'browser' && browserId === tab.id}
-        work={browserAgent.workByTab.get(tab.id)} onChange={updateBrowser} onOpen={openBrowserLink} onAttach={readOnly ? undefined : attachBrowserFiles} />)}
-      {view !== 'browser' && <div className="workspace-scene" data-library={isLibrary || undefined}
-        key={view === 'assets' ? (large ? 'preview' : 'library') : view}>
-      {view === 'versions' ? <VersionManagement project={project} editable={editable}
-        configure={configureProject && !project.tutorial && project.location ? () => configureProject(project, !project.location?.svnUrl) : undefined}
-        create={canCreate ? createOnFilteredHost : undefined} changed={refresh} /> : !ready ? <div className="host-empty" role="status">{libraryError ? <>
+      <div className="workspace-scene" data-library={isLibrary || undefined} key={large ? 'preview' : 'library'}>
+      {!ready ? <div className="host-empty" role="status">{libraryError ? <>
         <strong>无法读取资产库</strong><span>{libraryError}</span><button onClick={() => void refresh().catch(() => {})}>重试</button>
       </> : <span>正在读取工程目录…</span>}</div> : large ? asset && version ? <>
         <header className="gallery-heading">
@@ -976,13 +984,13 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             {versioned && <span className="badge version-label">{compare ? '版本对比' : <>查看版本 <b>{versionLabel(version)}</b></>}</span>}
             {(remoteProject || !versioned) && version.id !== asset.latest.id && <button className="plain" onClick={() => open({assetId: asset.id, versionId: asset.latest.id}, true, tab, false)}>{versioned ? '查看最新版本 ' + versionLabel(asset.latest) : '查看当前文件'}</button>}</div>
         </header>
-        {isImage ? <Preview asset={asset} version={version} versions={versions} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate}
+        {isImage ? <Preview annotationActions={annotationActions} asset={asset} version={version} versions={versions} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate}
           region={readOnly ? null : region} readOnly={readOnly} busy={busy} comparing={versioned ? compare : null} onExitCompare={id => {
             setCompare(null);
             if (id !== version.id) open({ assetId: asset.id, versionId: id }, true, tab);
           }}
           onRestoreVersion={versioned && editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
-          : <MediaPreview key={version.id} version={version} versioned={versioned} theme={theme} comparing={versioned ? compare : null} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
+          : <MediaPreview annotationActions={annotationActions} key={version.id} version={version} versioned={versioned} theme={theme} comparing={versioned ? compare : null} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
             inspector={previewInspector} toolsVisible={previewToolsVisible} showTools={showPreviewTools}
             markdownDrafts={markdownDrafts.current}
             saveMarkdown={editable && version.id === asset.latest.id ? source => saveEditedVersion(new Blob([source]), version.filename) : undefined}
@@ -1012,11 +1020,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder} onContext={showAssetMenu}
         onPick={pick} onSelect={selectAssets} onClearSelection={select} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
         scrollRef={assetScroll} notices={notices} />}
-      </div>}
+      </div>
     </main>
     {hasInspector && <button type="button" className="plain-icon details-toggle" aria-label="切换详情面板"
       title={detailsVisible ? '收起详情面板' : '展开详情面板'} aria-controls="workspace-inspector"
-      aria-expanded={detailsVisible} inert={otherDrawerVisible} onClick={detailsVisible ? closeDetails : showDetails}>
+      aria-expanded={detailsVisible} onClick={detailsVisible ? closeDetails : showDetails}>
       <Icon name="sidebarOpen" className="details-open-icon" /><Icon name="sidebarClose" className="details-close-icon" />
     </button>}
     <aside className="inspector" aria-label="资源详情" hidden={!hasInspector}>
@@ -1024,7 +1032,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       <header className="inspector-heading">
         <div className="inspector-heading-content" inert={!detailsVisible}>
         <strong>资源详情</strong>
-        {view === 'assets' && asset && version && <ToolPopover label="" title="资源操作" icon="dots">{close => <>
+        {assetVisible && asset && version && <ToolPopover label="" title="资源操作" icon="dots">{close => <>
           <a href={version.fileUrl + '?download=1'}><Icon name={isImage ? 'image' : 'document'} />{isImage ? '下载原图' : '下载原文件'}</a>
           {!remoteProject && desktop?.openInExplorer && <button disabled={busy} onClick={() => { close(); void openInExplorer(asset.folder, version); }}>
             <Icon name="folder" />在资源管理器中打开
@@ -1126,6 +1134,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
               onPointerEnter={() => comment.region && setHighlight(comment.id)} onPointerLeave={() => setHighlight(null)}>
               <header>{comment.number && <b>{comment.number}</b>}<strong>{comment.author}</strong><small>{comment.resolved ? '已解决' : '待处理'}</small></header><p className="preserve">{comment.text}</p>
               <div className="row">{comment.region && <button className="plain" onClick={() => { setLarge(true); locate(comment.id); }}>定位标记</button>}
+                {comment.visual && <button className="plain" onClick={() => setViewNote(comment.visual!)}>回看画面</button>}
+                {editable && comment.visual && <button className="plain" onClick={() => void attachNote(comment.visual!,version.filename).catch(cause => setError(describeError(cause)))}>引用批注</button>}
                 {!readOnly && <button className="plain" onClick={() => void perform(async () => { await api(`${versionPath}/comments/${comment.id}`, json('PATCH', { resolved: !comment.resolved })); setComments(rows => rows.map(row => row.id === comment.id ? { ...row, resolved: !row.resolved } : row)); })}>{comment.resolved ? '重新打开' : '标记已解决'}</button>}</div>
             </div>)}
             {!readOnly && <div className="comment-editor">
@@ -1175,10 +1185,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       </div>}
       {error && <small role="alert">{error}</small>}
     </main>}
+    <button className="workspace-backdrop" aria-label="关闭浮动面板" data-visible={showBackdrop} inert={!showBackdrop}
+      onClick={() => setDetailsDrawer(false)} />
     </section>
     {connection.state === 'reconnecting' && <div className="host-reconnecting" role="status"><i aria-hidden="true" />正在重新连接</div>}
-    <button className="workspace-backdrop" aria-label="关闭浮动面板" data-visible={showBackdrop} inert={!showBackdrop}
-      onClick={() => { setAgentDrawer(false); setDetailsDrawer(false); }} />
     <footer className="statusbar">{trial ? <TrialFooter trial={trial} projectId={project.id} /> : <>
       <span title={`项目服务 ${location.origin}`}>私有工作区</span>
       {project.role === 'owner' && <span className="truncate" title={project.location?.directory}>
@@ -1194,6 +1204,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       folders={gallery.folders} current={versionFolderDialog.folder} startAdding={versionFolderDialog.connect}
       close={() => setVersionFolderDialog(undefined)}
       openVersions={() => { setVersionFolderDialog(undefined); navigate('versions'); }} />}
+    {viewNote && <VisualNoteViewer note={viewNote} close={() => setViewNote(undefined)} />}
     <input ref={uploadInput} type="file" accept={mediaAccept} hidden multiple onChange={event => { void importAssets(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
     <input ref={element => { folderInput.current = element; element?.setAttribute('webkitdirectory', ''); }}
       type="file" aria-label="选择素材文件夹" hidden multiple onChange={event => { void importAssets(Array.from(event.target.files ?? [])); event.target.value = ''; }} />

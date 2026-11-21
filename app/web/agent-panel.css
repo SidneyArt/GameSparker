@@ -233,3 +233,7 @@
 .agent-weekly-quota progress[data-near-limit='true'] { accent-color: #b98335; }
 @container (max-width: 445px) { .agent-stat-rounds { display: none; } }
 @container (max-width: 351px) { .agent-stat-token-count { display: none; } }
+.blender-file-picker { width: min(480px, 90vw); max-height: 75dvh; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.blender-file-picker header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.blender-file-list { display: grid; gap: 2px; max-height: 45dvh; overflow: auto; margin-block: 12px; }
+.blender-file-list button { display: flex; align-items: center; gap: 8px; text-align: start; overflow-wrap: anywhere; }

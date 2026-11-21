@@ -225,6 +225,7 @@ export interface Gallery {
 export interface Region { x: number; y: number; w: number; h: number }
 
 export interface Comment {
+  visual?: import('./visual-annotations.ts').VisualNote | null;
   id: string;
   number: number | null;
   author: string;
@@ -298,6 +299,31 @@ export type WorkspaceAction =
   | { type: 'openAsset'; reference: Reference; tab: 'info' | 'comments' | 'versions' }
   | { type: 'refreshAssets' };
 
+export interface BlenderSettings {
+  enabled: boolean;
+  executable: string;
+  available: boolean;
+  version?: string;
+  detail: string;
+}
+
+export interface BlenderSaveIntent {
+  runId: string;
+  folder: string;
+  basename: string;
+  sha256: string;
+  blendSha256: string;
+}
+
+export interface BlenderModel {
+  filename: string;
+  sha256: string;
+  bytes: number;
+  blendSha256: string;
+  blendBytes: number;
+  saved?: { glb: Reference; blend: Reference };
+}
+
 export interface HtmlGame {
   filename: string;
   sha256: string;
@@ -355,6 +381,7 @@ export interface AgentRun {
   tools: ToolEvent[];
   candidate: Candidate | null;
   htmlGame?: HtmlGame | null;
+  blenderModel?: BlenderModel | null;
   error: string | null;
   metrics?: AgentTurnMetrics | null;
   createdAt: string;

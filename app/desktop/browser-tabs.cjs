@@ -22,7 +22,6 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
   const browserSession = session.fromPartition('persist:gamesparker-browser-' + workspaceKey);
   const pages = new Map();
   const previews = new Map();
-  let active;
   const pickerWorld = 1004;
   const send = (id, event) => {
     if (!appContents.isDestroyed()) appContents.send('desktop:browser-event', { id, ...event });
@@ -81,13 +80,14 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     window.contentView.addChildView(view);
     const page = { id, view, contents, partition, automated, previewByPath: new Map(), picker: 0 };
     pages.set(id, page);
+    contents.on('focus', () => { if (page.visible) send(id, { type: 'activate' }); });
     const allowPage = url => Boolean(browserUrl(url) || [...page.previewByPath.values()].includes(url));
     const limit = event => { if (event.isMainFrame !== false && !allowPage(event.url)) event.preventDefault(); };
     contents.on('will-navigate', limit);
     contents.on('will-redirect', limit);
     contents.setWindowOpenHandler(({ url }) => {
       const target = browserUrl(url);
-      if (target && active === page) send(page.id, { type: 'open', url: target });
+      if (target && page.visible) send(page.id, { type: 'open', url: target });
       return { action: 'deny' };
     });
     contents.on('did-start-navigation', details => {
@@ -110,7 +110,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     for (const event of ['did-navigate', 'did-navigate-in-page']) contents.on(event, () => { page.pending = undefined; update(page); });
     for (const event of ['did-stop-loading', 'page-title-updated']) contents.on(event, () => update(page));
     contents.on('before-input-event', (event, input) => {
-      if (input.type !== 'keyDown' || active !== page) return;
+      if (input.type !== 'keyDown' || !page.visible) return;
       const key = input.key.toLowerCase();
       if (input.control && !input.shift && key === 'l') {
         event.preventDefault(); appContents.focus(); send(id, { type: 'focus' });
@@ -132,7 +132,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
   function close(id) {
     const page = pages.get(id);
     if (!page) return;
-    if (active === page) active = undefined;
+    page.visible = false;
     pages.delete(id);
     for (const url of page.previewByPath.values()) previews.delete(url);
     if (page.devtools && !page.devtools.isDestroyed()) page.devtools.destroy();
@@ -160,7 +160,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
 
   function present(page, surface) {
     if (!surface) {
-      if (active === page) { cancelPick(page); page.view.setVisible(false); active = undefined; }
+      if (page.visible) { cancelPick(page); page.visible = false; page.view.setVisible(false); }
       return;
     }
     const { x, y, width, height } = surface.bounds ?? {};
@@ -171,7 +171,6 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     const top = Math.min(h, Math.max(0, Math.round(y * zoom)));
     const bounds = { x: left, y: top, width: Math.min(w - left, Math.round(width * zoom)), height: Math.min(h - top, Math.round(height * zoom)) };
     if (bounds.width < 1 || bounds.height < 1) { present(page, null); return; }
-    if (active && active !== page) present(active, null);
     const device = surface.device;
     const size = device && [device.width, device.height].every(value => Number.isInteger(value) && value >= 200 && value <= 5120) ? device : undefined;
     const next = JSON.stringify([bounds, size]);
@@ -183,15 +182,15 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
       page.device = size;
       page.layout = next;
     }
-    active = page;
+    page.visible = true;
     page.view.setVisible(true);
   }
 
   async function capture(page, element) {
-    if (active !== page) throw new Error('请在当前浏览器页截图。');
+    if (!page.visible) throw new Error('请在当前浏览器页截图。');
     const url = page.contents.getURL();
     let image = await page.contents.capturePage();
-    if (active !== page || url !== page.contents.getURL() || image.isEmpty()) throw new Error('当前网页没有可截取的画面。');
+    if (!page.visible || url !== page.contents.getURL() || image.isEmpty()) throw new Error('当前网页没有可截取的画面。');
     if (element) {
       const size = image.getSize();
       const scaleX = size.width / element.viewportWidth, scaleY = size.height / element.viewportHeight;
@@ -255,9 +254,9 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
         return { value: pageIdentity(page) };
       }
       const page = pages.get(id);
-      if (!page?.automated || active !== page) throw new Error('请在当前 Agent 页签操作。');
+      if (!page?.automated || !page.visible) throw new Error('请在当前 Agent 页签操作。');
       if (!command?.action || page.error || page.contents.isWaitingForResponse()) throw new Error('网页尚未就绪。');
-      return controlPage(page, command, () => active === page);
+      return controlPage(page, command, () => page.visible);
     },
     surface: (id, surface) => { const page = pages.get(id); if (page) present(page, surface); },
     close,
@@ -268,7 +267,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
       if (action === 'back' || action === 'forward') move(page, action);
       else if (action === 'reload') { page.error = undefined; contents.reload(); }
       else if (action === 'stop') contents.stop();
-      else if (action === 'devtools' && active === page) toggleDevTools(page);
+      else if (action === 'devtools' && page.visible) toggleDevTools(page);
       else if (action === 'external') {
         const url = browserUrl(contents.getURL());
         if (url) return shell.openExternal(url);
@@ -281,13 +280,13 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     },
     pick: async (id) => {
       const page = pages.get(id);
-      if (!page || active !== page) return null;
+      if (!page?.visible) return null;
       const epoch = ++page.picker;
       page.picking = true;
       try {
         page.contents.focus();
         const selected = await page.contents.executeJavaScriptInIsolatedWorld(pickerWorld, [{ code: '(' + pickElement.toString() + ')()' }]);
-        if (!selected || active !== page || page.picker !== epoch) return null;
+        if (!selected || !page.visible || page.picker !== epoch) return null;
         return await capture(page, selected);
       } finally { if (page.picker === epoch) page.picking = false; }
     },

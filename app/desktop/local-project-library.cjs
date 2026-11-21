@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { lstat, readFile, readdir } = require('node:fs/promises');
+const { lstat, readFile, readdir, unlink } = require('node:fs/promises');
 const path = require('node:path');
 const { assetDownloadUrl, assetExtensions } = require('./local-save.cjs');
 const { checkRelative, invalidPathPart, localDirectory, localPath, responseBytes, writeLocalAsset } = require('./version-folders.cjs');
@@ -63,6 +63,10 @@ function localProjectLibrary(directories, origin, load) {
     if (!Array.isArray(changes) || !changes.length || changes.length > 500) throw new Error('素材写入清单无效。');
     return directories.folders.withManagedLink(id, async () => {
       const directory = await root(id);
+      // Stage a pair of new model files before creating either project file.
+      const paired = changes.length === 2 && changes.every(change => change.previous === null)
+        && changes[0].relative.toLowerCase().endsWith('.glb') && changes[1].relative === changes[0].relative.slice(0, -4) + '.blend';
+      const prepared = [];
       for (const { relative, sha256, previous, fileUrl } of changes) {
         checkRelative(relative);
         const url = assetDownloadUrl(fileUrl, origin);
@@ -76,8 +80,78 @@ function localProjectLibrary(directories, origin, load) {
         if ((existing ?? null) !== previous) return { conflict: relative };
         const bytes = await responseBytes(await load(url));
         if (hash(bytes) !== sha256) throw new Error('素材内容校验失败。');
-        await writeLocalAsset(await localPath(directory, relative, true), bytes, previous);
+        if (paired) prepared.push({ relative, bytes, sha256 });
+        else await writeLocalAsset(await localPath(directory, relative, true), bytes, previous);
       }
+      const created = [];
+      try {
+        for (const file of prepared) {
+          await writeLocalAsset(await localPath(directory, file.relative, true), file.bytes, null);
+          created.push(file);
+        }
+      } catch (cause) {
+        for (const file of created.reverse()) {
+          const target = await localPath(directory, file.relative);
+          if (hash(await fileBytes(target)) === file.sha256) await unlink(target);
+        }
+        throw cause;
+      }
+    });
+  }
+  async function saveModel(id, intent, recover = false) {
+    const { runId, folder, basename, sha256, blendSha256 } = intent ?? {};
+    const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+    if (!uuid.test(id) || !uuid.test(runId) || typeof folder !== 'string' || typeof basename !== 'string'
+      || !basename || basename.includes('/') || !digest.test(sha256) || !digest.test(blendSha256)) {
+      return { rejected: '模型保存请求无效。' };
+    }
+    return directories.folders.withManagedLink(id, async () => {
+      const directory = await root(id);
+      const url = origin + '/api/projects/' + id + '/runs/' + runId + '/blender-model/';
+      const staged = [], created = [];
+      async function rollback() {
+        for (const file of created.reverse()) {
+          const target = await localPath(directory, file.relative);
+          if (hash(await fileBytes(target)) === file.sha256) await unlink(target);
+        }
+      }
+      // Inspect both actual paths, including entries ignored by the catalog, before downloading or committing.
+      try {
+        for (const [extension, checksum] of [['glb',sha256],['blend',blendSha256]]) {
+          const relative = [folder, basename + '.' + extension].filter(Boolean).join('/');
+          const target = await localPath(directory, relative, true);
+          const entry = await lstat(target).catch(cause => { if (cause.code !== 'ENOENT') throw cause; });
+          if (entry) {
+            if (recover === true && entry.isFile() && !entry.isSymbolicLink() && entry.size <= maxBytes
+              && hash(await fileBytes(target)) === checksum) continue;
+            return { rejected: '目标目录已有同名文件，请更换模型名称：' + relative };
+          }
+          staged.push({ relative, sha256: checksum, extension });
+        }
+        for (const file of staged) {
+          file.bytes = await responseBytes(await load(url + file.extension));
+          if (hash(file.bytes) !== file.sha256) throw new Error('建模候选内容校验失败。');
+        }
+        for (const file of staged) {
+          await writeLocalAsset(await localPath(directory, file.relative, true), file.bytes, null);
+          created.push(file);
+        }
+      } catch (cause) {
+        await rollback();
+        return { rejected: cause.code === 'EEXIST' ? '目标目录已有同名文件，请更换模型名称。' : cause.message };
+      }
+      // A lost HTTP acknowledgement is recoverable from the verified disk pair and the run-scoped save intent.
+      const reply = await load(url + 'save', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin },
+        body: JSON.stringify({ folder, basename, localWritten: true }) });
+      if (!reply.ok) {
+        const failure = await reply.json().catch(() => ({}));
+        if (reply.status >= 400 && reply.status < 500) {
+          await rollback();
+          return { rejected: failure.error || '无法确认本机模型保存。' };
+        }
+        throw new Error(failure.error || '工作区暂时无法确认保存，重新连接后会继续。');
+      }
+      return { saved: await reply.json() };
     });
   }
   async function writeExisting(id, expectedDirectory, change) {
@@ -105,7 +179,7 @@ function localProjectLibrary(directories, origin, load) {
     if (!parts.length || parts.some(part => invalidPathPart(part) || part.startsWith('.'))) throw new Error('目录名无效。');
     await localDirectory(await root(id), parts, true);
   }
-  return { catalog, read, save, writeExisting, mkdir };
+  return { catalog, read, save, saveModel, writeExisting, mkdir };
 }
 
 module.exports = { localProjectLibrary };

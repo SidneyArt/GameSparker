@@ -1,3 +1,5 @@
+import { probeBlender } from './blender.ts';
+import { blenderConfigSchema } from './agent-settings.ts';
 import { z } from 'zod';
 import { acpRunners, runnerIds } from '../shared/contracts.ts';
 import { AgentSettings, agentConnectionSchema, builtinCatalogSchema, builtinProbeSchema, deepseekKeySchema, imageConnectionSchema,
@@ -13,6 +15,20 @@ type AgentRuntimeSettings = Pick<AgentWorker, 'codexBinding' | 'startCodexLogin'
 export async function hostModelSettings(settings: AgentSettings, runtime: AgentRuntimeSettings, verb: string, path: string, body?: unknown) {
   if (path === '/media-jobs' || path.startsWith('/media-jobs/')) return mediaJobs(settings, verb, path, body);
   if (verb === 'GET' || verb === 'POST' && path.endsWith('/models')) await settings.load();
+  if (path === '/blender' && (verb === 'GET' || verb === 'PUT')) {
+    if (verb === 'PUT') {
+      const value = blenderConfigSchema.parse(body);
+      const status = await probeBlender(value);
+      if (value.enabled && !status.available) throw new AppError(422, status.detail);
+      await settings.changeBlender(value);
+      return status;
+    }
+    return probeBlender(settings.blender());
+  }
+  if (path === '/blender/check' && verb === 'POST') {
+    const { executable } = blenderConfigSchema.pick({ executable: true }).parse(body);
+    return probeBlender({ ...settings.blender(), executable }, true);
+  }
   if (path === '/builtin') {
     if (verb === 'GET') return settings.builtinCatalog();
     if (verb === 'PUT') return settings.changeBuiltin(builtinCatalogSchema.parse(body));

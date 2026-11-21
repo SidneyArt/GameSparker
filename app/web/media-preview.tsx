@@ -1,3 +1,5 @@
+import { captureHtmlFrame } from './html-frame-capture.ts';
+import { AnnotationButton, frozen, viewCanvas, type AnnotationActions } from './visual-annotation.tsx';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { MarkdownExcerpt, Version } from '../shared/contracts.ts';
@@ -164,8 +166,8 @@ interface PreviewInspector {
 }
 type SaveTrim = (start: number, end: number, id: string) => Promise<void>;
 
-function TimedMediaPreview({ version, versioned, video, saveTrim }: {
-  version: Version; versioned: boolean; video: boolean; saveTrim?: SaveTrim;
+function TimedMediaPreview({ version, versioned, video, saveTrim, annotationActions }: {
+  version: Version; versioned: boolean; video: boolean; saveTrim?: SaveTrim; annotationActions?: AnnotationActions;
 }) {
   const section = useRef<HTMLElement>(null);
   const element = useRef<HTMLMediaElement | null>(null);
@@ -344,6 +346,14 @@ function TimedMediaPreview({ version, versioned, video, saveTrim }: {
 
   return <section className="time-media-preview" data-video={video} data-expanded={expanded || undefined} ref={section} aria-label={video ? '视频预览' : '音频预览'}>
     <div className="media-stage">
+      {video && <div className="model-viewport-actions"><AnnotationButton actions={annotationActions} disabled={!ready} capture={() => {
+        const media = element.current as HTMLVideoElement;
+        if (media.seeking || media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !media.videoWidth) throw new Error('请等待当前视频帧加载完成。');
+        media.pause();
+        const canvas = viewCanvas(media.videoWidth, media.videoHeight);
+        canvas.getContext('2d')!.drawImage(media, 0, 0, canvas.width, canvas.height);
+        return frozen(canvas, version.filename + ' · V' + version.ordinal + ' · ' + media.currentTime.toFixed(3) + ' 秒');
+      }} /></div>}
       {video ? <video {...mediaProps} poster={version.thumbnailUrl} playsInline aria-label={version.filename} />
         : <div className="audio-stage">
           <span className="audio-stage-icon"><Icon name="music" /></span>
@@ -430,25 +440,37 @@ function TimedMediaPreview({ version, versioned, video, saveTrim }: {
   </section>;
 }
 
+function HtmlAssetPreview({ version, annotationActions }: { version: Version; annotationActions?: AnnotationActions }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  return <section className="html-browser">
+    <AnnotationButton actions={annotationActions} importSource={version.filename} capture={() => captureHtmlFrame(frame.current!, version.filename + ' · V' + version.ordinal)} />
+    <iframe ref={frame} title={version.filename} src={version.fileUrl.replace(/\/file$/, '/html-preview')} sandbox="allow-scripts" referrerPolicy="no-referrer" />
+  </section>;
+}
+
 export function MediaPreview({ version, versioned = true, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, saveMarkdown, markdownDrafts, onMarkdownSelection,
-  saveTrim, saveModel, onModelPictures }: PreviewInspector & {
+  saveTrim, saveModel, onModelPictures, annotationActions }: PreviewInspector & {
   version: Version; versioned?: boolean; theme: Theme; comparing: Version | null; versions: Version[];
   onCompare(version: Version): void; onExit(): void; saveMarkdown?(source: string): Promise<void>;
   markdownDrafts: Map<string, string>;
   onMarkdownSelection?(excerpt?: MarkdownExcerpt): void;
   saveTrim?: SaveTrim;
+  annotationActions?: AnnotationActions;
   onModelPictures?(version: Version, views: string[]): void;
   saveModel?(data: Blob, filename: string): Promise<void>;
 }) {
   const kind = mediaKind(version.mime);
   const controls = { inspector, toolsVisible, showTools, versioned };
+  if (version.mime === 'application/x-blender') return <section className="host-empty">
+    <strong>{version.filename}</strong><p>可编辑的 Blender 场景。打开同名 GLB 可查看模型和添加画面批注。</p>
+    <a className="button" href={version.fileUrl} download={version.filename}>下载 .blend 源文件</a>
+  </section>;
   if (kind === 'model') return <Suspense fallback={<p className="empty-note" role="status">正在加载 3D 查看器…</p>}>
-    <ModelPreview {...controls} version={version} theme={theme} comparing={versioned ? comparing : null} versions={versions} onCompare={onCompare} onExit={onExit} save={saveModel} onPictures={onModelPictures} />
+    <ModelPreview {...controls} version={version} theme={theme} comparing={versioned ? comparing : null} versions={versions} onCompare={onCompare} onExit={onExit} save={saveModel} onPictures={onModelPictures} annotationActions={annotationActions} />
   </Suspense>;
-  if (kind === 'html') return <section className="html-browser"><iframe title={version.filename} src={version.fileUrl.replace(/\/file$/, '/html-preview')}
-    sandbox="allow-scripts" referrerPolicy="no-referrer" /></section>;
+  if (kind === 'html') return <HtmlAssetPreview version={version} annotationActions={annotationActions} />;
   if (kind === 'markdown') return <Suspense fallback={<p className="empty-note" role="status">正在加载 Markdown…</p>}>
     <MarkdownPreview {...controls} key={version.id} version={version} save={saveMarkdown} drafts={markdownDrafts} onSelection={onMarkdownSelection} />
   </Suspense>;
-  return <TimedMediaPreview key={version.id} version={version} versioned={versioned} video={kind === 'video'} saveTrim={saveTrim} />;
+  return <TimedMediaPreview key={version.id} version={version} versioned={versioned} video={kind === 'video'} saveTrim={saveTrim} annotationActions={annotationActions} />;
 }

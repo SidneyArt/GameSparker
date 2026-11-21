@@ -57,3 +57,32 @@ test('recovers acknowledged local versions across failed gallery and file downlo
   assert.equal(disk, 'external edit');
   assert.equal(data.size, 0);
 });
+
+test('local Blender conflicts allow a renamed retry and a lost acknowledgement resumes the recorded filename', async t => {
+  const store = new Map<string,string>();
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: (key: string) => store.get(key) ?? null, setItem: (key: string,value: string) => store.set(key,value),
+    removeItem: (key: string) => store.delete(key),
+  } });
+  t.after(() => { if (original) Object.defineProperty(globalThis,'localStorage',original); else Reflect.deleteProperty(globalThis,'localStorage'); });
+  const calls: [string,boolean][] = [];
+  const refs = { glb: { assetId: 'asset', versionId: 'version' }, blend: { assetId: 'source', versionId: 'original' } };
+  const open = () => localProjectLibrary('p', {
+    async saveLocalModel(_id, input, recovering) {
+      calls.push([input.basename,recovering]);
+      if (input.basename === 'Tower') return { rejected: '同名文件' };
+      if (!recovering) throw new Error('连接中断');
+      return { saved: refs };
+    },
+  });
+  const intent = { runId: 'run', basename: 'Tower', folder: '', sha256: 'glb', blendSha256: 'blend' };
+  await assert.rejects(open().saveModel(intent), /同名/);
+  assert.equal(store.size,0);
+  const renamed = { ...intent, basename: 'Gate' };
+  await assert.rejects(open().saveModel(renamed), /连接中断/);
+  assert.equal(store.size,1);
+  assert.deepEqual(await open().saveModel(renamed),refs);
+  assert.equal(store.size,0);
+  assert.deepEqual(calls,[['Tower',false],['Gate',false],['Gate',true]]);
+});

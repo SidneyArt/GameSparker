@@ -1,3 +1,7 @@
+import { captureHtmlFrame } from './html-frame-capture.ts';
+import type { VisualNote, VisualNoteInput } from '../shared/visual-annotations.ts';
+import { annotationPrompt } from '../shared/visual-annotations.ts';
+import { AnnotationButton, VisualNoteList, annotatedFile, frozen, viewCanvas, type AnnotationActions } from './visual-annotation.tsx';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Asset } from '../shared/contracts.ts';
 import { describeError } from './api.ts';
@@ -41,13 +45,13 @@ function parseAddress(value: string) {
 const browserError = (cause: unknown) => describeError(cause).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
 
 const afterLayout = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-const overlays = 'dialog[open], [popover]:popover-open, .modal-backdrop, .workspace-backdrop[data-visible="true"]';
+const overlays = 'dialog[open], .visual-pane-layer, [popover]:popover-open, .modal-backdrop, .workspace-backdrop[data-visible="true"]';
 
 function browserSurface(element: HTMLDivElement | null, device?: BrowserSize) {
   const rect = element?.getBoundingClientRect();
   if (!rect || rect.width < 1 || rect.height < 1) return null;
   const covered = Array.from(document.querySelectorAll(overlays)).some(overlay => {
-    if (overlay.matches('dialog[open]')) return true;
+    if (overlay.matches('dialog:modal')) return true;
     const above = overlay.getBoundingClientRect();
     return above.width > 0 && above.height > 0 && above.left < rect.right && above.right > rect.left && above.top < rect.bottom && above.bottom > rect.top;
   });
@@ -102,7 +106,7 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
     const size = new ResizeObserver(schedule);
     size.observe(element);
     const tree = new MutationObserver(schedule);
-    tree.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'data-visible'] });
+    tree.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'data-visible', 'data-side'] });
     document.addEventListener('toggle', schedule, true);
     window.addEventListener('resize', schedule);
     window.addEventListener('scroll', schedule, true);
@@ -125,11 +129,14 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
   return { container, surface, fit, show };
 }
 
-export function HtmlBrowser({ tab, assets, visible, work, onChange, onOpen, onAttach }: {
-  tab: BrowserTab; assets: Asset[]; visible: boolean; work?: BrowserWork;
+export function HtmlBrowser({ tab, assets, visible, focused, work, onChange, onOpen, onActivate, onAttach, annotationActions, notes }: {
+  tab: BrowserTab; assets: Asset[]; visible: boolean; focused: boolean; work?: BrowserWork;
   onChange(id: string, state: BrowserState): void;
-  onOpen(url: string): void;
-  onAttach?(files: File[]): boolean;
+  onOpen(url: string, sourceId: string): void;
+  onActivate(id: string): void;
+  onAttach?(files: File[], context?: string): boolean;
+  annotationActions?: AnnotationActions;
+  notes?: VisualNote[];
 }) {
   const id = tab.id;
   const address = useRef<HTMLInputElement>(null);
@@ -167,7 +174,8 @@ export function HtmlBrowser({ tab, assets, visible, work, onChange, onOpen, onAt
     const remove = bridge.subscribe(event => {
       if (event.id !== id) return;
       if (event.type === 'focus') { address.current?.focus(); address.current?.select(); return; }
-      if (event.type === 'open') { onOpen(event.url); return; }
+      if (event.type === 'activate') { onActivate(id); return; }
+      if (event.type === 'open') { onOpen(event.url, id); return; }
       if (event.state.target) setNative(true);
       setState(event.state);
       onChange(id, event.state);
@@ -175,16 +183,16 @@ export function HtmlBrowser({ tab, assets, visible, work, onChange, onOpen, onAt
     });
     if (initial.current) void bridge.navigate(id, initial.current, tab.agent).then(() => setNative(true)).catch(cause => setError(browserError(cause)));
     return () => { remove(); void bridge.close(id).catch(() => {}); };
-  }, [id, onChange, onOpen, tab.agent]);
+  }, [id, onChange, onOpen, onActivate, tab.agent]);
 
   useEffect(() => {
     if (bridge) return;
     onChange(id, { ...blank, target, back: history.index > 0, forward: history.index < history.items.length - 1 });
   }, [history, target, id, onChange]);
   useEffect(() => {
-    if (visible && !target && !tab.agent) address.current?.focus();
+    if (visible && focused && !target && !tab.agent) address.current?.focus();
     if (!visible) { pickVersion.current++; setPicking(undefined); }
-  }, [visible, target, tab.agent]);
+  }, [visible, focused, target, tab.agent]);
 
   useEffect(() => {
     const control = bridge?.control;
@@ -229,7 +237,7 @@ export function HtmlBrowser({ tab, assets, visible, work, onChange, onOpen, onAt
   }, [history, id]);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !focused) return;
     function shortcut(event: KeyboardEvent) {
       if (event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === 'l') {
         event.preventDefault(); address.current?.focus(); address.current?.select();
@@ -237,7 +245,7 @@ export function HtmlBrowser({ tab, assets, visible, work, onChange, onOpen, onAt
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [visible]);
+  }, [visible, focused]);
 
   async function take(mode: 'element' | 'screenshot' | 'viewport') {
     if (!bridge) return;
@@ -282,6 +290,12 @@ export function HtmlBrowser({ tab, assets, visible, work, onChange, onOpen, onAt
     } catch (cause) { setError(browserError(cause)); }
   }
 
+  const sendMarked = onAttach ? async (input: VisualNoteInput) => {
+    const image = await annotatedFile(input);
+    if (!onAttach([image], annotationPrompt(input))) throw new Error('当前会话无法接收此批注，请检查附件数量或大小。');
+    setCapture(undefined); setNotice('已添加到会话');
+  } : undefined;
+
   const canUsePage = Boolean(bridge && native && target && !state.loading && !state.error);
   const back = bridge ? state.back : history.index > 0, forward = bridge ? state.forward : history.index < history.items.length - 1;
   return <section className="html-browser" aria-label={paneLabel || '浏览器页'} hidden={!visible}>
@@ -324,10 +338,16 @@ export function HtmlBrowser({ tab, assets, visible, work, onChange, onOpen, onAt
             <button type="button" onClick={() => { close(); void take('screenshot'); }}><Icon name="pointer" />截取网页元素</button>
           </>}</ToolPopover>}
         </>}
+        {!bridge && html && <AnnotationButton actions={annotationActions} importSource={html.filename} submitFile={annotationActions ? undefined : sendMarked}
+          capture={() => captureHtmlFrame(viewport.surface.current!, html.filename)} />}
         {url && (bridge ? <button type="button" className="plain-icon" aria-label="在系统浏览器打开" title="在系统浏览器打开" onClick={() => action('external')}><Icon name="openExternal" /></button>
           : <a href={url} className="browser-external-link" aria-label="在系统浏览器打开" title="在系统浏览器打开" target="_blank" rel="noopener noreferrer"><Icon name="openExternal" /></a>)}
       </div>
     </header>
+    {Boolean(notes?.length) && <details className="browser-visual-notes">
+      <summary>画面批注（{notes?.length}）</summary>
+      <VisualNoteList notes={notes} actions={annotationActions} />
+    </details>}
     {preset && <div className="browser-device-size"><span>{preset[0]}</span><span>{preset[1]} × {preset[2]}</span><button type="button" onClick={() => changeDevice()}>自适应</button></div>}
     {error && <p className="browser-feedback error" role="alert">{error}</p>}
     {notice && <p className="browser-feedback" role="status">{notice}</p>}
@@ -341,6 +361,13 @@ export function HtmlBrowser({ tab, assets, visible, work, onChange, onOpen, onAt
         <div className="row">
           <button type="button" onClick={() => void exportImage('copy')}><Icon name="copy" />复制图片</button>
           <button type="button" onClick={() => void exportImage('save')}><Icon name="download" />保存 PNG</button>
+          <AnnotationButton actions={annotationActions} initialText={comment} capture={async () => {
+            const img = new Image();
+            img.src = capture.png; await img.decode();
+            const canvas = viewCanvas(img.naturalWidth, img.naturalHeight);
+            canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+            return frozen(canvas, [capture.title, capture.url, capture.element?.selector].filter(Boolean).join(' · '));
+          }} submitFile={annotationActions ? undefined : sendMarked} />
           {onAttach && <button type="button" className="primary" onClick={() => void attach()}><Icon name="chat" />添加到会话</button>}
         </div>
       </div>

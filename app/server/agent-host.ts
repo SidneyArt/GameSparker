@@ -20,6 +20,7 @@ export interface RemoteModel {
 }
 
 export interface RemoteAgentDescription {
+  blender?: boolean;
   agentPermissions?: boolean;
   acp?: Partial<Record<AcpRunner, AcpCapability>>;
   builtinModels?: (BuiltinModelChoice & { revision: string })[];

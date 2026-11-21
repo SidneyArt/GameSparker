@@ -157,7 +157,7 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
     }
   });
   try {
-    const images = await stage.images();
+    const images = config.input && !config.input.includes('image') ? [] : await stage.images();
     signal.throwIfAborted();
     await session.prompt(prompt, { expandPromptTemplates: false, images: images.map(image => ({ type: 'image', ...image })) });
     if (limitError) throw limitError;

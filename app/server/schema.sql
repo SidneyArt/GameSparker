@@ -207,6 +207,7 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS markdown_quote jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS conversation_quotes jsonb NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_generation jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS html_game jsonb;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS blender_model jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_preferences jsonb;
@@ -295,3 +296,22 @@ CREATE TABLE IF NOT EXISTS trial_baseline_objects (
   sha256 text PRIMARY KEY REFERENCES file_objects(sha256)
 );
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS stage_bytes bigint NOT NULL DEFAULT 0 CHECK (stage_bytes >= 0);
+
+CREATE TABLE IF NOT EXISTS visual_notes (
+  id uuid PRIMARY KEY,
+  project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  run_id uuid REFERENCES agent_runs(id) ON DELETE CASCADE,
+  kind text CHECK (kind IN ('image','model','game')),
+  author text NOT NULL,
+  text text NOT NULL,
+  source text NOT NULL,
+  marks jsonb NOT NULL,
+  width integer NOT NULL,
+  height integer NOT NULL,
+  image bytea NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS visual_notes_by_run ON visual_notes(run_id,kind);
+CREATE INDEX IF NOT EXISTS visual_notes_by_project ON visual_notes(project_id);
+ALTER TABLE comments ADD COLUMN IF NOT EXISTS visual_note_id uuid REFERENCES visual_notes(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS version_visual_note ON comments(version_id,visual_note_id);

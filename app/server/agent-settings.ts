@@ -89,8 +89,10 @@ function upgradeStoredCatalog(value: unknown) {
     ? { ...provider, models: provider.models.map(upgradeStoredModel) } : provider) };
 }
 
+export const blenderConfigSchema = z.strictObject({ enabled: z.boolean(), executable: z.string().trim().max(4096) });
 const storedConnection = z.preprocess(upgradeStoredModel, agentConnectionSchema).optional();
 const savedSchema = z.object({
+  blender: blenderConfigSchema.optional(),
   builtin: z.preprocess(upgradeStoredCatalog, builtinCatalogSchema).optional(),
   pi: storedConnection, 'pi-local': storedConnection, semantic: semanticConnectionSchema.optional(),
   vision: visionConnectionSchema.optional(), image: imageConnectionSchema.optional(),
@@ -346,6 +348,12 @@ export class AgentSettings {
         api: config?.api ?? defaultApi, retry: config?.retry, levels: config?.levels, defaultLevel: config?.defaultLevel,
         hasKey: Boolean(config?.key), custom: this.isCustom(runner) }];
     }));
+  }
+
+  blender() { return this.saved.blender ?? { enabled: false, executable: '' }; }
+
+  async changeBlender(value: z.infer<typeof blenderConfigSchema>) {
+    await this.update(next => { next.blender = value; });
   }
 
   semantic() { return this.saved.semantic ?? this.config.semantic; }

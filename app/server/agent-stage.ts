@@ -1,7 +1,8 @@
 import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import sharp from 'sharp';
+import { markBounds, type VisualNote } from '../shared/visual-annotations.ts';
+import sharp, { type OverlayOptions } from 'sharp';
 import { maxAgentReferenceBytes } from '../shared/contracts.ts';
 import type { ConversationQuote, HtmlGame, MarkdownQuote, ReferenceSnapshot } from '../shared/contracts.ts';
 import { asepriteMime, imageMimes, maxHtmlBytes, mediaKind } from '../shared/media.ts';
@@ -54,7 +55,13 @@ export function turnPrompt(prompt: string, references: ReferenceSnapshot[], asse
     version: ref.candidateRunId ? '会话候选图（临时批注）' : ref.external ? '会话外部附件' : versioned ? `V${ref.version.ordinal}` : undefined,
     filename: ref.version.filename, mime: ref.version.mime, bytes: ref.version.bytes,
     width: ref.version.width || undefined, height: ref.version.height || undefined, sha256: ref.version.sha256,
-    comments: ref.comments.map(({ number, text, region, resolved }) => ({ number, text, region, resolved })),
+    ...(ref.comments.some(item => item.visual) && {
+      // Contact sheet tiles follow reading order, left to right then top to bottom.
+      markedImageCommentNumbers: ref.comments.filter(item => item.visual).slice(-6).map(item => item.number),
+    }),
+    comments: ref.comments.map(({ number, text, region, resolved, visual }) => ({ number, text, region, resolved,
+      ...(visual && { view: visual.source, marks: visual.marks.map(mark => ({ type: mark.type, bounds: markBounds(mark),
+        ...(mark.type === 'arrow' && { tip: mark.points.at(-1) }), ...(mark.type === 'text' && { text: mark.text }) })) }) })),
   }));
   const previous = history.length ? `会话历史摘录（从旧到新）：${JSON.stringify(history)}\n\n` : '';
   return `${previous}当前项目的全部资源共有 ${assetCount} 项（本轮实时统计）。\n当前消息的引用、附件与批注：${JSON.stringify(context)}\n\n${referenceContext}${markdownQuoteContext(quote, versioned)}本轮需求：${prompt}`;
@@ -114,7 +121,8 @@ export class AgentStage {
   }
 
   static async prepare(directory: string, references: ReferenceSnapshot[], files: FileObjects, byteLimit?: number,
-    readCandidate?: (runId: string) => Promise<Buffer>, readAttachment?: (ref: ReferenceSnapshot) => Promise<Buffer>) {
+    readCandidate?: (runId: string) => Promise<Buffer>, readAttachment?: (ref: ReferenceSnapshot) => Promise<Buffer>,
+    readNote?: (note: VisualNote) => Promise<Buffer>) {
     if (references.reduce((sum, ref) => sum + ref.version.bytes, 0) > maxAgentReferenceBytes) {
       throw new AppError(413, '本轮引用和附件合计上限为 24 MiB。');
     }
@@ -125,6 +133,18 @@ export class AgentStage {
         : reference.candidateRunId ? await readCandidate?.(reference.candidateRunId) : await files.read(reference.version.sha256, reference.versionId);
       if (!bytes || sha256(bytes) !== reference.version.sha256) throw new Error('Referenced file failed verification.');
       await stage.write(stage.sourcePath(reference.versionId), bytes, 0o400);
+      const views = reference.comments.flatMap(item => item.visual ? [item.visual] : []).slice(-6);
+      if (readNote && views.length) {
+        const tiles: OverlayOptions[] = [];
+        const columns = Math.min(2, views.length);
+        for (const [i, note] of views.entries()) {
+          const input = await sharp(await readNote(note)).resize(768,768,{ fit: 'contain', background: '#303238' }).jpeg().toBuffer();
+          tiles.push({ input, left: i % columns * 768, top: Math.floor(i / columns) * 768 });
+        }
+        const sheet = await sharp({ create: { width: columns * 768, height: Math.ceil(tiles.length / columns) * 768,
+          channels: 3, background: '#303238' } }).composite(tiles).jpeg({ quality: 84 }).toBuffer();
+        await stage.write(join(directory,'marked-' + reference.versionId + '.jpg'),sheet,0o400);
+      }
     }
     await stage.write(join(directory, 'references.json'), Buffer.from(JSON.stringify(references)), 0o400);
     return stage;
@@ -185,15 +205,23 @@ export class AgentStage {
   }
 
   async images() {
-    return Promise.all(this.references.filter(ref => imageMimes.includes(ref.version.mime)).map(async ref => ({
-      mimeType: ref.version.mime, data: (await this.source(ref.versionId)).toString('base64'),
-    })));
+    const images = [];
+    for (const ref of this.references) {
+      if (ref.comments.some(item => item.visual)) {
+        const marked = await readFile(join(this.directory,'marked-' + ref.versionId + '.jpg')).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        if (marked) { images.push({ mimeType: 'image/jpeg', data: marked.toString('base64') }); continue; }
+      }
+      if (imageMimes.includes(ref.version.mime)) images.push({ mimeType: ref.version.mime, data: (await this.source(ref.versionId)).toString('base64') });
+    }
+    return images;
   }
 
   async readAttachmentText(versionId: string, offset = 0, length?: number) {
     const { version } = this.lookup(versionId);
     const kind = mediaKind(version.mime);
-    if (kind === 'image' || kind === 'audio' || kind === 'video' || version.mime === 'model/gltf-binary') return;
+    if (kind === 'image' || kind === 'audio' || kind === 'video' || version.mime === 'model/gltf-binary' || version.mime === 'application/x-blender') return;
     return attachmentExcerpt(await readFile(this.sourcePath(versionId)), offset, length);
   }
 
@@ -246,6 +274,11 @@ export class AgentStage {
   async imageRequest(): Promise<ImageRequest | null> {
     try { return JSON.parse(await readFile(join(this.directory, 'image-request.json'), 'utf8')) as ImageRequest; }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+  }
+
+  async writeBlenderFiles(glb: Buffer, blend: Buffer) {
+    await this.write(join(this.directory, 'model.glb'), glb, 0o600);
+    await this.write(join(this.directory, 'model.blend'), blend, 0o600);
   }
 
   htmlGame?: HtmlGame;

@@ -1,7 +1,9 @@
+import { PaneDialog } from './pane-dialog.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Version } from '../shared/contracts.ts';
 import { api, describeError } from './api.ts';
+import { AnnotationButton, captureLayers, previewBackgrounds, type AnnotationActions } from './visual-annotation.tsx';
 import { Icon } from './workspace-chrome.tsx';
 
 export function SequenceControls({ frames, counts, fps, frame, playing, setPlaying, setFrames, setFps, seek }: {
@@ -24,14 +26,14 @@ export function SequenceControls({ frames, counts, fps, frame, playing, setPlayi
   </div>;
 }
 
-export function AsepritePreview({ version, backdrop, close }: { version: Version; backdrop: string; close(): void }) {
+export function AsepritePreview({ version, backdrop, close, annotationActions }: { version: Version; backdrop: string; close(): void; annotationActions?: AnnotationActions }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const displayed = useRef<HTMLImageElement>(null);
   const [durations, setDurations] = useState<number[]>([]);
   const [frame, setFrame] = useState(0);
   const [loaded, setLoaded] = useState(-1);
   const [playing, setPlaying] = useState(!matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [error, setError] = useState('');
-  useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
     const request = new AbortController();
     void api<number[]>(version.fileUrl.slice(4).replace(/\/file$/, '/sprite-info'), { signal: request.signal })
@@ -43,14 +45,19 @@ export function AsepritePreview({ version, backdrop, close }: { version: Version
     const timer = setTimeout(() => setFrame((frame + 1) % durations.length), Math.max(16, durations[frame]));
     return () => clearTimeout(timer);
   }, [playing, loaded, frame, durations, error]);
-  return <dialog className="sequence-dialog" ref={dialog} aria-label="Aseprite 序列帧预览" onClose={close}>
+  return <PaneDialog className="sequence-dialog" dialogRef={dialog} aria-label="Aseprite 序列帧预览" onClose={event => { if (event.target === event.currentTarget) close(); }}>
     <header><strong>Aseprite 序列帧</strong>
       <button className="plain-icon" type="button" aria-label="关闭序列帧预览" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
     </header>
     <div className={`preview-canvas sequence-stage ${backdrop}`}>
+      <div className="model-viewport-actions"><AnnotationButton actions={annotationActions} disabled={loaded !== frame || !durations.length || !!error} capture={() => {
+        const image = displayed.current!;
+        const box = image.getBoundingClientRect();
+        return captureLayers(box, [{ image, bounds: box }], version.filename + ' · V' + version.ordinal + ' · 第 ' + (frame + 1) + '/' + durations.length + ' 帧', previewBackgrounds[backdrop], true);
+      }} /></div>
       {error ? <p className="error" role="alert">{error}</p> : <div className="sequence-frame" style={{
         '--frame-aspect': version.width / version.height, '--frame-count': 1, '--frame-index': 0,
-      } as CSSProperties}><img src={version.fileUrl.replace(/\/file$/, '/sprite-frames/' + frame)} alt={version.filename} draggable={false}
+      } as CSSProperties}><img ref={displayed} src={version.fileUrl.replace(/\/file$/, '/sprite-frames/' + frame)} alt={version.filename} draggable={false}
         onLoad={() => setLoaded(frame)} onError={() => setError('无法读取 Aseprite 帧。')} /></div>}
     </div>
     <div className="sequence-controls">
@@ -61,5 +68,5 @@ export function AsepritePreview({ version, backdrop, close }: { version: Version
         disabled={durations.length < 2 || Boolean(error)} onChange={event => { setPlaying(false); setFrame(+event.target.value - 1); }} />
       <span className="sequence-position">{frame + 1} / {durations.length || '…'}</span>
     </div>
-  </dialog>;
+  </PaneDialog>;
 }

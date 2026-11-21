@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import type { Asset, Comment, Region, Version } from '../shared/contracts.ts';
 import { asepriteMime } from '../shared/media.ts';
 import { AsepritePreview, SequenceControls } from './sequence-preview.tsx';
 import { automaticFrameCount, defaultSequenceFps, initialFrameCount, sequenceFrameCounts } from './sprite-sheet.ts';
+import { AnnotationButton, captureLayers, previewBackgrounds, type AnnotationActions } from './visual-annotation.tsx';
 import { Icon } from './workspace-chrome.tsx';
 
 interface Props {
@@ -21,14 +22,38 @@ interface Props {
   onRestoreVersion?(id: string): void;
   busy: boolean;
   readOnly?: boolean;
+  annotationActions?: AnnotationActions;
 }
 
-function VersionComparison({ left, right, versions, exit, restore, busy }: {
-  left: Version; right: Version; versions: Version[]; exit(id: string): void; restore?(id: string): void; busy: boolean;
+function useViewSettings() {
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settings = useRef<HTMLDivElement>(null);
+  const settingsToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const dismiss = (event: globalThis.PointerEvent) => {
+      const target = event.target as Node;
+      if (!settings.current?.contains(target) && !settingsToggle.current?.contains(target)) setSettingsOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setSettingsOpen(false); settingsToggle.current?.focus(); }
+    };
+    document.addEventListener('pointerdown', dismiss); document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', dismiss); document.removeEventListener('keydown', escape); };
+  }, [settingsOpen]);
+  return { settingsOpen, setSettingsOpen, settings, settingsToggle };
+}
+
+function VersionComparison({ left, right, versions, exit, restore, busy, annotationActions }: {
+  left: Version; right: Version; versions: Version[]; exit(id: string): void; restore?(id: string): void; busy: boolean; annotationActions?: AnnotationActions;
 }) {
   const [[leftVersion, rightVersion], setPair] = useState<[Version, Version]>([left, right]);
-  const [overlay, setOverlay] = useState(false);
+  const compareStage = useRef<HTMLDivElement>(null);
+  const { settingsOpen, setSettingsOpen, settings, settingsToggle } = useViewSettings();
+  const [mode, setMode] = useState<'split' | 'overlay' | 'wipe'>('split');
   const [opacity, setOpacity] = useState(50);
+  const [boundary, setBoundary] = useState(50);
+  const names = { split: '并排', overlay: '叠加', wipe: '擦除' };
   const options = (exclude: string) => versions.map(item =>
     <option key={item.id} value={item.id} disabled={item.id === exclude}>V{item.ordinal} · {item.state === 'draft' ? '草稿' : '已入库'}</option>);
   function select(id: string, side: 'left' | 'right') {
@@ -40,34 +65,68 @@ function VersionComparison({ left, right, versions, exit, restore, busy }: {
       return [previousLeft, previousRight];
     });
   }
+  function moveBoundary(event: ReactPointerEvent<HTMLDivElement>) {
+    const bounds = compareStage.current!.getBoundingClientRect();
+    if (bounds.width) setBoundary(Math.max(0, Math.min(100, Math.round((event.clientX - bounds.left) / bounds.width * 100))));
+  }
+  function captureComparison() {
+    const stage = compareStage.current!;
+    const bounds = stage.getBoundingClientRect();
+    const edge = bounds.width * boundary / 100;
+    const layers = [...stage.querySelectorAll('img')].map((image, i) => ({
+      image, bounds: image.getBoundingClientRect(), contain: true,
+      alpha: i === 1 && mode === 'overlay' ? opacity / 100 : 1,
+      clip: mode === 'wipe' ? (i === 0 ? new DOMRect(bounds.x, bounds.y, edge, bounds.height) :
+        new DOMRect(bounds.x + edge, bounds.y, bounds.width - edge, bounds.height)) : undefined,
+    }));
+    const setting = mode === 'split' ? '' : ' ' + (mode === 'overlay' ? opacity : boundary) + '%';
+    return captureLayers(bounds, layers, leftVersion.filename + ' · V' + leftVersion.ordinal + ' ↔ V' + rightVersion.ordinal +
+      ' · ' + names[mode] + setting, getComputedStyle(stage).backgroundColor, true);
+  }
   return <>
-    <div className="preview-tools compare-tools">
-      <select aria-label="左侧版本" value={leftVersion.id} onChange={event => select(event.target.value, 'left')}>{options(rightVersion.id)}</select>
-      <button className="plain-icon" aria-label="交换版本" title="交换版本" onClick={() => setPair(([first, second]) => [second, first])}>⇄</button>
-      <select aria-label="右侧版本" value={rightVersion.id} onChange={event => select(event.target.value, 'right')}>{options(leftVersion.id)}</select>
-      <div className="compare-actions">
-        <button className="plain" aria-pressed={!overlay} onClick={() => setOverlay(false)}>并排</button>
-        <button className="plain" aria-pressed={overlay} onClick={() => setOverlay(true)}>叠加</button>
-        {restore && <button className="outline-control" disabled={busy} onClick={() => restore(leftVersion.id)}>基于左侧恢复</button>}
-        <button className="outline-control" onClick={() => exit(leftVersion.id)}>返回预览</button>
+    <div className="image-view-stage">
+      <div ref={compareStage} className={'comparison' + (mode === 'split' ? '' : ' overlay')} data-mode={mode}
+        style={{ '--compare-level': boundary + '%' } as CSSProperties}>
+        {[leftVersion, rightVersion].map((item, index) => <figure key={item.id} aria-label={index === 0 ? '左侧版本画面' : '右侧版本画面'}>
+          <img src={item.thumbnailUrl ?? item.fileUrl} draggable={false} alt={'V' + item.ordinal} style={mode === 'overlay' && index ? { opacity: opacity / 100 } : undefined} />
+        </figure>)}
+        {mode === 'wipe' && <div className="model-wipe" aria-hidden="true" onPointerDown={event => {
+          if (event.button !== 0 || !event.isPrimary) return;
+          event.currentTarget.setPointerCapture(event.pointerId); moveBoundary(event);
+        }} onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) moveBoundary(event); }}>
+          <Icon name="split" /></div>}
       </div>
+      <div className="model-viewport-actions" role="group" aria-label="视口工具">
+        <button ref={settingsToggle} type="button" className="plain-icon" aria-label="视图设置" title="视图设置" aria-expanded={settingsOpen}
+          onClick={() => setSettingsOpen(!settingsOpen)}><Icon name="settings" /></button>
+        <AnnotationButton actions={annotationActions} capture={captureComparison} />
+      </div>
+      {settingsOpen && <div ref={settings} className="model-viewport-settings image-view-settings" role="region" aria-label="视图设置">
+        <label className="field">左侧版本<select aria-label="左侧版本" value={leftVersion.id} onChange={event => select(event.target.value, 'left')}>{options(rightVersion.id)}</select></label>
+        <button className="plain-icon" aria-label="交换版本" title="交换版本" onClick={() => setPair(([first, second]) => [second, first])}>⇄</button>
+        <label className="field">右侧版本<select aria-label="右侧版本" value={rightVersion.id} onChange={event => select(event.target.value, 'right')}>{options(leftVersion.id)}</select></label>
+        <label className="field">对比方式<select aria-label="对比方式" value={mode} onChange={event => setMode(event.target.value as typeof mode)}>
+          {(['split', 'overlay', 'wipe'] as const).map(key => <option key={key} value={key}>{names[key]}</option>)}
+        </select></label>
+        {mode !== 'split' && <label>{mode === 'overlay' ? '右侧透明度' : '擦除分界线'}<input type="range" min="0" max="100"
+          value={mode === 'overlay' ? opacity : boundary} onChange={event => (mode === 'overlay' ? setOpacity : setBoundary)(+event.target.value)} /></label>}
+        {restore && <button className="outline-control" disabled={busy} onClick={() => restore(leftVersion.id)}>基于左侧恢复</button>}
+      </div>}
     </div>
-    {overlay && <label className="comparison-opacity">右侧透明度 <input aria-label="右侧透明度" type="range" min="0" max="100" value={opacity} onChange={event => setOpacity(+event.target.value)} /></label>}
-    <div className={`comparison ${overlay ? 'overlay' : ''}`}>
-      {[leftVersion, rightVersion].map((item, index) => <figure key={item.id}>
-        <figcaption>V{item.ordinal} · {index === 0 ? '左侧' : '右侧'} · {item.width} × {item.height}</figcaption>
-        <img src={item.thumbnailUrl ?? item.fileUrl} alt={`V${item.ordinal}`} style={overlay && index ? { opacity: opacity / 100 } : undefined} />
-      </figure>)}
-    </div>
-    <footer className="preview-foot">V{leftVersion.ordinal} ↔ V{rightVersion.ordinal}</footer>
+    <footer className="preview-foot image-compare-foot">
+      <span>左 V{leftVersion.ordinal} · {leftVersion.width} × {leftVersion.height}</span>
+      <span>右 V{rightVersion.ordinal} · {rightVersion.width} × {rightVersion.height}</span>
+      <button className="plain" onClick={() => exit(leftVersion.id)}>返回预览</button>
+    </footer>
   </>;
 }
 
 const fittedView = { zoom: 100, pan: { x: 0, y: 0 } };
 
 export function Preview({ asset, version, comments, highlighted, highlight, locate, region, onRegion, comparing, versions,
-  onExitCompare, onRestoreVersion, busy, readOnly }: Props) {
+  onExitCompare, onRestoreVersion, busy, readOnly, annotationActions }: Props) {
   const [{ zoom, pan }, setView] = useState(fittedView);
+  const { settingsOpen, setSettingsOpen, settings, settingsToggle } = useViewSettings();
   const [marking, setDrawing] = useState(false);
   const drawing = marking && !readOnly;
   const [draft, setDraft] = useState<Region | null>(null);
@@ -92,7 +151,7 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
   const showSequence = frameCounts.length > 0 && (sequenceMode ?? (automatic > 1)) && !drawing && !region && !selectedComment;
 
   useEffect(() => {
-    setDrawing(false); setDraft(null); setChannel('RGBA'); setView(fittedView); setAsepriteOpen(false);
+    setSettingsOpen(false); setDrawing(false); setDraft(null); setChannel('RGBA'); setView(fittedView); setAsepriteOpen(false);
     setSequenceMode(undefined); setFrameCount(undefined); setFrameIndex(0); setFps(defaultSequenceFps);
     setPlaying(!matchMedia('(prefers-reduced-motion: reduce)').matches);
   }, [version.id]);
@@ -165,11 +224,28 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
   const aseprite = version.mime === asepriteMime;
 
   if (comparing) return <VersionComparison key={version.id + comparing.id} left={version} right={comparing} versions={versions}
-    exit={onExitCompare} restore={onRestoreVersion} busy={busy} />;
+    exit={onExitCompare} restore={onRestoreVersion} busy={busy} annotationActions={annotationActions} />;
 
   return <>
-    <div className="preview-tools">
-      <div className="preview-view-tools">
+    <div className="image-view-stage">
+      <div className="model-viewport-actions" role="group" aria-label="视口工具">
+        <button ref={settingsToggle} className="plain-icon" aria-label="视图设置" title="视图设置" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}><Icon name="settings" /></button>
+        {annotationActions && !readOnly && <AnnotationButton actions={annotationActions} capture={() => {
+          const el = stage.current!, box = frame.current!, img = box.querySelector('img')!;
+          return captureLayers(el.getBoundingClientRect(), [{ image: img, bounds: img.getBoundingClientRect(), clip: box.getBoundingClientRect() }],
+            version.filename + ' · V' + version.ordinal + ' · ' + channel + (showSequence ? ' · 第 ' + (frameIndex + 1) + '/' + frames + ' 帧' : ''),
+            previewBackgrounds[backdrop], true);
+        }} />}
+        {!readOnly && !annotationActions && <button className="plain-icon" aria-label="框选批注" title="框选批注" aria-pressed={drawing} onClick={() => {
+          if (!drawing && showSequence) { setSequenceMode(false); setView(fittedView); }
+          setDrawing(!drawing); highlight(null); setSettingsOpen(false);
+        }}><Icon name="square" /></button>}
+        {(aseprite || frameCounts.length > 0) && <button className="plain-icon" title={showSequence ? '原图预览' : '序列帧预览'} aria-label={showSequence ? '原图预览' : '序列帧预览'}
+          disabled={drawing || !!region || !!selectedComment} onClick={() => {
+            if (aseprite) setAsepriteOpen(true); else { setSequenceMode(!showSequence); setView(fittedView); }
+          }}><Icon name={showSequence ? 'image' : 'play'} /></button>}
+      </div>
+      {settingsOpen && <div ref={settings} className="model-viewport-settings image-view-settings" role="region" aria-label="视图设置">
         <button className="plain" onClick={() => setView(fittedView)}>适应窗口</button>
         <div className="preview-zoom">
           <button className="plain-icon" aria-label="缩小" onClick={() => changeZoom(-10)}>−</button>
@@ -186,21 +262,7 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
         <div className="channel-buttons" role="group" aria-label="图像通道">{['RGBA', 'R', 'G', 'B', 'A'].map(item =>
           <button key={item} aria-label={item} data-channel={item} aria-pressed={channel === item} onClick={() => setChannel(item)}>
             {item === 'RGBA' ? <><span className="red">R</span><span className="green">G</span><span className="blue">B</span>A</> : item}</button>)}</div>
-        {aseprite && <button type="button" className="outline-control" aria-haspopup="dialog" onClick={() => setAsepriteOpen(true)}>
-          <Icon name="play" />序列帧预览
-        </button>}
-        {frameCounts.length > 0 && <button type="button" className="outline-control" disabled={drawing || !!region || !!selectedComment}
-          onClick={() => { setSequenceMode(!showSequence); setView(fittedView); }}>
-          <Icon name={showSequence ? 'image' : 'play'} />{showSequence ? '原图预览' : '序列帧预览'}
-        </button>}
-      </div>
-      {!readOnly && <button className="outline-control edge" aria-pressed={drawing} onClick={() => {
-        if (!drawing && showSequence) { setSequenceMode(false); setView(fittedView); }
-        setDrawing(!drawing); highlight(null);
-      }}>
-        <Icon name="square" />{drawing ? '退出框选' : '框选批注'}
-      </button>}
-    </div>
+      </div>}
     <div ref={stage} className={`preview-canvas ${backdrop} ${drawing ? 'drawing' : ''}`} onPointerDown={start} onPointerMove={move}
       onPointerUp={finish} onPointerCancel={() => { drag.current = null; setDraft(null); }} onWheel={event => {
         if (!event.deltaY || drag.current) return;
@@ -225,10 +287,11 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
       </div>
       {selectedComment && !drawing && <div ref={popup} role="tooltip" className="comment-tip" style={{ left: tip.x, top: Math.max(8, tip.y), visibility: tip.visible ? 'visible' : 'hidden' }}>{selectedComment.text}</div>}
     </div>
+    </div>
     {showSequence ? <SequenceControls frames={frames} counts={frameCounts} fps={fps} playing={playing} frame={frameIndex}
       setPlaying={setPlaying} setFrames={count => { setFrameIndex(0); setFrameCount(count); }} setFps={setFps}
       seek={index => { setPlaying(false); setFrameIndex(index); }} />
       : <footer className="preview-foot">{version.width} × {version.height} <span>滚轮缩放 · 拖动平移</span></footer>}
-    {asepriteOpen && <AsepritePreview version={version} backdrop={backdrop} close={() => setAsepriteOpen(false)} />}
+    {asepriteOpen && <AsepritePreview version={version} backdrop={backdrop} annotationActions={readOnly ? undefined : annotationActions} close={() => setAsepriteOpen(false)} />}
   </>;
 }

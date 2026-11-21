@@ -586,6 +586,10 @@ export class ModelScene {
     this.seek(0);
   }
 
+  get animationPosition() {
+    return this.action && { name: this.clips[this.clipIndex].name || '动画', time: this.action.time };
+  }
+
   setPlaybackSpeed(speed: number) { if (this.action) this.action.timeScale = speed; }
 
   play(playing: boolean) {

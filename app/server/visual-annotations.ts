@@ -1,0 +1,105 @@
+import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
+import { z } from 'zod';
+import type pg from 'pg';
+import { markColor, markFontSize, markPath, markStroke, maxMarkText } from '../shared/visual-annotations.ts';
+import type { CandidateKind, VisualMark, VisualNote } from '../shared/visual-annotations.ts';
+import { AppError } from './config.ts';
+import { transaction, type Executor } from './database.ts';
+import { reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
+
+const unit = z.number().min(0).max(1);
+const point = z.object({ x: unit, y: unit });
+const mark = z.union([
+  z.object({ type: z.enum(['rect','arrow','pen']), points: z.array(point).min(2).max(4096) })
+    .refine(value => value.type === 'pen' || value.points.length === 2),
+  z.object({ type: z.literal('text'), points: z.array(point).length(1),
+    text: z.string().trim().min(1).max(maxMarkText).regex(/^[^\p{Cc}\uFFFE\uFFFF]+$/u) }),
+]);
+export const noteInput = z.object({
+  text: z.string().trim().max(4000), source: z.string().trim().max(1000),
+  marks: z.array(mark).max(100).refine(items => items.reduce((n, item) => n + item.points.length, 0) <= 20000),
+  width: z.number().int().positive().max(4096), height: z.number().int().positive().max(4096),
+  image: z.string().max(Math.ceil(8 * 1024 ** 2 / 3) * 4 + 40).regex(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
+}).refine(value => value.width * value.height <= 12_582_912 && Boolean(value.text || value.marks.length));
+export const candidateKind = z.enum(['image','model','game']);
+export const noteBodyLimit = 12 * 1024 ** 2;
+
+// Metadata is safe to include in gallery responses and immutable turn snapshots.
+export const noteJson = `jsonb_build_object('id',n.id,'text',n.text,'source',n.source,'marks',n.marks,
+  'width',n.width,'height',n.height,'imageUrl','/api/projects/'||n.project_id||'/visual-notes/'||n.id||'/image')`;
+const savedVersion = (kind: CandidateKind) => ({
+  image: "candidate#>>'{saved,versionId}'", model: "blender_model#>>'{saved,glb,versionId}'", game: "html_game#>>'{saved,versionId}'",
+})[kind];
+
+async function linkNote(db: Executor, versionId: string, noteId: string) {
+  await db.query('SELECT id FROM asset_versions WHERE id=$1 FOR UPDATE', [versionId]);
+  await db.query(`INSERT INTO comments(id,version_id,number,author,text,visual_note_id)
+    SELECT $3,$1,(SELECT COALESCE(MAX(number),0)+1 FROM comments WHERE version_id=$1),author,text,id
+    FROM visual_notes WHERE id=$2 ON CONFLICT(version_id,visual_note_id) DO NOTHING`, [versionId, noteId, randomUUID()]);
+}
+
+export async function copyCandidateNotes(db: Executor, runId: string, versionId: string, kind: CandidateKind = 'model') {
+  await db.query('SELECT id FROM agent_runs WHERE id=$1 FOR UPDATE', [runId]);
+  const notes = await db.query<{ id: string }>('SELECT id FROM visual_notes WHERE run_id=$1 AND kind=$2 ORDER BY created_at,id', [runId,kind]);
+  for (const note of notes.rows) await linkNote(db, versionId, note.id);
+}
+
+export async function candidateNotes(db: Executor, runId: string, kind: CandidateKind) {
+  return (await db.query<{ note: VisualNote }>(`SELECT ${noteJson} AS note FROM visual_notes n
+    WHERE run_id=$1 AND kind=$2 ORDER BY created_at,id`, [runId,kind])).rows.map(row => row.note);
+}
+
+export async function createVisualNote(pool: pg.Pool, projectId: string, login: string, raw: unknown,
+  source: { versionId: string } | { runId: string; kind: CandidateKind }) {
+  const input = noteInput.parse(raw);
+  const bytes = Buffer.from(input.image.slice(input.image.indexOf(',') + 1), 'base64');
+  let png: Buffer;
+  try {
+    const decoder = sharp(bytes, { limitInputPixels: 12_582_912, failOn: 'warning' });
+    const info = await decoder.metadata();
+    if (!['png','jpeg','webp'].includes(info.format ?? '') || info.width !== input.width || info.height !== input.height || (info.pages ?? 1) !== 1) {
+      throw new Error('Unexpected image dimensions or format');
+    }
+    png = await decoder.png().toBuffer();
+  } catch { throw new AppError(422, '无法读取批注底图，请重新截取当前画面。'); }
+  return transaction(pool, async db => {
+    const id = randomUUID();
+    await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
+    const quota = (await db.query<{ fits: boolean }>(`SELECT ${versionObjectBytes} + ${reservedStageBytes} + $2 <= quota_bytes AS fits
+      FROM projects WHERE id=$1`, [projectId,png.length])).rows[0];
+    if (!quota?.fits) throw new AppError(409, '工程剩余空间不足以保存批注截图。');
+    let versionId: string | undefined;
+    if ('runId' in source) {
+      versionId = (await db.query<{ saved?: string }>(`SELECT ${savedVersion(source.kind)} AS saved FROM agent_runs WHERE id=$1 FOR UPDATE`, [source.runId])).rows[0]?.saved;
+    } else versionId = source.versionId;
+    const note = (await db.query<{ note: VisualNote }>(`INSERT INTO visual_notes AS n
+      (id,project_id,author,run_id,kind,text,source,marks,width,height,image) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+      RETURNING ${noteJson} AS note`, [id,projectId,login,'runId' in source ? source.runId : null,'kind' in source ? source.kind : null,
+      input.text,input.source,JSON.stringify(input.marks),input.width,input.height,png])).rows[0].note;
+    if (versionId) await linkNote(db, versionId, id);
+    return note;
+  });
+}
+
+export async function renderMarkedImage(image: Buffer, width: number, height: number, marks: VisualMark[]) {
+  if (!marks.length) return image;
+  const size = markFontSize(width,height);
+  const paths = marks.map(mark => {
+    if (mark.type !== 'text') return '<path d="' + markPath(mark,width,height) + '"/>';
+    const anchor = mark.points[0];
+    const text = mark.text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    return '<text fill="' + markColor + '" stroke="none" font-family="sans-serif" font-size="' + size + '" x="' + anchor.x * width
+      + '" y="' + (anchor.y * height + size) + '">' + text + '</text>';
+  }).join('');
+  const overlay = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><g fill="none" stroke="${markColor}"
+    stroke-width="${markStroke(width,height)}" stroke-linejoin="round" stroke-linecap="round">${paths}</g></svg>`);
+  return sharp(image).composite([{ input: overlay }]).png().toBuffer();
+}
+
+export async function visualImage(db: Executor, projectId: string, id: string, marked: boolean, login: string) {
+  const row = (await db.query<{ image: Buffer; width: number; height: number; marks: VisualMark[] }>(`SELECT image,width,height,marks FROM visual_notes n
+    WHERE id=$1 AND project_id=$2 AND (author=$3 OR EXISTS(SELECT 1 FROM comments WHERE visual_note_id=n.id))`, [id,projectId,login])).rows[0];
+  if (!row) throw new AppError(404, '找不到此画面批注。');
+  return marked ? renderMarkedImage(row.image,row.width,row.height,row.marks) : row.image;
+}
