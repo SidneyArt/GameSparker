@@ -100,8 +100,9 @@
 .agent-provider-logo { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; }
 .composer-trigger .agent-provider-logo { width: 14px; height: 14px; }
 .agent-provider-logo :is(.brand, svg, img) { display: block; width: 100%; height: 100%; }
-.agent-provider-logo .codex-on-light, :root[data-theme='light'] .agent-provider-logo .codex-on-dark { display: none; }
-:root[data-theme='light'] .agent-provider-logo .codex-on-light { display: block; }
+.agent-provider-logo img { object-fit: contain; }
+.agent-provider-logo .logo-on-light, :root[data-theme='light'] .agent-provider-logo .logo-on-dark { display: none; }
+:root[data-theme='light'] .agent-provider-logo .logo-on-light { display: block; }
 .conversation-quote-chip { padding-inline-start: 1px; }
 .conversation-quote-chip button:first-child { padding-inline: 7px; }
 .conversation-quote-entry + .conversation-quote-entry { margin-block-start: 8px; padding-block-start: 6px; border-block-start: 1px solid var(--line); }

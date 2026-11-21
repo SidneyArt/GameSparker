@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { Capabilities, CodexBinding, Runner } from '../shared/contracts.ts';
+import { useCallback, useEffect, useId, useState } from 'react';
+import { acpRunners, isAcpRunner, runnerNames } from '../shared/contracts.ts';
+import type { AcpCapability, AcpRunner, Capabilities, CodexBinding, Runner } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
 import type { BuiltinCatalog } from '../shared/builtin-models.ts';
 import { BuiltinModelCatalog, saveBuiltinCatalog } from './builtin-model-catalog.tsx';
@@ -9,7 +10,8 @@ import { groupUses, mediaGroups, availableProviders } from '../shared/media-serv
 import type { MediaCatalog } from '../shared/media-services.ts';
 import { GenerationSettings } from './generation-settings.tsx';
 
-const labels = { pi: 'GameSparker Agent', codex: 'Codex' } as const;
+const providerRows = ['pi', 'codex', ...acpRunners] as const;
+type ProviderRow = typeof providerRows[number];
 const mediaTabs = { vision: '图片识别与标签', image: '图像生成与编辑', ...mediaGroups, semantic: '语义搜索' } as const;
 type MediaTab = keyof typeof mediaTabs;
 export const effortNames: Record<string, string> = {
@@ -29,9 +31,11 @@ export function HostModelSettings({ hostId, section, onChanged }: {
   const [saving, setSaving] = useState(false);
   const [probeFailed, setProbeFailed] = useState(false);
   const [capabilities, setCapabilities] = useState<Capabilities>();
-  const [expanded, setExpanded] = useState<keyof typeof labels | MediaTab>();
+  const [checked, setChecked] = useState<Partial<Record<AcpRunner, AcpCapability>>>({});
+  const [expanded, setExpanded] = useState<ProviderRow | MediaTab>();
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
+  const disclosure = useId();
   const prefix = '/hosts/' + encodeURIComponent(hostId);
   const endpoint = prefix + '/agent-settings';
   const changed = useCallback(() => { setRevision(value => value + 1); onChanged(); }, [onChanged]);
@@ -54,7 +58,7 @@ export function HostModelSettings({ hostId, section, onChanged }: {
     }).catch(() => { if (!request.signal.aborted) setProbeFailed(true); });
     return () => request.abort();
   }, [endpoint, prefix, revision, section]);
-  async function toggle(runner: keyof typeof labels) {
+  async function toggle(runner: ProviderRow) {
     if (!catalog) return;
     setSaving(true);
     try {
@@ -68,38 +72,52 @@ export function HostModelSettings({ hostId, section, onChanged }: {
     } catch (cause) { setError(describeError(cause)); }
     finally { setSaving(false); }
   }
-  const providers = (['pi', 'codex'] as const).filter(key => key === 'pi' || key in enabled);
+  const providers = providerRows.filter(key => key === 'pi' || key in enabled);
+  const isProvider = (key: ProviderRow | MediaTab): key is ProviderRow => (providerRows as readonly string[]).includes(key);
   const rows = section === 'providers' ? providers : Object.keys(mediaTabs) as MediaTab[];
   if (error) return <div role="alert" className="host-model-error"><p>{error}</p>
     <button onClick={() => setRevision(value => value + 1)}>重新连接</button></div>;
   if (section === 'providers' ? !catalog : !services) return <small role="status">正在读取主机配置…</small>;
   return <div className="host-model-list">{rows.map(key => {
-    const provider = key === 'pi' || key === 'codex';
+    const provider = isProvider(key);
+    const external = provider && isAcpRunner(key) ? key : undefined;
     const generator = key === 'video' || key === 'model3d' || key === 'audio';
-    const active = key === 'pi' ? catalog?.enabled : key === 'codex' ? enabled.codex : false;
-    const state = provider ? capabilities?.[key] : undefined;
+    const active = provider && (key === 'pi' ? catalog?.enabled : enabled[key]);
+    const detected = external ? checked[external] : undefined;
+    const state = external ? detected ?? capabilities?.acp?.[external]
+      : key === 'pi' || key === 'codex' ? capabilities?.[key] : undefined;
     const serviceSummary = key === 'vision' ? services?.vision.model : key === 'semantic' ? services?.semantic?.model
       : key === 'image' ? [services?.image.url && '主机图像服务', services?.image.codex && 'Codex Image'].filter(Boolean).join(' · ')
       : generator && services?.generation ? groupUses[key].map(use => {
         const id = services.generation!.defaults[use] ?? availableProviders(services.generation!, use)[0];
         return id && services.generation!.providers[id]?.models[use];
       }).filter(Boolean).join(' · ') : undefined;
-    const count = key === 'pi' ? catalog?.providers.reduce((total, item) => total + item.models.length, 0) : state?.models?.length;
-    const detail = provider ? count !== undefined ? count + ' 个模型' : state?.model : serviceSummary || '未配置';
+    const count = key === 'pi' ? catalog?.providers.reduce((total, item) => total + (item.enabled ? item.models.length : 0), 0) : state?.models?.length;
+    const detail = provider ? [count ? `${count} 个模型` : state?.model, detected?.version ? `ACP ${detected.version}` : ''].filter(Boolean).join(' · ')
+      : serviceSummary || '未配置';
+    const status = !active ? '已停用' : state && !state.disabledByHost ? state.available ? '可用' : '未就绪' : probeFailed ? '未检测' : '检测中';
+    const indicator = status === '可用' ? 'ready' : status === '未就绪' ? 'unavailable' : status === '检测中' ? 'checking' : undefined;
     const open = expanded === key;
     return <section className="host-model-row" key={key}>
-      <div className="host-model-heading"><button type="button" className="host-model-summary" aria-expanded={open} onClick={() => setExpanded(open ? undefined : key)}>
-        {provider ? <AgentProviderLogo runner={key} /> : <Icon name={key === 'semantic' ? 'semantic' : key === 'video' ? 'play' : key === 'model3d' ? 'box' : key === 'audio' ? 'music' : 'image'} />}
-        <strong>{provider ? labels[key] : mediaTabs[key]}</strong>
-        {provider && <small className="host-model-status" title={state?.detail}><i data-state={Boolean(active && state?.available)} />
-          {!active ? '已停用' : state ? state.available ? '可用' : '未就绪' : probeFailed ? '未检测' : '检测中'}</small>}
-        {detail && <small className="host-model-detail">{detail}</small>}
+      <div className="host-model-heading"><button type="button" className="host-model-summary" aria-expanded={open}
+        aria-controls={open ? disclosure + key : undefined} onClick={() => setExpanded(open ? undefined : key)}>
         <Icon name="down" className="host-model-chevron" />
+        <span className="host-model-mark">{provider ? <AgentProviderLogo runner={key} />
+          : <Icon name={key === 'semantic' ? 'semantic' : key === 'video' ? 'play' : key === 'model3d' ? 'box' : key === 'audio' ? 'music' : 'image'} />}</span>
+        <span className="host-model-main">
+          <strong>{provider ? runnerNames[key] : mediaTabs[key]}</strong>
+          <small className="host-model-status" title={state?.detail ?? detail}>
+            {provider && <><i data-state={indicator} aria-hidden="true" />{status}</>}
+            {detail && <span className="host-model-detail">{provider && '· '}{detail}</span>}
+          </small>
+        </span>
       </button>
-      {provider && <button type="button" className="host-provider-switch" role="switch" aria-label={labels[key]}
+      {provider && <button type="button" className="host-provider-switch" role="switch" aria-label={runnerNames[key]}
         aria-checked={active ?? false} disabled={saving} onClick={() => void toggle(key)}><span /></button>}</div>
-      {open && <div className="host-model-editor">
-        {key === 'semantic' ? <SemanticConnection endpoint={endpoint} onChanged={changed} />
+      {open && <div className="host-model-editor" id={disclosure + key}>
+        {external ? <AcpConnection runner={external} endpoint={endpoint} state={state} onChecked={result => {
+          setChecked(previous => ({ ...previous, [external]: result })); changed();
+        }} /> : key === 'semantic' ? <SemanticConnection endpoint={endpoint} onChanged={changed} />
           : key === 'vision' || key === 'image' ? <MediaConnection endpoint={endpoint} kind={key} onChanged={changed} />
           : generator ? services?.generation ? <GenerationSettings group={key} hostId={hostId} endpoint={endpoint} catalog={services.generation}
             onSaved={next => setServices(value => value && { ...value, generation: next })} /> : <small>请更新该主机的 GameSparker 服务以配置生成模型。</small>
@@ -110,6 +128,36 @@ export function HostModelSettings({ hostId, section, onChanged }: {
       </div>}
     </section>;
   })}</div>;
+}
+
+const acpHelp = {
+  claude: { command: 'claude auth login', text: '在执行主机安装 Claude Code 的 ACP 适配器，并使用该主机上的 Claude 账号或模型凭据。' },
+  opencode: { command: 'opencode auth login', text: '使用执行主机上 OpenCode 已配置的账号和模型。' },
+  'deepseek-harness': { command: 'dsh --profile acp', text: '使用执行主机上 DeepSeek Harness 的 ACP 配置和模型。' },
+} as const;
+
+function AcpConnection({ runner, endpoint, state, onChecked }: {
+  runner: AcpRunner; endpoint: string; state?: AcpCapability; onChecked(result: AcpCapability): void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<AcpCapability>();
+  const displayed = result ?? (state?.disabledByHost ? undefined : state);
+  async function check() {
+    setBusy(true); setResult(undefined);
+    try {
+      const next = await api<AcpCapability>(endpoint + '/acp/check', json('POST', { runner }));
+      setResult(next); onChecked(next);
+    } catch (cause) { setResult({ available: false, detail: describeError(cause) }); }
+    finally { setBusy(false); }
+  }
+  return <div className="settings-acp">
+    <p>{acpHelp[runner].text}</p>
+    <div className="settings-acp-actions">
+      <code>{acpHelp[runner].command}</code>
+      <button disabled={busy} onClick={() => void check()}><Icon name="refresh" />{busy ? '正在检测…' : '检测连接'}</button>
+    </div>
+    <p className="settings-acp-output" role="status">{busy ? '正在读取 CLI 和模型列表。' : displayed?.detail}</p>
+  </div>;
 }
 
 interface MediaSettings {

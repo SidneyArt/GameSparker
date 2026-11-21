@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import type { Config } from './config.ts';
 
-type Message = { id?: number | string; method?: string; params?: unknown; result?: unknown; error?: { message?: string } };
+type Message = { id?: number | string; method?: string; params?: unknown; result?: unknown; error?: { code?: number; message?: string } };
 type Handler = (method: string, params: unknown) => Promise<unknown>;
 
 export function codexEnvironment() {
@@ -11,9 +11,16 @@ export function codexEnvironment() {
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => allowed.has(key)));
 }
 
-export class CodexRpc {
-  readonly environment = codexEnvironment();
+export class RpcError extends Error {
+  readonly code?: number;
+  constructor(message: string, code?: number) { super(message); this.code = code; }
+}
+
+export class StdioRpc {
   readonly exited: Promise<never>;
+  readonly environment: NodeJS.ProcessEnv;
+  private readonly name: string;
+  private readonly jsonrpc?: '2.0';
   private child;
   private reader;
   private pending = new Map<number, ReturnType<typeof Promise.withResolvers<unknown>>>();
@@ -24,24 +31,27 @@ export class CodexRpc {
   observe?: (method: string, params: unknown) => void;
   handle?: Handler;
 
-  constructor(config: Config, cwd: string) {
+  constructor(command: string, args: string[], cwd: string, environment: NodeJS.ProcessEnv, name: string, jsonrpc?: '2.0') {
+    this.environment = environment;
+    this.name = name;
+    this.jsonrpc = jsonrpc;
     this.exited = this.end.promise;
     void this.exited.catch(() => {});
-    this.child = spawn(config.codexBin, ['app-server', '--listen', 'stdio://'], {
-      cwd, env: this.environment, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+    this.child = spawn(command, args, {
+      cwd, env: environment, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
     });
     this.child.stderr.resume();
     this.reader = createInterface({ input: this.child.stdout });
     this.reader.on('line', line => this.receive(line));
     this.child.once('error', cause => this.close(cause));
     this.child.stdin.on('error', cause => this.close(cause));
-    this.child.once('exit', (code, signal) => this.close(new Error(`Codex App Server 已退出（${code ?? signal}）。`)));
+    this.child.once('exit', (code, signal) => this.close(new Error(`${this.name} 已退出（${code ?? signal}）。`)));
   }
 
   private receive(line: string) {
     if (this.closed) return;
     try {
-      if (line.length > 36 * 1024 ** 2) throw new Error('Codex App Server 响应超出大小限制。');
+      if (line.length > 36 * 1024 ** 2) throw new Error(`${this.name} 响应超出大小限制。`);
       const message = JSON.parse(line) as Message;
       if (message.method && message.id !== undefined) {
         const handler = this.handle;
@@ -58,14 +68,14 @@ export class CodexRpc {
       } else if (typeof message.id === 'number') {
         const pending = this.pending.get(message.id);
         this.pending.delete(message.id);
-        if (message.error) pending?.reject(new Error(message.error.message ?? 'Codex App Server request failed.'));
+        if (message.error) pending?.reject(new RpcError(message.error.message ?? `${this.name} 请求失败。`, message.error.code));
         else pending?.resolve(message.result);
       }
     } catch (error) { this.close(error); }
   }
 
   send(message: object) {
-    if (!this.closed) this.child.stdin.write(JSON.stringify(message) + '\n');
+    if (!this.closed) this.child.stdin.write(JSON.stringify({ jsonrpc: this.jsonrpc, ...message }) + '\n');
   }
 
   async request<T>(method: string, params: object, signal = AbortSignal.timeout(20_000)): Promise<T> {
@@ -85,12 +95,7 @@ export class CodexRpc {
     }
   }
 
-  async initialize(name: string) {
-    await this.request('initialize', { clientInfo: { name, version: '1.0.0' }, capabilities: { experimentalApi: true } });
-    this.send({ method: 'initialized', params: {} });
-  }
-
-  close(reason: unknown = new Error('Codex App Server 连接已关闭。')) {
+  close(reason: unknown = new Error(`${this.name} 连接已关闭。`)) {
     if (this.closed) return;
     this.closed = true;
     for (const request of this.pending.values()) request.reject(reason);
@@ -98,6 +103,17 @@ export class CodexRpc {
     this.end.reject(reason);
     this.reader.close();
     if (this.child.exitCode === null) this.child.kill();
+  }
+}
+
+export class CodexRpc extends StdioRpc {
+  constructor(config: Config, cwd: string) {
+    super(config.codexBin, ['app-server', '--listen', 'stdio://'], cwd, codexEnvironment(), 'Codex App Server');
+  }
+
+  async initialize(name: string) {
+    await this.request('initialize', { clientInfo: { name, version: '1.0.0' }, capabilities: { experimentalApi: true } });
+    this.send({ method: 'initialized', params: {} });
   }
 }
 

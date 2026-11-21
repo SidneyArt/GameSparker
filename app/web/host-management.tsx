@@ -145,7 +145,8 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
 
   const title = editor ? editor.entry ? '编辑主机' : '添加 SSH 主机'
     : section === 'hosts' ? '主机管理' : section === 'appearance' ? '外观' : section === 'notifications' ? '通知'
-    : page?.section === 'providers' ? '智能体供应商' : page?.section === 'services' ? '服务模型' : '主机概览';
+    : page?.section === 'providers' ? '智能体供应商' : page?.section === 'services' ? '服务模型' : selected?.name ?? '主机概览';
+  const modelPage = !section && !editor && page && page.section !== 'overview';
   return <dialog ref={dialog} className="agent-settings-dialog host-management-dialog settings-screen" aria-labelledby={titleId}
     onCancel={event => {
       event.preventDefault();
@@ -154,26 +155,37 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
     <aside className="settings-sidebar">
       <div className="settings-back"><button type="button" disabled={saving} onClick={close}><Icon name="arrow" />返回工作区</button></div>
       <nav aria-label="设置导航">
-        <p>应用</p>
-        {([['appearance', 'sun', '外观'], ['notifications', 'bell', '通知']] as const).map(([id, icon, label]) =>
-          <button key={id} disabled={saving} aria-current={section === id ? 'page' : undefined} onClick={() => go(id)}><Icon name={icon} />{label}</button>)}
-        {canManage && <><p>主机</p>
-          <button disabled={saving} aria-label={section !== 'hosts' ? '返回主机列表' : '主机列表'} aria-current={section === 'hosts' ? 'page' : undefined}
+        <div className="settings-nav-group" role="group" aria-label="应用">
+          <h3>应用</h3>
+          {([['appearance', 'sun', '外观'], ['notifications', 'bell', '通知']] as const).map(([id, icon, label]) =>
+            <button key={id} disabled={saving} aria-current={section === id ? 'page' : undefined} onClick={() => go(id)}><Icon name={icon} />{label}</button>)}
+          {canManage && <button disabled={saving} aria-current={section === 'hosts' ? 'page' : undefined}
             onClick={() => go('hosts')}><Icon name="hosts" />主机管理</button>
-          {selected && <><label className="settings-host-picker"><Icon name={selected.host?.kind === 'local' ? 'monitor' : 'hosts'} />
+          }
+        </div>
+        {canManage && selected && <div className="settings-nav-group settings-host-nav" role="group" aria-label="主机配置">
+          <h3>主机配置</h3>
+          <label className="settings-host-picker"><Icon name={selected.host?.kind === 'local' ? 'monitor' : 'hosts'} />
             <select aria-label="配置主机" value={selected.id} disabled={saving}
               onChange={event => go({ hostId: event.target.value, section: page?.section ?? 'overview' })}>
               {hosts.map(host => <option key={host.id} value={host.id}>{host.name}</option>)}</select></label>
-            {([['overview', 'list', '概览'], ['providers', 'agent', '智能体供应商'], ['services', 'chip', '服务模型']] as const).map(([tab, icon, label]) =>
-              <button key={tab} disabled={saving} aria-current={!section && page?.section === tab ? 'page' : undefined}
-                onClick={() => go({ hostId: selected.id, section: tab })}><Icon name={icon} />{label}</button>)}</>}
-        </>}
+          {([['overview', 'list', '概览'], ['providers', 'agent', '智能体供应商'], ['services', 'chip', '服务模型']] as const).map(([tab, icon, label]) =>
+            <button key={tab} disabled={saving} aria-current={!section && !editor && page?.section === tab ? 'page' : undefined}
+              onClick={() => go({ hostId: selected.id, section: tab })}><Icon name={icon} />{label}</button>)}
+        </div>}
       </nav>
     </aside>
     <div className="settings-main"><div className="settings-window-bar" aria-hidden="true" />
       <section className="settings-scroll" key={editor ? 'editor' : section ?? page?.section}>
       <div className="settings-content">
-      <h2 id={titleId}>{title}</h2>
+      <header className="settings-page-heading">
+        <h2 id={titleId}>{title}</h2>
+        {modelPage && <h3 className="host-settings-runtime">
+          <span className="host-runtime-icon"><Icon name="hosts" /></span>
+          <span className="host-runtime-name"><span>执行主机</span><strong title={runtime}>{runtime}</strong></span>
+        </h3>}
+        {section === 'hosts' && !editor && <p>SSH 工程使用对应主机上的智能体和模型。</p>}
+      </header>
     {section === 'notifications' ? <NotificationSettings /> : section === 'appearance' ? <div className="settings-group">
       <div className="settings-row"><label htmlFor="settings-theme">颜色主题</label><select id="settings-theme" value={theme} onChange={event => onTheme(event.target.value as ThemePreference)}>
         <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></div>
@@ -188,8 +200,8 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
           spellCheck={false} autoComplete="off" autoCapitalize="none" onChange={event => setEditor({ ...editor, destination: event.target.value })} />
       </label>
       {editor.entry?.projectCount
-        ? <small>已有 {editor.entry.projectCount} 个工程绑定到此地址。</small>
-        : <small>使用 {findProjectHost(hosts, 'service')?.name ?? location.host} 上的 OpenSSH 配置和密钥。</small>}
+        ? <p className="settings-note">已有 {editor.entry.projectCount} 个工程绑定到此地址。</p>
+        : <p className="settings-note">使用 {findProjectHost(hosts, 'service')?.name ?? location.host} 上的 OpenSSH 配置和密钥。</p>}
       {error && <p className="error host-check-detail" role="alert">{error}</p>}
       <footer className="host-manager-actions">
         {editor.entry?.saved && <button type="button" className="host-forget" disabled={saving} onClick={() => {
@@ -203,6 +215,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       </footer>
     </form> : section !== 'hosts' && selected && page ? <section className="host-configuration-page">
         {page.section === 'overview' ? <>
+          <h3 className="settings-section-title">连接信息</h3>
           <dl className="host-facts">
             <div><dt>连接方式</dt><dd>{selected.host?.kind === 'ssh' ? 'SSH' : selected.host ? '本机目录' : '工作区连接'}</dd></div>
             <div><dt>{selected.host?.kind === 'local' ? '文件位置' : '地址'}</dt><dd>{address}</dd></div>
@@ -214,10 +227,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
               {checks[selected.id]?.state === 'checking' ? '正在检测…' : checks[selected.id]?.state === 'unreachable' ? '重新检测' : '检测连接'}</button>
             <button type="button" onClick={() => edit(selected)}><Icon name="edit" />编辑主机</button>
           </div></>}
-        </> : <>
-          <small className="host-settings-runtime"><Icon name="hosts" />执行主机 · {runtime}</small>
-          <HostModelSettings key={runtimeId + ':' + page.section} hostId={runtimeId} section={page.section} onChanged={onChanged} />
-        </>}
+        </> : <HostModelSettings key={runtimeId + ':' + page.section} hostId={runtimeId} section={page.section} onChanged={onChanged} />}
       </section>
      : <div className="host-manager-content">
       <div className="host-manager-tools">

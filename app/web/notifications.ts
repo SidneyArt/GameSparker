@@ -1,4 +1,5 @@
 import type { AgentRun } from '../shared/contracts.ts';
+import { runnerNames } from '../shared/contracts.ts';
 import { api } from './api.ts';
 import { desktop } from './desktop.ts';
 
@@ -41,7 +42,7 @@ export async function notifyRun(run: AgentRun, projectName: string, visible: boo
   if (run.status !== 'succeeded' && run.status !== 'failed') return;
   if (visible && !document.hidden && document.hasFocus()) return;
   if (await notificationPermission() !== 'granted') return;
-  const runner = run.runner === 'codex' ? 'Codex' : 'GameSparker Agent';
+  const runner = runnerNames[run.runner];
   await showNotification(runner + (run.status === 'failed' ? ' 处理失败' : ' 已完成'), projectName + ' · ' + run.prompt.slice(0, 96), run.id);
 }
 export function watchBackgroundRun(projectId: string, projectName: string, id: string) {

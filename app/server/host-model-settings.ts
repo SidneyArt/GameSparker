@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { acpRunners, runnerIds } from '../shared/contracts.ts';
 import { AgentSettings, agentConnectionSchema, builtinCatalogSchema, builtinProbeSchema, imageConnectionSchema,
   semanticConnectionSchema, visionConnectionSchema, generatorSchema, mediaProviderSchema, mediaUseSchema } from './agent-settings.ts';
 import { mediaJobs } from './media-jobs.ts';
@@ -7,9 +8,9 @@ import { AppError } from './config.ts';
 import { listModels } from './model.ts';
 import { checkEmbedding } from './semantic-search.ts';
 
-type CodexSettings = Pick<AgentWorker, 'codexBinding' | 'startCodexLogin' | 'cancelCodexLogin' | 'codexWeeklyQuota'>;
+type AgentRuntimeSettings = Pick<AgentWorker, 'codexBinding' | 'startCodexLogin' | 'cancelCodexLogin' | 'codexWeeklyQuota' | 'probeAcp'>;
 
-export async function hostModelSettings(settings: AgentSettings, codex: CodexSettings, verb: string, path: string, body?: unknown) {
+export async function hostModelSettings(settings: AgentSettings, runtime: AgentRuntimeSettings, verb: string, path: string, body?: unknown) {
   if (path === '/media-jobs' || path.startsWith('/media-jobs/')) return mediaJobs(settings, verb, path, body);
   if (verb === 'GET' || verb === 'POST' && path.endsWith('/models')) await settings.load();
   if (path === '/builtin') {
@@ -21,16 +22,20 @@ export async function hostModelSettings(settings: AgentSettings, codex: CodexSet
   if (path === '/providers') {
     if (verb === 'GET') return settings.providers();
     if (verb === 'PUT') {
-      const input = z.object({ runner: z.enum(['pi', 'pi-local', 'codex']), enabled: z.boolean() }).parse(body);
+      const input = z.object({ runner: z.enum(runnerIds), enabled: z.boolean() }).parse(body);
       return settings.setProviderEnabled(input.runner, input.enabled);
     }
   }
-  if (path === '/codex-login') {
-    if (verb === 'GET') return codex.codexBinding();
-    if (verb === 'POST') return codex.startCodexLogin();
-    if (verb === 'DELETE') return codex.cancelCodexLogin();
+  if (path === '/acp/check' && verb === 'POST') {
+    if (!('codex' in settings.providers().enabled)) throw new AppError(403, '此主机仅运行本机模型。');
+    return runtime.probeAcp(z.object({ runner: z.enum(acpRunners) }).parse(body).runner, true);
   }
-  if (path === '/codex-usage' && verb === 'GET') return { weekly: await codex.codexWeeklyQuota() };
+  if (path === '/codex-login') {
+    if (verb === 'GET') return runtime.codexBinding();
+    if (verb === 'POST') return runtime.startCodexLogin();
+    if (verb === 'DELETE') return runtime.cancelCodexLogin();
+  }
+  if (path === '/codex-usage' && verb === 'GET') return { weekly: await runtime.codexWeeklyQuota() };
   if (path === '/services' && verb === 'GET') return { ...settings.mediaSettings(), semantic: settings.semantic(), generation: settings.mediaCatalog() };
   if (path.startsWith('/generation/providers/')) {
     const id = mediaProviderSchema.parse(path.slice('/generation/providers/'.length));
