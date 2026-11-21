@@ -2,6 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, RefObject } from 'react';
 import type { AgentRun } from '../shared/contracts.ts';
 
+const tickProfile = [
+  { width: 39, opacity: 1 },
+  { width: 30, opacity: .75 },
+  { width: 21, opacity: .62 },
+  { width: 15, opacity: .5 },
+];
+
 function summary(prompt: string) {
   const text = prompt.replace(/\s+/g, ' ').trim();
   return text.length > 100 ? text.slice(0, 100) + '…' : text;
@@ -68,11 +75,11 @@ export function AgentMessageRail({ runs, scroll, jump }: {
       {runs.map((run, index) => {
         const label = summary(run.prompt);
         const selected = run.id === current || (!current && index === runs.length - 1);
-        const distance = preview ? Math.abs(index - preview.index) : Infinity;
-        const influence = distance <= 4 ? Math.exp(-(distance ** 2) / 4.5) : 0;
-        const style = influence ? { '--tick-scale': .45 + .55 * influence, '--tick-opacity': .4 + .6 * influence } as CSSProperties : undefined;
+        const nearby = preview && tickProfile[Math.abs(index - preview.index)];
+        const style = nearby ? { '--tick-scale': nearby.width / tickProfile[0].width, '--tick-opacity': nearby.opacity } as CSSProperties : undefined;
         return <button type="button" key={run.id} aria-label={`第 ${index + 1} 轮 ${label}`}
-          aria-current={selected ? 'location' : undefined} tabIndex={selected ? 0 : -1} style={style}
+          aria-current={selected ? 'location' : undefined} data-preview={preview?.index === index || undefined}
+          tabIndex={selected ? 0 : -1} style={style}
           onMouseEnter={event => previewAt(event.currentTarget, index, label)} onFocus={event => previewAt(event.currentTarget, index, label)}
           onBlur={() => setPreview(undefined)} onKeyDown={event => {
             const buttons = rail.current?.querySelectorAll('button');
