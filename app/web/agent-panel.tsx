@@ -75,9 +75,9 @@ function builtinChoices(caps: Capabilities | undefined, trial?: boolean): Builti
 const imageBackends = { codex: 'Codex Image', local: 'Stable Diffusion v1.5' };
 const speedNames: Record<string, string> = { fast: '快速', priority: '快速', ultrafast: '极速' };
 const permissions = {
-  default: { label: 'Default permissions', icon: 'shield' },
-  'auto-review': { label: 'Auto-review', icon: 'shieldCheck' },
-  'full-access': { label: 'Full access', icon: 'shieldOff' },
+  default: { label: '默认权限', icon: 'shield' },
+  'auto-review': { label: '自动审核', icon: 'shieldCheck' },
+  'full-access': { label: '完全访问', icon: 'shieldOff' },
 } as const;
 const reasoningNames: Readonly<Record<string, string>> = {
   off: 'Off', none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra',
@@ -965,12 +965,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
               else if (provider === 'codex' || acpRunners.some(id => id === provider)) void switchRunner(provider as Runner);
             }} />}
             {runner === 'codex' ? <>
-              <ComposerMenu label="Model" icon="chip" emphasis value={codexModel ?? ''} disabled={selectionDisabled || !caps?.codex.available} items={[
+              <ComposerMenu label="模型" icon="chip" emphasis value={codexModel ?? ''} disabled={selectionDisabled || !caps?.codex.available} items={[
                 { value: '', label: englishLabel(codexModels.find(model => model.id === caps?.codex.model)?.name, caps?.codex.model), detail: 'Codex default' },
                 ...(codexModel && !codexModels.some(model => model.id === codexModel) ? [{ value: codexModel, label: englishLabel(codexModel, null, 'Unavailable'), detail: 'Unavailable', disabled: true }] : []),
                 ...codexModels.map(model => ({ value: model.id, label: englishLabel(model.name, model.id) })),
               ]} onPick={model => void switchRunner('codex', { codexModel: model || null, codexPreferences: null })} />
-              <ComposerMenu label="Reasoning" icon="layers" compact value={effort} disabled={selectionDisabled || !codexEfforts.length} items={[
+              <ComposerMenu label="推理强度" icon="layers" compact value={effort} disabled={selectionDisabled || !codexEfforts.length} items={[
                 { value: '', label: 'Default', detail: 'Model default' },
                 ...(effort && !codexEfforts.includes(effort) ? [{ value: effort, label: reasoningName(effort), detail: 'Unavailable', disabled: true }] : []),
                 ...codexEfforts.map(option => ({ value: option, label: reasoningName(option) })),
@@ -981,31 +981,31 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
                 ...codexTiers.map(tier => ({ value: tier.id, label: speedNames[tier.id] ?? tier.name })),
               ]} onPick={option => void switchRunner('codex', { codexPreferences: { effort: effort || null, serviceTier: option || null } })} />
             </> : isAcpRunner(runner) ? <>
-              <ComposerMenu label="Model" icon="chip" emphasis value={acpModel ?? ''} disabled={selectionDisabled || !external?.available} items={[
+              <ComposerMenu label="模型" icon="chip" emphasis value={acpModel ?? ''} disabled={selectionDisabled || !external?.available} items={[
                 { value: '', label: englishLabel(external?.models?.find(item => item.id === external?.model)?.name, external?.model), detail: 'Host default' },
                 ...(acpModel && !external?.models?.some(model => model.id === acpModel) ? [{ value: acpModel, label: 'Unavailable', disabled: true }] : []),
                 ...(external?.models ?? []).map(model => ({ value: model.id, label: englishLabel(model.name, model.id) })),
               ]} onPick={model => void switchRunner(runner, { acpModel: model || null, acpEffort: null })} />
-              {(Boolean(external?.reasoning?.options.length) || Boolean(acpEffort)) && <ComposerMenu label="Reasoning" icon="layers" compact
+              {(Boolean(external?.reasoning?.options.length) || Boolean(acpEffort)) && <ComposerMenu label="推理强度" icon="layers" compact
                 value={acpEffort ?? ''} disabled={selectionDisabled || !external?.available} items={[
                   { value: '', label: 'Default' },
                   ...(acpEffort && !external?.reasoning?.options.some(item => item.id === acpEffort) ? [{ value: acpEffort, label: 'Unavailable', disabled: true }] : []),
                   ...(external?.reasoning?.options ?? []).map(item => ({ value: item.id, label: reasoningName(item.id, item.name) })),
                 ]} onPick={value => void switchRunner(runner, { acpEffort: value || null })} />}
-            </> : <><ComposerMenu label="Model" icon="chip" emphasis value={selectedBuiltinId} disabled={selectionDisabled || !caps}
+            </> : <><ComposerMenu label="模型" icon="chip" emphasis value={selectedBuiltinId} disabled={selectionDisabled || !caps}
               items={[
                 ...(selectedBuiltinId && !selectedBuiltin ? [{ value: selectedBuiltinId, label: 'Unavailable', disabled: true }] : []),
                 ...models.map(model => ({ value: model.id, label: englishLabel(model.name, model.model),
                   detail: englishLabel(model.providerName, null, ''), disabled: !model.available })),
               ]} onPick={id => void switchRunner(id === 'pi-local' ? 'pi-local' : 'pi', { builtinModel: id, builtinLevel: null })} />
-              {(Boolean(selectedBuiltin?.levels?.length) || Boolean(builtinLevel)) && <ComposerMenu label="Reasoning" icon="layers" compact
+              {(Boolean(selectedBuiltin?.levels?.length) || Boolean(builtinLevel)) && <ComposerMenu label="推理强度" icon="layers" compact
                 value={builtinLevel ?? ''} disabled={selectionDisabled || !selectedBuiltin} items={[
                   { value: '', label: 'Default', detail: selectedBuiltin?.defaultLevel ? reasoningName(selectedBuiltin.defaultLevel) : 'Model default' },
                   ...(builtinLevel && !selectedBuiltin?.levels?.includes(builtinLevel) ? [{ value: builtinLevel, label: reasoningName(builtinLevel), detail: 'Unavailable', disabled: true }] : []),
                   ...(selectedBuiltin?.levels ?? []).map(level => ({ value: level, label: reasoningName(level) })),
                 ]} onPick={value => void switchRunner(runner, { builtinLevel: value as ReasoningLevel || null })} />}
             </>}
-            {permissionOptions.length > 1 && <ComposerMenu label="Permissions" icon={permissions[permissionMode].icon} compact
+            {permissionOptions.length > 1 && <ComposerMenu label="权限" icon={permissions[permissionMode].icon} compact
               value={permissionMode} disabled={selectionDisabled} items={permissionOptions.map(mode => ({ value: mode, ...permissions[mode] }))}
               onPick={value => void switchRunner(runner, { permissionMode: value as AgentPermissionMode })} />}
           </>}
