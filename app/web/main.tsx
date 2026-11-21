@@ -213,7 +213,7 @@ function App() {
   if (!bootstrap) return <main className="splash"><Brand name />{error ? <><p role="status">正在重新连接项目服务…</p><small>{error}</small><button onClick={() => retryBootstrap(value => value + 1)}>立即重试</button></> : <p role="status">正在打开工作区</p>}</main>;
   if (bootstrap.trial && (invite || !project)) return <TrialEntry trial={bootstrap.trial} invite={invite} error={error} enter={enterTrial} />;
   const manageHosts = bootstrap.canCreate && !bootstrap.trial ? () => setHostManagerPage({}) : undefined;
-  const hostManager = hostManagerPage && manageHosts && <HostManagementDialog hosts={hosts} checks={hostChecks} check={async host => {
+  const hostManager = hostManagerPage && manageHosts && <HostManagementDialog hosts={hosts} checks={{ ...hostChecks, ...checks }} check={async host => {
     const result = await checkHost(host);
     if (project && currentHostId === findProjectHost(hosts, projectHostId(host))?.id) connection.retry();
     return result;
