@@ -112,7 +112,7 @@ npm --prefix app run test:all
 - Pi 和 Codex 可处理授权图片、检查尺寸和透明区域，并保留工具记录。保存候选时可新建素材，也可基于未发生变化的引用版本保存更新草稿。
 - 第一次 PNG 检查固定本轮的目标尺寸、透明度和留白。输入不符合规格时按同一目标复检，通过后才提供候选保存。最终画布包含留白。
 - 选择“从模板创作”，使用像素道具图标模板。文生图从描述生成素材，参考图编辑固定选中版本。任务保存模型原图、提示词、模型和检查记录。通过检查的候选是 256 × 256 RGBA PNG，四周有至少 12 px 透明留白。本机模型生成的底色无法可靠去除时，最多再生成两次，并保留每次原图和失败原因。
-- 已连接 SVN 的个人工程可在资源详情中直接确认最新草稿入库。批注随对应版本保留。
+- 项目列表只显示本人拥有的工程。已连接 SVN 的工程可在资源详情中直接确认最新草稿入库，批注随对应版本保留。
 
 首次配置的步骤保存、连接检测和起点选择参考了 [OhMyGame 首次配置源码](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/renderer/onboarding.tsx) 与 [状态存储源码](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/daemon/onboarding.ts)。
 
@@ -174,6 +174,6 @@ npm test
 
 `test/live.mjs` 用真实模型、图片和数据库验证导入、标签识别和 Agent 候选入库。用 `GAMESPARKER_TEST_RUNNERS=pi-local` 验证单机GameSparker Agent，加上 `GAMESPARKER_TEST_REQUIRE_REPAIR=true` 核对实际失败、修正和复检记录。`test/image-live.mjs` 用两个图像后端各做一次文生图和参考图编辑，并核对原图、透明边界、版本和发布文件哈希。用 `GAMESPARKER_TEST_IMAGE_BACKENDS=local` 验证单机图像后端。请将 `GAMESPARKER_TEST_URL` 指向独立验收数据库的应用实例。这些检查会调用真实模型并提交验收素材。
 
-`test/review-live.mjs` 验证个人工程直接入库、并发确认、拒绝过时草稿和批注保留。`test/package-live.mjs` 验证旧的团队交付和 ZIP 导入接口已下线。设置 `GAMESPARKER_TEST_URL` 指向隔离验收实例；需要认证时同时传入 `GAMESPARKER_TEST_TOKEN`。
+`test/review-live.mjs` 验证个人工程直接入库、并发确认、拒绝过时草稿和批注保留。`test/package-live.mjs` 验证旧的团队交付和 ZIP 导入接口已下线。设置 `GAMESPARKER_TEST_URL` 指向隔离验收实例。需要认证时同时传入 `GAMESPARKER_TEST_TOKEN`。将 `GAMESPARKER_TEST_DATABASE_URL` 指向该实例的独立测试数据库，还会验证历史成员撤权和旧草稿入库。
 
 在单机验收配置中，`test/live.mjs` 用 Pi 读取路标晶石的指定版本，检查 64 × 64 的初稿，修正为 80 × 80 并复检。`test/image-live.mjs` 的本机后端实测了 256 × 256 道具生成、固定版本编辑和结果文件校验。两个验收都使用本机模型。
