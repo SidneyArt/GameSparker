@@ -99,6 +99,7 @@ async function openWorkspace(workspace) {
   }
   registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset });
   registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, directoryFor: id => projectDirectories.probeLocal(id),
+    writeAsset: localLibrary.writeExisting,
     request: (url, options) => browserSession.fetch(url, { ...options, credentials: 'include', redirect: 'error' }) });
   ipcMain.handle('desktop:open-media-result', async (event, hostId, jobId) => {
     if (!fromWorkspace(event) || typeof hostId !== 'string' || hostId.length > 520 ||

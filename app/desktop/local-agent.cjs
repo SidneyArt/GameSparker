@@ -17,7 +17,7 @@ const settingsPaths = new Map([
 const runners = new Set(['pi', 'pi-local', 'codex', 'claude', 'opencode', 'deepseek-harness']);
 const modes = new Set(['default', 'auto-review', 'full-access']);
 
-function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, request, directoryFor }) {
+function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, request, directoryFor, writeAsset }) {
   const root = app.isPackaged ? join(process.resourcesPath, 'agent-runtime') : join(__dirname, '..');
   const modules = Object.fromEntries(['remote-agent-transport', 'agent-host', 'config'].map(name =>
     [name, pathToFileURL(join(root, 'server', name + '.ts')).href]));
@@ -42,7 +42,7 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
     return connection;
   }
 
-  async function sendToWorker(response, worker, selection, directory, signal) {
+  async function sendToWorker(response, worker, post, { projectId, selection, directory, signal }) {
     let turned = false;
     const lines = createInterface({ input: Readable.fromWeb(response.body), crlfDelay: Infinity });
     for await (const line of lines) {
@@ -57,6 +57,17 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
         }
         turned = true;
         packet.params.projectDirectory = directory;
+      } else if (packet.method === 'writeAsset') {
+        if (!turned || !uuid.test(packet.id)) throw new Error('本机 Agent 写入请求无效。');
+        let reply;
+        try {
+          await writeAsset(projectId, directory, packet.params);
+          reply = { id: packet.id, result: null };
+        } catch (error) {
+          reply = { id: packet.id, error: { status: 409, message: error.code ? '无法写入本机原文件。' : error.message } };
+        }
+        await post(Buffer.from(JSON.stringify(reply) + '\n'));
+        continue;
       } else if (packet.method === 'model') {
         const { op, backend, image } = packet.params ?? {};
         if (!(op === 'image' && (!selection.image || backend === selection.image) || op === 'translate' && image === true)) {
@@ -69,12 +80,37 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
     }
   }
 
-  async function sendToWorkspace(url, headers, worker, signal) {
+  function postReplies(url, headers, signal) {
+    let pending = Promise.resolve();
+    return chunk => {
+      const send = pending.then(async () => {
+        for (let offset = 0; offset < chunk.length; offset += postChunk) {
+          const response = await request(url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/octet-stream' },
+            body: chunk.subarray(offset, offset + postChunk), signal });
+          if (!response.ok) throw new Error('工作区已关闭本轮本机 Agent 连接。');
+        }
+      });
+      pending = send;
+      return send;
+    };
+  }
+
+  async function sendToWorkspace(worker, post) {
+    // Only hand off complete frames so a desktop file reply can share this stream.
+    let parts = [], size = 0;
     for await (const chunk of worker.stdout) {
-      for (let offset = 0; offset < chunk.length; offset += postChunk) {
-        const response = await request(url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/octet-stream' },
-          body: chunk.subarray(offset, offset + postChunk), signal });
-        if (!response.ok) throw new Error('工作区已关闭本轮本机 Agent 连接。');
+      const end = chunk.lastIndexOf(10) + 1;
+      if (end) {
+        const complete = chunk.subarray(0, end);
+        await post(parts.length ? Buffer.concat([...parts, complete]) : complete);
+        parts = [];
+        size = 0;
+      }
+      if (end < chunk.length) {
+        const part = chunk.subarray(end);
+        size += part.length;
+        if (size >= maxFrame) throw new Error('本机 Agent 响应过大。');
+        parts.push(part);
       }
     }
   }
@@ -91,7 +127,7 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
     jobs.set(runId, controller);
     const signal = controller.signal;
     const device = createHash('sha256').update(JSON.stringify([hostname(), dataDir, directory])).digest('hex');
-    const headers = { 'x-gamesparker-agent-key': key, 'x-gamesparker-agent-device': device };
+    const headers = { 'x-gamesparker-agent-key': key, 'x-gamesparker-agent-device': device, 'x-gamesparker-agent-assets': '1' };
     const url = new URL('/api/projects/' + projectId + '/desktop-agent/' + runId, workspace.origin).href;
     const opening = setTimeout(() => controller.abort(), 15_000);
     try {
@@ -102,7 +138,8 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
       worker.stderr.resume();
       worker.on('error', () => controller.abort());
       worker.stdin.on('error', () => controller.abort());
-      void Promise.race([sendToWorker(response, worker, selection, directory, signal), sendToWorkspace(url, headers, worker, signal)])
+      const post = postReplies(url, headers, signal);
+      void Promise.race([sendToWorker(response, worker, post, { projectId, selection, directory, signal }), sendToWorkspace(worker, post)])
         .catch(() => {}).finally(() => {
           controller.abort();
           if (jobs.get(runId) === controller) jobs.delete(runId);

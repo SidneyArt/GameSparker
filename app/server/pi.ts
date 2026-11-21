@@ -100,7 +100,7 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
         const result = await tool.execute(input);
         const image = model.input.includes('image') ? result.image : undefined;
         captured ||= Boolean(image);
-        const value = result.image && !image ? { capture: result.value, note: 'The selected model only receives screenshot metadata.' } : result.value;
+        const value = result.image && !image ? { result: result.value, note: 'The selected model receives metadata without the image preview.' } : result.value;
         return { content: [{ type: 'text', text: JSON.stringify(value) }, ...(image ? [{ type: 'image' as const, ...image }] : [])],
           details: { action: result.action }, terminate: result.terminate };
       },

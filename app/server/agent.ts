@@ -74,7 +74,7 @@ const visibleHistoryRuns = `${historyRuns} AND NOT EXISTS (
   SELECT 1 FROM agent_runs edit WHERE edit.supersedes_run_id=r.id
     AND (h.cutoff_id IS NULL OR (edit.created_at,edit.id)<=(h.cutoff_at,h.cutoff_id)))`;
 
-type RunCheckpoint = (CodexCheckpoint & { runtime: 'codex'; host?: string }) | { runtime: 'pi'; leaf: string }
+type RunCheckpoint = (CodexCheckpoint & { runtime: 'codex'; host?: string; toolsRevision?: string }) | { runtime: 'pi'; leaf: string }
   | { runtime: 'acp'; runner: AcpRunner; sessionId: string; host?: string; permissionMode?: AgentPermissionMode; projectDirectory?: string };
 
 export async function listConversations(db: Executor, projectId: string, login: string) {
@@ -361,7 +361,7 @@ interface WorkItem extends AgentRun {
   desktopAgent: boolean;
   projectId: string; login: string; expiresAt: Date | null; stageBytes: number; requestedModel: string | null;
   piSession: string | null; codexThread: string | null; piConnection: string | null;
-  codexHost: string | null;
+  codexHost: string | null; codexToolsRevision: string | null;
   requestedCodexPreferences: CodexPreferences | null; requestedConnection: string | null;
   requestedAcpEffort: string | null;
   supersedesRunId: string | null;
@@ -519,9 +519,11 @@ export class AgentWorker {
     const bytes = await this.readCandidate(run);
     const image = run.imageGeneration;
     const referenceVersion = image?.referenceVersionId ?? (run.imageTask ? run.references[0]?.versionId : undefined);
-    if (base && !run.references.some(ref => !ref.candidateRunId && !ref.external && imageMimes.includes(ref.version.mime) && ref.assetId === base.assetId &&
+    const source = run.candidate?.source;
+    if (base && !(source?.assetId === base.assetId && source.versionId === base.versionId) &&
+      !run.references.some(ref => !ref.candidateRunId && !ref.external && imageMimes.includes(ref.version.mime) && ref.assetId === base.assetId &&
       (!referenceVersion || (ref.versionId === referenceVersion && ref.versionId === base.versionId)))) {
-      throw new AppError(400, '请选择本轮引用的素材作为更新目标。');
+      throw new AppError(400, '请选择候选图对应的源素材。');
     }
     const provenance = {
       runId: run.id,
@@ -551,7 +553,7 @@ export class AgentWorker {
         r.requested_model AS "requestedModel",r.requested_codex_preferences AS "requestedCodexPreferences",
         r.requested_acp_effort AS "requestedAcpEffort",r.supersedes_run_id AS "supersedesRunId",
         r.requested_connection AS "requestedConnection",c.pi_session AS "piSession",c.pi_connection AS "piConnection",
-        c.codex_thread AS "codexThread",c.codex_host AS "codexHost",c.fork_run_id AS "forkRunId"`)).rows[0];
+        c.codex_thread AS "codexThread",c.codex_host AS "codexHost",c.codex_tools_revision AS "codexToolsRevision",c.fork_run_id AS "forkRunId"`)).rows[0];
     if (!item) return;
     const controller = new AbortController();
     const output: RunOutput = { answer: '', tools: [] };
@@ -563,7 +565,7 @@ export class AgentWorker {
     this.active.set(item.id, running);
     const charge = this.config.trial ? (kind: ModelCallKind) => chargeTrialModel(this.db, item.projectId, kind, item.id) : undefined;
     let status: 'succeeded' | 'failed' | 'cancelled' = 'succeeded', error: string | null = null;
-    let candidate: Candidate | null = null, pending = Promise.resolve(), nextUpdateAt = 0, piSession: string | undefined;
+    let candidate: Candidate | null = null, candidateSource: Candidate['source'], pending = Promise.resolve(), nextUpdateAt = 0, piSession: string | undefined;
     let htmlGame: HtmlGame | undefined, gameSource: Reference | undefined;
     let revision: string | undefined;
     let checkpoint: RunCheckpoint | undefined, metrics: AgentTurnMetrics | undefined;
@@ -587,7 +589,8 @@ export class AgentWorker {
       const project = await requireProject(this.db, item.projectId, item.login, 'owner');
       const versioned = projectUsesVersions(project);
       if (item.desktopAgent !== projectRunsOnDesktop(project)) throw desktopAgentUnavailable();
-      const remote = item.desktopAgent ? await this.desktopAgents.get(item.id, item).profile()
+      const desktop = item.desktopAgent ? this.desktopAgents.get(item.id, item) : undefined;
+      const remote = desktop ? await desktop.profile()
         : await this.remoteProfile(remoteAgentDestination(this.config, project.location), signal);
       const transport = remote?.transport ?? this.remoteAgents;
       const permissionMode = item.imageTask ? undefined : executionPermission(this.config, item.login, item.runner, item.permissionMode, remote);
@@ -624,36 +627,43 @@ export class AgentWorker {
           ORDER BY r.created_at DESC,r.id DESC LIMIT $6`, [item.projectId, item.login, item.conversationId, item.id, item.forkRunId, compact ? 2 : 6])).rows;
         const history = (rows: typeof recent) => [...rows].reverse()
           .map(entry => ({ prompt: entry.prompt.slice(0, compact ? 600 : 2000), answer: entry.answer.slice(0, compact ? 700 : 2600) }));
-        const codexHost = remote?.destination ?? null;
-        const codexThread = item.codexHost === codexHost ? item.codexThread : null;
-        const codexSource = item.runner === 'codex' && !codexThread ? recent.find(entry => entry.checkpoint?.runtime === 'codex'
-          && (entry.checkpoint.host ?? null) === codexHost) : undefined;
-        const handoff = recent.findIndex(entry => codexSource ? entry === codexSource : isBuiltinRunner(item.runner)
-          ? isBuiltinRunner(entry.runner) : entry.runner === item.runner);
-        const transfer = history(handoff === -1 ? recent : recent.slice(0, handoff));
         const nativeImage = item.runner === 'codex' && (remote ? Boolean(remote.description.codexImage && remote.description.codex.available) : this.config.codexImage);
         const browser = this.browsers.forTurn(item.id, item);
         const instructions = workspaceInstructions(canGenerate, nativeImage, true, versioned, Boolean(browser), Boolean(permissionMode));
         const previousGame = async () => (await this.db.query<AgentRun>(`${conversationHistory} SELECT ${runFields} ${visibleHistoryRuns}
             WHERE r.state='succeeded' AND r.html_game IS NOT NULL ORDER BY r.created_at DESC,r.id DESC LIMIT 1`,
           [item.projectId, item.login, item.conversationId])).rows[0];
-        const tools = workspaceTools(this.db, item.projectId, item.login, stage, signal, canGenerate, versioned, async offset => {
+        const tools = workspaceTools(this.db, this.files, item.projectId, item.login, stage, signal, canGenerate, versioned, async offset => {
           const previous = await previousGame();
           if (!previous) return { found: false };
           const source = (await this.readGame(previous)).toString('utf8');
           gameSource = previous.htmlGame!.saved ?? previous.htmlGame!.basedOn;
           const end = Math.min(offset + 8000, source.length);
           return { filename: previous.htmlGame!.filename, html: source.slice(offset, end), nextOffset: end < source.length ? end : undefined };
-        }, browser && {
-          run: command => browser.execute(command, signal),
-          game: async () => {
-            const draft = stage.htmlGame;
-            const previous = draft ? undefined : await previousGame();
-            const game = draft ?? previous?.htmlGame;
-            if (!game) throw new AppError(404, '当前会话没有可试玩的游戏。请先生成 HTML。');
-            return { filename: game.filename, previewUrl: `/api/projects/${item.projectId}/runs/${previous?.id ?? item.id}/html-game?revision=${game.sha256}` };
+        }, {
+          runId: item.id,
+          writeDesktop: desktop ? (relative, digest, previous, bytes) => desktop.writeAsset(relative, digest, previous, bytes, signal) : undefined,
+          browser: browser && {
+            run: command => browser.execute(command, signal),
+            game: async () => {
+              const draft = stage.htmlGame;
+              const previous = draft ? undefined : await previousGame();
+              const game = draft ?? previous?.htmlGame;
+              if (!game) throw new AppError(404, '当前会话没有可试玩的游戏。请先生成 HTML。');
+              return { filename: game.filename, previewUrl: `/api/projects/${item.projectId}/runs/${previous?.id ?? item.id}/html-game?revision=${game.sha256}` };
+            },
           },
         });
+        const toolDefinitions = tools.map(({ name, label, description, schema }) => ({ name, label, description, schema }));
+        // Codex registers dynamic tools only at thread/start.
+        const toolsRevision = sha256(JSON.stringify(toolDefinitions));
+        const codexHost = remote?.destination ?? null;
+        const codexThread = item.codexHost === codexHost && item.codexToolsRevision === toolsRevision ? item.codexThread : null;
+        const codexSource = item.runner === 'codex' && !codexThread ? recent.find(entry => entry.checkpoint?.runtime === 'codex'
+          && (entry.checkpoint.host ?? null) === codexHost && entry.checkpoint.toolsRevision === toolsRevision) : undefined;
+        const handoff = recent.findIndex(entry => codexSource ? entry === codexSource : isBuiltinRunner(item.runner)
+          ? isBuiltinRunner(entry.runner) : entry.runner === item.runner);
+        const transfer = history(handoff === -1 ? recent : recent.slice(0, handoff));
         await refreshHostCatalog(this.db, item.projectId);
         const assetCount = await projectAssetCount(this.db, item.projectId);
         const referenceContext = await stage.attachmentContext() + conversationContext;
@@ -672,7 +682,8 @@ export class AgentWorker {
           return (compatible ? item.piSession : null) ?? inherited ?? null;
         };
         const rememberThread = async (threadId: string) => {
-          await this.db.query('UPDATE conversations SET codex_thread=$2,codex_host=$3 WHERE id=$1', [item.conversationId, threadId, codexHost]);
+          await this.db.query('UPDATE conversations SET codex_thread=$2,codex_host=$3,codex_tools_revision=$4 WHERE id=$1',
+            [item.conversationId, threadId, codexHost, toolsRevision]);
         };
         const acpPrevious = isAcpRunner(item.runner) && !item.supersedesRunId
           ? (await this.db.query<{ checkpoint: RunCheckpoint | null; requestedModel: string | null; requestedEffort: string | null }>(
@@ -689,7 +700,7 @@ export class AgentWorker {
           const result = await transport.request<RemoteTurn>(remote.destination, 'turn', {
             runner: !remote.description.builtinModels && isBuiltinRunner(item.runner) && item.builtinModel === 'pi-local' ? 'pi-local' : item.runner,
             builtinModel: item.builtinModel, builtinLevel: item.builtinLevel, conversationId: item.conversationId, images: await stage.images(),
-            tools: tools.map(({ name, label, description, schema }) => ({ name, label, description, schema })),
+            tools: toolDefinitions,
             instructions, requestedModel: item.requestedModel, preferences: item.requestedCodexPreferences,
             threadId: codexThread, fork: codexSource?.checkpoint, transcript, acpSessionId, acpEffort: item.requestedAcpEffort,
             permissionMode, projectDirectory,
@@ -716,6 +727,7 @@ export class AgentWorker {
           signal.throwIfAborted();
           piSession = result.transcript;
           checkpoint = result.checkpoint && result.checkpoint.runtime !== 'pi' ? { ...result.checkpoint, host: remote.destination } : result.checkpoint;
+          if (checkpoint?.runtime === 'codex') checkpoint.toolsRevision = toolsRevision;
           if (checkpoint?.runtime === 'acp') checkpoint = { ...checkpoint, permissionMode, projectDirectory };
           metrics = result.metrics;
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, result.model]);
@@ -752,7 +764,7 @@ export class AgentWorker {
             rememberThread,
           });
           signal.throwIfAborted();
-          checkpoint = { ...result.checkpoint, runtime: 'codex' };
+          checkpoint = { ...result.checkpoint, runtime: 'codex', toolsRevision };
           metrics = result.metrics;
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, result.model]);
           if (result.image) {
@@ -765,6 +777,10 @@ export class AgentWorker {
         } else throw new AppError(503, '内置模型配置不可用。');
         const request = canGenerate && !madeImage ? await stage.imageRequest() : null;
         if (request) {
+          const source = request.versionId ? stage.lookup(request.versionId) : undefined;
+          if (source && !source.external && !source.candidateRunId) {
+            candidateSource = { assetId: source.assetId, versionId: source.versionId, filename: source.version.filename, mime: source.version.mime };
+          }
           const save = async (image: ImageGeneration) => {
             await this.db.query("UPDATE agent_runs SET image_generation=$2 WHERE id=$1 AND state='running'", [item.id, image]);
           };
@@ -779,7 +795,7 @@ export class AgentWorker {
       }
       signal.throwIfAborted();
       const report = await stage.candidate();
-      if (report) candidate = { ...report, fileUrl: `/api/projects/${item.projectId}/runs/${item.id}/candidate` };
+      if (report) candidate = { ...report, source: candidateSource, fileUrl: `/api/projects/${item.projectId}/runs/${item.id}/candidate` };
       if (!candidate && await stage.hasOutput()) throw new AppError(422, '候选未通过本轮规格检查。请查看工具记录后重试。');
       htmlGame = stage.htmlGame && { ...stage.htmlGame, basedOn: gameSource };
       if (htmlGame && !output.answer) output.answer = 'HTML 游戏已生成，可以试玩。';
@@ -795,6 +811,7 @@ export class AgentWorker {
       this.desktopAgents.close(item.id);
       if (progressTimer) { clearTimeout(progressTimer); publish(); }
       await pending;
+      await running.stage?.releaseLibraryAssets().catch(this.onError);
       await rm(join(this.directory(item.id), 'pi-session.jsonl'), { force: true }).catch(this.onError);
       if (this.config.trial) await this.measureStage(item.id).catch(this.onError);
       try {
