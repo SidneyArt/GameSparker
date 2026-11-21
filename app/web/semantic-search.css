@@ -94,8 +94,12 @@
 @media (prefers-reduced-motion: no-preference) {
   .search-edge-hover { animation: search-edge-sweep 650ms ease; }
   .search-edge-hover .search-edge-light { animation: search-edge-travel 650ms linear; }
-  .search-edge-activation { animation: search-edge-sweep 620ms ease; }
-  .search-edge-activation .search-edge-light { animation: search-edge-travel 8s linear infinite; }
+  .search-edge-activation .search-edge-light {
+    --search-edge-entry-duration: 1s;
+    /* The entry lap ends at the idle speed of one lap per eight seconds. */
+    animation: search-edge-travel var(--search-edge-entry-duration) cubic-bezier(.2, .38, .58, .9475),
+      search-edge-travel 8s linear var(--search-edge-entry-duration) infinite;
+  }
   .search-edge-progress .search-edge-light { animation: search-edge-travel 760ms linear infinite; }
   .library-search-pulse .search-edge-light { animation: search-edge-travel 1100ms linear infinite; }
   .asset-scroll[data-search-results] :is(.asset-card, .asset-table tr[data-asset]) {
