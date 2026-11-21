@@ -42,7 +42,7 @@ function selectedExcerpt(view: EditorView): MarkdownExcerpt | undefined {
 
 function DocumentEditor({ source, mode, readOnly, api, onChange, onPosition, onSelection }: {
   source: string; mode: Mode; readOnly: boolean; api: RefObject<EditorView | null>;
-  onChange(value: string): void; onPosition(position: number): void; onSelection?(selection: MarkdownExcerpt): void;
+  onChange(value: string): void; onPosition(position: number): void; onSelection?(selection?: MarkdownExcerpt): void;
 }) {
   const mount = useRef<HTMLDivElement>(null);
   const display = useMemo(() => new Compartment(), []);
@@ -60,7 +60,11 @@ function DocumentEditor({ source, mode, readOnly, api, onChange, onPosition, onS
       clearTimeout(timer);
       if (pointerSelecting || callbacks.current.mode === 'reading' || !callbacks.current.onSelection) return;
       const selection = selectedExcerpt(view);
-      if (selection) timer = setTimeout(() => {
+      if (!selection) {
+        callbacks.current.onSelection(undefined);
+        return;
+      }
+      if (view.hasFocus) timer = setTimeout(() => {
         if (callbacks.current.mode !== 'reading') callbacks.current.onSelection?.(selection);
       }, 140);
     }
@@ -77,10 +81,8 @@ function DocumentEditor({ source, mode, readOnly, api, onChange, onPosition, onS
           EditorView.updateListener.of(update => {
             if (update.docChanged) callbacks.current.onChange(update.state.doc.toString());
             if (callbacks.current.mode === 'reading') return;
-            if (update.selectionSet) {
-              callbacks.current.onPosition(update.state.selection.main.head);
-              if (update.view.hasFocus) quote();
-            }
+            if (update.selectionSet) callbacks.current.onPosition(update.state.selection.main.head);
+            if (update.selectionSet || update.docChanged) quote();
           }),
         ],
       }),
@@ -203,7 +205,7 @@ function MarkdownOutline({ headings, current, jump }: {
 
 export default function MarkdownPreview({ version, inspector, toolsVisible, showTools, save, onSelection }: {
   version: Version; inspector: HTMLElement | null; toolsVisible: boolean; showTools(): void;
-  save?(source: string): Promise<void>; onSelection?(excerpt: MarkdownExcerpt): void;
+  save?(source: string): Promise<void>; onSelection?(excerpt?: MarkdownExcerpt): void;
 }) {
   const [source, setSource] = useState<string>();
   const [draft, setDraft] = useState('');
@@ -259,6 +261,11 @@ export default function MarkdownPreview({ version, inspector, toolsVisible, show
 
   function chooseMode(next: Mode) {
     if (next === mode) return;
+    if (next === 'reading') {
+      const view = editor.current;
+      if (view && !view.state.selection.main.empty) view.dispatch({ selection: { anchor: view.state.selection.main.head } });
+      onSelection?.(undefined);
+    }
     if (next !== 'reading') setEditorStarted(true);
     if ((next === 'reading' || mode === 'reading') && current) pendingJump.current = current.from;
     setMode(next);

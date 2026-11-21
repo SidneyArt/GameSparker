@@ -350,7 +350,7 @@ export function MediaPreview({ version, theme, comparing, versions, inspector, t
   saveTrim, saveModel, onModelPictures }: PreviewInspector & {
   version: Version; theme: Theme; comparing: Version | null; versions: Version[];
   onCompare(version: Version): void; onExit(): void; saveMarkdown?(source: string): Promise<void>;
-  onMarkdownSelection?(excerpt: MarkdownExcerpt): void;
+  onMarkdownSelection?(excerpt?: MarkdownExcerpt): void;
   saveTrim?: SaveTrim;
   onModelPictures?(version: Version, views: string[]): void;
   saveModel?(data: Blob, filename: string): Promise<void>;
