@@ -93,8 +93,7 @@ export function HostModelSettings({ hostId, section, onChanged }: {
         return id && services.generation!.providers[id]?.models[use];
       }).filter(Boolean).join(' · ') : undefined;
     const count = key === 'pi' ? catalog?.providers.reduce((total, item) => total + (item.enabled ? item.models.length : 0), 0) : state?.models?.length;
-    const detail = provider ? [count ? `${count} 个模型` : state?.model, detected?.version ? `ACP ${detected.version}` : ''].filter(Boolean).join(' · ')
-      : serviceSummary || '未配置';
+    const detail = provider ? count ? `${count} 个模型` : state?.model : serviceSummary || '未配置';
     const status = !active ? '已停用' : state && !state.disabledByHost ? state.available ? '可用' : '未就绪' : probeFailed ? '未检测' : '检测中';
     const indicator = status === '可用' ? 'ready' : status === '未就绪' ? 'unavailable' : status === '检测中' ? 'checking' : undefined;
     const open = expanded === key;
