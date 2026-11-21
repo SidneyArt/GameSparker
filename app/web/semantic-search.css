@@ -1,5 +1,13 @@
+.workspace {
+  --search-spectrum: transparent 0%, #ae98ff 12%, #7bbaff 21%, #72e2dc 30%, #82d98c 38%,
+    #ffe17f 46%, #ffb17b 53%, #ff7793 61%, transparent 72% 100%;
+}
+@property --search-toolbar-angle {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 0turn;
+}
 .workspace .semantic-toggle {
-  --search-edge-radius: 12px;
   position: relative; display: flex; align-items: center; flex: none; gap: 4px;
   height: 24px; min-height: 24px; padding: 0 7px; border-radius: 999px;
   background: var(--panel); color: var(--text); white-space: nowrap; font-size: 12px;
@@ -13,19 +21,31 @@
   box-shadow: inset 0 0 11px 2px color-mix(in srgb, var(--blue) 28%, transparent);
 }
 .search-edge-pulse {
-  position: absolute; z-index: 1; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px);
-  overflow: visible; pointer-events: none; opacity: 0; fill: none;
-  stroke: color-mix(in srgb, var(--blue) 70%, #5d9dff); stroke-width: 1.5px;
-  filter: drop-shadow(0 0 3px var(--blue));
+  position: absolute; z-index: 1; inset: -1px; border-radius: inherit; pointer-events: none; opacity: 0;
 }
-.search-edge-pulse rect {
-  x: .75px; y: .75px; width: calc(100% - 1.5px); height: calc(100% - 1.5px);
-  rx: var(--search-edge-radius, 8px);
+.search-edge-pulse::before, .search-edge-pulse::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit;
+  background: conic-gradient(from var(--search-toolbar-angle), var(--search-spectrum));
+  mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+  mask-composite: exclude;
+}
+.search-edge-pulse::before { padding: 4px; filter: blur(2px); opacity: .4; }
+.search-edge-pulse::after { padding: 1.5px; }
+.search-box[data-searching] > .search-edge-progress { opacity: .85; }
+.workspace .search-box input[type='search']::-webkit-search-cancel-button { display: none; }
+.workspace .search-text-clear {
+  display: grid; place-items: center; flex: none; width: 22px; height: 22px; min-height: 22px; padding: 0;
+  border-radius: 5px; background: transparent; color: var(--text);
+}
+.workspace .search-text-clear .icon { width: 13px; height: 13px; }
+.workspace .search-text-clear:hover {
+  background: color-mix(in srgb, var(--muted) 15%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .semantic-toggle > .search-edge-pulse { animation: search-edge-sweep 420ms linear; }
-  .search-box > .search-edge-pulse { animation: search-edge-sweep 400ms linear; }
-  .asset-scroll[data-semantic-results] :is(.asset-card, .asset-table tr[data-asset]) {
+  :is(.semantic-toggle, .search-box) > .search-edge-pulse:not(.search-edge-progress) { animation: search-edge-sweep 420ms linear; }
+  .search-edge-progress { transition: opacity 240ms ease-out; animation: search-toolbar-spin 1.35s linear infinite paused; }
+  .search-box[data-searching] > .search-edge-progress { animation-play-state: running; }
+  .asset-scroll[data-search-results] :is(.asset-card, .asset-table tr[data-asset]) {
     animation: semantic-result-appear 140ms ease-out;
   }
 }
@@ -33,10 +53,33 @@
   from { opacity: 0; translate: 0 3px; }
   to { opacity: 1; translate: 0 0; }
 }
+@property --library-search-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.workspace-scene[data-library] { position: relative; }
+.library-search-pulse {
+  position: absolute; inset: 1px; z-index: 3; pointer-events: none;
+  padding: 2px; border-radius: 8px;
+  background: conic-gradient(from var(--library-search-angle), var(--search-spectrum));
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0; transition: opacity 400ms ease-out;
+}
+.library-search-pulse[data-searching] { opacity: .9; }
+@media (prefers-reduced-motion: no-preference) {
+  .library-search-pulse { animation: library-search-sweep 2600ms linear infinite paused; }
+  .library-search-pulse[data-searching] { animation-play-state: running; }
+}
+@keyframes library-search-sweep { to { --library-search-angle: 1turn; } }
 @keyframes search-edge-sweep {
-  from { opacity: 0; stroke-dashoffset: 0; }
+  from { opacity: 0; --search-toolbar-angle: 0turn; }
   12%, 84% { opacity: 1; }
-  to { opacity: 0; stroke-dashoffset: 100; }
+  to { opacity: 0; --search-toolbar-angle: 1turn; }
+}
+@keyframes search-toolbar-spin {
+  to { --search-toolbar-angle: 1turn; }
 }
 .workspace .search-tools[data-dragging='true'] .search-box {
   background: color-mix(in srgb, var(--blue) 17%, var(--panel));
@@ -118,9 +161,8 @@
   .workspace .search-tools { flex-basis: min(266px, calc(100cqi - 44px)); }
 }
 @container (max-width: 325px) {
-  .workspace .search-tools .search-box > .icon { display: none; }
   .workspace .search-box .search-image-pick { width: 19px; }
   .workspace .search-box .semantic-search-settings .tool-trigger { width: 19px; }
   .workspace .semantic-toggle { padding-inline: 5px; }
-  .workspace .semantic-toggle > span { display: none; }
+  .workspace .semantic-toggle > span:not(.search-edge-pulse) { display: none; }
 }

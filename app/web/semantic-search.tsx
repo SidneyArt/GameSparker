@@ -10,9 +10,7 @@ export interface SearchImage { name: string; dataUrl: string; bytes: number }
 
 interface SearchOptions {
   path: string;
-  enabled: boolean;
-  text: string;
-  image?: SearchImage;
+  submission?: { text: string; image?: SearchImage };
   kind: SemanticKind;
   folder: string | null;
   assetIds?: string;
@@ -21,23 +19,18 @@ interface SearchOptions {
   retry: number;
 }
 
-export function useSemanticSearch({ path, enabled, text, image, kind, folder, assetIds, assetRevision, capabilitiesRevision, retry }: SearchOptions) {
-  const term = text.trim();
-  const query = useMemo(() => enabled && (term || image) ? {
-    text: term || undefined, image: image?.dataUrl.split(',', 2)[1], kind, folder: folder ?? undefined,
+export function useSemanticSearch({ path, submission, kind, folder, assetIds, assetRevision, capabilitiesRevision, retry }: SearchOptions) {
+  const query = useMemo(() => submission ? {
+    text: submission.text || undefined, image: submission.image?.dataUrl.split(',', 2)[1], kind, folder: folder ?? undefined,
     assetIds: assetIds?.split(',').filter(Boolean),
-  } : undefined, [enabled, term, image, kind, folder, assetIds, assetRevision, capabilitiesRevision, retry, path]);
+  } : undefined, [submission, kind, folder, assetIds, assetRevision, capabilitiesRevision, retry, path]);
   const revealKey = useMemo(() => query ? Symbol() : undefined, [query]);
   const lastRetry = useRef(0);
   const [response, setResponse] = useState<{ query: typeof query; result?: SemanticResult; error?: string }>();
   useEffect(() => {
     if (!query) return;
     const controller = new AbortController();
-    let timer = setTimeout(() => {
-      const retryFailed = retry > lastRetry.current;
-      lastRetry.current = retry;
-      void request(retryFailed);
-    }, 280);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     async function request(retryFailed = false) {
       try {
         const result = await api<SemanticResult>(path + '/semantic-search', {
@@ -50,6 +43,9 @@ export function useSemanticSearch({ path, enabled, text, image, kind, folder, as
         if (!controller.signal.aborted) setResponse({ query, error: describeError(cause) });
       }
     }
+    const retryFailed = retry > lastRetry.current;
+    lastRetry.current = retry;
+    void request(retryFailed);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [query, path, retry]);
   const current = response?.query === query ? response : undefined;
@@ -57,10 +53,10 @@ export function useSemanticSearch({ path, enabled, text, image, kind, folder, as
     error: current?.error, revealKey };
 }
 
-export function useSemanticResultCount(total: number, key?: symbol) {
+export function useSearchResultCount(total: number, key?: symbol) {
   const [reveal, setReveal] = useState<{ key: symbol; count: number }>();
   const gradual = key !== undefined && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const count = gradual ? Math.min(total, reveal?.key === key ? reveal.count : 1) : total;
+  const count = gradual ? Math.min(total, reveal?.key === key ? reveal.count : 0) : total;
   useEffect(() => {
     if (!gradual || key === undefined || count >= total) return;
     // Give the first results individual steps and fill long, offscreen lists in larger batches.
@@ -72,19 +68,12 @@ export function useSemanticResultCount(total: number, key?: symbol) {
   return count;
 }
 
-function SearchEdgePulse() {
-  return <svg className="search-edge-pulse" aria-hidden="true" focusable="false">
-    <rect pathLength="100" strokeDasharray="19 81" opacity=".28" />
-    <rect pathLength="100" strokeDasharray="10 90" opacity=".60" />
-    <rect pathLength="100" strokeDasharray="4 96" />
-  </svg>;
-}
-
-export function SearchControls({ value, onValue, semantic, onToggle, accuracy, onAccuracy, image, onImage, inputRef }: {
-  value: string; onValue(value: string): void; semantic: boolean; onToggle(): void;
+export function SearchControls({ value, onValue, onSubmit, onClear, semantic, onToggle, accuracy, onAccuracy, image, onImage, inputRef, searching }: {
+  value: string; onValue(value: string): void; onSubmit(): void; onClear(): void; semantic: boolean; onToggle(): void;
   accuracy: number; onAccuracy(value: number): void;
   image?: SearchImage; onImage(value?: SearchImage): void;
   inputRef: Ref<HTMLInputElement>;
+  searching?: boolean;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const request = useRef(0);
@@ -117,7 +106,7 @@ export function SearchControls({ value, onValue, semantic, onToggle, accuracy, o
   }
 
   return <div className="search-tools" data-dragging={dragging}>
-    <div className="search-box" data-semantic={semantic || undefined} onDragEnter={event => {
+    <div className="search-box" data-semantic={semantic || undefined} data-searching={searching || undefined} onDragEnter={event => {
       if (!semantic || !event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
       dragDepth.current++;
@@ -134,17 +123,34 @@ export function SearchControls({ value, onValue, semantic, onToggle, accuracy, o
       setDragging(false);
       select(event.dataTransfer.files[0]);
     }}>
-      {image && semantic ? <button type="button" title={image.name} aria-label="移除搜索图片" className="search-image-clear" onClick={() => {
+      <button type="button" className="semantic-toggle" title={semantic ? '关闭 AI 模式' : '开启 AI 模式'} aria-label="AI 模式" aria-pressed={semantic}
+        onPointerEnter={event => { if (!semantic && event.pointerType !== 'touch') setHoverPulse(true); }}
+        onPointerLeave={() => setHoverPulse(false)} onPointerDown={() => setHoverPulse(false)}
+        onFocus={event => { if (!semantic && event.currentTarget.matches(':focus-visible')) setHoverPulse(true); }}
+        onBlur={() => setHoverPulse(false)}
+        onClick={() => { request.current++; setHoverPulse(false); setActivationPulse(!semantic); onToggle(); }}>
+        <Icon name="semantic" /><span>AI 模式</span>
+        {(semantic ? activationPulse : hoverPulse) && <span key={semantic ? 'activation' : 'hover'} className="search-edge-pulse" aria-hidden="true" />}
+      </button>
+      {image && semantic && <button type="button" title={image.name} aria-label="移除搜索图片" className="search-image-clear" onClick={() => {
         request.current++; setError(''); onImage();
-      }}><img src={image.dataUrl} alt="" /><Icon name="close" /></button> : <Icon name="search" />}
+      }}><img src={image.dataUrl} alt="" /><Icon name="close" /></button>}
       <input ref={inputRef} type="search" aria-label="搜索资源"
         placeholder={semantic ? image ? '添加文字描述…' : '描述或粘贴图片…' : '搜索资产、标签…'} value={value} maxLength={1500}
         onChange={event => onValue(event.target.value)}
+        onKeyDown={event => {
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          event.preventDefault();
+          if (!event.repeat) onSubmit();
+        }}
         onPaste={event => {
           if (!semantic) return;
           const file = [...event.clipboardData.files].find(item => item.type.startsWith('image/'));
           if (file) { event.preventDefault(); select(file); }
         }} />
+      {value.length > 0 && <button type="button" className="search-text-clear" title="清除搜索文字" aria-label="清除搜索文字" onClick={onClear}>
+        <Icon name="close" />
+      </button>}
       {semantic && <>
         <button type="button" className="search-image-pick" title="上传图片搜索" aria-label="上传图片搜索" onClick={() => picker.current?.click()}><Icon name="image" /></button>
         <div className="semantic-search-settings">
@@ -158,18 +164,11 @@ export function SearchControls({ value, onValue, semantic, onToggle, accuracy, o
           </ToolPopover>
         </div>
       </>}
-      <button type="button" className="semantic-toggle" title={semantic ? '关闭 AI 模式' : '开启 AI 模式'} aria-label="AI 模式" aria-pressed={semantic}
-        onPointerEnter={event => { if (!semantic && event.pointerType !== 'touch') setHoverPulse(true); }}
-        onPointerLeave={() => setHoverPulse(false)} onPointerDown={() => setHoverPulse(false)}
-        onFocus={event => { if (!semantic && event.currentTarget.matches(':focus-visible')) setHoverPulse(true); }}
-        onBlur={() => setHoverPulse(false)}
-        onClick={() => { setHoverPulse(false); setActivationPulse(!semantic); onToggle(); }}>
-        <Icon name="semantic" /><span>AI 模式</span>{!semantic && hoverPulse && <SearchEdgePulse />}
-      </button>
-      {semantic && activationPulse && <SearchEdgePulse />}
+      {semantic && activationPulse && <span className="search-edge-pulse" aria-hidden="true" />}
+      <span className="search-edge-pulse search-edge-progress" aria-hidden="true" />
     </div>
     <input type="file" ref={picker} accept="image/png,image/jpeg,image/webp" hidden onChange={event => { select(event.target.files?.[0]); event.target.value = ''; }} />
-    {dragging && <span className="search-drop-hint" aria-hidden="true">松开以用图片搜索</span>}
+    {dragging && <span className="search-drop-hint" aria-hidden="true">松开添加参考图，回车搜索</span>}
     {error && <p className="search-attachment-error error" role="alert">{error}</p>}
   </div>;
 }
