@@ -214,11 +214,12 @@ function MarkdownOutline({ headings, current, jump }: {
   </section>;
 }
 
-export default function MarkdownPreview({ version, inspector, toolsVisible, showTools, save, onSelection }: {
+export default function MarkdownPreview({ version, inspector, toolsVisible, showTools, save, drafts, onSelection }: {
   version: Version; inspector: HTMLElement | null; toolsVisible: boolean; showTools(): void;
-  save?(source: string): Promise<void>; onSelection?(excerpt?: MarkdownExcerpt): void;
+  save?(source: string): Promise<void>; drafts: Map<string, string>; onSelection?(excerpt?: MarkdownExcerpt): void;
 }) {
   const [source, setSource] = useState<string>();
+  const initialDraft = useRef(drafts.get(version.id));
   const [draft, setDraft] = useState('');
   const [mode, setMode] = useState<Mode>(save ? 'live' : 'reading');
   const [editorStarted, setEditorStarted] = useState(Boolean(save));
@@ -241,7 +242,7 @@ export default function MarkdownPreview({ version, inspector, toolsVisible, show
       const raw = await response.text();
       newline.current = raw.includes('\r\n') && !/(?<!\r)\n|\r(?!\n)/.test(raw) ? '\r\n' : '\n';
       const text = raw.replace(/\r\n?/g, '\n');
-      setSource(text); setDraft(text);
+      setSource(text); setDraft(initialDraft.current ?? text);
     }).catch(cause => { if (!request.signal.aborted) setError(describeError(cause)); });
     return () => request.abort();
   }, [version.fileUrl]);
@@ -287,7 +288,7 @@ export default function MarkdownPreview({ version, inspector, toolsVisible, show
     const text = draft.replace(/\n/g, newline.current);
     if (new Blob([text]).size > maxMarkdownBytes) { setError('Markdown 文件上限为 2 MiB。'); return; }
     setError(''); setSaving(true);
-    try { await save(text); }
+    try { await save(text); drafts.delete(version.id); }
     catch (cause) { setError(describeError(cause)); }
     finally { setSaving(false); }
   }
@@ -299,7 +300,7 @@ export default function MarkdownPreview({ version, inspector, toolsVisible, show
           aria-pressed={mode === value} onClick={() => chooseMode(value)} disabled={source === undefined}><Icon name={icon} />{label}</button>)}
       </div>
       <div className="markdown-actions">
-        {dirty && <><small>有未保存的修改</small><button className="primary" disabled={saving} onClick={() => void persist()}>
+        {dirty && <><small>{save ? '有未保存的修改' : '已有更新版本，可复制此处未保存的修改'}</small><button className="primary" disabled={saving || !save} onClick={() => void persist()}>
           {saving ? '正在保存…' : '保存为新版本'}
         </button></>}
         {!toolsVisible && <button className="plain" onClick={showTools}><Icon name="list" />打开大纲</button>}
@@ -323,8 +324,12 @@ export default function MarkdownPreview({ version, inspector, toolsVisible, show
             }
             setPosition(from);
           }}><div><Markdown skipHtml remarkPlugins={[remarkGfm]} components={renderedHeadings}>{draft}</Markdown></div></article>}
-          {editorStarted && <DocumentEditor api={editor} source={source} mode={mode} readOnly={!save || saving}
-            onChange={setDraft} onPosition={setPosition} onSelection={onSelection} />}
+          {editorStarted && <DocumentEditor api={editor} source={initialDraft.current ?? source} mode={mode} readOnly={!save || saving}
+            onChange={value => {
+              setDraft(value);
+              if (value === source) drafts.delete(version.id);
+              else drafts.set(version.id, value);
+            }} onPosition={setPosition} onSelection={onSelection} />}
         </div>
         {inspector && createPortal(<MarkdownOutline headings={headings} current={current} jump={heading => jumpTo(heading.from, true)} />, inspector)}
       </div>}

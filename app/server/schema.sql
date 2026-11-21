@@ -72,6 +72,10 @@ CREATE TABLE IF NOT EXISTS assets (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS assets_by_project ON assets(project_id, updated_at DESC);
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS host_path text;
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS host_missing boolean NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX IF NOT EXISTS host_file_per_project ON assets(project_id,host_path) WHERE host_path IS NOT NULL;
+ALTER TABLE file_objects ADD COLUMN IF NOT EXISTS stored boolean NOT NULL DEFAULT true;
 
 CREATE TABLE IF NOT EXISTS asset_versions (
   id uuid PRIMARY KEY,

@@ -8,10 +8,11 @@ const { assetExtensions } = require('./local-save.cjs');
 const extensions = [...new Set(Object.values(assetExtensions).flat())];
 const maxBytes = 24 * 1024 * 1024;
 const maxEncoded = Math.ceil(maxBytes / 3) * 4;
-const operations = new Set(['browse', 'prepare', 'scan', 'read', 'write', 'svn']);
+const operations = new Set(['browse', 'prepare', 'probe', 'scan', 'catalog', 'read', 'verify', 'revision', 'write', 'save', 'mkdir', 'move', 'svn', 'createFiles']);
 const worker = readFileSync(path.join(__dirname, 'project-ssh-worker.py')).toString('base64');
 // Keep the SSH command fixed and send input as JSON over standard input.
-const remoteCommand = "python3 -c \"exec(__import__('base64').b64decode('" + worker + "'))\"";
+const bootstrap = "import sys,base64;exec(base64.b64decode(sys.stdin.buffer.readline()))";
+const remoteCommand = 'python3 -c "' + bootstrap + '"';
 
 function parseSshDestination(value) {
   const invalid = () => new Error('请输入 SSH 主机、user@host 或 ssh://user@host:端口。');
@@ -35,17 +36,17 @@ function normalizeSshDestination(value) {
   return parseSshDestination(value).normalized;
 }
 
-function runWorker(target, input, operation) {
+function runWorker(target, input, operation, native) {
   const { host, user, port } = target;
   const args = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=yes',
-    '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=2'];
+    '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes', '-o', 'PermitLocalCommand=no', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=2'];
   if (user) args.push('-l', user);
   if (port !== undefined) args.push('-p', String(port));
   args.push('--', host, remoteCommand);
-  const outputLimit = operation === 'read' ? maxEncoded + 1024 : 4 * 1024 * 1024;
+  const outputLimit = ['read', 'revision'].includes(operation) ? maxEncoded + 1024 : 16 * 1024 * 1024;
   const timeout = operation === 'prepare' || operation === 'svn' ? 135_000 : 45_000;
   return new Promise((resolve, reject) => {
-    const process = spawn('ssh', args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const process = spawn(native ? 'python3' : 'ssh', native ? ['-c', bootstrap] : args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const chunks = [];
     let bytes = 0;
     let stderr = '';
@@ -75,29 +76,30 @@ function runWorker(target, input, operation) {
       if (code !== 0) return reject(new Error('SSH 连接失败。' + (stderr.trim() ? '\n' + stderr.trim() : '')));
       try {
         const response = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        if (typeof response?.error === 'string') throw new Error(response.error);
+        if (typeof response?.error === 'string') throw Object.assign(new Error(response.error), { statusCode: response.status });
         if (!response || !Object.hasOwn(response, 'result')) throw new Error('无法读取远程主机返回的数据。');
         resolve(response.result);
       } catch (error) {
         reject(error instanceof SyntaxError ? new Error('无法读取远程主机返回的数据。') : error);
       }
     });
-    process.stdin.end(input);
+    process.stdin.end(worker + '\n' + input);
   });
 }
 
-async function sshOperation(destination, operation, payload = {}) {
+async function sshOperation(destination, operation, payload = {}, native = false) {
   if (!operations.has(operation) || !payload || typeof payload !== 'object') throw new Error('远程操作无效。');
   const target = parseSshDestination(destination);
   const data = { ...payload };
-  if (operation === 'write') {
+  if (operation === 'write' || operation === 'save') {
     if (!Buffer.isBuffer(data.bytes) || data.bytes.length > maxBytes) throw new Error('文件不受支持或超过 24 MiB。');
     data.bytes = data.bytes.toString('base64');
   }
   const input = JSON.stringify({ operation, payload: data, extensions });
-  if (input.length > (operation === 'write' ? maxEncoded + 8_192 : 8_192)) throw new Error('远程操作数据过多。');
-  const result = await runWorker(target, input, operation);
-  if (operation === 'read') {
+  const limit = operation === 'createFiles' ? 128 * 1024 * 1024 : ['write', 'save'].includes(operation) ? maxEncoded + 8_192 : 8_192;
+  if (input.length > limit) throw new Error('远程操作数据过多。');
+  const result = await runWorker(target, input, operation, native);
+  if (operation === 'read' || operation === 'revision') {
     if (typeof result !== 'string') throw new Error('无法读取远程文件。');
     const bytes = Buffer.from(result, 'base64');
     if (bytes.length > maxBytes || createHash('sha256').update(bytes).digest('hex') !== data.sha256) {

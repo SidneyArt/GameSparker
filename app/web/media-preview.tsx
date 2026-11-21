@@ -346,10 +346,11 @@ function TimedMediaPreview({ version, video, inspector, toolsVisible, showTools,
   </section>;
 }
 
-export function MediaPreview({ version, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, saveMarkdown, onMarkdownSelection,
+export function MediaPreview({ version, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, saveMarkdown, markdownDrafts, onMarkdownSelection,
   saveTrim, saveModel, onModelPictures }: PreviewInspector & {
   version: Version; theme: Theme; comparing: Version | null; versions: Version[];
   onCompare(version: Version): void; onExit(): void; saveMarkdown?(source: string): Promise<void>;
+  markdownDrafts: Map<string, string>;
   onMarkdownSelection?(excerpt?: MarkdownExcerpt): void;
   saveTrim?: SaveTrim;
   onModelPictures?(version: Version, views: string[]): void;
@@ -361,7 +362,7 @@ export function MediaPreview({ version, theme, comparing, versions, inspector, t
     <ModelPreview {...controls} version={version} theme={theme} comparing={comparing} versions={versions} onCompare={onCompare} onExit={onExit} save={saveModel} onPictures={onModelPictures} />
   </Suspense>;
   if (kind === 'markdown') return <Suspense fallback={<p className="empty-note" role="status">正在加载 Markdown…</p>}>
-    <MarkdownPreview {...controls} key={version.id} version={version} save={saveMarkdown} onSelection={onMarkdownSelection} />
+    <MarkdownPreview {...controls} key={version.id} version={version} save={saveMarkdown} drafts={markdownDrafts} onSelection={onMarkdownSelection} />
   </Suspense>;
   return <TimedMediaPreview {...controls} key={version.id} version={version} video={kind === 'video'} saveTrim={saveTrim} />;
 }

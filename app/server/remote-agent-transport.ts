@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { AppError } from './config.ts';
 
-type Method = 'settings' | 'describe' | 'turn';
+type Method = 'settings' | 'describe' | 'turn' | 'model';
 type TransportEvent = 'text' | 'tool' | 'thread';
 type TransportCall = 'tool' | 'validation' | 'candidate';
 type Launch = (args: string[]) => ChildProcessWithoutNullStreams;
@@ -122,7 +122,7 @@ class Connection {
       catch { this.close(connectionError()); }
     };
     const abort = () => cancel(options.signal?.reason);
-    const timeout = setTimeout(() => cancel(new AppError(504, '远程 Agent 请求超时。')), method === 'turn' ? 390_000 : 30_000);
+    const timeout = setTimeout(() => cancel(new AppError(504, '远程 Agent 请求超时。')), method === 'turn' || method === 'model' ? 390_000 : 45_000);
     timeout.unref();
     options.signal?.addEventListener('abort', abort, { once: true });
     this.pending.set(id, {
@@ -270,7 +270,7 @@ export class RemoteAgentTransport {
   async request<T>(destination: string, method: Method, params: unknown, options: RequestOptions = {}): Promise<T> {
     options.signal?.throwIfAborted();
     if (this.closed) throw closedError();
-    if (method !== 'settings' && method !== 'describe' && method !== 'turn') throw new AppError(400, '远程 Agent 操作无效。');
+    if (method !== 'settings' && method !== 'describe' && method !== 'turn' && method !== 'model') throw new AppError(400, '远程 Agent 操作无效。');
     const { key, args } = target(destination);
     if (this.active >= maxConcurrent) throw new AppError(503, '远程 Agent 请求过多，请稍后重试。');
     let connection = this.connections.get(key);

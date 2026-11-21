@@ -57,7 +57,7 @@
   .error { color: #9c2923; }
 
   :is(.utility-rail, .topbar, .statusbar) { background: var(--chrome); border-color: var(--line); }
-  :is(.agent-settings-content nav, .preview-tools, .trial-entry, .search-box) {
+  :is(.host-configuration nav, .preview-tools, .trial-entry, .search-box) {
     background: var(--surface); border-color: var(--line);
   }
   .assistant-panel { background: var(--panel); border-color: var(--line); color: var(--text); }

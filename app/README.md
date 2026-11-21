@@ -37,7 +37,9 @@ DATABASE_URL=postgresql://user:password@127.0.0.1:5432/gamesparker
 
 ## 配置模型和 Agent
 
-从左下角头像上方打开「模型设置」，配置 Agent、图片标签、图像生成与编辑和语义搜索。「内置 Agent」支持 OpenAI 兼容 API。「本机模型」连接应用服务所在机器的回环地址（`127.0.0.1` 或 `[::1]`）。API Key、上下文和推理协议按模型服务要求填写。
+管理员从左下角「主机管理」选择主机，点击齿轮进入设置。「概览」显示模型执行主机，「Agent Providers」管理内置 Agent、主机本地模型和 Codex，「服务模型」管理图片标签、图像生成与编辑和语义搜索。也可在工程设置里点「主机模型设置」直接打开对应主机。
+
+本机目录工程从桌面设备读取素材，模型在连接的项目服务上运行，与该服务共用配置。SSH 工程使用目标主机的模型配置。「内置 Agent」支持 OpenAI 兼容 API，「主机本地模型」使用模型执行主机的回环地址（`127.0.0.1` 或 `[::1]`）。API Key、上下文和推理协议按模型服务要求填写。
 
 管理员也可在服务环境文件中设置默认值。语言和标签服务的 URL 与模型 ID 成对配置。
 
@@ -50,13 +52,13 @@ DATABASE_URL=postgresql://user:password@127.0.0.1:5432/gamesparker
 | 语义搜索 | `GAMESPARKER_EMBEDDING_URL`、`GAMESPARKER_EMBEDDING_MODEL`，可选 `GAMESPARKER_AUDIO_EMBEDDING_URL` |
 | Codex | `GAMESPARKER_CODEX_BIN` 指定 CLI，默认从 PATH 查找 `codex` |
 
-升级既有部署时，在环境文件为每个已配置地址显式填写实际模型 ID。启用仅本机模式的部署应设置 `GAMESPARKER_LOCAL_ONLY=true`。该模式关闭 Codex 和 Codex Image，并要求模型使用回环地址。通过「模型设置」保存的接入配置会继续生效。
+升级既有部署时，在环境文件为每个已配置地址显式填写实际模型 ID。启用仅本机模式的部署应设置 `GAMESPARKER_LOCAL_ONLY=true`。该模式关闭 Codex 和 Codex Image，并要求模型使用回环地址。主机先前保存的接入配置会继续生效。
 
-内置 Agent 通过 Pi SDK 保存和续接原生会话。Codex 直接连接 `codex app-server`，从运行应用服务的账号获取模型列表，也可通过「模型设置」绑定账号。两种 Agent 接收当前消息引用的原图与批注快照，共用项目资源工具。Codex 对话中的生图和重绘可直接回传可预览和保存的 PNG 候选。
+内置 Agent 通过 Pi SDK 保存和续接原生会话。Codex 直接连接模型执行主机上的 `codex app-server`，从该主机的运行账号获取模型列表，也可在「Agent Providers → Codex」绑定账号。两种 Agent 接收当前消息引用的原图与批注快照，共用项目资源工具。Codex 对话中的生图和重绘可直接回传可预览和保存的 PNG 候选。
 
 ### 语义搜索
 
-搜索框左边的按钮用于开启语义搜索。用描述搜索图片、视频、音频、3D 模型和 Markdown，也可在搜索框粘贴、拖入或上传 PNG、JPEG、WebP 图片来查找相似图片和视频。首次搜索某一目录时会建立索引，结果会随进度出现。视频索引使用 FFmpeg 抽帧，3D 模型使用浏览器生成的多角度预览，音频内容由 CLAP 检索。
+点击搜索框内的「AI 模式」开启语义搜索。用描述搜索图片、视频、音频、3D 模型和 Markdown，也可在搜索框粘贴、拖入或上传 PNG、JPEG、WebP 图片来查找相似图片和视频。首次搜索某一目录时会建立索引，结果会随进度出现。视频索引使用 FFmpeg 抽帧，3D 模型使用浏览器生成的多角度预览，音频内容由 CLAP 检索。
 
 在应用主机上用 llama.cpp 加载 [Qwen3-VL-Embedding-8B 的 Q4_K_M 和 FP16 投影文件](https://huggingface.co/mradermacher/Qwen3-VL-Embedding-8B-GGUF/tree/main)。以下示例为本机搜索服务提供 OpenAI 兼容的文字和图片向量端点。
 
@@ -67,7 +69,7 @@ llama-server -m Qwen3-VL-Embedding-8B.Q4_K_M.gguf \
   --embeddings --pooling last --ctx-size 4096 --batch-size 4096 --ubatch-size 4096 --parallel 1 --gpu-layers 99
 ```
 
-将 `http://127.0.0.1:8782/v1` 和模型 ID 填入「模型设置 → 语义搜索」。在独立目录安装 `@huggingface/transformers@4.3.2`，将 `app/deploy/clap-embedding.mjs` 放入该目录并用 Node.js 24 启动，可在 `http://127.0.0.1:8783` 接入 CPU 音频向量服务。搜索中文音频描述时，会优先用配置的本机语言模型翻译关键词。用「测试连接」检查两个向量服务。
+在目标主机的「服务模型 → 语义搜索」填入 `http://127.0.0.1:8782/v1` 和模型 ID。在独立目录安装 `@huggingface/transformers@4.3.2`，将 `app/deploy/clap-embedding.mjs` 放入该目录并用 Node.js 24 启动，可在 `http://127.0.0.1:8783` 接入 CPU 音频向量服务。搜索中文音频描述时，会优先用配置的主机语言模型翻译关键词。用「测试连接」检查两个向量服务。
 
 ### 可选的本机推理进程
 
@@ -77,7 +79,7 @@ llama-server -m Qwen3-VL-Embedding-8B.Q4_K_M.gguf \
 
 ### SSH 工程的 Agent
 
-从 SSH 工程的「模型设置」或「主机管理」打开该主机的设置。内置 Agent、Codex 登录、额度和对话运行使用该主机的配置。项目会话与素材记录由工作区服务保存。
+可从 SSH 工程右键菜单打开工程设置，再点「主机模型设置」。同一 SSH 主机的工程共用 Agent 接入、Codex 登录、额度和服务模型。工程会话与素材索引记录由项目服务保存。
 
 工作区服务所在的主机可以在生产环境文件中用 `GAMESPARKER_NATIVE_AGENT_HOSTS` 声明指向自身、使用同一运行账号的 SSH 地址，多个地址用逗号分隔。其余 SSH 主机将本仓库的 `app` 目录放到 `~/.local/share/gamesparker/app`，用 Node.js 24 和 `npm ci` 安装依赖。工作区服务账号通过 OpenSSH 配置、密钥和已确认的主机指纹连接该地址。远程运行时读取目标账号的 `~/.config/gamesparker/production.env`，并使用目标账号上的 Codex，目标主机只需启动模型服务。
 
@@ -102,8 +104,7 @@ npm --prefix app run test:all
 - 「更多导入方式 → 导入文件夹」保留目录层级和不同路径下的同内容文件。Aseprite 保留原文件，可在预览中播放和逐帧查看。
 - 3D 查看器支持 GLB、内嵌资源的 glTF、FBX、OBJ、STL。可切换材质通道、检查 UV、调整灯光或载入 HDR 环境、播放动画，并排比较两个版本。材质编辑可保存为新的 GLB 草稿。
 - 双击音频或视频可播放并定位进度。Markdown 可以预览或编辑，并保存为新的资源版本。
-- 在 Windows 的「更多导入方式 → 本机版本目录」连接本机和工作区目录。手动同步将本机更新保存为工作区的新草稿，也可下载工作区中的更新。两侧同时修改时会保留各自文件并显示冲突。
-
+- 打开本机目录工程时，由绑定目录的 Windows 客户端读取文件；打开 SSH 工程时，项目服务连接所选主机，按工程目录中的文件更新资源列表。连接中断后，工程显示主机或目录状态，可在页面中重新连接。
 - 导入 PNG、JPEG 或 WebP 后先生成草稿。图片识别从项目的现有标签中选择匹配项，用户可编辑结果。确认提交会移动资源库版本指针。
 - 可以在预览中框选并保存意见。引用给 Agent 时可查看批注数。发送的消息固定原图、版本与批注快照。
 - Pi 和 Codex 可处理授权图片、检查尺寸和透明区域，并保留工具记录。保存候选时可新建素材，也可基于未发生变化的引用版本保存更新草稿。

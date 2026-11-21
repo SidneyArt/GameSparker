@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { AppError } from './config.ts';
@@ -48,10 +49,12 @@ export async function inspectImage(buffer: Buffer): Promise<ImageObject> {
 export class FileObjects {
   readonly root: string;
   readonly trial: boolean;
+  private readonly readHost?: (digest: string, versionId: string) => Promise<Buffer | undefined>;
 
-  constructor(root: string, trial = false) {
+  constructor(root: string, trial = false, readHost?: (digest: string, versionId: string) => Promise<Buffer | undefined>) {
     this.root = root;
     this.trial = trial;
+    this.readHost = readHost;
   }
 
   async lockWrites(db: Executor) {
@@ -63,7 +66,23 @@ export class FileObjects {
     return join(this.root, digest.slice(0, 2), digest);
   }
 
-  read(digest: string) { return readFile(this.path(digest)); }
+  async hostBytes(digest: string, versionId: string) { return this.readHost?.(digest, versionId); }
+
+  async read(digest: string, versionId?: string) {
+    const bytes = versionId ? await this.hostBytes(digest, versionId) : undefined;
+    return bytes ?? readFile(this.path(digest));
+  }
+
+  async withVersionPath<T>(digest: string, versionId: string, use: (path: string) => Promise<T>) {
+    const bytes = await this.hostBytes(digest, versionId);
+    if (!bytes) return use(this.path(digest));
+    const directory = await mkdtemp(join(tmpdir(), 'gamesparker-media-'));
+    try {
+      const file = join(directory, digest);
+      await writeFile(file, bytes, { mode: 0o600 });
+      return await use(file);
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  }
 
   async write(object: FileObject, buffer: Buffer) {
     const directory = join(this.root, object.sha256.slice(0, 2));

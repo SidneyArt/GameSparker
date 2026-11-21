@@ -13,16 +13,16 @@ const pendingPosters = new Map<string, Promise<Buffer>>();
 const posterWorkers = [Promise.resolve(), Promise.resolve()];
 let nextPosterWorker = 0;
 
-export async function videoPoster(path: string, mime: string) {
+export async function videoPoster(path: string, mime: string, key = path) {
   const input = mime === 'video/mp4' ? 'mov' : mime === 'video/webm' ? 'matroska' : undefined;
   if (!input) throw new AppError(415, '此素材没有视频封面。');
-  const cached = videoPosters.get(path);
+  const cached = videoPosters.get(key);
   if (cached) {
-    videoPosters.delete(path);
-    videoPosters.set(path, cached);
+    videoPosters.delete(key);
+    videoPosters.set(key, cached);
     return cached;
   }
-  const pending = pendingPosters.get(path);
+  const pending = pendingPosters.get(key);
   if (pending) return pending;
   if (pendingPosters.size >= 32) throw new AppError(429, '视频封面正在生成，请稍后再试。');
   const worker = nextPosterWorker++ % posterWorkers.length;
@@ -34,11 +34,11 @@ export async function videoPoster(path: string, mime: string) {
       throw new AppError(422, '无法读取视频的开头画面。');
     });
     if (!stdout.length) throw new AppError(422, '视频中没有可用于封面的画面。');
-    videoPosters.set(path, stdout);
+    videoPosters.set(key, stdout);
     if (videoPosters.size > 128) videoPosters.delete(videoPosters.keys().next().value!);
     return stdout;
-  }).finally(() => pendingPosters.delete(path));
-  pendingPosters.set(path, job);
+  }).finally(() => pendingPosters.delete(key));
+  pendingPosters.set(key, job);
   posterWorkers[worker] = job.then(() => {}, () => {});
   return job;
 }

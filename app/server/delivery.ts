@@ -53,7 +53,7 @@ export async function createDelivery(db: Executor, projectId: string, actor: str
 }
 
 async function readDeliveryImage(files: FileObjects, asset: DeliveryManifest['assets'][number]) {
-  const bytes = await files.read(asset.sha256);
+  const bytes = await files.read(asset.sha256, asset.versionId);
   if (sha256(bytes) !== asset.sha256) throw new AppError(409, '交付原图与记录的哈希不匹配。');
   return bytes;
 }

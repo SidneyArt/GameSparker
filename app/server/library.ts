@@ -5,7 +5,10 @@ import { z } from 'zod';
 import type pg from 'pg';
 import type { Asset, Comment, Gallery, ImportedPackage, Project, ProjectLocation, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename } from '../shared/contracts.ts';
-import { asepriteMime, imageMimes, mediaKind } from '../shared/media.ts';
+import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
+import { asepriteMime, formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
+import { hostDirectoryOperation, projectHostDirectory } from './host-directory.ts';
+import type { HostCatalog } from './host-directory.ts';
 import { requireProject } from './access.ts';
 import { planAssetPackage } from './asset-package.ts';
 import type { AssetPackage } from './asset-package.ts';
@@ -19,10 +22,7 @@ import type { ProjectSettingsUpdate } from './project-location.ts';
 import { requireTrialVersions, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
 
 export const identifier = z.uuid();
-export const folderPath = z.string().max(420).refine(value => !value || value.split('/').every(part =>
-  part && !part.startsWith('.') && !/[ .]$/.test(part) && !/[<>:"\\|?*\p{Cc}]/u.test(part)
-  && !/^(?:con|nul|prn|aux|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i.test(part)
-), '项目目录路径无效。');
+export const folderPath = z.string().max(maxProjectPath).refine(value => !value || value.split('/').every(validProjectNamePart), '项目目录路径无效。');
 export const regionSchema = z.strictObject({
   x: z.number().min(0).max(1), y: z.number().min(0).max(1),
   w: z.number().positive().max(1), h: z.number().positive().max(1),
@@ -168,11 +168,12 @@ export async function versionsFor(db: Executor, projectId: string, assetId: stri
 }
 
 export async function loadVersion(db: Executor, projectId: string, reference: Reference) {
-  const row = (await db.query<VersionRow & { name: string }>(`${selectVersion.replace('SELECT v.id', 'SELECT a.name,v.id')}
+  const row = (await db.query<VersionRow & { name: string; hostBacked: boolean }>(`${selectVersion.replace('SELECT v.id', `SELECT a.name,
+    EXISTS(SELECT 1 FROM projects p WHERE p.id=a.project_id AND p.location->'host'->>'kind'='ssh') AS "hostBacked",v.id`)}
     WHERE a.project_id=$1 AND a.id=$2 AND v.id=$3`, [projectId, reference.assetId, reference.versionId])).rows[0];
   if (!row) throw new AppError(404, '找不到该素材版本。');
-  const { name, ...fields } = row;
-  return { name, version: toVersion(projectId, fields) };
+  const { name, hostBacked, ...fields } = row;
+  return { name, hostBacked, version: toVersion(projectId, fields) };
 }
 
 type AssetRow = Omit<Asset, 'latest' | 'tags'> & { latestId: string };
@@ -183,13 +184,13 @@ const selectAsset = `SELECT a.id,a.project_id AS "projectId",a.name,a.folder,a.d
 
 export async function projectAssetCount(db: Executor, projectId: string) {
   const { rows: [row] } = await db.query<{ count: number }>(`SELECT count(*)::int
-    FROM assets a JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1`, [projectId]);
+    FROM assets a JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND NOT a.host_missing`, [projectId]);
   return row.count;
 }
 
 export async function gallery(db: Executor, projectId: string): Promise<Gallery> {
   const [assets, versions, selectedTags, tags, folders, budget] = await Promise.all([
-    db.query<AssetRow>(`${selectAsset} WHERE a.project_id=$1 ORDER BY a.updated_at DESC,a.name,a.id`, [projectId]),
+    db.query<AssetRow>(`${selectAsset} WHERE a.project_id=$1 AND NOT a.host_missing ORDER BY a.updated_at DESC,a.name,a.id`, [projectId]),
     db.query<VersionRow>(`${selectVersion} WHERE a.project_id=$1 AND v.id=a.latest_id`, [projectId]),
     db.query<Tag & { assetId: string }>(`SELECT at.asset_id AS "assetId", t.id,t.name,t.group_name AS "group"
       FROM asset_tags at JOIN tags t ON t.id=at.tag_id WHERE t.project_id=$1 ORDER BY t.name`, [projectId]),
@@ -223,9 +224,73 @@ async function checkQuota(db: Executor, projectId: string, object: ImageObject) 
   if (!row.already && row.used + object.bytes > row.limit) throw new AppError(409, '项目空间不足。请释放空间或调整额度后重试。');
 }
 
-async function recordObject(db: Executor, image: ImageObject) {
-  await db.query(`INSERT INTO file_objects (sha256,bytes,mime,width,height,alpha) VALUES ($1,$2,$3,$4,$5,$6)
-    ON CONFLICT DO NOTHING`, [image.sha256, image.bytes, image.mime, image.width, image.height, image.alpha]);
+async function recordObject(db: Executor, image: ImageObject, stored = true) {
+  await db.query(`INSERT INTO file_objects (sha256,bytes,mime,width,height,alpha,stored) VALUES ($1,$2,$3,$4,$5,$6,$7)
+    ON CONFLICT (sha256) DO UPDATE SET stored=true WHERE EXCLUDED.stored AND NOT file_objects.stored`,
+  [image.sha256, image.bytes, image.mime, image.width, image.height, image.alpha, stored]);
+}
+
+const indexingHosts = new Map<string, Promise<void>>();
+
+export async function refreshHostCatalog(pool: pg.Pool, projectId: string) {
+  const existing = indexingHosts.get(projectId);
+  if (existing) return existing;
+  const location = await projectHostDirectory(pool, projectId);
+  if (!location) return;
+  const pending = indexingHosts.get(projectId);
+  if (pending) return pending;
+  const task = transaction(pool, async db => {
+    await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
+    const catalog = await hostDirectoryOperation<HostCatalog>(location, 'catalog');
+    type Row = { id: string; latest_id: string; ordinal: number; sha256: string; relative: string; host_path: string | null; host_missing: boolean };
+    const { rows } = await db.query<Row>(`SELECT a.id,a.latest_id,v.ordinal,v.sha256,a.host_path,a.host_missing,
+      COALESCE(a.host_path,concat_ws('/',nullif(a.folder,''),v.filename)) AS relative
+      FROM assets a JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1
+      ORDER BY (a.host_path IS NULL),a.created_at,a.id`, [projectId]);
+    const byPath = new Map<string, Row>();
+    for (const row of rows) if (!byPath.has(row.relative)) byPath.set(row.relative, row);
+    const seen = new Set<string>();
+    const changed = [];
+    const linked = [];
+    for (const item of catalog.files) {
+      const parts = item.relative.split('/');
+      const filename = parts.pop()!;
+      const folder = parts.join('/');
+      const format = formatForFilename(filename);
+      if (!format || !folderPath.safeParse(folder).success) continue;
+      const row = byPath.get(item.relative);
+      const id = row?.id ?? randomUUID();
+      seen.add(id);
+      if (row?.sha256 !== item.sha256) {
+        changed.push({ ...item, id, name: basename(filename, extname(filename)), folder, filename, mime: format[1],
+          version: randomUUID(), ordinal: (row?.ordinal ?? 0) + 1, base: row?.latest_id ?? null });
+      } else if (!row.host_path || row.host_missing) {
+        linked.push({ id, relative: item.relative });
+      }
+    }
+    if (changed.length) {
+      const input = JSON.stringify(changed);
+      await db.query(`INSERT INTO file_objects(sha256,bytes,mime,width,height,alpha,stored)
+        SELECT DISTINCT ON(sha256) sha256,bytes,mime,width,height,alpha,false FROM jsonb_to_recordset($1) AS x(
+        sha256 text,bytes bigint,mime text,width integer,height integer,alpha boolean) ON CONFLICT DO NOTHING`, [input]);
+      await db.query(`INSERT INTO assets(id,project_id,name,folder,host_path)
+        SELECT id,$2,name,folder,relative FROM jsonb_to_recordset($1) AS x(id uuid,name text,folder text,relative text,base uuid)
+        WHERE base IS NULL`, [input, projectId]);
+      await db.query(`INSERT INTO asset_versions(id,asset_id,ordinal,base_id,sha256,filename,author,provenance)
+        SELECT version,id,ordinal,base,sha256,filename,'主机',jsonb_build_object('hostFile',relative)
+        FROM jsonb_to_recordset($1) AS x(version uuid,id uuid,ordinal integer,base uuid,sha256 text,filename text,relative text)`, [input]);
+      await db.query(`UPDATE assets a SET latest_id=x.version,host_path=x.relative,host_missing=false,updated_at=now()
+        FROM jsonb_to_recordset($1) AS x(id uuid,version uuid,relative text) WHERE a.id=x.id`, [input]);
+    }
+    if (linked.length) await db.query(`UPDATE assets a SET host_path=x.relative,host_missing=false
+      FROM jsonb_to_recordset($1) AS x(id uuid,relative text) WHERE a.id=x.id`, [JSON.stringify(linked)]);
+    const missing = rows.filter(row => !row.host_missing && !seen.has(row.id)).map(row => row.id);
+    if (missing.length) await db.query('UPDATE assets SET host_missing=true WHERE id=ANY($1::uuid[])', [missing]);
+    await db.query('DELETE FROM folders WHERE project_id=$1 AND NOT(path=ANY($2::text[]))', [projectId, catalog.folders]);
+    await db.query('INSERT INTO folders(project_id,path) SELECT $1,unnest($2::text[]) ON CONFLICT DO NOTHING', [projectId, catalog.folders]);
+  }).finally(() => indexingHosts.delete(projectId));
+  indexingHosts.set(projectId, task);
+  return task;
 }
 
 async function insertInitial(db: Executor, projectId: string, actor: string, name: string, folder: string, filename: string,
@@ -272,6 +337,8 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
   return transaction(pool, async db => {
     const project = await requireProject(db, input.projectId, input.actor, 'owner');
     await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [input.projectId]);
+    const location = project.location?.host.kind === 'ssh' ? project.location : null;
+    const preservePath = Boolean(project.location || input.preservePath);
     const replay = (await db.query<{ actor: string; fingerprint: string; result: Reference & { deduplicated: boolean } }>(
       'SELECT actor,fingerprint,result FROM operations WHERE project_id=$1 AND id=$2', [input.projectId, input.operationId])).rows[0];
     if (replay) {
@@ -282,44 +349,66 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
     let ref: Reference | undefined;
     if (!input.base && !input.provenance) {
       ref = (await db.query<Reference>(`SELECT a.id AS "assetId",v.id AS "versionId" FROM assets a
-        JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND v.sha256=$2
-          AND (NOT $3::boolean OR (a.folder=$4 AND v.filename=$5)) LIMIT 1`, [input.projectId, object.sha256, Boolean(input.preservePath), input.folder, filename])).rows[0];
+        JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND v.sha256=$2 AND NOT a.host_missing
+          AND (NOT $3::boolean OR (a.folder=$4 AND v.filename=$5)) LIMIT 1`, [input.projectId, object.sha256, preservePath, input.folder, filename])).rows[0];
     }
     const deduplicated = Boolean(ref);
-    if (!input.base && input.preservePath && !ref && (await db.query(`SELECT 1 FROM assets a
-      JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.folder=$2
+    if (!input.base && preservePath && !ref && (await db.query(`SELECT 1 FROM assets a
+      JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.folder=$2 AND NOT a.host_missing
         AND (v.filename=$3 OR ($4::boolean AND lower(v.filename)=lower($3))) LIMIT 1`,
     [input.projectId, input.folder, filename, project.location?.host.kind !== 'ssh'])).rowCount) {
       throw new AppError(409, '工作区已有同名文件，请更新现有素材的版本。');
     }
     if (files.trial) await requireTrialVersions(db, input.projectId, deduplicated ? 0 : 1);
     if (!ref) {
-      const base = input.base;
+      const requestedPath = [input.folder, filename].filter(Boolean).join('/');
+      const absent = location && !input.base ? (await db.query<Reference>(`SELECT id AS "assetId",latest_id AS "versionId"
+        FROM assets WHERE project_id=$1 AND host_path=$2 AND host_missing`, [input.projectId, requestedPath])).rows[0] : undefined;
+      const base = input.base ?? absent;
+      let relative = requestedPath;
+      let previous: string | null = null;
+      let versionFilename = filename;
       let ordinal = 1;
       if (base) {
-        const current = (await db.query<{ id: string; ordinal: number; mime: string }>(`SELECT v.id,v.ordinal,f.mime FROM assets a
+        const current = (await db.query<{ id: string; ordinal: number; mime: string; filename: string; relative: string; sha256: string; host_missing: boolean }>(`SELECT v.id,v.ordinal,f.mime,v.filename,v.sha256,a.host_missing,
+          COALESCE(a.host_path,concat_ws('/',nullif(a.folder,''),v.filename)) AS relative FROM assets a
           JOIN asset_versions v ON v.id=a.latest_id JOIN file_objects f ON f.sha256=v.sha256
           WHERE a.project_id=$1 AND a.id=$2 FOR UPDATE OF a`, [input.projectId, base.assetId])).rows[0];
         if (!current) throw new AppError(404, '找不到该素材。');
         if (base.versionId !== current.id) throw new AppError(409, '素材已有更新。请查看最新版本后，重新确认基础版本。');
         if (mediaKind(current.mime) !== mediaKind(object.mime)) throw new AppError(422, '更新版本必须与素材类型一致。');
+        if (project.location) {
+          if (current.mime !== object.mime) throw new AppError(422, '写回主机文件时必须保留原文件格式。');
+          if (current.host_missing && !absent) throw new AppError(409, '主机上的原文件已移除，请刷新目录。');
+          relative = current.relative;
+          previous = current.host_missing ? null : current.sha256;
+          versionFilename = current.filename;
+        }
         ordinal = current.ordinal + 1;
       }
       await files.lockWrites(db);
-      await files.write(object, input.bytes);
-      await recordObject(db, object);
+      if (!location) await files.write(object, input.bytes);
+      await recordObject(db, object, !location);
+      const provenance = { ...input.provenance, ...(location && { hostFile: relative }) };
       if (base) {
         ref = { assetId: base.assetId, versionId: randomUUID() };
         await db.query(`INSERT INTO asset_versions (id,asset_id,ordinal,base_id,sha256,filename,author,note,provenance)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [ref.versionId, ref.assetId, ordinal, base.versionId, object.sha256, filename, input.actor, input.note ?? '', input.provenance ?? {}]);
+        [ref.versionId, ref.assetId, ordinal, base.versionId, object.sha256, versionFilename, input.actor, input.note ?? '', provenance]);
         await db.query('UPDATE assets SET latest_id=$2,updated_at=now() WHERE id=$1', [ref.assetId, ref.versionId]);
         if (autoTag) await db.query(`INSERT INTO tag_jobs(version_id,tag_revision,state)
           SELECT $2,tag_revision,'queued' FROM assets WHERE id=$1`, [ref.assetId, ref.versionId]);
       } else {
         ref = await insertInitial(db, input.projectId, input.actor, basename(filename, extname(filename)), input.folder,
-          filename, object.sha256, autoTag, false, input.provenance);
+          filename, object.sha256, autoTag, false, provenance);
       }
+      if (location) {
+        await db.query('UPDATE assets SET host_path=$2,host_missing=false WHERE id=$1', [ref.assetId, relative]);
+        await hostDirectoryOperation(location, 'save', { relative, sha256: object.sha256, previousSha256: previous, bytes: input.bytes });
+      }
+    } else if (location) {
+      // A stale catalog entry cannot make an upload succeed when the source file has changed.
+      await hostDirectoryOperation(location, 'verify', { relative: [input.folder, filename].filter(Boolean).join('/'), sha256: object.sha256 });
     }
     const result = { ...ref, deduplicated };
     await db.query(`INSERT INTO operations (project_id,id,actor,kind,fingerprint,result) VALUES ($1,$2,$3,'save_image',$4,$5)`,
@@ -333,7 +422,8 @@ export async function importAssetPackage(pool: pg.Pool, files: FileObjects, proj
   const fingerprint = sha256(JSON.stringify([bundle.packageSha256, folder, confirmation]));
   const kind = 'import_delivery_package';
   return transaction(pool, async db => {
-    await requireProject(db, projectId, actor, 'owner');
+    const project = await requireProject(db, projectId, actor, 'owner');
+    const location = project.location?.host.kind === 'ssh' ? project.location : null;
     await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
     const replay = (await db.query<{ actor: string; kind: string; fingerprint: string; result: ImportedPackage }>(
       'SELECT actor,kind,fingerprint,result FROM operations WHERE project_id=$1 AND id=$2', [projectId, operationId])).rows[0];
@@ -356,22 +446,30 @@ export async function importAssetPackage(pool: pg.Pool, files: FileObjects, proj
     await files.lockWrites(db);
 
     const drafts: ImportedPackage['drafts'] = [];
+    const writes: { relative: string; sha256: string; bytes: string }[] = [];
     for (const [index, entry] of bundle.entries.entries()) {
       const planned = plan.entries[index];
       const { object, bytes, asset } = entry;
-      await files.write(object, bytes);
-      await recordObject(db, object);
+      if (!location) await files.write(object, bytes);
+      await recordObject(db, object, !location);
+      const filename = location ? 'texture-' + asset.assetId.slice(0, 8) + '-' + operationId.slice(0, 8) + '-' + index + '.png'
+        : 'texture-' + asset.assetId.slice(0, 8) + '.png';
+      const relative = [folder, filename].filter(Boolean).join('/');
       const provenance = {
         sourceProject: bundle.sourceProjectId, sourceAsset: asset.assetId, sourceVersion: asset.versionId,
-        sourceSha256: asset.sha256, packageSha256: bundle.packageSha256,
+        sourceSha256: asset.sha256, packageSha256: bundle.packageSha256, ...(location && { hostFile: relative }),
       };
-      const filename = 'texture-' + asset.assetId.slice(0, 8) + '.png';
       const ref = await insertInitial(db, projectId, actor, planned.name, folder, filename, object.sha256, autoTag, false, provenance);
+      if (location) {
+        await db.query('UPDATE assets SET host_path=$2 WHERE id=$1', [ref.assetId, relative]);
+        writes.push({ relative, sha256: object.sha256, bytes: bytes.toString('base64') });
+      }
       drafts.push({ ...ref, ...planned });
     }
     const result = { sourceProjectId: bundle.sourceProjectId, packageSha256: bundle.packageSha256, drafts };
     await db.query('INSERT INTO operations(project_id,id,actor,kind,fingerprint,result) VALUES ($1,$2,$3,$4,$5,$6)',
       [projectId, operationId, actor, kind, fingerprint, result]);
+    if (location) await hostDirectoryOperation(location, 'createFiles', { files: writes });
     return result;
   });
 }
@@ -395,6 +493,20 @@ export async function updateAsset(pool: pg.Pool, projectId: string, assetId: str
   await transaction(pool, async db => {
     await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
     if (update.folder) await recordFolders(db, projectId, update.folder);
+    if (update.folder !== undefined) {
+      const location = await projectHostDirectory(db, projectId);
+      if (location) {
+        const { rows: [asset] } = await db.query<{ filename: string; relative: string; sha256: string }>(
+          `SELECT v.filename,v.sha256,COALESCE(a.host_path,concat_ws('/',nullif(a.folder,''),v.filename)) AS relative
+           FROM assets a JOIN asset_versions v ON a.latest_id=v.id WHERE a.project_id=$1 AND a.id=$2 AND NOT a.host_missing`, [projectId, assetId]);
+        if (!asset) throw new AppError(404, '主机上没有此素材。');
+        const target = [update.folder, asset.filename].filter(Boolean).join('/');
+        if (target !== asset.relative) {
+          await db.query('UPDATE assets SET host_path=$2 WHERE id=$1', [assetId, target]);
+          await hostDirectoryOperation(location, 'move', { relative: asset.relative, target, sha256: asset.sha256 });
+        }
+      }
+    }
     const result = await db.query(`UPDATE assets SET name=COALESCE($3,name),description=COALESCE($4,description),folder=COALESCE($5,folder),updated_at=now()
       WHERE id=$1 AND project_id=$2`, [assetId, projectId, update.name, update.description, update.folder]);
     if (!result.rowCount) throw new AppError(404, '找不到该素材。');
@@ -440,7 +552,7 @@ export async function addComment(pool: pg.Pool, ref: Reference, login: string, t
 
 export async function snapshotReferences(db: Executor, projectId: string, refs: Reference[]): Promise<ReferenceSnapshot[]> {
   return Promise.all(refs.map(async ref => {
-    const source = await loadVersion(db, projectId, ref);
-    return { ...ref, ...source, comments: await commentsFor(db, ref.versionId) };
+    const { name, version } = await loadVersion(db, projectId, ref);
+    return { ...ref, name, version, comments: await commentsFor(db, ref.versionId) };
   }));
 }

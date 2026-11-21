@@ -38,6 +38,11 @@ export interface ProjectDirectoryBridge {
   prepareSvn?(projectId: string, svnUrl: string | null, choiceId?: string): Promise<{ id: string; location: ProjectLocation }>;
   bind(projectId: string, preparationId: string): Promise<void>;
   link(projectId: string): Promise<ProjectDirectoryLink | null>;
+  probeLocal?(projectId: string): Promise<string | null>;
+  localCatalog?(projectId: string): Promise<{ files: { relative: string; sha256: string }[]; folders: string[] }>;
+  readLocal?(projectId: string, relative: string, digest: string): Promise<Uint8Array<ArrayBuffer>>;
+  saveLocal?(projectId: string, changes: { relative: string; fileUrl: string; sha256: string; previous: string | null }[]): Promise<{ conflict: string } | undefined>;
+  createLocalFolder?(projectId: string, relative: string): Promise<void>;
   localSample?(projectId: string): Promise<ProjectLocation>;
   svn(projectId: string, action: SvnAction, argument?: string): Promise<{ output: string }>;
 }

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  <title>GameSparker</title>
+  <style>
+    :root { color-scheme: light dark; font: 14px system-ui, sans-serif; }
+    body { margin: 0; background: #f7f8fa; color: #343942; }
+    header { height: 46px; -webkit-app-region: drag; }
+    main { margin: 16px auto; width: fit-content; display: flex; align-items: center; gap: 9px;
+      padding: 8px 14px; border: 1px solid #d9dde3; border-radius: 16px; background: #fff; }
+    i { width: 12px; height: 12px; border: 2px solid #81899555; border-top-color: currentColor;
+      border-radius: 50%; animation: turn 1s linear infinite; }
+    @keyframes turn { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { i { animation: none; } }
+    @media (prefers-color-scheme: dark) {
+      body { background: #202124; color: #d5d8dd; }
+      main { background: #292c30; border-color: #40454b; }
+    }
+  </style>
+</head><body><header></header>
+  <main role="status"><i aria-hidden="true"></i>正在重新连接项目服务…</main>
+</body></html>

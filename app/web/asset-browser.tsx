@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, Dispatch, DragEvent, MouseEvent, PointerEvent, ReactNode, RefObject, SetStateAction } from 'react';
 import type { Asset, Gallery, Reference, Tag, Version } from '../shared/contracts.ts';
 import { mediaKind, mediaLabels, mimeNames } from '../shared/media.ts';
+import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { api, describeError } from './api.ts';
 import type { OpenAssetMenu } from './asset-context-menu.tsx';
 import { ColorFilter, toRgb } from './color-filter.tsx';
@@ -220,8 +221,8 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, recent, sc
     if (!folderDraft || creatingFolder) return;
     const name = folderDraft.name.trim();
     const path = folderDraft.parent ? folderDraft.parent + '/' + name : name;
-    const error = !/^[a-z0-9][a-z0-9_-]*$/.test(name) || path.length > 160
-      ? '请使用小写字母、数字、下划线或连字符，开头须为字母或数字。'
+    const error = !validProjectNamePart(name) || path.length > maxProjectPath
+      ? '请输入有效的文件夹名称。'
       : gallery.folders.includes(path) ? '已有同名文件夹。' : '';
     if (error) { setFolderDraft({ ...folderDraft, error }); return; }
     setCreatingFolder(true);
@@ -237,7 +238,7 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, recent, sc
     const addingHere = enabled && folderDraft?.parent === path;
     const hasChildren = children.length > 0;
     const isClosed = closed[path] ?? (depth >= 2);
-    const canAdd = enabled && !busy && !creatingFolder && path.length < 159;
+    const canAdd = enabled && !busy && !creatingFolder && path.length < maxProjectPath - 1;
     function toggle() { setClosed(current => ({ ...current, [path]: !(current[path] ?? (depth >= 2)) })); }
     function addFolder() {
       setClosed(current => ({ ...current, [path]: false }));
@@ -275,7 +276,7 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, recent, sc
               if (event.key === 'Escape' && !creatingFolder) { event.preventDefault(); setFolderDraft(undefined); }
             }}>
             <div className="directory-folder-input"><input aria-label="新文件夹名称" placeholder="文件夹名称" autoFocus
-              value={folderDraft.name} disabled={creatingFolder} maxLength={160 - (path ? path.length + 1 : 0)}
+              value={folderDraft.name} disabled={creatingFolder} maxLength={maxProjectPath - (path ? path.length + 1 : 0)}
               onChange={event => setFolderDraft({ parent: path, name: event.target.value })} />
               <button type="submit" className="plain-icon" aria-label="创建文件夹" disabled={creatingFolder || !folderDraft.name.trim()}><Icon name="check" /></button>
               <button type="button" className="plain-icon" aria-label="取消新建文件夹" disabled={creatingFolder}
@@ -297,7 +298,7 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, recent, sc
           {compact && <button disabled={busy} onClick={() => { close(); onImport(); }}><Icon name="import" />导入素材</button>}
           <button disabled={busy} onClick={() => { close(); onImportFolder(); }}><Icon name="folder" />导入文件夹</button>
           <button disabled={busy} onClick={() => { close(); onImportPackage(); }}><Icon name="box" />导入交付 ZIP</button>
-          {onVersionFolders && <button disabled={busy} onClick={() => { close(); onVersionFolders(); }}><Icon name="link" />本机版本目录</button>}
+          {onVersionFolders && <button disabled={busy} onClick={() => { close(); onVersionFolders(); }}><Icon name="link" />资源管理器目录</button>}
         </>}</ToolPopover>
       </div>}
       <div className="directory-scopes">

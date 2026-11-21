@@ -39,7 +39,7 @@ async function expectedFiles(db: pg.Pool) {
     SELECT 1 FROM asset_versions v WHERE v.id=a.published_id AND v.asset_id=a.id AND v.published_at IS NOT NULL
   )) LIMIT 1`);
   if (invalid.rowCount) throw new Error('Asset current/published version pointers are inconsistent.');
-  const objects = (await db.query<{ sha256: string }>('SELECT sha256 FROM file_objects')).rows;
+  const objects = (await db.query<{ sha256: string }>('SELECT sha256 FROM file_objects WHERE stored')).rows;
   const runs = (await db.query<{ id: string; candidate_hash: string | null; image_generation: ImageGeneration | null }>(
     `SELECT id, CASE WHEN state='succeeded' THEN candidate->>'sha256' END AS candidate_hash,image_generation
      FROM agent_runs WHERE candidate IS NOT NULL OR image_generation IS NOT NULL`)).rows;

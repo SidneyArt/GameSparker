@@ -20,6 +20,7 @@ export const imageConnectionSchema = z.object({ url: z.string().trim().max(1000)
 const savedSchema = z.object({
   pi: agentConnectionSchema.optional(), 'pi-local': agentConnectionSchema.optional(), semantic: semanticConnectionSchema.optional(),
   vision: visionConnectionSchema.optional(), image: imageConnectionSchema.optional(),
+  disabledProviders: z.array(z.enum(['pi', 'pi-local', 'codex'])).max(3).optional(),
 });
 type Saved = z.infer<typeof savedSchema>;
 
@@ -66,7 +67,33 @@ export class AgentSettings {
 
   private baseline(runner: BuiltinRunner) { return runner === 'pi' ? this.config.pi : this.config.piLocal; }
 
+  providerEnabled(runner: Runner) {
+    if (runner === 'codex' && !this.config.codexChat) return false;
+    const id = this.builtIn(runner) ?? runner;
+    return !this.saved.disabledProviders?.includes(id);
+  }
+
+  providers() {
+    const connections = this.publicSettings();
+    const runners = this.config.localOnly ? ['pi-local'] as const : ['pi', 'pi-local', 'codex'] as const;
+    return { connections, enabled: Object.fromEntries(runners.map(id => [id, this.providerEnabled(id)])) };
+  }
+
+  async setProviderEnabled(runner: Runner, enabled: boolean) {
+    if (this.config.trial || this.config.localOnly && runner !== 'pi-local') throw new AppError(403, '此主机禁止更改该 Provider。');
+    await this.update(next => {
+      const disabled = new Set(next.disabledProviders);
+      if (enabled) disabled.delete(runner); else disabled.add(runner);
+      if (disabled.size) next.disabledProviders = [...disabled]; else delete next.disabledProviders;
+    });
+    return this.providers();
+  }
+
   model(runner: Runner): ModelConfig | null {
+    return this.providerEnabled(runner) ? this.configuredModel(runner) : null;
+  }
+
+  private configuredModel(runner: Runner): ModelConfig | null {
     const builtin = this.builtIn(runner);
     if (!builtin) return null;
     const fallback = this.baseline(builtin);
@@ -83,7 +110,7 @@ export class AgentSettings {
   publicSettings(): AgentConnections {
     const runners: BuiltinRunner[] = this.config.localOnly ? ['pi-local'] : ['pi', 'pi-local'];
     return Object.fromEntries(runners.map(runner => {
-      const config = this.model(runner);
+      const config = this.configuredModel(runner);
       return [runner, { url: config?.url ?? '', model: config?.model ?? '', context: config?.context ?? (runner === 'pi-local' ? 8192 : 32768),
         protocol: config?.protocol ?? 'default', effort: config?.effort ?? 'off', hasKey: Boolean(config?.key), custom: this.isCustom(runner) }];
     }));
@@ -106,7 +133,7 @@ export class AgentSettings {
 
   image() {
     const saved = !this.config.trial && this.saved.image;
-    return { url: saved ? saved.url : this.config.imageLocalUrl ?? '', codex: !this.config.localOnly && (saved ? saved.codex : this.config.codexImage) };
+    return { url: saved ? saved.url : this.config.imageLocalUrl ?? '', codex: this.providerEnabled('codex') && (saved ? saved.codex : this.config.codexImage) };
   }
 
   mediaSettings() {
@@ -138,7 +165,7 @@ export class AgentSettings {
   credentials(runner: BuiltinRunner, input: Pick<AgentConnectionInput, 'url' | 'key'>) {
     if (this.config.localOnly && runner === 'pi') throw new AppError(403, '当前只允许使用本机模型。');
     const url = normalizeUrl(runner, input.url);
-    const existing = this.model(runner);
+    const existing = this.configuredModel(runner);
     const key = input.key === undefined && existing && normalizeUrl(runner, existing.url) === url ? existing.key : input.key ?? undefined;
     return { url, key };
   }
