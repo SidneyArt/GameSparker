@@ -158,8 +158,13 @@ export interface Project {
   role: Role;
   createdAt: string;
   location?: ProjectLocation | null;
+  localSample?: boolean;
   usesVersions?: boolean;
   iconRevision?: string | null;
+}
+
+export function projectRunsOnDesktop(project: Pick<Project, 'location' | 'localSample'>) {
+  return project.location?.host.kind === 'local' || (!project.location && project.localSample === true);
 }
 
 export function projectUsesVersions(project: Pick<Project, 'location' | 'usesVersions'>): boolean {

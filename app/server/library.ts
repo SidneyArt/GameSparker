@@ -63,7 +63,7 @@ export async function updateProjectSettings(db: Executor, id: string, login: str
         p.location->>'svnUrl' IS NOT DISTINCT FROM $6::text OR
         (p.location->>'svnUrl' IS NOT DISTINCT FROM $5::text AND ($3::text IS NULL OR p.name=$3::text))
       )))
-    RETURNING p.id, p.name, p.tutorial, 'owner' AS role, p.created_at AS "createdAt", p.location, md5(p.icon) AS "iconRevision", ${projectVersionMode}`,
+    RETURNING p.id, p.name, p.tutorial, 'owner' AS role, p.created_at AS "createdAt", p.location, p.local_sample AS "localSample", md5(p.icon) AS "iconRevision", ${projectVersionMode}`,
   [id, login, update.name ?? null, changeSvn, update.svnUrl ?? null, update.expectedSvnUrl ?? null]);
   if (!saved) throw new AppError(409, '工程设置已变化，请重新打开设置后再试。');
   return saved;

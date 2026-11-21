@@ -38,6 +38,7 @@ const envSchema = z.object({
   GAMESPARKER_AUDIO_EMBEDDING_URL: localUrl.optional(),
   GAMESPARKER_CODEX_BIN: z.string().default('codex'),
   GAMESPARKER_NATIVE_AGENT_HOSTS: z.string().default(''),
+  GAMESPARKER_DESKTOP_AGENT: z.stringbool().default(false),
   GAMESPARKER_GODOT_BIN: z.string().optional(),
   GAMESPARKER_TRIAL_SECRET: z.string().min(32).optional(),
   GAMESPARKER_TRIAL_MINUTES: z.coerce.number().int().min(1).max(1440).default(1440),
@@ -106,6 +107,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     } : null,
     codexBin: options.GAMESPARKER_CODEX_BIN,
     nativeAgentHosts: options.GAMESPARKER_NATIVE_AGENT_HOSTS.split(',').map(alias => alias.trim()).filter(Boolean),
+    desktopAgent: options.GAMESPARKER_DESKTOP_AGENT,
     godotBin: options.GAMESPARKER_GODOT_BIN,
   };
 }

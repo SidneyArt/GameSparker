@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
-import { acpRunners, iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
+import { acpRunners, iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
 import type { AgentApproval, AgentPermissionMode, AgentProgress, AgentRun, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
 import { AttachmentChip, encodeAttachment, isAttachmentImage } from './agent-attachment.tsx';
@@ -14,6 +14,7 @@ import { Brand } from './brand.tsx';
 import { CandidatePreviewDialog } from './candidate-preview.tsx';
 import type { CandidatePreview } from './candidate-preview.tsx';
 import { ComposerMenu } from './composer-menu.tsx';
+import { desktop } from './desktop.ts';
 import { QuoteChip, QuoteSelection, SentConversationQuotes } from './conversation-quotes.tsx';
 import type { DraftConversationQuote } from './conversation-quotes.tsx';
 import { MediaThumbnail, mediaIcon } from './media-thumbnail.tsx';
@@ -194,8 +195,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   workspaceAction.current = onWorkspaceAction;
   const endpoint = `/projects/${project.id}`;
   const versioned = projectUsesVersions(project);
-  const executionHost = !trial && project.location?.host.kind === 'ssh' ? project.location.host.destination : undefined;
-  const runtimePrefix = executionHost ? endpoint : '';
+  const onDesktop = !trial && projectRunsOnDesktop(project);
+  const sshHost = !trial && project.location?.host.kind === 'ssh' ? project.location.host.destination : undefined;
+  const executionHost = onDesktop ? '本机' : sshHost;
+  const runtimePrefix = onDesktop ? '/hosts/local' : sshHost ? endpoint : '';
+  const localAgent = onDesktop ? desktop?.agent : undefined;
   const activeId = runs.find(active)?.id;
   const chatVisible = useRef(false);
   chatVisible.current = !hidden && !history;
@@ -509,7 +513,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     if (!prompt || editing || disabled || activeId || missingReference || tooManyReferences || sendRuntimeBlocked
       || (imageTask && imageCapability?.available === false)) return;
     setBusy(true); setError('');
+    const id = operationId();
+    let desktopKey: string | undefined;
     try {
+      desktopKey = await localAgent?.prepare(project.id, id, { runner, permissionMode: imageTask ? 'default' : permissionMode, image: imageTask?.backend });
       const files = await Promise.all(outgoingAttachments.map(encodeAttachment));
       const current = conversation ?? await create(true);
       const markdownSelection = markdownQuote && {
@@ -518,7 +525,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       };
       const browserKey = onBrowserRun && !imageTask ? operationId() : undefined;
       const run = await api<AgentRun>(`${endpoint}/conversations/${current.id}/runs`, json('POST', {
-        id: operationId(), prompt, imageTask: imageTask ?? undefined, browserKey,
+        id, prompt, imageTask: imageTask ?? undefined, browserKey, desktopKey,
         references: outgoingRefs.map(({ assetId, versionId }) => ({ assetId, versionId })),
         attachments: files.length ? files : undefined,
         candidateReference: outgoingCandidate && { runId: outgoingCandidate.runId, annotations: outgoingCandidate.annotations },
@@ -539,7 +546,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       atLatest.current = true; setJumpVisible(false);
       setRuns(previous => previous.some(item => item.id === run.id) ? previous : [...previous, run]);
       void loadConversations().catch(() => {});
-    } catch (cause) { setDraft(prompt); setImageTask(imageTask); setError(describeError(cause)); }
+    } catch (cause) {
+      if (desktopKey) void localAgent?.release(id).catch(() => {});
+      setDraft(prompt); setImageTask(imageTask); setError(describeError(cause));
+    }
     finally { setBusy(false); }
   }
 
@@ -634,8 +644,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     const browserKey = onBrowserRun && !latestRun.imageTask ? editing.browserKey ?? operationId() : undefined;
     setEditing({ ...editing, requestId: id, browserKey, error: undefined });
     setBusy(true); setError('');
+    let desktopKey: string | undefined;
     try {
-      const next = await api<AgentRun>(`${endpoint}/conversations/${conversation.id}/runs/${runId}/edit`, json('POST', { id, prompt, browserKey }));
+      desktopKey = await localAgent?.prepare(project.id, id, { runner: latestRun.runner, image: latestRun.imageTask?.backend,
+        permissionMode: latestRun.imageTask || latestRun.runner !== runner ? 'default' : permissionMode });
+      const next = await api<AgentRun>(`${endpoint}/conversations/${conversation.id}/runs/${runId}/edit`, json('POST', { id, prompt, browserKey, desktopKey }));
       if (browserKey) onBrowserRun?.(next, browserKey);
       cancelRunJump();
       atLatest.current = true; setJumpVisible(false);
@@ -643,6 +656,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       setEditing(undefined);
       void loadConversations().catch(() => {});
     } catch (cause) {
+      if (desktopKey) void localAgent?.release(id).catch(() => {});
       setEditing(current => current?.runId === runId ? { ...current, error: describeError(cause) } : current);
     } finally { setBusy(false); }
   }
@@ -712,7 +726,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       </div>
     </header>
     {executionHost && <div className="agent-execution-host" title={executionHost}>
-      <Icon name="hosts" /><span className="truncate">执行主机 · {executionHost}</span>
+      <Icon name={onDesktop ? 'monitor' : 'hosts'} /><span className="truncate">执行主机 · {executionHost}</span>
     </div>}
     {history ? <div className="conversation-list" aria-label="会话记录">
       <label className="agent-history-search"><Icon name="search" />

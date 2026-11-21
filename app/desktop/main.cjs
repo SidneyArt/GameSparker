@@ -14,6 +14,7 @@ const { localProjectLibrary } = require('./local-project-library.cjs');
 const { VersionFolders, responseBytes } = require('./version-folders.cjs');
 const { registerNotifications } = require('./notifications.cjs');
 const { registerBrowserTabs, previewScheme } = require('./browser-tabs.cjs');
+const { registerLocalAgent } = require('./local-agent.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: previewScheme, privileges: { standard: true, secure: true } }]);
 
@@ -97,6 +98,8 @@ async function openWorkspace(workspace) {
       && frame && URL.canParse(frame.url) && new URL(frame.url).origin === workspace.origin;
   }
   registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset });
+  registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, directoryFor: id => projectDirectories.probeLocal(id),
+    request: (url, options) => browserSession.fetch(url, { ...options, credentials: 'include', redirect: 'error' }) });
   ipcMain.handle('desktop:open-media-result', async (event, hostId, jobId) => {
     if (!fromWorkspace(event) || typeof hostId !== 'string' || hostId.length > 520 ||
         !(hostId === 'service' || hostId === 'local' || hostId.startsWith('ssh:')) ||

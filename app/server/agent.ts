@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type pg from 'pg';
-import { isAcpRunner, isBuiltinRunner, maxAgentReferenceBytes, maxAgentReferences, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
+import { isAcpRunner, isBuiltinRunner, maxAgentReferenceBytes, maxAgentReferences, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
 import type { AcpRunner, AgentPermissionMode, HtmlGame, ReasoningLevel } from '../shared/contracts.ts';
 import { modelLevels } from '../shared/builtin-models.ts';
 import type { AgentRun, AgentTurnMetrics, Candidate, CandidateReference, CodexPreferences, Conversation, ConversationQuote, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
@@ -13,6 +13,7 @@ import { imageMimes, mediaKind } from '../shared/media.ts';
 import { prepareAttachments, readRunAttachment } from './agent-attachments.ts';
 import type { AttachmentInput } from './agent-attachments.ts';
 import { AgentBrowsers } from './agent-browser.ts';
+import { DesktopAgents, desktopAgentUnavailable } from './desktop-agent.ts';
 import { projectExecutionPath, TurnApprovals } from './agent-permissions.ts';
 import { requireProject } from './access.ts';
 import { AppError } from './config.ts';
@@ -52,7 +53,7 @@ function checkRunnerPermission(runner: Runner, mode: AgentPermissionMode) {
 
 function executionPermission(config: Config, login: string, runner: Runner, mode: AgentPermissionMode = 'default', remote?: RemoteRunProfile) {
   checkRunnerPermission(runner, mode);
-  const enabled = !config.localOnly && login === config.owner && !isBuiltinRunner(runner) && (!remote || remote.description.agentPermissions);
+  const enabled = !config.localOnly && (login === config.owner || Boolean(remote?.transport)) && !isBuiltinRunner(runner) && (!remote || remote.description.agentPermissions);
   if (!enabled && mode !== 'default') throw new AppError(409, '当前执行主机或账户无法应用所选权限。');
   return enabled ? mode : undefined;
 }
@@ -289,11 +290,11 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       }
     }
     await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes,
-      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,builtin_model,builtin_level,requested_acp_effort,permission_mode)
-      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,builtin_model,builtin_level,requested_acp_effort,permission_mode,desktop_agent)
+      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
     [id, conversationId, conversation.runner, prompt, JSON.stringify(snapshot), imageTask, stageBytes, isAcpRunner(runner) ? conversation.acpModel : conversation.codexModel,
       conversation.codexPreferences, remote ? remoteAgentRevision(remote, runner, selected) : model ? connectionRevision(model) : null,
-      markdownQuote, JSON.stringify(conversationQuotes), selected, level, isAcpRunner(runner) ? conversation.acpEffort : null, permissionMode]);
+      markdownQuote, JSON.stringify(conversationQuotes), selected, level, isAcpRunner(runner) ? conversation.acpEffort : null, permissionMode, Boolean(remote?.transport)]);
     for (const { ref, bytes } of attachments) {
       await db.query('INSERT INTO agent_run_attachments (run_id,id,content) VALUES ($1,$2,$3)', [id, ref.versionId, bytes]);
     }
@@ -336,10 +337,10 @@ export async function editLatestRun(pool: pg.Pool, projectId: string, login: str
 
     // Keep the original run for existing forks, attachments and generated assets.
     await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes,
-      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,supersedes_run_id,builtin_model,builtin_level,requested_acp_effort,permission_mode,created_at)
-      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,clock_timestamp())`,
+      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,supersedes_run_id,builtin_model,builtin_level,requested_acp_effort,permission_mode,desktop_agent,created_at)
+      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,clock_timestamp())`,
     [id, conversationId, source.runner, prompt, JSON.stringify(snapshot), source.imageTask, stageBytes, source.requestedModel,
-    source.requestedPreferences, revision, source.markdownQuote, JSON.stringify(source.conversationQuotes ?? []), source.id, source.builtinModel, source.builtinLevel, source.requestedAcpEffort, permissionMode]);
+    source.requestedPreferences, revision, source.markdownQuote, JSON.stringify(source.conversationQuotes ?? []), source.id, source.builtinModel, source.builtinLevel, source.requestedAcpEffort, permissionMode, Boolean(remote?.transport)]);
     let transcript: string | undefined;
     if (model && conversation.piSession && (!conversation.piConnection || conversation.piConnection === revision)) {
       const previous = (await db.query<{ checkpoint: RunCheckpoint }>(`${conversationHistory}
@@ -357,6 +358,7 @@ export async function editLatestRun(pool: pg.Pool, projectId: string, login: str
 }
 
 interface WorkItem extends AgentRun {
+  desktopAgent: boolean;
   projectId: string; login: string; expiresAt: Date | null; stageBytes: number; requestedModel: string | null;
   piSession: string | null; codexThread: string | null; piConnection: string | null;
   codexHost: string | null;
@@ -392,6 +394,7 @@ export class AgentWorker {
   readonly acp: AcpRuntime;
   readonly remoteAgents = new RemoteAgentTransport();
   readonly browsers = new AgentBrowsers();
+  readonly desktopAgents = new DesktopAgents();
 
   constructor(db: pg.Pool, files: FileObjects, config: Config, settings: AgentSettings, onError: (error: unknown) => void) {
     this.db = db;
@@ -436,12 +439,14 @@ export class AgentWorker {
     await this.work;
     this.codex.close();
     this.remoteAgents.close();
+    this.desktopAgents.stop();
   }
 
   async cancel(id: string) {
     const running = this.active.get(id);
     running?.controller.abort();
     this.browsers.close(id);
+    this.desktopAgents.close(id);
     await this.db.query(`UPDATE agent_runs SET state='cancelled',updated_at=now(),answer=COALESCE($2,answer),tools=COALESCE($3::jsonb,tools),
       stage_bytes=CASE WHEN state='queued' THEN 0 ELSE stage_bytes END WHERE id=$1 AND state IN ('queued','running')`,
     [id, running?.output.answer, running && JSON.stringify(running.output.tools)]);
@@ -459,7 +464,7 @@ export class AgentWorker {
   startCodexLogin() { return this.codex.startLogin(); }
   cancelCodexLogin() { return this.codex.cancelLogin(); }
 
-  async remoteProfile(destination: string | undefined, signal?: AbortSignal) {
+  async remoteProfile(destination: string | undefined, signal?: AbortSignal): Promise<RemoteRunProfile | undefined> {
     if (!destination) return undefined;
     const description = await this.remoteAgents.request<RemoteAgentDescription>(destination, 'describe', {}, { signal });
     return { destination, description };
@@ -542,7 +547,7 @@ export class AgentWorker {
     ) UPDATE agent_runs r SET state='running',updated_at=now() FROM next,
       conversations c LEFT JOIN trial_workspaces t ON t.project_id=c.project_id
       WHERE r.id=next.id AND c.id=r.conversation_id
-      RETURNING ${runFields},c.project_id AS "projectId",c.login,t.expires_at AS "expiresAt",r.stage_bytes::float8 AS "stageBytes",
+      RETURNING ${runFields},r.desktop_agent AS "desktopAgent",c.project_id AS "projectId",c.login,t.expires_at AS "expiresAt",r.stage_bytes::float8 AS "stageBytes",
         r.requested_model AS "requestedModel",r.requested_codex_preferences AS "requestedCodexPreferences",
         r.requested_acp_effort AS "requestedAcpEffort",r.supersedes_run_id AS "supersedesRunId",
         r.requested_connection AS "requestedConnection",c.pi_session AS "piSession",c.pi_connection AS "piConnection",
@@ -581,11 +586,14 @@ export class AgentWorker {
       signal.throwIfAborted();
       const project = await requireProject(this.db, item.projectId, item.login, 'owner');
       const versioned = projectUsesVersions(project);
-      const remote = await this.remoteProfile(remoteAgentDestination(this.config, project.location), signal);
+      if (item.desktopAgent !== projectRunsOnDesktop(project)) throw desktopAgentUnavailable();
+      const remote = item.desktopAgent ? await this.desktopAgents.get(item.id, item).profile()
+        : await this.remoteProfile(remoteAgentDestination(this.config, project.location), signal);
+      const transport = remote?.transport ?? this.remoteAgents;
       const permissionMode = item.imageTask ? undefined : executionPermission(this.config, item.login, item.runner, item.permissionMode, remote);
       const projectDirectory = permissionMode ? projectExecutionPath(project.location, this.config.localMode) : undefined;
       const canGenerate = remote ? Boolean(remote.description.localImage?.available || remote.description.codexImage && remote.description.codex.available) : workspaceCanGenerate;
-      const imageHost = remote && remoteImageService(this.remoteAgents, remote.destination);
+      const imageHost = remote && remoteImageService(transport, remote.destination);
       const stage = await AgentStage.prepare(this.directory(item.id), item.references, this.files, this.config.trial ? item.stageBytes : undefined,
         async id => this.readCandidate(await getRun(this.db, item.projectId, item.login, id)),
         ref => readRunAttachment(this.db, item.id, ref));
@@ -678,7 +686,7 @@ export class AgentWorker {
           ? acpSource.sessionId : undefined;
         if (remote) {
           const transcript = model ? reusedTranscript() : null;
-          const result = await this.remoteAgents.request<RemoteTurn>(remote.destination, 'turn', {
+          const result = await transport.request<RemoteTurn>(remote.destination, 'turn', {
             runner: !remote.description.builtinModels && isBuiltinRunner(item.runner) && item.builtinModel === 'pi-local' ? 'pi-local' : item.runner,
             builtinModel: item.builtinModel, builtinLevel: item.builtinLevel, conversationId: item.conversationId, images: await stage.images(),
             tools: tools.map(({ name, label, description, schema }) => ({ name, label, description, schema })),
@@ -784,6 +792,7 @@ export class AgentWorker {
     } finally {
       running.approvals.close();
       this.browsers.close(item.id);
+      this.desktopAgents.close(item.id);
       if (progressTimer) { clearTimeout(progressTimer); publish(); }
       await pending;
       await rm(join(this.directory(item.id), 'pi-session.jsonl'), { force: true }).catch(this.onError);

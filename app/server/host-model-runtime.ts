@@ -8,7 +8,7 @@ import type { Config } from './config.ts';
 import { generateLocally } from './image-task.ts';
 import type { HostImageService } from './image-task.ts';
 import { classify, imagePromptInEnglish } from './model.ts';
-import type { RemoteAgentTransport } from './remote-agent-transport.ts';
+import type { AgentHostTransport } from './remote-agent-transport.ts';
 import { audioEmbedding, audioQueryText, embeds } from './semantic-search.ts';
 import type { EmbeddingRuntime, SemanticModel } from './semantic-search.ts';
 
@@ -66,7 +66,7 @@ export async function runHostModel(config: Config, settings: AgentSettings, inpu
   }
 }
 
-export function remoteEmbeddings(transport: RemoteAgentTransport, host: string, model: SemanticModel): EmbeddingRuntime {
+export function remoteEmbeddings(transport: AgentHostTransport, host: string, model: SemanticModel): EmbeddingRuntime {
   const identity = semanticIdentity(model);
   return { identity: [host, model.url, model.model, model.audioUrl],
     embed: inputs => transport.request(host, 'model', { op: 'embed', model: identity, inputs }),
@@ -75,7 +75,7 @@ export function remoteEmbeddings(transport: RemoteAgentTransport, host: string, 
     translate: text => transport.request(host, 'model', { op: 'translate', text, image: false }) };
 }
 
-export function remoteImageService(transport: RemoteAgentTransport, host: string): HostImageService {
+export function remoteImageService(transport: AgentHostTransport, host: string): HostImageService {
   return {
     async generate(backend, mode, prompt, reference, signal, style) {
       const result = await transport.request<{ bytes: string; model: string; revision?: string; seed?: number; providerRef?: string }>(
