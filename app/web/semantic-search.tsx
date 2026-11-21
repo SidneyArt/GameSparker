@@ -96,7 +96,6 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
   image?: SearchImage; onImage(value?: SearchImage): void;
   inputRef: Ref<HTMLInputElement>;
 }) {
-  const picker = useRef<HTMLInputElement>(null);
   const request = useRef(0);
   const dragDepth = useRef(0);
   const composing = useRef(false);
@@ -152,8 +151,6 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
         <Icon name="semantic" /><span className="semantic-toggle-label">AI 模式</span>
         {hoverPulse && <SearchEdgePulse className="search-edge-pulse search-edge-hover" single />}
       </button>
-      {semantic && <button type="button" className="search-image-pick" title="添加参考图" aria-label="添加参考图"
-        onClick={() => picker.current?.click()}><Icon name="plus" /></button>}
       {image && semantic && <button type="button" title={image.name} aria-label="移除搜索图片" className="search-image-clear" onClick={() => {
         request.current++; setError(''); onImage();
       }}><img src={image.dataUrl} alt="" /><Icon name="close" /></button>}
@@ -190,7 +187,6 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
       {semantic && <SearchEdgePulse className="search-edge-pulse search-edge-activation" />}
       <SearchEdgePulse className="search-edge-pulse search-edge-progress" />
     </div>
-    <input type="file" ref={picker} accept="image/png,image/jpeg,image/webp" hidden onChange={event => { select(event.target.files?.[0]); event.target.value = ''; }} />
     {dragging && <span className="search-drop-hint" aria-hidden="true">松开图片以搜索相似资源</span>}
     {error && <p className="search-attachment-error error" role="alert">{error}</p>}
   </div>;
