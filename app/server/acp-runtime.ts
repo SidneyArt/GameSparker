@@ -10,6 +10,7 @@ import type { TurnSink, workspaceTools } from './agent-tools.ts';
 import type { AgentSettings } from './agent-settings.ts';
 import { TurnMeasurements } from './agent-metrics.ts';
 import { AppError } from './config.ts';
+import { installedDeepSeek } from './deepseek-desktop.ts';
 import { RpcError, StdioRpc } from './codex-rpc.ts';
 import { startAcpTools, workspaceMcpName } from './acp-tools.ts';
 
@@ -26,9 +27,23 @@ const providerVariables: Record<AcpRunner, RegExp> = {
 };
 const windows = process.platform === 'win32';
 
-async function launch(runner: AcpRunner, directory: string, permissionMode?: AgentPermissionMode, deepseekKey?: string) {
+async function launch(runner: AcpRunner, directory: string, permissionMode?: AgentPermissionMode, deepseekKey?: string, desktop = false) {
   const { bin, variable, pkg } = programs[runner];
   const override = process.env[variable];
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => runtimeVariables.test(key) || providerVariables[runner].test(key)));
+  const bypass = [env.NO_PROXY ?? env.no_proxy, '127.0.0.1', 'localhost'].filter(Boolean).join(',');
+  env.NO_PROXY = bypass; env.no_proxy = bypass;
+  if (runner === 'deepseek-harness') {
+    if (permissionMode) env.DSH_PERMISSION_MODE = permissionMode === 'full-access' ? 'danger-full-access' : 'workspace-write';
+    if (desktop && !override && !process.env.GAMESPARKER_DSH_PROFILE) {
+      const installed = await installedDeepSeek();
+      if (installed) {
+        const rpc = new StdioRpc(installed.command, installed.args, directory, { ...env, ELECTRON_RUN_AS_NODE: '1' }, runnerNames[runner], '2.0');
+        return { rpc, model: installed.model };
+      }
+    }
+    if (deepseekKey) env.DEEPSEEK_API_KEY = deepseekKey;
+  }
   const toolHome = join(homedir(), '.local', 'share', 'gamesparker', 'agent-clis');
   const npmRoots = [join(toolHome, 'node_modules')];
   if (process.env.APPDATA) npmRoots.push(join(process.env.APPDATA, 'npm', 'node_modules'));
@@ -45,10 +60,7 @@ async function launch(runner: AcpRunner, directory: string, permissionMode?: Age
   const filename = candidates.find((_value, index) => verified[index]);
   if (!filename) throw new AppError(503, `执行主机上找不到 ${bin}。请安装程序或设置 ${variable}。`);
   const fromNode = /\.[cm]?js$/i.test(filename);
-  // The external programs use their own native configuration and credentials.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => runtimeVariables.test(key) || providerVariables[runner].test(key)));
-  const bypass = [env.NO_PROXY ?? env.no_proxy, '127.0.0.1', 'localhost'].filter(Boolean).join(',');
-  env.NO_PROXY = bypass; env.no_proxy = bypass;
+  if (fromNode && process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
   let args: string[] = [];
   if (runner === 'opencode') {
     args = ['acp'];
@@ -58,11 +70,9 @@ async function launch(runner: AcpRunner, directory: string, permissionMode?: Age
     const profile = process.env.GAMESPARKER_DSH_PROFILE || 'acp';
     if (!/^[\w-]{1,80}$/.test(profile)) throw new AppError(503, 'DeepSeek Harness 的 ACP profile 名称无效。');
     args = ['--profile', profile];
-    if (permissionMode) env.DSH_PERMISSION_MODE = permissionMode === 'full-access' ? 'danger-full-access' : 'workspace-write';
-    if (deepseekKey) env.DEEPSEEK_API_KEY = deepseekKey;
   }
-  return new StdioRpc(fromNode ? process.execPath : filename, fromNode ? [filename, ...args] : args,
-    directory, env, runnerNames[runner], '2.0');
+  return { rpc: new StdioRpc(fromNode ? process.execPath : filename, fromNode ? [filename, ...args] : args,
+    directory, env, runnerNames[runner], '2.0'), model: undefined };
 }
 
 type Initialize = {
@@ -118,13 +128,33 @@ function catalog(session: Session) {
     reasoning: effort ? { options: choices(effort), current: effort.currentValue } : undefined };
 }
 
+async function selectModel(rpc: StdioRpc, session: Session, model: string | null | undefined, explicit: boolean, signal: AbortSignal) {
+  if (!model) return session;
+  const current = catalog(session);
+  if (model === current.model) return session;
+  if (!current.models.some(item => item.id === model)) {
+    if (explicit) throw new AppError(400, '所选模型已不可用，请重新选择。');
+    return session;
+  }
+  const field = option(session, 'model');
+  if (field) {
+    const updated = await rpc.request<Session>('session/set_config_option', { sessionId: session.sessionId, configId: field.id, value: model }, signal);
+    return { ...session, configOptions: updated.configOptions ?? session.configOptions?.map(item => item === field ? { ...item, currentValue: model } : item) };
+  }
+  await rpc.request('session/set_model', { sessionId: session.sessionId, modelId: model }, signal);
+  return { ...session, models: { ...session.models, currentModelId: model } };
+}
+
 function isAuthError(cause: unknown) {
   return cause instanceof RpcError && /auth(?:entication|orization)|log[ -]?in|credential|API.key|unauthorized|\b401\b/i.test(cause.message);
 }
 
-function statusError(runner: AcpRunner, cause: unknown, probing = false) {
+function statusError(runner: AcpRunner, cause: unknown, probing = false, desktop = false) {
   if (cause instanceof AppError) return cause;
   if (runner === 'deepseek-harness' && cause instanceof RpcError) {
+    if (desktop && isAuthError(cause)) {
+      return new AppError(503, '请在本机 DeepSeek Harness 检查账号登录和所选模型的凭据。');
+    }
     if (/no API key|missing API key|API key.*(?:required|not configured)|no credentials/i.test(cause.message)) {
       return new AppError(503, '此执行主机缺少 DeepSeek API 密钥。请在「主机管理 → 智能体供应商 → DeepSeek Harness」配置。');
     }
@@ -154,10 +184,12 @@ export class AcpRuntime {
   private readonly root: string;
 
   private readonly deepseekKey: () => string | undefined;
+  private readonly desktop: boolean;
 
-  constructor(root: string, deepseekKey: () => string | undefined = () => undefined) {
+  constructor(root: string, deepseekKey: () => string | undefined = () => undefined, desktop = false) {
     this.root = root;
     this.deepseekKey = deepseekKey;
+    this.desktop = desktop;
   }
 
   async capabilities(settings: AgentSettings) {
@@ -183,15 +215,16 @@ export class AcpRuntime {
       const cwd = join(this.root, 'acp-check', runner);
       await mkdir(cwd, { recursive: true, mode: 0o700 });
       const signal = AbortSignal.timeout(testModel ? 25_000 : 16_000);
-      rpc = await launch(runner, cwd, undefined, runner === 'deepseek-harness' ? this.deepseekKey() : undefined);
+      const started = await launch(runner, cwd, undefined, runner === 'deepseek-harness' ? this.deepseekKey() : undefined, this.desktop);
+      rpc = started.rpc;
       const info = await initialize(rpc, signal);
       version = info.agentInfo?.version;
       const capabilities = info.agentCapabilities;
-      const session = await rpc.request<Session>('session/new', { cwd, mcpServers: [] }, signal);
+      let session = await rpc.request<Session>('session/new', { cwd, mcpServers: [] }, signal);
       if (!session?.sessionId) throw new AppError(502, '智能体未返回会话编号。');
-      const result = catalog(session);
       let received = false;
       try {
+        session = await selectModel(rpc, session, started.model, false, signal);
         if (testModel) {
           rpc.handle = async method => {
             if (method === 'session/request_permission') return { outcome: { outcome: 'cancelled' } };
@@ -216,10 +249,10 @@ export class AcpRuntime {
           await rpc.request('session/delete', { sessionId: session.sessionId }, AbortSignal.timeout(1800)).catch(() => {});
         }
       }
-      return { available: true, detail: testModel ? '已收到模型回复。' : '已建立 ACP 会话。', version, ...result,
+      return { available: true, detail: testModel ? '已收到模型回复。' : '已建立 ACP 会话。', version, ...catalog(session),
         input: capabilities?.promptCapabilities?.image ? ['text', 'image'] : ['text'] };
     } catch (cause) {
-      return { available: false, version, detail: statusError(runner, cause, true).message };
+      return { available: false, version, detail: statusError(runner, cause, true, this.desktop).message };
     } finally { rpc?.close(); }
   }
 
@@ -230,7 +263,7 @@ export class AcpRuntime {
     const { signal, sink, tools, permissionMode } = options;
     const cwd = await agentWorkingDirectory(join(this.root, 'acp-sessions', options.conversationId, runner), permissionMode ? options.projectDirectory : undefined);
     signal.throwIfAborted();
-    const rpc = await launch(runner, cwd, permissionMode, runner === 'deepseek-harness' ? this.deepseekKey() : undefined);
+    const { rpc, model: inheritedModel } = await launch(runner, cwd, permissionMode, runner === 'deepseek-harness' ? this.deepseekKey() : undefined, this.desktop);
     const timing = new TurnMeasurements();
     let bridge: Awaited<ReturnType<typeof startAcpTools>> | undefined;
     let sessionId: string | undefined;
@@ -261,14 +294,7 @@ export class AcpRuntime {
       session ??= await rpc.request<Session>('session/new', params, startup);
       sessionId = session.sessionId;
       if (!sessionId) throw new AppError(502, '智能体未返回会话编号。');
-      if (options.model && options.model !== catalog(session).model) {
-        if (!catalog(session).models.some(item => item.id === options.model)) throw new AppError(400, '所选模型已不可用，请重新选择。');
-        const model = option(session, 'model');
-        if (model) {
-          const updated = await rpc.request<Session>('session/set_config_option', { sessionId, configId: model.id, value: options.model }, startup);
-          session = { ...session, configOptions: updated.configOptions ?? session.configOptions };
-        } else await rpc.request('session/set_model', { sessionId, modelId: options.model }, startup);
-      }
+      session = await selectModel(rpc, session, options.model ?? inheritedModel, Boolean(options.model), startup);
       if (options.effort) {
         const effort = option(session, 'effort');
         if (!effort || !choices(effort).some(item => item.id === options.effort)) throw new AppError(400, '所选推理档位已变更，请重新选择。');
@@ -339,7 +365,7 @@ export class AcpRuntime {
       return { sessionId, model: selection.models.find(model => model.id === chosen)?.name ?? chosen ?? null, metrics: timing.snapshot(context) };
     } catch (cause) {
       signal.throwIfAborted();
-      throw statusError(runner, cause);
+      throw statusError(runner, cause, false, this.desktop);
     } finally {
       signal.removeEventListener('abort', notifyCancel);
       if (sessionId && closeSession && !rpc.closed) {

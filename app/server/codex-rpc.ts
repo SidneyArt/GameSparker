@@ -6,9 +6,9 @@ type Message = { id?: number | string; method?: string; params?: unknown; result
 type Handler = (method: string, params: unknown) => Promise<unknown>;
 
 export function codexEnvironment() {
-  const allowed = new Set(['HOME', 'USER', 'LOGNAME', 'PATH', 'LANG', 'LC_ALL', 'TMPDIR', 'CODEX_HOME', 'XDG_CONFIG_HOME',
-    'XDG_RUNTIME_DIR', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'SystemRoot', 'USERPROFILE', 'TEMP']);
-  return Object.fromEntries(Object.entries(process.env).filter(([key]) => allowed.has(key)));
+  const allowed = new Set(['home', 'user', 'logname', 'path', 'lang', 'lc_all', 'tmpdir', 'codex_home', 'xdg_config_home',
+    'xdg_runtime_dir', 'ssl_cert_file', 'ssl_cert_dir', 'systemroot', 'userprofile', 'temp', 'tmp', 'appdata', 'localappdata', 'comspec']);
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => allowed.has(key.toLowerCase())));
 }
 
 export class RpcError extends Error {

@@ -1,4 +1,16 @@
+import { desktop } from './desktop.ts';
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const localSettings = '/hosts/local/agent-settings/';
+  if (path === '/hosts/local/capabilities' || path.startsWith(localSettings)) {
+    init?.signal?.throwIfAborted();
+    const agent = desktop?.agent;
+    if (!agent) throw new Error('请在新版 Windows 客户端中管理本机 Agent。');
+    const result = path === '/hosts/local/capabilities' ? await agent.capabilities() : await agent.settings(init?.method ?? 'GET',
+      path.slice(localSettings.length - 1), typeof init?.body === 'string' ? JSON.parse(init.body) : undefined);
+    init?.signal?.throwIfAborted();
+    return result as T;
+  }
   const response = await fetch('/api' + path, init);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error ?? `请求失败（${response.status}）`, { cause: response.status });

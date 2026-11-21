@@ -6,6 +6,7 @@ import { AppError } from './config.ts';
 import type { Config } from './config.ts';
 import { connectionRevision, type AgentSettings } from './agent-settings.ts';
 import { listModels, ModelListingUnsupported } from './model.ts';
+import type { AgentHostTransport } from './remote-agent-transport.ts';
 
 export interface RemoteModel {
   id?: string;
@@ -34,6 +35,7 @@ export interface RemoteAgentDescription {
 export interface RemoteRunProfile {
   destination: string;
   description: RemoteAgentDescription;
+  transport?: AgentHostTransport;
 }
 
 export function hostAgentDestination(config: Config, hostId: string) {
@@ -79,14 +81,15 @@ export function remoteAgentRevision(profile: RemoteRunProfile, runner: Runner, s
   return createHash('sha256').update(JSON.stringify(['ssh', profile.destination, runner, model?.revision])).digest('hex');
 }
 
-export function remoteAgentCapabilities(description?: RemoteAgentDescription, failure?: string): Capabilities {
+export function remoteAgentCapabilities(description?: RemoteAgentDescription, failure?: string, local = false): Capabilities {
+  const host = local ? '本机' : '远程主机';
   const disabled = (runner: Runner) => description?.disabledProviders?.includes(runner)
     ? { available: false, disabledByHost: true, detail: '此主机已停用该 Agent。' } : {};
   const model = (runner: BuiltinRunner) => {
     const connection = description?.[runner];
     const available = runner === 'pi' && description?.builtinModels ? description.builtinModels.some(item => item.available) : Boolean(connection?.available);
     return { available, model: connection?.model, defaultBuiltinModel: connection?.id,
-      detail: failure ?? (available ? '远程模型可用' : '远程主机的语言模型未就绪'), ...disabled(runner) };
+      detail: failure ?? (available ? host + '模型可用' : host + '的语言模型未就绪'), ...disabled(runner) };
   };
   const codex = description?.codex;
   return {
@@ -95,7 +98,7 @@ export function remoteAgentCapabilities(description?: RemoteAgentDescription, fa
     acp: description?.acp ?? (failure ? Object.fromEntries(acpRunners.map(id => [id, { available: false, detail: failure }])) : undefined),
     pi: model('pi'), 'pi-local': model('pi-local'),
     codex: { available: Boolean(codex?.available), model: codex?.model, models: codex?.models,
-      detail: failure ?? (codex?.available ? '远程 Codex 已连接' : '远程主机的 Codex 未就绪'), ...disabled('codex') },
+      detail: failure ?? (codex?.available ? host + '的 Codex 已连接' : host + '的 Codex 未就绪'), ...disabled('codex') },
     codexImage: { available: Boolean(codex?.available && description?.codexImage),
       detail: description?.codexImage ? '使用主机的 Codex Image' : '主机已关闭 Codex Image' },
     localImage: { available: Boolean(description?.localImage?.available), model: description?.localImage?.model,

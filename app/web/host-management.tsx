@@ -106,7 +106,8 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
   const [page, setPage] = useState(initialPage);
   const [section, setSection] = useState<AppSettingsSection | undefined>(initialSection ?? (initialPage ? undefined : 'hosts'));
   const selected = (page && findProjectHost(hosts, page.hostId)) ?? hosts[0];
-  const runtimeHost = selected?.host?.kind === 'ssh' ? selected : findProjectHost(hosts, 'service');
+  const localAgent = selected?.host?.kind === 'local' && page?.section !== 'services';
+  const runtimeHost = localAgent || selected?.host?.kind === 'ssh' ? selected : findProjectHost(hosts, 'service');
   const runtime = runtimeHost?.name ?? location.host;
   const runtimeId = runtimeHost?.id ?? 'service';
   const address = selected?.host?.kind === 'local' ? '本机文件系统' : selected?.host?.destination ?? location.host;
@@ -182,7 +183,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       <div className="settings-content">
       <header className="settings-page-heading">
         <h2 id={titleId}>{title}</h2>
-        {modelPage && <div className="host-settings-runtime"><Icon name="hosts" /><span>执行主机</span>
+        {modelPage && <div className="host-settings-runtime"><Icon name={localAgent ? 'monitor' : 'hosts'} /><span>执行主机</span>
           <strong className="truncate" title={runtime}>{runtime}</strong></div>}
       </header>
     {section === 'notifications' ? <NotificationSettings /> : section === 'appearance' ? <div className="settings-group">
@@ -218,7 +219,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
           <dl className="host-facts">
             <div><dt>连接方式</dt><dd>{selected.host?.kind === 'ssh' ? 'SSH' : selected.host ? '本机目录' : '工作区连接'}</dd></div>
             <div><dt>{selected.host?.kind === 'local' ? '文件位置' : '地址'}</dt><dd>{address}</dd></div>
-            <div><dt>模型执行主机</dt><dd>{runtime}</dd></div>
+            <div><dt>Agent 执行主机</dt><dd>{runtime}</dd></div>
             <div><dt>工程</dt><dd>{selected.projectCount}</dd></div>
           </dl>
           {selected.host?.kind === 'ssh' && <><CheckFeedback result={checks[selected.id]} destination={selected.host.destination} /><div className="host-manager-actions">

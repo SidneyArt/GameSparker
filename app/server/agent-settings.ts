@@ -268,7 +268,8 @@ export class AgentSettings {
 
   providerEnabled(runner: Runner) {
     if (runner === 'codex') return this.config.codexChat && !this.saved.disabledProviders?.includes('codex');
-    if (isAcpRunner(runner)) return !this.config.trial && !this.config.localOnly && this.saved.acpEnabled?.[runner] === true;
+    if (isAcpRunner(runner)) return !this.config.trial && !this.config.localOnly &&
+      (this.saved.acpEnabled?.[runner] ?? (this.config.desktopAgent && runner === 'deepseek-harness'));
     if (!this.builtinEnabled()) return false;
     if (runner === 'pi-local') return !this.saved.disabledProviders?.includes('pi-local')
       && this.entries().find(provider => provider.id === 'pi-local')?.enabled !== false;

@@ -14,6 +14,16 @@ if (workspacePage) ipcRenderer.on('desktop:browser-event', (_event, data) => {
   for (const listener of browserListeners) listener(data);
 });
 if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
+  agent: {
+    capabilities: () => ipcRenderer.invoke('desktop:agent:capabilities'),
+    settings: (verb, path, body) => verb === 'GET' || navigator.userActivation.isActive
+      ? ipcRenderer.invoke('desktop:agent:settings', verb, path, body)
+      : Promise.reject(new Error('请在本机主机设置里操作。')),
+    prepare: (projectId, runId, selection) => navigator.userActivation.isActive
+      ? ipcRenderer.invoke('desktop:agent:prepare', projectId, runId, selection)
+      : Promise.reject(new Error('请从当前会话发送本机 Agent 消息。')),
+    release: runId => ipcRenderer.invoke('desktop:agent:release', runId),
+  },
   browser: {
     navigate: (id, target, agent) => browser('navigate', id, target, agent),
     control: (id, command) => browser('control', id, command),

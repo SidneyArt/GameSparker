@@ -2,21 +2,26 @@ import { spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
+import type { Readable, Writable } from 'node:stream';
 import { AppError } from './config.ts';
 
-type Method = 'settings' | 'describe' | 'turn' | 'model';
+export type AgentHostMethod = 'settings' | 'describe' | 'turn' | 'model';
 type TransportEvent = 'text' | 'tool' | 'thread';
 type TransportCall = 'tool' | 'validation' | 'candidate' | 'approval';
 type Launch = (args: string[]) => ChildProcessWithoutNullStreams;
 
-interface RequestOptions {
+export interface AgentHostRequestOptions {
   signal?: AbortSignal;
   onEvent?: (event: TransportEvent, value: unknown) => void | Promise<void>;
   onCall?: (call: TransportCall, name: string | undefined, value: unknown) => Promise<unknown>;
 }
 
+export interface AgentHostTransport {
+  request<T>(destination: string, method: AgentHostMethod, params: unknown, options?: AgentHostRequestOptions): Promise<T>;
+}
+
 interface Pending {
-  options: RequestOptions;
+  options: AgentHostRequestOptions;
   reply: PromiseWithResolvers<unknown>;
   work: Promise<void>;
   callIds: Set<string>;
@@ -86,9 +91,10 @@ function callbackError(error: unknown) {
   return { status: 500, message: '工作区无法处理该远程工具调用。' };
 }
 
-class Connection {
-  private readonly child: ChildProcessWithoutNullStreams;
+export class AgentHostConnection {
+  private readonly input: Writable;
   private readonly onClosed: () => void;
+  private readonly disconnect: () => AppError;
   private readonly pending = new Map<string, Pending>();
   private parts: Buffer[] = [];
   private frameBytes = 0;
@@ -97,29 +103,26 @@ class Connection {
   private idle?: ReturnType<typeof setTimeout>;
   closed = false;
 
-  constructor(child: ChildProcessWithoutNullStreams, onClosed: () => void) {
-    this.child = child;
+  constructor(input: Writable, output: Readable, onClosed: () => void, disconnect = connectionError) {
+    this.input = input;
     this.onClosed = onClosed;
-    child.stderr.resume();
-    child.stdout.on('data', (chunk: Buffer) => this.consume(chunk));
-    child.stdout.once('end', () => this.close(connectionError()));
-    child.stdout.on('error', () => this.close(connectionError()));
-    child.stdin.on('error', () => this.close(connectionError()));
-    child.once('exit', () => this.close(connectionError()));
-    child.once('error', (error: NodeJS.ErrnoException) => this.close(error.code === 'ENOENT'
-      ? new AppError(503, '协调服务未找到 OpenSSH 客户端。') : connectionError()));
+    this.disconnect = disconnect;
+    output.on('data', (chunk: Buffer) => this.consume(chunk));
+    output.once('end', () => this.close());
+    output.on('error', () => this.close());
+    input.on('error', () => this.close());
   }
 
-  async request<T>(method: Method, params: unknown, options: RequestOptions): Promise<T> {
+  async request<T>(method: AgentHostMethod, params: unknown, options: AgentHostRequestOptions = {}): Promise<T> {
     options.signal?.throwIfAborted();
-    if (this.closed) throw connectionError();
+    if (this.closed) throw this.disconnect();
     clearTimeout(this.idle);
     const id = randomUUID();
     const reply = Promise.withResolvers<unknown>();
     const cancel = (reason: unknown) => {
       if (!this.finish(id, reason)) return;
       try { this.send({ cancel: id }); }
-      catch { this.close(connectionError()); }
+      catch { this.close(); }
     };
     const abort = () => cancel(options.signal?.reason);
     const timeout = setTimeout(() => cancel(new AppError(504, '远程 Agent 请求超时。')), method === 'turn' || method === 'model' ? 390_000 : 45_000);
@@ -144,22 +147,22 @@ class Connection {
     if (error === undefined) request.reply.resolve(result);
     else request.reply.reject(error);
     if (!this.pending.size && !this.closed) {
-      this.idle = setTimeout(() => this.close(connectionError()), idleTimeout);
+      this.idle = setTimeout(() => this.close(), idleTimeout);
       this.idle.unref();
     }
     return true;
   }
 
   private send(value: object) {
-    if (this.closed || this.child.stdin.destroyed) throw connectionError();
+    if (this.closed || this.input.destroyed) throw this.disconnect();
     const wire = JSON.stringify(value) + '\n';
     const bytes = Buffer.byteLength(wire);
     if (bytes > maxFrameBytes) throw new AppError(413, '远程 Agent 请求超出大小限制。');
-    if (this.child.stdin.writableLength + bytes > maxQueuedBytes) {
+    if (this.input.writableLength + bytes > maxQueuedBytes) {
       this.close(new AppError(503, '远程 Agent 连接暂时繁忙。'));
-      throw connectionError();
+      throw this.disconnect();
     }
-    this.child.stdin.write(wire);
+    this.input.write(wire);
   }
 
   private consume(chunk: Buffer) {
@@ -194,7 +197,7 @@ class Connection {
     }).catch(error => {
       if (!this.finish(id, error ?? protocolError())) return;
       try { this.send({ cancel: id }); }
-      catch { this.close(connectionError()); }
+      catch { this.close(); }
     }).finally(() => {
       this.queuedBytes -= bytes;
       this.queuedFrames--;
@@ -244,7 +247,7 @@ class Connection {
     this.enqueue(id, request, bytes, () => request.options.onEvent?.(event, message.value));
   }
 
-  close(error: AppError) {
+  close(error = this.disconnect()) {
     if (this.closed) return;
     this.closed = true;
     clearTimeout(this.idle);
@@ -252,22 +255,34 @@ class Connection {
     this.frameBytes = 0;
     for (const id of this.pending.keys()) this.finish(id, error);
     this.onClosed();
-    this.child.stdin.destroy();
-    if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill();
   }
+}
+
+export function connectAgentProcess(child: ChildProcessWithoutNullStreams, onClosed: () => void,
+  disconnect = connectionError, notFound = '协调服务未找到 OpenSSH 客户端。') {
+  const connection = new AgentHostConnection(child.stdin, child.stdout, () => {
+    onClosed();
+    child.stdin.destroy();
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+  }, disconnect);
+  child.stderr.resume();
+  child.once('exit', () => connection.close());
+  child.once('error', (error: NodeJS.ErrnoException) => connection.close(error.code === 'ENOENT'
+    ? new AppError(503, notFound) : disconnect()));
+  return connection;
 }
 
 const launchSsh: Launch = args => spawn('ssh', args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
 
-export class RemoteAgentTransport {
+export class RemoteAgentTransport implements AgentHostTransport {
   private readonly launch: Launch;
-  private readonly connections = new Map<string, Connection>();
+  private readonly connections = new Map<string, AgentHostConnection>();
   private active = 0;
   private closed = false;
 
   constructor(launch: Launch = launchSsh) { this.launch = launch; }
 
-  async request<T>(destination: string, method: Method, params: unknown, options: RequestOptions = {}): Promise<T> {
+  async request<T>(destination: string, method: AgentHostMethod, params: unknown, options: AgentHostRequestOptions = {}): Promise<T> {
     options.signal?.throwIfAborted();
     if (this.closed) throw closedError();
     if (method !== 'settings' && method !== 'describe' && method !== 'turn' && method !== 'model') throw new AppError(400, '远程 Agent 操作无效。');
@@ -279,7 +294,7 @@ export class RemoteAgentTransport {
       let child;
       try { child = this.launch(args); }
       catch { throw connectionError(); }
-      connection = new Connection(child, () => this.connections.delete(key));
+      connection = connectAgentProcess(child, () => this.connections.delete(key));
       this.connections.set(key, connection);
     }
     this.active++;

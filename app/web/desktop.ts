@@ -1,4 +1,4 @@
-import type { ProjectHost, ProjectLocation } from '../shared/contracts.ts';
+import type { AgentPermissionMode, Capabilities, ProjectHost, ProjectLocation, Runner } from '../shared/contracts.ts';
 import type { BrowserAnswer, BrowserCommand, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
 export type { BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
 
@@ -71,9 +71,21 @@ export interface ProjectDirectoryBridge {
   svn(projectId: string, action: SvnAction, argument?: string): Promise<{ output: string }>;
 }
 
+export interface DesktopAgentSelection {
+  runner: Runner;
+  permissionMode: AgentPermissionMode;
+  image?: 'local' | 'codex';
+}
+
 declare global {
   interface Window {
     gameSparkerDesktop?: {
+      agent?: {
+        capabilities(): Promise<Capabilities>;
+        settings(verb: string, path: string, body?: unknown): Promise<unknown>;
+        prepare(projectId: string, runId: string, selection: DesktopAgentSelection): Promise<string>;
+        release(runId: string): Promise<void>;
+      };
       browser?: DesktopBrowser;
       notifications?: {
         permission(): Promise<NotificationPermission | 'unsupported'>;
@@ -98,4 +110,4 @@ declare global {
   }
 }
 
-export const desktop = window.gameSparkerDesktop;
+export const desktop = typeof window === 'undefined' ? undefined : window.gameSparkerDesktop;

@@ -39,7 +39,7 @@ DATABASE_URL=postgresql://user:password@127.0.0.1:5432/gamesparker
 
 从左下角「主机管理」选择主机，点击齿轮进入设置。「智能体供应商」中展开「GameSparker Agent」可添加多个模型供应商，为每个供应商填写 API 地址、密钥并添加模型。在会话中选择「GameSparker Agent」，再从模型菜单选择具体模型。Codex 有独立的账号和模型列表。「服务模型」可配置图片标签、图像生成与编辑、语义搜索，以及视频、3D、配音、音效和音乐。各类生成服务可单独选择默认供应商并手动测试。
 
-本机目录工程从桌面设备读取素材，模型在工作区后端所在的主机运行。本机的「概览」显示实际执行主机，点击「智能体供应商」会打开它的配置。SSH 工程使用目标主机的配置。后端与某个 SSH 连接使用同一运行账号时，可通过 `GAMESPARKER_NATIVE_AGENT_HOSTS` 声明对应别名，主机列表和工程筛选会将它们合并。已有的两组内置模型配置会在同一个 Agent 下显示。
+本机目录工程的 Agent 由绑定目录的 Windows 客户端启动，并使用该设备的账号和模型配置。「主机管理 → 本机 → 智能体供应商」可以查看和配置本机的接入。会话历史由工作区服务保存。SSH 工程使用目标主机的配置。后端与某个 SSH 连接使用同一运行账号时，可通过 `GAMESPARKER_NATIVE_AGENT_HOSTS` 声明对应别名，主机列表和工程筛选会将它们合并。
 
 Claude Code、OpenCode 和 DeepSeek Harness 通过 ACP 接入，并使用执行主机上对应程序的账号和模型。在「主机配置 → 智能体供应商」打开对应开关，展开条目可检测连接和模型列表。然后在会话输入框下方切换 Agent。模型和推理选项来自该程序报告的配置。
 
@@ -50,7 +50,7 @@ npm install --prefix "$HOME/.local/share/gamesparker/agent-clis" --save-exact \
   @agentclientprotocol/claude-agent-acp@0.109.0 opencode-ai@1.19.5 @deepseek-ai/dsh@0.2.2-rc.5
 ```
 
-在需要指定程序时，分别用 `GAMESPARKER_CLAUDE_ACP_BIN`、`GAMESPARKER_OPENCODE_BIN` 和 `GAMESPARKER_DSH_BIN` 填写可执行文件或 Node.js 入口的绝对路径。DeepSeek Harness 默认启动 `acp` profile，可用 `GAMESPARKER_DSH_PROFILE` 指定其他兼容的 profile。连接检测会创建用于发现模型的空会话，聊天时才发送提示。外部智能体使用独立会话目录，通过 MCP 访问本轮引用的资源和 GameSparker 工具。 [Claude ACP](https://github.com/agentclientprotocol/claude-agent-acp) · [OpenCode ACP](https://opencode.ai/docs/cli/acp/) · [DeepSeek Harness ACP](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/acp/acp/README.md)
+本机已安装 DeepSeek Harness 桌面版时，GameSparker 会使用它自带的 ACP 程序，并读取当前 Windows 用户的模型配置。原有账号凭据由 DeepSeek Harness 使用。手动点击「检测连接」会发送一条简短消息验证模型回复。在需要指定程序时，分别用 `GAMESPARKER_CLAUDE_ACP_BIN`、`GAMESPARKER_OPENCODE_BIN` 和 `GAMESPARKER_DSH_BIN` 填写可执行文件或 Node.js 入口的绝对路径。DeepSeek Harness 默认启动 `acp` profile，可用 `GAMESPARKER_DSH_PROFILE` 指定其他兼容的 profile。外部智能体通过 MCP 访问本轮引用的资源和 GameSparker 工具。 [Claude ACP](https://github.com/agentclientprotocol/claude-agent-acp) · [OpenCode ACP](https://opencode.ai/docs/cli/acp/) · [DeepSeek Harness ACP](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/acp/acp/README.md)
 
 本机和 SSH 目录未连接 SVN 时，资产库展示当前文件，编辑后保存到工程目录。首次在桌面打开内置示例并准备好本机目录后，示例也使用这个流程。在目录工程的「版本管理」页连接 SVN 后，可查看工作副本变更、添加路径、拉取更新和提交。资源详情仍可查看 GameSparker 的素材版本。
 

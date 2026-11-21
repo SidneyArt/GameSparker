@@ -88,7 +88,7 @@ async function serve() {
   await settings.load();
   const root = join(config.dataDir, 'remote-agent-sessions');
   const codex = new CodexRuntime(config, root);
-  const acp = new AcpRuntime(root, () => settings.deepseekHarnessKey());
+  const acp = new AcpRuntime(root, () => settings.deepseekHarnessKey(), config.desktopAgent);
   const active = new Map<RequestId, Active>();
   const callbacks = new Map<string, { resolve(value: unknown): void; reject(error: unknown): void }>();
   let turning = false;

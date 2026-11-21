@@ -15,9 +15,11 @@ import { protect, requireProject } from './access.ts';
 import { AgentWorker, createConversation, editLatestRun, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
 import { agentAttachmentsSchema, readRunAttachment } from './agent-attachments.ts';
 import { browserReply } from './agent-browser.ts';
+import { desktopAgentUnavailable } from './desktop-agent.ts';
 import { AgentSettings } from './agent-settings.ts';
 import { hostModelSettings } from './host-model-settings.ts';
 import { describeBuiltinModels, remoteAgentCapabilities, remoteAgentDestination, hostAgentDestination } from './agent-host.ts';
+import type { RemoteRunProfile } from './agent-host.ts';
 import { asepriteImage, asepriteInfo } from './aseprite.ts';
 import { AppError, readConfig } from './config.ts';
 import { openDatabase, transaction } from './database.ts';
@@ -40,8 +42,8 @@ import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { agentPermissionModes, exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, reasoningLevels, runnerIds } from '../shared/contracts.ts';
-import type { AgentProgress, AgentRun, Capabilities, Capability, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
+import { agentPermissionModes, exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
+import type { AgentProgress, AgentRun, Capabilities, Capability, Project, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 
 const defaults = readConfig(process.env);
@@ -197,6 +199,7 @@ async function hostCapabilities(destination?: string): Promise<Capabilities> {
 app.get('/api/projects/:projectId/capabilities', async (request, reply) => {
   const access = await project(request, 'owner');
   reply.header('Cache-Control', 'private, no-store');
+  if (projectRunsOnDesktop(access)) throw desktopAgentUnavailable();
   const destination = remoteAgentDestination(config, access.location);
   const capabilities = await hostCapabilities(destination);
   return { ...capabilities, agentPermissions: !config.localOnly && request.login === config.owner &&
@@ -213,7 +216,9 @@ async function scopedAgentSettings(request: FastifyRequest, reply: import('fasti
   settingsOwner(request);
   reply.header('Cache-Control', 'private, no-store');
   const { projectId, hostId, '*': suffix } = request.params as { projectId?: string; hostId?: string; '*'?: string };
-  const destination = projectId ? remoteAgentDestination(config, (await project(request, 'owner')).location)
+  const selected = projectId ? await project(request, 'owner') : undefined;
+  if (selected && projectRunsOnDesktop(selected)) throw desktopAgentUnavailable();
+  const destination = selected ? remoteAgentDestination(config, selected.location)
     : hostAgentDestination(config, hostId ?? 'service');
   const path = suffix ? '/' + suffix : '';
   const verb = request.method;
@@ -306,7 +311,7 @@ app.get('/api/projects/:projectId/connection', async (request, reply): Promise<P
   // Membership was checked above. Reviewers may poll readiness without receiving the host address or path.
   const location = selected.role === 'owner' ? selected.location
     : (await db.query<{ location: ProjectLocation | null }>('SELECT location FROM projects WHERE id=$1', [selected.id])).rows[0]?.location;
-  if (!location) return { source: 'service', state: 'connected' };
+  if (!location) return { source: selected.localSample ? 'desktop' : 'service', state: 'connected' };
   if (location.host.kind === 'local') return { source: 'desktop', state: 'connected' };
   try {
     await probeHostDirectory(location);
@@ -631,28 +636,65 @@ app.post(conversations + '/:conversationId/fork', async (request, reply) => {
   const input = z.object({ id: identifier, runId: identifier }).parse(request.body);
   return reply.code(201).send(await forkConversation(db, id, request.login, idParam(request, 'conversationId'), input.runId, input.id));
 });
+async function submitAgentRun(request: FastifyRequest, selected: Project,
+  input: { id: string; browserKey?: string; desktopKey?: string }, enqueue: (remote?: RemoteRunProfile) => Promise<AgentRun>) {
+  const id = input.id.toLowerCase();
+  const scope = { projectId: selected.id, login: request.login };
+  const conversationId = idParam(request, 'conversationId').toLowerCase();
+  let client;
+  if (projectRunsOnDesktop(selected)) {
+    if (!input.desktopKey || config.trial) throw desktopAgentUnavailable();
+    client = agents.desktopAgents.get(id, scope, input.desktopKey);
+  }
+  let accepted = false;
+  try {
+    const remote = client ? await client.profile() : await agents.remoteProfile(remoteAgentDestination(config, selected.location));
+    const run = await agents.browsers.withRun(id, { ...scope, conversationId }, input.browserKey, () => enqueue(remote));
+    accepted = run.status === 'queued' || run.status === 'running';
+    if (accepted) client?.accept();
+    return run;
+  } finally { if (!accepted) client?.close(); }
+}
 app.post(conversations + '/:conversationId/runs', { bodyLimit: Math.ceil(maxAgentAttachmentBytes / 3) * 4 + 512 * 1024 }, async (request, reply) => {
-  const { id, location } = await project(request, 'owner');
+  const selected = await project(request, 'owner');
   const candidateReference = z.object({ runId: identifier, annotations: z.array(z.object({ text: text(1000), region: regionSchema })).min(1).max(12) });
   const input = z.object({
     id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional(),
     candidateReference: candidateReference.optional(), markdownSelection: markdownSelection.optional(), attachments: agentAttachmentsSchema.optional(),
-    conversationQuotes: conversationQuotes.optional(), browserKey: identifier.optional(),
+    conversationQuotes: conversationQuotes.optional(), browserKey: identifier.optional(), desktopKey: identifier.optional(),
   }).parse(request.body);
-  const remote = await agents.remoteProfile(remoteAgentDestination(config, location));
   const conversationId = idParam(request, 'conversationId').toLowerCase();
-  return reply.code(202).send(await agents.browsers.withRun(input.id.toLowerCase(), { projectId: id, conversationId, login: request.login },
-    input.imageTask ? undefined : input.browserKey, () => enqueueRun(db, id, request.login, conversationId, input.id, input.prompt,
-      input.references, input.imageTask, config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes, remote)));
+  if (input.imageTask) input.browserKey = undefined;
+  return reply.code(202).send(await submitAgentRun(request, selected, input, remote =>
+    enqueueRun(db, selected.id, request.login, conversationId, input.id, input.prompt, input.references, input.imageTask,
+      config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes, remote)));
 });
 app.post(conversations + '/:conversationId/runs/:runId/edit', async (request, reply) => {
-  const { id, location } = await project(request, 'owner');
-  const input = z.object({ id: identifier, prompt: text(8000), browserKey: identifier.optional() }).parse(request.body);
-  const remote = await agents.remoteProfile(remoteAgentDestination(config, location));
+  const selected = await project(request, 'owner');
+  const input = z.object({ id: identifier, prompt: text(8000), browserKey: identifier.optional(), desktopKey: identifier.optional() }).parse(request.body);
   const conversationId = idParam(request, 'conversationId').toLowerCase();
-  return reply.code(202).send(await agents.browsers.withRun(input.id.toLowerCase(), { projectId: id, conversationId, login: request.login },
-    input.browserKey, () => editLatestRun(db, id, request.login, conversationId, idParam(request, 'runId').toLowerCase(),
+  return reply.code(202).send(await submitAgentRun(request, selected, input, remote =>
+    editLatestRun(db, selected.id, request.login, conversationId, idParam(request, 'runId').toLowerCase(),
       input.id.toLowerCase(), input.prompt, config, agentSettings, remote)));
+});
+const desktopRunPath = '/api/projects/:projectId/desktop-agent/:runId';
+app.get(desktopRunPath, async (request, reply) => {
+  const selected = await project(request, 'owner');
+  if (config.trial || !projectRunsOnDesktop(selected)) throw desktopAgentUnavailable();
+  const id = idParam(request, 'runId').toLowerCase();
+  const key = identifier.parse(request.headers['x-gamesparker-agent-key']);
+  const device = z.string().regex(/^[a-f0-9]{64}$/).parse(request.headers['x-gamesparker-agent-device']);
+  const channel = agents.desktopAgents.open(id, { projectId: selected.id, login: request.login }, key, device);
+  reply.raw.once('close', () => channel.close());
+  return reply.header('Cache-Control', 'private, no-store').type('application/x-ndjson').send(channel.packets);
+});
+app.post(desktopRunPath, { bodyLimit: 256 * 1024 }, async (request, reply) => {
+  const projectId = idParam(request, 'projectId').toLowerCase();
+  const runId = idParam(request, 'runId').toLowerCase();
+  const key = identifier.parse(request.headers['x-gamesparker-agent-key']);
+  if (!Buffer.isBuffer(request.body) || request.body.length > 256 * 1024) throw new AppError(400, '本机 Agent 响应格式无效。');
+  agents.desktopAgents.get(runId, { projectId, login: request.login }, key).receive(request.body);
+  return reply.code(204).send();
 });
 const runPath = '/api/projects/:projectId/runs/:runId';
 app.get(runPath, async request => getRun(db, (await project(request)).id, request.login, idParam(request, 'runId')));
@@ -780,6 +822,7 @@ const stopTags = await startTagWorker(db, files, async (location, image, labels,
   return classify(config.vision, image, labels.map((_, i) => i), i => labels[i], signal);
 }, report);
 const stopTrial = config.trial ? startTrialSweep(db, files, agents, report) : undefined;
+app.addHook('preClose', async () => { agents.desktopAgents.stop(); });
 app.addHook('onClose', async () => {
   await Promise.all([agents.stop(), stopTags?.(), stopTrial?.()]);
   releaseTrialWorker?.();

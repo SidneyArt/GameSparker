@@ -140,16 +140,18 @@ function AcpConnection({ runner, endpoint, state, onChecked }: {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const harness = runner === 'deepseek-harness';
+  const inheritsDesktop = harness && endpoint === '/hosts/local/agent-settings';
+  const canSetKey = harness && !inheritsDesktop;
   const credentialPath = endpoint + '/acp/deepseek-harness';
   const displayed = result ?? (state?.disabledByHost ? undefined : state);
   useEffect(() => {
-    if (!harness) return;
+    if (!canSetKey) return;
     const request = new AbortController();
     void api<{ hasKey: boolean }>(credentialPath, { signal: request.signal })
       .then(value => { if (!request.signal.aborted) setHasKey(value.hasKey); })
       .catch(cause => { if (!request.signal.aborted) setError(describeError(cause)); });
     return () => request.abort();
-  }, [credentialPath, harness]);
+  }, [credentialPath, canSetKey]);
   async function changeKey(remove = false) {
     setBusy('save'); setError(''); setNotice('');
     try {
@@ -168,8 +170,8 @@ function AcpConnection({ runner, endpoint, state, onChecked }: {
     finally { setBusy(undefined); }
   }
   return <div className="settings-acp">
-    <p>{acpHelp[runner].text}</p>
-    {harness && <form className="connection-form" onSubmit={event => { event.preventDefault(); void changeKey(); }}>
+    <p>{inheritsDesktop ? '使用 Windows 上 DeepSeek Harness 已登录的账号和模型设置。' : acpHelp[runner].text}</p>
+    {canSetKey && <form className="connection-form" onSubmit={event => { event.preventDefault(); void changeKey(); }}>
       <label className="field">DeepSeek API Key<input type="password" autoComplete="new-password" required maxLength={4096}
         placeholder={hasKey ? '已保存密钥' : '输入 DeepSeek API Key'} value={key} disabled={Boolean(busy)}
         onChange={event => setKey(event.target.value)} /></label>
@@ -179,7 +181,7 @@ function AcpConnection({ runner, endpoint, state, onChecked }: {
       </div>
     </form>}
     <div className="settings-acp-actions">
-      <code>{acpHelp[runner].command}</code>
+      {!inheritsDesktop && <code>{acpHelp[runner].command}</code>}
       <button disabled={Boolean(busy)} onClick={() => void check()}><Icon name="refresh" />{busy === 'check' ? '正在检测…' : '检测连接'}</button>
     </div>
     {error && <p className="error" role="alert">{error}</p>}
