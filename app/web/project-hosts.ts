@@ -1,0 +1,155 @@
+import type { Project, ProjectHost } from '../shared/contracts.ts';
+
+const registryKey = 'gamesparker-project-hosts';
+const recentHostsKey = 'gamesparker-project-ssh-hosts';
+const projectListKey = 'gamesparker-project-list';
+const hostNameLimit = 80;
+
+export interface ProjectHostRegistration {
+  destination: string;
+  name: string;
+}
+
+export interface ProjectHostEntry {
+  id: string;
+  host: ProjectHost | null;
+  name: string;
+  saved: boolean;
+  projectCount: number;
+}
+
+export interface ProjectListPreferences {
+  hostIds: string[];
+  projectIds: string[];
+  sort: 'recent' | 'name';
+  groupByHost: boolean;
+}
+
+export function normalizeProjectHostDestination(value: string): string {
+  const invalid = () => new Error('请输入 SSH 主机、user@host 或 ssh://user@host:端口。');
+  if (typeof value !== 'string' || value.length > 512) throw invalid();
+  const input = value.trim();
+  const match = /^ssh:\/\//i.test(input)
+    ? /^ssh:\/\/(?:([a-z0-9_.-]+)@)?(\[[a-f0-9:]+\]|[a-z0-9_.-]+)(?::(\d{1,5}))?\/?$/i.exec(input)
+    : /^(?:([a-z0-9_.-]+)@)?(\[[a-f0-9:]+\]|[a-z0-9_.-]+|[a-f0-9:]+)$/i.exec(input);
+  if (!match) throw invalid();
+  const [, user, namedHost, rawPort] = match;
+  const host = namedHost.startsWith('[') ? namedHost.slice(1, -1) : namedHost;
+  const ipv6 = host.includes(':') && URL.canParse('http://[' + host + ']/');
+  const port = rawPort === undefined ? undefined : Number(rawPort);
+  // Keep alias case and explicit ports since OpenSSH can resolve them differently.
+  if (user?.startsWith('-') || !(/^[a-z0-9][a-z0-9_.-]*$/i.test(host) || ipv6)
+    || (port !== undefined && (port < 1 || port > 65535))) throw invalid();
+  const destination = (user ? user + '@' : '') + (ipv6 ? '[' + host + ']' : host);
+  return port === undefined ? destination : 'ssh://' + destination + ':' + port;
+}
+
+export function projectHostId(host?: ProjectHost | null): string {
+  if (host?.kind === 'local') return 'local';
+  if (host?.kind === 'ssh') {
+    try { return 'ssh:' + normalizeProjectHostDestination(host.destination); } catch {}
+  }
+  return 'unassigned';
+}
+
+export function saveProjectHost(registrations: readonly ProjectHostRegistration[], destination: string, name?: string): ProjectHostRegistration[] {
+  const normalized = normalizeProjectHostDestination(destination);
+  const displayName = name?.trim();
+  if (displayName && (displayName.length > hostNameLimit || /\p{Cc}/u.test(displayName))) {
+    throw new Error('主机名称无效或过长。');
+  }
+  const index = registrations.findIndex(entry => entry.destination === normalized);
+  const entry = { destination: normalized, name: displayName || registrations[index]?.name || normalized.slice(0, hostNameLimit) };
+  if (index < 0) return [...registrations, entry];
+  return registrations.map((previous, position) => position === index ? entry : previous);
+}
+
+export function removeProjectHost(registrations: readonly ProjectHostRegistration[], id: string): ProjectHostRegistration[] {
+  return registrations.filter(entry => projectHostId({ kind: 'ssh', destination: entry.destination }) !== id);
+}
+
+export function loadProjectHosts(storage?: Pick<Storage, 'getItem'>): ProjectHostRegistration[] {
+  const entries = new Map<string, ProjectHostRegistration>();
+  try {
+    const source = storage ?? localStorage;
+    const registry = source.getItem(registryKey);
+    const stored: unknown = JSON.parse(registry ?? source.getItem(recentHostsKey) ?? '[]');
+    if (!Array.isArray(stored)) return [];
+    for (const item of stored) {
+      const legacy = registry === null && typeof item === 'string';
+      const address = legacy ? item : item?.destination;
+      const label = legacy ? '' : item?.name;
+      if (typeof address !== 'string' || typeof label !== 'string') continue;
+      try {
+        const destination = normalizeProjectHostDestination(address);
+        if (!entries.has(destination)) {
+          const name = label.trim();
+          entries.set(destination, {
+            destination,
+            name: name && !/\p{Cc}/u.test(name) ? name.slice(0, hostNameLimit) : destination.slice(0, hostNameLimit),
+          });
+        }
+      } catch {}
+    }
+  } catch {}
+  return [...entries.values()];
+}
+
+export function storeProjectHosts(registrations: readonly ProjectHostRegistration[], storage?: Pick<Storage, 'setItem'>): void {
+  try { (storage ?? localStorage).setItem(registryKey, JSON.stringify(registrations)); } catch {}
+}
+
+export function projectHostEntries(projects: readonly Project[], registrations: readonly ProjectHostRegistration[]): ProjectHostEntry[] {
+  const entries = new Map<string, ProjectHostEntry>([['local', {
+    id: 'local', host: { kind: 'local' }, name: '本机', saved: true, projectCount: 0,
+  }]]);
+  for (const registration of registrations) {
+    const host: ProjectHost = { kind: 'ssh', destination: registration.destination };
+    const id = projectHostId(host);
+    if (id !== 'unassigned') entries.set(id, { id, host, name: registration.name, saved: true, projectCount: 0 });
+  }
+  for (const project of projects) {
+    const host = project.location?.host ?? null;
+    const id = projectHostId(host);
+    const existing = entries.get(id);
+    if (existing) existing.projectCount++;
+    else if (id === 'unassigned') entries.set(id, { id, host: null, name: '工作区工程', saved: false, projectCount: 1 });
+    else if (host?.kind === 'ssh') entries.set(id, { id, host, name: host.destination, saved: false, projectCount: 1 });
+  }
+  return [...entries.values()];
+}
+
+function filterIds(ids: unknown): string[] {
+  return Array.isArray(ids)
+    ? [...new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 520 && id !== 'all'))]
+    : [];
+}
+
+export function loadProjectListPreferences(storage?: Pick<Storage, 'getItem'>): ProjectListPreferences {
+  const defaults: ProjectListPreferences = { hostIds: [], projectIds: [], sort: 'recent', groupByHost: false };
+  try {
+    const saved = JSON.parse((storage ?? localStorage).getItem(projectListKey) ?? 'null') as Partial<ProjectListPreferences> | null;
+    if (!saved) return defaults;
+    return {
+      hostIds: filterIds(saved.hostIds),
+      projectIds: filterIds(saved.projectIds),
+      sort: saved.sort === 'name' ? 'name' : 'recent',
+      groupByHost: saved.groupByHost === true,
+    };
+  } catch { return defaults; }
+}
+
+export function storeProjectListPreferences(preferences: ProjectListPreferences, storage?: Pick<Storage, 'setItem'>): void {
+  try { (storage ?? localStorage).setItem(projectListKey, JSON.stringify(preferences)); } catch {}
+}
+
+const projectNames = new Intl.Collator('zh-CN', { sensitivity: 'base', numeric: true });
+
+export function visibleProjects(projects: readonly Project[], preferences: ProjectListPreferences): Project[] {
+  const hostIds = new Set(preferences.hostIds);
+  const projectIds = new Set(preferences.projectIds);
+  const selected = projects.filter(project => (!hostIds.size || hostIds.has(projectHostId(project.location?.host)))
+    && (!projectIds.size || projectIds.has(project.id)));
+  return selected.sort(preferences.sort === 'name' ? (left, right) => projectNames.compare(left.name, right.name)
+    : (left, right) => (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0));
+}
