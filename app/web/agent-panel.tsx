@@ -876,14 +876,17 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         }} />
         <div className="composer-providers" aria-label="Agent 配置">
           {!imageTask && <>
-            {!trial && <ComposerMenu label="Agent" icon="agent" value={isBuiltinRunner(runner) ? 'pi' : runner} disabled={selectionDisabled} items={[
-              { value: 'pi', label: 'GameSparker Agent', logo: <AgentProviderLogo runner="pi" />, detail: '使用执行主机配置的模型',
+            {!trial && <ComposerMenu label="Agent" icon="agent" agentPicker value={isBuiltinRunner(runner) ? 'pi' : runner} disabled={selectionDisabled} items={[
+              { value: 'pi', label: runnerNames.pi, logo: <AgentProviderLogo runner="pi" />,
+                detail: caps && !caps.pi.available && !caps['pi-local'].available ? '主机模型未就绪' : undefined,
                 disabled: Boolean(caps && !caps.pi.available && !caps['pi-local'].available) },
-              { value: 'codex', label: 'Codex', logo: <AgentProviderLogo runner="codex" />, detail: caps?.codex.available === false ? '当前连接不可用' : '使用 Codex App Server', disabled: caps?.codex.available === false },
+              { value: 'codex', label: runnerNames.codex, logo: <AgentProviderLogo runner="codex" />,
+                detail: caps?.codex.available === false ? caps.codex.detail : undefined, disabled: caps?.codex.available === false },
               ...acpRunners.map(id => {
                 const status = caps?.acp?.[id];
                 return { value: id, label: runnerNames[id], logo: <AgentProviderLogo runner={id} />, disabled: !status?.available,
-                  detail: status?.disabledByHost ? '在主机设置中启用' : status?.available ? '使用执行主机的配置' : status?.detail ?? '当前主机未提供此智能体' };
+                  detail: status?.disabledByHost ? '在主机设置中启用' : status?.available ? undefined
+                    : status?.detail ?? (caps ? '当前主机未提供此智能体' : undefined) };
               }),
             ]} onPick={provider => {
               if (provider === 'pi') void switchRunner(selectedBuiltinId === 'pi-local' ? 'pi-local' : 'pi');

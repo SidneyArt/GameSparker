@@ -2,7 +2,7 @@
 @property --agent-grid-width { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --directory-grid-width { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --detail-grid-width { syntax: '<length>'; inherits: false; initial-value: 0px; }
-.workspace {
+:is(.workspace, .settings-screen) {
   --base: #202124;
   --panel: #28292d;
   --surface: #2b2d31;
@@ -12,9 +12,14 @@
   --muted: #a1aab6;
   --blue: #7da8e9;
   --active: #343d4b;
+  --chrome: #28292d;
+  --field-fill: #232427;
+  --field-border: #3c3e43;
   --scrollbar-thumb: #57606c;
-  --rail-width: 52px;
   --topbar-height: 46px;
+}
+.workspace {
+  --rail-width: 52px;
   --status-height: 28px;
   --directory-width: 188px;
   --agent-track: 0px;
@@ -40,9 +45,9 @@
 .workspace.directory-docked { --directory-track: var(--directory-width); }
 .workspace.details-docked { --detail-track: var(--detail-panel); }
 .workspace h2, .workspace h3 { font-size: 14px; color: #e5e7eb; }
-.workspace :is(input:not([type='checkbox'], [type='file'], [type='range'], [type='color']), textarea, select) {
-  background: #232427;
-  border-color: #3c3e43;
+:is(.workspace, .settings-screen) :is(input:not([type='checkbox'], [type='file'], [type='range'], [type='color']), textarea, select) {
+  background: var(--field-fill);
+  border-color: var(--field-border);
 }
 .workspace input[type='search'] { appearance: none; }
 .workspace button { transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease; }
@@ -50,7 +55,7 @@
 .workspace button.primary { background: var(--blue); border: 1px solid #90b5ea; color: #142640; }
 .workspace button.primary:hover:not(:disabled) { background: #96bcf2; }
 .workspace .badge { color: #b6c3d4; background: #ffffff08; }
-.workspace .truncate { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.workspace, .settings-screen) .truncate { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace .icon { display: inline-block; width: 16px; height: 16px; flex: none; vertical-align: middle; }
 .workspace .chevron { width: 11px; height: 11px; opacity: .75; }
 .workspace .plain, .workspace .plain-icon { background: transparent; }
@@ -173,13 +178,13 @@
 .search-image-clear .icon { position: absolute; inset: 5px; opacity: 0; color: white; background: #171a23b0; border-radius: 3px; }
 .search-image-clear:is(:hover, :focus-visible) .icon { opacity: 1; }
 .search-attachment-error { position: absolute; z-index: 9; inset: calc(100% + 7px) 0 auto auto; width: max-content; max-width: min(330px, 85vw); padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
-:root[data-desktop] .topbar {
+:root[data-desktop] :is(.topbar, .settings-bar) {
   --caption-width: calc(100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px));
   app-region: drag;
   padding-right: var(--caption-width);
 }
 :root[data-desktop] .agent-docked .agent-session-heading { app-region: drag; }
-:root[data-desktop] :is(.topbar, .agent-session-heading) :is(button, .search-tools, [popover]) { app-region: no-drag; }
+:root[data-desktop] :is(.topbar, .agent-session-heading, .settings-bar) :is(button, .search-tools, [popover]) { app-region: no-drag; }
 
 .studio-workspace {
   --library-heading-height: 50px;
@@ -407,6 +412,14 @@
 .composer-menu-copy small { color: #aab6c7; font-size: 11px; }
 .composer-menu-check { color: #a9cafb; }
 .composer-menu-item:disabled { opacity: .58; }
+.workspace .composer-menu[data-agent-picker] .composer-menu-item {
+  min-height: 34px; padding-inline: 8px; gap: 9px; border-radius: 5px;
+}
+.workspace .composer-menu[data-agent-picker] .composer-menu-item[aria-checked='true'] { background: var(--active); color: var(--text); }
+.workspace .composer-menu[data-agent-picker] .composer-menu-item:hover:not(:disabled) { background: var(--raised); color: var(--text); }
+.composer-menu[data-agent-picker] .composer-menu-check { color: var(--blue); width: 14px; height: 14px; }
+.composer-menu[data-agent-picker] .composer-menu-item:disabled { opacity: 1; color: var(--muted); }
+.composer-menu[data-agent-picker] .composer-menu-item:disabled .agent-provider-logo { opacity: .5; }
 .workspace .agent-send {
   display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 5px; width: 32px; min-height: 32px;
   padding: 0; border-radius: 9px; background: #a4c6fa; color: #142842;
@@ -644,6 +657,8 @@
   overflow: auto;
   margin: 0;
   padding: 7px;
+}
+.tool-menu, .composer-menu[data-agent-picker] {
   border: 1px solid #45484f;
   border-radius: 9px;
   background: #2c2e34;

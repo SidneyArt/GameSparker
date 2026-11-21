@@ -152,8 +152,11 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       event.preventDefault();
       if (!saving) { if (editor) setEditor(undefined); else close(); }
     }}>
-    <aside className="settings-sidebar">
+    <header className="settings-bar">
       <div className="settings-back"><button type="button" disabled={saving} onClick={close}><Icon name="arrow" />返回工作区</button></div>
+      <span className="settings-bar-title">设置</span>
+    </header>
+    <aside className="settings-sidebar">
       <nav aria-label="设置导航">
         <div className="settings-nav-group" role="group" aria-label="应用">
           <h3>应用</h3>
@@ -175,16 +178,12 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
         </div>}
       </nav>
     </aside>
-    <div className="settings-main"><div className="settings-window-bar" aria-hidden="true" />
-      <section className="settings-scroll" key={editor ? 'editor' : section ?? page?.section}>
+    <section className="settings-scroll" key={editor ? 'editor' : section ?? page?.section}>
       <div className="settings-content">
       <header className="settings-page-heading">
         <h2 id={titleId}>{title}</h2>
-        {modelPage && <h3 className="host-settings-runtime">
-          <span className="host-runtime-icon"><Icon name="hosts" /></span>
-          <span className="host-runtime-name"><span>执行主机</span><strong title={runtime}>{runtime}</strong></span>
-        </h3>}
-        {section === 'hosts' && !editor && <p>SSH 工程使用对应主机上的智能体和模型。</p>}
+        {modelPage && <div className="host-settings-runtime"><Icon name="hosts" /><span>执行主机</span>
+          <strong className="truncate" title={runtime}>{runtime}</strong></div>}
       </header>
     {section === 'notifications' ? <NotificationSettings /> : section === 'appearance' ? <div className="settings-group">
       <div className="settings-row"><label htmlFor="settings-theme">颜色主题</label><select id="settings-theme" value={theme} onChange={event => onTheme(event.target.value as ThemePreference)}>
@@ -231,10 +230,13 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       </section>
      : <div className="host-manager-content">
       <div className="host-manager-tools">
-        <input type="search" aria-label="搜索主机" placeholder="搜索主机…" value={query} onChange={event => setQuery(event.target.value)} />
-        <button type="button" className="primary" onClick={() => edit()}><Icon name="plus" />添加主机</button>
+        <label className="host-manager-search"><Icon name="search" />
+          <input type="search" aria-label="搜索主机" placeholder="搜索主机…" value={query} onChange={event => setQuery(event.target.value)} />
+        </label>
+        <button type="button" onClick={() => edit()}><Icon name="plus" />添加主机</button>
       </div>
       <div className="host-manager-list">
+        <div className="host-manager-columns" aria-hidden="true"><span>主机</span><span>状态</span><span>工程</span></div>
         {rows.map(entry => {
           const host = entry.host;
           const status = checks[entry.id];
@@ -244,28 +246,27 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
           const state = host?.kind === 'local' ? (localAvailable ? 'available' : undefined)
             : status?.state ?? (connectedBackend ? 'available' : undefined);
           return <section className="host-manager-row" key={entry.id} aria-label={entry.name}>
-            <span className="host-manager-icon"><Icon name={host?.kind === 'local' ? 'monitor' : 'hosts'} /></span>
-            <div className="host-manager-info">
-              <strong className="truncate" title={entry.name}>{entry.name}</strong>
-              {host?.kind === 'ssh' && host.destination !== entry.name && <code className="truncate" title={host.destination}>{host.destination}</code>}
-              <small className="host-manager-status" aria-live="polite">
-                {status?.startedAt === undefined && <><i data-state={state} aria-hidden="true" />
-                  <span>{label}</span><span aria-hidden="true">·</span></>}<span>{entry.projectCount} 个工程</span>
-                {host?.kind === 'ssh' && !entry.saved && entry.projectCount > 0 && !entry.aliasIds?.includes('service') && <><span aria-hidden="true">·</span><span>来自工程</span></>}
-              </small>
-              <CheckFeedback result={status} destination={host?.kind === 'ssh' ? host.destination : undefined} />
-              {status?.startedAt === undefined && status?.detail && <small className="error host-check-detail">{status.detail}</small>}
+            <div className="host-manager-identity">
+              <Icon name={host?.kind === 'local' ? 'monitor' : 'hosts'} />
+              <div className="host-manager-info">
+                <strong className="truncate" title={entry.name}>{entry.name}</strong>
+                {host?.kind === 'ssh' && host.destination !== entry.name && <code className="truncate" title={host.destination}>{host.destination}</code>}
+              </div>
             </div>
+            <small className="host-manager-status"><i data-state={state} aria-hidden="true" />{label}</small>
+            <small className="host-manager-count">{entry.projectCount} 个工程</small>
             <div className="host-row-actions">
               {host?.kind === 'ssh' && <button type="button" className="plain-icon" title="检测连接" aria-label={'检测 ' + entry.name + ' 的连接'}
                 disabled={status?.state === 'checking'} onClick={() => void check(host)}><Icon name="refresh" /></button>}
               <button type="button" className="plain-icon" title="主机设置" aria-label={entry.name + ' 的主机设置'}
                 onClick={() => go({ hostId: entry.id, section: 'overview' })}><Icon name="settings" /></button>
             </div>
+            <CheckFeedback result={status} destination={host?.kind === 'ssh' ? host.destination : undefined} />
+            {status?.startedAt === undefined && status?.detail && <small className="error host-check-detail">{status.detail}</small>}
           </section>;
         })}
         {!rows.length && <p className="host-manager-empty" role="status">没有匹配的主机。</p>}
       </div>
-    </div>}</div></section></div>
+    </div>}</div></section>
   </dialog>;
 }

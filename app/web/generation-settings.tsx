@@ -19,9 +19,9 @@ export function GenerationSettings({ group, catalog, hostId, endpoint, onSaved }
     catch (cause) { setError(describeError(cause)); } finally { setBusy(false); }
   }
   return <div className="media-generation-settings">
-    <section><h4>默认模型</h4>{uses.map(use => {
+    <section>{uses.length > 1 && <h4>默认模型</h4>}{uses.map(use => {
       const options = availableProviders(catalog, use);
-      return <label className="media-default" key={use}><span>{mediaUses[use]}</span>
+      return <label className="media-default" key={use}><span>{uses.length === 1 ? '默认模型' : mediaUses[use]}</span>
         <select aria-label={mediaUses[use] + '默认模型'} disabled={busy || !options.length} value={catalog.defaults[use] ?? ''}
           onChange={event => void setDefault(use, event.target.value)}>
           <option value="">{options.length ? '自动 · ' + catalog.providers[options[0]]?.models[use] : '请先连接服务商'}</option>
@@ -31,8 +31,8 @@ export function GenerationSettings({ group, catalog, hostId, endpoint, onSaved }
     <section><h4>服务商</h4>{mediaProviderIds.filter(id => uses.some(use => Object.hasOwn(mediaPresets[id].models, use))).map(id => {
       const saved = catalog.providers[id];
       return <div className="media-provider" key={id}><button type="button" className="media-provider-heading" aria-expanded={editing === id}
-        onClick={() => setEditing(editing === id ? undefined : id)}><strong>{mediaPresets[id].name}</strong>
-        <span>{saved ? saved.enabled ? '已配置' : '已停用' : '未连接'}</span><Icon name="down" /></button>
+        onClick={() => setEditing(editing === id ? undefined : id)}><Icon name="down" /><strong>{mediaPresets[id].name}</strong>
+        <small>{saved ? saved.enabled ? '已配置' : '已停用' : '未连接'}</small></button>
         {editing === id && <ProviderForm id={id} catalog={catalog} endpoint={endpoint} onSaved={next => { onSaved(next); setEditing(undefined); }} />}
       </div>;
     })}</section>

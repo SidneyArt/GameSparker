@@ -20,10 +20,11 @@ interface Props {
   disabled?: boolean;
   compact?: boolean;
   emphasis?: boolean;
+  agentPicker?: boolean;
   onPick(value: string): void;
 }
 
-export function ComposerMenu({ label, icon, items, value, disabled, compact, emphasis, onPick }: Props) {
+export function ComposerMenu({ label, icon, items, value, disabled, compact, emphasis, agentPicker, onPick }: Props) {
   const popupId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -40,7 +41,7 @@ export function ComposerMenu({ label, icon, items, value, disabled, compact, emp
     const anchor = trigger.current.getBoundingClientRect();
     const margin = 10;
     const gap = 7;
-    const width = Math.min(Math.max(238, anchor.width), window.innerWidth - margin * 2);
+    const width = Math.min(Math.max(agentPicker ? 220 : 238, anchor.width), window.innerWidth - margin * 2);
     const above = anchor.top - gap - margin;
     const below = window.innerHeight - anchor.bottom - gap - margin;
     const upward = above >= below;
@@ -88,7 +89,7 @@ export function ComposerMenu({ label, icon, items, value, disabled, compact, emp
       {selected?.logo ?? <Icon name={icon} />}
       {value !== undefined && <><span className="composer-trigger-value truncate">{selected?.label ?? label}</span><Icon name="down" className="composer-caret" /></>}
     </button>
-    <div ref={popup} id={popupId} className="composer-menu" popover="auto" onBeforeToggle={event => {
+    <div ref={popup} id={popupId} className="composer-menu" data-agent-picker={agentPicker || undefined} popover="auto" onBeforeToggle={event => {
       if (event.newState === 'open') position();
     }} onToggle={event => {
       const showing = event.newState === 'open';
@@ -101,7 +102,7 @@ export function ComposerMenu({ label, icon, items, value, disabled, compact, emp
       if (event.relatedTarget && event.relatedTarget !== trigger.current && !event.currentTarget.contains(event.relatedTarget) &&
         event.currentTarget.matches(':popover-open')) event.currentTarget.hidePopover();
     }}>
-      <div className="composer-menu-heading"><Icon name={icon} />{label}</div>
+      {!agentPicker && <div className="composer-menu-heading"><Icon name={icon} />{label}</div>}
       <div className="composer-menu-items" role="menu" aria-label={label} onKeyDown={handleKeys}>
         {items.map(item => <button key={item.value} type="button" className="composer-menu-item" disabled={item.disabled} tabIndex={-1}
           role={value === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={value === undefined ? undefined : value === item.value}
