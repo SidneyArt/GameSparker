@@ -7,6 +7,8 @@
     <title>GameSparker</title>
     <style>
       #startup {
+        --startup-write-time: 590ms;
+        --startup-drop-time: 205ms;
         position: fixed;
         inset: 0;
         z-index: 30;
@@ -20,26 +22,30 @@
       }
       #startup svg { width: 88px; height: 88px; overflow: visible; }
       #startup h1 { margin: 0; font-size: clamp(25px, 6vw, 34px); font-weight: 650; letter-spacing: -.035em; }
-      #startup-mark, #startup-spark { transform-box: fill-box; transform-origin: center; }
+      #startup-spark { transform-box: fill-box; transform-origin: center; }
       @media (prefers-reduced-motion: no-preference) {
-        #startup-mark { animation: startup-mark 450ms cubic-bezier(.2,.75,.25,1) both; }
-        #startup-spark { animation: startup-spark 540ms 70ms cubic-bezier(.15,.75,.2,1) both; }
-        #startup-trace { animation: startup-trace 570ms ease-out both; }
+        #startup-ink { stroke-dashoffset: 1; opacity: 0; }
+        #startup-spark { opacity: 0; }
+        #startup[data-playing] #startup-ink { animation: startup-write var(--startup-write-time) linear both; }
+        #startup[data-playing] #startup-spark {
+          animation: startup-drop var(--startup-drop-time) var(--startup-write-time) cubic-bezier(.55,.05,.85,.58) both,
+            startup-latch 145ms calc(var(--startup-write-time) + var(--startup-drop-time)) ease-out both;
+        }
         #startup h1 { animation: startup-title 420ms 110ms ease-out both; }
       }
-      @keyframes startup-mark {
-        from { opacity: .3; transform: translate(-2px, 2px) scale(.88); }
-        to { opacity: 1; transform: translate(0, 0) scale(1); }
+      @keyframes startup-write {
+        from { stroke-dashoffset: 1; opacity: 0; }
+        5% { opacity: 1; }
+        to { stroke-dashoffset: 0; opacity: 1; }
       }
-      @keyframes startup-spark {
-        from { opacity: .2; transform: translate(7px, -6px) scale(.75); }
-        58% { opacity: 1; transform: translate(-.6px, .6px) scale(1.07); filter: drop-shadow(0 0 3px #7aa7ed); }
-        to { opacity: 1; transform: translate(0, 0) scale(1); }
+      @keyframes startup-drop {
+        from { opacity: 0; translate: 0 -19px; }
+        30% { opacity: 1; translate: 0 -16px; }
+        to { opacity: 1; translate: 0 0; }
       }
-      @keyframes startup-trace {
-        from { opacity: 0; stroke-dashoffset: 1; }
-        32% { opacity: .65; }
-        to { opacity: 0; stroke-dashoffset: 0; }
+      @keyframes startup-latch {
+        from, to { scale: 1; }
+        27% { scale: 1.08 .9; filter: drop-shadow(0 0 2px #7aa7ed87); }
       }
       @keyframes startup-title {
         from { opacity: .35; transform: translateY(5px); }
@@ -50,11 +56,15 @@
   <body>
     <main id="startup" role="status" aria-label="正在打开工作区">
       <svg viewBox="0 0 40 40" width="88" height="88" aria-hidden="true">
-        <path id="startup-trace" d="M4 27A18 18 0 0 1 24 3" pathLength="1" fill="none" stroke="#7aa7ed" stroke-width=".65" stroke-linecap="round" stroke-dasharray="1" opacity="0" />
-        <path id="startup-mark" fill="var(--brand-mark, #d9dde3)" d="M25 7H15L7 15v10l8 8h10l8-8v-6H21v5h6l-4 4h-6l-5-5v-6l5-5h7z" />
+        <mask id="startup-write-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="40" height="40">
+          <path id="startup-ink" d="M21 21.5H30.5V24L24 30.5H16L9.5 24V16L16 9.5H25"
+            pathLength="1" fill="none" stroke="white" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1" />
+        </mask>
+        <path id="startup-mark" mask="url(#startup-write-mask)" fill="var(--brand-mark, #d9dde3)" d="M25 7H15L7 15v10l8 8h10l8-8v-6H21v5h6l-4 4h-6l-5-5v-6l5-5h7z" />
         <path id="startup-spark" fill="#7aa7ed" d="m30 3 7 7-7 7-3.5-3.5L30 10l-3.5-3.5z" />
       </svg>
       <h1>GameSparker</h1>
+      <audio preload="auto" src="/web/startup-snap.wav" aria-hidden="true"></audio>
     </main>
     <div id="root" inert></div>
     <script type="module" src="/web/main.tsx"></script>
