@@ -95,9 +95,9 @@
   .search-edge-hover { animation: search-edge-sweep 650ms ease; }
   .search-edge-hover .search-edge-light { animation: search-edge-travel 650ms linear; }
   .search-edge-activation .search-edge-light {
-    --search-edge-entry-duration: 200ms;
-    /* A fifth of a lap in 200ms lets the easing end at the idle speed. */
-    animation: search-edge-entry var(--search-edge-entry-duration) cubic-bezier(.2, .38, .58, .9475),
+    --search-edge-entry-duration: 350ms;
+    /* The easing ends at the speed of the eight-second idle lap. */
+    animation: search-edge-entry var(--search-edge-entry-duration) cubic-bezier(.2, .38, .58, .908125),
       search-edge-travel 8s linear var(--search-edge-entry-duration) infinite;
   }
   .search-edge-progress .search-edge-light { animation: search-edge-travel 760ms linear infinite; }
