@@ -71,12 +71,6 @@ const directoryRailWidth = 44;
 const semanticAccuracyKey = 'gamesparker-semantic-accuracy';
 const defaultSemanticAccuracy = 45;
 
-interface SubmittedSearch {
-  text: string;
-  semantic: boolean;
-  image?: SearchImage;
-}
-
 function loadFavorites(key: string): string[] {
   try {
     const values: unknown = JSON.parse(localStorage.getItem(key) || '[]');
@@ -109,7 +103,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     return Number.isFinite(saved) ? Math.min(100, Math.max(0, Math.round(saved))) : defaultSemanticAccuracy;
   });
   const [searchImage, setSearchImage] = useState<SearchImage>();
-  const [submittedSearch, setSubmittedSearch] = useState<SubmittedSearch>();
   const [searchRetry, setSearchRetry] = useState(0);
   const [savedFilters, setFilters] = useState<AssetFilters>(blankFilters);
   const filters = useMemo(() => versioned || !savedFilters.status ? savedFilters : { ...savedFilters, status: '' }, [versioned, savedFilters]);
@@ -663,32 +656,33 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setAssetMenu(undefined);
     setAssetLocation(undefined);
   }
-  function submitSearch() {
-    const text = query.trim();
-    const image = semantic ? searchImage : undefined;
-    setSubmittedSearch(text || image ? { text, image, semantic } : undefined);
-    if (!text && !image) return;
-    if (image) setFilters(current => current.type === 'audio' || current.type === 'markdown' ? { ...current, type: '' } : current);
+  function showSearchResults() {
     if (!isLibrary) navigate('assets');
     previousScroll.current = 0;
     assetScroll.current?.scrollTo(0, 0);
   }
+  function changeSearchText(text: string) {
+    const trimmed = text.trim();
+    setQuery(text);
+    if (trimmed !== query.trim() && (trimmed || searchImage)) showSearchResults();
+  }
   function clearSearch() {
-    setQuery(''); setSearchImage(undefined); setSubmittedSearch(undefined);
+    setQuery(''); setSearchImage(undefined);
   }
   function clearSearchText() {
-    setQuery('');
-    setSubmittedSearch(current => current?.text ? undefined : current);
+    changeSearchText('');
     searchInput.current?.focus();
   }
   function changeSearchImage(image?: SearchImage) {
     setSearchImage(image);
-    if (!image) setSubmittedSearch(current => current?.image ? undefined : current);
+    if (image) setFilters(current => current.type === 'audio' || current.type === 'markdown' ? { ...current, type: '' } : current);
+    if (image || query.trim()) showSearchResults();
     searchInput.current?.focus();
   }
   function toggleSearchMode() {
-    setSemantic(!semantic); setSubmittedSearch(undefined);
+    setSemantic(!semantic);
     if (semantic) setSearchImage(undefined);
+    if (query.trim()) showSearchResults();
     searchInput.current?.focus();
   }
   async function saveDialog() {
@@ -798,10 +792,13 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     return favoriteFolders.filter(path => directories.has(path));
   }, [favoriteFolders, gallery.folders]);
   const baseAssets = scope === 'recent' ? recent : scope === 'favorites' ? favoriteAssets : gallery.assets;
-  const semanticActive = submittedSearch?.semantic === true;
-  const searching = Boolean(submittedSearch);
+  const searchText = query.trim();
+  const semanticInput = useMemo(() => semantic && (searchText || searchImage) ? { text: searchText, image: searchImage } : undefined,
+    [semantic, searchText, searchImage]);
+  const semanticActive = Boolean(semanticInput);
+  const keywordSearch = semantic ? '' : searchText;
+  const searching = Boolean(keywordSearch || semanticInput);
   const filesOnly = searching || includeSubfolders;
-  const keywordSearch = semanticActive ? '' : submittedSearch?.text ?? '';
   const searchTerm = keywordSearch.toLowerCase();
   const searchKind: SemanticKind = filters.type === 'alpha' || filters.type === 'opaque' ? 'image' : (filters.type || 'all') as SemanticKind;
   const filtering = hasAssetFilters(filters);
@@ -812,9 +809,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const searchAssetIds = semanticActive && (filtering || scope !== 'all')
     ? scopeAssets.map(item => item.id).join(',') : undefined;
   const searchAssetRevision = semanticActive ? scopeAssets.map(item => `${item.latest.id}:${item.updatedAt}:${Boolean(item.latest.thumbnailUrl)}`).join(',') : undefined;
-  const semanticSearch = useSemanticSearch({ path: prefix, submission: ready && semanticActive ? submittedSearch : undefined, kind: searchKind, folder,
+  const semanticSearch = useSemanticSearch({ path: prefix, input: ready ? semanticInput : undefined, kind: searchKind, folder,
     assetIds: searchAssetIds, assetRevision: searchAssetRevision, capabilitiesRevision, retry: searchRetry });
-  const keywordRevealKey = useMemo(() => submittedSearch && !submittedSearch.semantic ? Symbol() : undefined, [submittedSearch]);
+  const keywordRevealKey = useMemo(() => keywordSearch ? Symbol() : undefined, [keywordSearch]);
   const searchRevealKey = semanticSearch.revealKey ?? keywordRevealKey;
   const searchHits = semanticSearch.result?.hits;
   const searchRanks = useMemo(() => new Map(searchHits
@@ -910,7 +907,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             setSemanticAccuracy(accuracy);
             localStorage.setItem(semanticAccuracyKey, String(accuracy));
           }}
-          onToggle={toggleSearchMode} onImage={changeSearchImage} onValue={setQuery} onSubmit={submitSearch}
+          onToggle={toggleSearchMode} onImage={changeSearchImage} onValue={changeSearchText}
           onClear={clearSearchText} searching={semanticSearch.pending || (searching && palettePending)} />}
       </nav>
     </header>
@@ -1001,7 +998,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         assets={visible} pending={palettePending} semanticActive={semanticSearch.active} semanticPending={semanticSearch.pending}
         searchRevealKey={searchRevealKey}
         failures={paletteFailures} tags={gallery.tags} onTagAdd={editable ? () => newDialog('tags') : undefined} query={keywordSearch}
-        searchCriteria={semanticSearch.active && submittedSearch ? <SemanticSearchCriteria text={submittedSearch.text} image={submittedSearch.image}
+        searchCriteria={semanticSearch.active && semanticInput ? <SemanticSearchCriteria text={semanticInput.text} image={semanticInput.image}
           onClearText={clearSearchText} onClearImage={() => changeSearchImage(undefined)} /> : undefined}
         searchFeedback={semanticSearch.active && <SemanticSearchFeedback search={semanticSearch} count={visible.length} matchingColor={palettePending}
           belowAccuracy={Boolean(searchHits?.length && !searchRanks.size)} onRetry={() => setSearchRetry(value => value + 1)} onSettings={settings} />}
