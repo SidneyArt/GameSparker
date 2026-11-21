@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Project, ProjectHost } from '../shared/contracts.ts';
 import {
-  findProjectHost, loadProjectHosts, loadProjectListPreferences, normalizeProjectHostDestination, projectHostEntries,
+  findProjectHost, loadProjectHosts, loadProjectListPreferences, moveProject, normalizeProjectHostDestination, projectHostEntries,
   projectHostId, removeProjectHost, saveProjectHost, storeProjectHosts,
   storeProjectListPreferences, visibleProjects,
 } from '../web/project-hosts.ts';
@@ -62,7 +62,7 @@ test('forgetting a host retains its project binding and makes its entry availabl
   assert.equal(projectHostEntries(projects, saveProjectHost(forgotten, 'dgx3'), serviceAddress).find(entry => entry.id === 'ssh:dgx3')?.saved, true);
 });
 
-test('host and project filters combine and their preferences persist across loads', () => {
+test('host filters retain the saved project order and discard obsolete settings', () => {
   const storage = memoryStorage();
   const local = { kind: 'local' } as const;
   const remote = { kind: 'ssh', destination: 'dgx3' } as const;
@@ -74,13 +74,16 @@ test('host and project filters combine and their preferences persist across load
   ];
   const defaults = loadProjectListPreferences(storage);
   assert.deepEqual(visibleProjects(projects, defaults).map(({ id }) => id), ['a', 'b', 'c', 'd']);
-  storeProjectListPreferences({ hostIds: ['local', 'ssh:dgx3'], projectIds: ['a', 'b', 'd'], sort: 'name' }, storage);
+  const order = moveProject(projects, defaults.order, 'c', 'a', false);
+  assert.deepEqual(order, ['c', 'a', 'b', 'd']);
+  assert.deepEqual(moveProject(projects, order, 'c', 'b', true), ['a', 'b', 'c', 'd']);
+  storeProjectListPreferences({ hostIds: ['local', 'ssh:dgx3'], order }, storage);
   const saved = loadProjectListPreferences(storage);
-  assert.deepEqual(visibleProjects(projects, saved).map(({ id }) => id), ['b', 'a']);
+  assert.deepEqual(visibleProjects(projects, saved).map(({ id }) => id), ['c', 'a', 'b']);
   const legacy = loadProjectListPreferences(memoryStorage({
-    'gamesparker-project-list': JSON.stringify({ hostIds: ['unassigned'], groupByHost: false }),
+    'gamesparker-project-list': JSON.stringify({ hostIds: ['unassigned'], groupByHost: false, projectIds: ['b'], sort: 'name' }),
   }));
-  assert.deepEqual(legacy, { hostIds: ['service'], projectIds: [], sort: 'recent' });
+  assert.deepEqual(legacy, { hostIds: ['service'], order: [] });
   assert.deepEqual(visibleProjects(projects, legacy).map(({ id }) => id), ['d']);
   assert.deepEqual(visibleProjects(projects, { ...defaults, hostIds: ['local'] }).map(({ id }) => id), ['a']);
 });
@@ -99,6 +102,6 @@ test('hosted projects and native SSH aliases share their host settings, counts a
   assert.deepEqual(hosts.map(x => [x.name, x.projectCount]), [['本机', 1], ['渲染机', 3], ['other@dgx3', 1]]);
   const previousGroup = findProjectHost(hosts, 'service')!;
   assert.equal(previousGroup, findProjectHost(hosts, 'ssh:dgx3'));
-  assert.deepEqual(visibleProjects(projects, { hostIds: [previousGroup.id], projectIds: [], sort: 'name' }, hosts)
+  assert.deepEqual(visibleProjects(projects, { hostIds: [previousGroup.id], order: [] }, hosts)
     .map(x => x.id), ['remote', 'alias', 'hosted']);
 });

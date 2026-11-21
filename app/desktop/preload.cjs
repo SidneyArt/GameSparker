@@ -15,7 +15,8 @@ if (workspacePage) ipcRenderer.on('desktop:browser-event', (_event, data) => {
 });
 if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
   browser: {
-    navigate: (id, target) => browser('navigate', id, target),
+    navigate: (id, target, agent) => browser('navigate', id, target, agent),
+    control: (id, command) => browser('control', id, command),
     surface: (id, surface) => browser('surface', id, surface),
     close: id => browser('close', id),
     action: (id, action) => browser('action', id, action),

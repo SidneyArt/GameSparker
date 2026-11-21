@@ -56,12 +56,6 @@
   pointer-events: none;
 }
 .workspace .project-picker-search > input[type='search'] { width: 100%; padding-inline-start: 32px; }
-.project-picker-filters {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  gap: 6px;
-  align-items: start;
-}
 .project-picker-filter { min-width: 0; }
 .project-picker-filter > summary {
   display: flex;
@@ -79,7 +73,6 @@
 .project-picker-filter > summary > span { color: var(--blue); font-variant-numeric: tabular-nums; }
 .project-picker-filter > summary > .icon { width: 13px; margin-left: auto; }
 .project-picker-filter[open] > summary > .icon { rotate: 180deg; }
-.project-picker-sort select { width: 100%; height: 33px; }
 .project-picker-choices {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -108,7 +101,6 @@
 .project-picker-choice:hover, .project-picker-choice:focus-within { background: var(--surface); }
 .project-picker-choice input { margin: 0; flex: none; }
 .project-picker-choice small { flex: 0 1 auto; margin-left: auto; max-width: 48px; }
-.project-picker-filter-empty { padding: 3px 5px; overflow-wrap: anywhere; }
 .project-picker-check { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
 .project-picker-check[data-state='available'] { background: var(--green); }
 .project-picker-check[data-state='unreachable'] { background: #ce6a68; }
@@ -151,3 +143,10 @@
 .project-members-modal .project-picker-content { margin-block: 10px; }
 .project-members-modal > .row { margin-bottom: 5px; }
 .project-tile[data-outside-filter='true'] { margin-bottom: 4px; outline: 1px dashed var(--line); outline-offset: 2px; }
+.project-icon {
+  display: inline-grid; position: relative; flex: none; place-items: center; overflow: hidden;
+  width: 23px; height: 23px; border-radius: 5px; font-size: 12px; font-weight: 650; color: #fff;
+}
+.project-icon img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background-color: inherit; }
+.project-icon-identity { display: flex; min-width: 0; align-items: center; gap: 10px; }
+.project-icon-identity .project-icon { width: 44px; height: 44px; border-radius: 8px; font-size: 20px; }

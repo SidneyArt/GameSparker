@@ -17,7 +17,11 @@ test('browser previews can fetch only the original sandboxed HTML routes', () =>
   const run = project + '/conversations/' + id + '/runs/' + id;
   assert(previewRoute.test(version + '/html-preview'));
   assert(previewRoute.test(run + '/html-game'));
-  for (const invalid of ['/api/bootstrap', version + '/file', run + '/html-game/save', version + '/html-preview?redirect=1', '//example.com/' + version]) {
+  const game = project + '/runs/' + id + '/html-game';
+  assert(previewRoute.test(game));
+  assert(previewRoute.test(game + '?revision=' + 'a'.repeat(64)));
+  for (const invalid of ['/api/bootstrap', version + '/file', run + '/html-game/save', game + '?revision=123',
+    game + '?revision=' + 'a'.repeat(64) + '&redirect=1', version + '/html-preview?redirect=1', '//example.com/' + version]) {
     assert.equal(previewRoute.test(invalid), false);
   }
 });

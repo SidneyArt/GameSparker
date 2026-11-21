@@ -89,5 +89,5 @@ export async function requireProject(db: Executor, projectId: string, login: str
 }
 
 export const projectVersionMode = `((p.location IS NULL AND NOT p.local_sample) OR NULLIF(p.location->>'svnUrl','') IS NOT NULL) AS "usesVersions"`;
-export const ownedProjects = `SELECT p.id, p.name, p.tutorial, m.role, p.created_at AS "createdAt", p.location, ${projectVersionMode}
+export const ownedProjects = `SELECT p.id, p.name, p.tutorial, m.role, p.created_at AS "createdAt", p.location, md5(p.icon) AS "iconRevision", ${projectVersionMode}
   FROM projects p JOIN project_members m ON m.project_id=p.id AND m.role='owner'`;

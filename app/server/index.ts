@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { protect, requireProject } from './access.ts';
 import { AgentWorker, createConversation, editLatestRun, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
 import { agentAttachmentsSchema, readRunAttachment } from './agent-attachments.ts';
+import { browserReply } from './agent-browser.ts';
 import { AgentSettings } from './agent-settings.ts';
 import { hostModelSettings } from './host-model-settings.ts';
 import { describeBuiltinModels, remoteAgentCapabilities, remoteAgentDestination, hostAgentDestination } from './agent-host.ts';
@@ -314,16 +315,30 @@ app.get('/api/projects/:projectId/connection', async (request, reply): Promise<P
 
 app.get('/api/projects/:projectId/preview', async (request, reply) => {
   const { id } = await project(request);
-  const { rows: [source] } = await db.query<{ sha256: string; id: string }>(`SELECT v.sha256,v.id
-    FROM assets a JOIN asset_versions v ON v.id=a.latest_id JOIN file_objects f ON f.sha256=v.sha256
-    WHERE a.project_id=$1 AND NOT a.host_missing AND f.mime=ANY($2::text[])
-    ORDER BY (lower(a.name) IN ('logo', 'project logo', 'project-logo', '项目logo', '项目 logo', '项目封面', 'cover')) DESC,
-      a.created_at, a.id LIMIT 1`, [id, imageMimes]);
+  const { rows: [source] } = await db.query<{ icon: Buffer | null }>('SELECT icon FROM projects WHERE id=$1', [id]);
   reply.header('Cache-Control', 'private, no-store');
-  if (!source) return reply.code(204).send();
-  const image = await sharp(await files.read(source.sha256,source.id)).rotate()
-    .resize(96, 96, { fit: 'inside', withoutEnlargement: true }).webp().toBuffer();
-  return reply.type('image/webp').send(image);
+  if (!source?.icon) return reply.code(204).send();
+  return reply.type('image/webp').send(source.icon);
+});
+app.put('/api/projects/:projectId/preview', { bodyLimit: 4 * 1024 * 1024 }, async request => {
+  const { id } = await project(request, 'owner');
+  if (!Buffer.isBuffer(request.body) || !request.body.length) throw new AppError(400, '请选择一张图标图片。');
+  const image = sharp(request.body, { limitInputPixels: 16_000_000 });
+  let icon: Buffer;
+  try {
+    const { format } = await image.metadata();
+    if (!format || !imageMimes.includes('image/' + format)) throw new Error('Invalid icon format');
+    icon = await image.rotate().resize(128, 128, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 90 }).toBuffer();
+  } catch {
+    throw new AppError(415, '请选择可读取的 PNG、JPEG 或 WebP 图片。');
+  }
+  await db.query('UPDATE projects SET icon=$2 WHERE id=$1', [id, icon]);
+  return requireProject(db, id, request.login, 'owner');
+});
+app.delete('/api/projects/:projectId/preview', async request => {
+  const { id } = await project(request, 'owner');
+  await db.query('UPDATE projects SET icon=NULL WHERE id=$1', [id]);
+  return requireProject(db, id, request.login, 'owner');
 });
 
 app.get('/api/projects/:projectId/gallery', async (request,reply) => {
@@ -613,21 +628,45 @@ app.post(conversations + '/:conversationId/runs', { bodyLimit: Math.ceil(maxAgen
   const input = z.object({
     id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional(),
     candidateReference: candidateReference.optional(), markdownSelection: markdownSelection.optional(), attachments: agentAttachmentsSchema.optional(),
-    conversationQuotes: conversationQuotes.optional(),
+    conversationQuotes: conversationQuotes.optional(), browserKey: identifier.optional(),
   }).parse(request.body);
   const remote = await agents.remoteProfile(remoteAgentDestination(config, location));
-  return reply.code(202).send(await enqueueRun(db, id, request.login, idParam(request, 'conversationId'), input.id, input.prompt,
-    input.references, input.imageTask, config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes, remote));
+  const conversationId = idParam(request, 'conversationId').toLowerCase();
+  return reply.code(202).send(await agents.browsers.withRun(input.id.toLowerCase(), { projectId: id, conversationId, login: request.login },
+    input.imageTask ? undefined : input.browserKey, () => enqueueRun(db, id, request.login, conversationId, input.id, input.prompt,
+      input.references, input.imageTask, config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes, remote)));
 });
 app.post(conversations + '/:conversationId/runs/:runId/edit', async (request, reply) => {
   const { id, location } = await project(request, 'owner');
-  const input = z.object({ id: identifier, prompt: text(8000) }).parse(request.body);
+  const input = z.object({ id: identifier, prompt: text(8000), browserKey: identifier.optional() }).parse(request.body);
   const remote = await agents.remoteProfile(remoteAgentDestination(config, location));
-  return reply.code(202).send(await editLatestRun(db, id, request.login, idParam(request, 'conversationId').toLowerCase(),
-    idParam(request, 'runId').toLowerCase(), input.id.toLowerCase(), input.prompt, config, agentSettings, remote));
+  const conversationId = idParam(request, 'conversationId').toLowerCase();
+  return reply.code(202).send(await agents.browsers.withRun(input.id.toLowerCase(), { projectId: id, conversationId, login: request.login },
+    input.browserKey, () => editLatestRun(db, id, request.login, conversationId, idParam(request, 'runId').toLowerCase(),
+      input.id.toLowerCase(), input.prompt, config, agentSettings, remote)));
 });
 const runPath = '/api/projects/:projectId/runs/:runId';
 app.get(runPath, async request => getRun(db, (await project(request)).id, request.login, idParam(request, 'runId')));
+async function runBrowser(request: FastifyRequest) {
+  const { id } = await project(request, 'owner');
+  const key = identifier.parse(request.headers['x-gamesparker-browser']);
+  return agents.browsers.forClient(idParam(request, 'runId').toLowerCase(), id, request.login, key);
+}
+app.get(runPath + '/browser', async (request, reply) => {
+  const channel = await runBrowser(request);
+  const abort = new AbortController();
+  const close = () => abort.abort();
+  reply.raw.once('close', close);
+  try {
+    return reply.header('Cache-Control', 'private, no-store').send(channel ? await channel.next(abort.signal) : { done: true });
+  } finally { reply.raw.off('close', close); }
+});
+app.post(runPath + '/browser/:commandId', { bodyLimit: 768 * 1024 }, async (request, reply) => {
+  const channel = await runBrowser(request);
+  const id = idParam(request, 'commandId').toLowerCase();
+  if (channel) channel.reply(id, browserReply.parse(request.body));
+  return reply.code(204).send();
+});
 app.get(runPath + '/attachments/:attachmentId', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
   const attachmentId = idParam(request, 'attachmentId').toLowerCase();
@@ -692,7 +731,8 @@ app.get(runPath + '/candidate', async (request, reply) => {
 });
 app.get(runPath + '/html-game', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
-  return sendHtmlPreview(reply, await agents.readGame(run));
+  const { revision } = z.object({ revision: z.string().regex(/^[a-f0-9]{64}$/).optional() }).parse(request.query);
+  return sendHtmlPreview(reply, await agents.readGame(run, revision));
 });
 app.post(runPath + '/html-game/save', async request => {
   const { id } = await project(request, 'owner');

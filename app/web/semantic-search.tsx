@@ -116,7 +116,7 @@ export function SearchControls({ value, onValue, semantic, onToggle, accuracy, o
     reader.readAsDataURL(file.type ? file : new Blob([file], { type }));
   }
 
-  return <div className="search-tools" data-dragging={dragging}>
+  return <div className="search-tools" data-dragging={dragging} data-semantic={semantic}>
     <div className="search-box" data-semantic={semantic || undefined} onDragEnter={event => {
       if (!semantic || !event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
@@ -138,7 +138,7 @@ export function SearchControls({ value, onValue, semantic, onToggle, accuracy, o
         request.current++; setError(''); onImage();
       }}><img src={image.dataUrl} alt="" /><Icon name="close" /></button> : <Icon name="search" />}
       <input ref={inputRef} type="search" aria-label="搜索资源"
-        placeholder={semantic ? image ? '添加文字描述…' : '描述素材，或粘贴图片…' : '搜索资产、标签…'} value={value} maxLength={1500}
+        placeholder={semantic ? image ? '添加文字描述…' : '描述或粘贴图片…' : '搜索资产、标签…'} value={value} maxLength={1500}
         onChange={event => onValue(event.target.value)}
         onPaste={event => {
           if (!semantic) return;
@@ -158,7 +158,7 @@ export function SearchControls({ value, onValue, semantic, onToggle, accuracy, o
           </ToolPopover>
         </div>
       </>}
-      <button type="button" className="semantic-toggle" title={semantic ? '关闭 AI 模式' : '开启 AI 模式'} aria-pressed={semantic}
+      <button type="button" className="semantic-toggle" title={semantic ? '关闭 AI 模式' : '开启 AI 模式'} aria-label="AI 模式" aria-pressed={semantic}
         onPointerEnter={event => { if (!semantic && event.pointerType !== 'touch') setHoverPulse(true); }}
         onPointerLeave={() => setHoverPulse(false)} onPointerDown={() => setHoverPulse(false)}
         onFocus={event => { if (!semantic && event.currentTarget.matches(':focus-visible')) setHoverPulse(true); }}

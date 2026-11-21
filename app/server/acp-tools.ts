@@ -36,11 +36,11 @@ export async function startAcpTools(tools: ReturnType<typeof workspaceTools>, si
       timing.beginTool(id);
       sink.tool({ name: tool.name, phase: 'started' });
       try {
-        const { value, action } = await tool.execute(params.arguments ?? {});
+        const { value, action, image } = await tool.execute(params.arguments ?? {});
         signal.throwIfAborted();
         const text = JSON.stringify(value) ?? '';
         sink.tool({ name: tool.name, phase: 'finished', detail: text.slice(0, 1800), action });
-        return { content: [{ type: 'text', text }] };
+        return { content: [{ type: 'text', text }, ...(image ? [{ type: 'image' as const, ...image }] : [])] };
       } catch (cause) {
         const text = cause instanceof AppError ? cause.message : '工作区工具执行失败。';
         sink.tool({ name: tool.name, phase: 'finished', detail: text });
