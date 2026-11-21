@@ -9,7 +9,7 @@ import { ShortcutSection } from './directory-shortcuts.tsx';
 import type { DirectoryShortcuts } from './directory-shortcuts.tsx';
 import { ColorFilter, toRgb } from './color-filter.tsx';
 import { MediaThumbnail } from './media-thumbnail.tsx';
-import { useSemanticResultCount } from './semantic-search.tsx';
+import { useSearchResultCount } from './semantic-search.tsx';
 import { Icon, PanelResize, ToolPopover } from './workspace-chrome.tsx';
 import type { IconName } from './workspace-chrome.tsx';
 
@@ -562,7 +562,7 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
     {pending && <p className="empty-note" role="status">正在匹配主色…</p>}
     {failures > 0 && <p className="empty-note" role="status">{failures} 项素材暂时无法读取主色。</p>}
     <AssetCollection versioned={versioned} assets={assets} folder={folder} folders={folders} selection={selection} selectionAnchor={selectionAnchor} location={location}
-      searchFeedback={searchFeedback} searchRevealKey={searchRevealKey}
+      searchFeedback={searchFeedback} searchRevealKey={searchRevealKey} searchPending={pending || Boolean(semanticPending)}
       favorites={favorites} layout={layout} thumb={thumb} scrollRef={scrollRef}
       onPick={onPick} onSelect={onSelect} onFavorite={onFavorite} onOpenFolder={onOpenFolder} onContext={onContext} onClearSelection={onClearSelection}
       emptyMessage={!pending && !semanticActive && !assets.length && !folders.length
@@ -572,11 +572,16 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
 }
 
 type CollectionProps = Pick<BrowserProps, 'versioned' | 'assets' | 'folder' | 'folders' | 'selection' | 'location' | 'searchFeedback' | 'searchRevealKey' | 'favorites' | 'layout' | 'thumb' | 'scrollRef'
-  | 'onPick' | 'onSelect' | 'onFavorite' | 'onOpenFolder' | 'onContext' | 'onClearSelection'> & { emptyMessage?: string; selectionAnchor: RefObject<string | undefined> };
+  | 'onPick' | 'onSelect' | 'onFavorite' | 'onOpenFolder' | 'onContext' | 'onClearSelection'> & {
+  emptyMessage?: string;
+  searchPending: boolean;
+  selectionAnchor: RefObject<string | undefined>;
+};
 
 const AssetCollection = memo(function AssetCollection({ versioned, assets: results, folder, folders, selection, selectionAnchor, location, favorites, layout, thumb, scrollRef,
-  onPick, onSelect, onFavorite, onOpenFolder, onContext, onClearSelection, emptyMessage, searchFeedback, searchRevealKey }: CollectionProps) {
-  const resultCount = useSemanticResultCount(results.length, searchRevealKey);
+  onPick, onSelect, onFavorite, onOpenFolder, onContext, onClearSelection, emptyMessage, searchFeedback, searchRevealKey, searchPending }: CollectionProps) {
+  const resultCount = useSearchResultCount(results.length, searchRevealKey);
+  const searching = searchRevealKey !== undefined && (searchPending || resultCount < results.length);
   const assets = resultCount < results.length ? results.slice(0, resultCount) : results;
   const folderPointerType = useRef('');
   useLayoutEffect(() => {
@@ -645,8 +650,9 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
     };
   }
 
-  return (
-    <div className="asset-scroll" ref={scrollRef} data-semantic-results={searchRevealKey !== undefined || undefined}
+  return <>
+    <div className="library-search-pulse" data-searching={searching || undefined} aria-hidden="true" />
+    <div className="asset-scroll" ref={scrollRef} data-search-results={searchRevealKey !== undefined || undefined}
       style={{ '--thumb': thumb + 'px' } as CSSProperties} onClick={clearOnBackground}
       onContextMenu={event => onContext(event, { folder: folder ?? '', background: true })} onKeyDown={event => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
@@ -722,5 +728,5 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
       {emptyMessage && <p className="empty-note">{emptyMessage}</p>}
       {searchFeedback}
     </div>
-  );
+  </>;
 });
