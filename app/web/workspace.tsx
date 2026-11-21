@@ -96,7 +96,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const [markdownQuote, setMarkdownQuote] = useState<MarkdownQuote>();
   const [suggestion, suggest] = useState<ComposerSuggestion>();
   const [collapseAgent, toggleAgent] = useState(false);
-  const [collapseDetail, toggleDetail] = useState(false);
+  const [collapseDetail, toggleDetail] = useState(true);
   const [history, setHistory] = useState(false);
   const [agentDrawer, setAgentDrawer] = useState(false);
   const [directoryDrawer, setDirectoryDrawer] = useState(false);
