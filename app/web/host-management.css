@@ -31,12 +31,15 @@
 .host-check-detail { overflow-wrap: anywhere; white-space: pre-wrap; max-height: 8em; overflow-y: auto; }
 .host-manager-empty { padding: 12px 6px; color: var(--muted); }
 .agent-settings-dialog.host-settings-open { width: min(800px, calc(100% - 24px)); }
+.host-settings-open[open]:has(> .host-configuration) { display: flex; flex-direction: column; overflow: hidden; }
+.host-settings-open > .agent-settings-title { flex: none; }
 .host-back .icon { transform: rotate(180deg); }
-.host-configuration { display: grid; grid-template-columns: 174px minmax(0, 1fr); min-height: 300px; }
+.host-configuration { display: grid; grid-template-columns: 174px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+  min-height: min(300px, max(0px, calc(100dvh - 110px))); overflow: hidden; }
 .host-configuration nav { display: flex; flex-direction: column; gap: 4px; padding: 12px 8px; border-right: 1px solid var(--line); background: var(--base); }
 .host-configuration nav button { display: flex; align-items: center; gap: 8px; text-align: left; background: transparent; white-space: nowrap; }
 .host-configuration nav button[aria-current] { background: var(--active); }
-.host-configuration-page { min-width: 0; padding: 20px; }
+.host-configuration-page { min-width: 0; min-height: 0; padding: 20px; overflow-y: auto; overscroll-behavior: contain; }
 .host-configuration-page h3 { margin: 0 0 12px; }
 .host-settings-runtime { display: flex; align-items: center; gap: 6px; margin: -4px 0 14px; }
 .host-facts, .host-model-list { margin: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -58,7 +61,7 @@
 .host-model-editor { padding: 14px; border-top: 1px solid var(--line); }
 .host-model-error { display: grid; gap: 8px; justify-items: start; }
 @media (max-width: 600px) {
-  .host-configuration { grid-template-columns: 1fr; }
+  .host-configuration { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .host-configuration nav { flex-direction: row; flex-wrap: wrap; border: 0; border-bottom: 1px solid var(--line); }
   .host-configuration-page { padding: 14px; }
 }
