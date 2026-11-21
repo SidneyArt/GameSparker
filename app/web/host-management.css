@@ -5,12 +5,7 @@
 .host-manager-content :is(h3, p) { margin: 0; }
 .host-manager-content .field { margin: 0; }
 .host-management-dialog .icon { width: 15px; height: 15px; flex: none; }
-.host-manager-service {
-  display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 9px; align-items: center;
-  padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px;
-}
 .host-manager-info .truncate { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.host-manager-section-title { color: var(--muted); font-size: 12px; font-weight: 650; }
 .host-manager-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .host-manager-tools input { min-width: 0; }
 .host-manager-tools button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -35,7 +30,6 @@
 .host-forget { margin-right: auto; }
 .host-check-detail { overflow-wrap: anywhere; white-space: pre-wrap; max-height: 8em; overflow-y: auto; }
 .host-manager-empty { padding: 12px 6px; color: var(--muted); }
-.host-manager-service { grid-template-columns: 32px minmax(0, 1fr) auto; }
 .agent-settings-dialog.host-settings-open { width: min(800px, calc(100% - 24px)); }
 .host-back .icon { transform: rotate(180deg); }
 .host-configuration { display: grid; grid-template-columns: 174px minmax(0, 1fr); min-height: 300px; }

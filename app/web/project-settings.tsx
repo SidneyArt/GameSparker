@@ -76,7 +76,7 @@ export function ProjectSettingsDialog({ project, hostName, openAgentSettings, cl
         <label className="field">工程名称<input ref={nameField} value={name} onChange={event => setName(event.target.value)} required maxLength={80} /></label>
         <dl className="project-settings-location">
           <div><dt>主机</dt><dd>{hostName}</dd></div>
-          <div><dt>目录</dt><dd>{directory?.directory ?? '由项目服务管理'}</dd></div>
+          <div><dt>目录</dt><dd>{directory?.directory ?? '主机托管的资产库'}</dd></div>
         </dl>
         {directory && !project.tutorial && <>
           <label className="field">版本管理

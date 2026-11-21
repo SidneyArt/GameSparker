@@ -48,6 +48,7 @@ const envSchema = z.object({
 
 export interface ModelConfig {
   url: string; model: string; key?: string; context: number; maxReferences?: number;
+  maxTokens?: number; input?: ('text' | 'image')[];
   protocol?: ReasoningProtocol; effort?: BuiltinEffort;
 }
 

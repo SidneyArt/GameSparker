@@ -11,7 +11,8 @@ import type { Executor } from './database.ts';
 import { loadVersion } from './library.ts';
 import { sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
-import type { Reference } from '../shared/contracts.ts';
+import { projectUsesVersions } from '../shared/contracts.ts';
+import type { ProjectLocation, Reference } from '../shared/contracts.ts';
 
 const exec = promisify(execFile);
 interface Receipt {
@@ -34,22 +35,35 @@ export async function listDeliveries(db: Executor, projectId: string) {
 }
 
 export async function createDelivery(db: Executor, projectId: string, actor: string, id: string, references: Reference[]) {
+  const { rows: [project] } = await db.query<{ location: ProjectLocation | null }>('SELECT location FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
+  if (!project) throw new AppError(404, '找不到该项目。');
+  const versioned = projectUsesVersions(project);
+  const existing = (await db.query<Receipt>(`SELECT ${pickDelivery} FROM deliveries WHERE project_id=$1 AND id=$2`, [projectId, id])).rows[0];
+  if (existing) {
+    const original = existing.manifest.assets;
+    if (original.length === references.length && references.every((ref, i) => ref.assetId === original[i].assetId && ref.versionId === original[i].versionId)) return existing;
+    throw new AppError(409, '交付编号已使用。');
+  }
+  if (new Set(references.map(ref => ref.assetId)).size !== references.length) throw new AppError(400, '一次交付中，每个素材只能选择一次。');
+  if (!versioned) {
+    const current = await db.query('SELECT id FROM assets WHERE project_id=$1 AND NOT host_missing AND latest_id=ANY($2::uuid[])',
+      [projectId, references.map(ref => ref.versionId)]);
+    if (current.rowCount !== references.length) throw new AppError(409, '所选文件已更新或移除，请刷新后重新选择。');
+  }
   const assets = await Promise.all(references.map(async ref => {
     const { name, version } = await loadVersion(db, projectId, ref);
-    if (version.state !== 'published' || version.mime !== 'image/png') throw new AppError(409, '请选择已确认入库的 PNG 版本。');
+    if (versioned && (version.state !== 'published' || version.mime !== 'image/png')) throw new AppError(409, '请选择已确认入库的 PNG 版本。');
+    if (!versioned && version.mime !== 'image/png') throw new AppError(409, 'Godot 交付需要 PNG 文件。');
+    if (!versioned && (version.reviewState === 'pending' || version.reviewState === 'changes')) throw new AppError(409, '所选文件尚未通过评审。');
     return { ...ref, name, ordinal: version.ordinal, path: godotAssetPath(ref.assetId),
       sha256: version.sha256, bytes: version.bytes, width: version.width, height: version.height };
   }));
-  if (new Set(assets.map(asset => asset.path)).size !== assets.length) throw new AppError(400, '一次交付中，每个素材只能选择一个版本。');
   if (assets.reduce((size, asset) => size + asset.bytes, 0) > maxDeliveryBytes) throw new AppError(413, '一份交付包的原图合计上限为 64 MiB。');
   const manifest: DeliveryManifest = { schema: deliverySchema, projectId, assets };
   const inserted = await db.query<Receipt>(`INSERT INTO deliveries(id,project_id,actor,manifest) VALUES ($1,$2,$3,$4)
     ON CONFLICT (id) DO NOTHING RETURNING ${pickDelivery}`, [id, projectId, actor, manifest]);
   if (inserted.rows[0]) return inserted.rows[0];
-  const replay = await deliveryFor(db, projectId, id);
-  if (JSON.stringify(replay.manifest.assets.map(({ assetId, versionId }) => [assetId, versionId])) !==
-    JSON.stringify(assets.map(({ assetId, versionId }) => [assetId, versionId]))) throw new AppError(409, '交付编号已使用。');
-  return replay;
+  throw new AppError(409, '交付编号已使用。');
 }
 
 async function readDeliveryImage(files: FileObjects, asset: DeliveryManifest['assets'][number]) {

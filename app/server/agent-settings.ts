@@ -1,14 +1,33 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { builtinEfforts, reasoningProtocols } from '../shared/contracts.ts';
 import type { AgentConnectionInput, AgentConnections, BuiltinRunner, Runner } from '../shared/contracts.ts';
+import type { BuiltinCatalog, BuiltinCatalogInput, BuiltinProviderInput } from '../shared/builtin-models.ts';
 import { AppError } from './config.ts';
 import type { Config, ModelConfig } from './config.ts';
 
 const endpoint = z.string().trim().min(1).max(1000);
 const key = z.string().trim().min(1).max(4096).regex(/^[\x21-\x7e]+$/).nullable().optional();
+const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/);
+const label = z.string().trim().min(1).max(240);
+const modelEntry = z.object({
+  id, name: label, model: label, context: z.number().int().min(4096).max(2_097_152),
+  maxTokens: z.number().int().positive().optional(),
+  input: z.array(z.enum(['text', 'image'])).min(1).max(2)
+    .refine(items => items.includes('text') && new Set(items).size === items.length, '输入类型须包含文本且不可重复。').optional(),
+  protocol: z.enum(reasoningProtocols), effort: z.enum(builtinEfforts),
+}).refine(item => !item.maxTokens || item.maxTokens <= item.context, '最大输出不能超过上下文窗口。');
+const providerEntry = z.object({ id, name: label, url: endpoint, key, enabled: z.boolean(), models: z.array(modelEntry).max(256) });
+export const builtinCatalogSchema = z.object({ revision: z.string().min(1).max(100), enabled: z.boolean(), providers: z.array(providerEntry).max(128) })
+  .refine(data => new Set(data.providers.map(p => p.id)).size === data.providers.length, '提供商标识重复。')
+  .refine(data => {
+    const ids = data.providers.flatMap(p => p.models.map(m => m.id));
+    return new Set(ids).size === ids.length;
+  }, '模型标识重复。');
+export const builtinProbeSchema = z.object({ providerId: id.optional(), url: endpoint, key });
 export const modelProbeSchema = z.object({ url: endpoint, key });
 export const agentConnectionSchema = modelProbeSchema.extend({
   model: z.string().trim().min(1).max(240), context: z.number().int().min(4096).max(262144),
@@ -18,15 +37,21 @@ export const semanticConnectionSchema = z.object({ url: endpoint, model: z.strin
 export const visionConnectionSchema = modelProbeSchema.extend({ model: z.string().trim().min(1).max(240) });
 export const imageConnectionSchema = z.object({ url: z.string().trim().max(1000), codex: z.boolean() });
 const savedSchema = z.object({
+  builtin: builtinCatalogSchema.optional(),
   pi: agentConnectionSchema.optional(), 'pi-local': agentConnectionSchema.optional(), semantic: semanticConnectionSchema.optional(),
   vision: visionConnectionSchema.optional(), image: imageConnectionSchema.optional(),
   disabledProviders: z.array(z.enum(['pi', 'pi-local', 'codex'])).max(3).optional(),
 });
 type Saved = z.infer<typeof savedSchema>;
+const lockFile = createRequire(import.meta.url)('proper-lockfile') as {
+  lock(path: string, options: { realpath: boolean; retries: { retries: number; minTimeout: number; maxTimeout: number } }): Promise<() => Promise<void>>;
+};
 
 export function connectionRevision(model: ModelConfig) {
   const { url, model: id, key, context, maxReferences, protocol, effort } = model;
-  return createHash('sha256').update(JSON.stringify([url, id, key, context, maxReferences, protocol, effort])).digest('hex');
+  const fields: unknown[] = [url, id, key, context, maxReferences, protocol, effort];
+  if (model.maxTokens !== undefined || model.input !== undefined) fields.push(model.maxTokens, model.input);
+  return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 }
 
 function normalizeUrl(runner: BuiltinRunner, input: string) {
@@ -40,6 +65,11 @@ function normalizeUrl(runner: BuiltinRunner, input: string) {
   return url.href.replace(/\/+$/, '');
 }
 
+function isLoopback(address: string) {
+  const url = URL.parse(address);
+  return Boolean(url && ['127.0.0.1', '[::1]'].includes(url.hostname));
+}
+
 export class AgentSettings {
   private saved: Saved = {};
   private updating = Promise.resolve();
@@ -48,13 +78,17 @@ export class AgentSettings {
 
   constructor(config: Config) { this.config = config; this.path = join(config.dataDir, 'agent-connections.json'); }
 
+  private async readDisk(): Promise<Saved> {
+    const raw = await readFile(this.path, 'utf8').catch(cause => {
+      if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw cause;
+    });
+    return raw === undefined ? {} : savedSchema.parse(JSON.parse(raw));
+  }
+
   load() {
     const work = this.updating.then(async () => {
-      const raw = await readFile(this.path, 'utf8').catch(cause => {
-        if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-        throw cause;
-      });
-      this.saved = raw === undefined ? {} : savedSchema.parse(JSON.parse(raw));
+      this.saved = await this.readDisk();
     });
     this.updating = work.then(() => {}, () => {});
     return work;
@@ -67,10 +101,110 @@ export class AgentSettings {
 
   private baseline(runner: BuiltinRunner) { return runner === 'pi' ? this.config.pi : this.config.piLocal; }
 
+  private legacyProvider(runner: BuiltinRunner, saved: Saved): BuiltinProviderInput | undefined {
+    const override = this.config.trial ? undefined : saved[runner];
+    const model = override ?? this.baseline(runner);
+    if (!model) return;
+    return { id: runner, name: runner === 'pi' ? '默认模型接口' : '主机本地接口', url: model.url,
+      enabled: !saved.disabledProviders?.includes(runner), key: override ? override.key ?? null : undefined,
+      models: [{ id: runner, name: model.model, model: model.model, context: model.context,
+        protocol: model.protocol ?? 'default', effort: model.effort ?? 'off' }] };
+  }
+
+  private storedEntries(saved: Saved): BuiltinProviderInput[] {
+    if (saved.builtin && !this.config.trial) return saved.builtin.providers;
+    const runners: BuiltinRunner[] = this.config.localOnly && (!saved.pi || this.config.trial) ? ['pi-local'] : ['pi', 'pi-local'];
+    return runners.flatMap(runner => this.legacyProvider(runner, saved) ?? []);
+  }
+
+  private entries(saved = this.saved) {
+    const providers = this.storedEntries(saved);
+    return this.config.localOnly ? providers.filter(p => isLoopback(p.url)) : providers;
+  }
+
+  private builtinEnabled(saved = this.saved) {
+    if (saved.builtin && !this.config.trial) return saved.builtin.enabled;
+    const possible: BuiltinRunner[] = this.config.localOnly ? ['pi-local'] : ['pi', 'pi-local'];
+    return possible.some(runner => !saved.disabledProviders?.includes(runner));
+  }
+
+  private providerKey(provider: BuiltinProviderInput) {
+    if (provider.key !== undefined) return provider.key ?? undefined;
+    const fallback = provider.id === 'pi-local' || provider.id === 'pi' ? this.baseline(provider.id) : undefined;
+    return fallback && normalizeUrl('pi', fallback.url) === normalizeUrl('pi', provider.url) ? fallback.key : undefined;
+  }
+
+  builtinCatalog(): BuiltinCatalog {
+    const providers = this.entries().map(provider => {
+      const { key: _secret, ...publicFields } = provider;
+      return { ...publicFields, hasKey: Boolean(this.providerKey(provider)) };
+    });
+    const enabled = this.builtinEnabled();
+    const revision = this.saved.builtin?.revision ?? createHash('sha256').update(JSON.stringify([providers, enabled])).digest('hex');
+    return { enabled, revision, localOnly: this.config.localOnly, providers };
+  }
+
+  builtinCredentials(input: { providerId?: string; url: string; key?: string | null }) {
+    const url = normalizeUrl(this.config.localOnly ? 'pi-local' : 'pi', input.url);
+    const provider = this.entries().find(p => p.id === input.providerId && normalizeUrl('pi', p.url) === url);
+    return { url, key: input.key === undefined && provider ? this.providerKey(provider) : input.key ?? undefined };
+  }
+
+  private storeCatalog(next: Saved, enabled: boolean, providers: BuiltinProviderInput[]) {
+    next.builtin = { revision: randomUUID(), enabled, providers };
+    delete next.pi;
+    delete next['pi-local'];
+    next.disabledProviders = next.disabledProviders?.filter(runner => runner === 'codex');
+  }
+
+  async changeBuiltin(input: BuiltinCatalogInput) {
+    if (this.config.trial) throw new AppError(403, '试用模式不支持更改模型目录。');
+    await this.update(next => {
+      if (this.builtinCatalog().revision !== input.revision) throw new AppError(409, '模型目录已更新，请重新打开设置后再保存。');
+      const prior = new Map(this.entries().map(provider => [provider.id, provider]));
+      const providers = input.providers.map(provider => {
+        const url = normalizeUrl(this.config.localOnly ? 'pi-local' : 'pi', provider.url);
+        const previous = prior.get(provider.id);
+        const retained = previous && normalizeUrl('pi', previous.url) === url ? previous.key : null;
+        return { ...provider, url, key: provider.key === undefined ? retained : provider.key };
+      });
+      // A temporary local-only policy hides existing external endpoints without erasing them.
+      const hidden = this.config.localOnly ? this.storedEntries(next).filter(p => !isLoopback(p.url)) : [];
+      const combined = [...providers, ...hidden];
+      builtinCatalogSchema.parse({ ...input, providers: combined });
+      this.storeCatalog(next, input.enabled, combined);
+    });
+    return this.builtinCatalog();
+  }
+
+  builtinModels() {
+    if (!this.builtinEnabled()) return [];
+    return this.entries().filter(p => p.enabled).flatMap(provider => provider.models.map(entry => {
+      const envDefault = (entry.id === 'pi' || entry.id === 'pi-local') && !this.saved[entry.id]
+        && this.baseline(entry.id)?.model === entry.model;
+      const config: ModelConfig = { url: provider.url, key: this.providerKey(provider), model: entry.model, context: entry.context,
+        protocol: envDefault && entry.protocol === 'default' ? undefined : entry.protocol,
+        effort: envDefault && entry.effort === 'off' ? undefined : entry.effort, maxTokens: entry.maxTokens, input: entry.input,
+        maxReferences: this.config.localOnly || entry.id === 'pi-local' ? 1 : undefined };
+      return { id: entry.id, name: entry.name, providerName: provider.name, config };
+    }));
+  }
+
+  private preferredModel(runner: Runner, models: ReturnType<AgentSettings['builtinModels']>) {
+    const preferred = this.builtIn(runner);
+    if (!preferred) return;
+    return models.find(entry => entry.id === preferred && (preferred !== 'pi-local' || isLoopback(entry.config.url)))
+      ?? (preferred === 'pi' || this.config.localOnly ? models[0] : undefined);
+  }
+
+  builtinDefault(runner: Runner): string | null { return this.preferredModel(runner, this.builtinModels())?.id ?? null; }
+
   providerEnabled(runner: Runner) {
-    if (runner === 'codex' && !this.config.codexChat) return false;
-    const id = this.builtIn(runner) ?? runner;
-    return !this.saved.disabledProviders?.includes(id);
+    if (runner === 'codex') return this.config.codexChat && !this.saved.disabledProviders?.includes('codex');
+    if (!this.builtinEnabled()) return false;
+    if (runner === 'pi-local') return !this.saved.disabledProviders?.includes('pi-local')
+      && this.entries().find(provider => provider.id === 'pi-local')?.enabled !== false;
+    return true;
   }
 
   providers() {
@@ -82,6 +216,12 @@ export class AgentSettings {
   async setProviderEnabled(runner: Runner, enabled: boolean) {
     if (this.config.trial || this.config.localOnly && runner !== 'pi-local') throw new AppError(403, '此主机禁止更改该 Provider。');
     await this.update(next => {
+      if (runner !== 'codex') {
+        const providers = this.storedEntries(next);
+        if (runner === 'pi' || this.config.localOnly) this.storeCatalog(next, enabled, providers);
+        else this.storeCatalog(next, this.builtinEnabled(next), providers.map(p => p.id === runner ? { ...p, enabled } : p));
+        return;
+      }
       const disabled = new Set(next.disabledProviders);
       if (enabled) disabled.delete(runner); else disabled.add(runner);
       if (disabled.size) next.disabledProviders = [...disabled]; else delete next.disabledProviders;
@@ -89,22 +229,26 @@ export class AgentSettings {
     return this.providers();
   }
 
-  model(runner: Runner): ModelConfig | null {
-    return this.providerEnabled(runner) ? this.configuredModel(runner) : null;
+  model(runner: Runner, modelId?: string | null): ModelConfig | null {
+    if (runner === 'codex') return null;
+    const models = this.builtinModels();
+    const selected = modelId == null ? this.preferredModel(runner, models) : models.find(entry => entry.id === modelId);
+    return selected?.config ?? null;
   }
 
   private configuredModel(runner: Runner): ModelConfig | null {
     const builtin = this.builtIn(runner);
     if (!builtin) return null;
-    const fallback = this.baseline(builtin);
-    const override = !this.config.trial && this.saved[builtin];
-    if (!override) return fallback;
-    return { ...override, key: override.key ?? undefined, ...(builtin === 'pi-local' ? { maxReferences: 1 } : {}) };
+    const provider = this.entries().find(p => p.id === builtin);
+    const entry = provider?.models.find(m => m.id === builtin);
+    if (!provider || !entry) return null;
+    return { url: provider.url, key: this.providerKey(provider), model: entry.model, context: entry.context,
+      protocol: entry.protocol, effort: entry.effort, ...(builtin === 'pi-local' ? { maxReferences: 1 } : {}) };
   }
 
-  isCustom(runner: Runner) {
+  isCustom(runner: Runner, modelId?: string | null) {
     const builtin = this.builtIn(runner);
-    return Boolean(!this.config.trial && builtin && this.saved[builtin]);
+    return Boolean(!this.config.trial && builtin && (this.saved.builtin || this.saved[builtin] || modelId && modelId !== builtin));
   }
 
   publicSettings(): AgentConnections {
@@ -173,21 +317,44 @@ export class AgentSettings {
   change(runner: BuiltinRunner, input: AgentConnectionInput | null) {
     return this.update(next => {
       if (this.config.localOnly && runner === 'pi') throw new AppError(403, '当前只允许使用本机模型。');
-      if (input) next[runner] = { ...input, ...this.credentials(runner, input) };
-      else delete next[runner];
+      if (!next.builtin) {
+        if (input) next[runner] = { ...input, ...this.credentials(runner, input) };
+        else delete next[runner];
+        return;
+      }
+      const replacement = this.legacyProvider(runner, input ? { [runner]: { ...input, ...this.credentials(runner, input) } } : {});
+      const providers = [...next.builtin.providers];
+      const index = providers.findIndex(provider => provider.id === runner);
+      if (index < 0) {
+        if (replacement) providers.push(replacement);
+      } else {
+        const provider = providers[index];
+        const extra = provider.models.filter(model => model.id !== runner);
+        if (extra.length && replacement && normalizeUrl('pi', replacement.url) !== normalizeUrl('pi', provider.url)) {
+          throw new AppError(409, '此接口下有多个模型，请在内置 Agent 设置中编辑提供商。');
+        }
+        if (replacement) providers[index] = { ...replacement, name: provider.name, enabled: provider.enabled, models: [...replacement.models, ...extra] };
+        else if (extra.length) providers[index] = { ...provider, models: extra };
+        else providers.splice(index, 1);
+      }
+      this.storeCatalog(next, next.builtin.enabled, providers);
     }).then(() => this.publicSettings());
   }
 
   private update(mutate: (settings: Saved) => void) {
     const work = this.updating.then(async () => {
-      const next = { ...this.saved };
-      mutate(next);
+      const release = await lockFile.lock(this.path, { realpath: false, retries: { retries: 8, minTimeout: 25, maxTimeout: 250 } });
       const temporary = this.path + '.' + randomUUID();
       try {
+        this.saved = await this.readDisk();
+        const next = { ...this.saved };
+        mutate(next);
         await writeFile(temporary, JSON.stringify(next), { flag: 'wx', mode: 0o600 });
         await rename(temporary, this.path);
-      } finally { await rm(temporary, { force: true }); }
-      this.saved = next;
+        this.saved = next;
+      } finally {
+        try { await rm(temporary, { force: true }); } finally { await release(); }
+      }
     });
     this.updating = work.then(() => {}, () => {});
     return work;

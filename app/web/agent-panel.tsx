@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { iconTemplate, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes } from '../shared/contracts.ts';
-import type { AgentProgress, AgentRun, Capabilities, CodexPreferences, Conversation, ConversationQuote, ImageTask, MarkdownQuote, Project, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
+import { iconTemplate, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectUsesVersions } from '../shared/contracts.ts';
+import type { AgentProgress, AgentRun, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, ImageTask, MarkdownQuote, Project, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
 import { AttachmentChip, encodeAttachment, isAttachmentImage } from './agent-attachment.tsx';
 import type { DraftAttachment } from './agent-attachment.tsx';
@@ -55,13 +55,24 @@ interface Props {
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
 const runnerNames: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '内置 Agent', codex: 'Codex' };
+function builtinChoices(caps: Capabilities | undefined, trial?: boolean): BuiltinModelChoice[] {
+  if (!caps) return [];
+  if (caps.builtinModels) return caps.builtinModels;
+  // Older SSH workers advertise their models in the two original capability fields.
+  const runners = trial ? ['pi-local'] as const : ['pi', 'pi-local'] as const;
+  return runners.flatMap(id => {
+    const { model, available } = caps[id];
+    return model ? [{ id, model, name: model, available, providerName: id === 'pi-local' ? '主机本地模型' : '模型服务',
+      maxReferences: id === 'pi-local' ? 1 : undefined }] : [];
+  });
+}
 const imageBackends = { codex: 'Codex Image', local: 'Stable Diffusion v1.5' };
 const speedNames: Record<string, string> = { fast: '快速', priority: '快速', ultrafast: '极速' };
 const messageTime = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const quoteLines = (quote: MarkdownQuote) => quote.startLine === quote.endLine
   ? `第 ${quote.startLine} 行` : `第 ${quote.startLine} 至 ${quote.endLine} 行`;
 const toolNames: Readonly<Record<string, string>> = {
-  find_assets: '查找素材', get_asset_version: '读取素材版本', read_attachment: '读取引用文件', list_comments: '读取批注',
+  find_assets: '查找素材', get_asset_version: '读取引用素材', read_attachment: '读取引用文件', list_comments: '读取批注',
   run_action: '处理素材', validate_candidate: '验证候选', generate_image: '生成图像', open_asset: '打开素材',
 };
 function RunActivity({ run }: { run: AgentRun }) {
@@ -90,9 +101,10 @@ function RunActivity({ run }: { run: AgentRun }) {
     </li>)}</ul>
   </details>;
 }
-function updateSource(run: AgentRun) {
+function updateSource(run: AgentRun, versioned: boolean) {
   const pinned = run.imageGeneration?.referenceVersionId;
-  return run.references.find(ref => !ref.candidateRunId && !ref.external && imageMimes.includes(ref.version.mime) && (!pinned || ref.versionId === pinned));
+  const source = run.references.find(ref => !ref.candidateRunId && !ref.external && imageMimes.includes(ref.version.mime) && (!pinned || ref.versionId === pinned));
+  return versioned || source?.version.mime === 'image/png' ? source : undefined;
 }
 
 export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, saveFile, onWorkspaceAction, folder, suggestion, onDropReferences,
@@ -100,6 +112,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
   const [runner, setRunner] = useState(defaultRunner);
+  const [builtinModel, setBuiltinModel] = useState<string | null>(null);
   const [codexModel, setCodexModel] = useState<string | null>(null);
   const [codexPreferences, setCodexPreferences] = useState<CodexPreferences | null>(null);
   const [draft, setDraft] = useState('');
@@ -134,16 +147,29 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const applied = useRef<{ runId: string; count: number } | undefined>(undefined);
   workspaceAction.current = onWorkspaceAction;
   const endpoint = `/projects/${project.id}`;
+  const versioned = projectUsesVersions(project);
   const executionHost = !trial && project.location?.host.kind === 'ssh' ? project.location.host.destination : undefined;
   const runtimePrefix = executionHost ? endpoint : '';
   const activeId = runs.find(active)?.id;
   const latestRun = runs.at(-1);
   const templateOpen = imageTask !== null;
   const imageCapability = imageTask?.backend === 'local' ? caps?.localImage : caps?.codexImage;
-  const selectedRuntime = imageTask ? imageCapability : caps?.[runner];
+  const models = builtinChoices(caps, trial);
+  const defaultBuiltin = (id: Runner) => caps?.[id === 'pi-local' ? 'pi-local' : 'pi'].defaultBuiltinModel
+    ?? (id === 'pi-local' ? 'pi-local' : models.find(model => model.available)?.id ?? models[0]?.id);
+  const selectedBuiltinId = builtinModel ?? defaultBuiltin(runner);
+  const selectedBuiltin = models.find(item => item.id === selectedBuiltinId);
+  function runtimeFor(id: Runner, selection?: string | null) {
+    if (!caps || id === 'codex') return caps?.[id];
+    const model = models.find(item => item.id === (selection ?? defaultBuiltin(id)));
+    if (caps[id].disabledByHost) return caps[id];
+    return model ? { ...caps[id], available: model.available, detail: model.available ? model.name : '所选模型当前不可用。' }
+      : { available: false, disabledByHost: true, detail: '请在主机设置中启用模型，或选择其他模型。' };
+  }
+  const selectedRuntime = imageTask ? imageCapability : runtimeFor(runner, selectedBuiltinId);
   const editingRuntime = latestRun?.imageTask
     ? latestRun.imageTask.backend === 'local' ? caps?.localImage : caps?.codexImage
-    : latestRun && caps?.[latestRun.runner];
+    : latestRun && runtimeFor(latestRun.runner, latestRun.builtinModel);
   const sendRuntimeBlocked = Boolean(selectedRuntime?.disabledByHost || executionHost && selectedRuntime?.available !== true);
   const editRuntimeBlocked = Boolean(editingRuntime?.disabledByHost || executionHost && editingRuntime?.available !== true);
   const imageReferences = references.filter(ref => imageMimes.includes(ref.version.mime));
@@ -157,7 +183,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const referenceCount = outgoingRefs.length + outgoingAttachments.length + candidateCount;
   const imageCount = (imageTask?.mode === 'generate' ? 0 : imageReferences.length) + attachedImageCount + candidateCount;
   const referenceLimit = imageTask ? 1 : maxAgentReferences;
-  const imageLimit = trial || imageTask || runner === 'pi-local' ? 1 : maxAgentReferences;
+  const imageLimit = imageTask || trial ? 1 : runner === 'codex' ? maxAgentReferences
+    : selectedBuiltin?.input && !selectedBuiltin.input.includes('image') ? 0 : selectedBuiltin?.maxReferences ?? maxAgentReferences;
   const tooManyReferences = referenceCount > referenceLimit || imageCount > imageLimit;
   const hasOneImage = imageReferences.length + attachments.filter(({ file }) => isAttachmentImage(file)).length + Number(Boolean(candidateDraft)) === 1;
   const selectedImage = Boolean(selected && imageMimes.includes(selected.version.mime));
@@ -166,8 +193,6 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const disabled = loading || busy || !writable || Boolean(conversation?.archived);
   const canAttach = !disabled && !history && imageTask?.mode !== 'generate';
   const selectionDisabled = disabled || Boolean(activeId);
-  const piModels: Array<'pi' | 'pi-local'> = trial ? ['pi-local'] : ['pi', 'pi-local'];
-  const defaultPi = caps?.pi.available ? 'pi' : caps?.['pi-local'].available ? 'pi-local' : defaultRunner === 'codex' ? 'pi' : defaultRunner;
   const codexModels = caps?.codex.models ?? [];
   const codexChoice = codexModels.find(model => model.id === (codexModel ?? caps?.codex.model));
   const codexEfforts = codexChoice?.efforts ?? [];
@@ -253,7 +278,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   function openTemplate(mode: ImageTask['mode']) {
     setImageTask(current => ({
       template: iconTemplate.id, mode,
-      backend: current?.backend ?? (trial || runner === 'pi-local' || (caps?.localImage.available && !caps.codexImage.available) ? 'local' : 'codex'),
+      backend: current?.backend ?? (trial || runner !== 'codex' && selectedBuiltinId === 'pi-local' || (caps?.localImage.available && !caps.codexImage.available) ? 'local' : 'codex'),
     }));
     setHistory(false);
   }
@@ -293,7 +318,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       setConversations(list);
       const first = list.find(item => !item.archived);
       if (first) {
-        setConversation(first); setRunner(first.runner); setCodexModel(first.codexModel ?? null);
+        setConversation(first); setRunner(first.runner); setBuiltinModel(first.builtinModel ?? null); setCodexModel(first.codexModel ?? null);
         setCodexPreferences(first.codexPreferences ?? null); setDraft(first.draft);
       }
     }).catch(cause => { if (live) setError(describeError(cause)); })
@@ -353,7 +378,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     if (conversation?.id !== item.id) {
       cancelRunJump(); runHighlight.current?.cancel();
       atLatest.current = true; setJumpVisible(false);
-      setRunner(item.runner); setCodexModel(item.codexModel ?? null); setCodexPreferences(item.codexPreferences ?? null);
+      setRunner(item.runner); setBuiltinModel(item.builtinModel ?? null); setCodexModel(item.codexModel ?? null); setCodexPreferences(item.codexPreferences ?? null);
       setRuns([]);
       setEditing(undefined);
       if (!keepDraft) { setDraft(item.draft); setImageTask(null); setCandidateDraft(undefined); setAttachments([]); setQuotes([]); }
@@ -373,7 +398,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     finally { setArchiving(undefined); }
   }
   async function create(keepDraft = false) {
-    const item = await api<Conversation>(endpoint + '/conversations', json('POST', { runner, codexModel, codexPreferences }));
+    const item = await api<Conversation>(endpoint + '/conversations', json('POST', { runner, codexModel, codexPreferences, builtinModel: selectedBuiltinId ?? null }));
     setConversations(rows => [item, ...rows]); select(item, keepDraft); return item;
   }
   async function createNew() {
@@ -395,14 +420,15 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
-  async function switchRunner(next: Runner, model = codexModel, preferences = codexPreferences) {
-    if (!conversation) { setRunner(next); setCodexModel(model); setCodexPreferences(preferences); return; }
+  async function switchRunner(next: Runner, model = codexModel, preferences = codexPreferences, builtin = selectedBuiltinId ?? null) {
+    if (!conversation) { setRunner(next); setBuiltinModel(builtin); setCodexModel(model); setCodexPreferences(preferences); return; }
     setBusy(true); setError('');
     try {
-      const updated = await api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', { runner: next, codexModel: model, codexPreferences: preferences }));
+      const updated = await api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', { runner: next, builtinModel: builtin, codexModel: model, codexPreferences: preferences }));
       setConversation(updated);
       setConversations(items => items.map(item => item.id === updated.id ? updated : item));
       setRunner(next);
+      setBuiltinModel(updated.builtinModel ?? null);
       setCodexModel(updated.codexModel ?? null);
       setCodexPreferences(updated.codexPreferences ?? null);
     } catch (cause) { setError(describeError(cause)); }
@@ -484,7 +510,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }
 
   async function save(run: AgentRun, replace: boolean) {
-    const source = updateSource(run);
+    const source = updateSource(run, versioned);
     const base = replace && source ? { assetId: source.assetId, versionId: source.versionId } : undefined;
     setBusy(true); setError('');
     try {
@@ -641,10 +667,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
               {imageMimes.includes(ref.version.mime) ? <img src={ref.version.fileUrl} alt="" loading="lazy" /> : <Icon name="document" />}
               <span className="truncate">{ref.name}</span>
             </a> : <button className="plain" key={ref.versionId} title={ref.name} onClick={() => onInspect(ref)}>
-              <Icon name={mediaIcon(ref.version.mime)} /><span className="truncate">{ref.name}</span><small>V{ref.version.ordinal}</small>
+              <Icon name={mediaIcon(ref.version.mime)} /><span className="truncate">{ref.name}</span>{versioned && <small>V{ref.version.ordinal}</small>}
             </button>)}</div>}
           {run.markdownQuote && <details className="sent-markdown-quote">
-            <summary><Icon name="document" />{run.markdownQuote.filename} V{run.markdownQuote.ordinal} · {quoteLines(run.markdownQuote)}</summary>
+            <summary><Icon name="document" />{run.markdownQuote.filename}{versioned && ` V${run.markdownQuote.ordinal}`} · {quoteLines(run.markdownQuote)}</summary>
             <p>{run.markdownQuote.text}{run.markdownQuote.truncated && '…'}</p>
           </details>}
           {Boolean(run.conversationQuotes?.length) && <SentConversationQuotes quotes={run.conversationQuotes!} />}
@@ -688,9 +714,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
             <small>{run.imageGeneration && !run.imageTask
               ? (run.candidate.transparentPixels ? 'PNG 文件已检查 · 存在透明像素' : 'PNG 文件已检查 · 全图不透明')
               : run.candidate.checks.join(' · ')}</small></div>
-            {run.candidate.saved ? <button className="agent-candidate-open" onClick={() => onInspect(run.candidate!.saved!)}>查看已保存草稿</button> : writable && <div className="row agent-candidate-actions">
-              <button className="primary" disabled={busy} onClick={() => void save(run, false)}>保存草稿</button>
-              {updateSource(run) && <button disabled={busy} onClick={() => void save(run, true)}>保存为更新草稿</button>}
+            {run.candidate.saved ? <button className="agent-candidate-open" onClick={() => onInspect(run.candidate!.saved!)}>{versioned ? '查看已保存草稿' : '查看已保存文件'}</button> : writable && <div className="row agent-candidate-actions">
+              <button className="primary" disabled={busy} onClick={() => void save(run, false)}>{versioned ? '保存草稿' : '保存为新文件'}</button>
+              {updateSource(run, versioned) && <button disabled={busy} onClick={() => void save(run, true)}>{versioned ? '保存为更新草稿' : '更新原文件'}</button>}
             </div>}
           </div>}
           {!active(run) && (run.answer || run.candidate) && <div className="agent-message-actions">
@@ -751,7 +777,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       {(referenceCount > 0 || markdownQuote || quotes.length > 0) && <div className="reference-list">{outgoingRefs.map(ref => <div className="reference-chip" key={ref.versionId}>
         <button className="reference-name" onClick={() => onInspect(ref)} title={ref.name}>
           <span className="reference-media"><MediaThumbnail version={ref.version} /></span>
-          <span className="truncate">{ref.name}</span><strong>V{ref.version.ordinal}</strong>
+          <span className="truncate">{ref.name}</span>{versioned && <strong>V{ref.version.ordinal}</strong>}
         </button>
         <button aria-label={`${ref.name} 的 ${ref.count} 条批注`} onClick={() => onInspect(ref)}><Icon name="chat" />{ref.count}</button>
         <button aria-label={`移除 ${ref.name}`} onClick={() => onRemove(ref.versionId)}><Icon name="close" /></button>
@@ -801,7 +827,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
               { value: 'pi', label: '内置 Agent', logo: <AgentProviderLogo runner="pi" />, detail: '使用执行主机配置的模型',
                 disabled: Boolean(caps && !caps.pi.available && !caps['pi-local'].available) },
               { value: 'codex', label: 'Codex', logo: <AgentProviderLogo runner="codex" />, detail: caps?.codex.available === false ? '当前连接不可用' : '使用 Codex App Server', disabled: caps?.codex.available === false },
-            ]} onPick={provider => void switchRunner(provider === 'codex' ? 'codex' : defaultPi)} />}
+            ]} onPick={provider => void switchRunner(provider === 'codex' ? 'codex' : selectedBuiltinId === 'pi-local' ? 'pi-local' : 'pi')} />}
             {runner === 'codex' ? <>
               <ComposerMenu label="模型" icon="chip" emphasis value={codexModel ?? ''} disabled={selectionDisabled || !caps?.codex.available} items={[
                 { value: '', label: caps?.codex.model ?? '默认模型', detail: '跟随 Codex 默认配置' },
@@ -818,11 +844,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
                 ...(speed && speed !== 'default' && !codexTiers.some(tier => tier.id === speed) ? [{ value: speed, label: speedNames[speed] ?? speed, detail: '当前不可用', disabled: true }] : []),
                 ...codexTiers.map(tier => ({ value: tier.id, label: speedNames[tier.id] ?? tier.name })),
               ]} onPick={option => void switchRunner('codex', codexModel, { effort: effort || null, serviceTier: option || null })} />
-            </> : <ComposerMenu label="模型" icon="chip" emphasis value={runner} disabled={selectionDisabled || !caps}
-              items={piModels.filter(model => model === runner || caps?.[model].model).map(model => ({
-                value: model, label: caps?.[model].model ?? '默认模型', detail: model === 'pi-local' ? '主机本地模型' : '已配置的模型服务',
-                disabled: caps?.[model].available === false,
-              }))} onPick={model => void switchRunner(model as Runner)} />}
+            </> : <ComposerMenu label="模型" icon="chip" emphasis value={selectedBuiltinId} disabled={selectionDisabled || !caps}
+              items={[
+                ...(selectedBuiltinId && !selectedBuiltin ? [{ value: selectedBuiltinId, label: '模型不可用', disabled: true }] : []),
+                ...models.map(model => ({ value: model.id, label: model.name, detail: model.providerName, disabled: !model.available })),
+              ]} onPick={id => void switchRunner(id === 'pi-local' ? 'pi-local' : 'pi', codexModel, codexPreferences, id)} />}
           </>}
         </div>
           {activeId ? <button className="agent-send agent-stop" aria-label="停止" title="停止任务" onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeId}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}><Icon name="square" /></button>

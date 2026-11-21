@@ -4,12 +4,12 @@ import { basename, extname } from 'node:path';
 import { z } from 'zod';
 import type pg from 'pg';
 import type { Asset, Comment, Gallery, ImportedPackage, Project, ProjectLocation, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
-import { exampleAssetFilename } from '../shared/contracts.ts';
+import { exampleAssetFilename, projectUsesVersions } from '../shared/contracts.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { asepriteMime, formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
 import { hostDirectoryOperation, projectHostDirectory } from './host-directory.ts';
 import type { HostCatalog } from './host-directory.ts';
-import { requireProject } from './access.ts';
+import { projectMemberFields, projectVersionMode, requireProject } from './access.ts';
 import { planAssetPackage } from './asset-package.ts';
 import type { AssetPackage } from './asset-package.ts';
 import { AppError } from './config.ts';
@@ -51,8 +51,7 @@ const tutorialMedia = [
 ] as const;
 
 export async function projectsFor(db: Executor, login: string) {
-  return (await db.query<Project>(`SELECT p.id, p.name, p.tutorial, m.role, p.created_at AS "createdAt",
-    CASE WHEN m.role='owner' THEN p.location END AS location
+  return (await db.query<Project>(`SELECT ${projectMemberFields}
     FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.login=$1
     ORDER BY p.tutorial DESC, p.created_at DESC`, [login])).rows;
 }
@@ -67,7 +66,7 @@ export async function updateProjectSettings(db: Executor, id: string, login: str
         p.location->>'svnUrl' IS NOT DISTINCT FROM $6::text OR
         (p.location->>'svnUrl' IS NOT DISTINCT FROM $5::text AND ($3::text IS NULL OR p.name=$3::text))
       )))
-    RETURNING p.id, p.name, p.tutorial, 'owner' AS role, p.created_at AS "createdAt", p.location`,
+    RETURNING p.id, p.name, p.tutorial, 'owner' AS role, p.created_at AS "createdAt", p.location, ${projectVersionMode}`,
   [id, login, update.name ?? null, changeSvn, update.svnUrl ?? null, update.expectedSvnUrl ?? null]);
   if (!saved) throw new AppError(409, '工程设置已变化，请重新打开设置后再试。');
   return saved;
@@ -338,7 +337,8 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
     const project = await requireProject(db, input.projectId, input.actor, 'owner');
     await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [input.projectId]);
     const location = project.location?.host.kind === 'ssh' ? project.location : null;
-    const preservePath = Boolean(project.location || input.preservePath);
+    const directoryFile = Boolean(project.location) || !projectUsesVersions(project);
+    const preservePath = directoryFile || Boolean(input.preservePath);
     const replay = (await db.query<{ actor: string; fingerprint: string; result: Reference & { deduplicated: boolean } }>(
       'SELECT actor,fingerprint,result FROM operations WHERE project_id=$1 AND id=$2', [input.projectId, input.operationId])).rows[0];
     if (replay) {
@@ -375,9 +375,9 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
           JOIN asset_versions v ON v.id=a.latest_id JOIN file_objects f ON f.sha256=v.sha256
           WHERE a.project_id=$1 AND a.id=$2 FOR UPDATE OF a`, [input.projectId, base.assetId])).rows[0];
         if (!current) throw new AppError(404, '找不到该素材。');
-        if (base.versionId !== current.id) throw new AppError(409, '素材已有更新。请查看最新版本后，重新确认基础版本。');
-        if (mediaKind(current.mime) !== mediaKind(object.mime)) throw new AppError(422, '更新版本必须与素材类型一致。');
-        if (project.location) {
+        if (base.versionId !== current.id) throw new AppError(409, '素材已有更新，请重新打开文件后再保存。');
+        if (mediaKind(current.mime) !== mediaKind(object.mime)) throw new AppError(422, '更新文件必须与原素材类型一致。');
+        if (directoryFile) {
           if (current.mime !== object.mime) throw new AppError(422, '写回主机文件时必须保留原文件格式。');
           if (current.host_missing && !absent) throw new AppError(409, '主机上的原文件已移除，请刷新目录。');
           relative = current.relative;

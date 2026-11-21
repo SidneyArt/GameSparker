@@ -214,8 +214,8 @@ function MarkdownOutline({ headings, current, jump }: {
   </section>;
 }
 
-export default function MarkdownPreview({ version, inspector, toolsVisible, showTools, save, drafts, onSelection }: {
-  version: Version; inspector: HTMLElement | null; toolsVisible: boolean; showTools(): void;
+export default function MarkdownPreview({ version, versioned = true, inspector, toolsVisible, showTools, save, drafts, onSelection }: {
+  version: Version; versioned?: boolean; inspector: HTMLElement | null; toolsVisible: boolean; showTools(): void;
   save?(source: string): Promise<void>; drafts: Map<string, string>; onSelection?(excerpt?: MarkdownExcerpt): void;
 }) {
   const [source, setSource] = useState<string>();
@@ -300,8 +300,8 @@ export default function MarkdownPreview({ version, inspector, toolsVisible, show
           aria-pressed={mode === value} onClick={() => chooseMode(value)} disabled={source === undefined}><Icon name={icon} />{label}</button>)}
       </div>
       <div className="markdown-actions">
-        {dirty && <><small>{save ? '有未保存的修改' : '已有更新版本，可复制此处未保存的修改'}</small><button className="primary" disabled={saving || !save} onClick={() => void persist()}>
-          {saving ? '正在保存…' : '保存为新版本'}
+        {dirty && <><small>{save ? '有未保存的修改' : '文件已更新，可复制此处未保存的修改'}</small><button className="primary" disabled={saving || !save} onClick={() => void persist()}>
+          {saving ? '正在保存…' : versioned ? '保存为新版本' : '保存文件'}
         </button></>}
         {!toolsVisible && <button className="plain" onClick={showTools}><Icon name="list" />打开大纲</button>}
       </div>

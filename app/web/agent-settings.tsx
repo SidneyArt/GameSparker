@@ -1,31 +1,32 @@
 import { useCallback, useEffect, useState } from 'react';
-import { builtinEfforts } from '../shared/contracts.ts';
-import type { AgentConnection, AgentConnectionInput, AgentConnections, BuiltinRunner, Capabilities, CodexBinding, Runner } from '../shared/contracts.ts';
+import type { Capabilities, CodexBinding, Runner } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
+import type { BuiltinCatalog } from '../shared/builtin-models.ts';
+import { BuiltinModelCatalog, saveBuiltinCatalog } from './builtin-model-catalog.tsx';
 import { AgentProviderLogo } from './agent-provider-logo.tsx';
 import { Icon } from './workspace-chrome.tsx';
 
-const labels: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '主机本地模型', codex: 'Codex' };
+const labels = { pi: '内置 Agent', codex: 'Codex' } as const;
 const mediaTabs = { vision: '图片识别与标签', image: '图像生成与编辑', semantic: '语义搜索' } as const;
 type MediaTab = keyof typeof mediaTabs;
 export const effortNames: Record<string, string> = {
   off: '关闭', none: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高', ultra: '超高',
 };
 
-interface HostProviders { connections: AgentConnections; enabled: Partial<Record<Runner, boolean>> }
+interface HostProviders { enabled: Partial<Record<Runner, boolean>> }
 
 export type ModelSection = 'providers' | 'services';
 
 export function HostModelSettings({ hostId, section, onChanged }: {
   hostId: string; section: ModelSection; onChanged(): void;
 }) {
-  const [connections, setConnections] = useState<AgentConnections>();
+  const [catalog, setCatalog] = useState<BuiltinCatalog>();
   const [services, setServices] = useState<MediaSettings & { semantic: { model: string } | null }>();
   const [enabled, setEnabled] = useState<HostProviders['enabled']>({});
   const [saving, setSaving] = useState(false);
   const [probeFailed, setProbeFailed] = useState(false);
   const [capabilities, setCapabilities] = useState<Capabilities>();
-  const [expanded, setExpanded] = useState<Runner | MediaTab>();
+  const [expanded, setExpanded] = useState<keyof typeof labels | MediaTab>();
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const prefix = '/hosts/' + encodeURIComponent(hostId);
@@ -41,52 +42,60 @@ export function HostModelSettings({ hostId, section, onChanged }: {
         .catch(cause => { if (!request.signal.aborted) setError(describeError(cause)); });
       return () => request.abort();
     }
-    void api<HostProviders>(endpoint + '/providers', { signal: request.signal }).then(value => {
-      if (!request.signal.aborted) { setConnections(value.connections); setEnabled(value.enabled); }
+    void Promise.all([api<HostProviders>(endpoint + '/providers', { signal: request.signal }),
+      api<BuiltinCatalog>(endpoint + '/builtin', { signal: request.signal })]).then(([providers, builtin]) => {
+      if (!request.signal.aborted) { setCatalog(builtin); setEnabled(providers.enabled); }
     }).catch(cause => { if (!request.signal.aborted) setError(describeError(cause)); });
     void api<Capabilities>(prefix + '/capabilities', { signal: request.signal }).then(value => {
       if (!request.signal.aborted) setCapabilities(value);
     }).catch(() => { if (!request.signal.aborted) setProbeFailed(true); });
     return () => request.abort();
   }, [endpoint, prefix, revision, section]);
-  async function toggle(runner: Runner) {
+  async function toggle(runner: keyof typeof labels) {
+    if (!catalog) return;
     setSaving(true);
     try {
-      const next = await api<HostProviders>(endpoint + '/providers', json('PUT', { runner, enabled: !enabled[runner] }));
-      setEnabled(next.enabled); changed();
+      if (runner === 'pi') {
+        setCatalog(await saveBuiltinCatalog(endpoint, catalog, catalog.providers, !catalog.enabled));
+      } else {
+        const next = await api<HostProviders>(endpoint + '/providers', json('PUT', { runner, enabled: !enabled[runner] }));
+        setEnabled(next.enabled);
+      }
+      changed();
     } catch (cause) { setError(describeError(cause)); }
     finally { setSaving(false); }
   }
-  const providers = (['pi', 'pi-local', 'codex'] as const).filter(key => key in enabled);
+  const providers = (['pi', 'codex'] as const).filter(key => key === 'pi' || key in enabled);
   const rows = section === 'providers' ? providers : Object.keys(mediaTabs) as MediaTab[];
   if (error) return <div role="alert" className="host-model-error"><p>{error}</p>
     <button onClick={() => setRevision(value => value + 1)}>重新连接</button></div>;
-  if (section === 'providers' ? !connections : !services) return <small role="status">正在读取主机配置…</small>;
+  if (section === 'providers' ? !catalog : !services) return <small role="status">正在读取主机配置…</small>;
   return <div className="host-model-list">{rows.map(key => {
-    const provider = key === 'pi' || key === 'pi-local' || key === 'codex';
+    const provider = key === 'pi' || key === 'codex';
+    const active = key === 'pi' ? catalog?.enabled : key === 'codex' ? enabled.codex : false;
     const state = provider ? capabilities?.[key] : undefined;
     const serviceSummary = key === 'vision' ? services?.vision.model : key === 'semantic' ? services?.semantic?.model
       : key === 'image' ? [services?.image.url && '主机图像服务', services?.image.codex && 'Codex Image'].filter(Boolean).join(' · ') : undefined;
-    const detail = !provider ? serviceSummary || '未配置' : key === 'codex' && state?.models?.length ? state.models.length + ' 个模型'
-      : state?.model ?? (provider && key !== 'codex' ? connections?.[key]?.model : '');
+    const count = key === 'pi' ? catalog?.providers.reduce((total, item) => total + item.models.length, 0) : state?.models?.length;
+    const detail = provider ? count !== undefined ? count + ' 个模型' : state?.model : serviceSummary || '未配置';
     const open = expanded === key;
     return <section className="host-model-row" key={key}>
       <div className="host-model-heading"><button type="button" className="host-model-summary" aria-expanded={open} onClick={() => setExpanded(open ? undefined : key)}>
         {provider ? <AgentProviderLogo runner={key} /> : <Icon name={key === 'semantic' ? 'semantic' : 'image'} />}
         <strong>{provider ? labels[key] : mediaTabs[key]}</strong>
-        {provider && <small className="host-model-status" title={state?.detail}><i data-state={Boolean(enabled[key] && state?.available)} />
-          {!enabled[key] ? '已停用' : state ? state.available ? '可用' : '未就绪' : probeFailed ? '未检测' : '检测中'}</small>}
+        {provider && <small className="host-model-status" title={state?.detail}><i data-state={Boolean(active && state?.available)} />
+          {!active ? '已停用' : state ? state.available ? '可用' : '未就绪' : probeFailed ? '未检测' : '检测中'}</small>}
         {detail && <small className="host-model-detail">{detail}</small>}
         <Icon name="down" className="host-model-chevron" />
       </button>
       {provider && <button type="button" className="host-provider-switch" role="switch" aria-label={labels[key]}
-        aria-checked={enabled[key] ?? false} disabled={saving} onClick={() => void toggle(key)}><span /></button>}</div>
+        aria-checked={active ?? false} disabled={saving} onClick={() => void toggle(key)}><span /></button>}</div>
       {open && <div className="host-model-editor">
         {key === 'semantic' ? <SemanticConnection endpoint={endpoint} onChanged={changed} />
           : key === 'vision' || key === 'image' ? <MediaConnection endpoint={endpoint} kind={key} onChanged={changed} />
-          : key === 'codex' ? <CodexLogin endpoint={endpoint} onChanged={changed} /> : connections?.[key] &&
-          <ConnectionEditor runner={key} connection={connections[key]} endpoint={endpoint} onSaved={next => {
-            setConnections(next); changed();
+          : key === 'codex' ? <CodexLogin endpoint={endpoint} onChanged={changed} /> : catalog &&
+          <BuiltinModelCatalog catalog={catalog} endpoint={endpoint} effortNames={effortNames} onSaved={next => {
+            setCatalog(next); changed();
           }} />}
       </div>}
     </section>;
@@ -194,80 +203,6 @@ function SemanticConnection({ endpoint, onChanged }: { endpoint: string; onChang
       <button type="button" disabled={busy} onClick={() => void action('reset')}>恢复主机默认</button>
     </div>
     {notice && <p role="status" className="success">{notice}</p>}{error && <p role="alert" className="error">{error}</p>}
-  </form>;
-}
-
-function ConnectionEditor({ runner, connection, endpoint, onSaved }: {
-  runner: BuiltinRunner; connection: AgentConnection; endpoint: string; onSaved(value: AgentConnections): void;
-}) {
-  const [draft, setDraft] = useState<AgentConnectionInput>(connection);
-  const [models, setModels] = useState<string[]>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const path = `${endpoint}/${runner}`;
-  const sameUrl = draft.url.trim().replace(/\/+$/, '') === connection.url.replace(/\/+$/, '');
-  const retainedKey = connection.hasKey && sameUrl;
-
-  async function action(work: () => Promise<void>) {
-    setBusy(true); setError(''); setNotice('');
-    try { await work(); }
-    catch (cause) { setError(describeError(cause)); }
-    finally { setBusy(false); }
-  }
-  function update(next: Partial<AgentConnectionInput>) { setDraft(current => ({ ...current, ...next })); setNotice(''); }
-  function probe() {
-    return action(async () => {
-      const choices = await api<string[]>(path + '/models', json('POST', { url: draft.url, key: draft.key }));
-      setModels(choices);
-      if (!draft.model && choices.length) update({ model: choices[0] });
-      setNotice(choices.length ? `已获取 ${choices.length} 个模型。` : '服务返回了空模型列表。');
-    });
-  }
-  async function persist(reset = false) {
-    await action(async () => {
-      const next = await api<AgentConnections>(path, reset ? { method: 'DELETE' } : json('PUT', draft));
-      setDraft(next[runner]!);
-      if (reset) setModels(undefined);
-      setNotice(reset ? '已恢复主机默认设置。' : '已保存。下一条消息将使用此接入配置。');
-      onSaved(next);
-    });
-  }
-
-  return <form className="connection-form" onSubmit={event => { event.preventDefault(); void persist(); }}>
-
-    <label className="field">API 地址<input type="url" required maxLength={1000} value={draft.url} disabled={busy}
-      placeholder={runner === 'pi-local' ? 'http://127.0.0.1:8000/v1' : 'https://api.example.com/v1'}
-      onChange={event => { update({ url: event.target.value }); setModels(undefined); }} /></label>
-    <label className="field">API Key<input type="password" autoComplete="new-password" maxLength={4096} value={draft.key ?? ''} disabled={busy}
-      placeholder={retainedKey && draft.key !== null ? '已保存，留空继续使用' : '按服务要求填写'}
-      onChange={event => { update({ key: event.target.value || undefined }); setModels(undefined); }} /></label>
-    {retainedKey && <label className="agent-setting-check"><input type="checkbox" checked={draft.key === null} disabled={busy}
-      onChange={event => { update({ key: event.target.checked ? null : undefined }); setModels(undefined); }} />移除已保存的 API Key</label>}
-    <div className="model-setting-row">
-      <label className="field">模型{models?.length ? <select aria-label="模型" value={draft.model} required disabled={busy} onChange={event => update({ model: event.target.value })}>
-        {!models.includes(draft.model) && <option value={draft.model}>{draft.model || '选择模型'}</option>}
-        {models.map(model => <option key={model} value={model}>{model}</option>)}
-      </select> : <input required maxLength={240} value={draft.model} disabled={busy} placeholder="模型 ID"
-        onChange={event => update({ model: event.target.value })} />}</label>
-      <button type="button" disabled={busy || !draft.url.trim()} onClick={() => void probe()}>获取模型列表</button>
-    </div>
-    <div className="agent-setting-columns">
-      <label className="field">推理协议<select aria-label="推理协议" value={draft.protocol} disabled={busy} onChange={event => update({ protocol: event.target.value as AgentConnectionInput['protocol'] })}>
-        <option value="default">服务端默认</option><option value="openai">OpenAI 兼容</option><option value="vllm">Qwen / vLLM</option>
-      </select></label>
-      <label className="field">推理强度<select aria-label="推理强度" value={draft.protocol === 'default' ? '' : draft.effort} disabled={busy || draft.protocol === 'default'}
-        onChange={event => update({ effort: event.target.value as AgentConnectionInput['effort'] })}>
-        <option value="" disabled>服务端默认</option>
-        {builtinEfforts.map(effort => <option key={effort} value={effort}>{effortNames[effort]}</option>)}
-      </select></label>
-      <label className="field">上下文长度<input type="number" required min={4096} max={262144} step={1} value={Number.isNaN(draft.context) ? '' : draft.context}
-        disabled={busy} onChange={event => update({ context: event.target.valueAsNumber })} /></label>
-    </div>
-    {error && <p role="alert" className="error">{error}</p>}
-    {notice && <p role="status" className="success">{notice}</p>}
-    <footer className="row agent-settings-actions"><button className="primary" disabled={busy} type="submit">保存接入设置</button>
-      {connection.custom && <button type="button" disabled={busy} onClick={() => void persist(true)}>恢复主机默认</button>}</footer>
   </form>;
 }
 

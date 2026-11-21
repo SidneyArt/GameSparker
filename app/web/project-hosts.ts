@@ -17,6 +17,13 @@ export interface ProjectHostEntry {
   name: string;
   saved: boolean;
   projectCount: number;
+  aliasIds?: string[];
+}
+
+export interface ExecutionHost { name: string; sshAliases: string[] }
+
+export function findProjectHost(hosts: readonly ProjectHostEntry[], id: string) {
+  return hosts.find(entry => entry.id === id || entry.aliasIds?.includes(id));
 }
 
 export interface ProjectListPreferences {
@@ -99,7 +106,7 @@ export function storeProjectHosts(registrations: readonly ProjectHostRegistratio
   try { (storage ?? localStorage).setItem(registryKey, JSON.stringify(registrations)); } catch {}
 }
 
-export function projectHostEntries(projects: readonly Project[], registrations: readonly ProjectHostRegistration[], serviceAddress: string): ProjectHostEntry[] {
+export function projectHostEntries(projects: readonly Project[], registrations: readonly ProjectHostRegistration[], serviceAddress: string, executionHost?: ExecutionHost): ProjectHostEntry[] {
   const entries = new Map<string, ProjectHostEntry>([['local', {
     id: 'local', host: { kind: 'local' }, name: '本机', saved: true, projectCount: 0,
   }]]);
@@ -108,12 +115,26 @@ export function projectHostEntries(projects: readonly Project[], registrations: 
     const id = projectHostId(host);
     if (id !== serviceHostId) entries.set(id, { id, host, name: registration.name, saved: true, projectCount: 0 });
   }
+  // Only the server can confirm that two SSH destinations use its own runtime and account.
+  const nativeIds = new Set((executionHost?.sshAliases ?? []).map(destination => projectHostId({ kind: 'ssh', destination })));
+  nativeIds.delete(serviceHostId);
+  const native = registrations.find(item => nativeIds.has(projectHostId({ kind: 'ssh', destination: item.destination })));
+  const nativeId = native ? projectHostId({ kind: 'ssh', destination: native.destination }) : nativeIds.values().next().value;
+  if (nativeId) {
+    const host = { kind: 'ssh' as const, destination: nativeId.slice(4) };
+    for (const id of nativeIds) if (id !== nativeId) entries.delete(id);
+    entries.set(nativeId, { id: nativeId, host, name: native?.name ?? host.destination, saved: Boolean(native),
+      projectCount: 0, aliasIds: [serviceHostId, ...nativeIds] });
+  } else if (executionHost) {
+    entries.set(serviceHostId, { id: serviceHostId, host: null, name: executionHost.name || serviceAddress, saved: false, projectCount: 0 });
+  }
   for (const project of projects) {
     const host = project.location?.host ?? null;
-    const id = projectHostId(host);
+    const source = projectHostId(host);
+    const id = nativeId && (source === serviceHostId || nativeIds.has(source)) ? nativeId : source;
     const existing = entries.get(id);
     if (existing) existing.projectCount++;
-    else if (id === serviceHostId) entries.set(id, { id, host: null, name: serviceAddress || '服务主机', saved: false, projectCount: 1 });
+    else if (id === serviceHostId) entries.set(id, { id, host: null, name: executionHost?.name || serviceAddress, saved: false, projectCount: 1 });
     else if (host?.kind === 'ssh') entries.set(id, { id, host, name: host.destination, saved: false, projectCount: 1 });
   }
   return [...entries.values()];
@@ -144,11 +165,13 @@ export function storeProjectListPreferences(preferences: ProjectListPreferences,
 
 const projectNames = new Intl.Collator('zh-CN', { sensitivity: 'base', numeric: true });
 
-export function visibleProjects(projects: readonly Project[], preferences: ProjectListPreferences): Project[] {
+export function visibleProjects(projects: readonly Project[], preferences: ProjectListPreferences, hosts: readonly ProjectHostEntry[] = []): Project[] {
   const hostIds = new Set(preferences.hostIds);
   const projectIds = new Set(preferences.projectIds);
-  const selected = projects.filter(project => (!hostIds.size || hostIds.has(projectHostId(project.location?.host)))
-    && (!projectIds.size || projectIds.has(project.id)));
+  const selected = projects.filter(project => {
+    const source = projectHostId(project.location?.host);
+    return (!hostIds.size || hostIds.has(findProjectHost(hosts, source)?.id ?? source)) && (!projectIds.size || projectIds.has(project.id));
+  });
   return selected.sort(preferences.sort === 'name' ? (left, right) => projectNames.compare(left.name, right.name)
     : (left, right) => (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0));
 }

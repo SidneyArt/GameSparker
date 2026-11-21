@@ -63,6 +63,11 @@ test('mixed library references preserve original files, text and format details'
   const context = turnPrompt('查看所选文件', references, 6, [], undefined, await stage.attachmentContext());
   for (const filename of filenames) assert(context.includes(filename));
   assert(context.includes('PBR 与骨骼动画样本'));
+  const quote = { ...markdown.snapshot, filename: markdown.snapshot.version.filename, ordinal: 2, startLine: 1, endLine: 1, text: '已选文字' };
+  const unversioned = turnPrompt('查看文件', references, 6, [], quote, '', false);
+  assert(!unversioned.includes('"version":'));
+  assert(unversioned.includes(quote.text) && unversioned.includes(markdown.snapshot.versionId));
+  assert(turnPrompt('查看文件', references, 6, [], quote).includes('"version":"V2"'));
   const signal = new AbortController().signal;
   const modelDetails = await stage.formatDetails(model.snapshot.versionId, signal);
   assert(modelDetails && 'sceneElements' in modelDetails);

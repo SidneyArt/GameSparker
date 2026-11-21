@@ -31,7 +31,7 @@ interface Tool {
 const id = Type.String({ pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' });
 const object = { additionalProperties: false };
 
-export function workspaceTools(pool: pg.Pool, projectId: string, login: string, stage: AgentStage, signal: AbortSignal, canGenerate: boolean): Tool[] {
+export function workspaceTools(pool: pg.Pool, projectId: string, login: string, stage: AgentStage, signal: AbortSignal, canGenerate: boolean, versioned = true): Tool[] {
   function tool<T extends TSchema>(name: string, label: string, description: string, schema: T,
     run: (input: Static<T>) => ToolResult | Promise<ToolResult>): Tool {
     return { name, label, description, schema, async execute(input) {
@@ -44,7 +44,7 @@ export function workspaceTools(pool: pg.Pool, projectId: string, login: string, 
   }
   const inspect = ({ version, name, comments }: ReturnType<AgentStage['lookup']>) => ({
     name, filename: version.filename, mime: version.mime, kind: mediaKind(version.mime), bytes: version.bytes,
-    width: version.width || undefined, height: version.height || undefined, sha256: version.sha256, ordinal: version.ordinal, comments,
+    width: version.width || undefined, height: version.height || undefined, sha256: version.sha256, ordinal: versioned ? version.ordinal : undefined, comments,
   });
   const size = Type.Integer({ minimum: 1, maximum: stage.byteLimit === undefined ? 2048 : 1024 });
   const padding = Type.Integer({ minimum: 0, maximum: 256 });
@@ -58,15 +58,13 @@ export function workspaceTools(pool: pg.Pool, projectId: string, login: string, 
           .some(text => text.toLocaleLowerCase().includes(term)));
         const assets = matches.slice(0, 16).map(item => ({
           assetId: item.id, versionId: item.latest.id, name: item.name, folder: item.folder, tags: item.tags.map(tag => tag.name),
-          version: item.latest.ordinal, state: item.latest.state, width: item.latest.width, height: item.latest.height,
+          ...(versioned ? { version: item.latest.ordinal, state: item.latest.state } : {}), width: item.latest.width, height: item.latest.height,
         }));
         return { value: { projectTotal: data.assets.length, totalMatches: matches.length, assets } };
       }),
-    tool('list_asset_versions', '查看素材版本', 'List versions of an asset from this project, most recent first.',
-      Type.Object({ assetId: id }, object), async ({ assetId }) => ({ value: (await versionsFor(pool, projectId, assetId)).slice(0, 24)
-        .map(({ id, ordinal, state, width, height, sha256 }) => ({ versionId: id, ordinal, state, width, height, sha256 })) })),
-    tool('open_asset', '在界面打开素材', 'Open a specific asset version in the current workspace and return its metadata and comments.',
-      Type.Object({ assetId: id, versionId: id, tab: Type.Optional(Type.Union([Type.Literal('info'), Type.Literal('comments'), Type.Literal('versions')])) }, object),
+    tool('open_asset', '在界面打开素材', 'Open a selected asset in the current workspace and return its metadata and comments.',
+      Type.Object({ assetId: id, versionId: id, tab: Type.Optional(versioned ? Type.Union([Type.Literal('info'), Type.Literal('comments'), Type.Literal('versions')])
+        : Type.Union([Type.Literal('info'), Type.Literal('comments')])) }, object),
       async ({ assetId, versionId, tab = 'info' }) => {
         const reference = { assetId, versionId };
         const { name, version } = await loadVersion(pool, projectId, reference);
@@ -85,7 +83,7 @@ export function workspaceTools(pool: pg.Pool, projectId: string, login: string, 
         await replaceTags(pool, projectId, assetId, tagIds);
         return { value: { saved: true }, action: { type: 'refreshAssets' } };
       }),
-    tool('get_asset_version', '读取引用版本', 'Read file type, metadata, available format details and comments from a version attached to this message.',
+    tool('get_asset_version', '读取引用素材', 'Read file type, metadata, available format details and comments from a file attached to this message.',
       Type.Object({ versionId: id }, object), async ({ versionId }) => {
         const ref = stage.lookup(versionId);
         const excerpt = ref.version.mime === 'text/markdown' || (ref.external && !imageMimes.includes(ref.version.mime))
@@ -107,6 +105,9 @@ export function workspaceTools(pool: pg.Pool, projectId: string, login: string, 
         return { value, terminate: value.matched };
       }),
   ];
+  if (versioned) tools.push(tool('list_asset_versions', '查看素材版本', 'List versions of an asset from this project, most recent first.',
+    Type.Object({ assetId: id }, object), async ({ assetId }) => ({ value: (await versionsFor(pool, projectId, assetId)).slice(0, 24)
+      .map(({ id, ordinal, state, width, height, sha256 }) => ({ versionId: id, ordinal, state, width, height, sha256 })) })));
   if (canGenerate) tools.push(tool('generate_image', '生成或重绘图片',
     'Submit one game image request. Use versionId for an attached reference. Keep the brief short and describe the visuals. Pass the requested width, height and transparency as separate fields. For a horizontal sprite strip, set frames to its frame count, using the reference dimensions when they show square frames. The workspace generates the candidate after this turn.',
     Type.Object({ brief: Type.String({ minLength: 1, maxLength: 4000 }), versionId: Type.Optional(id),

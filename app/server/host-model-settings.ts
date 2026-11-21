@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentSettings, agentConnectionSchema, imageConnectionSchema, modelProbeSchema,
+import { AgentSettings, agentConnectionSchema, builtinCatalogSchema, builtinProbeSchema, imageConnectionSchema, modelProbeSchema,
   semanticConnectionSchema, visionConnectionSchema } from './agent-settings.ts';
 import type { AgentWorker } from './agent.ts';
 import { AppError } from './config.ts';
@@ -9,6 +9,12 @@ import { checkEmbedding } from './semantic-search.ts';
 type CodexSettings = Pick<AgentWorker, 'codexBinding' | 'startCodexLogin' | 'cancelCodexLogin' | 'codexWeeklyQuota'>;
 
 export async function hostModelSettings(settings: AgentSettings, codex: CodexSettings, verb: string, path: string, body?: unknown) {
+  if (verb === 'GET' || path === '/builtin/models') await settings.load();
+  if (path === '/builtin') {
+    if (verb === 'GET') return settings.builtinCatalog();
+    if (verb === 'PUT') return settings.changeBuiltin(builtinCatalogSchema.parse(body));
+  }
+  if (path === '/builtin/models' && verb === 'POST') return listModels(settings.builtinCredentials(builtinProbeSchema.parse(body)));
   if (verb === 'GET' && (path === '' || path === '/')) return settings.publicSettings();
   if (path === '/providers') {
     if (verb === 'GET') return settings.providers();

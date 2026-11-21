@@ -7,6 +7,7 @@ import { maxAgentReferenceBytes, maxAgentReferences } from '../shared/contracts.
 import { imageMimes } from '../shared/media.ts';
 import { AgentSettings, connectionRevision } from './agent-settings.ts';
 import { runHostModel } from './host-model-runtime.ts';
+import { describeBuiltinModels } from './agent-host.ts';
 import { checkImageWorker } from './image-task.ts';
 import { hostModelSettings } from './host-model-settings.ts';
 import type { AgentStage } from './agent-stage.ts';
@@ -35,7 +36,7 @@ const turnRequest = z.object({
   images: z.array(z.object({ mimeType: z.string().refine(value => imageMimes.includes(value)),
     data: z.string().max(encodedImageLimit).regex(/^[a-z0-9+/]+={0,2}$/i).refine(value => value.length % 4 === 0) })).max(maxAgentReferences),
   tools: z.array(toolDescriptor).max(40), instructions: text, text, resumeText: text,
-  requestedModel: z.string().max(240).nullish(), preferences: preferences.nullish(), threadId: codexId.nullish(),
+  requestedModel: z.string().max(240).nullish(), builtinModel: z.string().min(1).max(160).nullish(), preferences: preferences.nullish(), threadId: codexId.nullish(),
   fork: z.object({ threadId: codexId, turnId: codexId }).nullish(), transcript: z.string().max(transcriptLimit).nullish(),
   requestedConnection: z.string().regex(/^[a-f0-9]{64}$/).nullish(),
 });
@@ -109,17 +110,12 @@ async function serve() {
   }
 
   async function describe() {
-    const readModel = async (runner: 'pi' | 'pi-local') => {
-      const model = settings.model(runner);
-      return model ? { model: model.model, revision: connectionRevision(model), maxReferences: model.maxReferences,
-        available: await checkModel(model).catch(() => false) } : null;
-    };
     const vision = settings.vision();
     const image = settings.image();
-    const [pi, local, probe, visionReady, imageModel] = await Promise.all([readModel('pi'), readModel('pi-local'),
+    const [builtin, probe, visionReady, imageModel] = await Promise.all([describeBuiltinModels(settings),
       config.codexChat ? codex.probe().catch(() => null) : null, vision ? checkModel(vision).catch(() => false) : false,
       image.url ? checkImageWorker(image.url).catch(() => null) : null]);
-    return { pi, 'pi-local': local, disabledProviders: (['pi', 'pi-local', 'codex'] as const).filter(id => !settings.providerEnabled(id)),
+    return { ...builtin, disabledProviders: (['pi', 'pi-local', 'codex'] as const).filter(id => !settings.providerEnabled(id)),
       codex: { available: Boolean(probe?.models.length), model: probe?.current, models: probe?.models },
       codexImage: config.codexImage, vision: { available: visionReady, model: vision?.model },
       localImage: { available: Boolean(imageModel), model: imageModel ?? undefined } };
@@ -158,12 +154,13 @@ async function serve() {
         return { model: result.model, metrics: result.metrics, checkpoint: { ...result.checkpoint, runtime: 'codex' },
           image: result.image && { ...result.image, bytes: result.image.bytes.toString('base64') } };
       }
-      const model = settings.model(params.runner);
-      if (!model) throw new AppError(503, '远程主机尚未配置所选内置 Agent。');
+      const model = settings.model(params.runner, params.builtinModel);
+      if (!model) throw new AppError(503, '远程主机上的模型已停用或移除，请重新选择。');
       if (params.requestedConnection && connectionRevision(model) !== params.requestedConnection) {
         throw new AppError(409, '远程 Agent 配置已更新，请重新发送。');
       }
       if (model.maxReferences && params.images.length > model.maxReferences) throw new AppError(400, '所选模型每轮支持一张原图引用。');
+      if (model.input && !model.input.includes('image') && params.images.length) throw new AppError(400, '所选模型仅支持文本输入。');
       const turns = join(config.dataDir, 'remote-agent-turns');
       await mkdir(turns, { recursive: true, mode: 0o700 });
       temporary = await mkdtemp(join(turns, 'turn-'));

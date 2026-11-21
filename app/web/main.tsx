@@ -8,9 +8,10 @@ import { FirstRun } from './setup.tsx';
 import { ProjectCreateDialog } from './project-create.tsx';
 import { ProjectSettingsDialog } from './project-settings.tsx';
 import { HostManagementDialog, useHostChecks } from './host-management.tsx';
-import { loadProjectHosts, loadProjectListPreferences, projectHostEntries, projectHostId,
+import { findProjectHost, loadProjectHosts, loadProjectListPreferences, projectHostEntries, projectHostId,
   removeProjectHost, saveProjectHost, storeProjectHosts, storeProjectListPreferences } from './project-hosts.ts';
 import type { HostSettingsPage } from './host-management.tsx';
+import type { ExecutionHost } from './project-hosts.ts';
 import { Workspace } from './workspace.tsx';
 import { useProjectConnection } from './use-project-connection.ts';
 import { TrialEntry } from './trial.tsx';
@@ -20,7 +21,7 @@ import './styles.css';
 import './workspace.css';
 import './light-theme.css';
 
-interface Bootstrap { setup: Setup; projects: Project[]; canCreate: boolean; trial?: TrialStatus }
+interface Bootstrap { setup: Setup; projects: Project[]; canCreate: boolean; executionHost?: ExecutionHost; trial?: TrialStatus }
 type SampleSetup = { id: string; state: 'preparing' }
   | { id: string; state: 'ready'; location: ProjectLocation }
   | { id: string; state: 'failed'; error: string };
@@ -57,7 +58,8 @@ function App() {
     const bridge = desktop?.projectDirectories;
     if (!bridge?.localSample) return;
     setSample({ id, state: 'preparing' });
-    void bridge.localSample(id).then(location => {
+    void bridge.localSample(id).then(async location => {
+      await api(`/projects/${id}/local-directory/sample`, { method: 'PUT' });
       setSample(current => current?.id === id ? { id, state: 'ready', location } : current);
     }).catch(cause => {
       setSample(current => current?.id === id ? { id, state: 'failed', error: describeError(cause) } : current);
@@ -65,15 +67,16 @@ function App() {
   }, []);
   useEffect(() => { if (sampleId) prepareSample(sampleId); }, [sampleId, prepareSample]);
   const projects = useMemo(() => sample?.state === 'ready' && sample.id === sampleId
-    ? catalog?.map(item => item.id === sampleId ? { ...item, location: sample.location } : item)
+    ? catalog?.map(item => item.id === sampleId ? { ...item, location: sample.location, usesVersions: false } : item)
     : catalog, [catalog, sample, sampleId]);
   const project = projects?.find(item => item.id === projectId) ?? projects?.[0];
-  const hosts = useMemo(() => projectHostEntries(projects ?? [], hostRegistrations, location.host), [projects, hostRegistrations]);
+  const executionHost = bootstrap?.executionHost;
+  const hosts = useMemo(() => projectHostEntries(projects ?? [], hostRegistrations, location.host, executionHost), [projects, hostRegistrations, executionHost]);
   const { checks, check: checkHost, verified: hostVerified } = useHostChecks();
   const preparingSample = Boolean(desktop?.projectDirectories?.localSample && project && project.id === sampleId && sample?.state !== 'ready');
   const connection = useProjectConnection(preparingSample ? undefined : project);
-  const currentHostId = projectHostId(project?.location?.host);
-  const hostChecks = project && checks[currentHostId]?.state !== 'checking' ? { ...checks, [currentHostId]: {
+  const currentHostId = findProjectHost(hosts, projectHostId(project?.location?.host))?.id;
+  const hostChecks = project && currentHostId && checks[currentHostId]?.state !== 'checking' ? { ...checks, [currentHostId]: {
     state: connection.state === 'connecting' ? 'checking' as const : connection.state === 'reconnecting' ? 'unreachable' as const : 'available' as const,
     detail: connection.detail,
   } } : checks;
@@ -81,12 +84,14 @@ function App() {
   useEffect(() => { storeProjectListPreferences(projectPreferences); }, [projectPreferences]);
   useEffect(() => {
     if (!projects) return;
-    const validHosts = new Set(hosts.map(host => host.id));
     const validProjects = new Set(projects.map(item => item.id));
     setProjectPreferences(current => {
-      const hostIds = current.hostIds.filter(id => validHosts.has(id));
+      const hostIds = [...new Set(current.hostIds.flatMap(id => {
+        const host = findProjectHost(hosts, id);
+        return host ? [host.id] : [];
+      }))];
       const projectIds = current.projectIds.filter(id => validProjects.has(id));
-      return hostIds.length === current.hostIds.length && projectIds.length === current.projectIds.length
+      return hostIds.length === current.hostIds.length && hostIds.every((id, i) => id === current.hostIds[i]) && projectIds.length === current.projectIds.length
         ? current : { ...current, hostIds, projectIds };
     });
   }, [hosts, projects]);
@@ -200,7 +205,8 @@ function App() {
     }));
   }
   function openModelSettings(target?: Project) {
-    setHostManagerPage({ initialPage: { hostId: projectHostId(target?.location?.host), section: 'providers' } });
+    const id = target?.location?.host.kind === 'ssh' ? projectHostId(target.location.host) : 'service';
+    setHostManagerPage({ initialPage: { hostId: findProjectHost(hosts, id)?.id ?? id, section: 'providers' } });
   }
 
   if (waitingForBootstrap && startup?.isConnected) return null;
@@ -209,7 +215,7 @@ function App() {
   const manageHosts = bootstrap.canCreate && !bootstrap.trial ? () => setHostManagerPage({}) : undefined;
   const hostManager = hostManagerPage && manageHosts && <HostManagementDialog hosts={hosts} checks={hostChecks} check={async host => {
     const result = await checkHost(host);
-    if (project && currentHostId === projectHostId(host)) connection.retry();
+    if (project && currentHostId === findProjectHost(hosts, projectHostId(host))?.id) connection.retry();
     return result;
   }} save={saveHost}
     remove={id => setHostRegistrations(current => removeProjectHost(current, id))} initialPage={hostManagerPage.initialPage}
@@ -240,7 +246,7 @@ function App() {
       </div>}
     {hostManager}
     {configuringProject && <ProjectSettingsDialog project={configuringProject}
-      hostName={hosts.find(host => host.id === projectHostId(configuringProject.location?.host))?.name ?? location.host}
+      hostName={findProjectHost(hosts, projectHostId(configuringProject.location?.host))?.name ?? location.host}
       close={() => setConfiguringProject(undefined)} saved={updateProject}
       openAgentSettings={() => {
         setConfiguringProject(undefined); openModelSettings(configuringProject);

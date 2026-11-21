@@ -1,16 +1,21 @@
 import { createHash } from 'node:crypto';
-import type { AgentModel, BuiltinRunner, Capabilities, ProjectLocation, Runner } from '../shared/contracts.ts';
+import type { AgentModel, BuiltinModelChoice, BuiltinRunner, Capabilities, ProjectLocation, Runner } from '../shared/contracts.ts';
 import { AppError } from './config.ts';
 import type { Config } from './config.ts';
+import { connectionRevision, type AgentSettings } from './agent-settings.ts';
+import { listModels } from './model.ts';
 
 export interface RemoteModel {
+  id?: string;
   model: string;
   revision: string;
   available: boolean;
   maxReferences?: number;
+  input?: ('text' | 'image')[];
 }
 
 export interface RemoteAgentDescription {
+  builtinModels?: (BuiltinModelChoice & { revision: string })[];
   pi: RemoteModel | null;
   'pi-local': RemoteModel | null;
   codex: { available: boolean; model?: string; models?: AgentModel[] };
@@ -36,8 +41,33 @@ export function remoteAgentDestination(config: Config, location: ProjectLocation
   return location?.host.kind === 'ssh' ? hostAgentDestination(config, 'ssh:' + location.host.destination) : undefined;
 }
 
-export function remoteAgentRevision(profile: RemoteRunProfile, runner: Runner) {
-  const model = runner === 'codex' ? null : profile.description[runner];
+export async function describeBuiltinModels(settings: AgentSettings) {
+  const primary = settings.builtinDefault('pi');
+  const local = settings.builtinDefault('pi-local');
+  const endpoints = new Map<string, Promise<Set<string>>>();
+  const builtinModels = await Promise.all(settings.builtinModels().map(async ({ id, name, providerName, config }) => {
+    const endpoint = JSON.stringify([config.url, config.key]);
+    let probe = endpoints.get(endpoint);
+    if (!probe) {
+      probe = listModels(config).then(ids => new Set(ids), () => new Set<string>());
+      endpoints.set(endpoint, probe);
+    }
+    return { id, name, providerName, model: config.model, revision: connectionRevision(config),
+      maxReferences: config.maxReferences, input: config.input, available: (await probe).has(config.model) };
+  }));
+  return { builtinModels, pi: builtinModels.find(model => model.id === primary) ?? null,
+    'pi-local': builtinModels.find(model => model.id === local) ?? null };
+}
+
+export function remoteBuiltinModel(description: RemoteAgentDescription, runner: Runner, selected?: string | null) {
+  if (runner === 'codex') return null;
+  if (!selected) return description[runner];
+  if (description.builtinModels) return description.builtinModels.find(item => item.id === selected) ?? null;
+  return selected === 'pi' || selected === 'pi-local' ? description[selected] : null;
+}
+
+export function remoteAgentRevision(profile: RemoteRunProfile, runner: Runner, selected?: string | null) {
+  const model = remoteBuiltinModel(profile.description, runner, selected);
   return createHash('sha256').update(JSON.stringify(['ssh', profile.destination, runner, model?.revision])).digest('hex');
 }
 
@@ -46,11 +76,13 @@ export function remoteAgentCapabilities(description?: RemoteAgentDescription, fa
     ? { available: false, disabledByHost: true, detail: '此主机已停用该 Agent。' } : {};
   const model = (runner: BuiltinRunner) => {
     const connection = description?.[runner];
-    return { available: Boolean(connection?.available), model: connection?.model,
-      detail: failure ?? (connection?.available ? '远程模型可用' : '远程主机的语言模型未就绪'), ...disabled(runner) };
+    const available = runner === 'pi' && description?.builtinModels ? description.builtinModels.some(item => item.available) : Boolean(connection?.available);
+    return { available, model: connection?.model, defaultBuiltinModel: connection?.id,
+      detail: failure ?? (available ? '远程模型可用' : '远程主机的语言模型未就绪'), ...disabled(runner) };
   };
   const codex = description?.codex;
   return {
+    builtinModels: description?.builtinModels?.map(({ revision, ...choice }) => choice),
     pi: model('pi'), 'pi-local': model('pi-local'),
     codex: { available: Boolean(codex?.available), model: codex?.model, models: codex?.models,
       detail: failure ?? (codex?.available ? '远程 Codex 已连接' : '远程主机的 Codex 未就绪'), ...disabled('codex') },

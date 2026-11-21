@@ -81,8 +81,7 @@ function validAdmin(request: FastifyRequest, config: Config) {
 }
 
 export async function requireProject(db: Executor, projectId: string, login: string, role?: Role): Promise<Project> {
-  const result = await db.query<Project>(`SELECT p.id, p.name, p.tutorial, m.role, p.created_at AS "createdAt",
-    CASE WHEN m.role='owner' THEN p.location END AS location
+  const result = await db.query<Project>(`SELECT ${projectMemberFields}
     FROM projects p JOIN project_members m ON m.project_id = p.id
     WHERE p.id = $1 AND m.login = $2`, [projectId, login]);
   const project = result.rows[0];
@@ -90,3 +89,9 @@ export async function requireProject(db: Executor, projectId: string, login: str
   if (role && project.role !== role) throw new AppError(403, '当前角色没有此操作权限。');
   return project;
 }
+
+// Directory paths are private to owners. Reviewers only need the file workflow.
+export const projectVersionMode = `((p.location IS NULL AND NOT p.local_sample) OR NULLIF(p.location->>'svnUrl','') IS NOT NULL) AS "usesVersions"`;
+export const projectMemberFields = `p.id, p.name, p.tutorial, m.role, p.created_at AS "createdAt",
+  CASE WHEN m.role='owner' THEN p.location END AS location,
+  ${projectVersionMode}`;
