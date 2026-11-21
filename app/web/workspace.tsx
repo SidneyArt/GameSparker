@@ -6,8 +6,8 @@ import { formatForFilename, imageMimes, mediaAccept, mediaKind, mimeNames } from
 import type { SemanticKind } from '../shared/media.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { AgentPanel } from './agent-panel.tsx';
-import { HtmlBrowser, type BrowserDocument, type BrowserTab } from './html-browser.tsx';
-import type { ComposerReference, ComposerReferenceLimits, ComposerSuggestion } from './agent-panel.tsx';
+import { browserTabLabel, HtmlBrowser, type BrowserDocument, type BrowserTab } from './html-browser.tsx';
+import type { ComposerAttachments, ComposerReference, ComposerReferenceLimits, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { InlineMediaPreview, MediaPreview } from './media-preview.tsx';
 import { MediaThumbnail } from './media-thumbnail.tsx';
@@ -30,7 +30,7 @@ import { Icon, PanelResize, ToolPopover, useViewportWidth } from './workspace-ch
 import { TrialFooter } from './trial.tsx';
 import type { ConnectionSnapshot } from './project-connection.ts';
 import { desktop } from './desktop.ts';
-import type { Theme, ThemePreference } from './desktop.ts';
+import type { BrowserState, BrowserTarget, Theme, ThemePreference } from './desktop.ts';
 
 interface Props {
   project: Project;
@@ -88,6 +88,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [view, setView] = useState<'assets' | 'versions' | 'browser'>('assets');
   const [browserTabs, setBrowserTabs] = useState<BrowserTab[]>([]);
   const [browserId, setBrowserId] = useState('');
+  const tabs = useRef<HTMLDivElement>(null);
+  const composerAttachments = useRef<ComposerAttachments>(null);
   const [layout, setLayout] = useState<AssetLayout>('grid');
   const [thumb, setThumb] = useState(168);
   const [scope, setScope] = useState<AssetScope>('all');
@@ -333,14 +335,49 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       return [...byId.values()];
     });
   }, []);
-  const openBrowser = useCallback((document?: BrowserDocument) => {
+  const revealBrowser = useCallback((id: string) => {
     if (assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
-    const existing = document && browserTabs.find(tab => tab.document?.previewUrl === document.previewUrl);
-    const id = existing?.id ?? operationId();
-    if (!existing) setBrowserTabs(tabs => [...tabs, { id, document }]);
     setBrowserId(id); setView('browser'); setLarge(false);
     setAssetMenu(undefined); setDetailsDrawer(false); setDirectoryDrawer(false); setAgentDrawer(false);
-  }, [browserTabs]);
+  }, []);
+  const addBrowser = useCallback((initial?: BrowserTarget) => {
+    const id = operationId();
+    setBrowserTabs(previous => [...previous, { id, initial }]);
+    revealBrowser(id);
+  }, [revealBrowser]);
+  const openBrowser = useCallback((document?: BrowserDocument) => {
+    const existing = document && browserTabs.find(tab => {
+      const target = tab.target ?? tab.initial;
+      return target?.kind === 'document' && target.document.previewUrl === document.previewUrl;
+    });
+    if (existing) revealBrowser(existing.id);
+    else addBrowser(document && { kind: 'document', document });
+  }, [browserTabs, addBrowser, revealBrowser]);
+  const openBrowserLink = useCallback((url: string) => addBrowser({ kind: 'url', url }), [addBrowser]);
+  const updateBrowser = useCallback((id: string, state: BrowserState) => {
+    setBrowserTabs(previous => previous.map(tab => tab.id === id ? { ...tab, target: state.target, title: state.title } : tab));
+  }, []);
+  useLayoutEffect(() => {
+    const current = tabs.current?.querySelector('[aria-current="page"]');
+    current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [view, browserId, browserTabs]);
+  useEffect(() => {
+    const strip = tabs.current;
+    if (!strip) return;
+    function scrollTabs(event: WheelEvent) {
+      if (event.ctrlKey || event.deltaX || !strip || strip.scrollWidth <= strip.clientWidth) return;
+      event.preventDefault();
+      strip.scrollLeft += event.deltaMode === 1 ? event.deltaY * 24 : event.deltaY;
+    }
+    strip.addEventListener('wheel', scrollTabs, { passive: false });
+    return () => strip.removeEventListener('wheel', scrollTabs);
+  }, []);
+  function attachBrowserFiles(files: File[]) {
+    if (!composerAttachments.current?.add(files)) return false;
+    if (agentCompact) { setDirectoryDrawer(false); setDetailsDrawer(false); setAgentDrawer(true); }
+    else toggleAgent(false);
+    return true;
+  }
   function closeBrowser(id: string) {
     const index = browserTabs.findIndex(tab => tab.id === id);
     const next = browserTabs.filter(tab => tab.id !== id);
@@ -842,18 +879,23 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     </aside>
     <header className="topbar" aria-label="项目工具栏">
       <nav className="workspace-tabs" aria-label="工作区页面">
-        <div className="tabstrip">{viewTabs.map(([key, icon, label]) => {
+        <div className="workspace-tab-area">
+        <div className="tabstrip" ref={tabs}>{viewTabs.map(([key, icon, label]) => {
           const active = view === key;
           return <button key={key} aria-label={label} aria-current={active ? 'page' : undefined} data-active={active}
             onClick={() => navigate(key)}><Icon name={icon} /><span>{label}</span></button>;
         })}
-          {online && <ToolPopover label="" title="新建页面" icon="plus">{close => <button onClick={() => { close(); openBrowser(); }}><Icon name="globe" />新建浏览器页</button>}</ToolPopover>}
-          {browserTabs.map(tab => <div key={tab.id} className="browser-tab" data-active={view === 'browser' && browserId === tab.id}>
-          <button type="button" title={tab.document?.filename ?? '浏览器页'} aria-label={tab.document?.filename ?? '浏览器页'}
-            aria-current={view === 'browser' && browserId === tab.id ? 'page' : undefined}
-            onClick={() => { setBrowserId(tab.id); navigate('browser'); }}><Icon name="globe" /><span className="truncate">{tab.document?.filename ?? '浏览器页'}</span></button>
-          <button className="browser-tab-close" title="关闭浏览器页" aria-label={'关闭 ' + (tab.document?.filename ?? '浏览器页')} onClick={() => closeBrowser(tab.id)}><Icon name="close" /></button>
-        </div>)}
+          {browserTabs.map(tab => {
+            const title = browserTabLabel(tab), current = view === 'browser' && browserId === tab.id;
+            return <div key={tab.id} className="browser-tab" data-active={current} onAuxClick={event => { if (event.button === 1) closeBrowser(tab.id); }}>
+              <button type="button" title={title} aria-label={title} aria-current={current ? 'page' : undefined} onClick={() => revealBrowser(tab.id)}>
+                <Icon name="globe" /><span className="truncate">{title}</span>
+              </button>
+              <button className="browser-tab-close" title="关闭浏览器页" aria-label={'关闭 ' + title} onClick={() => closeBrowser(tab.id)}><Icon name="close" /></button>
+            </div>;
+          })}
+        </div>
+        {online && <ToolPopover label="" title="新建页面" icon="plus">{close => <button onClick={() => { close(); addBrowser(); }}><Icon name="globe" />新建浏览器页</button>}</ToolPopover>}
         </div>
         {online && <SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
           onAccuracy={accuracy => {
@@ -875,7 +917,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       </nav>
     </header>
     <AgentPanel project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision + connection.revision} references={refs} markdownQuote={markdownQuote}
-      selected={selected} onReference={attachRef}
+      selected={selected} onReference={attachRef} attachmentRef={composerAttachments}
       hidden={!agentVisible} history={history} setHistory={setHistory} readOnly={readOnly} trial={Boolean(trial)} showCodexQuota={Boolean(settings)}
       resizer={agentDocked && <PanelResize side="agent" size={agentSize} min={280} max={maxAgent}
         commit={width => { setAgentWidth(width); storeWidth('agent', width); }} />}
@@ -921,7 +963,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); if (view === 'assets') void importAssets(Array.from(event.dataTransfer.files)); } }}>
       {!isLibrary && notices}
       {browserTabs.map(tab => <HtmlBrowser key={tab.id} tab={tab} assets={gallery.assets} visible={view === 'browser' && browserId === tab.id}
-        onChoose={document => setBrowserTabs(tabs => tabs.map(item => item.id === tab.id ? { ...item, document } : item))} />)}
+        onChange={updateBrowser} onOpen={openBrowserLink} onAttach={readOnly ? undefined : attachBrowserFiles} />)}
       {view !== 'browser' && <div className="workspace-scene" key={view === 'assets' ? (large ? 'preview' : 'library') : view}>
       {view === 'versions' ? <VersionManagement project={project} editable={editable}
         configure={configureProject && !project.tutorial && project.location ? () => configureProject(project, !project.location?.svnUrl) : undefined}

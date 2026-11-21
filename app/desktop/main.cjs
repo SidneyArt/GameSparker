@@ -1,4 +1,5 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, session, shell } = require('electron');
+const electron = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, protocol, session, shell } = electron;
 const { createHash } = require('node:crypto');
 const { mkdtempSync, readFileSync } = require('node:fs');
 const { mkdir, realpath, rmdir, unlink } = require('node:fs/promises');
@@ -12,6 +13,9 @@ const { createLocalSample } = require('./project-sample.cjs');
 const { localProjectLibrary } = require('./local-project-library.cjs');
 const { VersionFolders, responseBytes } = require('./version-folders.cjs');
 const { registerNotifications } = require('./notifications.cjs');
+const { registerBrowserTabs, previewScheme } = require('./browser-tabs.cjs');
+
+protocol.registerSchemesAsPrivileged([{ scheme: previewScheme, privileges: { standard: true, secure: true } }]);
 
 const icon = path.join(__dirname, 'gamesparker.ico');
 const caption = light => ({ color: light ? '#f5f5f5' : '#28292d', symbolColor: light ? '#242529' : '#d5d8dd', height: 46 });
@@ -92,6 +96,7 @@ async function openWorkspace(workspace) {
     return event.sender === workspaceContents && frame === workspaceContents.mainFrame
       && frame && URL.canParse(frame.url) && new URL(frame.url).origin === workspace.origin;
   }
+  registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset });
   ipcMain.handle('desktop:open-media-result', async (event, hostId, jobId) => {
     if (!fromWorkspace(event) || typeof hostId !== 'string' || hostId.length > 520 ||
         !(hostId === 'service' || hostId === 'local' || hostId.startsWith('ssh:')) ||
