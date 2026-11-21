@@ -18,6 +18,7 @@ interface Bootstrap { setup: Setup; projects: Project[]; canCreate: boolean; tri
 
 const root = document.getElementById('root')!;
 const startup = document.getElementById('startup');
+const startupFinished = playStartup(startup);
 
 function App() {
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => {
@@ -50,8 +51,8 @@ function App() {
       startup.remove();
       root.inert = false;
     };
-    if (error) { dismiss(); return; }
-    void Promise.allSettled(startup.getAnimations({ subtree: true }).map(animation => animation.finished)).then(dismiss);
+    if (error || !startupFinished) { dismiss(); return; }
+    void startupFinished.then(dismiss);
   }, [waitingForBootstrap, error]);
   useEffect(() => {
     const preference = matchMedia('(prefers-color-scheme: dark)');
@@ -144,14 +145,21 @@ function App() {
   </>;
 }
 
-if (startup) {
-  const sound = startup.querySelector('audio');
-  startup.addEventListener('animationend', function playSnap(event) {
+function playStartup(screen: HTMLElement | null) {
+  if (!screen) return;
+  const sound = screen.querySelector('audio');
+  screen.addEventListener('animationend', function playSnap(event) {
     if (event.animationName !== 'startup-drop') return;
     this.removeEventListener('animationend', playSnap);
     void sound?.play().catch(() => {});
   });
-  startup.dataset.playing = '';
+  screen.dataset.playing = '';
+  const animations = screen.getAnimations({ subtree: true });
+  if (!animations.length) return;
+  return Promise.allSettled(animations.map(animation => animation.finished)).then(async () => {
+    if (!screen.isConnected || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    await new Promise<void>(resolve => window.setTimeout(resolve, 400));
+  });
 }
 
 createRoot(root).render(<App />);
