@@ -205,7 +205,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const markdownPreviewVersion = editable && previewKind === 'markdown' ? version?.id : undefined;
   useLayoutEffect(() => { setMarkdownQuote(undefined); }, [markdownPreviewVersion]);
   const canTrim = (previewKind === 'audio' || previewKind === 'video') && editable && version?.id === asset?.latest.id;
-  const previewTabTitle = previewKind === 'model' ? '预览' : previewKind === 'markdown' ? '大纲' : canTrim ? '剪辑' : undefined;
+  const previewTabTitle = previewKind === 'model' ? '预览' : previewKind === 'markdown' ? '大纲' : undefined;
   const detailTab = (tab === 'versions' && !versioned) || (tab === 'preview' && !previewTabTitle) ? 'info' : tab;
   const previewToolsVisible = detailTab === 'preview' && detailsVisible;
   const tagPickerOpen = editable && Boolean(asset && tagPickerAsset === asset.id);
@@ -999,7 +999,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         <nav className="detail-tabs" aria-label="资源详情页签">
           {([
             ['info', '信息', 'document'], ['comments', '批注', 'chat'], ['versions', versioned && '版本', 'layers'],
-            ['preview', previewTabTitle, previewKind === 'markdown' ? 'list' : previewKind === 'model' ? 'box' : 'ruler'],
+            ['preview', previewTabTitle, previewKind === 'markdown' ? 'list' : 'box'],
           ] as const).map(([item, label, icon]) => label &&
             <button key={item} type="button" aria-pressed={detailTab === item} data-active={detailTab === item}
               onClick={() => setTab(item)}><Icon name={icon} />{label}</button>)}

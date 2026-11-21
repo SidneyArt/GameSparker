@@ -1,12 +1,12 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { createPortal } from 'react-dom';
 import type { MarkdownExcerpt, Version } from '../shared/contracts.ts';
-import { hasMinimumClipDuration, mediaKind, mimeNames } from '../shared/media.ts';
+import { hasMinimumClipDuration, mediaKind, mimeNames, minimumClipSeconds } from '../shared/media.ts';
 import { describeError, operationId } from './api.ts';
 import { desktop } from './desktop.ts';
 import type { Theme } from './desktop.ts';
 import { MediaThumbnail } from './media-thumbnail.tsx';
+import { MediaTrimTimeline } from './media-trim-timeline.tsx';
 import { Icon } from './workspace-chrome.tsx';
 import './media-preview.css';
 
@@ -38,20 +38,16 @@ function PlaybackButtons({ paused, seekable, unplayable, seekBy, toggle }: {
   </div>;
 }
 
-function PlaybackTimeline({ elapsed, duration, ready, seek, clip }: {
-  elapsed: number; duration: number; ready: boolean; seek(seconds: number): void; clip?: { start: number; end: number };
+function PlaybackTimeline({ elapsed, duration, ready, seek }: {
+  elapsed: number; duration: number; ready: boolean; seek(seconds: number): void;
 }) {
   const current = mediaTime(elapsed), total = mediaTime(duration);
   const fill = ready ? Math.min(100, elapsed / duration * 100) : 0;
-  const track = {
-    '--media-fill': `${fill}%`,
-    ...(clip && { '--clip-start': `${clip.start / duration * 100}%`, '--clip-end': `${Math.min(100, clip.end / duration * 100)}%` }),
-  } as CSSProperties;
   return <div className="media-timeline">
     <span className="media-time-elapsed" aria-hidden="true">{current}</span>
     <input className="media-slider" type="range" min="0" max={duration || 1} step=".01" value={elapsed} disabled={!ready}
-      aria-label="播放进度" aria-valuetext={`${current} / ${total}`} data-trimming={Boolean(clip) || undefined}
-      style={track} onChange={event => seek(event.currentTarget.valueAsNumber)} />
+      aria-label="播放进度" aria-valuetext={`${current} / ${total}`}
+      style={{ '--media-fill': `${fill}%` } as CSSProperties} onChange={event => seek(event.currentTarget.valueAsNumber)} />
     <span className="media-time-duration" aria-hidden="true">{total}</span>
   </div>;
 }
@@ -124,11 +120,11 @@ export function InlineMediaPreview({ version, title, open }: { version: Version;
   </section>;
 }
 
-function AudioWaveform({ version, complete, duration }: { version: Version; complete: number; duration: number }) {
+function useAudioPeaks(version: Version, duration: number, enabled: boolean) {
   const [peaks, setPeaks] = useState<number[]>([]);
   useEffect(() => {
     // Avoid a second full-file request for large audio. Seeking still uses the playback stream.
-    if (duration <= 0 || duration > 15 * 60 || version.bytes > 8 * 1024 ** 2) return;
+    if (!enabled || duration <= 0 || duration > 15 * 60 || version.bytes > 8 * 1024 ** 2) return;
     const request = new AbortController();
     async function load() {
       const response = await fetch(version.fileUrl, { signal: request.signal });
@@ -149,7 +145,11 @@ function AudioWaveform({ version, complete, duration }: { version: Version; comp
     }
     void load().catch(() => {});
     return () => request.abort();
-  }, [version.bytes, version.fileUrl, duration]);
+  }, [enabled, version.bytes, version.fileUrl, duration]);
+  return peaks;
+}
+
+function AudioWaveform({ peaks, complete }: { peaks: number[]; complete: number }) {
   if (!peaks.length) return null;
   return <svg aria-hidden="true" className="media-waveform" viewBox={`0 0 ${waveformBars * 3} 100`} preserveAspectRatio="none">
     {peaks.map((peak, index) => <rect key={index} x={index * 3} y={(100 - peak * 100) / 2} width="1.65"
@@ -164,7 +164,7 @@ interface PreviewInspector {
 }
 type SaveTrim = (start: number, end: number, id: string) => Promise<void>;
 
-function TimedMediaPreview({ version, versioned, video, inspector, toolsVisible, showTools, saveTrim }: PreviewInspector & {
+function TimedMediaPreview({ version, versioned, video, saveTrim }: {
   version: Version; versioned: boolean; video: boolean; saveTrim?: SaveTrim;
 }) {
   const section = useRef<HTMLElement>(null);
@@ -180,12 +180,14 @@ function TimedMediaPreview({ version, versioned, video, inspector, toolsVisible,
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState('');
   const [unplayable, setUnplayable] = useState(false);
+  const [trimOpen, setTrimOpen] = useState(false);
   const [startInput, setStartInput] = useState('0');
   const [endInput, setEndInput] = useState<string | null>(null);
   const [audition, setAudition] = useState(false);
   const [trimming, setTrimming] = useState(false);
   const [trimError, setTrimError] = useState('');
   const clipFrame = useRef<number | undefined>(undefined);
+  const clipPlayback = useRef(0);
   const trimRequest = useRef<{ start: number; end: number; id: string } | undefined>(undefined);
   const ready = duration > 0 && !unplayable;
   const complete = ready ? Math.min(1, elapsed / duration) : 0;
@@ -194,6 +196,7 @@ function TimedMediaPreview({ version, versioned, video, inspector, toolsVisible,
   const clipEnd = endInput === null ? duration : endInput === '' ? NaN : Number(endInput);
   const validClip = ready && clipStart >= 0 && clipEnd <= duration + .001 && hasMinimumClipDuration(clipStart, Math.min(clipEnd, duration));
   const shorter = validClip && (clipStart > .001 || clipEnd < duration - .001);
+  const peaks = useAudioPeaks(version, duration, !video);
 
   useEffect(() => {
     function changed() { setFullScreen(document.fullscreenElement === section.current); }
@@ -209,13 +212,36 @@ function TimedMediaPreview({ version, versioned, video, inspector, toolsVisible,
     return () => document.removeEventListener('keydown', escape);
   }, [expanded]);
   useEffect(() => () => {
+    clipPlayback.current++;
     if (clipFrame.current !== undefined) cancelAnimationFrame(clipFrame.current);
   }, []);
 
   function stopAudition() {
+    clipPlayback.current++;
     if (clipFrame.current !== undefined) cancelAnimationFrame(clipFrame.current);
     clipFrame.current = undefined;
     setAudition(false);
+  }
+
+  function resetClip(close = false) {
+    if (audition) element.current?.pause();
+    stopAudition();
+    setStartInput('0'); setEndInput(null); setTrimError('');
+    if (close) setTrimOpen(false);
+  }
+
+  function changeBoundary(edge: 'start' | 'end', value: string) {
+    if (audition) { element.current?.pause(); stopAudition(); }
+    if (edge === 'start') setStartInput(value);
+    else setEndInput(value);
+    setTrimError('');
+  }
+
+  function selectClip(start: number, end: number, previewAt: number) {
+    element.current?.pause();
+    stopAudition();
+    setStartInput(start.toFixed(3)); setEndInput(end.toFixed(3)); setTrimError('');
+    seek(previewAt);
   }
 
   function previewClip() {
@@ -226,16 +252,21 @@ function TimedMediaPreview({ version, versioned, video, inspector, toolsVisible,
     media.loop = false;
     seek(clipStart);
     setAudition(true);
+    const playback = ++clipPlayback.current;
+    const end = Math.min(clipEnd, duration);
     function watch() {
+      if (playback !== clipPlayback.current) return;
       if (!media || media.paused || media.ended) { stopAudition(); return; }
-      if (media.currentTime >= clipEnd - .008) {
+      if (media.currentTime >= end - .008) {
         media.pause();
-        seek(clipEnd);
+        seek(end);
         stopAudition();
       } else clipFrame.current = requestAnimationFrame(watch);
     }
-    void media.play().then(() => { clipFrame.current = requestAnimationFrame(watch); }).catch(() => {
-      stopAudition(); setTrimError('无法试播所选片段。');
+    void media.play().then(() => {
+      if (playback === clipPlayback.current) clipFrame.current = requestAnimationFrame(watch);
+    }).catch(() => {
+      if (playback === clipPlayback.current) { stopAudition(); setTrimError('无法试播所选片段。'); }
     });
   }
 
@@ -247,7 +278,7 @@ function TimedMediaPreview({ version, versioned, video, inspector, toolsVisible,
     if (trimRequest.current?.start !== start || trimRequest.current.end !== end) {
       trimRequest.current = { start, end, id: operationId() };
     }
-    try { await saveTrim(start, end, trimRequest.current.id); }
+    try { await saveTrim(start, end, trimRequest.current.id); resetClip(true); }
     catch (cause) { setTrimError(describeError(cause)); }
     finally { setTrimming(false); }
   }
@@ -306,14 +337,52 @@ function TimedMediaPreview({ version, versioned, video, inspector, toolsVisible,
           <span className="audio-stage-icon"><Icon name="music" /></span>
           <strong className="truncate" title={version.filename}>{version.filename}</strong>
           <small>{mimeNames[version.mime]}</small>
-          <AudioWaveform version={version} complete={complete} duration={duration} />
+          <AudioWaveform peaks={peaks} complete={complete} />
           <audio {...mediaProps} />
         </div>}
     </div>
     <div className="media-transport">
       {error && <p className="media-playback-error error" role="alert">{error} {unplayable && <a href={version.fileUrl + '?download=1'}>下载原文件</a>}</p>}
-      <PlaybackTimeline elapsed={elapsed} duration={duration} ready={ready} seek={seek}
-        clip={toolsVisible && validClip ? { start: clipStart, end: clipEnd } : undefined} />
+      {trimOpen ? <section className="media-trim-controls" aria-label="快速剪辑">
+        <div className="media-trim-times">
+          <span>{mediaTime(elapsed)}</span><span>{mediaTime(duration)}</span>
+        </div>
+        <MediaTrimTimeline version={version} video={video} duration={duration} elapsed={elapsed} start={clipStart} end={clipEnd}
+          disabled={!ready || trimming} select={selectClip} seek={seek}>
+          {!video && <AudioWaveform peaks={peaks} complete={complete} />}
+        </MediaTrimTimeline>
+        <div className="media-trim-toolbar">
+          <div className="media-trim-boundaries">
+            <div className="media-trim-boundary">
+              <label>入点<input type="number" aria-label="入点（秒）" title="入点（秒）" min="0" max={duration} step=".001"
+                value={startInput} disabled={!ready || trimming} onChange={event => changeBoundary('start', event.currentTarget.value)} /></label>
+              <button type="button" className="media-button" disabled={!ready || trimming} aria-label="设为入点" title="将播放位置设为入点"
+                onClick={() => changeBoundary('start', elapsed.toFixed(3))}><Icon name="locate" /></button>
+            </div>
+            <div className="media-trim-boundary">
+              <label>出点<input type="number" aria-label="出点（秒）" title="出点（秒）" min="0" max={duration} step=".001"
+                value={endInput ?? (ready ? duration.toFixed(3) : '')} disabled={!ready || trimming}
+                onChange={event => changeBoundary('end', event.currentTarget.value)} /></label>
+              <button type="button" className="media-button" disabled={!ready || trimming} aria-label="设为出点" title="将播放位置设为出点"
+                onClick={() => changeBoundary('end', elapsed.toFixed(3))}><Icon name="locate" /></button>
+            </div>
+            <button type="button" className="media-button" disabled={!ready || trimming} aria-label="重置" title="重置选区"
+              onClick={() => resetClip()}><Icon name="refresh" /></button>
+            {validClip && <small className="media-trim-length">片段 {(clipEnd - clipStart).toFixed(3)} 秒</small>}
+          </div>
+          <div className="media-trim-actions">
+            <button type="button" disabled={!validClip || trimming} onClick={previewClip}>
+              <Icon name={audition ? 'pause' : 'play'} />{audition ? '停止片段预览' : '预览片段'}
+            </button>
+            <button type="button" className="plain" disabled={trimming} onClick={() => resetClip(true)}>取消</button>
+            <button type="button" className="primary" disabled={!saveTrim || !shorter || trimming} onClick={() => void persistTrim()}>
+              {trimming ? '正在剪辑…' : versioned ? '保存为新版本' : '保存文件'}
+            </button>
+          </div>
+        </div>
+        {ready && !validClip && <small role="status">请选择原片范围内至少 {minimumClipSeconds} 秒的片段。</small>}
+        {trimError && <p role="alert" className="error">{trimError}</p>}
+      </section> : <PlaybackTimeline elapsed={elapsed} duration={duration} ready={ready} seek={seek} />}
       <div className="media-playback-actions">
         <div className="media-playback-volume">
           <button type="button" className="media-button" aria-label="静音" title={silent ? '取消静音' : '静音'} aria-pressed={silent}
@@ -335,37 +404,14 @@ function TimedMediaPreview({ version, versioned, video, inspector, toolsVisible,
             }}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map(speed => <option value={speed} key={speed}>{speed}×</option>)}</select>
             <Icon name="down" />
           </div>
-          {saveTrim && !toolsVisible && <button type="button" className="media-button" aria-label="快速剪辑" title="快速剪辑" onClick={() => {
-            if (document.fullscreenElement === section.current) void document.exitFullscreen().catch(() => {});
-            setExpanded(false);
-            showTools();
-          }}><Icon name="scissors" /></button>}
+          {saveTrim && <button type="button" className="media-button" aria-label="快速剪辑" title={trimOpen ? '关闭快速剪辑' : '快速剪辑'}
+            aria-pressed={trimOpen} disabled={unplayable || trimming} onClick={() => trimOpen ? resetClip(true) : setTrimOpen(true)}><Icon name="scissors" /></button>}
           {video && <button type="button" className="media-button" aria-label={fullScreenLabel} title={fullScreenLabel} onClick={() => void toggleFullScreen()}>
             <Icon name={expanded || fullScreen ? 'exitFullscreen' : 'fullscreen'} />
           </button>}
         </div>
       </div>
     </div>
-    {saveTrim && inspector && createPortal(<section className="media-trim-controls" aria-label="快速剪辑">
-      <header><strong>快速剪辑</strong><small>{ready ? '原片 ' + duration.toFixed(3) + ' 秒' : '正在读取播放时长…'}</small></header>
-      <div className="media-trim-boundary">
-        <label className="field">入点（秒）<input type="number" aria-label="入点（秒）" min="0" max={duration} step=".001"
-          value={startInput} disabled={!ready || trimming} onChange={event => setStartInput(event.target.value)} /></label>
-        <button className="outline-control" disabled={!ready || trimming} onClick={() => setStartInput(elapsed.toFixed(3))}>设为入点</button>
-      </div>
-      <div className="media-trim-boundary">
-        <label className="field">出点（秒）<input type="number" aria-label="出点（秒）" min="0" max={duration} step=".001"
-          value={endInput ?? (duration ? duration.toFixed(3) : '')} disabled={!ready || trimming} onChange={event => setEndInput(event.target.value)} /></label>
-        <button className="outline-control" disabled={!ready || trimming} onClick={() => setEndInput(elapsed.toFixed(3))}>设为出点</button>
-      </div>
-      <p className="muted">{validClip ? '片段时长 ' + (clipEnd - clipStart).toFixed(3) + ' 秒' : ready ? '请选择原片范围内至少 0.05 秒的片段。' : ''}</p>
-      <div className="media-trim-actions">
-        <button className="outline-control" disabled={!validClip || trimming} onClick={previewClip}>{audition ? '停止片段预览' : '预览片段'}</button>
-        <button className="plain" disabled={!ready || trimming} onClick={() => { setStartInput('0'); setEndInput(null); setTrimError(''); }}>重置</button>
-      </div>
-      <button className="primary" disabled={!shorter || trimming} onClick={() => void persistTrim()}>{trimming ? '正在剪辑…' : versioned ? '保存为新版本' : '保存文件'}</button>
-      {trimError && <p role="alert" className="error">{trimError}</p>}
-    </section>, inspector)}
   </section>;
 }
 
@@ -389,5 +435,5 @@ export function MediaPreview({ version, versioned = true, theme, comparing, vers
   if (kind === 'markdown') return <Suspense fallback={<p className="empty-note" role="status">正在加载 Markdown…</p>}>
     <MarkdownPreview {...controls} key={version.id} version={version} save={saveMarkdown} drafts={markdownDrafts} onSelection={onMarkdownSelection} />
   </Suspense>;
-  return <TimedMediaPreview {...controls} key={version.id} version={version} video={kind === 'video'} saveTrim={saveTrim} />;
+  return <TimedMediaPreview key={version.id} version={version} versioned={versioned} video={kind === 'video'} saveTrim={saveTrim} />;
 }
