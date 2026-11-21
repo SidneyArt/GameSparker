@@ -56,6 +56,8 @@
     border-color: var(--line);
   }
   .workspace :is(.search-box input[type='search'], .composer textarea) { background: transparent; border-color: transparent; }
+  .workspace .media-rate select { background: transparent; border-color: transparent; }
+  .workspace .media-rate select:hover { background: var(--raised); }
   :is(.search-box input, .composer textarea)::placeholder { color: var(--muted); }
   :is(button.primary, .workspace button.primary, .workspace .asset-actions .tool-trigger) {
     background: var(--action); border-color: var(--action-border); color: var(--action-text);

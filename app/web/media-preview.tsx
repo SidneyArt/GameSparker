@@ -22,6 +22,40 @@ function mediaTime(seconds: number) {
 
 const waveformBars = 128;
 
+function PlaybackButtons({ paused, seekable, unplayable, seekBy, toggle }: {
+  paused: boolean; seekable: boolean; unplayable: boolean; seekBy(seconds: number): void; toggle(): void;
+}) {
+  const playLabel = paused ? '播放' : '暂停';
+  return <div className="media-playback-main" role="group" aria-label="播放控制">
+    <button type="button" className="media-button" aria-label="后退 5 秒" title="后退 5 秒" disabled={!seekable} onClick={() => seekBy(-5)}>
+      <Icon name="rewindFive" />
+    </button>
+    <button type="button" className="media-button media-play" data-paused={paused} aria-label={playLabel} title={playLabel}
+      disabled={unplayable} onClick={toggle}><Icon name={paused ? 'play' : 'pause'} /></button>
+    <button type="button" className="media-button" aria-label="前进 5 秒" title="前进 5 秒" disabled={!seekable} onClick={() => seekBy(5)}>
+      <Icon name="forwardFive" />
+    </button>
+  </div>;
+}
+
+function PlaybackTimeline({ elapsed, duration, ready, seek, clip }: {
+  elapsed: number; duration: number; ready: boolean; seek(seconds: number): void; clip?: { start: number; end: number };
+}) {
+  const current = mediaTime(elapsed), total = mediaTime(duration);
+  const fill = ready ? Math.min(100, elapsed / duration * 100) : 0;
+  const track = {
+    '--media-fill': `${fill}%`,
+    ...(clip && { '--clip-start': `${clip.start / duration * 100}%`, '--clip-end': `${Math.min(100, clip.end / duration * 100)}%` }),
+  } as CSSProperties;
+  return <div className="media-timeline">
+    <span className="media-time-elapsed" aria-hidden="true">{current}</span>
+    <input className="media-slider" type="range" min="0" max={duration || 1} step=".01" value={elapsed} disabled={!ready}
+      aria-label="播放进度" aria-valuetext={`${current} / ${total}`} data-trimming={Boolean(clip) || undefined}
+      style={track} onChange={event => seek(event.currentTarget.valueAsNumber)} />
+    <span className="media-time-duration" aria-hidden="true">{total}</span>
+  </div>;
+}
+
 export function InlineMediaPreview({ version, title, open }: { version: Version; title: string; open(): void }) {
   const element = useRef<HTMLMediaElement | null>(null);
   const [paused, setPaused] = useState(true);
@@ -31,6 +65,7 @@ export function InlineMediaPreview({ version, title, open }: { version: Version;
   const [unplayable, setUnplayable] = useState(false);
   const [error, setError] = useState('');
   const video = mediaKind(version.mime) === 'video';
+  const ready = duration > 0 && !unplayable;
 
   useEffect(() => {
     const media = element.current;
@@ -47,10 +82,10 @@ export function InlineMediaPreview({ version, title, open }: { version: Version;
     });
   }
 
-  function seekBy(seconds: number) {
+  function seek(seconds: number) {
     const media = element.current;
-    if (!media || !duration || unplayable) return;
-    media.currentTime = Math.min(duration, Math.max(0, media.currentTime + seconds));
+    if (!media || !ready) return;
+    media.currentTime = Math.min(duration, Math.max(0, seconds));
     setElapsed(media.currentTime);
     setStarted(true);
   }
@@ -81,17 +116,9 @@ export function InlineMediaPreview({ version, title, open }: { version: Version;
     </button>
     {!video && <audio {...mediaProps} hidden />}
     <div className="detail-media-transport">
-      <div className="detail-media-actions">
-        <button type="button" className="plain-icon" aria-label="后退 5 秒" title="后退 5 秒" disabled={!duration || unplayable} onClick={() => seekBy(-5)}>
-          <Icon name="arrow" className="back-arrow" />
-        </button>
-        <button type="button" className="plain-icon detail-media-play" aria-label={paused ? '播放' : '暂停'} title={paused ? '播放' : '暂停'}
-          disabled={unplayable} onClick={togglePlayback}><Icon name={paused ? 'play' : 'pause'} /></button>
-        <button type="button" className="plain-icon" aria-label="前进 5 秒" title="前进 5 秒" disabled={!duration || unplayable} onClick={() => seekBy(5)}>
-          <Icon name="arrow" />
-        </button>
-      </div>
-      <small>{mediaTime(elapsed)} / {mediaTime(duration)}</small>
+      <PlaybackTimeline elapsed={elapsed} duration={duration} ready={ready} seek={seek} />
+      <PlaybackButtons paused={paused} seekable={ready} unplayable={unplayable} toggle={togglePlayback}
+        seekBy={seconds => seek((element.current?.currentTime ?? elapsed) + seconds)} />
     </div>
     {error && <small className="muted" role="status">{error}</small>}
   </section>;
@@ -162,6 +189,7 @@ function TimedMediaPreview({ version, versioned, video, inspector, toolsVisible,
   const trimRequest = useRef<{ start: number; end: number; id: string } | undefined>(undefined);
   const ready = duration > 0 && !unplayable;
   const complete = ready ? Math.min(1, elapsed / duration) : 0;
+  const silent = muted || volume === 0;
   const clipStart = startInput === '' ? NaN : Number(startInput);
   const clipEnd = endInput === null ? duration : endInput === '' ? NaN : Number(endInput);
   const validClip = ready && clipStart >= 0 && clipEnd <= duration + .001 && hasMinimumClipDuration(clipStart, Math.min(clipEnd, duration));
@@ -239,6 +267,11 @@ function TimedMediaPreview({ version, versioned, video, inspector, toolsVisible,
     media.currentTime = Math.min(duration, Math.max(0, next));
     setElapsed(media.currentTime);
   }
+  function changeVolume(value: number) {
+    if (element.current) element.current.volume = value;
+    setVolume(value);
+    if (value > 0) setMuted(false);
+  }
   async function toggleFullScreen() {
     if (expanded || desktop || !document.fullscreenEnabled) {
       setExpanded(value => !value);
@@ -264,6 +297,7 @@ function TimedMediaPreview({ version, versioned, video, inspector, toolsVisible,
     onEnded: () => { setPaused(true); stopAudition(); },
     onError: () => { setError('当前播放器无法解码此文件。'); setUnplayable(true); },
   };
+  const fullScreenLabel = expanded ? '退出全窗口' : fullScreen ? '退出全屏' : desktop || !document.fullscreenEnabled ? '全窗口' : '全屏';
 
   return <section className="time-media-preview" data-video={video} data-expanded={expanded || undefined} ref={section} aria-label={video ? '视频预览' : '音频预览'}>
     <div className="media-stage">
@@ -277,54 +311,41 @@ function TimedMediaPreview({ version, versioned, video, inspector, toolsVisible,
         </div>}
     </div>
     <div className="media-transport">
-      <div className="media-timeline">
-        <input type="range" min="0" max={duration || 1} step=".01" value={elapsed} disabled={!ready} aria-label="播放进度"
-          data-trimming={toolsVisible && validClip || undefined}
-          aria-valuetext={`${mediaTime(elapsed)} / ${mediaTime(duration)}`}
-          style={{
-            '--media-progress': `${complete * 100}%`, '--clip-start': `${validClip ? clipStart / duration * 100 : 0}%`,
-            '--clip-end': `${validClip ? Math.min(100, clipEnd / duration * 100) : 100}%`,
-          } as CSSProperties} onChange={event => seek(+event.target.value)} />
-        <span>{mediaTime(elapsed)} / {mediaTime(duration)}</span>
-      </div>
+      {error && <p className="media-playback-error error" role="alert">{error} {unplayable && <a href={version.fileUrl + '?download=1'}>下载原文件</a>}</p>}
+      <PlaybackTimeline elapsed={elapsed} duration={duration} ready={ready} seek={seek}
+        clip={toolsVisible && validClip ? { start: clipStart, end: clipEnd } : undefined} />
       <div className="media-playback-actions">
-        <div className="media-playback-main" role="group" aria-label="播放控制">
-          <button className="plain-icon" aria-label="后退 5 秒" title="后退 5 秒" disabled={!ready} onClick={() => seek(elapsed - 5)}>
-            <Icon name="arrow" className="back-arrow" />
-          </button>
-          <button className="primary media-play" aria-label={paused ? '播放' : '暂停'} disabled={unplayable} onClick={togglePlayback}>
-            <Icon name={paused ? 'play' : 'pause'} />
-          </button>
-          <button className="plain-icon" aria-label="前进 5 秒" title="前进 5 秒" disabled={!ready} onClick={() => seek(elapsed + 5)}>
-            <Icon name="arrow" />
-          </button>
+        <div className="media-playback-volume">
+          <button type="button" className="media-button" aria-label="静音" title={silent ? '取消静音' : '静音'} aria-pressed={silent}
+            onClick={() => volume === 0 ? changeVolume(1) : setMuted(value => !value)}><Icon name={silent ? 'volumeOff' : 'volume'} /></button>
+          <input className="media-slider media-volume" type="range" min="0" max="1" step=".01" aria-label="音量"
+            aria-valuetext={`${Math.round(volume * 100)}%${silent ? ' · 静音' : ''}`} value={volume} data-muted={silent || undefined}
+            style={{ '--media-fill': `${volume * 100}%` } as CSSProperties} onChange={event => changeVolume(event.currentTarget.valueAsNumber)} />
         </div>
-        <div className="media-playback-options">
-          <button className="plain" aria-pressed={muted} onClick={() => setMuted(value => !value)}>静音</button>
-          <input className="media-volume" type="range" min="0" max="1" step=".01" aria-label="音量" value={volume} onChange={event => {
-            const value = +event.target.value;
-            if (element.current) element.current.volume = value;
-            setVolume(value);
-            if (value > 0) setMuted(false);
-          }} />
-          <button className="plain" aria-pressed={repeat} onClick={() => setRepeat(value => !value)}>循环</button>
-          <select aria-label="播放速度" value={rate} onChange={event => {
-            const value = +event.target.value;
-            if (element.current) element.current.playbackRate = value;
-            setRate(value);
-          }}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map(speed => <option value={speed} key={speed}>{speed}×</option>)}</select>
-          {saveTrim && !toolsVisible && <button className="plain" onClick={() => {
+        <PlaybackButtons paused={paused} seekable={ready} unplayable={unplayable} toggle={togglePlayback}
+          seekBy={seconds => seek((element.current?.currentTime ?? elapsed) + seconds)} />
+        <div className="media-playback-tools">
+          <button type="button" className="media-button" aria-label="循环" title={repeat ? '关闭循环' : '循环'}
+            aria-pressed={repeat} onClick={() => setRepeat(value => !value)}><Icon name="repeat" /></button>
+          <div className="media-rate" title="播放速度">
+            <select aria-label="播放速度" value={rate} onChange={event => {
+              const value = +event.currentTarget.value;
+              if (element.current) element.current.playbackRate = value;
+              setRate(value);
+            }}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map(speed => <option value={speed} key={speed}>{speed}×</option>)}</select>
+            <Icon name="down" />
+          </div>
+          {saveTrim && !toolsVisible && <button type="button" className="media-button" aria-label="快速剪辑" title="快速剪辑" onClick={() => {
             if (document.fullscreenElement === section.current) void document.exitFullscreen().catch(() => {});
             setExpanded(false);
             showTools();
-          }}>快速剪辑</button>}
-          {video && <button className="plain" onClick={() => void toggleFullScreen()}>
-            {expanded ? '退出全窗口' : fullScreen ? '退出全屏' : desktop || !document.fullscreenEnabled ? '全窗口' : '全屏'}
+          }}><Icon name="scissors" /></button>}
+          {video && <button type="button" className="media-button" aria-label={fullScreenLabel} title={fullScreenLabel} onClick={() => void toggleFullScreen()}>
+            <Icon name={expanded || fullScreen ? 'exitFullscreen' : 'fullscreen'} />
           </button>}
         </div>
       </div>
     </div>
-    {error && <p className="media-playback-error error" role="alert">{error} {unplayable && <a href={version.fileUrl + '?download=1'}>下载原文件</a>}</p>}
     {saveTrim && inspector && createPortal(<section className="media-trim-controls" aria-label="快速剪辑">
       <header><strong>快速剪辑</strong><small>{ready ? '原片 ' + duration.toFixed(3) + ' 秒' : '正在读取播放时长…'}</small></header>
       <div className="media-trim-boundary">
