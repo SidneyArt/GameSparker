@@ -80,8 +80,6 @@ export function SearchControls({ value, onValue, onSubmit, onClear, semantic, on
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
-  const [hoverPulse, setHoverPulse] = useState(false);
-  const [activationPulse, setActivationPulse] = useState(false);
   useEffect(() => {
     request.current++;
     setError('');
@@ -123,14 +121,11 @@ export function SearchControls({ value, onValue, onSubmit, onClear, semantic, on
       setDragging(false);
       select(event.dataTransfer.files[0]);
     }}>
+      {semantic && <button type="button" className="search-image-pick" title="添加参考图" aria-label="添加参考图"
+        onClick={() => picker.current?.click()}><Icon name="plus" /></button>}
       <button type="button" className="semantic-toggle" title={semantic ? '关闭 AI 模式' : '开启 AI 模式'} aria-label="AI 模式" aria-pressed={semantic}
-        onPointerEnter={event => { if (!semantic && event.pointerType !== 'touch') setHoverPulse(true); }}
-        onPointerLeave={() => setHoverPulse(false)} onPointerDown={() => setHoverPulse(false)}
-        onFocus={event => { if (!semantic && event.currentTarget.matches(':focus-visible')) setHoverPulse(true); }}
-        onBlur={() => setHoverPulse(false)}
-        onClick={() => { request.current++; setHoverPulse(false); setActivationPulse(!semantic); onToggle(); }}>
+        onClick={() => { request.current++; onToggle(); }}>
         <Icon name="semantic" /><span>AI 模式</span>
-        {(semantic ? activationPulse : hoverPulse) && <span key={semantic ? 'activation' : 'hover'} className="search-edge-pulse" aria-hidden="true" />}
       </button>
       {image && semantic && <button type="button" title={image.name} aria-label="移除搜索图片" className="search-image-clear" onClick={() => {
         request.current++; setError(''); onImage();
@@ -151,20 +146,20 @@ export function SearchControls({ value, onValue, onSubmit, onClear, semantic, on
       {value.length > 0 && <button type="button" className="search-text-clear" title="清除搜索文字" aria-label="清除搜索文字" onClick={onClear}>
         <Icon name="close" />
       </button>}
-      {semantic && <>
-        <button type="button" className="search-image-pick" title="上传图片搜索" aria-label="上传图片搜索" onClick={() => picker.current?.click()}><Icon name="image" /></button>
-        <div className="semantic-search-settings">
-          <ToolPopover label="" title="语义搜索设置" icon="settings">
-            {() => <label className="semantic-accuracy">
-              <span>匹配准确度</span><small aria-hidden="true">{accuracy}%</small>
-              <input type="range" min="0" max="100" value={accuracy} aria-label="匹配准确度"
-                aria-valuetext={accuracy === 0 ? '0%，显示全部' : `${accuracy}%`} onChange={event => onAccuracy(event.currentTarget.valueAsNumber)} />
-              <small>0% 显示全部</small><small>100% 最严格</small>
-            </label>}
-          </ToolPopover>
-        </div>
-      </>}
-      {semantic && activationPulse && <span className="search-edge-pulse" aria-hidden="true" />}
+      <button type="button" className="search-submit" title="搜索（Enter）" aria-label="搜索" onClick={onSubmit}>
+        <Icon name="search" />
+      </button>
+      {semantic && <div className="semantic-search-settings">
+        <ToolPopover label="" title="语义搜索设置" icon="settings">
+          {() => <label className="semantic-accuracy">
+            <span>匹配准确度</span><small aria-hidden="true">{accuracy}%</small>
+            <input type="range" min="0" max="100" value={accuracy} aria-label="匹配准确度"
+              aria-valuetext={accuracy === 0 ? '0%，显示全部' : `${accuracy}%`} onChange={event => onAccuracy(event.currentTarget.valueAsNumber)} />
+            <small>0% 显示全部</small><small>100% 最严格</small>
+          </label>}
+        </ToolPopover>
+      </div>}
+      {semantic && <span className="search-edge-pulse search-edge-activation" aria-hidden="true" />}
       <span className="search-edge-pulse search-edge-progress" aria-hidden="true" />
     </div>
     <input type="file" ref={picker} accept="image/png,image/jpeg,image/webp" hidden onChange={event => { select(event.target.files?.[0]); event.target.value = ''; }} />
