@@ -54,8 +54,8 @@ function Slider({ label, value, min = 0, max = 1, step = .01, change }: {
   </label>;
 }
 
-function ModelCanvas({ version, theme, ready, pick, center, measuring, children }: {
-  version: Version; theme: Theme; ready(scene?: ModelScene): void; pick?(x: number, y: number): void;
+function ModelCanvas({ version, versioned = true, theme, ready, pick, center, measuring, children }: {
+  version: Version; versioned?: boolean; theme: Theme; ready(scene?: ModelScene): void; pick?(x: number, y: number): void;
   center?(x: number, y: number): void; measuring?: boolean; children?: ReactNode;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -77,7 +77,7 @@ function ModelCanvas({ version, theme, ready, pick, center, measuring, children 
     return () => { request.abort(); scene?.dispose(); ready(); };
   }, [version.id, version.fileUrl, version.mime, ready]);
   return <div className="model-canvas-area">
-    <canvas ref={canvas} aria-label={`V${version.ordinal} 3D 模型`} data-measuring={measuring || undefined}
+    <canvas ref={canvas} aria-label={versioned ? `V${version.ordinal} 3D 模型` : version.filename + ' 3D 模型'} data-measuring={measuring || undefined}
       onDoubleClick={event => center?.(event.clientX, event.clientY)}
       onPointerDown={event => { press.current = event.button === 0 && event.isPrimary ? { x: event.clientX, y: event.clientY } : null; }}
       onPointerCancel={() => { press.current = null; }} onPointerUp={event => {
@@ -538,8 +538,8 @@ function AnimationControls({ scene }: { scene: ModelScene }) {
   </div>;
 }
 
-export default function ModelPreview({ version, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, onPictures, save }: {
-  version: Version; theme: Theme; comparing: Version | null; versions: Version[]; onCompare(version: Version): void; onExit(): void;
+export default function ModelPreview({ version, versioned = true, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, onPictures, save }: {
+  version: Version; versioned?: boolean; theme: Theme; comparing: Version | null; versions: Version[]; onCompare(version: Version): void; onExit(): void;
   inspector: HTMLElement | null; toolsVisible: boolean; showTools(): void;
   onPictures?(version: Version, views: string[]): void;
   save?(data: Blob, filename: string): Promise<void>;
@@ -748,21 +748,21 @@ export default function ModelPreview({ version, theme, comparing, versions, insp
       <div className={comparing ? 'model-views model-compare' : 'model-views'} data-compare={comparing ? comparisonMode : undefined}
         style={{ '--compare-level': comparisonLevel + '%' } as CSSProperties}>
         <div className="model-pane">
-          <ModelCanvas key={version.id} version={version} theme={theme} ready={readyMain} pick={pick} measuring={measuring}
+          <ModelCanvas key={version.id} version={version} versioned={versioned} theme={theme} ready={readyMain} pick={pick} measuring={measuring}
             center={navigation.doubleClick && !measuring ? (x, y) => main?.centerOnPoint(x, y) : undefined}>
             {comparing && <span className="model-version">V{version.ordinal}</span>}
             {main && showStats && <TopologyStats scene={main} selected={meshIndex} />}
             {main && measuring && <ModelMeasurements scene={main} points={measurement} clear={() => setMeasurement([])}
               units={version.mime.includes('gltf') ? 'm' : '模型单位'} />}
           </ModelCanvas>
-          {main && main.clips.length > 0 && <AnimationControls key={version.id} scene={main} />}
+          {main && main.clips.length > 0 && <AnimationControls key={'animation-' + version.id} scene={main} />}
         </div>
         {comparing && <div className="model-pane">
           <ModelCanvas key={comparing.id} version={comparing} theme={theme} ready={readyOther}
             center={navigation.doubleClick ? (x, y) => other?.centerOnPoint(x, y) : undefined}>
             <span className="model-version">V{comparing.ordinal}</span>
           </ModelCanvas>
-          {other && other.clips.length > 0 && <AnimationControls key={comparing.id} scene={other} />}
+          {other && other.clips.length > 0 && <AnimationControls key={'animation-' + comparing.id} scene={other} />}
         </div>}
         {comparing && comparisonMode === 'wipe' && <div className="model-wipe" aria-hidden="true" onPointerDown={event => {
           event.currentTarget.setPointerCapture(event.pointerId); moveWipe(event);
@@ -826,7 +826,7 @@ export default function ModelPreview({ version, theme, comparing, versions, insp
           <label className="model-check"><input type="checkbox" checked={reflections && projection === 'perspective'}
             disabled={isBreakdown || pass !== 'shaded' || projection === 'orthographic'}
             onChange={event => setReflections(event.target.checked)} />屏幕空间反射</label>
-          {versions.length > 1 && <div className="model-compare-controls">
+          {versioned && versions.length > 1 && <div className="model-compare-controls">
             <label className="field">版本对比
               <select aria-label="对比版本" value={comparing?.id ?? ''} onChange={event => {
                 const next = versions.find(item => item.id === event.target.value);
@@ -859,7 +859,7 @@ export default function ModelPreview({ version, theme, comparing, versions, insp
           active={section === 'meshes' && toolsVisible} /></div>
         <div className="model-settings" hidden={section !== 'materials'}><MaterialControls key={version.id} scene={main} theme={theme} index={materialIndex} select={setMaterialIndex}
           active={section === 'materials' && toolsVisible} edited={() => setEdited(true)} />
-          {save && edited && <button className="primary" disabled={saving} onClick={() => void saveMaterialVersion()}>保存材质为新版本</button>}
+          {save && edited && <button className="primary" disabled={saving} onClick={() => void saveMaterialVersion()}>{versioned ? '保存材质为新版本' : '保存文件'}</button>}
         </div>
         <div className="model-settings" hidden={section !== 'lighting'}><LightControls key={version.id} targets={targets} /></div>
         <div className="model-settings" hidden={section !== 'tools'}><ModelInspectionTools key={version.id} scene={main} version={version} snapshot={snapshot} /></div>

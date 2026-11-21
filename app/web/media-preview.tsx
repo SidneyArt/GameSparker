@@ -137,8 +137,8 @@ interface PreviewInspector {
 }
 type SaveTrim = (start: number, end: number, id: string) => Promise<void>;
 
-function TimedMediaPreview({ version, video, inspector, toolsVisible, showTools, saveTrim }: PreviewInspector & {
-  version: Version; video: boolean; saveTrim?: SaveTrim;
+function TimedMediaPreview({ version, versioned, video, inspector, toolsVisible, showTools, saveTrim }: PreviewInspector & {
+  version: Version; versioned: boolean; video: boolean; saveTrim?: SaveTrim;
 }) {
   const section = useRef<HTMLElement>(null);
   const element = useRef<HTMLMediaElement | null>(null);
@@ -340,15 +340,15 @@ function TimedMediaPreview({ version, video, inspector, toolsVisible, showTools,
         <button className="outline-control" disabled={!validClip || trimming} onClick={previewClip}>{audition ? '停止片段预览' : '预览片段'}</button>
         <button className="plain" disabled={!ready || trimming} onClick={() => { setStartInput('0'); setEndInput(null); setTrimError(''); }}>重置</button>
       </div>
-      <button className="primary" disabled={!shorter || trimming} onClick={() => void persistTrim()}>{trimming ? '正在剪辑…' : '保存为新版本'}</button>
+      <button className="primary" disabled={!shorter || trimming} onClick={() => void persistTrim()}>{trimming ? '正在剪辑…' : versioned ? '保存为新版本' : '保存文件'}</button>
       {trimError && <p role="alert" className="error">{trimError}</p>}
     </section>, inspector)}
   </section>;
 }
 
-export function MediaPreview({ version, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, saveMarkdown, markdownDrafts, onMarkdownSelection,
+export function MediaPreview({ version, versioned = true, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, saveMarkdown, markdownDrafts, onMarkdownSelection,
   saveTrim, saveModel, onModelPictures }: PreviewInspector & {
-  version: Version; theme: Theme; comparing: Version | null; versions: Version[];
+  version: Version; versioned?: boolean; theme: Theme; comparing: Version | null; versions: Version[];
   onCompare(version: Version): void; onExit(): void; saveMarkdown?(source: string): Promise<void>;
   markdownDrafts: Map<string, string>;
   onMarkdownSelection?(excerpt?: MarkdownExcerpt): void;
@@ -357,9 +357,9 @@ export function MediaPreview({ version, theme, comparing, versions, inspector, t
   saveModel?(data: Blob, filename: string): Promise<void>;
 }) {
   const kind = mediaKind(version.mime);
-  const controls = { inspector, toolsVisible, showTools };
+  const controls = { inspector, toolsVisible, showTools, versioned };
   if (kind === 'model') return <Suspense fallback={<p className="empty-note" role="status">正在加载 3D 查看器…</p>}>
-    <ModelPreview {...controls} version={version} theme={theme} comparing={comparing} versions={versions} onCompare={onCompare} onExit={onExit} save={saveModel} onPictures={onModelPictures} />
+    <ModelPreview {...controls} version={version} theme={theme} comparing={versioned ? comparing : null} versions={versions} onCompare={onCompare} onExit={onExit} save={saveModel} onPictures={onModelPictures} />
   </Suspense>;
   if (kind === 'markdown') return <Suspense fallback={<p className="empty-note" role="status">正在加载 Markdown…</p>}>
     <MarkdownPreview {...controls} key={version.id} version={version} save={saveMarkdown} drafts={markdownDrafts} onSelection={onMarkdownSelection} />

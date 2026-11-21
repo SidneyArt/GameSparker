@@ -61,9 +61,21 @@ export interface Capability {
   detail: string;
   model?: string;
   models?: AgentModel[];
+  defaultBuiltinModel?: string;
+}
+
+export interface BuiltinModelChoice {
+  id: string;
+  name: string;
+  model: string;
+  providerName: string;
+  available: boolean;
+  maxReferences?: number;
+  input?: ('text' | 'image')[];
 }
 
 export interface Capabilities {
+  builtinModels?: BuiltinModelChoice[];
   pi: Capability;
   'pi-local': Capability;
   codex: Capability;
@@ -118,6 +130,11 @@ export interface Project {
   role: Role;
   createdAt: string;
   location?: ProjectLocation | null;
+  usesVersions?: boolean;
+}
+
+export function projectUsesVersions(project: Pick<Project, 'location' | 'usesVersions'>): boolean {
+  return project.usesVersions ?? (!project.location || Boolean(project.location.svnUrl));
 }
 
 export interface Tag {
@@ -253,6 +270,7 @@ export interface Conversation {
   id: string;
   title: string;
   runner: Runner;
+  builtinModel?: string | null;
   codexModel?: string | null;
   codexPreferences?: CodexPreferences | null;
   draft: string;
@@ -303,6 +321,7 @@ export interface AgentRun {
   id: string;
   conversationId: string;
   runner: Runner;
+  builtinModel?: string | null;
   status: JobStatus;
   prompt: string;
   references: ReferenceSnapshot[];

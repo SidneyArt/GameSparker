@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Asset, Comment, Gallery, ImportedPackage, MarkdownExcerpt, MarkdownQuote, PackagePlan, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
-import { exampleAssetFilename, maxAgentReferences } from '../shared/contracts.ts';
+import { exampleAssetFilename, maxAgentReferences, projectUsesVersions } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, mediaAccept, mediaKind, mimeNames } from '../shared/media.ts';
 import type { SemanticKind } from '../shared/media.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
@@ -16,7 +16,7 @@ import { VersionFoldersDialog } from './version-folders.tsx';
 import { localProjectLibrary } from './local-project-library.ts';
 import { Deliveries, Reviews } from './project-panels.tsx';
 import { ProjectPicker, ProjectPickerPopover, projectHostForCreation, useProjectContextMenu } from './project-picker.tsx';
-import { visibleProjects } from './project-hosts.ts';
+import { findProjectHost, visibleProjects } from './project-hosts.ts';
 import type { ProjectHostEntry, ProjectListPreferences } from './project-hosts.ts';
 import type { HostCheck } from './host-management.tsx';
 import { Brand } from './brand.tsx';
@@ -76,6 +76,7 @@ function loadFavorites(key: string): string[] {
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
   configureProject, manageHosts, help, settings, canCreate, connection, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
   const { projectMenu, projectMenuTrigger } = useProjectContextMenu(configureProject);
+  const versioned = projectUsesVersions(project);
   const online = connection.state === 'connected';
   const [loaded, setLoaded] = useState<{ revision: number; gallery: Gallery }>();
   const ready = online && loaded?.revision === connection.revision;
@@ -97,7 +98,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   });
   const [searchImage, setSearchImage] = useState<SearchImage>();
   const [searchRetry, setSearchRetry] = useState(0);
-  const [filters, setFilters] = useState<AssetFilters>(blankFilters);
+  const [savedFilters, setFilters] = useState<AssetFilters>(blankFilters);
+  const filters = useMemo(() => versioned || !savedFilters.status ? savedFilters : { ...savedFilters, status: '' }, [versioned, savedFilters]);
   const folderFavoritesKey = 'gamesparker-folder-favorites:' + project.id;
   const [favorites, setFavorites] = useState(() => loadFavorites('gamesparker-favorites:' + project.id));
   const [favoriteFolders, setFavoriteFolders] = useState(() => [...new Set(loadFavorites(folderFavoritesKey).filter(Boolean))]);
@@ -105,7 +107,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     try { localStorage.setItem(folderFavoritesKey, JSON.stringify(favoriteFolders)); } catch {}
   }, [folderFavoritesKey, favoriteFolders]);
   const [selections, setSelections] = useState<Reference[]>([]);
-  const selection = selections.length === 1 ? selections[0] : undefined;
+  const picked = selections.length === 1 ? selections[0] : undefined;
   const selectedReferences = useMemo(() => new Map(selections.map(item => [item.assetId, item])), [selections]);
   const [versions, setVersions] = useState<Version[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -185,7 +187,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const maxDetail = fitWidth(panelBudget - (directoryDocked ? directorySize : isLibrary ? directoryRailWidth : 0), 280, 520);
   const detailSize = fitWidth(preferredDetail, 280, maxDetail);
   const prefix = `/projects/${project.id}`;
-  const asset = gallery.assets.find(item => item.id === selection?.assetId);
+  const asset = gallery.assets.find(item => item.id === picked?.assetId);
+  const pinnedFile = picked && (previewFromReview || markdownDrafts.current.has(picked.versionId));
+  const selection = !versioned && !pinnedFile && asset && picked?.versionId !== asset.latest.id
+    ? { assetId: asset.id, versionId: asset.latest.id } : picked;
   const version = asset?.latest.id === selection?.versionId ? asset?.latest : versions.find(item => item.id === selection?.versionId);
   const assetPath = asset && `${prefix}/assets/${asset.id}`;
   const versionPath = version && `${assetPath}/versions/${version.id}`;
@@ -202,7 +207,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   useLayoutEffect(() => { setMarkdownQuote(undefined); }, [markdownPreviewVersion]);
   const canTrim = (previewKind === 'audio' || previewKind === 'video') && editable && version?.id === asset?.latest.id;
   const previewTabTitle = previewKind === 'model' ? '预览' : previewKind === 'markdown' ? '大纲' : canTrim ? '剪辑' : undefined;
-  const detailTab = tab === 'preview' && !previewTabTitle ? 'info' : tab;
+  const detailTab = (tab === 'versions' && !versioned) || (tab === 'preview' && !previewTabTitle) ? 'info' : tab;
   const previewToolsVisible = detailTab === 'preview' && detailsVisible;
   const tagPickerOpen = editable && Boolean(asset && tagPickerAsset === asset.id);
   const availableTags = tagPickerOpen && asset ? gallery.tags.filter(tag => !asset.tags.some(item => item.id === tag.id)) : [];
@@ -231,6 +236,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       throw cause;
     }
   }, [online, prefix, connection.revision, connection.retry, remoteProject, localLibrary]);
+  const beforeFileAction = localLibrary && !versioned ? refresh : undefined;
   useEffect(() => {
     void refresh().catch(() => {});
     return () => { galleryRequests.current = { sent: 0, applied: 0 }; };
@@ -271,12 +277,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     return () => document.removeEventListener('click', closeTagPickerOutside, true);
   }, [tagPickerOpen, pane]);
   useEffect(() => {
-    if (!online || !selection) { setVersions([]); return; }
+    if (!online || !selection || (!versioned && selection.versionId === asset?.latest.id)) { setVersions([]); return; }
     const controller = new AbortController();
     void api<Version[]>(`${prefix}/assets/${selection.assetId}/versions`, { signal: controller.signal }).then(setVersions)
       .catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); });
     return () => controller.abort();
-  }, [prefix, online, selection?.assetId, selection?.versionId]);
+  }, [prefix, online, versioned, selection?.assetId, selection?.versionId, asset?.latest.id]);
   useEffect(() => {
     setComments([]); setPalette([]); setFeedback(''); setRegion(null); setHighlight(null); setCompare(null);
     if (!online || !selection) return;
@@ -340,11 +346,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     if (ref.assetId !== selection?.assetId) setTagPickerAsset(undefined);
     const kind = mediaKind(gallery.assets.find(item => item.id === ref.assetId)?.latest.mime ?? '');
     setView('assets'); setLarge(preview); select(ref);
-    setTab(preview && details === 'info' && (kind === 'model' || kind === 'markdown') ? 'preview' : details);
+    const nextTab = details === 'versions' && !versioned ? 'info' : details;
+    setTab(preview && nextTab === 'info' && (kind === 'model' || kind === 'markdown') ? 'preview' : nextTab);
     if (!revealDetails) return;
     if (!detailCompact || !preview || details !== 'info') showDetails();
     else setDetailsDrawer(false);
-  }, [view, selection?.assetId, gallery.assets, detailCompact, select, showDetails]);
+  }, [view, versioned, selection?.assetId, gallery.assets, detailCompact, select, showDetails]);
   const pick = useCallback((item: Asset, preview = false) => {
     if (!preview && item.id === selection?.assetId) { select(undefined); return; }
     open({ assetId: item.id, versionId: item.latest.id }, preview, 'info', false);
@@ -369,7 +376,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         const source = `${prefix}/assets/${ref.assetId}/versions`;
         const [rows, notes] = await Promise.all([api<Version[]>(source), api<Comment[]>(`${source}/${ref.versionId}/comments`)]);
         const pinned = rows.find(entry => entry.id === ref.versionId);
-        if (!pinned) throw new Error('素材版本已不可用。');
+        if (!pinned) throw new Error('引用的素材内容已不可用。');
         version = pinned;
         count = notes.length;
       }
@@ -501,7 +508,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   }
 
   function restoreVersion(id: string) {
-    if (!asset || !assetPath || !editable) return;
+    if (!versioned || !asset || !assetPath || !editable) return;
     void perform(async () => {
       const ref = await saveFile(() => api<Reference>(`${assetPath}/versions/${id}/restore`, json('POST', { operationId: operationId(), baseVersionId: asset.latest.id })));
       await refresh(); open(ref, true, 'versions');
@@ -517,6 +524,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       const list = updated ? files.slice(0, 1) : files;
       let imported = 0, duplicates = 0;
       for (const [position, file] of list.entries()) {
+        if (updated && !versioned && asset && formatForFilename(file.name)?.[1] !== asset.latest.mime) {
+          throw new Error('请选择与原文件格式相同的文件。');
+        }
         if (list.length >= 20 && position % 20 === 0) setNotice(`正在导入 ${position + 1} / ${list.length} 项素材…`);
         const relative = updated ? '' : file.webkitRelativePath.split('/').slice(0, -1).join('/');
         const targetFolder = [updated ? selectedFolder : (folder ?? ''), relative].filter(Boolean).join('/');
@@ -541,7 +551,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       }
       await refresh();
       if (last) open(last, Boolean(updated));
-      setNotice([imported ? `已保存 ${imported} 项草稿` : '', duplicates ? `复用 ${duplicates} 项已有素材` : ''].filter(Boolean).join(' · '));
+      setNotice([imported ? `已保存 ${imported} 项${versioned ? '草稿' : '素材'}` : '', duplicates ? `复用 ${duplicates} 项已有素材` : ''].filter(Boolean).join(' · '));
       if (failures.length) setError(failures.join('\n'));
     });
   }
@@ -552,7 +562,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   }
 
   async function saveEditedVersion(content: Blob, filename: string) {
-    if (!asset || !version || !editable || version.id !== asset.latest.id) throw new Error('当前版本无法保存，请先打开最新版本。');
+    if (!asset || !version || !editable || version.id !== asset.latest.id) throw new Error('文件已更新，请重新打开后保存。');
     const params = new URLSearchParams({ filename, folder: asset.folder, operationId: operationId(), baseVersionId: version.id });
     const ref = await saveFile(() => api<Reference>(`${prefix}/assets/${asset.id}/versions?${params}`, {
       method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: content,
@@ -593,7 +603,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       setPackageImport(undefined);
       changeFolder(plan.folder);
       open(receipt.drafts[0], false, 'versions');
-      setNotice('已导入 ' + receipt.drafts.length + ' 项草稿');
+      setNotice('已导入 ' + receipt.drafts.length + (versioned ? ' 项草稿' : ' 项素材'));
     });
   }
 
@@ -639,7 +649,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     await perform(async () => {
       if (pane === 'tags') await api(prefix + '/tags', json('POST', { name: formText, group: formAux || '用途' }));
       if (pane === 'member') await api(prefix + '/members', json('POST', { login: formText }));
-      if (pane === 'review' && versionPath) await api(versionPath + '/review', json('POST', { action: 'pending', note: formText, reviewer: formAux }));
+      if (pane === 'review' && versionPath) {
+        await beforeFileAction?.();
+        await api(versionPath + '/review', json('POST', { action: 'pending', note: formText, reviewer: formAux }));
+      }
       setPane(null); await refresh();
       if (pane === 'review' && version) showReview(version.id);
     });
@@ -748,7 +761,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setFilters(current => ({ ...current, tags: current.tags.includes(id) ? current.tags.filter(tag => tag !== id) : [...current.tags, id] }));
   }
 
-  const canConfirm = editable && version?.id === asset?.latest.id && version?.state === 'draft'
+  const canRequestReview = editable && version && version.id === asset?.latest.id && !version.reviewState && (!versioned || version.state === 'draft');
+  const canConfirm = versioned && editable && version?.id === asset?.latest.id && version?.state === 'draft'
     && version.reviewState !== 'pending' && version.reviewState !== 'changes';
   const recent = useMemo(() => gallery.assets.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 8), [gallery.assets]);
   const favoriteAssets = useMemo(() => gallery.assets.filter(item => favorites.includes(item.id)), [gallery.assets, favorites]);
@@ -796,7 +810,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
     {tour > 0 && editable && <div className="tour" role="region" aria-label="示例工程引导">
       <strong>{['预览一张素材', '交给 Agent', '检查 Godot 交付'][tour - 1]}</strong>
-      <span>{[tourSample ? `打开${tourSample.name}，查看源文件与版本。` : '加载示例素材。', '将图标固定到会话，试做透明道具。', '已入库的素材可以生成 ZIP，并检查 Godot 导入。'][tour - 1]}</span>
+      <span>{[tourSample ? `打开${tourSample.name}，查看源文件。` : '加载示例素材。', '将图标固定到会话，试做透明道具。', '选择素材生成 ZIP，并检查 Godot 导入。'][tour - 1]}</span>
       <button disabled={tour <= 2 && !tourSample} onClick={() => {
         if (tour === 1 && tourSample) pick(tourSample, true);
         if (tour === 2 && tourSample) { void attachRef({ assetId: tourSample.id, versionId: tourSample.latest.id }); suggest({ id: operationId(), text: spritePrompt }); }
@@ -807,7 +821,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     </div>}
   </>;
 
-  const matchingProjects = visibleProjects(projects, projectPreferences);
+  const matchingProjects = visibleProjects(projects, projectPreferences, hosts);
   const currentOutsideFilter = !matchingProjects.some(item => item.id === project.id);
   const railProjects = currentOutsideFilter ? [project, ...matchingProjects] : matchingProjects;
   const picker = {
@@ -930,34 +944,33 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       <div className="workspace-scene" key={view === 'assets' ? (large ? 'preview' : 'library') : view}>
       {!ready ? <div className="host-empty" role="status">{libraryError ? <>
         <strong>无法读取资产库</strong><span>{libraryError}</span><button onClick={() => void refresh().catch(() => {})}>重试</button>
-      </> : <span>正在读取工程目录…</span>}</div> : view === 'reviews' ? <Reviews project={project} focusId={reviewFocus} detailTarget={reviewDetail} onShowDetails={showDetails} readOnly={readOnly}
-        onInspect={ref => open(ref, true, 'comments')} onDelivery={showDelivery} onRequestReview={canConfirm && !version?.reviewState ? openReview : undefined} />
-        : view === 'delivery' ? <Deliveries project={project} assets={gallery.assets} focusId={deliveryFocus} readOnly={readOnly}
+      </> : <span>正在读取工程目录…</span>}</div> : view === 'reviews' ? <Reviews project={project} focusId={reviewFocus} detailTarget={reviewDetail} onShowDetails={showDetails} readOnly={readOnly} beforeFileAction={beforeFileAction}
+        onInspect={ref => open(ref, true, 'comments')} onDelivery={showDelivery} onRequestReview={canRequestReview ? openReview : undefined} />
+        : view === 'delivery' ? <Deliveries project={project} assets={gallery.assets} focusId={deliveryFocus} readOnly={readOnly} beforeFileAction={beforeFileAction}
           onInspect={ref => open(ref, false, 'versions')} onImport={editable ? () => packageInput.current?.click() : undefined} /> : large ? asset && version ? <>
         <header className="gallery-heading">
           <button className="outline-control" onClick={closePreview}><Icon name="arrow" className="back-arrow" />{previewFromReview ? '返回评审' : '返回资产库'}</button>
           <div className="preview-identity"><strong className="truncate" title={asset.name}>{asset.name}</strong>
-            {compare ? <span className="badge version-label">版本对比</span>
-              : <span className="badge version-label">查看版本 <b>{versionLabel(version)}</b></span>}
-            {remoteProject && version.id !== asset.latest.id && <button className="plain" onClick={() => open({assetId: asset.id, versionId: asset.latest.id}, true, tab, false)}>查看最新版本 {versionLabel(asset.latest)}</button>}</div>
+            {versioned && <span className="badge version-label">{compare ? '版本对比' : <>查看版本 <b>{versionLabel(version)}</b></>}</span>}
+            {(remoteProject || !versioned) && version.id !== asset.latest.id && <button className="plain" onClick={() => open({assetId: asset.id, versionId: asset.latest.id}, true, tab, false)}>{versioned ? '查看最新版本 ' + versionLabel(asset.latest) : '查看当前文件'}</button>}</div>
         </header>
         {isImage ? <Preview asset={asset} version={version} versions={versions} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate}
-          region={readOnly ? null : region} readOnly={readOnly} busy={busy} comparing={compare} onExitCompare={id => {
+          region={readOnly ? null : region} readOnly={readOnly} busy={busy} comparing={versioned ? compare : null} onExitCompare={id => {
             setCompare(null);
             if (id !== version.id) open({ assetId: asset.id, versionId: id }, true, tab);
           }}
-          onRestoreVersion={editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
-          : <MediaPreview key={version.id} version={version} theme={theme} comparing={compare} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
+          onRestoreVersion={versioned && editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
+          : <MediaPreview key={version.id} version={version} versioned={versioned} theme={theme} comparing={versioned ? compare : null} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
             inspector={previewInspector} toolsVisible={previewToolsVisible} showTools={showPreviewTools}
             markdownDrafts={markdownDrafts.current}
             saveMarkdown={editable && version.id === asset.latest.id ? source => saveEditedVersion(new Blob([source]), version.filename) : undefined}
             onMarkdownSelection={editable ? attachMarkdown : undefined}
             saveTrim={canTrim ? saveTrimmedVersion : undefined}
-            saveModel={editable && version.id === asset.latest.id ? saveEditedVersion : undefined}
+            saveModel={editable && version.id === asset.latest.id && (versioned || version.mime === 'model/gltf-binary') ? saveEditedVersion : undefined}
             onModelPictures={editable ? (item, views) => { void saveModelPictures(item.fileUrl, views).catch(() => {}); } : undefined} />}
       </> : asset ? <p className="empty-note" role="status">正在加载素材…</p>
         : <div className="host-empty" role="status"><strong>工程目录中已找不到此素材</strong><button onClick={closePreview}>{previewFromReview ? '返回评审' : '返回资产库'}</button></div>
-      : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selectedReferences} location={assetLocation}
+      : <AssetBrowser versioned={versioned} scope={scope} folder={folder} folders={childFolders} selection={selectedReferences} location={assetLocation}
         includeSubfolders={includeSubfolders} onIncludeSubfolders={searching ? undefined : next => {
           setIncludeSubfolders(next);
           previousScroll.current = 0;
@@ -982,11 +995,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       aria-expanded={detailsVisible} inert={otherDrawerVisible} onClick={detailsVisible ? closeDetails : showDetails}>
       <Icon name="sidebarOpen" className="details-open-icon" /><Icon name="sidebarClose" className="details-close-icon" />
     </button>}
-    <aside className="inspector" aria-label={view === 'reviews' ? '版本评审' : '资源详情'} hidden={view === 'delivery'}>
+    <aside className="inspector" aria-label={view === 'reviews' ? '评审详情' : '资源详情'} hidden={view === 'delivery'}>
       <div className="inspector-body">
       <header className="inspector-heading">
         <div className="inspector-heading-content" inert={!detailsVisible}>
-        <strong>{view === 'reviews' ? '版本评审' : '资源详情'}</strong>
+        <strong>{view === 'reviews' ? '评审详情' : '资源详情'}</strong>
         {view === 'assets' && asset && version && <ToolPopover label="" title="资源操作" icon="dots">{close => <>
           <a href={version.fileUrl + '?download=1'}><Icon name={isImage ? 'image' : 'document'} />{isImage ? '下载原图' : '下载原文件'}</a>
           {!remoteProject && desktop?.openInExplorer && <button disabled={busy} onClick={() => { close(); void openInExplorer(asset.folder, version); }}>
@@ -996,8 +1009,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             <Icon name="image" />用 Photoshop 打开
           </button>}
           {desktop && <button onClick={() => { close(); void chooseSaveDirectory(); }}><Icon name="folder" />选择本机保存目录</button>}
-          {editable && <button onClick={() => { close(); versionInput.current?.click(); }}><Icon name="upload" />导入更新草稿</button>}
-          {canConfirm && <button onClick={() => { close(); openReview(); }}><Icon name="team" />发起评审</button>}
+          {editable && <button onClick={() => { close(); versionInput.current?.click(); }}><Icon name="upload" />{versioned ? '导入更新草稿' : '替换文件…'}</button>}
+          {canRequestReview && <button onClick={() => { close(); openReview(); }}><Icon name="team" />发起评审</button>}
         </>}</ToolPopover>}
         </div>
       </header>
@@ -1007,7 +1020,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         : !asset || !version ? <p className="empty-note">选中素材查看详情。</p> : <>
         <nav className="detail-tabs" aria-label="资源详情页签">
           {([
-            ['info', '信息', 'document'], ['comments', '批注', 'chat'], ['versions', '版本', 'layers'],
+            ['info', '信息', 'document'], ['comments', '批注', 'chat'], ['versions', versioned && '版本', 'layers'],
             ['preview', previewTabTitle, previewKind === 'markdown' ? 'list' : previewKind === 'model' ? 'box' : 'ruler'],
           ] as const).map(([item, label, icon]) => label &&
             <button key={item} type="button" aria-pressed={detailTab === item} data-active={detailTab === item}
@@ -1032,8 +1045,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
                   title={favorites.includes(asset.id) ? '取消收藏' : '收藏'}
                   aria-pressed={favorites.includes(asset.id)} onClick={() => favorite(asset.id)}><Icon name="bookmark" /></button>
               </div>
-              <div className="asset-info-meta"><small>{mimeNames[version.mime]} · {versionLabel(version)}</small>
-                <span className="badge asset-info-state" data-state={assetState(version)}>{assetStateLabel(version)}</span></div>
+              <div className="asset-info-meta"><small>{mimeNames[version.mime]}{versioned && ' · ' + versionLabel(version)}</small>
+                {versioned && <span className="badge asset-info-state" data-state={assetState(version)}>{assetStateLabel(version)}</span>}</div>
             </header>
             <div className="asset-tags" ref={tagRegion}>
               <strong className="detail-label">标签</strong>
@@ -1079,7 +1092,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             </section>
             <details className="disclosure detail-section detail-source">
               <summary><Icon name="down" />来源与引用</summary>
-              {version.source && <p className="muted">来自交付包 · 源版本 {version.source.versionId.slice(0, 8)}</p>}
+              {version.source && <p className="muted">来自交付包{versioned && ' · 源版本 ' + version.source.versionId.slice(0, 8)}</p>}
               <div className="detail-source-actions">
                 <a className="button outline-control" href={`${version.fileUrl}?download=1`}><Icon name="download" />{isImage ? '下载原图' : '下载原文件'}</a>
                 {selected && editable && <button className="outline-control" onClick={() => void attachRef(selected)}><Icon name="link" />引用给 Agent</button>}
@@ -1087,7 +1100,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             </details>
           </>}
           {detailTab === 'comments' && <>
-            <header className="detail-list-heading"><h3>{asset.name}</h3><small>{versionLabel(version)} · {comments.length} 条批注</small></header>
+            <header className="detail-list-heading"><h3>{asset.name}</h3><small>{versioned && versionLabel(version) + ' · '}{comments.length} 条批注</small></header>
             {comments.map(comment => <div key={comment.id} ref={highlight === comment.id ? reviewRow : undefined} className="comment" data-active={highlight === comment.id}
               onPointerEnter={() => comment.region && setHighlight(comment.id)} onPointerLeave={() => setHighlight(null)}>
               <header>{comment.number && <b>{comment.number}</b>}<strong>{comment.author}</strong><small>{comment.resolved ? '已解决' : '待处理'}</small></header><p className="preserve">{comment.text}</p>
@@ -1095,8 +1108,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
                 {!readOnly && <button className="plain" onClick={() => void perform(async () => { await api(`${versionPath}/comments/${comment.id}`, json('PATCH', { resolved: !comment.resolved })); setComments(rows => rows.map(row => row.id === comment.id ? { ...row, resolved: !row.resolved } : row)); })}>{comment.resolved ? '重新打开' : '标记已解决'}</button>}</div>
             </div>)}
             {!readOnly && <div className="comment-editor">
-              <label className="field">{region ? '填写区域意见' : '新增批注 · ' + versionLabel(version)}<textarea aria-label={region ? '区域意见' : '新增批注'}
-                placeholder="给这个版本留意见…" value={feedback} onChange={event => setFeedback(event.target.value)} maxLength={4000} /></label>
+              <label className="field">{region ? '填写区域意见' : versioned ? '新增批注 · ' + versionLabel(version) : '新增批注'}<textarea aria-label={region ? '区域意见' : '新增批注'}
+                placeholder="写下批注…" value={feedback} onChange={event => setFeedback(event.target.value)} maxLength={4000} /></label>
               <button className="primary" disabled={!feedback.trim() || busy} onClick={() => void saveComment()}>{region ? '保存标记与意见' : '发送批注'}</button>
               {region && <button onClick={() => setRegion(null)}>取消框选</button>}
             </div>}
@@ -1116,7 +1129,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         </div>}
         <footer className="detail-actions">
           {version.reviewState ? <button onClick={() => showReview(version.id)}>查看评审</button>
-            : canConfirm && <button onClick={openReview}>送审</button>}
+            : canRequestReview && <button onClick={openReview}>送审</button>}
           {canConfirm && <button className="primary" disabled={busy} onClick={() => void perform(async () => {
             await api(versionPath! + '/publish', json('POST', {})); await refresh(); setVersions(await api<Version[]>(assetPath! + '/versions')); setNotice('已确认提交资源库。');
           })}>确认提交资源库</button>}
@@ -1151,7 +1164,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     <footer className="statusbar">{trial ? <TrialFooter trial={trial} projectId={project.id} /> : <>
       <span title={`项目服务 ${location.origin}`}>私有工作区</span>
       {project.role === 'owner' && <span className="truncate" title={project.location?.directory}>
-        {project.location?.host.kind === 'ssh' ? `SSH · ${project.location.host.destination}` : project.location ? '本机目录' : '项目服务'}
+        {project.location?.host.kind === 'ssh' ? `SSH · ${project.location.host.destination}` : project.location ? '本机目录' : findProjectHost(hosts, 'service')?.name}
       </span>}
       <span className="edge">{ready && `${fileSize(gallery.quota.used)} / ${fileSize(gallery.quota.limit)}`}</span>
       <button onClick={help}>首次设置与帮助</button>
@@ -1182,7 +1195,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         </li>)}</ul>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="row">
-          <button className="primary" disabled={busy} onClick={() => void confirmPackage()}>导入为草稿</button>
+          <button className="primary" disabled={busy} onClick={() => void confirmPackage()}>{versioned ? '导入为草稿' : '导入文件'}</button>
           <button disabled={busy} onClick={() => void inspectPackage(packageImport.file, packageImport.plan.folder)}>重新检查</button>
         </div>
       </section>

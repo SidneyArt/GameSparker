@@ -4,7 +4,7 @@ import type { Project, ProjectHost } from '../shared/contracts.ts';
 import { ContextMenu } from './asset-context-menu.tsx';
 import type { MenuPosition } from './asset-context-menu.tsx';
 import type { HostCheck } from './host-management.tsx';
-import { projectHostId, visibleProjects } from './project-hosts.ts';
+import { findProjectHost, projectHostId, visibleProjects } from './project-hosts.ts';
 import type { ProjectHostEntry, ProjectListPreferences } from './project-hosts.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './project-picker.css';
@@ -67,13 +67,13 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
   const query = search.trim().normalize('NFC').toLowerCase();
   const known = new Map(hosts.map(item => [item.id, item]));
   const selected = Boolean(preferences.hostIds.length || preferences.projectIds.length);
-  const hostOf = (project: Project) => known.get(projectHostId(project.location?.host));
-  const matches = visibleProjects(projects, preferences).filter(project => !query || [
+  const hostOf = (project: Project) => findProjectHost(hosts, projectHostId(project.location?.host));
+  const matches = visibleProjects(projects, preferences, hosts).filter(project => !query || [
     project.name, project.location?.directory ?? '', hostOf(project)?.name ?? '',
     project.location?.host.kind === 'ssh' ? project.location.host.destination : '',
   ].some(value => matchesText(value, query)));
-  const groups = Map.groupBy(matches, project => projectHostId(project.location?.host));
-  const scopedProjectChoices = visibleProjects(projects, { ...preferences, projectIds: [] });
+  const groups = Map.groupBy(matches, project => hostOf(project)?.id ?? projectHostId(project.location?.host));
+  const scopedProjectChoices = visibleProjects(projects, { ...preferences, projectIds: [] }, hosts);
   const hiddenProjectSelections = preferences.projectIds.filter(id => !scopedProjectChoices.some(item => item.id === id)).length;
 
   function openRow(item: Project) {

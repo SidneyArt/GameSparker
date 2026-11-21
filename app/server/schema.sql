@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS projects (
 );
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS location jsonb
   CHECK (location IS NULL OR (NOT tutorial AND jsonb_typeof(location) = 'object'));
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS local_sample boolean NOT NULL DEFAULT false CHECK (NOT local_sample OR tutorial);
 CREATE UNIQUE INDEX IF NOT EXISTS tutorial_per_owner ON projects(created_by) WHERE tutorial;
 
 CREATE TABLE IF NOT EXISTS project_members (
@@ -210,6 +211,8 @@ ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_preferences jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_model text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_codex_preferences jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_connection text;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS builtin_model text;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS builtin_model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pi_session text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pi_connection text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_thread text;

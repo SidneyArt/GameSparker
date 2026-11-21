@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -14,7 +15,7 @@ import { AgentWorker, createConversation, editLatestRun, enqueueRun, forkConvers
 import { agentAttachmentsSchema, readRunAttachment } from './agent-attachments.ts';
 import { AgentSettings } from './agent-settings.ts';
 import { hostModelSettings } from './host-model-settings.ts';
-import { remoteAgentCapabilities, remoteAgentDestination, hostAgentDestination } from './agent-host.ts';
+import { describeBuiltinModels, remoteAgentCapabilities, remoteAgentDestination, hostAgentDestination } from './agent-host.ts';
 import { asepriteImage, asepriteInfo } from './aseprite.ts';
 import { maxDeliveryAssets, maxPackageInputBytes, planAssetPackage, readAssetPackage } from './asset-package.ts';
 import { AppError, readConfig } from './config.ts';
@@ -38,7 +39,7 @@ import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialPackageBytes, trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes } from '../shared/contracts.ts';
+import { exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectUsesVersions } from '../shared/contracts.ts';
 import type { AgentProgress, AgentRun, Capabilities, Capability, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 
@@ -59,6 +60,7 @@ const report = (error: unknown) => app.log.error({ err: error });
 const agents = new AgentWorker(db, files, config, agentSettings, report);
 const runner = z.enum(['pi', 'pi-local', 'codex']);
 const codexModel = z.string().trim().min(1).max(160).nullable();
+const builtinModel = z.string().trim().min(1).max(160).nullable();
 const codexOption = z.string().regex(/^[a-z0-9_-]{1,64}$/i).nullable();
 const codexPreferences = z.object({ effort: codexOption, serviceTier: codexOption }).nullable();
 const text = (maximum: number) => z.string().trim().min(1).max(maximum);
@@ -109,7 +111,9 @@ app.get('/api/bootstrap', async (request, reply) => {
     db.query<Setup>('SELECT status,step,runner FROM onboarding WHERE login=$1', [request.login]),
     projectsFor(db, request.login),
   ]);
-  return { setup: setup.rows[0] ?? { status: 'pending', step: 'welcome', runner: 'pi' }, projects, canCreate: request.login === config.owner };
+  const canCreate = request.login === config.owner;
+  return { setup: setup.rows[0] ?? { status: 'pending', step: 'welcome', runner: 'pi' }, projects, canCreate,
+    executionHost: canCreate ? { name: hostname(), sshAliases: config.nativeAgentHosts } : undefined };
 });
 
 app.put('/api/onboarding', async request => {
@@ -130,7 +134,7 @@ function checkCapabilities() {
   function provider(id: 'pi' | 'pi-local' | 'codex', result: Capability): Capability {
     return agentSettings.providerEnabled(id) ? result : { available: false, disabledByHost: true, detail: '此主机已停用该 Agent。' };
   }
-  const pi = agentSettings.model('pi'), local = agentSettings.model('pi-local'), vision = config.vision;
+  const vision = config.vision;
   const imageModel = config.imageLocalUrl;
   const localImage = (imageModel ? checkImageWorker(imageModel).catch(() => null) : Promise.resolve(null))
     .then(model => ({ available: Boolean(model), detail: model ? '图像模型可用' : '图像模型未就绪', model: model ?? undefined }));
@@ -140,17 +144,24 @@ function checkCapabilities() {
       model: probe?.current, models: probe?.models,
     }));
   const value = Promise.all([
-    check(pi && (() => checkModel(pi)), '模型可用', '配置的语言模型未就绪', pi?.model),
-    check(local && (() => checkModel(local)), '模型可用', '语言模型未就绪', local?.model),
+    agentSettings.load().then(() => describeBuiltinModels(agentSettings)),
     codex,
     check(vision && (() => checkModel(vision)), '图像标签模型可用', '图像标签模型未就绪', vision?.model),
     check(() => godotVersion(config), 'Godot 可以执行导入验证', '尚未找到可用的 Godot'),
     localImage,
-  ]).then(([pi, local, codex, vision, godot, localImage]) => ({
-    pi: provider('pi', pi), 'pi-local': provider('pi-local', local), codex: provider('codex', codex), vision, godot, localImage,
-    codexImage: { available: config.codexImage && codex.available,
-      detail: config.codexImage ? (codex.available ? 'Codex 已连接，提交后运行图像工具' : 'Codex 尚未连接') : 'Codex Image 已关闭' },
-  }));
+  ]).then(([builtin, codex, vision, godot, localImage]) => {
+    const status = (runner: 'pi' | 'pi-local') => {
+      const available = runner === 'pi' ? builtin.builtinModels.some(choice => choice.available) : Boolean(builtin[runner]?.available);
+      return provider(runner, { available, defaultBuiltinModel: builtin[runner]?.id, model: builtin[runner]?.model,
+        detail: available ? '模型可用' : '语言模型未就绪' });
+    };
+    return {
+      builtinModels: builtin.builtinModels.map(({ revision, ...choice }) => choice),
+      pi: status('pi'), 'pi-local': status('pi-local'), codex: provider('codex', codex), vision, godot, localImage,
+      codexImage: { available: config.codexImage && codex.available,
+        detail: config.codexImage ? (codex.available ? 'Codex 已连接，提交后运行图像工具' : 'Codex 尚未连接') : 'Codex Image 已关闭' },
+    };
+  });
   capabilities = { until: Date.now() + 15_000, value };
   return value;
 }
@@ -252,6 +263,13 @@ app.post('/api/hosts/check', async (request, reply) => {
   await probeHostDirectory({ host: { kind: 'ssh', destination }, directory: '/', svnUrl: null });
   reply.header('Cache-Control', 'private, no-store');
   return { state: 'available' };
+});
+
+app.put('/api/projects/:projectId/local-directory/sample', async (request, reply) => {
+  const selected = await project(request, 'owner');
+  if (config.trial || !selected.tutorial || selected.location) throw new AppError(403, '仅私有示例工程支持本机绑定。');
+  await db.query('UPDATE projects SET local_sample=true WHERE id=$1 AND NOT local_sample', [selected.id]);
+  return reply.code(204).send();
 });
 
 app.post('/api/projects/:projectId/local-directory/index', { bodyLimit: 8 * 1024 ** 2 }, async (request, reply) => {
@@ -551,9 +569,10 @@ app.patch(versionPath + '/comments/:commentId', async request => {
 
 app.get('/api/projects/:projectId/reviews', async request => listReviews(db, (await project(request)).id, request.login));
 app.post(versionPath + '/review', async request => {
-  const { id } = await project(request);
+  const access = await project(request);
   const { action, note, reviewer } = z.object({ action: z.enum(['pending', 'changes', 'approved']), note: text(4000), reviewer: text(160).optional() }).parse(request.body);
-  return { saved: true, ...await reviewAction(db, id, request.login, reference.parse(request.params), action, note, reviewer) };
+  if (!projectUsesVersions(access) && access.location?.host.kind !== 'local') await refreshHostCatalog(db, access.id);
+  return { saved: true, ...await reviewAction(db, access.id, request.login, reference.parse(request.params), action, note, reviewer) };
 });
 
 const conversations = '/api/projects/:projectId/conversations';
@@ -570,12 +589,12 @@ const conversationQuotes = z.array(z.object({
 app.get(conversations, async request => listConversations(db, (await project(request)).id, request.login));
 app.post(conversations, async request => {
   const { id } = await project(request, 'owner');
-  const input = z.object({ runner, codexModel: codexModel.optional(), codexPreferences: codexPreferences.optional() }).parse(request.body);
-  return createConversation(db, id, request.login, input.runner, input.codexModel, input.codexPreferences);
+  const input = z.object({ runner, builtinModel: builtinModel.optional(), codexModel: codexModel.optional(), codexPreferences: codexPreferences.optional() }).parse(request.body);
+  return createConversation(db, id, request.login, input.runner, input.codexModel, input.codexPreferences, input.builtinModel);
 });
 app.patch(conversations + '/:conversationId', async request => {
   const { id } = await project(request, 'owner');
-  const patch = z.object({ runner: runner.optional(), codexModel: codexModel.optional(), codexPreferences: codexPreferences.optional(),
+  const patch = z.object({ runner: runner.optional(), builtinModel: builtinModel.optional(), codexModel: codexModel.optional(), codexPreferences: codexPreferences.optional(),
     draft: z.string().max(8000).optional(), archived: z.boolean().optional() }).parse(request.body);
   return updateConversation(db, id, request.login, idParam(request, 'conversationId'), patch);
 });
@@ -704,7 +723,8 @@ app.get(deliveriesPath, async request => listDeliveries(db, (await project(reque
 app.post(deliveriesPath, async request => {
   const access = await project(request, 'owner');
   const { id, references } = z.object({ id: identifier, references: z.array(reference).min(1).max(maxDeliveryAssets) }).parse(request.body);
-  return createDelivery(db, access.id, request.login, id, references);
+  if (!projectUsesVersions(access) && access.location?.host.kind === 'ssh') await refreshHostCatalog(db, access.id);
+  return transaction(db, client => createDelivery(client, access.id, request.login, id, references));
 });
 app.get(deliveriesPath + '/:deliveryId/zip', async (request, reply) => {
   const receipt = await deliveryFor(db, (await project(request)).id, idParam(request, 'deliveryId'));

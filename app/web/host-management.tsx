@@ -4,7 +4,7 @@ import { api, describeError, json } from './api.ts';
 import { HostModelSettings } from './agent-settings.tsx';
 import type { ModelSection } from './agent-settings.tsx';
 import { desktop } from './desktop.ts';
-import { normalizeProjectHostDestination, projectHostId } from './project-hosts.ts';
+import { findProjectHost, normalizeProjectHostDestination, projectHostId } from './project-hosts.ts';
 import type { ProjectHostEntry } from './project-hosts.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './host-management.css';
@@ -69,14 +69,14 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const search = query.trim().toLocaleLowerCase();
-  const rows = hosts.filter(item => item.host && [item.name, item.host.kind === 'ssh' ? item.host.destination : '本机']
+  const rows = hosts.filter(item => [item.name, item.host?.kind === 'ssh' ? item.host.destination : '']
     .some(value => value.toLocaleLowerCase().includes(search)));
-  const service = hosts.find(item => item.host === null) ?? { id: 'service', host: null, projectCount: 0, name: location.host, saved: true };
   const [page, setPage] = useState(initialPage);
-  const selected = page?.hostId === 'service' ? service : hosts.find(item => item.id === page?.hostId);
-  const runtime = selected?.host?.kind === 'ssh' ? selected.host.destination : location.host;
-  const runtimeId = selected?.host?.kind === 'ssh' ? selected.id : 'service';
-  const address = selected?.host?.kind === 'local' ? '本机文件系统' : runtime;
+  const selected = page && findProjectHost(hosts, page.hostId);
+  const runtimeHost = selected?.host?.kind === 'ssh' ? selected : findProjectHost(hosts, 'service');
+  const runtime = runtimeHost?.name ?? location.host;
+  const runtimeId = runtimeHost?.id ?? 'service';
+  const address = selected?.host?.kind === 'local' ? '本机文件系统' : selected?.host?.destination ?? location.host;
   useEffect(() => { dialog.current?.showModal(); }, []);
 
   function edit(entry?: ProjectHostEntry) {
@@ -92,7 +92,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       const destination = normalizeProjectHostDestination(editor.destination);
       const host: ProjectHost = { kind: 'ssh', destination };
       const key = projectHostId(host);
-      const existing = hosts.find(item => item.id === key);
+      const existing = findProjectHost(hosts, key);
       if (existing && existing.id !== editor.entry?.id) throw new Error('此 SSH 主机已在列表中。');
       if (!editor.entry || key !== editor.entry.id) {
         const result = await check(host);
@@ -112,7 +112,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
     }}>
     <header className="agent-settings-title">
       <h2 id={titleId}>{selected && <button className="plain-icon host-back" type="button" disabled={saving} aria-label="返回主机列表" onClick={() => { setPage(undefined); setEditor(undefined); }}><Icon name="arrow" /></button>}
-        <Icon name="hosts" />{selected ? (selected.host ? selected.name : '项目服务') : '主机管理'}</h2>
+        <Icon name="hosts" />{selected?.name ?? '主机管理'}</h2>
       <button type="button" className="plain-icon" aria-label="关闭主机管理" disabled={saving} onClick={close}><Icon name="close" /></button>
     </header>
     {editor ? <form className="host-manager-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
@@ -128,7 +128,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       </label>
       {editor.entry?.projectCount
         ? <small>已有 {editor.entry.projectCount} 个工程绑定到此地址。</small>
-        : <small>使用项目服务主机的 OpenSSH 配置和密钥。</small>}
+        : <small>使用 {findProjectHost(hosts, 'service')?.name ?? location.host} 上的 OpenSSH 配置和密钥。</small>}
       {error && <p className="error host-check-detail" role="alert">{error}</p>}
       <footer className="host-manager-actions">
         {editor.entry?.saved && <button type="button" className="host-forget" disabled={saving} onClick={() => {
@@ -144,13 +144,13 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       <nav aria-label="主机配置">
         {([['overview', 'hosts', '概览'], ['providers', 'agent', 'Agent Providers'], ['services', 'chip', '服务模型']] as const)
           .map(([section, icon, name]) => <button type="button" key={section} aria-current={page.section === section ? 'page' : undefined}
-            onClick={() => setPage({ hostId: selected.id, section })}><Icon name={icon} />{name}</button>)}
+            onClick={() => setPage({ hostId: section === 'overview' ? selected.id : runtimeId, section })}><Icon name={icon} />{name}</button>)}
       </nav>
       <section className="host-configuration-page">
         <h3>{page.section === 'overview' ? '主机概览' : page.section === 'providers' ? 'Agent Providers' : '服务模型'}</h3>
         {page.section === 'overview' ? <>
           <dl className="host-facts">
-            <div><dt>连接方式</dt><dd>{selected.host?.kind === 'ssh' ? 'SSH' : selected.host ? '本机目录' : '项目服务'}</dd></div>
+            <div><dt>连接方式</dt><dd>{selected.host?.kind === 'ssh' ? 'SSH' : selected.host ? '本机目录' : '工作区连接'}</dd></div>
             <div><dt>{selected.host?.kind === 'local' ? '文件位置' : '地址'}</dt><dd>{address}</dd></div>
             <div><dt>模型执行主机</dt><dd>{runtime}</dd></div>
             <div><dt>工程</dt><dd>{selected.projectCount}</dd></div>
@@ -166,17 +166,6 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
         </>}
       </section>
     </div> : <div className="host-manager-content">
-      <section className="host-manager-service" aria-label="项目服务">
-        <span className="host-manager-icon"><Icon name="database" /></span>
-        <div className="host-manager-info">
-          <strong>项目服务</strong>
-          <code className="truncate" title={location.origin}>{location.origin}</code>
-          <small>管理项目服务运行的模型与 Agent</small>
-        </div>
-        <button type="button" className="plain-icon" title="主机设置" aria-label="项目服务的主机设置"
-          onClick={() => setPage({ hostId: service.id, section: 'overview' })}><Icon name="settings" /></button>
-      </section>
-      <h3 className="host-manager-section-title">工程目录主机</h3>
       <div className="host-manager-tools">
         <input type="search" aria-label="搜索主机" placeholder="搜索主机…" value={query} onChange={event => setQuery(event.target.value)} />
         <button type="button" className="primary" onClick={() => edit()}><Icon name="plus" />添加主机</button>
@@ -184,24 +173,26 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       <div className="host-manager-list">
         {rows.map(entry => {
           const host = entry.host;
-          if (!host) return null;
           const status = checks[entry.id];
-          const label = host.kind === 'local' ? (localAvailable ? '本机可用' : '需 Windows 客户端')
-            : status ? checkLabels[status.state] : '未检测';
+          const connectedBackend = !host || entry.aliasIds?.includes('service');
+          const label = host?.kind === 'local' ? (localAvailable ? '本机可用' : '需 Windows 客户端')
+            : status ? checkLabels[status.state] : connectedBackend ? '已连接' : '未检测';
+          const state = host?.kind === 'local' ? (localAvailable ? 'available' : undefined)
+            : status?.state ?? (connectedBackend ? 'available' : undefined);
           return <section className="host-manager-row" key={entry.id} aria-label={entry.name}>
-            <span className="host-manager-icon"><Icon name={host.kind === 'local' ? 'monitor' : 'hosts'} /></span>
+            <span className="host-manager-icon"><Icon name={host?.kind === 'local' ? 'monitor' : 'hosts'} /></span>
             <div className="host-manager-info">
               <strong className="truncate" title={entry.name}>{entry.name}</strong>
-              {host.kind === 'ssh' && <code className="truncate" title={host.destination}>{host.destination}</code>}
+              {host?.kind === 'ssh' && host.destination !== entry.name && <code className="truncate" title={host.destination}>{host.destination}</code>}
               <small className="host-manager-status" aria-live="polite">
-                <i data-state={host.kind === 'local' && localAvailable ? 'available' : status?.state} aria-hidden="true" />
+                <i data-state={state} aria-hidden="true" />
                 <span>{label}</span><span aria-hidden="true">·</span><span>{entry.projectCount} 个工程</span>
-                {host.kind === 'ssh' && !entry.saved && <><span aria-hidden="true">·</span><span>来自工程</span></>}
+                {host?.kind === 'ssh' && !entry.saved && entry.projectCount > 0 && !entry.aliasIds?.includes('service') && <><span aria-hidden="true">·</span><span>来自工程</span></>}
               </small>
               {status?.detail && <small className="error host-check-detail">{status.detail}</small>}
             </div>
             <div className="host-row-actions">
-              {host.kind === 'ssh' && <button type="button" className="plain-icon" title="检测连接" aria-label={'检测 ' + entry.name + ' 的连接'}
+              {host?.kind === 'ssh' && <button type="button" className="plain-icon" title="检测连接" aria-label={'检测 ' + entry.name + ' 的连接'}
                 disabled={status?.state === 'checking'} onClick={() => void check(host)}><Icon name="refresh" /></button>}
               <button type="button" className="plain-icon" title="主机设置" aria-label={entry.name + ' 的主机设置'}
                 onClick={() => setPage({ hostId: entry.id, section: 'overview' })}><Icon name="settings" /></button>

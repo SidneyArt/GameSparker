@@ -56,14 +56,14 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
   modelRuntime.registerProvider(provider, {
     baseUrl: config.url, api: 'openai-completions', apiKey: providerKey,
     models: [{
-      id: config.model, name: config.model, input: ['text', 'image'], reasoning: protocol !== 'default',
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, maxTokens: Math.min(4096, config.context / 4),
+      id: config.model, name: config.model, input: config.input ?? ['text', 'image'], reasoning: protocol !== 'default',
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, maxTokens: config.maxTokens ?? Math.min(4096, Math.floor(config.context / 4)),
       contextWindow: config.context, compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false,
         thinkingFormat: 'openai', maxTokensField: 'max_tokens' },
     }],
   });
   const model = modelRuntime.getModel(provider, config.model);
-  if (!model) throw new Error('Configured Qwen model could not be registered.');
+  if (!model) throw new Error('无法注册所选模型。');
   const settings = SettingsManager.inMemory({
     compaction: { enabled: !charge, reserveTokens: Math.min(4096, Math.floor(config.context / 4)),
       keepRecentTokens: Math.floor(config.context / 3) },
@@ -89,7 +89,7 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
     })),
   });
   let limitError: unknown;
-  if (charge || singleImage || protocol !== 'default') {
+  if (charge || singleImage || config.maxTokens || protocol !== 'default') {
     const stream = session.agent.streamFunction;
     session.agent.streamFunction = async (model, context, options) => {
       signal.throwIfAborted();
@@ -102,7 +102,7 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
           const request = await options?.onPayload?.(payload, activeModel) ?? payload;
           const body = { ...(request as Record<string, unknown>) };
           // The local vLLM server also limits output to the room in its context window.
-          if (singleImage) body.max_tokens = Math.min(options?.maxTokens ?? activeModel.maxTokens, activeModel.maxTokens);
+          if (singleImage || config.maxTokens) body.max_tokens = Math.min(options?.maxTokens ?? activeModel.maxTokens, activeModel.maxTokens);
           if (protocol === 'openai') body.reasoning_effort = effort === 'off' ? 'none' : effort;
           if (protocol === 'vllm') {
             body.chat_template_kwargs = { enable_thinking: effort !== 'off' };
@@ -156,7 +156,7 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
     const last = session.messages.at(-1);
     if (last?.role === 'assistant' && last.stopReason === 'error') throw new Error(last.errorMessage ?? 'Qwen did not complete the request.');
     const candidate = await stage.candidate();
-    if (candidate) sink.text('\n\n' + candidate.checks.join(' · ') + '。可以保存为草稿。');
+    if (candidate) sink.text('\n\n' + candidate.checks.join(' · ') + '。可以保存候选图。');
     const updated = await readFile(journal, 'utf8');
     const context = session.getContextUsage();
     const metrics = measurements.snapshot(context?.tokens == null ? undefined : {

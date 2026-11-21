@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import type { BuiltinCatalog } from '../shared/builtin-models.ts';
+import type { RemoteAgentDescription } from '../server/agent-host.ts';
 
 type Frame = { id?: string | number; requestId?: string | number; event?: string; value?: unknown; result?: unknown;
   error?: { status: number; message: string }; call?: string; callId?: string; name?: string };
@@ -41,8 +43,9 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
     });
   `);
 
-  const requests: { authorization?: string; body: { model: string; messages: { role: string; content: unknown }[] } }[] = [];
+  const requests: { path?: string; authorization?: string; body: { model: string; max_tokens?: number; messages: { role: string; content: unknown }[] } }[] = [];
   const model = createServer(async (request, response) => {
+    if (request.url?.endsWith('/health')) { response.end(JSON.stringify({ model: 'host-image', revision: 'fixture', device: 'cuda', modes: ['generate'] })); return; }
     if (request.url?.endsWith('/models')) { response.end(JSON.stringify({ data: [{ id: 'fixture-pi' }] })); return; }
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -58,7 +61,7 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
       assert.equal(request.headers.authorization, 'Bearer host-vision-key');
       response.end(JSON.stringify({ choices: [{ message: { content: '{"matches":[2]}' } }] })); return;
     }
-    requests.push({ authorization: request.headers.authorization, body });
+    requests.push({ path: request.url, authorization: request.headers.authorization, body });
     const tool = !body.messages.some(item => item.role === 'tool');
     const delta = tool ? { role: 'assistant', tool_calls: [{ index: 0, id: 'fixture-call', type: 'function',
       function: { name: 'find_assets', arguments: '{"query":"sprite"}' } }] } : { role: 'assistant', content: '远程 Pi 已回复。' };
@@ -147,7 +150,7 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   const providerState = await ask<{ enabled: { pi: boolean } }>('disable', 'settings', {
     verb: 'PUT', path: '/providers', body: { runner: 'pi', enabled: false } });
   assert.equal(providerState.enabled.pi, false);
-  await assert.rejects(ask('disabled-turn', 'turn', { ...turn, runner: 'pi' }), /尚未配置所选内置 Agent/);
+  await assert.rejects(ask('disabled-turn', 'turn', { ...turn, runner: 'pi' }), /模型已停用或移除/);
   await ask('enable', 'settings', { verb: 'PUT', path: '/providers', body: { runner: 'pi', enabled: true } });
 
   await ask('semantic-settings', 'settings', { verb: 'PUT', path: '/semantic', body: { url, model: 'host-embedding' } });
@@ -170,9 +173,31 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
 
   const savedPath = join(directory, 'agent-connections.json');
   const saved = JSON.parse(await readFile(savedPath, 'utf8'));
-  saved.pi.model = 'updated-directly-on-host';
+  saved.builtin.providers.find((p: { id: string }) => p.id === 'pi').models[0].model = 'updated-directly-on-host';
   await writeFile(savedPath, JSON.stringify(saved));
   assert.equal((await ask<typeof settings>(5, 'settings', { verb: 'GET', path: '' })).pi.model, 'updated-directly-on-host');
+
+  const original = await ask<BuiltinCatalog>('catalog', 'settings', { verb: 'GET', path: '/builtin' });
+  const template = original.providers.find(provider => provider.id === 'pi')!.models[0];
+  const second = { id: 'second-provider', name: 'Second endpoint', url: url.replace('/v1', '/other/v1'), enabled: true,
+    key: 'second-fixture-key', models: [{ ...template, id: 'second-model', model: 'fixture-pi', name: 'Same ID on second endpoint',
+      input: ['text'], maxTokens: 600 }] };
+  const updated = await ask<BuiltinCatalog>('save-catalog', 'settings', { verb: 'PUT', path: '/builtin',
+    body: { ...original, providers: [...original.providers, second] } });
+  assert(!JSON.stringify(updated).includes(second.key));
+  const available = await ask<RemoteAgentDescription>('probe-catalog', 'describe', {});
+  const choice = available.builtinModels?.find(item => item.id === 'second-model');
+  assert(choice?.available);
+  const secondTurn = { ...turn, runner: 'pi', builtinModel: choice.id, requestedConnection: choice.revision };
+  const start = requests.length;
+  await ask('second-turn', 'turn', secondTurn);
+  const calls = requests.slice(start);
+  assert(calls.length > 0);
+  assert(calls.every(call => call.path === '/other/v1/chat/completions' && call.authorization === 'Bearer ' + second.key
+    && call.body.model === second.models[0].model && call.body.max_tokens === 600));
+  await assert.rejects(ask('text-only', 'turn', { ...secondTurn, images: [{ mimeType: 'image/png', data: 'cG5n' }] }), /仅支持文本/);
+  await ask('remove-second', 'settings', { verb: 'PUT', path: '/builtin', body: { ...updated, providers: original.providers } });
+  await assert.rejects(ask('removed', 'turn', secondTurn), /模型已停用或移除/);
   await rm(savedPath);
   assert.deepEqual(await ask<typeof settings>(6, 'settings', { verb: 'GET', path: '' }).then(result => [result.pi.model, result.pi.hasKey]),
     ['fixture-pi', false]);

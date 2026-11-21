@@ -185,7 +185,7 @@ export async function runLocalChatImage(config: Config, stage: AgentStage, reque
     sink.tool({ name: 'validate_candidate', phase: 'finished', detail: result.checks.join(' · ') });
     if (!result.matched) throw new AppError(422, '生成图未通过 PNG、尺寸或透明度检查。');
     const strip = frames > 1 ? ` · 横向 ${frames} 帧` : '';
-    sink.text(`\n\n已生成 ${layout.width} × ${layout.height} 的候选 PNG${strip}。可预览并保存为草稿。`);
+    sink.text(`\n\n已生成 ${layout.width} × ${layout.height} 的候选 PNG${strip}。可预览并保存候选图。`);
     return;
   }
 }
@@ -232,5 +232,5 @@ export async function runImageTask(config: Config, task: ImageTask, brief: strin
   const result = await stage.validate(size, size, true, padding);
   sink.tool({ name: 'validate_candidate', phase: 'finished', detail: result.checks.join(' · ') });
   if (!result.matched) throw new AppError(422, '图标未通过 PNG、尺寸或透明留白检查。');
-  sink.text('已生成并检查道具图标。可以预览候选并保存为草稿。');
+  sink.text('已生成并检查道具图标。可以预览并保存候选图。');
 }

@@ -342,6 +342,7 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, recent, sc
 }
 
 interface BrowserProps {
+  versioned?: boolean;
   scope: AssetScope;
   folder: string | null;
   folders: string[];
@@ -380,7 +381,7 @@ interface BrowserProps {
   notices: ReactNode;
 }
 
-export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, onTagAdd, query,
+export function AssetBrowser({ versioned = true, scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, onTagAdd, query,
   searchRevealKey, searchCriteria, searchFeedback, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const selectionAnchor = useRef<string>(undefined);
   useEffect(() => {
@@ -401,7 +402,8 @@ export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncl
       return Array.isArray(saved) ? filterKeys.filter(key => saved.includes(key)) : [];
     } catch { return []; }
   });
-  const active = filterKeys.filter(key => isActive(filters, key));
+  const availableFilters = versioned ? filterKeys : filterKeys.filter(key => key !== 'status');
+  const active = availableFilters.filter(key => isActive(filters, key));
   const parts = folder ? folder.split('/') : [];
   const breadcrumbs = [
     { path: '', name: '根目录' },
@@ -485,12 +487,12 @@ export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncl
       </div>
       <div className="library-filter-row">
         <div className="filterbar" role="group" aria-label="资源筛选">
-          {filterKeys.filter(key => !hiddenFilters.includes(key)).map(key => <ToolPopover key={key} label={filterNames[key]} title={'按' + filterNames[key] + '筛选'}
+          {availableFilters.filter(key => !hiddenFilters.includes(key)).map(key => <ToolPopover key={key} label={filterNames[key]} title={'按' + filterNames[key] + '筛选'}
             selected={isActive(filters, key)} icon={key === 'color' ? 'colorWheel' : undefined}>{(close, open) => control(key, close, open)}</ToolPopover>)}
           <div className="filter-settings">
             <ToolPopover label="" title="筛选设置" icon="settings">{() =>
               <div className="filter-options filter-visibility" role="group" aria-label="显示在工具栏的筛选项">
-                {filterKeys.map(key => <label key={key}>
+                {availableFilters.map(key => <label key={key}>
                   <input type="checkbox" checked={!hiddenFilters.includes(key)} onChange={event => {
                     const next = event.target.checked ? hiddenFilters.filter(item => item !== key) : [...hiddenFilters, key];
                     setHiddenFilters(next);
@@ -529,7 +531,7 @@ export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncl
     </div>}
     {pending && <p className="empty-note" role="status">正在匹配主色…</p>}
     {failures > 0 && <p className="empty-note" role="status">{failures} 项素材暂时无法读取主色。</p>}
-    <AssetCollection assets={assets} folder={folder} folders={folders} selection={selection} selectionAnchor={selectionAnchor} location={location}
+    <AssetCollection versioned={versioned} assets={assets} folder={folder} folders={folders} selection={selection} selectionAnchor={selectionAnchor} location={location}
       searchFeedback={searchFeedback} searchRevealKey={searchRevealKey}
       favorites={favorites} layout={layout} thumb={thumb} scrollRef={scrollRef}
       onPick={onPick} onSelect={onSelect} onFavorite={onFavorite} onOpenFolder={onOpenFolder} onContext={onContext} onClearSelection={onClearSelection}
@@ -539,10 +541,10 @@ export function AssetBrowser({ scope, folder, folders, includeSubfolders, onIncl
   </>;
 }
 
-type CollectionProps = Pick<BrowserProps, 'assets' | 'folder' | 'folders' | 'selection' | 'location' | 'searchFeedback' | 'searchRevealKey' | 'favorites' | 'layout' | 'thumb' | 'scrollRef'
+type CollectionProps = Pick<BrowserProps, 'versioned' | 'assets' | 'folder' | 'folders' | 'selection' | 'location' | 'searchFeedback' | 'searchRevealKey' | 'favorites' | 'layout' | 'thumb' | 'scrollRef'
   | 'onPick' | 'onSelect' | 'onFavorite' | 'onOpenFolder' | 'onContext' | 'onClearSelection'> & { emptyMessage?: string; selectionAnchor: RefObject<string | undefined> };
 
-const AssetCollection = memo(function AssetCollection({ assets: results, folder, folders, selection, selectionAnchor, location, favorites, layout, thumb, scrollRef,
+const AssetCollection = memo(function AssetCollection({ versioned, assets: results, folder, folders, selection, selectionAnchor, location, favorites, layout, thumb, scrollRef,
   onPick, onSelect, onFavorite, onOpenFolder, onContext, onClearSelection, emptyMessage, searchFeedback, searchRevealKey }: CollectionProps) {
   const resultCount = useSemanticResultCount(results.length, searchRevealKey);
   const assets = resultCount < results.length ? results.slice(0, resultCount) : results;
@@ -622,8 +624,8 @@ const AssetCollection = memo(function AssetCollection({ assets: results, folder,
         onSelect(assets, 'replace');
       }
     }}>
-      {layout === 'list' ? <table className="asset-table">
-        <thead><tr><th>名称</th><th>格式</th><th>版本</th><th>状态</th><th>负责人</th></tr></thead>
+      {layout === 'list' ? <table className="asset-table" data-current-files={!versioned || undefined}>
+        <thead><tr><th>名称</th><th>格式</th>{versioned && <><th>版本</th><th>状态</th></>}<th>负责人</th></tr></thead>
         <tbody>
           {folders.map(path => <tr key={path} className="folder-list-row"
             onContextMenu={event => onContext(event, { folder: path })} {...folderActivation(path)}>
@@ -633,7 +635,7 @@ const AssetCollection = memo(function AssetCollection({ assets: results, folder,
                 <span className="table-thumb"><Icon name="folder" /></span><span className="truncate">{path.split('/').at(-1)}</span>
               </button>
             </div></td>
-            <td colSpan={4} />
+            <td colSpan={versioned ? 4 : 2} />
           </tr>)}
           {assets.map(item => <tr key={item.id} data-asset={item.id} data-active={selection.has(item.id)}
             onContextMenu={event => onContext(event, { asset: item })}
@@ -646,7 +648,8 @@ const AssetCollection = memo(function AssetCollection({ assets: results, folder,
                 event.stopPropagation(); pickAsset(item, event);
               }}><span className="table-thumb"><MediaThumbnail version={item.latest} asset={item} /></span><span className="truncate">{item.name}</span></button>
             </div></td>
-            <td>{mimeNames[item.latest.mime]}</td><td>V{item.latest.ordinal}</td><td><span className="badge">{assetStateLabel(item.latest)}</span></td>
+            <td>{mimeNames[item.latest.mime]}</td>
+            {versioned && <><td>V{item.latest.ordinal}</td><td><span className="badge">{assetStateLabel(item.latest)}</span></td></>}
             <td className="truncate" title={item.latest.author}>{item.latest.author}</td>
           </tr>)}
         </tbody>
@@ -672,7 +675,7 @@ const AssetCollection = memo(function AssetCollection({ assets: results, folder,
               if (event.key === ' ') { event.preventDefault(); selectionAnchor.current = item.id; onSelect([item], 'toggle'); }
             }}>
             <div className="thumbnail checker"><MediaThumbnail version={item.latest} asset={item} />
-              <small className="thumb-format">{mimeNames[item.latest.mime]}</small><small className="thumb-version">V{item.latest.ordinal}</small>
+              <small className="thumb-format">{mimeNames[item.latest.mime]}</small>{versioned && <small className="thumb-version">V{item.latest.ordinal}</small>}
               {selectionButton(item, 'asset-selection thumb-selection')}
               <div className="card-actions">
                 <button className="plain-icon" data-marked={marked} aria-pressed={marked} aria-label={marked ? '取消收藏' : '收藏'}
@@ -681,7 +684,7 @@ const AssetCollection = memo(function AssetCollection({ assets: results, folder,
             </div>
             <div className="asset-card-title"><strong className="truncate" title={item.name}>{item.name}</strong>
               <div className="asset-caption-meta"><small>{mediaKind(item.latest.mime) === 'image' ? `${item.latest.width} × ${item.latest.height}` : mediaLabels[mediaKind(item.latest.mime) ?? 'image']}</small>
-                <i className="status-dot" data-state={assetState(item.latest)} title={assetStateLabel(item.latest)} /></div>
+                {versioned && <i className="status-dot" data-state={assetState(item.latest)} title={assetStateLabel(item.latest)} />}</div>
             </div>
           </article>;
         })}

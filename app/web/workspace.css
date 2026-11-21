@@ -782,6 +782,7 @@
 .folder-card .thumbnail .icon { width: 47px; height: 47px; color: #a4b3c8; stroke-width: 1.15; }
 .folder-card .asset-card-title strong { font-weight: 550; }
 .asset-table { --list-columns: 40% repeat(4, minmax(0, 1fr)); display: block; margin: 12px var(--gutter); text-align: left; }
+.asset-table[data-current-files] { --list-columns: minmax(0, 3fr) repeat(2, minmax(0, 1fr)); }
 .asset-table :is(thead, tbody) { display: block; }
 .asset-table tr { display: grid; grid-template-columns: var(--list-columns); }
 .asset-table tbody tr { content-visibility: auto; contain-intrinsic-block-size: auto calc(35px + (var(--thumb) - 104px) * .3); }

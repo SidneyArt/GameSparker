@@ -55,10 +55,9 @@ export function FirstRun({ setup, canCreate, hosts, hostVerified, manageHosts, s
         </>}
         {setup.step === 'connect' && <>
           <h1>选择 Agent</h1>
-          <p>选择起始 Agent 和模型。进入工作区后也可以切换。</p>
+          <p>选择默认 Agent，具体模型可在会话中切换。</p>
           <div className="provider-choices" role="group" aria-label="选择 Agent">
-            <button aria-pressed={runner === 'pi'} onClick={() => setRunner('pi')}><Connection name="内置 Agent" status={caps?.pi} /></button>
-            <button aria-pressed={runner === 'pi-local'} onClick={() => setRunner('pi-local')}><Connection name="本机模型" status={caps?.['pi-local']} /></button>
+            <button aria-pressed={runner !== 'codex'} onClick={() => setRunner('pi')}><Connection name="内置 Agent" status={caps?.pi} /></button>
             <button aria-pressed={runner === 'codex'} disabled={caps?.codex.available === false} onClick={() => setRunner('codex')}><Connection name="Codex" status={caps?.codex} /></button>
           </div>
           <Connection name="导入图片时匹配标签" status={caps?.vision} />

@@ -24,7 +24,9 @@ async function call(path, { reviewer = false, body, status = 200, binary = false
   return value;
 }
 
-const project = await call('/projects', { body: { name: 'GameSparker 评审验收 ' + new Date().toISOString() }, status: 201 });
+const directory = '/gamesparker-review-test/' + randomUUID();
+const location = { host: { kind: 'local' }, directory, svnUrl: 'https://svn.example.test/verification' };
+const project = await call('/projects', { body: { name: 'GameSparker 评审验收 ' + new Date().toISOString(), location }, status: 201 });
 const root = '/projects/' + project.id;
 await call(root + '/members', { body: { login: reviewerLogin } });
 assert.equal((await call('/bootstrap', { reviewer: true })).projects.find(item => item.id === project.id).role, 'reviewer');
@@ -112,3 +114,28 @@ assert.equal((await call(root + '/deliveries')).length, 1);
 
 console.log('Verified author/reviewer: V1 comment and changes → V2 approval → explicit confirmation → ZIP hash → Godot', verified.engineCheck.engine);
 console.log('Verified concurrent confirmation, stale approval, optional review and non-PNG delivery status', project.id);
+
+const local = await call('/projects', { body: { name: '当前文件评审验收', location: { ...location, directory: directory + '-files', svnUrl: null } }, status: 201 });
+const localRoot = '/projects/' + local.id;
+const file = ref => localRoot + '/assets/' + ref.assetId + '/versions/' + ref.versionId;
+const pack = (ref, id = randomUUID(), status = 200) => call(localRoot + '/deliveries', { body: { id, references: [ref] }, status });
+await call(localRoot + '/members', { body: { login: reviewerLogin } });
+const original = await call(localRoot + '/assets' + query(), { body: source, status: 201 });
+await call(file(original) + '/publish', { body: {} });
+const beforeEdit = await pack(original);
+await call(file(original) + '/review', { body: send });
+await pack(original, randomUUID(), 409);
+await call(file(original) + '/review', { reviewer: true, body: { action: 'changes', note: '请调整尺寸。' } });
+await pack(original, randomUUID(), 409);
+const current = await call(localRoot + '/assets/' + original.assetId + '/versions' + query({ baseVersionId: original.versionId }), { body: revised, status: 201 });
+await pack(original, randomUUID(), 409);
+assert.equal((await pack(original, beforeEdit.id)).id, beforeEdit.id);
+await call(file(current) + '/review', { body: send });
+await call(file(current) + '/review', approve);
+const currentReceipt = await pack(current);
+const currentImage = currentReceipt.manifest.assets[0];
+assert.equal(currentImage.versionId, current.versionId);
+assert.equal(currentImage.sha256, hash(revised));
+const currentZip = unzipSync(await call(localRoot + '/deliveries/' + currentReceipt.id + '/zip', { binary: true }));
+assert.equal(hash(currentZip[currentImage.path]), hash(revised));
+console.log('Verified current file review, stale references, delivery replay and updated ZIP content', local.id);
