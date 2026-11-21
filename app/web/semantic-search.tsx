@@ -10,7 +10,7 @@ export interface SearchImage { name: string; dataUrl: string; bytes: number }
 
 interface SearchOptions {
   path: string;
-  submission?: { text: string; image?: SearchImage };
+  input?: { text: string; image?: SearchImage };
   kind: SemanticKind;
   folder: string | null;
   assetIds?: string;
@@ -19,11 +19,11 @@ interface SearchOptions {
   retry: number;
 }
 
-export function useSemanticSearch({ path, submission, kind, folder, assetIds, assetRevision, capabilitiesRevision, retry }: SearchOptions) {
-  const query = useMemo(() => submission ? {
-    text: submission.text || undefined, image: submission.image?.dataUrl.split(',', 2)[1], kind, folder: folder ?? undefined,
+export function useSemanticSearch({ path, input, kind, folder, assetIds, assetRevision, capabilitiesRevision, retry }: SearchOptions) {
+  const query = useMemo(() => input ? {
+    text: input.text || undefined, image: input.image?.dataUrl.split(',', 2)[1], kind, folder: folder ?? undefined,
     assetIds: assetIds?.split(',').filter(Boolean),
-  } : undefined, [submission, kind, folder, assetIds, assetRevision, capabilitiesRevision, retry, path]);
+  } : undefined, [input, kind, folder, assetIds, assetRevision, capabilitiesRevision, retry, path]);
   const revealKey = useMemo(() => query ? Symbol() : undefined, [query]);
   const lastRetry = useRef(0);
   const [response, setResponse] = useState<{ query: typeof query; result?: SemanticResult; error?: string }>();
@@ -45,7 +45,8 @@ export function useSemanticSearch({ path, submission, kind, folder, assetIds, as
     }
     const retryFailed = retry > lastRetry.current;
     lastRetry.current = retry;
-    void request(retryFailed);
+    if (retryFailed) void request(true);
+    else timer = setTimeout(() => void request(), 260);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [query, path, retry]);
   const current = response?.query === query ? response : undefined;
@@ -68,8 +69,8 @@ export function useSearchResultCount(total: number, key?: symbol) {
   return count;
 }
 
-export function SearchControls({ value, onValue, onSubmit, onClear, semantic, onToggle, accuracy, onAccuracy, image, onImage, inputRef, searching }: {
-  value: string; onValue(value: string): void; onSubmit(): void; onClear(): void; semantic: boolean; onToggle(): void;
+export function SearchControls({ value, onValue, onClear, semantic, onToggle, accuracy, onAccuracy, image, onImage, inputRef, searching }: {
+  value: string; onValue(value: string): void; onClear(): void; semantic: boolean; onToggle(): void;
   accuracy: number; onAccuracy(value: number): void;
   image?: SearchImage; onImage(value?: SearchImage): void;
   inputRef: Ref<HTMLInputElement>;
@@ -78,6 +79,8 @@ export function SearchControls({ value, onValue, onSubmit, onClear, semantic, on
   const picker = useRef<HTMLInputElement>(null);
   const request = useRef(0);
   const dragDepth = useRef(0);
+  const composing = useRef(false);
+  const [composition, setComposition] = useState<string>();
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
   const [hoverPulse, setHoverPulse] = useState(false);
@@ -135,24 +138,25 @@ export function SearchControls({ value, onValue, onSubmit, onClear, semantic, on
         request.current++; setError(''); onImage();
       }}><img src={image.dataUrl} alt="" /><Icon name="close" /></button>}
       <input ref={inputRef} type="search" aria-label="搜索资源"
-        placeholder={semantic ? image ? '添加文字描述…' : '描述或粘贴图片…' : '搜索资产、标签…'} value={value} maxLength={1500}
-        onChange={event => onValue(event.target.value)}
-        onKeyDown={event => {
-          if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-          event.preventDefault();
-          if (!event.repeat) onSubmit();
+        placeholder={semantic ? image ? '添加文字描述…' : '描述或粘贴图片…' : '搜索资产、标签…'} value={composition ?? value} maxLength={1500}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={event => {
+          composing.current = false;
+          setComposition(undefined);
+          onValue(event.currentTarget.value);
+        }}
+        onChange={event => {
+          if (composing.current) setComposition(event.currentTarget.value);
+          else onValue(event.currentTarget.value);
         }}
         onPaste={event => {
           if (!semantic) return;
           const file = [...event.clipboardData.files].find(item => item.type.startsWith('image/'));
           if (file) { event.preventDefault(); select(file); }
         }} />
-      {value.length > 0 && <button type="button" className="search-text-clear" title="清除搜索文字" aria-label="清除搜索文字" onClick={onClear}>
+      {(composition ?? value).length > 0 && <button type="button" className="search-text-clear" title="清除搜索文字" aria-label="清除搜索文字" onClick={onClear}>
         <Icon name="close" />
       </button>}
-      <button type="button" className="search-submit" title="搜索（Enter）" aria-label="搜索" onClick={onSubmit}>
-        <Icon name="search" />
-      </button>
       {semantic && <div className="semantic-search-settings">
         <ToolPopover label="" title="语义搜索设置" icon="settings">
           {() => <label className="semantic-accuracy">
@@ -167,7 +171,7 @@ export function SearchControls({ value, onValue, onSubmit, onClear, semantic, on
       <span className="search-edge-pulse search-edge-progress" aria-hidden="true" />
     </div>
     <input type="file" ref={picker} accept="image/png,image/jpeg,image/webp" hidden onChange={event => { select(event.target.files?.[0]); event.target.value = ''; }} />
-    {dragging && <span className="search-drop-hint" aria-hidden="true">松开添加参考图，回车搜索</span>}
+    {dragging && <span className="search-drop-hint" aria-hidden="true">松开图片以搜索相似资源</span>}
     {error && <p className="search-attachment-error error" role="alert">{error}</p>}
   </div>;
 }

@@ -1,6 +1,7 @@
 .workspace {
   --search-spectrum: #ff86a500 0%, #ff86a5 12%, #ffae79 22%, #ffe38a 32%, #a0e69a 42%,
     #7ee8df 51%, #90c4ff 60%, #c2a0ff 69%, #e89bdf 76%, #e89bdf00 90% 100%;
+  --search-mode-accent: #a486df;
   --search-fade-duration: 1200ms;
 }
 @property --search-edge-angle {
@@ -16,9 +17,13 @@
 .workspace .semantic-toggle .icon { width: 13px; height: 13px; }
 .workspace .semantic-toggle:hover { background: color-mix(in srgb, var(--muted) 14%, var(--panel)); }
 .workspace .semantic-toggle[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--text) 93%, var(--panel)); color: var(--panel);
+  background: color-mix(in srgb, var(--search-mode-accent) 16%, var(--panel));
+  color: color-mix(in srgb, var(--search-mode-accent) 37%, var(--text));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--search-mode-accent) 33%, transparent);
 }
-.workspace .semantic-toggle[aria-pressed='true']:hover { background: var(--text); }
+.workspace .semantic-toggle[aria-pressed='true']:hover {
+  background: color-mix(in srgb, var(--search-mode-accent) 22%, var(--panel));
+}
 .workspace .search-box[data-semantic] {
   border-color: color-mix(in srgb, var(--text) 16%, var(--line));
   background-image: linear-gradient(115deg, color-mix(in srgb, var(--text) 8%, transparent), transparent 72%);
@@ -42,6 +47,7 @@
 .library-search-pulse {
   --search-halo-width: 3px;
   --search-halo-blur: 3px;
+  --search-progress-opacity: .58;
   inset: 1px; z-index: 3; border-radius: 8px;
 }
 :is(.search-edge-pulse, .library-search-pulse) {
@@ -66,24 +72,24 @@
 .search-box[data-searching] > .search-edge-progress,
 .workspace:has(.library-search-pulse[data-searching]) .search-edge-progress,
 .library-search-pulse[data-searching] {
-  display: block; opacity: 1; transition-duration: 130ms;
+  display: block; opacity: var(--search-progress-opacity, 1); transition-duration: 130ms;
   @starting-style { opacity: 0; }
 }
 .search-box[data-searching] > .search-edge-activation,
 .workspace:has(.library-search-pulse[data-searching]) .search-edge-activation { visibility: hidden; }
 .workspace .search-box input[type='search']::-webkit-search-cancel-button { display: none; }
-.workspace .search-box :is(.search-image-pick, .search-text-clear, .search-submit, .semantic-search-settings .tool-trigger) {
+.workspace .search-box :is(.search-image-pick, .search-text-clear, .semantic-search-settings .tool-trigger) {
   display: grid; place-items: center; flex: none; width: 24px; height: 24px; min-height: 24px; padding: 0;
   border-radius: 5px; background: transparent; color: var(--muted);
 }
-.workspace .search-box :is(.search-text-clear, .search-submit) { color: var(--text); }
+.workspace .search-box .search-text-clear { color: var(--text); }
 .workspace .search-box .search-text-clear .icon { width: 13px; height: 13px; }
-.workspace .search-box :is(.search-image-pick, .search-text-clear, .search-submit, .semantic-search-settings .tool-trigger):hover {
+.workspace .search-box :is(.search-image-pick, .search-text-clear, .semantic-search-settings .tool-trigger):hover {
   background: color-mix(in srgb, var(--muted) 15%, transparent); color: var(--text);
 }
 @media (prefers-reduced-motion: no-preference) {
   .search-edge-hover { animation: search-edge-sweep 650ms linear; }
-  .search-edge-activation { animation: search-edge-sweep 620ms linear; }
+  .search-edge-activation { animation: search-edge-sweep 620ms linear, search-edge-spin 8s linear 620ms infinite; }
   .search-edge-progress { animation: search-edge-spin 760ms linear infinite; }
   .library-search-pulse { animation: search-edge-spin 480ms linear infinite; }
   .asset-scroll[data-search-results] :is(.asset-card, .asset-table tr[data-asset]) {
@@ -172,7 +178,7 @@
   .workspace .search-tools { flex-basis: min(266px, calc(100cqi - 44px)); }
 }
 @container (max-width: 325px) {
-  .workspace .search-box :is(.search-image-pick, .search-text-clear, .search-submit, .semantic-search-settings .tool-trigger) { width: 19px; }
+  .workspace .search-box :is(.search-image-pick, .search-text-clear, .semantic-search-settings .tool-trigger) { width: 19px; }
   .workspace .semantic-toggle { padding-inline: 5px; }
   .workspace .semantic-toggle-label { display: none; }
 }
