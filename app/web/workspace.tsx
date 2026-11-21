@@ -6,6 +6,7 @@ import { formatForFilename, imageMimes, mediaAccept, mediaKind, mimeNames } from
 import type { SemanticKind } from '../shared/media.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { AgentPanel } from './agent-panel.tsx';
+import { useAgentBrowser } from './agent-browser.ts';
 import { browserTabLabel, HtmlBrowser, type BrowserDocument, type BrowserTab } from './html-browser.tsx';
 import type { ComposerAttachments, ComposerReference, ComposerReferenceLimits, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
@@ -16,8 +17,8 @@ import type { SearchImage } from './semantic-search.tsx';
 import { VersionFoldersDialog } from './version-folders.tsx';
 import { localProjectLibrary } from './local-project-library.ts';
 import { VersionManagement } from './version-management.tsx';
-import { ProjectPicker, ProjectPickerPopover, projectHostForCreation, useProjectContextMenu } from './project-picker.tsx';
-import { findProjectHost, visibleProjects } from './project-hosts.ts';
+import { ProjectPicker, ProjectPickerPopover, ProjectRail, projectHostForCreation } from './project-picker.tsx';
+import { findProjectHost } from './project-hosts.ts';
 import type { ProjectHostEntry, ProjectListPreferences } from './project-hosts.ts';
 import type { HostCheck } from './host-management.tsx';
 import { Brand } from './brand.tsx';
@@ -43,6 +44,7 @@ interface Props {
   choose(id: string): void;
   create(host?: ProjectHost): void;
   configureProject?(item: Project, connectSvn?: boolean): void;
+  changeProjectIcon?(item: Project): void;
   manageHosts?: () => void;
   help(): void;
   settings?: () => void;
@@ -77,8 +79,7 @@ function loadFavorites(key: string): string[] {
 }
 
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
-  configureProject, manageHosts, help, settings, appSettings, canCreate, connection, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
-  const { projectMenu, projectMenuTrigger } = useProjectContextMenu(configureProject);
+  configureProject, changeProjectIcon, manageHosts, help, settings, appSettings, canCreate, connection, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
   const versioned = projectUsesVersions(project);
   const online = connection.state === 'connected';
   const [loaded, setLoaded] = useState<{ revision: number; gallery: Gallery }>();
@@ -132,7 +133,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [collapseDetail, toggleDetail] = useState(true);
   const [history, setHistory] = useState(false);
   const [agentDrawer, setAgentDrawer] = useState(false);
-  const [directoryDrawer, setDirectoryDrawer] = useState(false);
   const [directoryCollapsed, setDirectoryCollapsed] = useState(false);
   const [directoryReveal, setDirectoryReveal] = useState<{ folder?: string }>();
   const [assetLocation, setAssetLocation] = useState<{ id: string }>();
@@ -166,9 +166,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const tagPickerButton = useRef<HTMLButtonElement>(null);
   const viewportWidth = useViewportWidth();
   const agentCompact = viewportWidth <= 1100;
-  const directoryCompact = viewportWidth <= 720;
   const detailCompact = viewportWidth <= 760;
-  const directoryCrowded = viewportWidth <= 1399;
   const wide = viewportWidth >= 1750;
   const isLibrary = online && view === 'assets' && !large;
   const agentDocked = !agentCompact && !collapseAgent;
@@ -176,16 +174,15 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const hasInspector = view === 'assets';
   const detailsDocked = online && hasInspector && !detailCompact && !collapseDetail;
   const detailsVisible = online && hasInspector && (detailCompact ? detailsDrawer : detailsDocked);
-  const directoryCanDock = !directoryCompact && !(detailsDocked && directoryCrowded);
-  const directoryDocked = isLibrary && directoryCanDock && !directoryCollapsed;
-  const directoryVisible = directoryDocked || (isLibrary && !directoryCanDock && directoryDrawer);
+  const directoryVisible = isLibrary && !directoryCollapsed;
   const maxAgent = fitWidth(viewportWidth - 832, 280, 640);
   const agentSize = fitWidth(agentWidth || (wide ? 360 : viewportWidth < 1440 ? 300 : 320), 280, maxAgent);
-  const panelBudget = viewportWidth - 52 - (agentDocked ? agentSize : 0) - 320;
+  const panelBudget = viewportWidth - 52 - (agentDocked ? agentSize : 0) - (viewportWidth <= 720 ? 180 : 320);
   const preferredDetail = fitWidth(detailWidth || (wide ? 340 : 320), 280, 520);
-  const maxDirectory = fitWidth(panelBudget - (detailsDocked ? preferredDetail : 0), 180, 360);
-  const directorySize = fitWidth(directoryWidth || (wide ? 200 : viewportWidth < 1440 ? 180 : 188), 180, maxDirectory);
-  const maxDetail = fitWidth(panelBudget - (directoryDocked ? directorySize : isLibrary ? directoryRailWidth : 0), 280, 520);
+  const directoryMinimum = viewportWidth <= 550 ? 140 : 180;
+  const maxDirectory = fitWidth(panelBudget - (detailsDocked ? preferredDetail : 0), directoryMinimum, 360);
+  const directorySize = fitWidth(directoryWidth || (wide ? 200 : viewportWidth < 1440 ? 180 : 188), directoryMinimum, maxDirectory);
+  const maxDetail = fitWidth(panelBudget - (directoryVisible ? directorySize : isLibrary ? directoryRailWidth : 0), 280, 520);
   const detailSize = fitWidth(preferredDetail, 280, maxDetail);
   const prefix = `/projects/${project.id}`;
   const asset = gallery.assets.find(item => item.id === picked?.assetId);
@@ -256,13 +253,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   useEffect(() => {
     if (!online) {
       setVersionFolderDialog(undefined); setAssetMenu(undefined); setDetailsDrawer(false);
-      setDirectoryDrawer(false); setError(''); setNotice('');
+      setError(''); setNotice('');
     }
   }, [online]);
   useEffect(() => desktop?.onAssetSaved(filename => setNotice(`已保存 ${filename}`)), []);
-  useEffect(() => {
-    if (directoryCanDock) setDirectoryDrawer(false);
-  }, [directoryCanDock]);
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => void refresh().catch(cause => setError(describeError(cause))), 1200);
@@ -297,25 +291,21 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
 
   function showAgent() {
     toggleAgent(false);
-    if (agentCompact) { setAgentDrawer(true); setDirectoryDrawer(false); setDetailsDrawer(false); }
+    if (agentCompact) { setAgentDrawer(true); setDetailsDrawer(false); }
   }
   const showDetails = useCallback(() => {
     toggleDetail(false);
-    if (detailCompact) { setDetailsDrawer(true); setDirectoryDrawer(false); setAgentDrawer(false); }
+    if (detailCompact) { setDetailsDrawer(true); setAgentDrawer(false); }
   }, [detailCompact]);
   const closeDetails = useCallback(() => { toggleDetail(true); setDetailsDrawer(false); }, []);
   function showPreviewTools() { setTab('preview'); showDetails(); }
   function collapseDirectory() {
     setDirectoryWidth(loadWidth('directory'));
-    setDirectoryDrawer(false);
     setDirectoryCollapsed(true);
     requestAnimationFrame(() => directoryToggle.current?.focus({ preventScroll: true }));
   }
   function expandDirectory() {
     setDirectoryCollapsed(false);
-    if (!directoryCanDock) {
-      setDirectoryDrawer(true); setAgentDrawer(false); setDetailsDrawer(false);
-    }
   }
   function revealDirectory(folder?: string) {
     expandDirectory();
@@ -338,8 +328,13 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const revealBrowser = useCallback((id: string) => {
     if (assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
     setBrowserId(id); setView('browser'); setLarge(false);
-    setAssetMenu(undefined); setDetailsDrawer(false); setDirectoryDrawer(false); setAgentDrawer(false);
+    setAssetMenu(undefined); setDetailsDrawer(false); setAgentDrawer(false);
   }, []);
+  const addAgentBrowser = useCallback((id: string) => {
+    setBrowserTabs(previous => [...previous, { id, agent: true }]);
+  }, []);
+  const agentBrowserEnabled = Boolean(desktop?.browser?.control) && !readOnly;
+  const browserAgent = useAgentBrowser(project.id, agentBrowserEnabled, addAgentBrowser, revealBrowser);
   const addBrowser = useCallback((initial?: BrowserTarget) => {
     const id = operationId();
     setBrowserTabs(previous => [...previous, { id, initial }]);
@@ -374,11 +369,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   }, []);
   function attachBrowserFiles(files: File[]) {
     if (!composerAttachments.current?.add(files)) return false;
-    if (agentCompact) { setDirectoryDrawer(false); setDetailsDrawer(false); setAgentDrawer(true); }
+    if (agentCompact) { setDetailsDrawer(false); setAgentDrawer(true); }
     else toggleAgent(false);
     return true;
   }
   function closeBrowser(id: string) {
+    browserAgent.close(id);
     const index = browserTabs.findIndex(tab => tab.id === id);
     const next = browserTabs.filter(tab => tab.id !== id);
     setBrowserTabs(next);
@@ -395,7 +391,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     if (preview) {
       if (assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
       setAssetLocation(undefined);
-      setDirectoryDrawer(false);
       setAssetMenu(undefined);
     }
     if (ref.assetId !== selection?.assetId) setTagPickerAsset(undefined);
@@ -412,7 +407,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     open({ assetId: item.id, versionId: item.latest.id }, preview, 'info', false);
   }, [selection?.assetId, open, select]);
   function closePreview() {
-    setLarge(false); setCompare(null); setHighlight(null); setDirectoryDrawer(false);
+    setLarge(false); setCompare(null); setHighlight(null);
   }
   useLayoutEffect(() => {
     if (isLibrary && assetScroll.current) assetScroll.current.scrollTop = previousScroll.current;
@@ -633,26 +628,22 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     open(ref, true, 'versions', false);
   }
 
-  const changeFolder = useCallback((next: string | null, keepDirectory = false) => {
+  const changeFolder = useCallback((next: string | null) => {
     setScope('all'); setFolder(next); setLarge(false); select(undefined);
     setAssetLocation(undefined);
-    if (!keepDirectory) {
-      setDirectoryDrawer(false);
-      if (directoryCrowded && directoryDrawer) closeDetails();
-    }
     previousScroll.current = 0;
     assetScroll.current?.scrollTo(0, 0);
-  }, [directoryCrowded, directoryDrawer, closeDetails, select]);
+  }, [select]);
   function changeScope(next: AssetScope) { changeFolder(null); setScope(next); }
   function openFavoriteFolder(path: string) {
-    changeFolder(path, true);
+    changeFolder(path);
     revealDirectory(path);
   }
   function locateAsset(asset: Asset) {
     changeFolder(asset.folder);
     setIncludeSubfolders(false);
     setQuery(''); setSearchImage(undefined); setFilters(blankFilters);
-    if (directoryCanDock) expandDirectory();
+    expandDirectory();
     setDirectoryReveal({ folder: asset.folder });
     setTab('info');
     select({ assetId: asset.id, versionId: asset.latest.id });
@@ -661,7 +652,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   function newDialog(next: typeof pane) { setFormText(''); setFormAux(''); setPane(next); }
   function navigate(next: typeof view) {
     if (isLibrary && assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
-    setView(next); setLarge(false); setDirectoryDrawer(false); setDetailsDrawer(false);
+    setView(next); setLarge(false); setDetailsDrawer(false);
     setAssetMenu(undefined);
     setAssetLocation(undefined);
   }
@@ -695,7 +686,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector(':popover-open, dialog[open]')) return;
       if (pane) setPane(null);
       else if (agentCompact && agentDrawer) setAgentDrawer(false);
-      else if (directoryDrawer && !directoryDocked) setDirectoryDrawer(false);
       else if (detailCompact && detailsDrawer) setDetailsDrawer(false);
       else if (large) closePreview();
     }
@@ -801,12 +791,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     .filter(item => item && item.split('/').slice(0, -1).join('/') === folder), [folder, filesOnly, filtering, gallery.folders]);
   const tourSample = tour > 0 ? gallery.assets.find(item => item.latest.filename === exampleAssetFilename)
     ?? gallery.assets.find(item => item.latest.filename === 'regular_07.png') : undefined;
-  const otherDrawerVisible = (agentCompact && agentDrawer) || (directoryVisible && !directoryDocked);
+  const otherDrawerVisible = agentCompact && agentDrawer;
   const showBackdrop = otherDrawerVisible || (detailCompact && detailsVisible);
   const shellClasses = ['workspace', trial && 'trial-workspace',
     agentDocked && 'agent-docked', agentVisible && 'agent-visible', detailsDocked && 'details-docked',
     detailsVisible && 'details-visible', isLibrary && 'library-open',
-    directoryDocked && 'directory-docked', directoryVisible && 'directory-visible'].filter(Boolean).join(' ');
+    directoryVisible && 'directory-docked'].filter(Boolean).join(' ');
   const notices = <>
     {error && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
     {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
@@ -823,17 +813,14 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     </div>}
   </>;
 
-  const matchingProjects = visibleProjects(projects, projectPreferences, hosts);
-  const currentOutsideFilter = !matchingProjects.some(item => item.id === project.id);
-  const railProjects = currentOutsideFilter ? [project, ...matchingProjects] : matchingProjects;
   const picker = {
     projects, currentId: project.id, hosts, hostChecks, preferences: projectPreferences,
-    onPreferences: onProjectPreferences, choose, configureProject,
+    onPreferences: onProjectPreferences, choose, configureProject, changeProjectIcon,
   };
   const createOnFilteredHost = () => create(projectHostForCreation(hosts, projectPreferences));
 
   return <div className={shellClasses} style={{
-    '--agent-panel': agentSize + 'px', '--directory-width': (directoryCanDock ? directorySize : 236) + 'px', '--detail-panel': detailSize + 'px',
+    '--agent-panel': agentSize + 'px', '--directory-width': directorySize + 'px', '--detail-panel': detailSize + 'px',
     '--directory-rail-width': directoryRailWidth + 'px',
   } as CSSProperties}>
     <aside className="utility-rail" aria-label="快捷栏">
@@ -846,22 +833,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         <Icon name={agentVisible ? 'sidebarClose' : 'sidebarOpen'} />
       </button>
       <ProjectPickerPopover {...picker} create={canCreate ? create : undefined} manageHosts={manageHosts} />
-      <nav className="project-rail" aria-label="项目">
-        {railProjects.map(item => {
-          const current = item.id === project.id;
-          const latest = current ? gallery.assets[0]?.latest.id : undefined;
-          const preview = `/api/projects/${item.id}/preview${latest ? '?v=' + latest : ''}`;
-          const outsideFilter = current && currentOutsideFilter;
-          return <button key={item.id} className="project-tile" {...projectMenuTrigger(item)} aria-label={item.name}
-            title={outsideFilter ? item.name + ' · 当前项目（筛选之外）' : item.name} data-outside-filter={outsideFilter || undefined}
-            aria-current={current ? 'page' : undefined} onClick={() => choose(item.id)}>
-            <span aria-hidden="true">{Array.from(item.name.trim())[0] ?? '·'}</span>
-            {(!current || latest) && <img key={preview} src={preview} alt="" decoding="async" loading="lazy" draggable={false}
-              onError={event => { event.currentTarget.hidden = true; }} />}
-          </button>;
-        })}
-      </nav>
-      {projectMenu}
+      <ProjectRail {...picker} />
       {canCreate && <button className="plain-icon rail-create-project" title="新建工程" aria-label="新建工程" onClick={createOnFilteredHost}><Icon name="plus" /></button>}
       <div className="rail-footer">
         <ToolPopover label="" title="切换颜色主题" placement="above" icon={themeOptions.find(([value]) => value === themePreference)?.[1]}>
@@ -923,7 +895,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         commit={width => { setAgentWidth(width); storeWidth('agent', width); }} />}
       onRemove={id => setRefs(items => items.filter(item => item.versionId !== id))}
       onRemoveMarkdownQuote={quote => setMarkdownQuote(current => current === quote ? undefined : current)} onInspect={ref => open(ref, true, 'comments')}
-      saveFile={saveFile} onPreviewGame={openBrowser} onSaved={(ref, gameFilename) => {
+      saveFile={saveFile} onPreviewGame={openBrowser} onBrowserRun={agentBrowserEnabled ? browserAgent.start : undefined} onSaved={(ref, gameFilename) => {
         void refresh().then(() => {
           if (gameFilename) openBrowser({ filename: gameFilename, previewUrl: `/api${prefix}/assets/${ref.assetId}/versions/${ref.versionId}/html-preview` });
           else open(ref, true, 'versions');
@@ -956,14 +928,14 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         onVersionFolders={!project.location && desktop?.versionFolders && editable ? () => setVersionFolderDialog({ folder }) : undefined}
         onFolderAdd={async path => { if (localLibrary) await localLibrary.createFolder(path);
           else await api(prefix + '/folders', json('POST', { folder: path })); await refresh(); }} />
-      {directoryDocked && <PanelResize side="directory" size={directorySize} min={180} max={maxDirectory}
+      {directoryVisible && <PanelResize side="directory" size={directorySize} min={directoryMinimum} max={maxDirectory}
         commit={width => { setDirectoryWidth(width); storeWidth('directory', width); }} collapse={collapseDirectory} />}
     </aside>
     <main className="workspace-main" aria-label={view === 'browser' ? '浏览器页' : viewTabs.find(([key]) => key === view)?.[2]} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
       onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); if (view === 'assets') void importAssets(Array.from(event.dataTransfer.files)); } }}>
       {!isLibrary && notices}
       {browserTabs.map(tab => <HtmlBrowser key={tab.id} tab={tab} assets={gallery.assets} visible={view === 'browser' && browserId === tab.id}
-        onChange={updateBrowser} onOpen={openBrowserLink} onAttach={readOnly ? undefined : attachBrowserFiles} />)}
+        work={browserAgent.workByTab.get(tab.id)} onChange={updateBrowser} onOpen={openBrowserLink} onAttach={readOnly ? undefined : attachBrowserFiles} />)}
       {view !== 'browser' && <div className="workspace-scene" key={view === 'assets' ? (large ? 'preview' : 'library') : view}>
       {view === 'versions' ? <VersionManagement project={project} editable={editable}
         configure={configureProject && !project.tutorial && project.location ? () => configureProject(project, !project.location?.svnUrl) : undefined}
@@ -1176,7 +1148,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     </section>
     {connection.state === 'reconnecting' && <div className="host-reconnecting" role="status"><i aria-hidden="true" />正在重新连接</div>}
     <button className="workspace-backdrop" aria-label="关闭浮动面板" data-visible={showBackdrop} inert={!showBackdrop}
-      onClick={() => { setAgentDrawer(false); setDirectoryDrawer(false); setDetailsDrawer(false); }} />
+      onClick={() => { setAgentDrawer(false); setDetailsDrawer(false); }} />
     <footer className="statusbar">{trial ? <TrialFooter trial={trial} projectId={project.id} /> : <>
       <span title={`项目服务 ${location.origin}`}>私有工作区</span>
       {project.role === 'owner' && <span className="truncate" title={project.location?.directory}>
@@ -1201,7 +1173,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         <header className="section-heading"><h3 id="modal-title">{{ projects: '项目', tags: '新建标签' }[pane]}</h3><button aria-label="关闭" onClick={() => setPane(null)}>×</button></header>
         {pane === 'projects' ? <>
           <ProjectPicker {...picker} choose={id => { setPane(null); choose(id); }}
-            configureProject={configureProject ? item => { setPane(null); configureProject(item); } : undefined} />
+            configureProject={configureProject ? item => { setPane(null); configureProject(item); } : undefined}
+            changeProjectIcon={changeProjectIcon ? item => { setPane(null); changeProjectIcon(item); } : undefined} />
           {canCreate && <button className="primary" onClick={() => { setPane(null); createOnFilteredHost(); }}>新建工程</button>}
           {error && <p className="error" role="alert">{error}</p>}
         </> : <form onSubmit={event => { event.preventDefault(); void saveDialog(); }}>

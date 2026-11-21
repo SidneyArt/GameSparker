@@ -196,6 +196,9 @@ function TimedMediaPreview({ version, versioned, video, saveTrim }: {
   const clipEnd = endInput === null ? duration : endInput === '' ? NaN : Number(endInput);
   const validClip = ready && clipStart >= 0 && clipEnd <= duration + .001 && hasMinimumClipDuration(clipStart, Math.min(clipEnd, duration));
   const shorter = validClip && (clipStart > .001 || clipEnd < duration - .001);
+  const separation = Math.min(minimumClipSeconds, duration);
+  const rangeStart = Math.max(0, Math.min(duration - separation, Number.isFinite(clipStart) ? clipStart : 0));
+  const rangeEnd = Math.min(duration, Math.max(rangeStart + separation, Number.isFinite(clipEnd) ? clipEnd : duration));
   const peaks = useAudioPeaks(version, duration, !video);
 
   useEffect(() => {
@@ -215,6 +218,15 @@ function TimedMediaPreview({ version, versioned, video, saveTrim }: {
     clipPlayback.current++;
     if (clipFrame.current !== undefined) cancelAnimationFrame(clipFrame.current);
   }, []);
+  useEffect(() => {
+    const media = element.current;
+    if (!media || !ready || !trimOpen) return;
+    const next = Math.min(rangeEnd, Math.max(rangeStart, media.currentTime));
+    if (next !== media.currentTime) {
+      media.currentTime = next;
+      setElapsed(next);
+    }
+  }, [rangeStart, rangeEnd, ready, trimOpen]);
 
   function stopAudition() {
     clipPlayback.current++;
@@ -231,7 +243,8 @@ function TimedMediaPreview({ version, versioned, video, saveTrim }: {
   }
 
   function changeBoundary(edge: 'start' | 'end', value: string) {
-    if (audition) { element.current?.pause(); stopAudition(); }
+    element.current?.pause();
+    stopAudition();
     if (edge === 'start') setStartInput(value);
     else setEndInput(value);
     setTrimError('');
@@ -241,25 +254,23 @@ function TimedMediaPreview({ version, versioned, video, saveTrim }: {
     element.current?.pause();
     stopAudition();
     setStartInput(start.toFixed(3)); setEndInput(end.toFixed(3)); setTrimError('');
-    seek(previewAt);
+    seek(previewAt, start, end);
   }
 
-  function previewClip() {
+  function playClip(from: number) {
     const media = element.current;
     if (!media || !validClip) return;
-    if (audition) { media.pause(); stopAudition(); return; }
     setTrimError('');
     media.loop = false;
-    seek(clipStart);
+    seek(from);
     setAudition(true);
     const playback = ++clipPlayback.current;
-    const end = Math.min(clipEnd, duration);
     function watch() {
       if (playback !== clipPlayback.current) return;
       if (!media || media.paused || media.ended) { stopAudition(); return; }
-      if (media.currentTime >= end - .008) {
+      if (media.currentTime >= rangeEnd - .008) {
         media.pause();
-        seek(end);
+        seek(rangeEnd);
         stopAudition();
       } else clipFrame.current = requestAnimationFrame(watch);
     }
@@ -287,15 +298,16 @@ function TimedMediaPreview({ version, versioned, video, saveTrim }: {
     const media = element.current;
     if (!media || unplayable) return;
     setError('');
-    if (media.paused) void media.play().catch(cause => {
+    if (!media.paused) { media.pause(); return; }
+    if (trimOpen) { playClip(media.currentTime >= rangeEnd - .008 ? rangeStart : media.currentTime); return; }
+    void media.play().catch(cause => {
       if (cause?.name !== 'AbortError') setError('无法开始播放，请重试。');
     });
-    else media.pause();
   }
-  function seek(next: number) {
+  function seek(next: number, start = trimOpen ? rangeStart : 0, end = trimOpen ? rangeEnd : duration) {
     const media = element.current;
     if (!media || !ready) return;
-    media.currentTime = Math.min(duration, Math.max(0, next));
+    media.currentTime = Math.min(end, Math.max(start, next));
     setElapsed(media.currentTime);
   }
   function changeVolume(value: number) {
@@ -347,7 +359,7 @@ function TimedMediaPreview({ version, versioned, video, saveTrim }: {
         <div className="media-trim-times">
           <span>{mediaTime(elapsed)}</span><span>{mediaTime(duration)}</span>
         </div>
-        <MediaTrimTimeline version={version} video={video} duration={duration} elapsed={elapsed} start={clipStart} end={clipEnd}
+        <MediaTrimTimeline version={version} video={video} duration={duration} elapsed={elapsed} start={rangeStart} end={rangeEnd}
           disabled={!ready || trimming} select={selectClip} seek={seek}>
           {!video && <AudioWaveform peaks={peaks} complete={complete} />}
         </MediaTrimTimeline>
@@ -371,7 +383,7 @@ function TimedMediaPreview({ version, versioned, video, saveTrim }: {
             {validClip && <small className="media-trim-length">片段 {(clipEnd - clipStart).toFixed(3)} 秒</small>}
           </div>
           <div className="media-trim-actions">
-            <button type="button" disabled={!validClip || trimming} onClick={previewClip}>
+            <button type="button" disabled={!validClip || trimming} onClick={() => audition ? element.current?.pause() : playClip(rangeStart)}>
               <Icon name={audition ? 'pause' : 'play'} />{audition ? '停止片段预览' : '预览片段'}
             </button>
             <button type="button" className="plain" disabled={trimming} onClick={() => resetClip(true)}>取消</button>
@@ -405,7 +417,10 @@ function TimedMediaPreview({ version, versioned, video, saveTrim }: {
             <Icon name="down" />
           </div>
           {saveTrim && <button type="button" className="media-button" aria-label="快速剪辑" title={trimOpen ? '关闭快速剪辑' : '快速剪辑'}
-            aria-pressed={trimOpen} disabled={unplayable || trimming} onClick={() => trimOpen ? resetClip(true) : setTrimOpen(true)}><Icon name="scissors" /></button>}
+            aria-pressed={trimOpen} disabled={unplayable || trimming} onClick={() => {
+              if (trimOpen) resetClip(true);
+              else { element.current?.pause(); setTrimOpen(true); }
+            }}><Icon name="scissors" /></button>}
           {video && <button type="button" className="media-button" aria-label={fullScreenLabel} title={fullScreenLabel} onClick={() => void toggleFullScreen()}>
             <Icon name={expanded || fullScreen ? 'exitFullscreen' : 'fullscreen'} />
           </button>}

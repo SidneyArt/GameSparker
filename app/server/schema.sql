@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS projects (
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS location jsonb
   CHECK (location IS NULL OR (NOT tutorial AND jsonb_typeof(location) = 'object'));
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS local_sample boolean NOT NULL DEFAULT false CHECK (NOT local_sample OR tutorial);
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS icon bytea CHECK (octet_length(icon) <= 131072);
 CREATE UNIQUE INDEX IF NOT EXISTS tutorial_per_owner ON projects(created_by) WHERE tutorial;
 
 CREATE TABLE IF NOT EXISTS project_members (

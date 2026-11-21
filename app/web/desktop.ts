@@ -1,12 +1,11 @@
 import type { ProjectHost, ProjectLocation } from '../shared/contracts.ts';
+import type { BrowserAnswer, BrowserCommand, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
+export type { BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
 
 export type Theme = 'light' | 'dark';
 export type ThemePreference = Theme | 'system';
 
-export interface BrowserDocument { filename: string; previewUrl: string }
-export type BrowserTarget = { kind: 'url'; url: string } | { kind: 'document'; document: BrowserDocument };
 export interface BrowserState { target?: BrowserTarget; title: string; loading: boolean; back: boolean; forward: boolean; error?: string }
-export interface BrowserSize { width: number; height: number }
 export interface BrowserCapture extends BrowserSize {
   png: string;
   url: string;
@@ -16,7 +15,8 @@ export interface BrowserCapture extends BrowserSize {
 export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'cancel-pick' | 'devtools' | 'external';
 type BrowserEvent = { id: string } & ({ type: 'state'; state: BrowserState } | { type: 'open'; url: string } | { type: 'focus' });
 export interface DesktopBrowser {
-  navigate(id: string, target: BrowserTarget): Promise<void>;
+  navigate(id: string, target: BrowserTarget, agent?: boolean): Promise<void>;
+  control?(id: string, command: BrowserCommand): Promise<BrowserAnswer>;
   surface(id: string, surface: { bounds: BrowserSize & { x: number; y: number }; device?: BrowserSize } | null): Promise<void>;
   close(id: string): Promise<void>;
   action(id: string, action: BrowserAction): Promise<void>;

@@ -42,6 +42,7 @@ interface Props {
   onInspect(ref: Reference): void;
   onSaved(ref: Reference, gameFilename?: string): void;
   onPreviewGame(game: { filename: string; previewUrl: string }): void;
+  onBrowserRun?(run: AgentRun, key: string): void;
   saveFile(mutate: () => Promise<Reference>): Promise<Reference>;
   onWorkspaceAction(action: WorkspaceAction): void;
   folder: string;
@@ -79,6 +80,8 @@ const toolNames: Readonly<Record<string, string>> = {
   find_assets: '查找素材', get_asset_version: '读取引用素材', read_attachment: '读取引用文件', list_comments: '读取批注',
   run_action: '处理素材', validate_candidate: '验证候选', generate_image: '生成图像', open_asset: '打开素材',
   create_html_game: '制作 HTML 游戏', read_previous_game: '读取上次游戏',
+  browser_open: '打开网页', browser_open_game: '打开游戏试玩', browser_snapshot: '读取网页',
+  browser_click: '点击网页', browser_type: '在网页输入', browser_press: '在网页按键', browser_screenshot: '截取网页',
 };
 function RunActivity({ run }: { run: AgentRun }) {
   const [clock, setClock] = useState(Date.now);
@@ -112,7 +115,7 @@ function updateSource(run: AgentRun, versioned: boolean) {
   return versioned || source?.version.mime === 'image/png' ? source : undefined;
 }
 
-export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onPreviewGame, saveFile, onWorkspaceAction, folder, suggestion, attachmentRef, onDropReferences,
+export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, folder, suggestion, attachmentRef, onDropReferences,
   history, setHistory, hidden, resizer, readOnly, trial, showCodexQuota }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
@@ -124,7 +127,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const [acpModel, setAcpModel] = useState<string | null>(null);
   const [acpEffort, setAcpEffort] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
-  const [editing, setEditing] = useState<{ runId: string; prompt: string; requestId?: string; error?: string }>();
+  const [editing, setEditing] = useState<{ runId: string; prompt: string; requestId?: string; browserKey?: string; error?: string }>();
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const [quotes, setQuotes] = useState<DraftConversationQuote[]>([]);
   const [imageTask, setImageTask] = useState<ImageTask | null>(null);
@@ -474,14 +477,16 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         assetId: markdownQuote.assetId, versionId: markdownQuote.versionId, text: markdownQuote.text,
         startLine: markdownQuote.startLine, endLine: markdownQuote.endLine, truncated: markdownQuote.truncated,
       };
+      const browserKey = onBrowserRun && !imageTask ? operationId() : undefined;
       const run = await api<AgentRun>(`${endpoint}/conversations/${current.id}/runs`, json('POST', {
-        id: operationId(), prompt, imageTask: imageTask ?? undefined,
+        id: operationId(), prompt, imageTask: imageTask ?? undefined, browserKey,
         references: outgoingRefs.map(({ assetId, versionId }) => ({ assetId, versionId })),
         attachments: files.length ? files : undefined,
         candidateReference: outgoingCandidate && { runId: outgoingCandidate.runId, annotations: outgoingCandidate.annotations },
         conversationQuotes: quotes.length ? quotes.map(({ id: _id, ...quote }) => quote) : undefined,
         markdownSelection,
       }));
+      if (browserKey) onBrowserRun?.(run, browserKey);
       setDraft('');
       setImageTask(null);
       setQuotes([]);
@@ -587,10 +592,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     if (!prompt) return;
     const { runId } = editing;
     const id = editing.requestId ?? operationId();
-    setEditing({ ...editing, requestId: id, error: undefined });
+    const browserKey = onBrowserRun && !latestRun.imageTask ? editing.browserKey ?? operationId() : undefined;
+    setEditing({ ...editing, requestId: id, browserKey, error: undefined });
     setBusy(true); setError('');
     try {
-      const next = await api<AgentRun>(`${endpoint}/conversations/${conversation.id}/runs/${runId}/edit`, json('POST', { id, prompt }));
+      const next = await api<AgentRun>(`${endpoint}/conversations/${conversation.id}/runs/${runId}/edit`, json('POST', { id, prompt, browserKey }));
+      if (browserKey) onBrowserRun?.(next, browserKey);
       cancelRunJump();
       atLatest.current = true; setJumpVisible(false);
       setRuns(rows => rows.map(run => run.id === runId ? next : run));
@@ -750,7 +757,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           {run.htmlGame && <section className="agent-game-card" aria-label="HTML 游戏">
             <strong><Icon name="code" />{run.htmlGame.filename}</strong>
             <div className="row">
-              <button className="primary" onClick={() => onPreviewGame({ filename: run.htmlGame!.filename, previewUrl: `/api${endpoint}/runs/${run.id}/html-game` })}><Icon name="play" />试玩</button>
+              <button className="primary" onClick={() => onPreviewGame({ filename: run.htmlGame!.filename, previewUrl: `/api${endpoint}/runs/${run.id}/html-game?revision=${run.htmlGame!.sha256}` })}><Icon name="play" />试玩</button>
               {run.htmlGame.saved ? <button onClick={() => onPreviewGame({ filename: run.htmlGame!.filename, previewUrl: `/api${endpoint}/assets/${run.htmlGame!.saved!.assetId}/versions/${run.htmlGame!.saved!.versionId}/html-preview` })}>查看已保存文件</button>
                 : writable && <><button disabled={busy} onClick={() => void saveGame(run)}>保存到资源库</button>
                 {run.htmlGame.basedOn && <button disabled={busy} onClick={() => void saveGame(run, run.htmlGame?.basedOn)}>更新上次保存的游戏</button>}

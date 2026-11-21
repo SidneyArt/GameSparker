@@ -80,17 +80,15 @@ const edges = [{ id: 'start', label: '拖动入点' }, { id: 'end', label: '拖�
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const trimSeconds = (value: number) => value.toFixed(3) + ' 秒';
 
-export function MediaTrimTimeline({ version, video, duration, elapsed, start, end, disabled, children, seek, select }: {
+export function MediaTrimTimeline({ version, video, duration, elapsed, start: left, end: right, disabled, children, seek, select }: {
   version: Version; video: boolean; duration: number; elapsed: number; start: number; end: number; disabled: boolean; children?: ReactNode;
   seek(seconds: number): void; select(start: number, end: number, previewAt: number): void;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; x: number; time: number; secondsPerPixel: number } | undefined>(undefined);
   const separation = Math.min(minimumClipSeconds, duration);
-  const left = clamp(Number.isFinite(start) ? start : 0, 0, duration - separation);
-  const right = clamp(Number.isFinite(end) ? end : duration, left + separation, duration);
   const percent = (value: number) => `${(duration ? clamp(value / duration, 0, 1) : 0) * 100}%`;
-  const playhead = clamp(elapsed, 0, duration);
+  const playhead = clamp(elapsed, left, right);
   function setEdge(edge: Edge, time: number) {
     const point = edge === 'start' ? clamp(time, 0, right - separation) : clamp(time, left + separation, duration);
     select(edge === 'start' ? point : left, edge === 'end' ? point : right, point);
@@ -101,7 +99,8 @@ export function MediaTrimTimeline({ version, video, duration, elapsed, start, en
     <div className="media-trim-shade" aria-hidden="true" />
     <div className="media-trim-range" aria-hidden="true" />
     <input type="range" className="media-trim-scrub" aria-label="播放进度" aria-valuetext={`${trimSeconds(playhead)} / ${trimSeconds(duration)}`}
-      min="0" max={duration || 1} step=".001" value={playhead} disabled={disabled} onChange={event => seek(event.currentTarget.valueAsNumber)} />
+      aria-valuemin={left} aria-valuemax={right} min="0" max={duration || 1} step=".001" value={playhead} disabled={disabled}
+      onChange={event => seek(clamp(event.currentTarget.valueAsNumber, left, right))} />
     <div className="media-trim-playhead" aria-hidden="true" />
     {edges.map(({ id, label }) => {
       const value = id === 'start' ? left : right;

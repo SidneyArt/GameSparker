@@ -152,6 +152,7 @@ export interface Project {
   createdAt: string;
   location?: ProjectLocation | null;
   usesVersions?: boolean;
+  iconRevision?: string | null;
 }
 
 export function projectUsesVersions(project: Pick<Project, 'location' | 'usesVersions'>): boolean {

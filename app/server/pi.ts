@@ -15,12 +15,12 @@ import type { ChargeModel } from './trial-budget.ts';
 
 // Original files and comment snapshots belong to each run. Retain conversation text
 // without carrying image blocks into the next request to the single-image provider.
-function withoutImageHistory(transcript: string) {
+function withoutImageHistory(transcript: string, all = true) {
   const entries = parseSessionEntries(transcript);
   for (const entry of entries) {
     if (entry.type !== 'message') continue;
     const { message } = entry;
-    if ((message.role === 'user' || message.role === 'toolResult') && Array.isArray(message.content)) {
+    if (((all && message.role === 'user') || (message.role === 'toolResult' && (all || message.toolName === 'browser_screenshot'))) && Array.isArray(message.content)) {
       message.content = message.content.filter(block => block.type !== 'image');
     }
   }
@@ -90,6 +90,7 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
     appendSystemPromptOverride: base => [...base, instructions],
   });
   await resourceLoader.reload();
+  let captured = false;
   const { session } = await createAgentSession({
     cwd: stage.directory, agentDir, modelRuntime, model, thinkingLevel: effort,
     sessionManager: SessionManager.open(journal, stage.directory, stage.directory), settingsManager: settings,
@@ -97,7 +98,10 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
       name: tool.name, label: tool.label, description: tool.description, parameters: tool.schema,
       execute: async (_id, input) => {
         const result = await tool.execute(input);
-        return { content: [{ type: 'text', text: JSON.stringify(result.value) }],
+        const image = model.input.includes('image') ? result.image : undefined;
+        captured ||= Boolean(image);
+        const value = result.image && !image ? { capture: result.value, note: 'The selected model only receives screenshot metadata.' } : result.value;
+        return { content: [{ type: 'text', text: JSON.stringify(value) }, ...(image ? [{ type: 'image' as const, ...image }] : [])],
           details: { action: result.action }, terminate: result.terminate };
       },
     })),
@@ -148,8 +152,8 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
       sink.tool({ name: event.toolName, phase: 'started' });
     } else if (event.type === 'tool_execution_end') {
       measurements.endTool(event.toolCallId);
-      const { content, details } = event.result as { content: unknown; details?: { action?: WorkspaceAction } };
-      sink.tool({ name: event.toolName, phase: 'finished', detail: JSON.stringify(content).slice(0, 1800), action: details?.action });
+      const { content, details } = event.result as { content: { type: string }[]; details?: { action?: WorkspaceAction } };
+      sink.tool({ name: event.toolName, phase: 'finished', detail: JSON.stringify(content.filter(block => block.type === 'text')).slice(0, 1800), action: details?.action });
     }
   });
   try {
@@ -176,7 +180,7 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
       used: context.tokens, limit: context.contextWindow, estimated: true,
       output: last?.role === 'assistant' && last.usage.totalTokens > 0 ? last.usage.output : undefined,
     });
-    return { transcript: singleImage ? withoutImageHistory(updated) : updated, leaf: session.sessionManager.getLeafId(), metrics };
+    return { transcript: singleImage || captured ? withoutImageHistory(updated, singleImage) : updated, leaf: session.sessionManager.getLeafId(), metrics };
   } finally {
     signal.removeEventListener('abort', abort);
     unsubscribe();

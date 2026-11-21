@@ -1,0 +1,17 @@
+export interface BrowserDocument { filename: string; previewUrl: string }
+export type BrowserTarget = { kind: 'url'; url: string } | { kind: 'document'; document: BrowserDocument };
+export interface BrowserSize { width: number; height: number }
+
+export type BrowserClickTarget = { ref: string } | { x: number; y: number };
+export type BrowserCommand =
+  | { action: 'open'; target: BrowserTarget }
+  | { action: 'snapshot' }
+  | { action: 'click'; target: BrowserClickTarget }
+  | { action: 'type'; text: string; ref?: string }
+  | { action: 'press'; key: string; holdMs?: number }
+  | { action: 'screenshot' };
+
+export interface BrowserToolImage { mimeType: 'image/jpeg'; data: string }
+export type BrowserAnswer = { value: Record<string, unknown>; image?: BrowserToolImage } | { error: string };
+export interface BrowserRequest { id: string; command: BrowserCommand }
+export interface BrowserNext { request?: BrowserRequest; done?: true }

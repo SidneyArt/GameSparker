@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Asset } from '../shared/contracts.ts';
 import { describeError } from './api.ts';
+import type { BrowserWork } from './agent-browser.ts';
 import { desktop } from './desktop.ts';
 import type { BrowserAction, BrowserCapture, BrowserDocument, BrowserSize, BrowserState, BrowserTarget } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 import './html-browser.css';
 
 export type { BrowserDocument } from './desktop.ts';
-export interface BrowserTab { id: string; initial?: BrowserTarget; target?: BrowserTarget; title?: string }
+export interface BrowserTab { id: string; initial?: BrowserTarget; target?: BrowserTarget; title?: string; agent?: true }
 
 const bridge = desktop?.browser;
 const blank: BrowserState = { title: '', loading: false, back: false, forward: false };
@@ -23,7 +24,8 @@ export function browserDocument(asset: Asset): BrowserDocument {
 
 export function browserTabLabel(tab: BrowserTab) {
   const target = tab.target ?? tab.initial;
-  return tab.title || (target?.kind === 'document' ? target.document.filename : target ? URL.parse(target.url)?.hostname : undefined) || '新浏览器页';
+  return tab.title || (target?.kind === 'document' ? target.document.filename : target ? URL.parse(target.url)?.hostname : undefined) ||
+    (tab.agent ? 'Agent 浏览器页' : '新浏览器页');
 }
 
 function parseAddress(value: string) {
@@ -105,8 +107,8 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
   return { container, surface, fit, show };
 }
 
-export function HtmlBrowser({ tab, assets, visible, onChange, onOpen, onAttach }: {
-  tab: BrowserTab; assets: Asset[]; visible: boolean;
+export function HtmlBrowser({ tab, assets, visible, work, onChange, onOpen, onAttach }: {
+  tab: BrowserTab; assets: Asset[]; visible: boolean; work?: BrowserWork;
   onChange(id: string, state: BrowserState): void;
   onOpen(url: string): void;
   onAttach?(files: File[]): boolean;
@@ -129,6 +131,7 @@ export function HtmlBrowser({ tab, assets, visible, onChange, onOpen, onAttach }
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const pickVersion = useRef(0);
+  const lastWork = useRef<string>(undefined);
   const files = assets.filter(item => item.latest.mime === 'text/html');
   const target = bridge ? state.target : history.items[history.index];
   const viewport = useBrowserSurface(id, visible, native && Boolean(target) && !state.error, device.current);
@@ -147,28 +150,49 @@ export function HtmlBrowser({ tab, assets, visible, onChange, onOpen, onAttach }
       if (event.id !== id) return;
       if (event.type === 'focus') { address.current?.focus(); address.current?.select(); return; }
       if (event.type === 'open') { onOpen(event.url); return; }
+      if (event.state.target) setNative(true);
       setState(event.state);
       onChange(id, event.state);
       if (document.activeElement !== address.current) setInput(event.state.target?.kind === 'url' ? event.state.target.url : '');
     });
-    if (initial.current) void bridge.navigate(id, initial.current).then(() => setNative(true)).catch(cause => setError(browserError(cause)));
+    if (initial.current) void bridge.navigate(id, initial.current, tab.agent).then(() => setNative(true)).catch(cause => setError(browserError(cause)));
     return () => { remove(); void bridge.close(id).catch(() => {}); };
-  }, [id, onChange, onOpen]);
+  }, [id, onChange, onOpen, tab.agent]);
 
   useEffect(() => {
     if (bridge) return;
     onChange(id, { ...blank, target, back: history.index > 0, forward: history.index < history.items.length - 1 });
   }, [history, target, id, onChange]);
   useEffect(() => {
-    if (visible && !target) address.current?.focus();
+    if (visible && !target && !tab.agent) address.current?.focus();
     if (!visible) { pickVersion.current++; setPicking(undefined); }
-  }, [visible, target]);
+  }, [visible, target, tab.agent]);
+
+  useEffect(() => {
+    const control = bridge?.control;
+    if (!control || !visible || !work || lastWork.current === work.id) return;
+    lastWork.current = work.id;
+    void (async () => {
+      work.signal.throwIfAborted();
+      if (work.command.action === 'open') {
+        const next = work.command.target;
+        setInput(next.kind === 'url' ? next.url : '');
+        pickVersion.current++; setPicking(undefined); setCapture(undefined); setError(''); setNotice('');
+      } else {
+        await afterLayout();
+        work.signal.throwIfAborted();
+        await viewport.show();
+      }
+      work.signal.throwIfAborted();
+      work.finish(await control(id, work.command));
+    })().catch(cause => work.finish({ error: browserError(cause).slice(0, 600) }));
+  }, [id, visible, work]);
 
   function navigate(next: BrowserTarget) {
     setInput(next.kind === 'url' ? next.url : '');
     pickVersion.current++; setPicking(undefined); setCapture(undefined); setError(''); setNotice('');
     if (bridge) {
-      void bridge.navigate(id, next).then(() => setNative(true)).catch(cause => setError(browserError(cause)));
+      void bridge.navigate(id, next, tab.agent).then(() => setNative(true)).catch(cause => setError(browserError(cause)));
     } else {
       setHistory(previous => ({ items: [...previous.items.slice(0, previous.index + 1), next], index: previous.index + 1 }));
     }
@@ -262,6 +286,8 @@ export function HtmlBrowser({ tab, assets, visible, onChange, onOpen, onAttach }
         <button type="submit" className="plain-icon" aria-label="访问网址" title="访问网址" disabled={!input.trim()}><Icon name="arrow" /></button>
       </form>
       <div className="html-browser-tools" role="group" aria-label="网页工具">
+        {tab.agent && <span className="browser-agent-status" data-active={Boolean(work)} title={work ? 'Agent 正在操作此页' : '此页可由你和 Agent 共同使用'}>
+          <Icon name="semantic" /><span>Agent</span></span>}
         <ToolPopover label="" title="选择 HTML 资源" icon="folder">{close => files.length ? files.map(file => <button type="button" key={file.id}
           onClick={() => { close(); navigate({ kind: 'document', document: browserDocument(file) }); }}><Icon name="code" /><span className="truncate">{[file.folder, file.latest.filename].filter(Boolean).join('/')}</span></button>)
           : <small className="browser-menu-empty">当前项目还没有 HTML 资源</small>}</ToolPopover>

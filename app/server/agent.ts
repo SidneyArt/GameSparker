@@ -12,6 +12,7 @@ import type { AgentRun, AgentTurnMetrics, Candidate, CandidateReference, CodexPr
 import { imageMimes, mediaKind } from '../shared/media.ts';
 import { prepareAttachments, readRunAttachment } from './agent-attachments.ts';
 import type { AttachmentInput } from './agent-attachments.ts';
+import { AgentBrowsers } from './agent-browser.ts';
 import { requireProject } from './access.ts';
 import { AppError } from './config.ts';
 import type { Config, ModelConfig } from './config.ts';
@@ -351,7 +352,7 @@ export class AgentWorker {
   readonly config: Config;
   readonly onError: (error: unknown) => void;
   private readonly settings: AgentSettings;
-  private active = new Map<string, { controller: AbortController; output: RunOutput }>();
+  private active = new Map<string, { controller: AbortController; output: RunOutput; stage?: AgentStage }>();
   private readonly progressEvents = new EventEmitter().setMaxListeners(0);
   private stopping = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -359,6 +360,7 @@ export class AgentWorker {
   private codex: CodexRuntime;
   readonly acp: AcpRuntime;
   readonly remoteAgents = new RemoteAgentTransport();
+  readonly browsers = new AgentBrowsers();
 
   constructor(db: pg.Pool, files: FileObjects, config: Config, settings: AgentSettings, onError: (error: unknown) => void) {
     this.db = db;
@@ -404,6 +406,7 @@ export class AgentWorker {
   async cancel(id: string) {
     const running = this.active.get(id);
     running?.controller.abort();
+    this.browsers.close(id);
     await this.db.query(`UPDATE agent_runs SET state='cancelled',updated_at=now(),answer=COALESCE($2,answer),tools=COALESCE($3::jsonb,tools),
       stage_bytes=CASE WHEN state='queued' THEN 0 ELSE stage_bytes END WHERE id=$1 AND state IN ('queued','running')`,
     [id, running?.output.answer, running && JSON.stringify(running.output.tools)]);
@@ -434,8 +437,13 @@ export class AgentWorker {
     return bytes;
   }
 
-  async readGame(run: AgentRun) {
+  async readGame(run: AgentRun, revision?: string) {
+    if (revision && run.status === 'running') {
+      const stage = this.active.get(run.id)?.stage;
+      if (stage) return stage.readHtmlGame(revision);
+    }
     if (run.status !== 'succeeded' || !run.htmlGame) throw new AppError(404, '本轮没有可试玩的 HTML 游戏。');
+    if (revision && run.htmlGame.sha256 !== revision) throw new AppError(404, '此游戏预览已经更新。');
     const bytes = await readFile(join(this.directory(run.id), 'game.html'));
     if (sha256(bytes) !== run.htmlGame.sha256) throw new AppError(409, '游戏文件已变更，请重新生成。');
     return bytes;
@@ -507,7 +515,8 @@ export class AgentWorker {
     if (!item) return;
     const controller = new AbortController();
     const output: RunOutput = { answer: '', tools: [] };
-    this.active.set(item.id, { controller, output });
+    const running: { controller: AbortController; output: RunOutput; stage?: AgentStage } = { controller, output };
+    this.active.set(item.id, running);
     const workspaceCanGenerate = this.config.codexImage || Boolean(this.config.imageLocalUrl);
     const duration = item.imageTask || workspaceCanGenerate ? 360_000 : 180_000;
     const expires = item.expiresAt?.getTime();
@@ -543,6 +552,7 @@ export class AgentWorker {
       const stage = await AgentStage.prepare(this.directory(item.id), item.references, this.files, this.config.trial ? item.stageBytes : undefined,
         async id => this.readCandidate(await getRun(this.db, item.projectId, item.login, id)),
         ref => readRunAttachment(this.db, item.id, ref));
+      running.stage = stage;
       const sink = {
         text(delta: string) { output.answer = (output.answer + delta).slice(0, 60_000); flush(); },
         tool(event: ToolEvent) { if (output.tools.length < 120) output.tools.push(event); flush(true); },
@@ -576,16 +586,27 @@ export class AgentWorker {
           ? isBuiltinRunner(entry.runner) : entry.runner === item.runner);
         const transfer = history(handoff === -1 ? recent : recent.slice(0, handoff));
         const nativeImage = item.runner === 'codex' && (remote ? Boolean(remote.description.codexImage && remote.description.codex.available) : this.config.codexImage);
-        const instructions = workspaceInstructions(canGenerate, nativeImage, true, versioned);
-        const tools = workspaceTools(this.db, item.projectId, item.login, stage, signal, canGenerate, versioned, async offset => {
-          const previous = (await this.db.query<AgentRun>(`${conversationHistory} SELECT ${runFields} ${visibleHistoryRuns}
+        const browser = this.browsers.forTurn(item.id, item);
+        const instructions = workspaceInstructions(canGenerate, nativeImage, true, versioned, Boolean(browser));
+        const previousGame = async () => (await this.db.query<AgentRun>(`${conversationHistory} SELECT ${runFields} ${visibleHistoryRuns}
             WHERE r.state='succeeded' AND r.html_game IS NOT NULL ORDER BY r.created_at DESC,r.id DESC LIMIT 1`,
           [item.projectId, item.login, item.conversationId])).rows[0];
+        const tools = workspaceTools(this.db, item.projectId, item.login, stage, signal, canGenerate, versioned, async offset => {
+          const previous = await previousGame();
           if (!previous) return { found: false };
           const source = (await this.readGame(previous)).toString('utf8');
           gameSource = previous.htmlGame!.saved ?? previous.htmlGame!.basedOn;
           const end = Math.min(offset + 8000, source.length);
           return { filename: previous.htmlGame!.filename, html: source.slice(offset, end), nextOffset: end < source.length ? end : undefined };
+        }, browser && {
+          run: command => browser.execute(command, signal),
+          game: async () => {
+            const draft = stage.htmlGame;
+            const previous = draft ? undefined : await previousGame();
+            const game = draft ?? previous?.htmlGame;
+            if (!game) throw new AppError(404, '当前会话没有可试玩的游戏。请先生成 HTML。');
+            return { filename: game.filename, previewUrl: `/api/projects/${item.projectId}/runs/${previous?.id ?? item.id}/html-game?revision=${game.sha256}` };
+          },
         });
         await refreshHostCatalog(this.db, item.projectId);
         const assetCount = await projectAssetCount(this.db, item.projectId);
@@ -719,6 +740,7 @@ export class AgentWorker {
         cause instanceof AppError ? cause.message : 'Agent 未完成请求。请检查运行状态后重试。';
       if (status === 'failed') this.onError(cause);
     } finally {
+      this.browsers.close(item.id);
       if (progressTimer) { clearTimeout(progressTimer); publish(); }
       await pending;
       await rm(join(this.directory(item.id), 'pi-session.jsonl'), { force: true }).catch(this.onError);

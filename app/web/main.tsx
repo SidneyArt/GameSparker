@@ -6,6 +6,7 @@ import { api, describeError, json } from './api.ts';
 import { Brand } from './brand.tsx';
 import { FirstRun } from './setup.tsx';
 import { ProjectCreateDialog } from './project-create.tsx';
+import { ProjectIconDialog } from './project-icon.tsx';
 import { ProjectSettingsDialog } from './project-settings.tsx';
 import { HostManagementDialog, useHostChecks } from './host-management.tsx';
 import type { AppSettingsSection } from './host-management.tsx';
@@ -45,6 +46,7 @@ function App() {
   const waitingForBootstrap = !bootstrap && !error;
   const [creating, setCreating] = useState<{ host?: ProjectHost }>();
   const [projectSettings, setProjectSettings] = useState<{ project: Project; connectSvn?: boolean }>();
+  const [projectIcon, setProjectIcon] = useState<Project>();
   const configuringProject = projectSettings?.project;
   const [hostManagerPage, setHostManagerPage] = useState<{ initialPage?: HostSettingsPage; initialSection?: AppSettingsSection }>();
   const [hostRegistrations, setHostRegistrations] = useState(() => loadProjectHosts());
@@ -91,9 +93,9 @@ function App() {
         const host = findProjectHost(hosts, id);
         return host ? [host.id] : [];
       }))];
-      const projectIds = current.projectIds.filter(id => validProjects.has(id));
-      return hostIds.length === current.hostIds.length && hostIds.every((id, i) => id === current.hostIds[i]) && projectIds.length === current.projectIds.length
-        ? current : { ...current, hostIds, projectIds };
+      const order = current.order.filter(id => validProjects.has(id));
+      return hostIds.length === current.hostIds.length && hostIds.every((id, i) => id === current.hostIds[i]) && order.length === current.order.length
+        ? current : { hostIds, order };
     });
   }, [hosts, projects]);
 
@@ -233,6 +235,7 @@ function App() {
       create={create} help={setup} appSettings={() => setHostManagerPage({ initialSection: 'appearance', initialPage: {
         hostId: currentHostId ?? 'service', section: 'overview' } })} settings={manageHosts ? () => openModelSettings(project) : undefined}
       configureProject={bootstrap.canCreate && !bootstrap.trial ? (project, connectSvn) => setProjectSettings({ project, connectSvn }) : undefined}
+      changeProjectIcon={bootstrap.canCreate && !bootstrap.trial ? setProjectIcon : undefined}
       canCreate={bootstrap.canCreate} connection={connection} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
       theme={theme} themePreference={themePreference} onTheme={setThemePreference} /> :
       <main className="splash"><Brand name /><p>暂无可打开的项目。</p><div className="row">
@@ -248,6 +251,7 @@ function App() {
         </> : <span>正在将示例素材保存到本机…</span>}
       </div>}
     {hostManager}
+    {projectIcon && <ProjectIconDialog project={projectIcon} close={() => setProjectIcon(undefined)} saved={updateProject} />}
     {configuringProject && <ProjectSettingsDialog project={configuringProject} connectSvn={projectSettings?.connectSvn}
       hostName={findProjectHost(hosts, projectHostId(configuringProject.location?.host))?.name ?? location.host}
       close={() => setProjectSettings(undefined)} saved={updateProject}

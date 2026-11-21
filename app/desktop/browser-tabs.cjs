@@ -1,11 +1,13 @@
 const { randomUUID } = require('node:crypto');
 const { writeFile } = require('node:fs/promises');
+const { setTimeout: wait } = require('node:timers/promises');
 const { pickElement } = require('./browser-picker.cjs');
+const { controlPage } = require('./browser-control.cjs');
 
 const previewScheme = 'gamesparker-preview';
 const idPattern = '[\\da-f]{8}(?:-[\\da-f]{4}){3}-[\\da-f]{12}';
 const tabId = new RegExp('^' + idPattern + '$', 'i');
-const previewRoute = new RegExp(`^/api/projects/${idPattern}/(?:assets/${idPattern}/versions/${idPattern}/html-preview|conversations/${idPattern}/runs/${idPattern}/html-game)$`, 'i');
+const previewRoute = new RegExp(`^/api/projects/${idPattern}/(?:assets/${idPattern}/versions/${idPattern}/html-preview|(?:conversations/${idPattern}/)?runs/${idPattern}/html-game(?:\\?revision=[a-f0-9]{64})?)$`, 'i');
 const maxPngLength = 8 * 1024 * 1024;
 
 function browserUrl(value) {
@@ -26,28 +28,38 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     if (!appContents.isDestroyed()) appContents.send('desktop:browser-event', { id, ...event });
   };
 
-  browserSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  browserSession.setPermissionCheckHandler(() => false);
-  browserSession.protocol.handle(previewScheme, async request => {
-    const document = previews.get(request.url);
-    if (!document || request.method !== 'GET') return new Response(null, { status: 404 });
-    try {
-      const response = await fetchAsset(new URL(document.previewUrl, workspace.origin).href);
-      const policy = response.headers.get('content-security-policy');
-      if (!response.ok || !policy?.startsWith('sandbox allow-scripts;') || !response.headers.get('content-type')?.startsWith('text/html')) {
-        return new Response(null, { status: response.ok ? 403 : response.status });
-      }
-      return new Response(response.body, { headers: {
-        'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': policy, 'Cache-Control': 'no-store',
-      } });
-    } catch { return new Response(null, { status: 502 }); }
-  });
+  function prepareSession(partition) {
+    partition.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    partition.setPermissionCheckHandler(() => false);
+    partition.protocol.handle(previewScheme, async request => {
+      const entry = previews.get(request.url);
+      if (entry?.partition !== partition || request.method !== 'GET') return new Response(null, { status: 404 });
+      try {
+        const response = await fetchAsset(new URL(entry.document.previewUrl, workspace.origin).href);
+        const policy = response.headers.get('content-security-policy');
+        if (!response.ok || !policy?.startsWith('sandbox allow-scripts;') || !response.headers.get('content-type')?.startsWith('text/html')) {
+          return new Response(null, { status: response.ok ? 403 : response.status });
+        }
+        return new Response(response.body, { headers: {
+          'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': policy, 'Cache-Control': 'no-store',
+        } });
+      } catch { return new Response(null, { status: 502 }); }
+    });
+  }
+  prepareSession(browserSession);
+
+  function pageIdentity(page) {
+    const current = page.pending ?? page.contents.getURL();
+    const document = previews.get(current)?.document;
+    return { url: document ? undefined : browserUrl(current), filename: document?.filename,
+      title: document?.filename || page.contents.getTitle().slice(0, 240), loading: page.contents.isLoadingMainFrame() };
+  }
 
   function update(page) {
     const { contents } = page;
     if (contents.isDestroyed()) return;
     const current = page.pending ?? contents.getURL();
-    const document = previews.get(current);
+    const document = previews.get(current)?.document;
     const target = document ? { kind: 'document', document } : browserUrl(current) ? { kind: 'url', url: current } : page.target;
     send(page.id, { type: 'state', state: { target, title: document?.filename || contents.getTitle().slice(0, 240),
       loading: contents.isLoadingMainFrame(), back: contents.navigationHistory.canGoBack(), forward: contents.navigationHistory.canGoForward(), error: page.error } });
@@ -58,13 +70,16 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     void page.contents.executeJavaScriptInIsolatedWorld(pickerWorld, [{ code: 'globalThis.gameSparkerCancelPick?.()' }]).catch(() => {});
   }
 
-  function createPage(id) {
-    const view = new WebContentsView({ webPreferences: { session: browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
+  function createPage(id, automated) {
+    // The shared tab does not inherit the cookies or saved sessions of manually opened pages.
+    const partition = automated ? session.fromPartition('gamesparker-agent-browser-' + randomUUID(), { cache: false }) : browserSession;
+    if (automated) prepareSession(partition);
+    const view = new WebContentsView({ webPreferences: { session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false,
       webviewTag: false, disableDialogs: true } });
     const contents = view.webContents;
     view.setVisible(false);
     window.contentView.addChildView(view);
-    const page = { id, view, contents, previewByPath: new Map(), picker: 0 };
+    const page = { id, view, contents, partition, automated, previewByPath: new Map(), picker: 0 };
     pages.set(id, page);
     const allowPage = url => Boolean(browserUrl(url) || [...page.previewByPath.values()].includes(url));
     const limit = event => { if (event.isMainFrame !== false && !allowPage(event.url)) event.preventDefault(); };
@@ -80,7 +95,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
       page.picker++;
       page.picking = false;
       page.error = undefined;
-      const next = browserUrl(details.url), document = previews.get(details.url);
+      const next = browserUrl(details.url), document = previews.get(details.url)?.document;
       page.pending = details.url;
       if (document) page.target = { kind: 'document', document };
       else if (next) page.target = { kind: 'url', url: next };
@@ -123,6 +138,10 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     if (page.devtools && !page.devtools.isDestroyed()) page.devtools.destroy();
     if (!window.isDestroyed()) window.contentView.removeChildView(page.view);
     if (!page.contents.isDestroyed()) page.contents.close();
+    if (page.automated) {
+      page.partition.protocol.unhandle(previewScheme);
+      void page.partition.clearStorageData().catch(() => {});
+    }
   }
 
   function toggleDevTools(page) {
@@ -189,36 +208,56 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
       image = image.resize({ width: Math.max(1, Math.floor(image.getSize().width * .75)) });
       png = image.toPNG();
     }
-    const document = previews.get(url);
+    const document = previews.get(url)?.document;
     return { png: 'data:image/png;base64,' + png.toString('base64'), url: document?.filename ?? browserUrl(url) ?? '',
       title: document?.filename || page.contents.getTitle().slice(0, 240), width: image.getSize().width, height: image.getSize().height,
       element: element && { selector: element.selector, text: element.text, viewportWidth: element.viewportWidth, viewportHeight: element.viewportHeight } };
   }
 
-  const handlers = {
-    navigate: async (id, target) => {
-      let url;
-      if (target?.kind === 'url') url = browserUrl(target.url);
-      else if (target?.kind !== 'document' || typeof target.document?.previewUrl !== 'string' ||
-        !previewRoute.test(target.document.previewUrl) || typeof target.document.filename !== 'string') throw new Error('网页地址或 HTML 资源无效。');
-      if (!url && target.kind !== 'document') throw new Error('请输入 HTTP 或 HTTPS 网址。');
-      const page = pages.get(id) ?? createPage(id);
-      cancelPick(page);
-      page.error = undefined;
-      page.target = target;
-      if (target.kind === 'document') {
-        const document = { previewUrl: target.document.previewUrl, filename: target.document.filename.slice(0, 255) };
-        url = page.previewByPath.get(document.previewUrl);
-        if (!url) {
-          url = previewScheme + '://document/' + randomUUID();
-          page.previewByPath.set(document.previewUrl, url);
-          previews.set(url, document);
-        }
+  function navigate(id, target, automated) {
+    let url;
+    if (target?.kind === 'url') url = browserUrl(target.url);
+    else if (target?.kind !== 'document' || typeof target.document?.previewUrl !== 'string' ||
+      !previewRoute.test(target.document.previewUrl) || typeof target.document.filename !== 'string') throw new Error('网页地址或 HTML 资源无效。');
+    if (!url && target.kind !== 'document') throw new Error('请输入 HTTP 或 HTTPS 网址。');
+    const page = pages.get(id) ?? createPage(id, automated);
+    if (automated !== page.automated) throw new Error('无法切换页签的浏览会话。');
+    cancelPick(page);
+    page.error = undefined;
+    page.target = target;
+    if (target.kind === 'document') {
+      const document = { previewUrl: target.document.previewUrl, filename: target.document.filename.slice(0, 255) };
+      url = page.previewByPath.get(document.previewUrl);
+      if (!url) {
+        url = previewScheme + '://document/' + randomUUID();
+        page.previewByPath.set(document.previewUrl, url);
+        previews.set(url, { partition: page.contents.session, document });
       }
-      page.pending = url;
-      const pending = page.contents.loadURL(url);
-      update(page);
-      void pending.catch(() => {});
+    }
+    page.pending = url;
+    const pending = page.contents.loadURL(url);
+    update(page);
+    return { page, pending };
+  }
+
+  const handlers = {
+    navigate: (id, target, automated) => { void navigate(id, target, automated === true).pending.catch(() => {}); },
+    control: async (id, command) => {
+      if (command?.action === 'open') {
+        const { page, pending } = navigate(id, command.target, true);
+        const deadline = new AbortController();
+        try {
+          await Promise.race([pending, wait(10_000, undefined, { signal: deadline.signal })]);
+        } catch {
+          if (page.contents.isDestroyed()) throw new Error('Agent 页签已关闭。');
+          throw new Error(page.error || '网页未能打开。');
+        } finally { deadline.abort(); }
+        return { value: pageIdentity(page) };
+      }
+      const page = pages.get(id);
+      if (!page?.automated || active !== page) throw new Error('请在当前 Agent 页签操作。');
+      if (!command?.action || page.error || page.contents.isWaitingForResponse()) throw new Error('网页尚未就绪。');
+      return controlPage(page, command, () => active === page);
     },
     surface: (id, surface) => { const page = pages.get(id); if (page) present(page, surface); },
     close,

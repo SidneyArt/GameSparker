@@ -12,6 +12,12 @@
   border-bottom: 1px solid var(--line); color: var(--muted); background: var(--panel);
 }
 .browser-navigation, .html-browser-tools { display: flex; align-items: center; flex: none; gap: 2px; }
+.browser-agent-status { display: inline-flex; align-items: center; gap: 4px; padding-inline: 5px; font-size: 11px; white-space: nowrap; }
+.browser-agent-status .icon { width: 13px; height: 13px; }
+.browser-agent-status[data-active='true'] { color: var(--blue); }
+@container (max-width: 570px) {
+  .browser-agent-status > span { display: none; }
+}
 .browser-back .icon { transform: rotate(180deg); }
 .workspace .html-browser-toolbar :is(.plain-icon, .tool-trigger) { width: 28px; min-width: 28px; height: 30px; min-height: 30px; }
 .browser-address {

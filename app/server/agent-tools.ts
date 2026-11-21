@@ -7,6 +7,7 @@ import { AppError } from './config.ts';
 import { commentsFor, gallery, refreshHostCatalog, listTags, loadVersion, replaceTags, updateAsset, versionsFor } from './library.ts';
 import { maxAgentReferenceBytes } from '../shared/contracts.ts';
 import type { ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
+import type { BrowserCommand, BrowserDocument, BrowserToolImage } from '../shared/browser-control.ts';
 import { imageMimes, maxHtmlBytes, mediaKind } from '../shared/media.ts';
 
 export interface TurnSink {
@@ -16,6 +17,7 @@ export interface TurnSink {
 
 interface ToolResult {
   value: unknown;
+  image?: BrowserToolImage;
   terminate?: boolean;
   action?: WorkspaceAction;
 }
@@ -32,7 +34,10 @@ const id = Type.String({ pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}
 const object = { additionalProperties: false };
 
 export function workspaceTools(pool: pg.Pool, projectId: string, login: string, stage: AgentStage, signal: AbortSignal, canGenerate: boolean, versioned: boolean,
-  readPreviousGame: (offset: number) => Promise<unknown>): Tool[] {
+  readPreviousGame: (offset: number) => Promise<unknown>, browser?: {
+    run(command: BrowserCommand): Promise<ToolResult>;
+    game(): Promise<BrowserDocument>;
+  }): Tool[] {
   function tool<T extends TSchema>(name: string, label: string, description: string, schema: T,
     run: (input: Static<T>) => ToolResult | Promise<ToolResult>): Tool {
     return { name, label, description, schema, async execute(input) {
@@ -112,6 +117,36 @@ export function workspaceTools(pool: pg.Pool, projectId: string, login: string, 
         return { value, terminate: value.matched };
       }),
   ];
+  if (browser) {
+    const ref = Type.String({ pattern: '^e[1-9][0-9]{0,2}$' });
+    const coordinate = Type.Integer({ minimum: 0, maximum: 8192 });
+    tools.push(
+      tool('browser_open', '打开网页', 'Open an HTTP(S) URL in the visible shared Agent browser tab for this conversation. Calls that interact with a page must run in order.',
+        Type.Object({ url: Type.String({ minLength: 1, maxLength: 8192 }) }, object), ({ url }) => {
+          const parsed = URL.parse(url);
+          if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new AppError(400, '请输入有效的 HTTP 或 HTTPS 网址。');
+          return browser.run({ action: 'open', target: { kind: 'url', url: parsed.href } });
+        }),
+      tool('browser_open_game', '打开游戏试玩', 'Open the latest HTML game in the visible shared Agent tab. Call this after create_html_game to immediately play the current draft. If no draft exists, opens the last game in this conversation. Opening resets game state.',
+        Type.Object({}, object), async () => browser.run({ action: 'open', target: { kind: 'document', document: await browser.game() } })),
+      tool('browser_snapshot', '读取网页', 'Read visible text and interactive elements of the shared tab. Element refs are valid until the next snapshot or navigation. Also returns viewport size and canvas bounds.',
+        Type.Object({}, object), () => browser.run({ action: 'snapshot' })),
+      tool('browser_click', '点击网页', 'Click an element ref from browser_snapshot or an (x,y) point in viewport CSS pixels, with the origin at the top left. Coordinates also work inside Canvas games.',
+        Type.Object({ ref: Type.Optional(ref), x: Type.Optional(coordinate), y: Type.Optional(coordinate) }, object), ({ ref, x, y }) => {
+          if (ref && x === undefined && y === undefined) return browser.run({ action: 'click', target: { ref } });
+          if (!ref && x !== undefined && y !== undefined) return browser.run({ action: 'click', target: { x, y } });
+          throw new AppError(400, '请指定网页元素，或同时提供横纵坐标。');
+        }),
+      tool('browser_type', '在网页输入', 'Insert text into the focused editable field, or click and type into the editable element with the given ref. Use browser_press to submit with Enter.',
+        Type.Object({ ref: Type.Optional(ref), text: Type.String({ minLength: 1, maxLength: 2000 }) }, object),
+        input => browser.run({ action: 'type', ...input })),
+      tool('browser_press', '在网页按键', 'Send a key to the webpage or game. Supports A–Z, 0–9, Space, Enter, Escape, Tab, Backspace, Delete, Home, End, PageUp, PageDown and the four Arrow keys. Hold a movement key for up to 1500 ms.',
+        Type.Object({ key: Type.String({ pattern: '^(?:[a-zA-Z0-9]|Space|Enter|Escape|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(?:Left|Right|Up|Down))$' }),
+          holdMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 1500 })) }, object), input => browser.run({ action: 'press', ...input })),
+      tool('browser_screenshot', '截取网页', 'Capture the current visible viewport. Returns an image to vision-capable models along with viewport and image dimensions. Use a snapshot for DOM text.',
+        Type.Object({}, object), () => browser.run({ action: 'screenshot' })),
+    );
+  }
   if (versioned) tools.push(tool('list_asset_versions', '查看素材版本', 'List versions of an asset from this project, most recent first.',
     Type.Object({ assetId: id }, object), async ({ assetId }) => ({ value: (await versionsFor(pool, projectId, assetId)).slice(0, 24)
       .map(({ id, ordinal, state, width, height, sha256 }) => ({ versionId: id, ordinal, state, width, height, sha256 })) })));

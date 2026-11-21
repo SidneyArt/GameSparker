@@ -28,8 +28,7 @@ export function findProjectHost(hosts: readonly ProjectHostEntry[], id: string) 
 
 export interface ProjectListPreferences {
   hostIds: string[];
-  projectIds: string[];
-  sort: 'recent' | 'name';
+  order: string[];
 }
 
 export function normalizeProjectHostDestination(value: string): string {
@@ -147,14 +146,13 @@ function filterIds(ids: unknown): string[] {
 }
 
 export function loadProjectListPreferences(storage?: Pick<Storage, 'getItem'>): ProjectListPreferences {
-  const defaults: ProjectListPreferences = { hostIds: [], projectIds: [], sort: 'recent' };
+  const defaults: ProjectListPreferences = { hostIds: [], order: [] };
   try {
     const saved = JSON.parse((storage ?? localStorage).getItem(projectListKey) ?? 'null') as Partial<ProjectListPreferences> | null;
     if (!saved) return defaults;
     return {
       hostIds: [...new Set(filterIds(saved.hostIds).map(id => id === 'unassigned' ? serviceHostId : id))],
-      projectIds: filterIds(saved.projectIds),
-      sort: saved.sort === 'name' ? 'name' : 'recent',
+      order: filterIds(saved.order),
     };
   } catch { return defaults; }
 }
@@ -163,15 +161,24 @@ export function storeProjectListPreferences(preferences: ProjectListPreferences,
   try { (storage ?? localStorage).setItem(projectListKey, JSON.stringify(preferences)); } catch {}
 }
 
-const projectNames = new Intl.Collator('zh-CN', { sensitivity: 'base', numeric: true });
+export function orderProjects(projects: readonly Project[], order: readonly string[]): Project[] {
+  const positions = new Map(order.map((id, index) => [id, index]));
+  return [...projects].sort((left, right) => (positions.get(left.id) ?? order.length) - (positions.get(right.id) ?? order.length)
+    || (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0));
+}
+
+export function moveProject(projects: readonly Project[], order: readonly string[], id: string, target: string, after: boolean) {
+  const ids = orderProjects(projects, order).map(item => item.id);
+  if (id === target || !ids.includes(id) || !ids.includes(target)) return ids;
+  const next = ids.filter(value => value !== id);
+  next.splice(next.indexOf(target) + Number(after), 0, id);
+  return next;
+}
 
 export function visibleProjects(projects: readonly Project[], preferences: ProjectListPreferences, hosts: readonly ProjectHostEntry[] = []): Project[] {
   const hostIds = new Set(preferences.hostIds);
-  const projectIds = new Set(preferences.projectIds);
-  const selected = projects.filter(project => {
+  return orderProjects(projects, preferences.order).filter(project => {
     const source = projectHostId(project.location?.host);
-    return (!hostIds.size || hostIds.has(findProjectHost(hosts, source)?.id ?? source)) && (!projectIds.size || projectIds.has(project.id));
+    return !hostIds.size || hostIds.has(findProjectHost(hosts, source)?.id ?? source);
   });
-  return selected.sort(preferences.sort === 'name' ? (left, right) => projectNames.compare(left.name, right.name)
-    : (left, right) => (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0));
 }

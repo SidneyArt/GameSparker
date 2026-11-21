@@ -308,7 +308,8 @@ export class CodexRuntime {
             signal.throwIfAborted();
             const resultText = JSON.stringify(result.value) ?? '';
             sink.tool({ name: tool.name, phase: 'finished', detail: resultText.slice(0, 1800), action: result.action });
-            return { success: true, contentItems: [{ type: 'inputText', text: resultText }] };
+            return { success: true, contentItems: [{ type: 'inputText', text: resultText },
+              ...(result.image ? [{ type: 'inputImage', imageUrl: `data:${result.image.mimeType};base64,${result.image.data}` }] : [])] };
           } catch (error) {
             const message = error instanceof AppError ? error.message : '工作区工具执行失败。';
             sink.tool({ name: tool.name, phase: 'finished', detail: message });
