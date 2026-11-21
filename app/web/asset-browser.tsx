@@ -9,7 +9,7 @@ import { ShortcutSection } from './directory-shortcuts.tsx';
 import type { DirectoryShortcuts } from './directory-shortcuts.tsx';
 import { ColorFilter, toRgb } from './color-filter.tsx';
 import { MediaThumbnail } from './media-thumbnail.tsx';
-import { useSearchResultCount } from './semantic-search.tsx';
+import { SearchEdgePulse, useSearchResultCount } from './semantic-search.tsx';
 import { Icon, PanelResize, ToolPopover } from './workspace-chrome.tsx';
 import type { IconName } from './workspace-chrome.tsx';
 
@@ -651,7 +651,7 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
   }
 
   return <>
-    <div className="library-search-pulse" data-searching={searching || undefined} aria-hidden="true" />
+    <SearchEdgePulse className="library-search-pulse" searching={searching} />
     <div className="asset-scroll" ref={scrollRef} data-search-results={searchRevealKey !== undefined || undefined}
       style={{ '--thumb': thumb + 'px' } as CSSProperties} onClick={clearOnBackground}
       onContextMenu={event => onContext(event, { folder: folder ?? '', background: true })} onKeyDown={event => {

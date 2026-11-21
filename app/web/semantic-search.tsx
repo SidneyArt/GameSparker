@@ -69,6 +69,12 @@ export function useSearchResultCount(total: number, key?: symbol) {
   return count;
 }
 
+export function SearchEdgePulse({ className, searching }: { className: string; searching?: boolean }) {
+  return <span className={className} data-searching={searching || undefined} aria-hidden="true">
+    <span className="search-edge-track" />
+  </span>;
+}
+
 export function SearchControls({ value, onValue, onClear, semantic, onToggle, accuracy, onAccuracy, image, onImage, inputRef, searching }: {
   value: string; onValue(value: string): void; onClear(): void; semantic: boolean; onToggle(): void;
   accuracy: number; onAccuracy(value: number): void;
@@ -130,7 +136,7 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
         onPointerLeave={() => setHoverPulse(false)} onPointerDown={() => setHoverPulse(false)}
         onClick={() => { request.current++; setHoverPulse(false); onToggle(); }}>
         <Icon name="semantic" /><span className="semantic-toggle-label">AI 模式</span>
-        {hoverPulse && <span className="search-edge-pulse search-edge-hover" aria-hidden="true" />}
+        {hoverPulse && <SearchEdgePulse className="search-edge-pulse search-edge-hover" />}
       </button>
       {semantic && <button type="button" className="search-image-pick" title="添加参考图" aria-label="添加参考图"
         onClick={() => picker.current?.click()}><Icon name="plus" /></button>}
@@ -167,8 +173,8 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
           </label>}
         </ToolPopover>
       </div>}
-      {semantic && <span className="search-edge-pulse search-edge-activation" aria-hidden="true" />}
-      <span className="search-edge-pulse search-edge-progress" aria-hidden="true" />
+      {semantic && <SearchEdgePulse className="search-edge-pulse search-edge-activation" />}
+      <SearchEdgePulse className="search-edge-pulse search-edge-progress" />
     </div>
     <input type="file" ref={picker} accept="image/png,image/jpeg,image/webp" hidden onChange={event => { select(event.target.files?.[0]); event.target.value = ''; }} />
     {dragging && <span className="search-drop-hint" aria-hidden="true">松开图片以搜索相似资源</span>}
