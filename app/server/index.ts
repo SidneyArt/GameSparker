@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import Fastify from 'fastify';
+import { sendHtmlPreview } from './html-preview.ts';
 import type { FastifyRequest } from 'fastify';
 import staticFiles from '@fastify/static';
 import sharp from 'sharp';
@@ -17,13 +18,13 @@ import { AgentSettings } from './agent-settings.ts';
 import { hostModelSettings } from './host-model-settings.ts';
 import { describeBuiltinModels, remoteAgentCapabilities, remoteAgentDestination, hostAgentDestination } from './agent-host.ts';
 import { asepriteImage, asepriteInfo } from './aseprite.ts';
-import { maxDeliveryAssets, maxPackageInputBytes, planAssetPackage, readAssetPackage } from './asset-package.ts';
 import { AppError, readConfig } from './config.ts';
 import { openDatabase, transaction } from './database.ts';
-import { createDelivery, deliveryFor, deliveryZip, godotVersion, listDeliveries, verifyDelivery } from './delivery.ts';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { FileObjects, maxImageBytes } from './files.ts';
 import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-task.ts';
-import { addComment, commentsFor, createProject, folderPath, gallery, identifier, importAssetPackage, loadVersion, projectsFor,
+import { addComment, commentsFor, createProject, folderPath, gallery, identifier, loadVersion, projectsFor, publishDraft,
   recordFolders, refreshHostCatalog, regionSchema, replaceTags, saveAsset, saveImage, setAssetTag, updateAsset, updateProjectSettings, versionsFor } from './library.ts';
 import { readByteRange, videoPoster } from './media.ts';
 import { trimMedia } from './media-trim.ts';
@@ -32,14 +33,13 @@ import { isPngModelView, modelCover, normalizeModelView } from './model-previews
 import { checkModel, classify } from './model.ts';
 import { projectLocation, projectSettingsUpdate } from './project-location.ts';
 import { hostDirectoryOperation, probeHostDirectory, readHostVersion } from './host-directory.ts';
-import { listReviews, publishVersion, reviewAction } from './reviews.ts';
 import type { SemanticModel } from './semantic-search.ts';
 import { remoteEmbeddings } from './host-model-runtime.ts';
 import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
-import { trialPackageBytes, trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectUsesVersions, reasoningLevels } from '../shared/contracts.ts';
+import { trialStatus, trialUploadBytes } from './trial-budget.ts';
+import { exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, reasoningLevels } from '../shared/contracts.ts';
 import type { AgentProgress, AgentRun, Capabilities, Capability, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 
@@ -72,7 +72,7 @@ if (config.trial) limitTrialTransfers(app);
 app.addHook('onSend', async (request, reply) => {
   reply.header('X-Content-Type-Options', 'nosniff');
   reply.header('Referrer-Policy', 'same-origin');
-  reply.header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'");
+  if (!reply.hasHeader('Content-Security-Policy')) reply.header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'");
   const route = request.routeOptions.url;
   if (route?.startsWith('/api/agent-settings') || (config.trial && route?.startsWith('/api/'))) reply.header('Cache-Control', 'private, no-store');
 });
@@ -86,11 +86,9 @@ app.setErrorHandler((error, _request, reply) => {
   return reply.code(500).send({ error: '服务未能完成操作，请稍后重试。' });
 });
 const uploadLimit = config.trial ? trialUploadBytes : maxImageBytes;
-const packageLimit = config.trial ? trialPackageBytes + 256 * 1024 : maxPackageInputBytes;
 app.addContentTypeParser(['image/png', 'image/jpeg', 'image/webp', 'application/octet-stream'], {
   parseAs: 'buffer', bodyLimit: uploadLimit,
 }, (_request, body, done) => done(null, body));
-app.addContentTypeParser('application/zip', { parseAs: 'buffer', bodyLimit: packageLimit }, (_request, body, done) => done(null, body));
 
 async function project(request: FastifyRequest, role?: Role) {
   const projectId = z.object({ projectId: identifier }).parse(request.params).projectId;
@@ -125,6 +123,12 @@ app.put('/api/onboarding', async request => {
   return setup;
 });
 
+async function godotVersion() {
+  if (!config.godotBin) return null;
+  const { stdout } = await promisify(execFile)(config.godotBin, ['--headless', '--version'], { timeout: 5000, windowsHide: true });
+  return stdout.trim();
+}
+
 let capabilities: { until: number; value: Promise<Capabilities> } | undefined;
 function checkCapabilities() {
   if (capabilities && capabilities.until > Date.now()) return capabilities.value;
@@ -148,7 +152,7 @@ function checkCapabilities() {
     agentSettings.load().then(() => describeBuiltinModels(agentSettings)),
     codex,
     check(vision && (() => checkModel(vision)), '图像标签模型可用', '图像标签模型未就绪', vision?.model),
-    check(() => godotVersion(config), 'Godot 可以执行导入验证', '尚未找到可用的 Godot'),
+    check(godotVersion, 'Godot 可以执行导入验证', '尚未找到可用的 Godot'),
     localImage,
   ]).then(([builtin, codex, vision, godot, localImage]) => {
     const status = (runner: 'pi' | 'pi-local') => {
@@ -338,7 +342,7 @@ app.post('/api/projects/:projectId/semantic-search', { bodyLimit: maxSearchImage
   if (!model) throw new AppError(503, '执行主机尚未配置语义搜索模型。');
   const runtime = destination ? remoteEmbeddings(agents.remoteAgents, destination, model) : localEmbeddings(model, agentSettings.model('pi-local'));
   const input = z.object({ text: text(1500).optional(), image: z.string().min(1).max(Math.ceil(maxSearchImageBytes / 3) * 4).optional(),
-    kind: z.enum(['all', 'image', 'video', 'audio', 'model', 'markdown']).default('all'), folder: folderPath.optional(),
+    kind: z.enum(['all', 'image', 'video', 'audio', 'model', 'markdown', 'html']).default('all'), folder: folderPath.optional(),
     assetIds: z.array(identifier).optional(), retryFailed: z.boolean().optional(),
   }).refine(value => value.text || value.image, '请输入搜索描述或添加图片。').parse(request.body);
   const image = input.image && Buffer.from(input.image, 'base64');
@@ -351,18 +355,6 @@ app.post('/api/projects/:projectId/semantic-search', { bodyLimit: maxSearchImage
   return semanticSearch.search(runtime, candidates, {
     text: input.text, image: image || undefined, kind: input.kind, retryFailed: input.retryFailed,
   });
-});
-app.get('/api/projects/:projectId/members', async request => {
-  const { id } = await project(request);
-  return (await db.query('SELECT login,role FROM project_members WHERE project_id=$1 ORDER BY role,login', [id])).rows;
-});
-app.post('/api/projects/:projectId/members', async request => {
-  if (config.trial) throw new AppError(403, '请通过试用评审邀请添加评审人。');
-  const { id } = await project(request, 'owner');
-  const { login } = z.object({ login: text(160) }).parse(request.body);
-  if (login === request.login) throw new AppError(400, '请填写另一个 Tailscale 账号名。');
-  await db.query("INSERT INTO project_members(project_id,login,role) VALUES ($1,$2,'reviewer') ON CONFLICT DO NOTHING", [id, login]);
-  return { login, role: 'reviewer' };
 });
 app.post('/api/projects/:projectId/folders', async request => {
   const { id, location } = await project(request, 'owner');
@@ -414,6 +406,12 @@ app.post(versionPath + '/trim', async (request, reply) => {
   return reply.code(201).send(await saveAsset(db, files, { projectId: id, actor: request.login, operationId,
     filename: version.filename, folder: '', bytes, base, note }));
 });
+app.get(versionPath + '/html-preview', async (request, reply) => {
+  const { id } = await project(request);
+  const { version } = await loadVersion(db, id, reference.parse(request.params));
+  if (version.mime !== 'text/html') throw new AppError(415, '浏览器页仅支持 HTML 资源。');
+  return sendHtmlPreview(reply, await files.read(version.sha256, version.id));
+});
 app.get(versionPath + '/file', async (request, reply) => {
   const { id } = await project(request);
   const { version } = await loadVersion(db, id, reference.parse(request.params));
@@ -421,7 +419,7 @@ app.get(versionPath + '/file', async (request, reply) => {
   const kind = mediaKind(version.mime);
   reply.type(kind === 'markdown' ? version.mime + '; charset=utf-8' : version.mime)
     .header('Cache-Control', 'private, no-store').header('ETag', `"${version.sha256}"`);
-  if (query.download) reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(version.filename)}`);
+  if (query.download || kind === 'html') reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(version.filename)}`);
   const hostBytes = await files.hostBytes(version.sha256,version.id);
   if (kind === 'audio' || kind === 'video') {
     reply.header('Accept-Ranges', 'bytes');
@@ -511,7 +509,14 @@ app.get(versionPath + '/palette', async request => {
   return [...cells.values()].sort((a, b) => b.n - a.n).slice(0, 5)
     .map(cell => '#' + cell.sums.map(sum => Math.round(sum / cell.n).toString(16).padStart(2, '0')).join(''));
 });
-app.post(versionPath + '/publish', async request => publishVersion(db, (await project(request, 'owner')).id, request.login, reference.parse(request.params)));
+app.post(versionPath + '/publish', async request => {
+  const projectId = idParam(request, 'projectId');
+  const ref = reference.parse(request.params);
+  return transaction(db, async client => {
+    await publishDraft(client, projectId, request.login, ref);
+    return loadVersion(client, projectId, ref);
+  });
+});
 app.post(versionPath + '/restore', async request => {
   const { id } = await project(request, 'owner');
   const selected = reference.parse(request.params);
@@ -566,14 +571,6 @@ app.patch(versionPath + '/comments/:commentId', async request => {
     [ref.versionId, idParam(request, 'commentId'), resolved, access.role === 'owner', request.login]);
   if (!result.rowCount) throw new AppError(404, '找不到可编辑的批注。');
   return { saved: true };
-});
-
-app.get('/api/projects/:projectId/reviews', async request => listReviews(db, (await project(request)).id, request.login));
-app.post(versionPath + '/review', async request => {
-  const access = await project(request);
-  const { action, note, reviewer } = z.object({ action: z.enum(['pending', 'changes', 'approved']), note: text(4000), reviewer: text(160).optional() }).parse(request.body);
-  if (!projectUsesVersions(access) && access.location?.host.kind !== 'local') await refreshHostCatalog(db, access.id);
-  return { saved: true, ...await reviewAction(db, access.id, request.login, reference.parse(request.params), action, note, reviewer) };
 });
 
 const conversations = '/api/projects/:projectId/conversations';
@@ -688,6 +685,16 @@ app.get(runPath + '/candidate', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
   return reply.type('image/png').header('Cache-Control', 'private, no-store').send(await agents.readCandidate(run));
 });
+app.get(runPath + '/html-game', async (request, reply) => {
+  const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
+  return sendHtmlPreview(reply, await agents.readGame(run));
+});
+app.post(runPath + '/html-game/save', async request => {
+  const { id } = await project(request, 'owner');
+  const run = await getRun(db, id, request.login, idParam(request, 'runId'));
+  const { folder, base } = z.object({ folder: folderPath, base: reference.optional() }).parse(request.body);
+  return agents.saveGame(run, id, request.login, folder, base);
+});
 app.get(runPath + '/original', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
   const { attempt } = z.object({ attempt: z.coerce.number().int().min(1).max(maxImageAttempts).optional() }).parse(request.query);
@@ -700,39 +707,6 @@ app.post(runPath + '/save', async request => {
   const { folder, filename, base } = z.object({ folder: folderPath, filename: text(230), base: reference.optional() }).parse(request.body);
   return agents.saveCandidate(run, id, request.login, folder, filename, base);
 });
-
-const deliveriesPath = '/api/projects/:projectId/deliveries';
-const packagePath = '/api/projects/:projectId/import-package';
-const packageQuery = z.object({ folder: folderPath.default('imports') });
-function packageBody(request: FastifyRequest) {
-  if (!Buffer.isBuffer(request.body) || request.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/zip') {
-    throw new AppError(415, '请选择 GameSparker 交付 ZIP。');
-  }
-  return config.trial ? readAssetPackage(request.body, trialPackageBytes, trialUploadBytes) : readAssetPackage(request.body);
-}
-app.post(packagePath + '/check', { bodyLimit: packageLimit }, async request => {
-  const { id } = await project(request, 'owner');
-  const { folder } = packageQuery.parse(request.query);
-  return planAssetPackage(db, id, folder, await packageBody(request));
-});
-app.post(packagePath, { bodyLimit: packageLimit }, async (request, reply) => {
-  const { id, location } = await project(request, 'owner');
-  const { folder, operationId, confirmation } = packageQuery.extend({ operationId: identifier, confirmation: z.string().regex(/^[a-f0-9]{64}$/) }).parse(request.query);
-  return reply.code(201).send(await importAssetPackage(db, files, id, request.login, await packageBody(request), folder, operationId, confirmation, Boolean(config.vision || remoteAgentDestination(config, location))));
-});
-app.get(deliveriesPath, async request => listDeliveries(db, (await project(request)).id));
-app.post(deliveriesPath, async request => {
-  const access = await project(request, 'owner');
-  const { id, references } = z.object({ id: identifier, references: z.array(reference).min(1).max(maxDeliveryAssets) }).parse(request.body);
-  if (!projectUsesVersions(access) && access.location?.host.kind === 'ssh') await refreshHostCatalog(db, access.id);
-  return transaction(db, client => createDelivery(client, access.id, request.login, id, references));
-});
-app.get(deliveriesPath + '/:deliveryId/zip', async (request, reply) => {
-  const receipt = await deliveryFor(db, (await project(request)).id, idParam(request, 'deliveryId'));
-  return reply.type('application/zip').header('Content-Disposition', `attachment; filename="gamesparker-${receipt.id}.zip"`).send(await deliveryZip(files, receipt));
-});
-app.post(deliveriesPath + '/:deliveryId/verify', async request => verifyDelivery(db, files, config,
-  (await project(request, 'owner')).id, idParam(request, 'deliveryId')));
 
 if (config.trial) trialRoutes(app, db, files, config);
 await app.register(staticFiles, { root: fileURLToPath(new URL('../dist/', import.meta.url)) });

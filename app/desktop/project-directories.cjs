@@ -78,7 +78,8 @@ async function localSvn(args, directory) {
     const { stdout } = await exec(binary, [command, '--non-interactive', '--no-auth-cache', ...options], {
       cwd: directory, encoding: 'buffer', windowsHide: true, timeout: 120_000, maxBuffer: 2 * 1024 * 1024,
     });
-    const output = decoder.decode(stdout).trim();
+    const decoded = decoder.decode(stdout);
+    const output = command === 'status' ? decoded.replace(/[\r\n]+$/, '') : decoded.trim();
     return output.length <= 65_536 ? output : output.slice(0, 65_536) + '\n…';
   } catch (error) {
     if (error.killed) throw new Error('SVN 操作超时，请查看工作副本状态后重试。');

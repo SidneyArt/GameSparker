@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { extname } from 'node:path';
 import { promisify } from 'node:util';
-import { asepriteMime, maxMarkdownBytes, mediaFormats } from '../shared/media.ts';
+import { asepriteMime, maxHtmlBytes, maxMarkdownBytes, mediaFormats } from '../shared/media.ts';
 import { asepriteInfo } from './aseprite.ts';
 import { AppError } from './config.ts';
 import { inspectImage, maxImageBytes, sha256 } from './files.ts';
@@ -76,6 +76,7 @@ function validMedia(bytes: Buffer, mime: string) {
     case 'audio/mp4':
     case 'video/mp4': return starts('ftyp', 4);
     case 'video/webm': return starts('\x1a\x45\xdf\xa3') && bytes.toString('latin1', 0, 4096).includes('webm');
+    case 'text/html': return bytes.length > 0 && !new TextDecoder('utf-8', { fatal: true }).decode(bytes).includes('\x00');
     case 'text/markdown': return !new TextDecoder('utf-8', { fatal: true }).decode(bytes).includes('\x00');
     default: return false;
   }
@@ -91,7 +92,7 @@ export async function inspectMedia(bytes: Buffer, filename: string): Promise<Fil
   }
   if (!format || format[0] === 'image') return inspectImage(bytes);
   const [, mime, label] = format;
-  const maximum = mime === 'text/markdown' ? maxMarkdownBytes : maxImageBytes;
+  const maximum = mime === 'text/html' ? maxHtmlBytes : mime === 'text/markdown' ? maxMarkdownBytes : maxImageBytes;
   if (bytes.length > maximum) throw new AppError(413, `单个 ${label} 文件上限为 ${maximum / 1024 ** 2} MiB。`);
   try {
     if (validMedia(bytes, mime)) return { sha256: sha256(bytes), bytes: bytes.length, mime, width: 0, height: 0, alpha: false };

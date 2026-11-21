@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import type { FastifyReply } from 'fastify';
-import type { Role, TrialStatus } from '../shared/contracts.ts';
+import type { TrialStatus } from '../shared/contracts.ts';
 import type { Config } from './config.ts';
 import type { Executor } from './database.ts';
 import { sha256 } from './files.ts';
@@ -14,13 +14,13 @@ export interface TrialSession {
   id: string;
   projectId: string | null;
   state: TrialStatus['state'];
-  role: Role;
+  role: 'owner';
   expiresAt: Date;
   exportUntil: Date;
 }
 
-export function trialKey(config: Config, scope: 'owner' | 'reviewer', value: string) {
-  return createHmac('sha256', config.trial!.secret).update(scope + ':' + value).digest('hex');
+export function trialKey(config: Config, value: string) {
+  return createHmac('sha256', config.trial!.secret).update('owner:' + value).digest('hex');
 }
 
 export async function readTrialSession(db: Executor, header: string | undefined) {
@@ -29,9 +29,9 @@ export async function readTrialSession(db: Executor, header: string | undefined)
   return (await db.query<TrialSession>(`SELECT id,project_id AS "projectId",
     CASE WHEN export_until<=clock_timestamp() AND status IN ('active','expired_readonly') THEN 'cleanup_pending'
          WHEN status='active' AND expires_at<=clock_timestamp() THEN 'expired_readonly' ELSE status END AS state,
-    CASE WHEN owner_key=$1 THEN 'owner' ELSE 'reviewer' END AS role,
+    'owner' AS role,
     expires_at AS "expiresAt",export_until AS "exportUntil"
-    FROM trial_workspaces WHERE owner_key=$1 OR reviewer_key=$1`, [sha256(key)])).rows[0] ?? null;
+    FROM trial_workspaces WHERE owner_key=$1`, [sha256(key)])).rows[0] ?? null;
 }
 
 export function trialCookie(config: Config, reply: FastifyReply, key: string, until: Date) {

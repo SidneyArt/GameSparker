@@ -7,10 +7,11 @@ export const mediaFormats = {
   opus: ['audio', 'audio/ogg', 'OGG'], flac: ['audio', 'audio/flac', 'FLAC'], m4a: ['audio', 'audio/mp4', 'M4A'],
   mp4: ['video', 'video/mp4', 'MP4'], webm: ['video', 'video/webm', 'WebM'],
   md: ['markdown', 'text/markdown', 'Markdown'], markdown: ['markdown', 'text/markdown', 'Markdown'],
+  html: ['html', 'text/html', 'HTML'], htm: ['html', 'text/html', 'HTML'],
 } as const;
 
 export type MediaKind = (typeof mediaFormats)[keyof typeof mediaFormats][0];
-export const mediaLabels: Record<MediaKind, string> = { image: '图片', model: '3D 模型', audio: '音频', video: '视频', markdown: 'Markdown' };
+export const mediaLabels: Record<MediaKind, string> = { image: '图片', model: '3D 模型', audio: '音频', video: '视频', markdown: 'Markdown', html: 'HTML' };
 export const mediaAccept = Object.keys(mediaFormats).map(ext => '.' + ext).join(',');
 export function formatForFilename(filename: string) {
   const extension = filename.trim().split('.').pop()?.toLowerCase() ?? '';
@@ -22,6 +23,7 @@ export const mediaKind = (mime: string): MediaKind | undefined => Object.hasOwn(
 export const asepriteMime = mediaFormats.aseprite[1];
 export const imageMimes = Object.entries(kinds).filter(([mime, kind]) => kind === 'image' && mime !== asepriteMime).map(([mime]) => mime);
 export const maxMarkdownBytes = 2 * 1024 ** 2;
+export const maxHtmlBytes = 4 * 1024 ** 2;
 export const maxMarkdownQuoteChars = 6_000;
 export const maxSearchImageBytes = 4 * 1024 ** 2;
 export const hasMinimumClipDuration = (start: number, end: number) => end - start + 1e-7 >= .05;

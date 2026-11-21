@@ -10,6 +10,8 @@ import type { AgentConnectionInput, AgentConnections, BuiltinRunner, Runner } fr
 import type { BuiltinCatalog, BuiltinCatalogInput, BuiltinProviderInput } from '../shared/builtin-models.ts';
 import { AppError } from './config.ts';
 import type { Config, ModelConfig } from './config.ts';
+import { mediaPresets, mediaProviderIds, availableProviders } from '../shared/media-services.ts';
+import type { MediaCatalog, MediaUse, MediaProvider } from '../shared/media-services.ts';
 
 const endpoint = z.string().trim().min(1).max(1000);
 const key = z.string().trim().min(1).max(4096).regex(/^[\x21-\x7e]+$/).nullable().optional();
@@ -60,6 +62,10 @@ export const agentConnectionSchema = z.strictObject({ ...modelProbeSchema.shape,
 export const semanticConnectionSchema = z.object({ url: endpoint, model: z.string().trim().min(1).max(240), audioUrl: endpoint.optional() });
 export const visionConnectionSchema = modelProbeSchema.extend({ model: z.string().trim().min(1).max(240) });
 export const imageConnectionSchema = z.object({ url: z.string().trim().max(1000), codex: z.boolean() });
+export const mediaUseSchema = z.enum(['video', 'model3d', 'speech', 'sound', 'music']);
+export const mediaProviderSchema = z.enum(mediaProviderIds);
+export const generatorSchema = z.strictObject({ url: endpoint, key, enabled: z.boolean(), voice: z.string().trim().max(140),
+  models: z.partialRecord(mediaUseSchema, z.string().trim().min(1).max(240)) });
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -85,6 +91,8 @@ const savedSchema = z.object({
   builtin: z.preprocess(upgradeStoredCatalog, builtinCatalogSchema).optional(),
   pi: storedConnection, 'pi-local': storedConnection, semantic: semanticConnectionSchema.optional(),
   vision: visionConnectionSchema.optional(), image: imageConnectionSchema.optional(),
+  generators: z.partialRecord(mediaProviderSchema, generatorSchema).optional(),
+  mediaDefaults: z.partialRecord(mediaUseSchema, mediaProviderSchema).optional(),
   disabledProviders: z.array(z.enum(['pi', 'pi-local', 'codex'])).max(3).optional(),
 });
 type Saved = z.infer<typeof savedSchema>;
@@ -344,6 +352,57 @@ export class AgentSettings {
     };
   }
 
+  mediaCatalog(): MediaCatalog {
+    const providers: MediaCatalog['providers'] = {};
+    if (!this.config.trial) for (const id of mediaProviderIds) {
+      const entry = this.saved.generators?.[id];
+      if (!entry) continue;
+      const { key: secret, ...fields } = entry;
+      providers[id] = { ...fields, hasKey: Boolean(secret) };
+    }
+    return { providers, defaults: this.saved.mediaDefaults ?? {} };
+  }
+
+  changeGenerator(id: MediaProvider, input: z.infer<typeof generatorSchema> | null) {
+    return this.update(saved => {
+      const entries = { ...saved.generators };
+      if (input) {
+        const url = normalizeUrl(this.config.localOnly ? 'pi-local' : 'pi', input.url);
+        const previous = entries[id];
+        const secret = input.key === undefined && previous?.url === url ? previous.key : input.key;
+        if (!secret || !Object.keys(input.models).length) throw new AppError(400, '请填写 API 密钥和至少一个模型 ID。');
+        if (Object.keys(input.models).some(use => !Object.hasOwn(mediaPresets[id].models, use))) throw new AppError(400, '供应商不支持该用途。');
+        entries[id] = { ...input, url, key: secret };
+      } else delete entries[id];
+      saved.generators = entries;
+      const defaults = { ...saved.mediaDefaults };
+      for (const use of mediaUseSchema.options) {
+        if (defaults[use] === id && (!entries[id]?.enabled || !entries[id]?.models[use])) delete defaults[use];
+      }
+      saved.mediaDefaults = defaults;
+    }).then(() => this.mediaCatalog());
+  }
+
+  changeMediaDefault(use: MediaUse, id: MediaProvider | null) {
+    return this.update(saved => {
+      if (id && !availableProviders(this.mediaCatalog(), use).includes(id)) throw new AppError(400, '请先配置并启用对应模型。');
+      const next = { ...saved.mediaDefaults };
+      if (id) next[use] = id;
+      else delete next[use];
+      saved.mediaDefaults = next;
+    }).then(() => this.mediaCatalog());
+  }
+
+  generationConnection(use: MediaUse) {
+    const catalog = this.mediaCatalog();
+    const id = catalog.defaults[use] ?? availableProviders(catalog, use)[0];
+    const entry = id && this.saved.generators?.[id];
+    const model = entry?.models[use];
+    if (!id || !model || !entry?.enabled || !entry.key) throw new AppError(409, '请先为该用途配置并启用服务模型。');
+    if (this.config.localOnly && !isLoopback(entry.url)) throw new AppError(403, '当前主机仅允许本机模型。');
+    return { id, model, url: entry.url, key: entry.key, voice: entry.voice };
+  }
+
   changeVision(input: z.infer<typeof visionConnectionSchema> | null) {
     return this.update(saved => {
       if (!input) { delete saved.vision; return; }
@@ -393,7 +452,7 @@ export class AgentSettings {
         const extra = provider.models.filter(model => model.id !== runner);
         if (extra.length && replacement && (normalizeUrl('pi', replacement.url) !== normalizeUrl('pi', provider.url)
           || (replacement.api ?? defaultApi) !== (provider.api ?? defaultApi) || JSON.stringify(replacement.retry) !== JSON.stringify(provider.retry))) {
-          throw new AppError(409, '此接口下有多个模型，请在内置 Agent 设置中编辑提供商。');
+          throw new AppError(409, '此接口下有多个模型，请在GameSparker Agent 设置中编辑提供商。');
         }
         if (replacement) providers[index] = { ...replacement, name: provider.name, enabled: provider.enabled, models: [...replacement.models, ...extra] };
         else if (extra.length) providers[index] = { ...provider, models: extra };

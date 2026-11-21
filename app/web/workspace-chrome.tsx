@@ -4,6 +4,8 @@ import { flushSync } from 'react-dom';
 
 // Shared with the icon language in prototype/src/artwork.js.
 const paths = {
+  globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M3 12h18 M12 3c-5 5-5 13 0 18 5-5 5-13 0-18z',
+  bell: 'M5 16.5h14l-2-3V9a5 5 0 0 0-10 0v4.5z M10 20a2.4 2.4 0 0 0 4 0 M12 2v2',
   image: 'M3 3h18v18H3z M3 17l5-6 4 4 4-7 5 9 M8 7h.01',
   camera: 'M3 7h4l2-3h6l2 3h4v13H3z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
   ruler: 'm3 15 12-12 6 6L9 21z M12 6l3 3 M9 9l2 2 M6 12l3 3',
@@ -119,20 +121,21 @@ export function ToolPopover({ label, title, icon, selected, placement = 'below',
   </div>;
 }
 
-const panelNames = { agent: '调整 Agent 宽度', directory: '调整 目录 宽度', details: '调整 详情 宽度', 'folder-favorites': '调整文件夹收藏高度' };
-const panelIds = { agent: 'agent-panel', directory: 'asset-directory', details: 'workspace-inspector', 'folder-favorites': 'directory-favorites' };
+const panelNames = { agent: '调整 Agent 宽度', directory: '调整 目录 宽度', details: '调整 详情 宽度', 'folder-favorites': '调整收藏文件夹高度', shortcuts: '调整快捷入口高度' };
+const panelIds = { agent: 'agent-panel', directory: 'asset-directory', details: 'workspace-inspector', 'folder-favorites': 'directory-favorites', shortcuts: 'directory-shortcuts' };
 
-export function PanelResize({ side, size, min, max, commit, collapse }: {
+export function PanelResize({ side, size, min, max, commit, collapse, toggle }: {
   side: keyof typeof panelNames;
   size: number;
   min: number;
   max: number;
   commit(size: number): void;
   collapse?(): void;
+  toggle?(): void;
 }) {
-  const pointer = useRef<{ id: number; start: number; size: number; next: number; layout: HTMLElement; frame?: number } | null>(null);
+  const pointer = useRef<{ id: number; start: number; size: number; next: number; moved: boolean; layout: HTMLElement; frame?: number } | null>(null);
   const clamp = (value: number) => Math.max(min, Math.min(max, value));
-  const horizontal = side === 'folder-favorites';
+  const horizontal = side === 'folder-favorites' || side === 'shortcuts';
   const direction = side === 'details' || horizontal ? -1 : 1;
   const cssSize = horizontal ? '--live-panel-height' : '--live-panel-width';
   const coordinate = (event: { clientX: number; clientY: number }) => horizontal ? event.clientY : event.clientX;
@@ -151,18 +154,20 @@ export function PanelResize({ side, size, min, max, commit, collapse }: {
   }
   return <div className={'panel-resizer resizer-' + side} role="separator" tabIndex={0} aria-orientation={horizontal ? 'horizontal' : 'vertical'}
     aria-label={panelNames[side]} aria-controls={panelIds[side]} aria-valuenow={size} aria-valuemin={min} aria-valuemax={max}
-    title={horizontal ? '拖动调整高度 · 双击恢复默认' : collapse ? '拖动调整目录宽度' : '拖动调整宽度 · 双击恢复默认'}
+    title={toggle ? '拖动调整高度 · 点击折叠或展开' : collapse ? '拖动调整目录宽度' : '拖动调整宽度 · 双击恢复默认'}
     onPointerDown={event => {
       if (event.button !== 0 || !event.isPrimary || pointer.current) return;
       const layout = event.currentTarget.closest<HTMLElement>(horizontal ? '.directory-content' : side === 'agent' ? '.workspace' : '.studio-workspace');
       if (!layout) return;
-      pointer.current = { id: event.pointerId, start: coordinate(event), size, next: size, layout };
+      pointer.current = { id: event.pointerId, start: coordinate(event), size, next: size, moved: false, layout };
       layout.style.setProperty(cssSize, size + 'px');
       layout.classList.add('sizing-' + side);
       event.currentTarget.setPointerCapture(event.pointerId);
     }} onPointerMove={event => {
       const drag = pointer.current;
       if (drag?.id !== event.pointerId) return;
+      if (toggle && !drag.moved && Math.abs(coordinate(event) - drag.start) < 4) return;
+      drag.moved = true;
       drag.next = targetSize(coordinate(event), drag);
       if (drag.frame !== undefined) return;
       drag.frame = requestAnimationFrame(() => {
@@ -174,13 +179,15 @@ export function PanelResize({ side, size, min, max, commit, collapse }: {
       if (drag?.id !== event.pointerId) return;
       const next = targetSize(coordinate(event), drag);
       try {
-        if (!next && collapse) flushSync(collapse);
+        if (toggle && !drag.moved && Math.abs(coordinate(event) - drag.start) < 4) flushSync(toggle);
+        else if (!next && collapse) flushSync(collapse);
         else if (next !== drag.size) flushSync(() => commit(next));
       } finally { cancel(); }
     }} onLostPointerCapture={event => { if (pointer.current?.id === event.pointerId) cancel(); }}
     onPointerCancel={event => { if (pointer.current?.id === event.pointerId) cancel(); }} onDoubleClick={() => {
-      if (!collapse) commit(0);
+      if (!collapse && !toggle) commit(0);
     }} onKeyDown={event => {
+      if (toggle && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); toggle(); return; }
       if (collapse && (event.key === 'Enter' || event.key === ' ' || (event.key === 'ArrowLeft' && size <= min))) {
         event.preventDefault(); collapse(); return;
       }

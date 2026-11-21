@@ -6,7 +6,7 @@ import { AppError } from './config.ts';
 import type { Config } from './config.ts';
 import type { Executor } from './database.ts';
 import type { Project, Role } from '../shared/contracts.ts';
-import { ownerLogin, readTrialSession, reviewerLogin } from './trial-auth.ts';
+import { ownerLogin, readTrialSession } from './trial-auth.ts';
 import type { TrialSession } from './trial-auth.ts';
 
 const exec = promisify(execFile);
@@ -37,8 +37,8 @@ export function protect(app: FastifyInstance, db: Executor, config: Config) {
       if (!route.startsWith('/api/')) return;
       const session = await readTrialSession(db, request.headers.cookie);
       request.trialSession = session;
-      if (session) request.login = session.role === 'owner' ? ownerLogin(session.id) : reviewerLogin(session.id);
-      if (route === '/api/bootstrap' || route === '/api/health' || route === '/api/trial/start' || route === '/api/trial/join') return;
+      if (session) request.login = ownerLogin(session.id);
+      if (route === '/api/bootstrap' || route === '/api/health' || route === '/api/trial/start') return;
       if (!session) throw new AppError(401, '请先开始试用。');
       if (!session.projectId || !['active', 'expired_readonly'].includes(session.state)) throw new AppError(410, '试用导出期限已结束。');
       if (session.state === 'expired_readonly' && !['GET', 'HEAD'].includes(request.method)) {
@@ -68,8 +68,8 @@ export function protect(app: FastifyInstance, db: Executor, config: Config) {
     }
     if (!login) throw new AppError(401, '请从已授权的 Tailscale 设备进入。');
     if (login !== config.owner) {
-      const member = await db.query('SELECT 1 FROM project_members WHERE login = $1 LIMIT 1', [login]);
-      if (!member.rowCount) throw new AppError(403, '该账号尚未被加入 GameSparker 项目。');
+      const member = await db.query("SELECT 1 FROM project_members WHERE login=$1 AND role='owner' LIMIT 1", [login]);
+      if (!member.rowCount) throw new AppError(403, '该账号没有可访问的个人工程。');
     }
     request.login = login;
   });
@@ -81,17 +81,13 @@ function validAdmin(request: FastifyRequest, config: Config) {
 }
 
 export async function requireProject(db: Executor, projectId: string, login: string, role?: Role): Promise<Project> {
-  const result = await db.query<Project>(`SELECT ${projectMemberFields}
-    FROM projects p JOIN project_members m ON m.project_id = p.id
-    WHERE p.id = $1 AND m.login = $2`, [projectId, login]);
+  const result = await db.query<Project>(`${ownedProjects} WHERE p.id=$1 AND m.login=$2`, [projectId, login]);
   const project = result.rows[0];
   if (!project) throw new AppError(404, '找不到该项目。');
   if (role && project.role !== role) throw new AppError(403, '当前角色没有此操作权限。');
   return project;
 }
 
-// Directory paths are private to owners. Reviewers only need the file workflow.
 export const projectVersionMode = `((p.location IS NULL AND NOT p.local_sample) OR NULLIF(p.location->>'svnUrl','') IS NOT NULL) AS "usesVersions"`;
-export const projectMemberFields = `p.id, p.name, p.tutorial, m.role, p.created_at AS "createdAt",
-  CASE WHEN m.role='owner' THEN p.location END AS location,
-  ${projectVersionMode}`;
+export const ownedProjects = `SELECT p.id, p.name, p.tutorial, m.role, p.created_at AS "createdAt", p.location, ${projectVersionMode}
+  FROM projects p JOIN project_members m ON m.project_id=p.id AND m.role='owner'`;

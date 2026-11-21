@@ -10,6 +10,7 @@ import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { BuiltinCatalog } from '../shared/builtin-models.ts';
+import type { MediaCatalog, MediaJob } from '../shared/media-services.ts';
 import type { RemoteAgentDescription } from '../server/agent-host.ts';
 
 type Frame = { id?: string | number; requestId?: string | number; event?: string; value?: unknown; result?: unknown;
@@ -45,6 +46,10 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
 
   const requests: { path?: string; authorization?: string; body: { model: string; max_tokens?: number; reasoning_effort?: string; messages: { role: string; content: unknown }[] } }[] = [];
   const model = createServer(async (request, response) => {
+    if (request.url?.startsWith('/v1/sound-generation')) {
+      assert.equal(request.headers['xi-api-key'], 'remote-audio-key');
+      response.setHeader('content-type', 'audio/mpeg'); response.end('audio-fixture'); return;
+    }
     if (request.url?.endsWith('/health')) { response.end(JSON.stringify({ model: 'host-image', revision: 'fixture', device: 'cuda', modes: ['generate'] })); return; }
     if (request.url?.endsWith('/models')) { response.end(JSON.stringify({ data: [{ id: 'fixture-pi' }] })); return; }
     const chunks: Buffer[] = [];
@@ -166,6 +171,21 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   assert.deepEqual([services.vision.model, services.vision.hasKey, services.image.url, services.semantic.model],
     ['host-vision', true, url, 'host-embedding']);
   assert(!JSON.stringify(services).includes('host-vision-key'));
+  const generation = await ask<MediaCatalog>('configure-audio', 'settings', { verb: 'PUT', path: '/generation/providers/elevenlabs',
+    body: { url, enabled: true, models: { sound: 'test-sound' }, key: 'remote-audio-key', voice: '' } });
+  assert.equal(generation.providers.elevenlabs?.hasKey, true);
+  assert(!JSON.stringify(generation).includes('remote-audio-key'));
+  const jobId = randomUUID();
+  const submit = { verb: 'POST', path: '/media-jobs', body: { id: jobId, use: 'sound', prompt: 'fixture' } };
+  await ask('audio-test', 'settings', submit);
+  let job = await ask<MediaJob>('audio-test-retry', 'settings', submit);
+  for (let i = 0; i < 100 && job.state === 'running'; i++) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+    job = await ask<MediaJob>('audio-result-' + i, 'settings', { verb: 'GET', path: '/media-jobs/' + jobId });
+  }
+  assert.equal(job.state, 'done', job.message);
+  const chunk = await ask<{ data: string }>('audio-download', 'settings', { verb: 'GET', path: '/media-jobs/' + jobId + '/0' });
+  assert.equal(Buffer.from(chunk.data, 'base64').toString(), 'audio-fixture');
   const image = await ask<{ model: string; bytes: string }>('image', 'model', { op: 'image', mode: 'generate',
     backend: 'local', prompt: 'a game icon', reference: null });
   assert.equal(image.model, 'host-image');

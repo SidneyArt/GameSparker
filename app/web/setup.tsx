@@ -57,7 +57,7 @@ export function FirstRun({ setup, canCreate, hosts, hostVerified, manageHosts, s
           <h1>选择 Agent</h1>
           <p>选择默认 Agent，具体模型可在会话中切换。</p>
           <div className="provider-choices" role="group" aria-label="选择 Agent">
-            <button aria-pressed={runner !== 'codex'} onClick={() => setRunner('pi')}><Connection name="内置 Agent" status={caps?.pi} /></button>
+            <button aria-pressed={runner !== 'codex'} onClick={() => setRunner('pi')}><Connection name="GameSparker Agent" status={caps?.pi} /></button>
             <button aria-pressed={runner === 'codex'} disabled={caps?.codex.available === false} onClick={() => setRunner('codex')}><Connection name="Codex" status={caps?.codex} /></button>
           </div>
           <Connection name="导入图片时匹配标签" status={caps?.vision} />
@@ -69,7 +69,7 @@ export function FirstRun({ setup, canCreate, hosts, hostVerified, manageHosts, s
         </>}
         {setup.step === 'start' && <>
           <h1>选择起点</h1>
-          <p>可以先用林地营地示例熟悉素材引用、批注和 Godot 交付。</p>
+          <p>可以先用林地营地示例熟悉素材引用、批注和 Agent 创作。</p>
           {canCreate && <div className="start-choices">
             <button className="primary" disabled={busy} onClick={() => void open('sample')}>打开示例工程</button>
             <button disabled={busy} onClick={() => setMakingBlank(true)}>新建空白工程</button>

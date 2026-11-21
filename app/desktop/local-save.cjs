@@ -14,6 +14,7 @@ const assetExtensions = {
   'model/gltf-binary': ['.glb'], 'model/gltf+json': ['.gltf'], 'model/fbx': ['.fbx'], 'model/obj': ['.obj'], 'model/stl': ['.stl'],
   'audio/mpeg': ['.mp3'], 'audio/wav': ['.wav'], 'audio/ogg': ['.ogg', '.opus'], 'audio/flac': ['.flac'], 'audio/mp4': ['.m4a'],
   'video/mp4': ['.mp4'], 'video/webm': ['.webm'], 'text/markdown': ['.md', '.markdown'],
+  'text/html': ['.html', '.htm'],
 };
 const maxAssetBytes = 24 * 1024 * 1024;
 

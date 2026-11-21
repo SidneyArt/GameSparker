@@ -10,10 +10,33 @@ import { AgentStage, turnPrompt } from '../server/agent-stage.ts';
 import { FileObjects, inspectImage, resizePng } from '../server/files.ts';
 import { hasTransparentMargin, prepareIconPng } from '../server/icon.ts';
 import { inspectMedia } from '../server/media.ts';
+import { workspaceTools } from '../server/agent-tools.ts';
+import type pg from 'pg';
+import { formatForFilename } from '../shared/media.ts';
 import { iconTemplate } from '../shared/contracts.ts';
 import type { ReferenceSnapshot } from '../shared/contracts.ts';
 
 const image = () => sharp({ create: { width: 12, height: 8, channels: 3, background: '#c69e4d' } }).png().toBuffer();
+
+test('the game tool stages playable UTF-8 HTML and keeps the resource in its turn directory', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'gamesparker-html-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const stage = new AgentStage(root, []);
+  const owner = { query: async () => ({ rows: [{ role: 'owner' }] }) } as unknown as pg.Pool;
+  const tools = workspaceTools(owner, randomUUID(), 'tester', stage, AbortSignal.timeout(5000), false, false, async () => ({ found: false }));
+  const create = tools.find(tool => tool.name === 'create_html_game')!;
+  const html = '<!doctype html><html lang="zh"><title>计数游戏</title><button onclick="this.textContent=Number(this.textContent)+1">0</button></html>';
+  await create.execute({ filename: '点击.html', html });
+  const bytes = await readFile(join(root, 'game.html'));
+  const object = await inspectMedia(bytes, '点击.HTML');
+  assert.equal(bytes.toString(), html);
+  assert.equal(object.mime, 'text/html');
+  assert.equal(formatForFilename('点击.htm')?.[0], 'html');
+  assert.deepEqual(stage.htmlGame, { filename: '点击.html', sha256: object.sha256, bytes: bytes.length });
+  await assert.rejects(create.execute({ filename: '../outside.html', html }), /文件名/);
+  await assert.rejects(create.execute({ filename: 'broken.html', html: 'plain text' }), /HTML 文档/);
+  await assert.rejects(inspectMedia(Buffer.from([0xff]), 'broken.html'), /检查格式/);
+});
 
 test('external attachments keep their original bytes and only images reach the image input', async t => {
   const root = await mkdtemp(join(tmpdir(), 'gamesparker-attachments-'));

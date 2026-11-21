@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type pg from 'pg';
 import { maxAgentReferenceBytes, maxAgentReferences, projectUsesVersions } from '../shared/contracts.ts';
-import type { ReasoningLevel } from '../shared/contracts.ts';
+import type { HtmlGame, ReasoningLevel } from '../shared/contracts.ts';
 import { modelLevels } from '../shared/builtin-models.ts';
 import type { AgentRun, AgentTurnMetrics, Candidate, CandidateReference, CodexPreferences, Conversation, ConversationQuote, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
 import { imageMimes, mediaKind } from '../shared/media.ts';
@@ -17,7 +17,7 @@ import { AppError } from './config.ts';
 import type { Config, ModelConfig } from './config.ts';
 import type { Executor } from './database.ts';
 import { transaction } from './database.ts';
-import { loadVersion, projectAssetCount, refreshHostCatalog, saveImage, snapshotReferences } from './library.ts';
+import { loadVersion, projectAssetCount, refreshHostCatalog, saveAsset, saveImage, snapshotReferences } from './library.ts';
 import { originalImageName, sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
 import { AgentStage, conversationQuoteContext, markdownQuoteContext, stageSize, turnPrompt, workspaceInstructions } from './agent-stage.ts';
@@ -39,7 +39,7 @@ const localReferenceLimit = '所选模型每轮支持一张原图引用。';
 const conversationFields = 'id,title,runner,builtin_model AS "builtinModel",builtin_level AS "builtinLevel",codex_model AS "codexModel",codex_preferences AS "codexPreferences",draft,archived,updated_at AS "updatedAt"';
 const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.references_snapshot AS references,r.markdown_quote AS "markdownQuote",
   r.conversation_quotes AS "conversationQuotes",r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,r.builtin_model AS "builtinModel",r.builtin_level AS "builtinLevel",
-  r.answer,r.tools,r.candidate,r.error,r.metrics,r.created_at AS "createdAt",r.updated_at AS "updatedAt"`;
+  r.answer,r.tools,r.candidate,r.html_game AS "htmlGame",r.error,r.metrics,r.created_at AS "createdAt",r.updated_at AS "updatedAt"`;
 
 // Each fork pins an existing turn. A branch of a branch follows the same cutoffs
 // without copying files, run records, or messages that came after the selected turn.
@@ -413,6 +413,28 @@ export class AgentWorker {
     return bytes;
   }
 
+  async readGame(run: AgentRun) {
+    if (run.status !== 'succeeded' || !run.htmlGame) throw new AppError(404, '本轮没有可试玩的 HTML 游戏。');
+    const bytes = await readFile(join(this.directory(run.id), 'game.html'));
+    if (sha256(bytes) !== run.htmlGame.sha256) throw new AppError(409, '游戏文件已变更，请重新生成。');
+    return bytes;
+  }
+
+  async saveGame(run: AgentRun, projectId: string, actor: string, folder: string, base?: Reference) {
+    const bytes = await this.readGame(run);
+    const game = run.htmlGame!;
+    if (game.saved) return game.saved;
+    const previous = game.basedOn;
+    if (base && !(previous?.assetId === base.assetId && previous.versionId === base.versionId)
+      && !run.references.some(ref => !ref.external && ref.version.mime === 'text/html'
+      && ref.assetId === base.assetId && ref.versionId === base.versionId)) throw new AppError(400, '请选择本轮引用的 HTML 文件作为更新目标。');
+    const result = await saveAsset(this.db, this.files, { projectId, actor, folder, bytes, base,
+      operationId: sha256(Buffer.from('html-game:' + run.id)).slice(0, 32), filename: game.filename,
+      provenance: { runId: run.id }, preservePath: true });
+    await this.db.query("UPDATE agent_runs SET html_game=jsonb_set(html_game,'{saved}',$2::jsonb) WHERE id=$1", [run.id, JSON.stringify(result)]);
+    return result;
+  }
+
   async readOriginal(run: AgentRun, attempt?: number) {
     const generated = run.imageGeneration;
     const selected = attempt === undefined || attempt === generated?.attempt
@@ -471,6 +493,7 @@ export class AgentWorker {
     const charge = this.config.trial ? (kind: ModelCallKind) => chargeTrialModel(this.db, item.projectId, kind, item.id) : undefined;
     let status: 'succeeded' | 'failed' | 'cancelled' = 'succeeded', error: string | null = null;
     let candidate: Candidate | null = null, pending = Promise.resolve(), nextUpdateAt = 0, piSession: string | undefined;
+    let htmlGame: HtmlGame | undefined, gameSource: Reference | undefined;
     let revision: string | undefined;
     let checkpoint: RunCheckpoint | undefined, metrics: AgentTurnMetrics | undefined;
     let progressTimer: ReturnType<typeof setTimeout> | undefined;
@@ -531,7 +554,16 @@ export class AgentWorker {
         const transfer = history(handoff === -1 ? recent : recent.slice(0, handoff));
         const nativeImage = item.runner === 'codex' && (remote ? Boolean(remote.description.codexImage && remote.description.codex.available) : this.config.codexImage);
         const instructions = workspaceInstructions(canGenerate, nativeImage, true, versioned);
-        const tools = workspaceTools(this.db, item.projectId, item.login, stage, signal, canGenerate, versioned);
+        const tools = workspaceTools(this.db, item.projectId, item.login, stage, signal, canGenerate, versioned, async offset => {
+          const previous = (await this.db.query<AgentRun>(`${conversationHistory} SELECT ${runFields} ${visibleHistoryRuns}
+            WHERE r.state='succeeded' AND r.html_game IS NOT NULL ORDER BY r.created_at DESC,r.id DESC LIMIT 1`,
+          [item.projectId, item.login, item.conversationId])).rows[0];
+          if (!previous) return { found: false };
+          const source = (await this.readGame(previous)).toString('utf8');
+          gameSource = previous.htmlGame!.saved ?? previous.htmlGame!.basedOn;
+          const end = Math.min(offset + 8000, source.length);
+          return { filename: previous.htmlGame!.filename, html: source.slice(offset, end), nextOffset: end < source.length ? end : undefined };
+        });
         await refreshHostCatalog(this.db, item.projectId);
         const assetCount = await projectAssetCount(this.db, item.projectId);
         const referenceContext = await stage.attachmentContext() + conversationContext;
@@ -638,6 +670,8 @@ export class AgentWorker {
       const report = await stage.candidate();
       if (report) candidate = { ...report, fileUrl: `/api/projects/${item.projectId}/runs/${item.id}/candidate` };
       if (!candidate && await stage.hasOutput()) throw new AppError(422, '候选未通过本轮规格检查。请查看工具记录后重试。');
+      htmlGame = stage.htmlGame && { ...stage.htmlGame, basedOn: gameSource };
+      if (htmlGame && !output.answer) output.answer = 'HTML 游戏已生成，可以试玩。';
       if (!output.answer && !candidate) throw new Error('Agent finished without a reply or a verified candidate.');
     } catch (cause) {
       status = controller.signal.aborted ? 'cancelled' : 'failed';
@@ -658,8 +692,8 @@ export class AgentWorker {
               status = 'failed'; candidate = null; error = '试用存储不足，无法保存本轮会话。';
             }
           }
-          const finished = await db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,metrics=$7,checkpoint=$8,updated_at=now()
-            WHERE id=$1 AND state='running'`, [item.id, status, output.answer, JSON.stringify(output.tools), candidate, error, metrics, status === 'succeeded' ? checkpoint : null]);
+          const finished = await db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,metrics=$7,checkpoint=$8,html_game=$9,updated_at=now()
+            WHERE id=$1 AND state='running'`, [item.id, status, output.answer, JSON.stringify(output.tools), candidate, error, metrics, status === 'succeeded' ? checkpoint : null, status === 'succeeded' ? htmlGame : null]);
           if (finished.rowCount && status === 'succeeded' && piSession) {
             await db.query('UPDATE conversations SET pi_session=$2,pi_connection=$3 WHERE id=$1', [item.conversationId, piSession, revision]);
           }

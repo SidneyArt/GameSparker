@@ -5,9 +5,12 @@ import type { BuiltinCatalog } from '../shared/builtin-models.ts';
 import { BuiltinModelCatalog, saveBuiltinCatalog } from './builtin-model-catalog.tsx';
 import { AgentProviderLogo } from './agent-provider-logo.tsx';
 import { Icon } from './workspace-chrome.tsx';
+import { groupUses, mediaGroups, availableProviders } from '../shared/media-services.ts';
+import type { MediaCatalog } from '../shared/media-services.ts';
+import { GenerationSettings } from './generation-settings.tsx';
 
-const labels = { pi: '内置 Agent', codex: 'Codex' } as const;
-const mediaTabs = { vision: '图片识别与标签', image: '图像生成与编辑', semantic: '语义搜索' } as const;
+const labels = { pi: 'GameSparker Agent', codex: 'Codex' } as const;
+const mediaTabs = { vision: '图片识别与标签', image: '图像生成与编辑', ...mediaGroups, semantic: '语义搜索' } as const;
 type MediaTab = keyof typeof mediaTabs;
 export const effortNames: Record<string, string> = {
   off: '关闭', none: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高', ultra: '超高',
@@ -72,16 +75,21 @@ export function HostModelSettings({ hostId, section, onChanged }: {
   if (section === 'providers' ? !catalog : !services) return <small role="status">正在读取主机配置…</small>;
   return <div className="host-model-list">{rows.map(key => {
     const provider = key === 'pi' || key === 'codex';
+    const generator = key === 'video' || key === 'model3d' || key === 'audio';
     const active = key === 'pi' ? catalog?.enabled : key === 'codex' ? enabled.codex : false;
     const state = provider ? capabilities?.[key] : undefined;
     const serviceSummary = key === 'vision' ? services?.vision.model : key === 'semantic' ? services?.semantic?.model
-      : key === 'image' ? [services?.image.url && '主机图像服务', services?.image.codex && 'Codex Image'].filter(Boolean).join(' · ') : undefined;
+      : key === 'image' ? [services?.image.url && '主机图像服务', services?.image.codex && 'Codex Image'].filter(Boolean).join(' · ')
+      : generator && services?.generation ? groupUses[key].map(use => {
+        const id = services.generation!.defaults[use] ?? availableProviders(services.generation!, use)[0];
+        return id && services.generation!.providers[id]?.models[use];
+      }).filter(Boolean).join(' · ') : undefined;
     const count = key === 'pi' ? catalog?.providers.reduce((total, item) => total + item.models.length, 0) : state?.models?.length;
     const detail = provider ? count !== undefined ? count + ' 个模型' : state?.model : serviceSummary || '未配置';
     const open = expanded === key;
     return <section className="host-model-row" key={key}>
       <div className="host-model-heading"><button type="button" className="host-model-summary" aria-expanded={open} onClick={() => setExpanded(open ? undefined : key)}>
-        {provider ? <AgentProviderLogo runner={key} /> : <Icon name={key === 'semantic' ? 'semantic' : 'image'} />}
+        {provider ? <AgentProviderLogo runner={key} /> : <Icon name={key === 'semantic' ? 'semantic' : key === 'video' ? 'play' : key === 'model3d' ? 'box' : key === 'audio' ? 'music' : 'image'} />}
         <strong>{provider ? labels[key] : mediaTabs[key]}</strong>
         {provider && <small className="host-model-status" title={state?.detail}><i data-state={Boolean(active && state?.available)} />
           {!active ? '已停用' : state ? state.available ? '可用' : '未就绪' : probeFailed ? '未检测' : '检测中'}</small>}
@@ -93,6 +101,8 @@ export function HostModelSettings({ hostId, section, onChanged }: {
       {open && <div className="host-model-editor">
         {key === 'semantic' ? <SemanticConnection endpoint={endpoint} onChanged={changed} />
           : key === 'vision' || key === 'image' ? <MediaConnection endpoint={endpoint} kind={key} onChanged={changed} />
+          : generator ? services?.generation ? <GenerationSettings group={key} hostId={hostId} endpoint={endpoint} catalog={services.generation}
+            onSaved={next => setServices(value => value && { ...value, generation: next })} /> : <small>请更新该主机的 GameSparker 服务以配置生成模型。</small>
           : key === 'codex' ? <CodexLogin endpoint={endpoint} onChanged={changed} /> : catalog &&
           <BuiltinModelCatalog catalog={catalog} endpoint={endpoint} onSaved={next => {
             setCatalog(next); changed();
@@ -103,6 +113,7 @@ export function HostModelSettings({ hostId, section, onChanged }: {
 }
 
 interface MediaSettings {
+  generation?: MediaCatalog;
   vision: { url: string; model: string; hasKey: boolean };
   image: { url: string; codex: boolean };
 }

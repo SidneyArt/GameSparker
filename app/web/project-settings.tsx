@@ -5,17 +5,18 @@ import { desktop } from './desktop.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './project-create.css';
 
-export function ProjectSettingsDialog({ project, hostName, openAgentSettings, close, saved }: {
-  project: Project; hostName: string; openAgentSettings?(): void; close(): void; saved(project: Project): void;
+export function ProjectSettingsDialog({ project, hostName, connectSvn, openAgentSettings, close, saved }: {
+  project: Project; hostName: string; connectSvn?: boolean; openAgentSettings?(): void; close(): void; saved(project: Project): void;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
+  const urlField = useRef<HTMLInputElement>(null);
   const saving = useRef(false);
   const [name, setName] = useState(project.name);
-  const [useSvn, setUseSvn] = useState(Boolean(project.location?.svnUrl));
+  const [useSvn, setUseSvn] = useState(Boolean(project.location?.svnUrl || connectSvn));
   const [svnUrl, setSvnUrl] = useState(project.location?.svnUrl ?? '');
-  const [preparationId, setPreparationId] = useState<string>();
+  const [pendingBinding, setPendingBinding] = useState<{ id: string; project: Project }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const bridge = desktop?.projectDirectories;
@@ -28,16 +29,18 @@ export function ProjectSettingsDialog({ project, hostName, openAgentSettings, cl
 
   useLayoutEffect(() => {
     dialog.current?.showModal();
-    nameField.current?.focus();
-  }, []);
+    (connectSvn ? urlField.current : nameField.current)?.focus();
+  }, [connectSvn]);
 
   async function submit() {
-    if (saving.current || (!preparationId && (!valid || !(patchSvn || patchName)))) return;
+    if (saving.current || (!pendingBinding && (!valid || !(patchSvn || patchName)))) return;
     saving.current = true;
     setBusy(true); setError('');
     try {
-      let prepared = preparationId;
-      if (!prepared) {
+      let pending = pendingBinding;
+      let updated = pending?.project;
+      if (!updated) {
+        let prepared: string | undefined;
         const patch: { name?: string; svnUrl?: string | null; expectedSvnUrl?: string | null } = {};
         if (patchName) patch.name = name.trim();
         if (patchSvn && directory?.host.kind === 'ssh') {
@@ -55,24 +58,31 @@ export function ProjectSettingsDialog({ project, hostName, openAgentSettings, cl
           patch.svnUrl = result.location.svnUrl;
           patch.expectedSvnUrl = directory.svnUrl;
         }
-        const updated = await api<Project>(`/projects/${project.id}/settings`, json('PATCH', patch));
-        saved(updated);
-        setPreparationId(prepared);
+        updated = await api<Project>(`/projects/${project.id}/settings`, json('PATCH', patch));
+        if (prepared) {
+          pending = { id: prepared, project: updated };
+          setPendingBinding(pending);
+        }
       }
-      if (prepared) await bridge!.bind(project.id, prepared);
+      if (pending) await bridge!.bind(project.id, pending.id);
+      saved(updated);
       close();
     } catch (cause) { setError(describeError(cause)); }
     finally { saving.current = false; setBusy(false); }
   }
 
+  function dismiss() {
+    if (pendingBinding) saved(pendingBinding.project);
+    close();
+  }
   return <dialog className="agent-settings-dialog project-create-dialog project-settings-dialog" ref={dialog} aria-labelledby={id}
-    onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
+    onCancel={event => { event.preventDefault(); if (!busy) dismiss(); }}>
     <header className="agent-settings-title">
       <h2 id={id}><Icon name="settings" />工程设置</h2>
-      <button type="button" className="plain-icon" aria-label="关闭工程设置" disabled={busy} onClick={close}><Icon name="close" /></button>
+      <button type="button" className="plain-icon" aria-label="关闭工程设置" disabled={busy} onClick={dismiss}><Icon name="close" /></button>
     </header>
     <form className="project-create-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
-      <fieldset disabled={busy || !!preparationId}>
+      <fieldset disabled={busy || !!pendingBinding}>
         <label className="field">工程名称<input ref={nameField} value={name} onChange={event => setName(event.target.value)} required maxLength={80} /></label>
         <dl className="project-settings-location">
           <div><dt>主机</dt><dd>{hostName}</dd></div>
@@ -87,18 +97,18 @@ export function ProjectSettingsDialog({ project, hostName, openAgentSettings, cl
             </select>
           </label>
           {useSvn && <label className="field">SVN 仓库地址
-            <input value={svnUrl} onChange={event => setSvnUrl(event.target.value)} readOnly={!supportsSvn}
+            <input ref={urlField} value={svnUrl} onChange={event => setSvnUrl(event.target.value)} readOnly={!supportsSvn}
               spellCheck={false} autoCapitalize="none" autoComplete="off" maxLength={2048} required />
           </label>}
           {!supportsSvn && <small>在 GameSparker Windows 客户端 0.1.8 或更高版本中连接 SVN。</small>}
         </>}
       </fieldset>
-      {preparationId && <p className="muted" role="status">设置已保存，等待更新此客户端的目录连接。</p>}
+      {pendingBinding && <p className="muted" role="status">设置已保存，等待更新此客户端的目录连接。</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <footer className="project-settings-actions">
-        {openAgentSettings && <button type="button" disabled={busy} onClick={openAgentSettings}><Icon name="hosts" />主机模型设置</button>}
-        <button className="primary" type="submit" disabled={busy || (!preparationId && (!valid || !(patchName || patchSvn)))}>
-          {busy ? '正在保存…' : preparationId ? '重试连接' : '保存设置'}
+        {openAgentSettings && <button type="button" disabled={busy || !!pendingBinding} onClick={openAgentSettings}><Icon name="hosts" />主机模型设置</button>}
+        <button className="primary" type="submit" disabled={busy || (!pendingBinding && (!valid || !(patchName || patchSvn)))}>
+          {busy ? '正在保存…' : pendingBinding ? '重试连接' : '保存设置'}
         </button>
       </footer>
     </form>

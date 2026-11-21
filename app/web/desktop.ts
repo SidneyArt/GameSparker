@@ -12,6 +12,7 @@ type ExplorerResult = { status: 'opened'; filename?: string } | { status: 'unlin
   | { status: 'error'; message: string };
 
 export interface VersionFolderLink { id: string; projectId: string; name: string; directory: string; remote: string }
+export interface FileShortcut { id: string; name: string; kind: 'exe' | 'html' }
 export interface LocalVersionFile { relative: string; sha256?: string; bytes?: number; error?: string }
 export interface VersionFolderBridge {
   list(projectId: string): Promise<VersionFolderLink[]>;
@@ -50,10 +51,22 @@ export interface ProjectDirectoryBridge {
 declare global {
   interface Window {
     gameSparkerDesktop?: {
+      notifications?: {
+        permission(): Promise<NotificationPermission | 'unsupported'>;
+        allow(enabled: boolean): Promise<NotificationPermission | 'unsupported'>;
+        show(title: string, body: string, silent: boolean): Promise<void>;
+      };
       chooseSaveDirectory(): Promise<boolean>;
+      openMediaResult?(hostId: string, jobId: string): Promise<void>;
       openInPhotoshop?(filePath: string): Promise<{ filename: string } | { error: string } | null>;
       openInExplorer?(target: ExplorerRequest): Promise<ExplorerResult>;
       setTheme(preference: ThemePreference): void;
+      fileShortcuts?: {
+        list(projectId: string): Promise<FileShortcut[]>;
+        choose(projectId: string): Promise<FileShortcut | null>;
+        open(projectId: string, id: string): Promise<void>;
+        remove(projectId: string, id: string): Promise<void>;
+      };
       versionFolders?: VersionFolderBridge;
       projectDirectories?: ProjectDirectoryBridge;
       onAssetSaved(callback: (filename: string) => void): () => void;

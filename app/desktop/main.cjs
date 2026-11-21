@@ -7,9 +7,11 @@ const { setTimeout: wait } = require('node:timers/promises');
 const { assetDownloadUrl, isAssetDownload, matchesLocalAsset, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset } = require('./local-save.cjs');
 const { findPhotoshop, openPhotoshop } = require('./photoshop.cjs');
 const { ProjectDirectories } = require('./project-directories.cjs');
+const { fileShortcuts } = require('./file-shortcuts.cjs');
 const { createLocalSample } = require('./project-sample.cjs');
 const { localProjectLibrary } = require('./local-project-library.cjs');
 const { VersionFolders, responseBytes } = require('./version-folders.cjs');
+const { registerNotifications } = require('./notifications.cjs');
 
 const icon = path.join(__dirname, 'gamesparker.ico');
 const caption = light => ({ color: light ? '#f5f5f5' : '#28292d', symbolColor: light ? '#242529' : '#d5d8dd', height: 46 });
@@ -56,6 +58,7 @@ async function openWorkspace(workspace) {
   });
 
   const localLibrary = localProjectLibrary(projectDirectories, workspace.origin, fetchAsset);
+  const shortcuts = fileShortcuts(path.join(userData, 'file-shortcuts-' + workspaceKey + '.json'));
 
   async function saveAssetCopy(url, target, options) {
     const filename = await saveDownloadedAsset(await fetchAsset(url), target, app.getPath('temp'), options);
@@ -89,6 +92,40 @@ async function openWorkspace(workspace) {
     return event.sender === workspaceContents && frame === workspaceContents.mainFrame
       && frame && URL.canParse(frame.url) && new URL(frame.url).origin === workspace.origin;
   }
+  ipcMain.handle('desktop:open-media-result', async (event, hostId, jobId) => {
+    if (!fromWorkspace(event) || typeof hostId !== 'string' || hostId.length > 520 ||
+        !(hostId === 'service' || hostId === 'local' || hostId.startsWith('ssh:')) ||
+        typeof jobId !== 'string' || !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(jobId)) throw new Error('生成文件标识无效。');
+    const path = '/api/hosts/' + encodeURIComponent(hostId) + '/agent-settings/media-jobs/' + jobId;
+    const result = JSON.parse(await responseBytes(await fetchAsset(new URL(path, workspace.origin).href), 32 * 1024));
+    const target = typeof result.url === 'string' ? URL.parse(result.url) : null;
+    if (result.state !== 'done' || !target || target.protocol !== 'https:' || target.username || target.password) throw new Error('生成文件链接已失效。');
+    await shell.openExternal(target.href);
+  });
+  const shortcutActions = {
+    list: projectId => shortcuts.list(projectId),
+    choose: async projectId => {
+      const picked = await dialog.showOpenDialog(window, {
+        title: '添加本机快捷入口', properties: ['openFile'],
+        filters: [{ name: 'HTML 或 Windows 应用程序', extensions: ['html', 'htm', 'exe'] }],
+      });
+      return picked.canceled || !picked.filePaths[0] ? null : shortcuts.add(projectId, picked.filePaths[0]);
+    },
+    open: async (projectId, id) => {
+      const { filename, kind } = await shortcuts.resolve(projectId, id);
+      if (kind === 'exe' && process.platform !== 'win32') throw new Error('请在 Windows 客户端启动此应用程序。');
+      const error = await shell.openPath(filename);
+      if (error) throw new Error('无法打开快捷入口。' + error);
+    },
+    remove: (projectId, id) => shortcuts.remove(projectId, id),
+  };
+  for (const [action, handler] of Object.entries(shortcutActions)) {
+    ipcMain.handle('desktop:file-shortcut:' + action, (event, ...args) => {
+      if (!fromWorkspace(event)) throw new Error('无权访问快捷入口。');
+      return handler(...args);
+    });
+  }
+  registerNotifications({ window, fromWorkspace, userData, workspaceKey });
   const versionFolderActions = {
     list: projectId => versionFolders.list(projectId),
     choose: async () => {
@@ -300,6 +337,7 @@ async function openWorkspace(workspace) {
 app.whenReady().then(async () => {
   try {
     app.setAppUserModelId('com.gamesparker.desktop');
+    if (process.platform === 'win32') app.setToastActivatorCLSID('{B412403B-42C4-4E98-9EAD-6805D092D227}');
     await openWorkspace(configuredWorkspace());
   } catch (error) {
     dialog.showErrorBox('GameSparker 启动失败', error.message);

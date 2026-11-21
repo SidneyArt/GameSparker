@@ -2,10 +2,9 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
-import { unzipSync } from 'fflate';
 import { exampleAssetFilename, exampleProjectName } from '../shared/contracts.ts';
 
-// This check writes to a verification database. It calls real configured providers and Godot.
+// This check writes to a verification database. It calls real configured providers.
 const base = process.env.GAMESPARKER_TEST_URL ?? 'http://127.0.0.1:18770';
 const token = process.env.GAMESPARKER_TEST_TOKEN;
 const auth = token ? { Authorization: `Bearer ${token}` } : {};
@@ -31,7 +30,7 @@ async function until(read, accepts, attempts) {
 assert.equal((await request('/health')).status, 'ok');
 const caps = await request('/capabilities');
 console.log('Capabilities', Object.fromEntries(Object.entries(caps).map(([k, value]) => [k, value.available])));
-assert(caps.pi.available && caps.vision.available && caps.godot.available);
+assert(caps.pi.available && caps.vision.available);
 const setup = await request('/onboarding', 'PUT', { status: 'pending', step: 'connect', runner: 'pi' });
 assert.deepEqual((await request('/bootstrap')).setup, setup);
 const tutorial = await request('/projects', 'POST', { tutorial: true });
@@ -45,7 +44,8 @@ if (tutorial.name === exampleProjectName) {
 } else {
   assert(tutorialGallery.assets.some(item => item.latest.filename === 'regular_07.png'));
 }
-const project = await request('/projects', 'POST', { name: `集成验证 ${new Date().toISOString()}` });
+const project = await request('/projects', 'POST', { name: `集成验证 ${new Date().toISOString()}`,
+  location: { host: { kind: 'local' }, directory: '/gamesparker-live-test/' + randomUUID(), svnUrl: 'https://svn.example.test/verification' } });
 const prefix = `/projects/${project.id}`;
 const existingTags = new Set((await request(prefix + '/gallery')).tags.map(tag => tag.id));
 
@@ -67,20 +67,14 @@ assert(tagged.tags.some(tag => tag.name === '透明背景'));
 assert(tagged.tags.every(tag => existingTags.has(tag.id)));
 
 async function publishAndCheck(ref) {
-  await request(versionPath(ref) + '/publish', 'POST', {});
-  const delivery = await request(`${prefix}/deliveries`, 'POST', { id: randomUUID(), references: [ref] });
-  const receipt = await request(`${prefix}/deliveries/${delivery.id}/verify`, 'POST', {});
-  assert.equal(receipt.engineCheck.count, 1);
-  const response = await fetch(base + '/api' + prefix + `/deliveries/${delivery.id}/zip`, { headers: auth });
+  const { version } = await request(versionPath(ref) + '/publish', 'POST', {});
+  assert.equal(version.state, 'published');
+  const response = await fetch(base + version.fileUrl, { headers: auth });
   assert(response.ok);
-  const zip = unzipSync(new Uint8Array(await response.arrayBuffer()));
-  const manifest = JSON.parse(Buffer.from(zip['manifest.json']).toString('utf8'));
-  const [asset] = manifest.assets;
-  assert.equal(asset.versionId, ref.versionId);
-  assert.equal(createHash('sha256').update(zip[asset.path]).digest('hex'), asset.sha256);
-  return receipt.engineCheck.engine;
+  assert.equal(createHash('sha256').update(Buffer.from(await response.arrayBuffer())).digest('hex'), version.sha256);
+  return version.id;
 }
-console.log('Godot imported original PNG', await publishAndCheck(fire));
+console.log('Published original PNG', await publishAndCheck(fire));
 
 const sample = await upload(exampleAssetFilename);
 const comment = await request(versionPath(sample) + '/comments', 'POST', { text: '验收第 1 处，保留右下角亮色。', region: { x: .25, y: .25, w: .25, h: .25 } });
@@ -112,7 +106,7 @@ for (const runner of runners) {
   const source = await fetch(base + '/api' + prefix + `/runs/${run.id}/candidate`, { headers: auth });
   assert.equal(createHash('sha256').update(Buffer.from(await source.arrayBuffer())).digest('hex'), result.candidate.sha256);
   const saved = await request(`${prefix}/runs/${run.id}/save`, 'POST', { folder: 'verify/outputs', filename: `${runner}_candidate.png` });
-  console.log('Godot imported candidate', runner, await publishAndCheck(saved));
+  console.log('Published candidate', runner, await publishAndCheck(saved));
   if (runner === 'pi-local') {
     const count = (await request(prefix + '/gallery')).assets.length;
     async function assertCount(prompt, reference, expected) {

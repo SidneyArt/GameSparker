@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { readdir, rm, stat, unlink } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -13,7 +13,7 @@ import { transaction } from './database.ts';
 import { sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
 import { createProjectRecord, identifier, projectsFor } from './library.ts';
-import { ownerLogin, reviewerLogin, trialCookie, trialKey, trialToken } from './trial-auth.ts';
+import { ownerLogin, reviewerLogin, trialCookie, trialKey } from './trial-auth.ts';
 import type { TrialSession } from './trial-auth.ts';
 import { trialDefaults, trialStatus } from './trial-budget.ts';
 
@@ -23,7 +23,7 @@ const canRead = (state: TrialSession['state']) => state === 'active' || state ==
 
 export function limitTrialTransfers(app: FastifyInstance) {
   const isTransfer = (url: string, method: string) => url.startsWith('/api/projects/') &&
-    (/\/(?:trial-export|zip|verify|preview|palette|channels\/:channel|import-package(?:\/check)?|restore|save)$/.test(url) ||
+    (/\/(?:trial-export|preview|palette|channels\/:channel|restore|save)$/.test(url) ||
       (method === 'POST' && /\/(?:assets|versions)$/.test(url)));
   type Transfer = { handling: boolean; ended: boolean; release: () => void };
   const requests = new WeakMap<FastifyRequest, Transfer>();
@@ -75,7 +75,7 @@ export async function holdTrialWorker(pool: pg.Pool) {
 export async function trialBootstrap(pool: pg.Pool, session: TrialSession | null, config: Config) {
   const trial = session?.projectId && canRead(session.state) ? await trialStatus(pool, session.projectId, config)
     : { ...trialDefaults(config), state: session?.state ?? 'ready' };
-  const login = session?.role === 'reviewer' ? reviewerLogin(session.id) : session ? ownerLogin(session.id) : '';
+  const login = session ? ownerLogin(session.id) : '';
   const projects = session?.projectId && canRead(session.state) ? await projectsFor(pool, login) : [];
   return { setup, projects, canCreate: false, trial };
 }
@@ -85,7 +85,7 @@ export function trialRoutes(app: FastifyInstance, pool: pg.Pool, files: FileObje
   app.post('/api/trial/start', async (request, reply) => {
     if (request.trialSession && canRead(request.trialSession.state)) return trialBootstrap(pool, request.trialSession, config);
     const { id: operationId } = z.object({ id: identifier }).parse(request.body);
-    const key = trialKey(config, 'owner', operationId);
+    const key = trialKey(config, operationId);
     const session = await transaction(pool, async db => {
       await db.query("SELECT pg_advisory_xact_lock(hashtext('gamesparker-trial-admission'))");
       const replay = (await db.query<TrialSession>(`SELECT id,project_id AS "projectId",'owner' AS role,
@@ -109,40 +109,6 @@ export function trialRoutes(app: FastifyInstance, pool: pg.Pool, files: FileObje
     return trialBootstrap(pool, session, config);
   });
 
-  app.post('/api/trial/review-invite', async request => {
-    const session = request.trialSession!;
-    if (session.role !== 'owner') throw new AppError(403, '只有试用项目的作者可以邀请评审人。');
-    const invite = randomBytes(32).toString('hex');
-    const result = await pool.query(`UPDATE trial_workspaces SET invite_key=$2 WHERE id=$1 AND reviewer_key IS NULL
-      AND status='active' AND expires_at>clock_timestamp()`, [session.id, sha256(invite)]);
-    if (!result.rowCount) throw new AppError(409, '已有评审人加入，或试用期已结束。');
-    return { invite };
-  });
-
-  app.post('/api/trial/join', async (request, reply) => {
-    const { invite, id } = z.object({ invite: z.string().regex(trialToken), id: identifier }).parse(request.body);
-    if (request.trialSession && canRead(request.trialSession.state)) {
-      throw new AppError(409, '请用另一个浏览器或隐私窗口打开评审邀请。');
-    }
-    const key = trialKey(config, 'reviewer', invite + ':' + id);
-    const session = await transaction(pool, async db => {
-      const row = (await db.query<TrialSession & { previousKey: string | null; joinId: string | null }>(`SELECT id,project_id AS "projectId",
-        'reviewer' AS role,status AS state,expires_at AS "expiresAt",export_until AS "exportUntil",
-        reviewer_key AS "previousKey",join_id AS "joinId" FROM trial_workspaces
-        WHERE invite_key=$1 AND status='active' AND expires_at>clock_timestamp() FOR UPDATE`, [sha256(invite)])).rows[0];
-      if (!row?.projectId || (row.previousKey && (row.joinId !== id || row.previousKey !== sha256(key)))) {
-        throw new AppError(410, '评审邀请已用过或过期。');
-      }
-      if (!row.previousKey) {
-        await db.query("INSERT INTO project_members(project_id,login,role) VALUES ($1,$2,'reviewer')", [row.projectId, reviewerLogin(row.id)]);
-        await db.query('UPDATE trial_workspaces SET reviewer_key=$2,join_id=$3 WHERE id=$1', [row.id, sha256(key), id]);
-      }
-      return row;
-    });
-    trialCookie(config, reply, key, session.exportUntil);
-    return trialBootstrap(pool, session, config);
-  });
-
   app.get('/api/projects/:projectId/trial-export', async (request, reply) => {
     const { projectId } = z.object({ projectId: identifier }).parse(request.params);
     const project = await requireProject(pool, projectId, request.login);
@@ -150,7 +116,7 @@ export function trialRoutes(app: FastifyInstance, pool: pg.Pool, files: FileObje
       v.filename,v.ordinal,v.published_at IS NOT NULL AS published,f.sha256,f.mime,f.width,f.height,f.bytes::float8 AS bytes
       FROM assets a JOIN asset_versions v ON v.asset_id=a.id JOIN file_objects f ON f.sha256=v.sha256
       WHERE a.project_id=$1 ORDER BY a.id,v.ordinal`, [projectId])).rows;
-    const ext: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+    const ext: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'text/html': 'html' };
     const entries: Record<string, Uint8Array> = {};
     const manifest = [];
     for (const version of versions) {

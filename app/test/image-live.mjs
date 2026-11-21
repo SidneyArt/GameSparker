@@ -3,7 +3,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { unzipSync } from 'fflate';
 import sharp from 'sharp';
 
 // Run against an isolated verification database. Both backends perform real inference.
@@ -34,13 +33,13 @@ async function file(url) {
 }
 
 const caps = await api('/capabilities');
-assert(caps.godot.available);
 for (const backend of backends) {
   assert(caps[backend === 'codex' ? 'codexImage' : 'localImage'].available, backend + ' is unavailable');
 }
 if (output) await mkdir(output, { recursive: true });
 assert(!resume || (resume.length === 2 && backends.length === 1), 'Resume expects one backend and projectId/runId');
-const project = resume ? { id: resume[0] } : await api('/projects', { name: '图像模板验收 ' + new Date().toISOString() }, 201);
+const project = resume ? { id: resume[0] } : await api('/projects', { name: '图像模板验收 ' + new Date().toISOString(),
+  location: { host: { kind: 'local' }, directory: '/gamesparker-image-test/' + randomUUID(), svnUrl: 'https://svn.example.test/verification' } }, 201);
 const root = '/projects/' + project.id;
 const version = ref => root + '/assets/' + ref.assetId + '/versions/' + ref.versionId;
 const reference = ({ assetId, versionId }) => ({ assetId, versionId });
@@ -118,13 +117,8 @@ for (const backend of backends) {
   assert.equal(versions[0].baseId, first.versionId);
   assert.equal(versions[0].state, 'draft');
   assert.equal(hash(await file('/api' + version(first) + '/file')), initial.run.candidate.sha256);
-  await api(version(latest) + '/publish', {});
-  const delivery = await api(root + '/deliveries', { id: randomUUID(), references: [latest] });
-  const verified = await api(root + '/deliveries/' + delivery.id + '/verify', {});
-  assert.equal(verified.engineCheck.count, 1);
-  const zip = unzipSync(new Uint8Array(await file('/api' + root + '/deliveries/' + delivery.id + '/zip')));
-  const [manifest] = JSON.parse(Buffer.from(zip['manifest.json']).toString('utf8')).assets;
-  assert.equal(manifest.versionId, latest.versionId);
-  assert.equal(hash(zip[manifest.path]), edit.run.candidate.sha256);
-  console.log('Verified', backend, 'draft → published V2 → ZIP → Godot', verified.engineCheck.engine, delivery.id);
+  const saved = await api(version(latest) + '/publish', {});
+  assert.equal(saved.version.state, 'published');
+  assert.equal(hash(await file(saved.version.fileUrl)), edit.run.candidate.sha256);
+  console.log('Verified', backend, 'generated draft and published updated version', latest.versionId);
 }

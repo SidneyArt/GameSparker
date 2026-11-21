@@ -49,7 +49,7 @@ async function until(read, test, timeout = 45_000) {
 }
 
 try {
-  const owner = new Client(), other = new Client(), reviewer = new Client();
+  const owner = new Client(), other = new Client();
   const firstId = randomUUID(), secondId = randomUUID();
   assert.equal((await owner.call('/bootstrap')).trial.state, 'ready');
   const initial = await owner.call('/trial/start', { body: { id: firstId } });
@@ -66,10 +66,20 @@ try {
   await new Client().call(root + '/gallery', { status: 401 });
   const caps = await owner.call('/capabilities');
   assert.equal(caps.pi.model, caps['pi-local'].model);
-  assert(caps.pi.available && caps.vision.available && caps.localImage.available && caps.godot.available);
+  assert(caps.pi.available && caps.vision.available && caps.localImage.available);
   assert(!caps.codex.available && !caps.codexImage.available);
 
   const baseline = (await owner.call(root + '/gallery')).assets;
+  const formerReviewer = new Client();
+  const oldKey = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '');
+  formerReviewer.cookie = 'gs_trial=' + oldKey;
+  await db.query('UPDATE trial_workspaces SET reviewer_key=$1 WHERE project_id=$2', [sha(oldKey), project.id]);
+  assert.deepEqual((await formerReviewer.call('/bootstrap')).projects, []);
+  await formerReviewer.call(root + '/gallery', { status: 401 });
+  const protectedVersion = root + '/assets/' + baseline[0].id + '/versions/' + baseline[0].latest.id;
+  await formerReviewer.call(protectedVersion + '/file', { status: 401 });
+  await formerReviewer.call(protectedVersion + '/comments', { status: 401 });
+  await formerReviewer.call(protectedVersion + '/comments', { body: { text: '访问已结束' }, status: 401 });
   assert.deepEqual(baseline.map(item => item.latest.filename).sort(), ['forest_leaf.png', 'trail_ember.png', 'waystone.png']);
   const sample = baseline.find(item => item.latest.filename === 'waystone.png');
   assert(sample);
@@ -130,19 +140,9 @@ try {
   const first = await owner.call(root + '/runs/' + generated.id + '/save', { body: { folder: 'icons', filename: 'trial_icon.png' } });
   const version = ref => root + '/assets/' + ref.assetId + '/versions/' + ref.versionId;
 
-  const { invite } = await owner.call('/trial/review-invite', { body: {} });
-  const joinId = randomUUID();
-  const reviewerStart = await reviewer.call('/trial/join', { body: { invite, id: joinId } });
-  assert.equal(reviewerStart.projects[0].role, 'reviewer');
-  assert.equal(reviewerStart.projects[0].id, project.id);
-  await new Client().call('/trial/join', { body: { invite, id: randomUUID() }, status: 410 });
-  const members = await owner.call(root + '/members');
-  const reviewerLogin = members.find(item => item.role === 'reviewer').login;
-  assert(members.every(member => !member.login.includes(firstId)));
-  await reviewer.call('/trial/review-invite', { body: {}, status: 403 });
-  await owner.call(version(first) + '/review', { body: { action: 'pending', note: '请核对道具边缘。', reviewer: reviewerLogin } });
-  await reviewer.call(version(first) + '/comments', { body: { text: '保留透明边缘并把画布大小调整为 192 像素。' } });
-  await reviewer.call(version(first) + '/review', { body: { action: 'changes', note: '请调整画布后再次送审。' } });
+  await owner.call('/trial/review-invite', { body: {}, status: 404 });
+  await owner.call('/trial/join', { body: {}, status: 404 });
+  await owner.call(version(first) + '/comments', { body: { text: '保留透明边缘并把画布大小调整为 192 像素。' } });
   const resized = await sharp(candidate).resize(192, 192, { kernel: 'nearest' }).png().toBuffer();
   const updates = await Promise.all([1, 2].map(() => owner.call(root + '/assets/' + first.assetId + '/versions?' + new URLSearchParams({
     operationId: randomUUID(), filename: 'lantern.png', folder: 'icons', baseVersionId: first.versionId,
@@ -153,19 +153,8 @@ try {
   const history = await owner.call(root + '/assets/' + first.assetId + '/versions');
   assert.equal(history[0].baseId, first.versionId);
   assert.equal(history[1].sha256, sha(candidate));
-  await owner.call(version(second) + '/review', { body: { action: 'pending', note: '已按反馈调整。', reviewer: reviewerLogin } });
-  const approved = await reviewer.call(version(second) + '/review', { body: { action: 'approved', note: '确认通过。' } });
-  assert.equal(approved.deliveryId, null);
-  assert.equal((await owner.call(root + '/deliveries')).length, 0);
   assert.equal((await owner.call(version(second) + '/publish', { body: {} })).version.state, 'published');
-  const [receipt] = await owner.call(root + '/deliveries');
-  const delivery = root + '/deliveries/' + receipt.id;
-  const verified = await owner.call(delivery + '/verify', { body: {} });
-  assert.equal(verified.engineCheck.count, 1);
-  const zip = unzipSync(await reviewer.call(delivery + '/zip', { binary: true }));
-  const manifest = JSON.parse(Buffer.from(zip['manifest.json']).toString());
-  assert.equal(manifest.assets[0].versionId, second.versionId);
-  assert.equal(sha(zip[manifest.assets[0].path]), sha(resized));
+  assert.equal(sha(await owner.call(version(second) + '/file', { binary: true })), sha(resized));
   assert.equal((await owner.call('/bootstrap')).trial.versions.used, 6);
   await owner.call(root + '/assets?' + new URLSearchParams({ operationId: randomUUID(), filename: 'extra.png' }),
     { body: await sharp(candidate).resize(191, 191).png().toBuffer(), mime: 'image/png', status: 409 });
@@ -196,7 +185,7 @@ try {
   assert.equal(readonly.trial.state, 'expired_readonly');
   assert.equal(readonly.trial.exportUntil, initial.trial.exportUntil);
   await owner.call(root + '/folders', { body: { folder: 'should_not_write' }, status: 409 });
-  await reviewer.call(version(second) + '/comments', { body: { text: '只读期间不可写' }, status: 409 });
+  await owner.call(version(second) + '/comments', { body: { text: '只读期间不可写' }, status: 409 });
   const archive = unzipSync(await owner.call(root + '/trial-export', { binary: true }));
   const exported = JSON.parse(Buffer.from(archive['manifest.json']).toString()).versions;
   const saved = exported.find(entry => entry.versionId === second.versionId);
@@ -224,7 +213,7 @@ try {
   assert.equal((await other.call('/bootstrap')).trial.expiresAt, otherStart.trial.expiresAt);
   const replacement = await owner.call('/trial/start', { body: { id: randomUUID() } });
   assert.notEqual(replacement.projects[0].id, project.id);
-  console.log('Verified isolated trial, two-role review, Godot', verified.engineCheck.engine, 'read-only export, restart-safe reclaim and shared object retention.');
+  console.log('Verified isolated trial, personal publishing, read-only export, restart-safe reclaim and shared object retention.');
 } finally {
   await db.end();
 }
