@@ -46,6 +46,7 @@ const paths = {
   up: 'M12 19V5 M6 11l6-6 6 6',
   down: 'M6 9l6 6 6-6',
   bookmark: 'M6 3h12v19l-6-4-6 4z',
+  star: 'm12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.9-6.2-3.3-6.2 3.3 1.2-6.9-5-4.9 6.9-1z',
   tag: 'M3 3h8l10 10-8 8L3 11z M7 7h.01',
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0',
   list: 'M8 5h13 M8 12h13 M8 19h13 M3 5h.1 M3 12h.1 M3 19h.1',
@@ -118,71 +119,79 @@ export function ToolPopover({ label, title, icon, selected, placement = 'below',
   </div>;
 }
 
-const panelNames = { agent: 'Agent', directory: '目录', details: '详情' };
-const panelIds = { agent: 'agent-panel', directory: 'asset-directory', details: 'workspace-inspector' };
+const panelNames = { agent: '调整 Agent 宽度', directory: '调整 目录 宽度', details: '调整 详情 宽度', 'folder-favorites': '调整文件夹收藏高度' };
+const panelIds = { agent: 'agent-panel', directory: 'asset-directory', details: 'workspace-inspector', 'folder-favorites': 'directory-favorites' };
 
-export function PanelResize({ side, width, min, max, commit, collapse }: {
+export function PanelResize({ side, size, min, max, commit, collapse }: {
   side: keyof typeof panelNames;
-  width: number;
+  size: number;
   min: number;
   max: number;
-  commit(width: number): void;
+  commit(size: number): void;
   collapse?(): void;
 }) {
-  const pointer = useRef<{ id: number; x: number; width: number; next: number; grid: HTMLElement; frame?: number } | null>(null);
+  const pointer = useRef<{ id: number; start: number; size: number; next: number; layout: HTMLElement; frame?: number } | null>(null);
   const clamp = (value: number) => Math.max(min, Math.min(max, value));
-  const direction = side === 'details' ? -1 : 1;
+  const horizontal = side === 'folder-favorites';
+  const direction = side === 'details' || horizontal ? -1 : 1;
+  const cssSize = horizontal ? '--live-panel-height' : '--live-panel-width';
+  const coordinate = (event: { clientX: number; clientY: number }) => horizontal ? event.clientY : event.clientX;
   function cancel() {
     const drag = pointer.current;
     if (!drag) return;
     if (drag.frame !== undefined) cancelAnimationFrame(drag.frame);
-    drag.grid.classList.remove('sizing-' + side);
-    drag.grid.style.removeProperty('--live-panel-width');
+    drag.layout.classList.remove('sizing-' + side);
+    drag.layout.style.removeProperty(cssSize);
     pointer.current = null;
   }
   useLayoutEffect(() => cancel, [side]);
-  function targetWidth(x: number, drag: { x: number; width: number }) {
-    const requested = drag.width + (x - drag.x) * direction;
+  function targetSize(position: number, drag: { start: number; size: number }) {
+    const requested = drag.size + (position - drag.start) * direction;
     return collapse && requested < min - 28 ? 0 : clamp(requested);
   }
-  return <div className={'panel-resizer resizer-' + side} role="separator" tabIndex={0} aria-orientation="vertical"
-    aria-label={'调整 ' + panelNames[side] + ' 宽度'} aria-controls={panelIds[side]} aria-valuenow={width} aria-valuemin={min} aria-valuemax={max}
-    title={collapse ? '拖动调整目录宽度' : '拖动调整宽度 · 双击恢复默认'}
+  return <div className={'panel-resizer resizer-' + side} role="separator" tabIndex={0} aria-orientation={horizontal ? 'horizontal' : 'vertical'}
+    aria-label={panelNames[side]} aria-controls={panelIds[side]} aria-valuenow={size} aria-valuemin={min} aria-valuemax={max}
+    title={horizontal ? '拖动调整高度 · 双击恢复默认' : collapse ? '拖动调整目录宽度' : '拖动调整宽度 · 双击恢复默认'}
     onPointerDown={event => {
       if (event.button !== 0 || !event.isPrimary || pointer.current) return;
-      const grid = event.currentTarget.closest<HTMLElement>(side === 'agent' ? '.workspace' : '.studio-workspace')!;
-      pointer.current = { id: event.pointerId, x: event.clientX, width, next: width, grid };
-      grid.style.setProperty('--live-panel-width', width + 'px');
-      grid.classList.add('sizing-' + side);
+      const layout = event.currentTarget.closest<HTMLElement>(horizontal ? '.directory-content' : side === 'agent' ? '.workspace' : '.studio-workspace');
+      if (!layout) return;
+      pointer.current = { id: event.pointerId, start: coordinate(event), size, next: size, layout };
+      layout.style.setProperty(cssSize, size + 'px');
+      layout.classList.add('sizing-' + side);
       event.currentTarget.setPointerCapture(event.pointerId);
     }} onPointerMove={event => {
       const drag = pointer.current;
       if (drag?.id !== event.pointerId) return;
-      drag.next = targetWidth(event.clientX, drag);
+      drag.next = targetSize(coordinate(event), drag);
       if (drag.frame !== undefined) return;
       drag.frame = requestAnimationFrame(() => {
         drag.frame = undefined;
-        drag.grid.style.setProperty('--live-panel-width', drag.next + 'px');
+        drag.layout.style.setProperty(cssSize, drag.next + 'px');
       });
     }} onPointerUp={event => {
       const drag = pointer.current;
       if (drag?.id !== event.pointerId) return;
-      const next = targetWidth(event.clientX, drag);
+      const next = targetSize(coordinate(event), drag);
       try {
         if (!next && collapse) flushSync(collapse);
-        else if (next !== drag.width) flushSync(() => commit(next));
+        else if (next !== drag.size) flushSync(() => commit(next));
       } finally { cancel(); }
     }} onLostPointerCapture={event => { if (pointer.current?.id === event.pointerId) cancel(); }}
     onPointerCancel={event => { if (pointer.current?.id === event.pointerId) cancel(); }} onDoubleClick={() => {
       if (!collapse) commit(0);
     }} onKeyDown={event => {
-      if (collapse && (event.key === 'Enter' || event.key === ' ' || (event.key === 'ArrowLeft' && width <= min))) {
+      if (collapse && (event.key === 'Enter' || event.key === ' ' || (event.key === 'ArrowLeft' && size <= min))) {
         event.preventDefault(); collapse(); return;
       }
-      const change = event.key === 'ArrowRight' ? 16 : event.key === 'ArrowLeft' ? -16 : 0;
+      if (horizontal && (event.key === 'Home' || event.key === 'End')) {
+        event.preventDefault(); commit(event.key === 'Home' ? min : max); return;
+      }
+      const change = event.key === (horizontal ? 'ArrowDown' : 'ArrowRight') ? 16
+        : event.key === (horizontal ? 'ArrowUp' : 'ArrowLeft') ? -16 : 0;
       if (!change) return;
       event.preventDefault();
-      const next = clamp(width + change * direction);
+      const next = clamp(size + change * direction);
       commit(next);
     }} />;
 }

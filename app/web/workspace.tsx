@@ -64,6 +64,13 @@ const directoryRailWidth = 44;
 const semanticAccuracyKey = 'gamesparker-semantic-accuracy';
 const defaultSemanticAccuracy = 45;
 
+function loadFavorites(key: string): string[] {
+  try {
+    const values: unknown = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(values) ? values.filter((item): item is string => typeof item === 'string') : [];
+  } catch { return []; }
+}
+
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
   configureProject, manageHosts, help, settings, canCreate, startProjectDirectory, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
   const { projectMenu, projectMenuTrigger } = useProjectContextMenu(configureProject);
@@ -85,12 +92,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [searchImage, setSearchImage] = useState<SearchImage>();
   const [searchRetry, setSearchRetry] = useState(0);
   const [filters, setFilters] = useState<AssetFilters>(blankFilters);
-  const [favorites, setFavorites] = useState<string[]>(() => {
-    try {
-      const values: unknown = JSON.parse(localStorage.getItem('gamesparker-favorites:' + project.id) || '[]');
-      return Array.isArray(values) ? values.filter((item): item is string => typeof item === 'string') : [];
-    } catch { return []; }
-  });
+  const folderFavoritesKey = 'gamesparker-folder-favorites:' + project.id;
+  const [favorites, setFavorites] = useState(() => loadFavorites('gamesparker-favorites:' + project.id));
+  const [favoriteFolders, setFavoriteFolders] = useState(() => [...new Set(loadFavorites(folderFavoritesKey).filter(Boolean))]);
+  useEffect(() => {
+    try { localStorage.setItem(folderFavoritesKey, JSON.stringify(favoriteFolders)); } catch {}
+  }, [folderFavoritesKey, favoriteFolders]);
   const [selections, setSelections] = useState<Reference[]>([]);
   const selection = selections.length === 1 ? selections[0] : undefined;
   const selectedReferences = useMemo(() => new Map(selections.map(item => [item.assetId, item])), [selections]);
@@ -542,6 +549,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     assetScroll.current?.scrollTo(0, 0);
   }, [directoryCrowded, directoryDrawer, closeDetails, select]);
   function changeScope(next: AssetScope) { changeFolder(null); setScope(next); }
+  function openFavoriteFolder(path: string) {
+    changeFolder(path, true);
+    revealDirectory(path);
+  }
   function locateAsset(asset: Asset) {
     changeFolder(asset.folder);
     setIncludeSubfolders(false);
@@ -623,6 +634,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setFavorites(next);
     localStorage.setItem('gamesparker-favorites:' + project.id, JSON.stringify(next));
   }, [favorites, project.id]);
+  function favoriteFolder(path: string) {
+    if (!path) return;
+    setFavoriteFolders(current => current.includes(path) ? current.filter(item => item !== path) : [...current, path]);
+  }
 
   const showAssetMenu = useCallback<OpenAssetMenu>((event, target) => {
     event.preventDefault();
@@ -662,6 +677,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       icon: 'down', run: target.disclosure.toggle,
     });
     if (target.addFolder) items.push({ label: '新建子文件夹', icon: 'plus', run: target.addFolder });
+    if (target.folder && !target.background) items.push({
+      label: favoriteFolders.includes(target.folder) ? '取消收藏文件夹' : '收藏文件夹', icon: 'star',
+      run: () => favoriteFolder(target.folder),
+    });
     return remoteProject ? items : [...items, explorer];
   }
   function quickTag(id: string) {
@@ -673,6 +692,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     && version.reviewState !== 'pending' && version.reviewState !== 'changes';
   const recent = useMemo(() => gallery.assets.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 8), [gallery.assets]);
   const favoriteAssets = useMemo(() => gallery.assets.filter(item => favorites.includes(item.id)), [gallery.assets, favorites]);
+  const availableFavoriteFolders = useMemo(() => {
+    const directories = new Set(gallery.folders);
+    return favoriteFolders.filter(path => directories.has(path));
+  }, [favoriteFolders, gallery.folders]);
   const baseAssets = scope === 'recent' ? recent : scope === 'favorites' ? favoriteAssets : gallery.assets;
   const queryText = query.trim();
   const hasSearchInput = Boolean(queryText || searchImage);
@@ -807,7 +830,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     <AgentPanel project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision} references={refs} markdownQuote={markdownQuote}
       selected={selected} onReference={attachRef}
       hidden={!agentVisible} history={history} setHistory={setHistory} readOnly={readOnly} trial={Boolean(trial)} showCodexQuota={Boolean(settings)}
-      resizer={agentDocked && <PanelResize side="agent" width={agentSize} min={280} max={maxAgent}
+      resizer={agentDocked && <PanelResize side="agent" size={agentSize} min={280} max={maxAgent}
         commit={width => { setAgentWidth(width); storeWidth('agent', width); }} />}
       onRemove={id => setRefs(items => items.filter(item => item.versionId !== id))}
       onRemoveMarkdownQuote={quote => setMarkdownQuote(current => current === quote ? undefined : current)} onInspect={ref => open(ref, true, 'comments')}
@@ -829,13 +852,14 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         {directoryVisible && project.location && editable && <button type="button" className="plain-icon project-directory-button"
           aria-label="项目目录" title="项目目录" onClick={() => setVersionFolderDialog({ folder: null })}><Icon name="folderLocate" /></button>}
       </header>
-      <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} recent={recent.length}
+      <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} favoriteFolders={availableFavoriteFolders} recent={recent.length}
         scope={scope} folder={folder} reveal={directoryReveal} enabled={editable} busy={busy} compact={!directoryVisible}
         onScope={changeScope} onFolder={changeFolder} onContext={showAssetMenu}
+        onOpenFavoriteFolder={openFavoriteFolder} onToggleFavoriteFolder={favoriteFolder} onShowFavoriteFolders={expandDirectory}
         onImport={() => uploadInput.current?.click()} onImportFolder={() => folderInput.current?.click()} onImportPackage={() => packageInput.current?.click()}
         onVersionFolders={!project.location && desktop?.versionFolders && editable ? () => setVersionFolderDialog({ folder }) : undefined}
         onFolderAdd={async path => { await api(prefix + '/folders', json('POST', { folder: path })); await refresh(); }} />
-      {directoryDocked && <PanelResize side="directory" width={directorySize} min={180} max={maxDirectory}
+      {directoryDocked && <PanelResize side="directory" size={directorySize} min={180} max={maxDirectory}
         commit={width => { setDirectoryWidth(width); storeWidth('directory', width); }} collapse={collapseDirectory} />}
     </aside>
     <main className="workspace-main" aria-label={viewTabs.find(([key]) => key === view)?.[2]} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
@@ -1038,7 +1062,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       </>}
       </div>
       </div>
-      {detailsDocked && <PanelResize side="details" width={detailSize} min={280} max={maxDetail}
+      {detailsDocked && <PanelResize side="details" size={detailSize} min={280} max={maxDetail}
         commit={width => { setDetailWidth(width); storeWidth('details', width); }} />}
     </aside>
     </section>

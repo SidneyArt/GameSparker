@@ -70,7 +70,7 @@
   border-radius: 8px;
 }
 .outline-control:hover:not(:disabled) { background: #ffffff0a; }
-.workspace :is(.directory-content, .asset-scroll, .detail-scroll, .work-section, .messages, .conversation-list, .composer) {
+.workspace :is(.directory-main, .directory-favorite-items, .asset-scroll, .detail-scroll, .work-section, .messages, .conversation-list, .composer) {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
   overscroll-behavior: contain;
@@ -474,8 +474,9 @@
   display: grid; place-items: center; flex: 0 0 32px; height: 32px; min-height: 32px; padding: 0; color: var(--muted);
 }
 .directory-toggle .icon { width: 16px; height: 16px; }
-.directory-content { flex: 1; min-height: 0; overflow: auto; }
-.directory-docked .directory-content, .directory-content[data-compact='true'] { overflow-x: hidden; }
+.directory-content { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.directory-main { flex: 1; min-height: 0; overflow: hidden auto; }
+.directory-root-divider { border: 0; border-block-start: 1px solid var(--line); margin: 7px 10px 2px; }
 .asset-actions { display: flex; padding: 9px 10px 6px; }
 .asset-actions > .primary { display: flex; align-items: center; justify-content: center; gap: 7px; flex: 1; border-radius: 8px 0 0 8px; }
 .workspace .asset-actions .tool-trigger { min-height: 32px; padding-inline: 5px; border: 1px solid #90b5ea; border-left-color: #638dc8; background: var(--blue); border-radius: 0 8px 8px 0; color: #142640; }
@@ -494,6 +495,42 @@
 .directory-content[data-compact='true'] .directory-scopes { margin: 0 6px; gap: 3px; }
 .directory-content[data-compact='true'] .directory-scope { justify-content: center; width: 32px; height: 32px; padding: 0; }
 .directory-content[data-compact='true'] .directory-scope :is(span, small) { display: none; }
+.directory-content[data-compact='true'] .directory-favorites-compact {
+  flex: none; margin-block: 4px 6px; padding-top: 4px; border-block-start: 1px solid var(--line);
+}
+.panel-resizer.resizer-folder-favorites {
+  position: relative; inset: auto; flex: 0 0 8px; width: 100%; cursor: row-resize;
+}
+.panel-resizer.resizer-folder-favorites::before {
+  content: ''; position: absolute; z-index: 1; inset: 3px calc(50% - 10px) auto;
+  height: 3px; border-radius: 2px; background: var(--scrollbar-thumb);
+}
+.panel-resizer.resizer-folder-favorites::after {
+  inset: 4px 8px auto; height: 1px; background: var(--line);
+}
+.panel-resizer.resizer-folder-favorites:is(:hover, :focus-visible)::after,
+.sizing-folder-favorites .panel-resizer.resizer-folder-favorites::after {
+  inset-block-start: 3px; height: 2px; background: var(--blue);
+}
+.panel-resizer.resizer-folder-favorites:is(:hover, :focus-visible)::before,
+.sizing-folder-favorites .panel-resizer.resizer-folder-favorites::before { background: var(--blue); }
+.panel-resizer.resizer-folder-favorites:focus-visible { outline: none; }
+.directory-favorites {
+  display: flex; flex-direction: column; flex: 0 0 var(--folder-favorites-height); min-height: 0;
+  padding-block: 2px 6px;
+}
+.sizing-folder-favorites .directory-favorites { flex-basis: var(--live-panel-height); }
+.workspace .directory-favorites-heading {
+  flex: none; margin-inline: 8px; color: var(--text); background: transparent; font-weight: 600;
+}
+.workspace .directory-favorites-heading:disabled { opacity: 1; }
+.workspace .directory-favorites-heading:hover:not(:disabled) { background: var(--surface); }
+.directory-favorites-heading[aria-pressed='true'] .icon { color: var(--blue); fill: currentColor; }
+.directory-favorite-items { min-height: 0; margin: 2px 0 0; padding: 0 8px; overflow: hidden auto; list-style: none; }
+.directory-favorite-row { width: 100%; }
+.directory-favorite-row:focus-visible { outline-offset: -2px; }
+.directory-favorite-row:not([data-active='true']):hover { background: var(--surface); }
+.directory-favorite-empty { padding: 5px 16px; }
 .directory-tree { padding: 6px 6px 0; }
 .directory-row { display: flex; align-items: center; padding-left: calc(min(var(--depth), 8) * 7px); border-radius: 6px; }
 .directory-row[data-active='true'] { background: var(--active); }
