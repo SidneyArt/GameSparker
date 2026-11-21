@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { exampleProjectName } from '../shared/contracts.ts';
-import type { Project, Setup, TrialStatus } from '../shared/contracts.ts';
+import type { Project, ProjectHost, Setup, TrialStatus } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
 import { Brand } from './brand.tsx';
 import { FirstRun } from './setup.tsx';
 import { ProjectCreateDialog } from './project-create.tsx';
+import { HostManagementDialog, useHostChecks } from './host-management.tsx';
+import { loadProjectHosts, loadProjectListPreferences, projectHostEntries, projectHostId,
+  removeProjectHost, saveProjectHost, storeProjectHosts, storeProjectListPreferences } from './project-hosts.ts';
 import { AgentSettingsDialog } from './agent-settings.tsx';
 import { Workspace } from './workspace.tsx';
 import { TrialEntry } from './trial.tsx';
@@ -32,7 +35,10 @@ function App() {
   const [projectId, setProjectId] = useState(localStorage.getItem('gamesparker-project') ?? '');
   const [error, setError] = useState('');
   const waitingForBootstrap = !bootstrap && !error;
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<{ host?: ProjectHost }>();
+  const [hostsOpen, setHostsOpen] = useState(false);
+  const [hostRegistrations, setHostRegistrations] = useState(() => loadProjectHosts());
+  const [projectPreferences, setProjectPreferences] = useState(() => loadProjectListPreferences());
   const [directoryProject, setDirectoryProject] = useState<string>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [capabilitiesRevision, setCapabilitiesRevision] = useState(0);
@@ -40,6 +46,22 @@ function App() {
   const [invite, setInvite] = useState(() => new URLSearchParams(location.hash.slice(1)).get('review'));
   const admission = useRef(0);
   const project = bootstrap?.projects.find(item => item.id === projectId) ?? bootstrap?.projects[0];
+  const projects = bootstrap?.projects;
+  const hosts = useMemo(() => projectHostEntries(projects ?? [], hostRegistrations), [projects, hostRegistrations]);
+  const { checks: hostChecks, check: checkHost, verified: hostVerified } = useHostChecks();
+  useEffect(() => { storeProjectHosts(hostRegistrations); }, [hostRegistrations]);
+  useEffect(() => { storeProjectListPreferences(projectPreferences); }, [projectPreferences]);
+  useEffect(() => {
+    if (!projects) return;
+    const validHosts = new Set(hosts.map(host => host.id));
+    const validProjects = new Set(projects.map(item => item.id));
+    setProjectPreferences(current => {
+      const hostIds = current.hostIds.filter(id => validHosts.has(id));
+      const projectIds = current.projectIds.filter(id => validProjects.has(id));
+      return hostIds.length === current.hostIds.length && projectIds.length === current.projectIds.length
+        ? current : { ...current, hostIds, projectIds };
+    });
+  }, [hosts, projects]);
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -121,23 +143,44 @@ function App() {
   function setup() {
     if (bootstrap) void saveSetup({ ...bootstrap.setup, status: 'pending', step: 'welcome' }).catch(cause => setError(describeError(cause)));
   }
+  function create(host?: ProjectHost) { setCreating({ host }); }
+  function saveHost(destination: string, name: string, replacingId?: string) {
+    const id = projectHostId({ kind: 'ssh', destination });
+    const moved = replacingId && replacingId !== id;
+    const registrations = saveProjectHost(moved ? removeProjectHost(hostRegistrations, replacingId) : hostRegistrations, destination, name);
+    setHostRegistrations(registrations);
+    if (moved) setProjectPreferences(current => ({
+      ...current, hostIds: [...new Set(current.hostIds.map(host => host === replacingId ? id : host))],
+    }));
+  }
 
   if (waitingForBootstrap && startup?.isConnected) return null;
   if (!bootstrap) return <main className="splash"><Brand name />{error ? <><p className="error" role="alert">{error}</p><button onClick={load}>重新连接</button></> : <p role="status">正在打开工作区</p>}</main>;
   if (bootstrap.trial && (invite || !project)) return <TrialEntry trial={bootstrap.trial} invite={invite} error={error} enter={enterTrial} />;
-  if (bootstrap.setup.status === 'pending') return <FirstRun setup={bootstrap.setup} save={saveSetup} finish={finish} canCreate={bootstrap.canCreate} />;
+  const manageHosts = bootstrap.canCreate && !bootstrap.trial ? () => setHostsOpen(true) : undefined;
+  const hostManager = hostsOpen && manageHosts && <HostManagementDialog hosts={hosts} checks={hostChecks} check={checkHost} save={saveHost}
+    remove={id => setHostRegistrations(current => removeProjectHost(current, id))} close={() => setHostsOpen(false)} />;
+  if (bootstrap.setup.status === 'pending') return <>
+    <FirstRun setup={bootstrap.setup} save={saveSetup} finish={finish} canCreate={bootstrap.canCreate} hosts={hosts}
+      hostVerified={hostVerified} manageHosts={manageHosts} />
+    {hostManager}
+  </>;
   return <>
     {project ? <Workspace key={project.id} project={project} projects={bootstrap.projects} runner={bootstrap.setup.runner} choose={choose}
-      create={() => setCreating(true)} help={setup} settings={bootstrap.canCreate && !bootstrap.trial ? () => setSettingsOpen(true) : undefined}
+      hosts={hosts} hostChecks={hostChecks} projectPreferences={projectPreferences} onProjectPreferences={setProjectPreferences} manageHosts={manageHosts}
+      create={create} help={setup} settings={bootstrap.canCreate && !bootstrap.trial ? () => setSettingsOpen(true) : undefined}
       canCreate={bootstrap.canCreate} startProjectDirectory={directoryProject === project.id} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
       theme={theme} themePreference={themePreference} onTheme={setThemePreference} /> :
       <main className="splash"><Brand name /><p>暂无可打开的项目。</p><div className="row">
-        {bootstrap.canCreate && <button className="primary" onClick={() => setCreating(true)}>新建工程</button>}
+        {bootstrap.canCreate && <button className="primary" onClick={() => create()}>新建工程</button>}
+        {manageHosts && <button onClick={manageHosts}>主机管理</button>}
         {bootstrap.canCreate && !bootstrap.trial && <button onClick={() => setSettingsOpen(true)}>模型设置</button>}
         <button onClick={setup}>首次设置</button>
       </div></main>}
     {settingsOpen && <AgentSettingsDialog close={() => setSettingsOpen(false)} onChanged={refreshCapabilities} />}
-    {creating && <ProjectCreateDialog close={() => setCreating(false)} created={item => { openProject(item); setCreating(false); }} />}
+    {hostManager}
+    {creating && <ProjectCreateDialog hosts={hosts} hostVerified={hostVerified} startingHost={creating.host} close={() => setCreating(undefined)}
+      created={item => { openProject(item); setCreating(undefined); }} />}
   </>;
 }
 

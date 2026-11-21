@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Project, ProjectHost } from '../shared/contracts.ts';
+import {
+  loadProjectHosts, loadProjectListPreferences, normalizeProjectHostDestination, projectHostEntries,
+  projectHostId, removeProjectHost, saveProjectHost, storeProjectHosts,
+  storeProjectListPreferences, visibleProjects,
+} from '../web/project-hosts.ts';
+
+function project(id: string, name: string, createdAt: string, host?: ProjectHost): Project {
+  return { id, name, createdAt, tutorial: false, role: 'owner',
+    ...(host && { location: { host, directory: '/assets', svnUrl: null } }) };
+}
+
+function memoryStorage(initial: Record<string, string> = {}) {
+  const entries = new Map(Object.entries(initial));
+  return {
+    getItem: (key: string) => entries.get(key) ?? null,
+    setItem: (key: string, value: string) => { entries.set(key, value); },
+  };
+}
+
+test('host identities normalize supported SSH destinations and preserve distinctions in OpenSSH configuration', () => {
+  assert.equal(normalizeProjectHostDestination(' ssh://Artist@dgx3/ '), 'Artist@dgx3');
+  assert.equal(normalizeProjectHostDestination('ssh://Artist@dgx3:0022/'), 'ssh://Artist@dgx3:22');
+  assert.equal(normalizeProjectHostDestination('Artist@2001:db8::1'), 'Artist@[2001:db8::1]');
+  assert.notEqual(projectHostId({ kind: 'ssh', destination: 'DGX3' }), projectHostId({ kind: 'ssh', destination: 'dgx3' }));
+  assert.notEqual(projectHostId({ kind: 'ssh', destination: 'dgx3' }), projectHostId({ kind: 'ssh', destination: 'ssh://dgx3:22' }));
+  for (const value of ['-F', 'ssh://user:secret@dgx3', 'ssh://dgx3:65536', 'ssh://dgx3?arg=1', 'host name', '[::::]']) {
+    assert.throws(() => normalizeProjectHostDestination(value), /SSH/);
+  }
+});
+
+test('host registry migrates old SSH choices without bringing back forgotten hosts', () => {
+  const storage = memoryStorage({
+    'gamesparker-project-ssh-hosts': JSON.stringify(['dgx3', 'ssh://dgx3/', '-T', { destination: 'oldbox', name: '旧主机' }]),
+  });
+  const migrated = loadProjectHosts(storage);
+  assert.deepEqual(migrated, [{ destination: 'dgx3', name: 'dgx3' }, { destination: 'oldbox', name: '旧主机' }]);
+  const remembered = saveProjectHost(migrated, 'ssh://dgx3/', '渲染机');
+  storeProjectHosts(remembered, storage);
+  assert.deepEqual(saveProjectHost(loadProjectHosts(storage), 'dgx3'), remembered);
+  storeProjectHosts(removeProjectHost(removeProjectHost(remembered, 'ssh:dgx3'), 'ssh:oldbox'), storage);
+  assert.deepEqual(loadProjectHosts(storage), []);
+});
+
+test('forgetting a host retains its project binding and makes its entry available to save again', () => {
+  const remoteHost = { kind: 'ssh', destination: 'dgx3' } as const;
+  const projects = [
+    project('remote', '远程工程', '2026-11-21', remoteHost),
+    project('old', '旧工程', '2026-11-15'),
+  ];
+  const saved = saveProjectHost(saveProjectHost([], 'spare'), 'dgx3', '渲染主机');
+  assert.deepEqual(projectHostEntries(projects, saved).map(({ id, name, projectCount }) => [id, name, projectCount]), [
+    ['local', '本机', 0], ['ssh:spare', 'spare', 0], ['ssh:dgx3', '渲染主机', 1], ['unassigned', '工作区工程', 1],
+  ]);
+  const forgotten = removeProjectHost(saved, 'ssh:dgx3');
+  const derived = projectHostEntries(projects, forgotten).find(entry => entry.id === 'ssh:dgx3');
+  assert.deepEqual(derived, { id: 'ssh:dgx3', host: remoteHost, name: 'dgx3', saved: false, projectCount: 1 });
+  assert.equal(projects[0].location?.host, remoteHost);
+  assert.equal(projectHostEntries(projects, saveProjectHost(forgotten, 'dgx3')).find(entry => entry.id === 'ssh:dgx3')?.saved, true);
+});
+
+test('host and project filters combine and their preferences persist across loads', () => {
+  const storage = memoryStorage();
+  const local = { kind: 'local' } as const;
+  const remote = { kind: 'ssh', destination: 'dgx3' } as const;
+  const projects = [
+    project('a', 'Demo 10', '2026-11-21', local),
+    project('b', 'Demo 2', '2026-11-20', remote),
+    project('c', 'Demo 3', '2026-11-19', remote),
+    project('d', 'Archived', '2026-11-18'),
+  ];
+  const defaults = loadProjectListPreferences(storage);
+  assert.deepEqual(visibleProjects(projects, defaults).map(({ id }) => id), ['a', 'b', 'c', 'd']);
+  storeProjectListPreferences({ hostIds: ['local', 'ssh:dgx3'], projectIds: ['a', 'b', 'd'], sort: 'name', groupByHost: true }, storage);
+  const saved = loadProjectListPreferences(storage);
+  assert.deepEqual(visibleProjects(projects, saved).map(({ id }) => id), ['b', 'a']);
+  assert.equal(saved.groupByHost, true);
+  assert.deepEqual(visibleProjects(projects, { ...defaults, hostIds: ['unassigned'] }).map(({ id }) => id), ['d']);
+  assert.deepEqual(visibleProjects(projects, { ...defaults, hostIds: ['local'] }).map(({ id }) => id), ['a']);
+});

@@ -3,18 +3,10 @@ import type { Project, ProjectHost, ProjectLocation } from '../shared/contracts.
 import { api, describeError, json, operationId } from './api.ts';
 import { desktop } from './desktop.ts';
 import type { ProjectDirectoryChoice, ProjectDirectoryListing } from './desktop.ts';
+import { projectHostId } from './project-hosts.ts';
+import type { ProjectHostEntry } from './project-hosts.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './project-create.css';
-
-const recentHostsKey = 'gamesparker-project-ssh-hosts';
-
-function recentHosts(): string[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(recentHostsKey) ?? '[]');
-    if (Array.isArray(saved)) return saved.filter((host): host is string => typeof host === 'string').slice(0, 8);
-  } catch {}
-  return [];
-}
 
 interface CreationAttempt {
   request: { id: string; name: string; location: ProjectLocation };
@@ -23,15 +15,18 @@ interface CreationAttempt {
   bound?: boolean;
 }
 
-export function ProjectCreateDialog({ close, created }: { close(): void; created(project: Project): void | Promise<void> }) {
+export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, created }: {
+  hosts: readonly ProjectHostEntry[]; startingHost?: ProjectHost; hostVerified(host: ProjectHost): void;
+  close(): void; created(project: Project): void | Promise<void>;
+}) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const bridge = desktop?.projectDirectories;
   const [name, setName] = useState('');
-  const [kind, setKind] = useState<ProjectHost['kind']>('local');
-  const [destination, setDestination] = useState('');
-  const [previousHosts] = useState(recentHosts);
+  const [kind, setKind] = useState<ProjectHost['kind']>(startingHost?.kind ?? 'local');
+  const [destination, setDestination] = useState(startingHost?.kind === 'ssh' ? startingHost.destination : '');
+  const [hostId, setHostId] = useState(startingHost?.kind === 'ssh' ? projectHostId(startingHost) : '');
   const [choice, setChoice] = useState<ProjectDirectoryChoice>();
   const [remoteDirectory, setRemoteDirectory] = useState('');
   const [listing, setListing] = useState<ProjectDirectoryListing>();
@@ -41,7 +36,9 @@ export function ProjectCreateDialog({ close, created }: { close(): void; created
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState<CreationAttempt>();
   const busy = Boolean(activity);
-  const host: ProjectHost = kind === 'local' ? { kind } : { kind, destination: destination.trim() };
+  const sshHosts = hosts.filter(item => item.host?.kind === 'ssh');
+  const selectedHost = sshHosts.find(item => item.id === hostId)?.host;
+  const host: ProjectHost = kind === 'local' ? { kind } : selectedHost ?? { kind, destination: destination.trim() };
   const directory = kind === 'local' ? choice?.directory ?? '' : remoteDirectory;
   const ready = Boolean(name.trim() && directory.trim() && (host.kind === 'local' || host.destination) && (!useSvn || svnUrl.trim()));
 
@@ -65,18 +62,12 @@ export function ProjectCreateDialog({ close, created }: { close(): void; created
     if (!bridge || busy || host.kind !== 'ssh' || !host.destination) return;
     setActivity('browse');
     setError('');
-    try { setListing(await bridge.browse(host, path)); }
+    try {
+      setListing(await bridge.browse(host, path));
+      hostVerified(host);
+    }
     catch (cause) { setError(describeError(cause)); }
     finally { setActivity(undefined); }
-  }
-
-  async function openProject(project: Project) {
-    if (project.location?.host.kind === 'ssh') {
-      const saved = project.location.host.destination;
-      try { localStorage.setItem(recentHostsKey, JSON.stringify([saved, ...previousHosts.filter(item => item !== saved)].slice(0, 8))); }
-      catch {}
-    }
-    await created(project);
   }
 
   async function dismiss() {
@@ -84,7 +75,7 @@ export function ProjectCreateDialog({ close, created }: { close(): void; created
     if (!attempt?.project || attempt.bound) { close(); return; }
     setActivity('create');
     setError('');
-    try { await openProject(attempt.project); }
+    try { await created(attempt.project); }
     catch (cause) { setError(describeError(cause)); }
     finally { setActivity(undefined); }
   }
@@ -101,6 +92,7 @@ export function ProjectCreateDialog({ close, created }: { close(): void; created
           host, directory, choiceId: kind === 'local' ? choice?.id : undefined,
           svnUrl: useSvn ? svnUrl.trim() : null,
         });
+        hostVerified(prepared.location.host);
         pending = { request: { id, name: name.trim(), location: prepared.location }, preparationId: prepared.id };
         setAttempt(pending);
       }
@@ -115,7 +107,7 @@ export function ProjectCreateDialog({ close, created }: { close(): void; created
         pending = { ...pending, bound: true };
         setAttempt(pending);
       }
-      await openProject(project);
+      await created(project);
     } catch (cause) {
       const status = cause instanceof Error ? cause.cause : undefined;
       if (!pending?.project && typeof status === 'number' && [400, 401, 403, 409, 422].includes(status)) setAttempt(undefined);
@@ -146,12 +138,21 @@ export function ProjectCreateDialog({ close, created }: { close(): void; created
             <button type="button" onClick={() => void chooseDirectory()}><Icon name="folder" />选择目录</button>
           </div>
         </div> : <>
-          <label className="field">SSH 主机
-            <input value={destination} required list={id + '-hosts'} placeholder="dgx3 或 ssh://user@host:22"
+          {sshHosts.length > 0 && <label className="field">SSH 主机
+            <select value={selectedHost ? hostId : ''} onChange={event => {
+              setHostId(event.target.value); setRemoteDirectory(''); setListing(undefined); setError('');
+            }}>
+              <option value="">输入其他主机…</option>
+              {sshHosts.map(item => item.host?.kind === 'ssh' && <option key={item.id} value={item.id}>
+                {item.name === item.host.destination ? item.name : `${item.name} · ${item.host.destination}`}
+              </option>)}
+            </select>
+          </label>}
+          {!selectedHost && <label className="field">{sshHosts.length ? 'SSH 地址' : 'SSH 主机'}
+            <input value={destination} required placeholder="dgx3 或 ssh://user@host:22"
               spellCheck={false} autoComplete="off" autoCapitalize="none" maxLength={512}
               onChange={event => { setDestination(event.target.value); setRemoteDirectory(''); setListing(undefined); setError(''); }} />
-          </label>
-          <datalist id={id + '-hosts'}>{previousHosts.map(item => <option key={item} value={item} />)}</datalist>
+          </label>}
           <small>使用本机 OpenSSH 配置和密钥。首次连接请先在终端验证主机指纹。</small>
           <div className="field">
             <label htmlFor={id + '-directory'}>远程目录</label>
@@ -159,7 +160,7 @@ export function ProjectCreateDialog({ close, created }: { close(): void; created
               <input id={id + '-directory'} value={remoteDirectory} placeholder="/home/user/project" required
                 spellCheck={false} autoCapitalize="none" maxLength={2048}
                 onChange={event => { setRemoteDirectory(event.target.value); setListing(undefined); }} />
-              <button type="button" disabled={!destination.trim()} onClick={() => void browse(directory || undefined)}>
+              <button type="button" disabled={host.kind !== 'ssh' || !host.destination} onClick={() => void browse(directory || undefined)}>
                 <Icon name="folder" />{activity === 'browse' ? '正在读取…' : '浏览目录'}
               </button>
             </div>

@@ -1,0 +1,31 @@
+.agent-settings-dialog.host-management-dialog { width: min(560px, calc(100% - 24px)); }
+.host-management-dialog .agent-settings-title h2 { display: flex; align-items: center; gap: 8px; }
+.host-management-dialog .agent-settings-title h2 > .icon { width: 16px; height: 16px; flex: none; }
+.host-manager-content { display: grid; gap: 12px; padding: 16px; }
+.host-manager-content :is(h3, p) { margin: 0; }
+.host-manager-content .field { margin: 0; }
+.host-manager-content .icon { width: 15px; height: 15px; flex: none; }
+.host-manager-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.host-manager-tools input { min-width: 0; }
+.host-manager-tools button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.host-manager-list { display: grid; gap: 6px; max-height: min(410px, 56dvh); overflow-y: auto; }
+.host-manager-row {
+  display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 9px; align-items: start;
+  padding: 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--base);
+}
+.host-manager-icon {
+  display: grid; place-items: center; width: 32px; height: 32px;
+  border-radius: 7px; background: var(--surface); color: var(--muted);
+}
+.host-manager-info { display: grid; min-width: 0; gap: 3px; align-self: center; }
+.host-manager-info code { font-size: .92em; color: var(--muted); }
+.host-manager-status { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.host-manager-status i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.host-manager-status i[data-state="available"] { background: var(--green); }
+.host-manager-status i[data-state="unreachable"] { background: #bc6658; }
+.host-manager-status i[data-state="checking"] { background: var(--blue); }
+.host-row-actions, .host-manager-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.host-manager-actions { justify-content: flex-end; }
+.host-forget { margin-right: auto; }
+.host-check-detail { overflow-wrap: anywhere; white-space: pre-wrap; max-height: 8em; overflow-y: auto; }
+.host-manager-empty { padding: 12px 6px; color: var(--muted); }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { Asset, Comment, Gallery, ImportedPackage, MarkdownExcerpt, MarkdownQuote, PackagePlan, Project, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
+import type { Asset, Comment, Gallery, ImportedPackage, MarkdownExcerpt, MarkdownQuote, PackagePlan, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename, maxAgentReferences } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, mediaAccept, mediaKind, mimeNames } from '../shared/media.ts';
 import type { SemanticKind } from '../shared/media.ts';
@@ -14,6 +14,10 @@ import { SearchControls, SemanticSearchCriteria, SemanticSearchFeedback, useSema
 import type { SearchImage } from './semantic-search.tsx';
 import { VersionFoldersDialog } from './version-folders.tsx';
 import { Deliveries, Reviews } from './project-panels.tsx';
+import { ProjectPicker, ProjectPickerPopover, projectHostForCreation } from './project-picker.tsx';
+import { visibleProjects } from './project-hosts.ts';
+import type { ProjectHostEntry, ProjectListPreferences } from './project-hosts.ts';
+import type { HostCheck } from './host-management.tsx';
 import { Brand } from './brand.tsx';
 import { AssetBrowser, AssetDirectory, assetStateLabel, blankFilters, hasAssetFilters, matchesAsset, useColorFilter } from './asset-browser.tsx';
 import type { AssetFilters, AssetLayout, AssetScope, AssetSelectionMode } from './asset-browser.tsx';
@@ -27,9 +31,14 @@ import type { Theme, ThemePreference } from './desktop.ts';
 interface Props {
   project: Project;
   projects: Project[];
+  hosts: ProjectHostEntry[];
+  hostChecks?: Readonly<Record<string, HostCheck>>;
+  projectPreferences: ProjectListPreferences;
+  onProjectPreferences(preferences: ProjectListPreferences): void;
   runner: Runner;
   choose(id: string): void;
-  create(): void;
+  create(host?: ProjectHost): void;
+  manageHosts?: () => void;
   help(): void;
   settings?: () => void;
   capabilitiesRevision: number;
@@ -54,8 +63,8 @@ const directoryRailWidth = 44;
 const semanticAccuracyKey = 'gamesparker-semantic-accuracy';
 const defaultSemanticAccuracy = 45;
 
-export function Workspace({ project, projects, runner, choose, create, help, settings, canCreate, startProjectDirectory,
-  trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
+export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
+  manageHosts, help, settings, canCreate, startProjectDirectory, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
   const [gallery, setGallery] = useState<Gallery>(empty);
   const [view, setView] = useState<'assets' | 'reviews' | 'delivery'>('assets');
   const [reviewFocus, setReviewFocus] = useState<string>();
@@ -710,6 +719,15 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     </div>}
   </>;
 
+  const matchingProjects = visibleProjects(projects, projectPreferences);
+  const currentOutsideFilter = !matchingProjects.some(item => item.id === project.id);
+  const railProjects = currentOutsideFilter ? [project, ...matchingProjects] : matchingProjects;
+  const picker = {
+    projects, currentId: project.id, hosts, hostChecks, preferences: projectPreferences,
+    onPreferences: onProjectPreferences, choose,
+  };
+  const createOnFilteredHost = () => create(projectHostForCreation(hosts, projectPreferences));
+
   return <div className={shellClasses} style={{
     '--agent-panel': agentSize + 'px', '--directory-width': (directoryCanDock ? directorySize : 236) + 'px', '--detail-panel': detailSize + 'px',
     '--directory-rail-width': directoryRailWidth + 'px',
@@ -723,12 +741,15 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         <Brand />
         <Icon name={agentVisible ? 'sidebarClose' : 'sidebarOpen'} />
       </button>
+      <ProjectPickerPopover {...picker} create={canCreate ? create : undefined} manageHosts={manageHosts} />
       <nav className="project-rail" aria-label="项目">
-        {projects.map(item => {
+        {railProjects.map(item => {
           const current = item.id === project.id;
           const latest = current ? gallery.assets[0]?.latest.id : undefined;
           const preview = `/api/projects/${item.id}/preview${latest ? '?v=' + latest : ''}`;
-          return <button key={item.id} className="project-tile" aria-label={item.name} title={item.name}
+          const outsideFilter = current && currentOutsideFilter;
+          return <button key={item.id} className="project-tile" aria-label={item.name}
+            title={outsideFilter ? item.name + ' · 当前项目（筛选之外）' : item.name} data-outside-filter={outsideFilter || undefined}
             aria-current={current ? 'page' : undefined} onClick={() => choose(item.id)}>
             <span aria-hidden="true">{Array.from(item.name.trim())[0] ?? '·'}</span>
             {(!current || latest) && <img key={preview} src={preview} alt="" decoding="async" loading="lazy" draggable={false}
@@ -736,7 +757,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           </button>;
         })}
       </nav>
-      {canCreate && <button className="plain-icon rail-create-project" title="新建工程" aria-label="新建工程" onClick={create}><Icon name="plus" /></button>}
+      {canCreate && <button className="plain-icon rail-create-project" title="新建工程" aria-label="新建工程" onClick={createOnFilteredHost}><Icon name="plus" /></button>}
       <div className="rail-footer">
         <ToolPopover label="" title="切换颜色主题" placement="above" icon={themeOptions.find(([value]) => value === themePreference)?.[1]}>
           {close => <div className="theme-options" role="group" aria-label="颜色主题">
@@ -747,6 +768,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           </div>}
         </ToolPopover>
         {settings && <button className="plain-icon" aria-label="模型设置" title="模型设置" aria-haspopup="dialog" onClick={settings}><Icon name="settings" /></button>}
+        {manageHosts && <button className="plain-icon" aria-label="主机管理" title="主机管理" aria-haspopup="dialog" onClick={manageHosts}><Icon name="monitor" /></button>}
         <button className="account-avatar" aria-label="项目与成员" title="项目与成员" onClick={() => newDialog('projects')}>{project.role === 'reviewer' ? '评' : trial ? '访' : '管'}</button>
       </div>
     </aside>
@@ -1033,14 +1055,16 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       </section>
     </div>}
     {pane && (pane === 'projects' || editable) && <div className="modal-backdrop" onClick={event => { if (event.currentTarget === event.target) setPane(null); }}>
-      <section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <section className={pane === 'projects' ? 'modal project-members-modal' : 'modal'} role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <header className="section-heading"><h3 id="modal-title">{{ projects: '项目', tags: '新建标签', member: '添加评审人', review: '提交评审' }[pane]}</h3><button aria-label="关闭" onClick={() => setPane(null)}>×</button></header>
         {pane === 'projects' ? <>
-          <div className="project-options">{projects.map(item => <button key={item.id} data-active={project.id === item.id} onClick={() => { setPane(null); choose(item.id); }}>{item.name}</button>)}</div>
-          {canCreate && <button className="primary" onClick={create}>新建工程</button>}
-          {editable && (trial
-            ? <button disabled={busy} onClick={() => void inviteReviewer()}>{reviewInvite ? '更新评审邀请' : '生成评审邀请'}</button>
-            : <button onClick={() => newDialog('member')}>添加评审人</button>)}
+          <ProjectPicker {...picker} choose={id => { setPane(null); choose(id); }} />
+          {(canCreate || editable) && <div className="row">
+            {canCreate && <button className="primary" onClick={() => { setPane(null); createOnFilteredHost(); }}>新建工程</button>}
+            {editable && (trial
+              ? <button disabled={busy} onClick={() => void inviteReviewer()}>{reviewInvite ? '更新评审邀请' : '生成评审邀请'}</button>
+              : <button onClick={() => newDialog('member')}>添加评审人</button>)}
+          </div>}
           {editable && trial && reviewInvite && <label className="field">评审邀请链接
             <input readOnly value={reviewInvite} onFocus={event => event.currentTarget.select()} />
             <small>用另一个浏览器或隐私窗口打开，链接可加入一位评审人。</small>

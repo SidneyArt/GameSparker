@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { Capabilities, Capability, Project, Runner, Setup } from '../shared/contracts.ts';
+import type { Capabilities, Capability, Project, ProjectHost, Runner, Setup } from '../shared/contracts.ts';
 import { api, describeError } from './api.ts';
 import { Brand } from './brand.tsx';
 import { ProjectCreateDialog } from './project-create.tsx';
+import type { ProjectHostEntry } from './project-hosts.ts';
 
 export function Connection({ name, status }: { name: string; status?: Capability }) {
   return <div className="connection-status">
@@ -14,11 +15,14 @@ export function Connection({ name, status }: { name: string; status?: Capability
 interface SetupProps {
   setup: Setup;
   canCreate: boolean;
+  hosts: readonly ProjectHostEntry[];
+  hostVerified(host: ProjectHost): void;
+  manageHosts?: () => void;
   save(setup: Setup): Promise<void>;
   finish(setup: Setup, choice: 'sample' | 'blank' | 'skip', item?: Project): Promise<void>;
 }
 
-export function FirstRun({ setup, canCreate, save, finish }: SetupProps) {
+export function FirstRun({ setup, canCreate, hosts, hostVerified, manageHosts, save, finish }: SetupProps) {
   const [caps, setCaps] = useState<Capabilities>();
   const [runner, setRunner] = useState<Runner>(setup.runner);
   const [busy, setBusy] = useState(false);
@@ -41,7 +45,7 @@ export function FirstRun({ setup, canCreate, save, finish }: SetupProps) {
   const next = (step: Setup['step']) => action(() => save({ ...setup, status: 'pending', runner, step }));
   const open = (choice: 'sample' | 'skip') => action(() => finish({ ...setup, runner, step: 'start', status: choice === 'skip' ? 'skipped' : 'completed' }, choice));
   return <main className="setup-shell">
-    <header className="setup-header"><Brand name /></header>
+    <header className="setup-header"><Brand name />{manageHosts && <button onClick={manageHosts}>主机管理</button>}</header>
     <div className="setup-card">
       <section className="setup-content" key={setup.step}>
         {setup.step === 'welcome' && <>
@@ -71,7 +75,7 @@ export function FirstRun({ setup, canCreate, save, finish }: SetupProps) {
             <button className="primary" disabled={busy} onClick={() => void open('sample')}>打开示例工程</button>
             <button disabled={busy} onClick={() => setMakingBlank(true)}>新建空白工程</button>
           </div>}
-          {makingBlank && <ProjectCreateDialog close={() => setMakingBlank(false)}
+          {makingBlank && <ProjectCreateDialog hosts={hosts} hostVerified={hostVerified} close={() => setMakingBlank(false)}
             created={item => finish({ ...setup, runner, step: 'start', status: 'completed' }, 'blank', item)} />}
           <div className="setup-actions">
             <button disabled={busy} onClick={() => void next('connect')}>返回</button>
