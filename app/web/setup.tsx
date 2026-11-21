@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { Capabilities, Capability, Runner, Setup } from '../shared/contracts.ts';
+import type { Capabilities, Capability, Project, Runner, Setup } from '../shared/contracts.ts';
 import { api, describeError } from './api.ts';
 import { Brand } from './brand.tsx';
+import { ProjectCreateDialog } from './project-create.tsx';
 
 export function Connection({ name, status }: { name: string; status?: Capability }) {
   return <div className="connection-status">
@@ -14,7 +15,7 @@ interface SetupProps {
   setup: Setup;
   canCreate: boolean;
   save(setup: Setup): Promise<void>;
-  finish(setup: Setup, choice: 'sample' | 'blank' | 'skip', name?: string): Promise<void>;
+  finish(setup: Setup, choice: 'sample' | 'blank' | 'skip', item?: Project): Promise<void>;
 }
 
 export function FirstRun({ setup, canCreate, save, finish }: SetupProps) {
@@ -22,7 +23,6 @@ export function FirstRun({ setup, canCreate, save, finish }: SetupProps) {
   const [runner, setRunner] = useState<Runner>(setup.runner);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [name, setName] = useState('');
   const [makingBlank, setMakingBlank] = useState(false);
   async function check() {
     setCaps(undefined);
@@ -39,7 +39,7 @@ export function FirstRun({ setup, canCreate, save, finish }: SetupProps) {
   }
 
   const next = (step: Setup['step']) => action(() => save({ ...setup, status: 'pending', runner, step }));
-  const open = (choice: 'sample' | 'blank' | 'skip') => action(() => finish({ ...setup, runner, step: 'start', status: choice === 'skip' ? 'skipped' : 'completed' }, choice, name.trim()));
+  const open = (choice: 'sample' | 'skip') => action(() => finish({ ...setup, runner, step: 'start', status: choice === 'skip' ? 'skipped' : 'completed' }, choice));
   return <main className="setup-shell">
     <header className="setup-header"><Brand name /></header>
     <div className="setup-card">
@@ -69,12 +69,10 @@ export function FirstRun({ setup, canCreate, save, finish }: SetupProps) {
           <p>可以先用林地营地示例熟悉素材引用、批注和 Godot 交付。</p>
           {canCreate && <div className="start-choices">
             <button className="primary" disabled={busy} onClick={() => void open('sample')}>打开示例工程</button>
-            <button disabled={busy} onClick={() => setMakingBlank(!makingBlank)}>新建空白工程</button>
+            <button disabled={busy} onClick={() => setMakingBlank(true)}>新建空白工程</button>
           </div>}
-          {makingBlank && <form className="inline-form" onSubmit={event => { event.preventDefault(); void open('blank'); }}>
-            <input aria-label="项目名称" placeholder="项目名称" value={name} onChange={event => setName(event.target.value)} maxLength={80} required />
-            <button className="primary" disabled={busy || !name.trim()}>创建</button>
-          </form>}
+          {makingBlank && <ProjectCreateDialog close={() => setMakingBlank(false)}
+            created={item => finish({ ...setup, runner, step: 'start', status: 'completed' }, 'blank', item)} />}
           <div className="setup-actions">
             <button disabled={busy} onClick={() => void next('connect')}>返回</button>
             <button disabled={busy} onClick={() => void open('skip')}>先进入工作区</button>

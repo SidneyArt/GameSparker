@@ -1,5 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const versionFolder = (action, ...args) => ipcRenderer.invoke('desktop:version-folder:' + action, ...args);
+const projectDirectory = (action, ...args) => ipcRenderer.invoke('desktop:project-directory:' + action, ...args);
+const chooseProjectDirectory = (action, ...args) => navigator.userActivation.isActive
+  ? projectDirectory(action, ...args) : Promise.reject(new Error('请在工程界面操作目录。'));
 
 contextBridge.exposeInMainWorld('gameSparkerDesktop', {
   chooseSaveDirectory: () => navigator.userActivation.isActive
@@ -18,6 +21,15 @@ contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     read: (id, relative) => versionFolder('read', id, relative),
     download: (id, change) => versionFolder('download', id, change),
     finish: (id, baseline) => versionFolder('finish', id, baseline),
+  },
+  projectDirectories: {
+    choose: () => navigator.userActivation.isActive ? projectDirectory('choose') : Promise.resolve(null),
+    browse: (host, directory) => chooseProjectDirectory('browse', host, directory),
+    prepare: input => input?.host?.kind === 'local'
+      ? projectDirectory('prepare', input) : chooseProjectDirectory('prepare', input),
+    bind: (projectId, preparationId) => projectDirectory('bind', projectId, preparationId),
+    link: projectId => projectDirectory('link', projectId),
+    svn: (projectId, action, argument) => chooseProjectDirectory('svn', projectId, action, argument),
   },
   onAssetSaved: callback => {
     const listener = (_event, filename) => callback(filename);

@@ -96,12 +96,21 @@ export interface ImageGeneration extends ImageAttempt {
   referenceVersionId?: string;
 }
 
+export type ProjectHost = { kind: 'local' } | { kind: 'ssh'; destination: string };
+
+export interface ProjectLocation {
+  host: ProjectHost;
+  directory: string;
+  svnUrl: string | null;
+}
+
 export interface Project {
   id: string;
   name: string;
   tutorial: boolean;
   role: Role;
   createdAt: string;
+  location?: ProjectLocation | null;
 }
 
 export interface Tag {

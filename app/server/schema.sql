@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS projects (
   quota_bytes bigint NOT NULL CHECK (quota_bytes > 0),
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS location jsonb
+  CHECK (location IS NULL OR (NOT tutorial AND jsonb_typeof(location) = 'object'));
 CREATE UNIQUE INDEX IF NOT EXISTS tutorial_per_owner ON projects(created_by) WHERE tutorial;
 
 CREATE TABLE IF NOT EXISTS project_members (

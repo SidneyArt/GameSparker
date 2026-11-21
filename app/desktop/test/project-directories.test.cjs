@@ -1,0 +1,98 @@
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { mkdtemp, mkdir, realpath, rm, symlink, writeFile } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const { ProjectDirectories } = require('../project-directories.cjs');
+const { VersionFolders } = require('../version-folders.cjs');
+
+async function fixture(t) {
+  const temporary = await realpath(await mkdtemp(path.join(tmpdir(), 'gamesparker-project-directories-')));
+  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const directory = path.join(temporary, '示例 project @1');
+  await mkdir(directory);
+  return { directory, state: path.join(temporary, 'links.json'), temporary };
+}
+
+test('a local project needs a directory picked in the app and binds only to the saved location', async t => {
+  const { directory, state, temporary } = await fixture(t);
+  const folders = new VersionFolders(state);
+  const projectId = randomUUID();
+  let savedLocation;
+  const loadProject = async id => id === projectId ? savedLocation : null;
+  const directories = new ProjectDirectories(folders, loadProject, {
+    svn: async () => assert.fail('projects without SVN should never invoke it'),
+  });
+  await writeFile(path.join(directory, 'Read Me.md'), '# Existing files');
+  const selection = await directories.choose(directory);
+  const input = { host: { kind: 'local' }, directory, svnUrl: null };
+  await assert.rejects(directories.prepare(input), /重新选择本机目录/);
+  await assert.rejects(directories.prepare({ ...input, directory: temporary, choiceId: selection.id }), /重新选择本机目录/);
+  const prepared = await directories.prepare({ ...input, choiceId: selection.id });
+  assert.deepEqual(prepared.location, input);
+  await assert.rejects(directories.bind(projectId, prepared.id), /与工程配置不一致/);
+  savedLocation = prepared.location;
+  await directories.bind(projectId, prepared.id);
+  await directories.bind(projectId, prepared.id);
+  const link = directories.link(projectId);
+  assert.equal(link.id, prepared.id);
+  const { entries, scanId } = await folders.scan(link.id);
+  assert.deepEqual(entries.map(row => row.relative), ['Read Me.md']);
+  await folders.finish(scanId);
+  await assert.rejects(directories.svn(projectId, 'status'), /尚未配置 SVN/);
+  await assert.rejects(folders.remove(link.id), /无法移除/);
+
+  const restarted = new VersionFolders(state);
+  await restarted.load();
+  const reopened = new ProjectDirectories(restarted, loadProject);
+  await reopened.bind(projectId, prepared.id);
+  assert.deepEqual(reopened.link(projectId), link);
+});
+
+test('local SVN checks the working-copy root and permits deliberate non-recursive add', async t => {
+  const { directory, state, temporary } = await fixture(t);
+  const url = 'https://svn.example.test/team/assets';
+  let configuredUrl = url;
+  const projectId = randomUUID();
+  const folders = new VersionFolders(state);
+  const args = [];
+  const directories = new ProjectDirectories(folders, async () => ({ host: { kind: 'local' }, directory, svnUrl: url }), {
+    svn: async (call, cwd) => {
+      assert.equal(cwd, directory);
+      args.push(call);
+      const [command, , item] = call;
+      if (command === 'info') {
+        if (item === 'wc-root') return directory;
+        return call.at(-1) === url + '@' ? url : configuredUrl;
+      }
+      if (command === 'checkout') await mkdir(path.join(directory, '.svn'));
+      return 'Working copy ready';
+    },
+  });
+  const selection = await directories.choose(directory);
+  const input = { host: { kind: 'local' }, directory, choiceId: selection.id, svnUrl: url };
+  await writeFile(path.join(directory, '已有.txt'), 'do not overwrite');
+  await assert.rejects(directories.prepare(input), /选择空目录或此仓库已有的工作副本/);
+  assert.deepEqual(args, []);
+  await rm(path.join(directory, '已有.txt'));
+  const prepared = await directories.prepare(input);
+  assert.deepEqual(args[1], ['checkout', '--ignore-externals', '--', url + '@', '.']);
+  await directories.bind(projectId, prepared.id);
+
+  await mkdir(path.join(directory, '我的素材'));
+  await symlink(temporary, path.join(directory, 'outside'), 'junction');
+  assert.throws(() => directories.svn(projectId, 'add', '../links.json'), /工程内的相对路径/);
+  assert.throws(() => directories.svn(projectId, 'add', '.svn'), /工程内的相对路径/);
+  await assert.rejects(directories.svn(projectId, 'add', 'outside'), /普通文件或文件夹/);
+  const { scanId } = await folders.scan(prepared.id);
+  await assert.rejects(directories.svn(projectId, 'update'), /正在操作/);
+  await folders.finish(scanId);
+  await directories.svn(projectId, 'add', '我的素材');
+  assert.deepEqual(args.at(-1), ['add', '--force', '--depth', 'empty', '--parents', '--', path.join(directory, '我的素材') + '@']);
+  await directories.svn(projectId, 'commit', '明确提交');
+  assert.deepEqual(args.at(-1), ['commit', '-m', '明确提交', '--', '.']);
+  configuredUrl = 'https://svn.example.test/somewhere-else';
+  await assert.rejects(directories.svn(projectId, 'update'), /仓库已变更/);
+  assert(!args.some(([command]) => command === 'update'));
+});

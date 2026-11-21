@@ -1,3 +1,5 @@
+import type { ProjectHost, ProjectLocation } from '../shared/contracts.ts';
+
 export type Theme = 'light' | 'dark';
 export type ThemePreference = Theme | 'system';
 
@@ -22,6 +24,22 @@ export interface VersionFolderBridge {
   finish(scanId: string, baseline?: Record<string, string>): Promise<void>;
 }
 
+export interface ProjectDirectoryChoice { id: string; directory: string }
+export interface ProjectDirectoryListing { directory: string; parent: string | null; directories: { name: string; path: string }[] }
+export interface ProjectDirectoryLink extends VersionFolderLink {
+  host: ProjectHost;
+  svnUrl: string | null;
+}
+export type SvnAction = 'status' | 'update' | 'add' | 'commit';
+export interface ProjectDirectoryBridge {
+  choose(): Promise<ProjectDirectoryChoice | null>;
+  browse(host: ProjectHost, directory?: string): Promise<ProjectDirectoryListing>;
+  prepare(input: ProjectLocation & { choiceId?: string }): Promise<{ id: string; location: ProjectLocation }>;
+  bind(projectId: string, preparationId: string): Promise<void>;
+  link(projectId: string): Promise<ProjectDirectoryLink | null>;
+  svn(projectId: string, action: SvnAction, argument?: string): Promise<{ output: string }>;
+}
+
 declare global {
   interface Window {
     gameSparkerDesktop?: {
@@ -30,6 +48,7 @@ declare global {
       openInExplorer?(target: ExplorerRequest): Promise<ExplorerResult>;
       setTheme(preference: ThemePreference): void;
       versionFolders?: VersionFolderBridge;
+      projectDirectories?: ProjectDirectoryBridge;
       onAssetSaved(callback: (filename: string) => void): () => void;
     };
   }

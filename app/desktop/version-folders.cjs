@@ -3,13 +3,13 @@ const { constants } = require('node:fs');
 const { copyFile, lstat, mkdir, readFile, readdir, realpath, rename, unlink, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { assetDownloadUrl, assetExtensions, matchesLocalAsset } = require('./local-save.cjs');
+const { sshOperation } = require('./project-ssh.cjs');
 
 const formats = new Set(Object.values(assetExtensions).flat());
 const maximum = 24 * 1024 ** 2;
 const expiration = 15 * 60_000;
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const digest = /^[\da-f]{64}$/i;
-const remoteDirectory = /^(?:[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*)?$/;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const within = (root, target) => {
   const offset = path.relative(root, target);
@@ -18,14 +18,19 @@ const within = (root, target) => {
 
 function invalidPathPart(part) {
   return !part || part === '.' || part === '..' || part.endsWith('.') || part.endsWith(' ')
-    || /[<>:"/\\|?*\x00-\x1f]/.test(part) || /^(?:con|nul|prn|aux|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i.test(part);
+    || /[<>:"/\\|?*\p{Cc}]/u.test(part) || /^(?:con|nul|prn|aux|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i.test(part);
+}
+
+function validFolder(folder) {
+  return typeof folder === 'string' && folder.length <= 420 && (!folder ||
+    folder.split('/').every(part => !part.startsWith('.') && !invalidPathPart(part)));
 }
 
 function checkRelative(filename) {
   if (typeof filename !== 'string' || filename.length > 420) throw new Error('文件路径无效。');
   const segments = filename.split('/');
-  if (segments.some(invalidPathPart)) throw new Error('文件路径无效。');
-  if (!formats.has(path.extname(filename).toLowerCase())) throw new Error('本机版本目录不支持此文件格式。');
+  if (segments.some(part => invalidPathPart(part) || part.startsWith('.'))) throw new Error('文件路径无效。');
+  if (!formats.has(path.extname(filename).toLowerCase())) throw new Error('工程目录不支持此素材格式。');
   return segments;
 }
 
@@ -79,24 +84,26 @@ async function listFiles(root) {
   return items;
 }
 
-async function responseBytes(response) {
-  if (!response.ok || !response.body || Number(response.headers.get('content-length')) > maximum) throw new Error('无法读取工作区版本。');
+async function responseBytes(response, limit = maximum) {
+  if (!response.ok || !response.body || Number(response.headers.get('content-length')) > limit) throw new Error('无法读取工作区数据。');
   const chunks = [];
   let count = 0;
   for await (const chunk of response.body) {
     count += chunk.length;
-    if (count > maximum) throw new Error('工作区版本超过 24 MiB。');
+    if (count > limit) throw new Error('工作区返回的数据超过大小限制。');
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
 }
 
 class VersionFolders {
-  constructor(databaseFile) {
+  constructor(databaseFile, remoteOperation = sshOperation) {
     this.file = databaseFile;
     this.links = new Map();
     this.choices = new Map();
     this.scans = new Map();
+    this.svnLocks = new Set();
+    this.remoteOperation = remoteOperation;
     this.write = Promise.resolve();
   }
 
@@ -125,6 +132,32 @@ class VersionFolders {
     return [...this.links.values()].filter(item => item.projectId === projectId).map(({ baseline, ...link }) => link);
   }
 
+  managedLink(projectId) {
+    return this.list(projectId).find(link => link.host) ?? null;
+  }
+
+  bind(preparationId, projectId, location) {
+    return this.change(links => {
+      const previous = [...links.values()].find(item => item.projectId === projectId && item.host);
+      if (previous?.id === preparationId) return;
+      if (previous || links.has(preparationId)) throw new Error('此工程已有连接目录。');
+      if ([...links.values()].some(item => item.projectId === projectId && item.remote === '')) {
+        throw new Error('工程根目录已连接，请先移除旧连接。');
+      }
+      const link = { id: preparationId, projectId, name: '工程目录', remote: '', ...location };
+      links.set(link.id, { ...link, baseline: {} });
+    });
+  }
+
+  async withManagedLink(projectId, operation) {
+    const link = this.managedLink(projectId);
+    if (!link) throw new Error('请先连接此工程目录。');
+    if (this.svnLocks.has(link.id) || this.scanning(link.id)) throw new Error('工程目录正在操作，请稍后再试。');
+    this.svnLocks.add(link.id);
+    try { return await operation(link); }
+    finally { this.svnLocks.delete(link.id); }
+  }
+
   async choose(directory) {
     const selected = await realpath(directory);
     if (!(await lstat(selected)).isDirectory()) throw new Error('请选择本机目录。');
@@ -139,7 +172,7 @@ class VersionFolders {
     const choice = this.choices.get(choiceId);
     if (!choice || choice.until < Date.now()) throw new Error('请重新选择本机目录。');
     if (typeof name !== 'string' || !name.trim() || name.length > 80 || !uuid.test(projectId)
-      || typeof remote !== 'string' || remote.length > 160 || !remoteDirectory.test(remote)) throw new Error('连接信息无效。');
+      || !validFolder(remote)) throw new Error('连接信息无效。');
     const link = { id: randomUUID(), name: name.trim(), projectId, remote, directory: choice.directory };
     await this.change(links => {
       if ([...links.values()].some(item => item.projectId === projectId && (item.remote === remote || item.directory === choice.directory))) {
@@ -151,15 +184,20 @@ class VersionFolders {
     return link;
   }
 
-  remove(id) { return this.change(links => links.delete(id)); }
+  remove(id) {
+    return this.change(links => {
+      if (links.get(id)?.host) throw new Error('工程根目录随工程创建，无法移除。');
+      return links.delete(id);
+    });
+  }
 
   async explorerTarget(projectId, folder, asset) {
-    if (typeof projectId !== 'string' || !uuid.test(projectId) || typeof folder !== 'string'
-      || folder.length > 160 || !remoteDirectory.test(folder)) throw new Error('工作区目录无效。');
+    if (typeof projectId !== 'string' || !uuid.test(projectId) || !validFolder(folder)) throw new Error('工作区目录无效。');
     let link;
     for (const item of this.links.values()) {
       const coversFolder = !item.remote || item.remote === folder || folder.startsWith(item.remote + '/');
-      if (item.projectId === projectId && coversFolder && (!link || item.remote.length > link.remote.length)) link = item;
+      if (item.host?.kind !== 'ssh' && item.projectId === projectId && coversFolder
+        && (!link || item.remote.length > link.remote.length)) link = item;
     }
     if (!link) return { status: 'unlinked' };
     const parts = (link.remote ? folder.slice(link.remote.length + 1) : folder).split('/').filter(Boolean);
@@ -177,16 +215,22 @@ class VersionFolders {
     return { status: 'missing' };
   }
 
+  scanning(id) {
+    return [...this.scans.values()].some(item => item.link.id === id && item.until > Date.now());
+  }
+
   async scan(id) {
     const link = this.links.get(id);
-    if (!link || await realpath(link.directory) !== link.directory) throw new Error('找不到已连接目录。');
-    if ([...this.scans.values()].some(item => item.link.id === id && item.until > Date.now())) throw new Error('此目录正在同步。');
+    if (!link) throw new Error('找不到已连接目录。');
+    if (this.scanning(id) || this.svnLocks.has(id)) throw new Error('工程目录正在操作，请稍后再试。');
     for (const [old, item] of this.scans) if (item.until < Date.now()) this.scans.delete(old);
     const scanId = randomUUID();
     const scan = { link, until: Date.now() + expiration, entries: new Map() };
     this.scans.set(scanId, scan);
     try {
-      const entries = await listFiles(link.directory);
+      const entries = link.host?.kind === 'ssh'
+        ? await this.remoteOperation(link.host.destination, 'scan', { directory: link.directory })
+        : await listFiles(await localDirectory(link.directory, []));
       scan.entries = new Map(entries.map(item => [item.relative, item]));
       return { scanId, entries, baseline: link.baseline };
     } catch (error) { this.scans.delete(scanId); throw error; }
@@ -195,13 +239,18 @@ class VersionFolders {
   session(id) {
     const scan = this.scans.get(id);
     if (!scan || scan.until < Date.now() || !this.links.has(scan.link.id)) throw new Error('同步会话已结束，请重新同步。');
+    scan.until = Date.now() + expiration;
     return scan;
   }
 
   async read(id, relative) {
     const { link, entries } = this.session(id);
     const original = entries.get(relative);
-    if (!original?.sha256) throw new Error('此文件不在本机扫描结果中。');
+    if (!original?.sha256) throw new Error('此文件不在工程扫描结果中。');
+    checkRelative(relative);
+    if (link.host?.kind === 'ssh') return this.remoteOperation(link.host.destination, 'read', {
+      directory: link.directory, relative, sha256: original.sha256,
+    });
     const bytes = await readRegular(await localPath(link.directory, relative));
     if (hash(bytes) !== original.sha256) throw new Error('本机文件在同步过程中有修改。');
     return bytes;
@@ -215,8 +264,11 @@ class VersionFolders {
     if (!url || !fileUrl.startsWith('/api/projects/' + link.projectId + '/') || !digest.test(sha256)) throw new Error('工作区版本地址无效。');
     const bytes = await responseBytes(await load(url));
     if (hash(bytes) !== sha256) throw new Error('下载的文件校验失败。');
-    const target = await localPath(link.directory, relative, true);
     const prior = entries.get(relative);
+    if (link.host?.kind === 'ssh') return this.remoteOperation(link.host.destination, 'write', {
+      directory: link.directory, relative, sha256, previousSha256: prior?.sha256, bytes,
+    });
+    const target = await localPath(link.directory, relative, true);
     const temp = target + '.gamesparker-' + randomUUID();
     try {
       await writeFile(temp, bytes, { flag: 'wx' });
@@ -247,4 +299,4 @@ class VersionFolders {
   }
 }
 
-module.exports = { VersionFolders };
+module.exports = { VersionFolders, invalidPathPart, localDirectory, responseBytes, within };

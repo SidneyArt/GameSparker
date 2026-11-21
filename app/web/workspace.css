@@ -468,6 +468,7 @@
   display: flex; align-items: center; flex: none; gap: 6px; min-height: 40px; padding: 4px 6px;
 }
 .directory-heading strong { font-weight: 650; }
+.workspace .project-directory-button { flex: 0 0 28px; margin-left: auto; color: var(--muted); }
 .workspace .directory-toggle {
   display: grid; place-items: center; flex: 0 0 32px; height: 32px; min-height: 32px; padding: 0; color: var(--muted);
 }

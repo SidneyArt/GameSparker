@@ -37,6 +37,7 @@ interface Props {
   themePreference: ThemePreference;
   onTheme(preference: ThemePreference): void;
   canCreate: boolean;
+  startProjectDirectory?: boolean;
   trial?: TrialStatus;
 }
 
@@ -53,7 +54,8 @@ const directoryRailWidth = 44;
 const semanticAccuracyKey = 'gamesparker-semantic-accuracy';
 const defaultSemanticAccuracy = 45;
 
-export function Workspace({ project, projects, runner, choose, create, help, settings, canCreate, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
+export function Workspace({ project, projects, runner, choose, create, help, settings, canCreate, startProjectDirectory,
+  trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
   const [gallery, setGallery] = useState<Gallery>(empty);
   const [view, setView] = useState<'assets' | 'reviews' | 'delivery'>('assets');
   const [reviewFocus, setReviewFocus] = useState<string>();
@@ -109,7 +111,8 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const [detailWidth, setDetailWidth] = useState(() => loadWidth('details'));
   const [reviewDetail, setReviewDetail] = useState<HTMLDivElement | null>(null);
   const [pane, setPane] = useState<'projects' | 'tags' | 'member' | 'review' | null>(null);
-  const [versionFolderDialog, setVersionFolderDialog] = useState<{ folder: string | null; connect?: boolean }>();
+  const [versionFolderDialog, setVersionFolderDialog] = useState<{ folder: string | null; connect?: boolean } | undefined>(
+    startProjectDirectory ? { folder: null } : undefined);
   const [assetMenu, setAssetMenu] = useState<AssetMenuRequest>();
   const [packageImport, setPackageImport] = useState<{ file: File; plan: PackagePlan; operation: string }>();
   const [formText, setFormText] = useState('');
@@ -164,6 +167,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
   const versionPath = version && `${assetPath}/versions/${version.id}`;
   const readOnly = Boolean(trial && trial.state !== 'active');
   const editable = project.role === 'owner' && !readOnly;
+  const remoteProject = project.location?.host.kind === 'ssh';
   const previewKind = view === 'assets' && large && version ? mediaKind(version.mime) : undefined;
   const canTrim = (previewKind === 'audio' || previewKind === 'video') && editable && version?.id === asset?.latest.id;
   const previewTabTitle = previewKind === 'model' ? '预览' : previewKind === 'markdown' ? '大纲' : canTrim ? '剪辑' : undefined;
@@ -371,14 +375,15 @@ export function Workspace({ project, projects, runner, choose, create, help, set
 
   async function openInExplorer(folder: string, version?: Version) {
     const open = desktop?.openInExplorer;
-    if (!open || busy) return;
+    if (!open || busy || remoteProject) return;
     await perform(async () => {
       const asset = version && { fileUrl: version.fileUrl, filename: version.filename, sha256: version.sha256 };
       const result = await open({ projectId: project.id, folder, asset });
       if (result.status === 'unlinked') {
-        if (editable && desktop?.versionFolders) setVersionFolderDialog({ folder, connect: true });
+        if (project.location && editable) setVersionFolderDialog({ folder });
+        else if (editable && desktop?.versionFolders) setVersionFolderDialog({ folder, connect: true });
         else setError('请先为工作区目录连接本机文件夹。');
-      } else if (result.status === 'missing') setError('找不到对应的本机文件夹。请检查本机版本目录连接和同步状态。');
+      } else if (result.status === 'missing') setError('找不到对应的本机文件夹。请检查目录连接和同步状态。');
       else if (result.status === 'error') setError(result.message);
       else if (result.status === 'opened' && result.filename) setNotice('已保存并定位 ' + result.filename);
     });
@@ -630,7 +635,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       const image = mediaKind(asset.latest.mime) === 'image';
       return [
         { label: '在项目目录中定位', icon: 'folderLocate', run: () => locateAsset(asset) },
-        explorer,
+        ...(!remoteProject ? [explorer] : []),
         { label: image ? '下载原图' : '下载原文件', icon: 'download', href: asset.latest.fileUrl + '?download=1' },
         { label: favorites.includes(asset.id) ? '取消收藏' : '收藏', icon: 'bookmark', run: () => favorite(asset.id) },
       ];
@@ -643,7 +648,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
       icon: 'down', run: target.disclosure.toggle,
     });
     if (target.addFolder) items.push({ label: '新建子文件夹', icon: 'plus', run: target.addFolder });
-    return [...items, explorer];
+    return remoteProject ? items : [...items, explorer];
   }
   function quickTag(id: string) {
     setLarge(false);
@@ -793,12 +798,14 @@ export function Workspace({ project, projects, runner, choose, create, help, set
           <Icon name={directoryVisible ? 'sidebarClose' : 'sidebarOpen'} />
         </button>
         {directoryVisible && <strong className="truncate" title={project.name}>{project.name}</strong>}
+        {directoryVisible && project.location && editable && <button type="button" className="plain-icon project-directory-button"
+          aria-label="项目目录" title="项目目录" onClick={() => setVersionFolderDialog({ folder: null })}><Icon name="folderLocate" /></button>}
       </header>
       <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} recent={recent.length}
         scope={scope} folder={folder} reveal={directoryReveal} enabled={editable} busy={busy} compact={!directoryVisible}
         onScope={changeScope} onFolder={changeFolder} onContext={showAssetMenu}
         onImport={() => uploadInput.current?.click()} onImportFolder={() => folderInput.current?.click()} onImportPackage={() => packageInput.current?.click()}
-        onVersionFolders={desktop?.versionFolders && editable ? () => setVersionFolderDialog({ folder }) : undefined}
+        onVersionFolders={!project.location && desktop?.versionFolders && editable ? () => setVersionFolderDialog({ folder }) : undefined}
         onFolderAdd={async path => { await api(prefix + '/folders', json('POST', { folder: path })); await refresh(); }} />
       {directoryDocked && <PanelResize side="directory" width={directorySize} min={180} max={maxDirectory}
         commit={width => { setDirectoryWidth(width); storeWidth('directory', width); }} collapse={collapseDirectory} />}
@@ -863,7 +870,7 @@ export function Workspace({ project, projects, runner, choose, create, help, set
         <strong>{view === 'reviews' ? '版本评审' : '资源详情'}</strong><span className="edge" />
         {view === 'assets' && asset && version && <ToolPopover label="" title="资源操作" icon="dots">{close => <>
           <a href={version.fileUrl + '?download=1'}><Icon name={isImage ? 'image' : 'document'} />{isImage ? '下载原图' : '下载原文件'}</a>
-          {desktop?.openInExplorer && <button disabled={busy} onClick={() => { close(); void openInExplorer(asset.folder, version); }}>
+          {!remoteProject && desktop?.openInExplorer && <button disabled={busy} onClick={() => { close(); void openInExplorer(asset.folder, version); }}>
             <Icon name="folder" />在资源管理器中打开
           </button>}
           {imageMimes.includes(version.mime) && desktop?.openInPhotoshop && <button disabled={busy} onClick={() => { close(); void openInPhotoshop(version.fileUrl); }}>
@@ -996,7 +1003,8 @@ export function Workspace({ project, projects, runner, choose, create, help, set
     </>}</footer>
     {isLibrary && assetMenu && <AssetContextMenu request={assetMenu} items={assetMenuItems(assetMenu.target)}
       onClose={() => setAssetMenu(current => current === assetMenu ? undefined : current)} />}
-    {versionFolderDialog && desktop?.versionFolders && <VersionFoldersDialog bridge={desktop.versionFolders} projectId={project.id}
+    {versionFolderDialog && (project.location || desktop?.versionFolders) && <VersionFoldersDialog bridge={desktop?.versionFolders} projectId={project.id}
+      projectDirectories={desktop?.projectDirectories} projectLocation={project.location ?? undefined}
       folders={gallery.folders} current={versionFolderDialog.folder} startAdding={versionFolderDialog.connect}
       close={() => setVersionFolderDialog(undefined)}
       changed={() => { void refresh().catch(cause => setError(describeError(cause))); }} />}
