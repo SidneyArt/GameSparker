@@ -7,7 +7,7 @@ import { AppError } from './config.ts';
 import { commentsFor, gallery, refreshHostCatalog, listTags, loadVersion, replaceTags, updateAsset, versionsFor } from './library.ts';
 import { maxAgentReferenceBytes } from '../shared/contracts.ts';
 import type { ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
-import { imageMimes, mediaKind } from '../shared/media.ts';
+import { imageMimes, maxHtmlBytes, mediaKind } from '../shared/media.ts';
 
 export interface TurnSink {
   text(delta: string): void;
@@ -31,7 +31,8 @@ interface Tool {
 const id = Type.String({ pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' });
 const object = { additionalProperties: false };
 
-export function workspaceTools(pool: pg.Pool, projectId: string, login: string, stage: AgentStage, signal: AbortSignal, canGenerate: boolean, versioned = true): Tool[] {
+export function workspaceTools(pool: pg.Pool, projectId: string, login: string, stage: AgentStage, signal: AbortSignal, canGenerate: boolean, versioned: boolean,
+  readPreviousGame: (offset: number) => Promise<unknown>): Tool[] {
   function tool<T extends TSchema>(name: string, label: string, description: string, schema: T,
     run: (input: Static<T>) => ToolResult | Promise<ToolResult>): Tool {
     return { name, label, description, schema, async execute(input) {
@@ -49,6 +50,12 @@ export function workspaceTools(pool: pg.Pool, projectId: string, login: string, 
   const size = Type.Integer({ minimum: 1, maximum: stage.byteLimit === undefined ? 2048 : 1024 });
   const padding = Type.Integer({ minimum: 0, maximum: 256 });
   const tools = [
+    tool('create_html_game', '制作 HTML 游戏', 'Submit a complete playable single-file HTML game for the user to play and save. Inline the CSS, JavaScript and any media. Later calls in this turn replace the current game.',
+      Type.Object({ filename: Type.String({ minLength: 1, maxLength: 120 }), html: Type.String({ minLength: 1, maxLength: maxHtmlBytes }) }, object),
+      async ({ filename, html }) => ({ value: await stage.writeHtmlGame(filename, html) })),
+    tool('read_previous_game', '读取上次游戏', 'Read the latest playable HTML game in this conversation for a requested revision. Use nextOffset to continue.',
+      Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0, maximum: maxHtmlBytes })) }, object),
+      async ({ offset = 0 }) => ({ value: await readPreviousGame(offset) })),
     tool('find_assets', '搜索项目资源', 'Search by name, description, folder or tag. Returns the exact project total, exact match count and up to 16 matching assets. An empty query matches all assets.',
       Type.Object({ query: Type.String({ maxLength: 160 }) }, object), async ({ query }) => {
         await refreshHostCatalog(pool, projectId);

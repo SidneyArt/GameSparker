@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectLocation } from '../shared/contracts.ts';
-import { api, describeError, json } from './api.ts';
-import type { ProjectDirectoryBridge, SvnAction, VersionFolderBridge, VersionFolderLink } from './desktop.ts';
+import { describeError } from './api.ts';
+import type { VersionFolderBridge, VersionFolderLink } from './desktop.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './version-folders.css';
 
-export function VersionFoldersDialog({ bridge, projectDirectories, projectLocation, projectId, folders, current, startAdding = false, close, changed }: {
-  bridge?: VersionFolderBridge; projectDirectories?: ProjectDirectoryBridge; projectLocation?: ProjectLocation;
-  projectId: string; folders: string[]; current: string | null; startAdding?: boolean; close(): void; changed(): void;
+export function VersionFoldersDialog({ bridge, projectLocation, projectId, folders, current, startAdding = false, close, openVersions }: {
+  bridge?: VersionFolderBridge; projectLocation?: ProjectLocation;
+  projectId: string; folders: string[]; current: string | null; startAdding?: boolean; close(): void; openVersions(): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const locked = useRef(false);
@@ -18,10 +18,6 @@ export function VersionFoldersDialog({ bridge, projectDirectories, projectLocati
   const [remote, setRemote] = useState(current ?? '');
   const [choice, setChoice] = useState<{ id: string; directory: string }>();
   const [busy, setBusy] = useState(false);
-  const [svnForm, setSvnForm] = useState<'add' | 'commit'>();
-  const [svnValue, setSvnValue] = useState('');
-  const [svnOutput, setSvnOutput] = useState('');
-  const [svnPending, setSvnPending] = useState(false);
   const [error, setError] = useState('');
   const title = projectLocation ? '项目目录' : '资源管理器目录';
   useEffect(() => {
@@ -40,7 +36,7 @@ export function VersionFoldersDialog({ bridge, projectDirectories, projectLocati
       if (currentRequest) setLoading(false);
     });
     return () => { currentRequest = false; };
-  }, [bridge, projectDirectories, projectLocation, projectId]);
+  }, [bridge, projectLocation, projectId]);
 
   async function action(work: () => Promise<void>) {
     if (locked.current) return;
@@ -66,27 +62,6 @@ export function VersionFoldersDialog({ bridge, projectDirectories, projectLocati
       const link = await bridge.create({ choiceId: choice.id, name: name.trim(), remote, projectId });
       setLinks(items => [...items, link]); resetForm();
     });
-  }
-  function runSvn(operation: SvnAction, value?: string) {
-    if (!projectDirectories && projectLocation?.host.kind !== 'ssh') return;
-    void action(async () => {
-      setSvnPending(true);
-      setSvnOutput('');
-      try {
-        const { output } = projectLocation?.host.kind === 'ssh'
-          ? await api<{ output: string }>(`/projects/${projectId}/directory/svn`, json('POST', { action: operation, message: value }))
-          : await projectDirectories!.svn(projectId, operation, value);
-        if (operation === 'update') changed();
-        setSvnOutput(output.trim() || (operation === 'status' ? '工作副本没有改动。' : '操作已完成。'));
-        setSvnForm(undefined);
-        setSvnValue('');
-      } finally { setSvnPending(false); }
-    });
-  }
-  function openSvnForm(operation: 'add' | 'commit') {
-    setSvnForm(operation);
-    setSvnValue('');
-    setError('');
   }
   return <dialog className="agent-settings-dialog version-folders-dialog" ref={dialog} aria-labelledby="version-folders-title"
     onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
@@ -122,31 +97,7 @@ export function VersionFoldersDialog({ bridge, projectDirectories, projectLocati
           </dl>}
         </section>;
       })}
-      {projectLocation?.svnUrl && (projectDirectories || projectLocation.host.kind === 'ssh') && <section className="version-folder-card project-svn">
-        <h3>SVN 工作副本</h3>
-        <div className="row">
-          <button type="button" disabled={busy} onClick={() => runSvn('status')}>查看状态</button>
-          <button type="button" disabled={busy} onClick={() => runSvn('update')}>更新工作副本</button>
-          <button type="button" disabled={busy} onClick={() => openSvnForm('add')}>添加路径</button>
-          <button type="button" disabled={busy} onClick={() => openSvnForm('commit')}>提交改动</button>
-        </div>
-        {svnForm && <form onSubmit={event => {
-          event.preventDefault();
-          if (svnValue.trim()) runSvn(svnForm, svnValue.trim());
-        }}>
-          <label className="field">{svnForm === 'add' ? '相对于工程目录的路径' : '提交说明'}
-            {svnForm === 'add' ? <input placeholder="assets/sprite.png" value={svnValue} onChange={event => setSvnValue(event.target.value)}
-              required maxLength={420} disabled={busy} autoFocus /> : <textarea value={svnValue} onChange={event => setSvnValue(event.target.value)}
-              required maxLength={1024} disabled={busy} autoFocus />}
-          </label>
-          <div className="row">
-            <button type="button" disabled={busy} onClick={() => setSvnForm(undefined)}>取消</button>
-            <button className="primary" disabled={busy || !svnValue.trim()}>{svnForm === 'add' ? '添加到 SVN' : '提交到 SVN'}</button>
-          </div>
-        </form>}
-        {svnPending && <p role="status" className="muted">正在执行 SVN 操作…</p>}
-        {svnOutput && <pre className="project-svn-output" role="status">{svnOutput}</pre>}
-      </section>}
+      {projectLocation?.svnUrl && <button className="outline-control" onClick={openVersions}><Icon name="branch" />打开版本管理</button>}
       {!projectLocation && (adding ? <form className="connection-form version-folder-connect" onSubmit={event => { event.preventDefault(); connect(); }}>
         <h3>连接本机目录</h3>
         <label className="field">本机目录<span className="version-folder-picker"><input readOnly value={choice?.directory ?? ''} placeholder="选择一个本机目录" />

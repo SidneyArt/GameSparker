@@ -39,7 +39,7 @@
     .directory-scope .icon, .directory-select .icon, .directory-chevron, .folder-card .thumbnail .icon,
     .search-box, .account-avatar, .agent-session-heading .icon, .composer-intro p, .composer-quick-actions .icon,
     .composer-status, .composer-trigger .composer-caret, .composer-menu-heading, .composer-menu-copy small,
-    .reference-chip strong, .project-section-controls, .delivery-list code,
+    .reference-chip strong,
     .preview-zoom output, .tour span, .statusbar, .statusbar button, .trial-runner) { color: var(--muted); }
 
   input:not([type='checkbox'], [type='file'], [type='range']), textarea, select,
@@ -76,15 +76,14 @@
   :is(.utility-rail .logo-button:hover, .workspace .plain:hover:not(:disabled), .workspace .plain-icon:hover:not(:disabled),
     .outline-control:hover:not(:disabled), .tabstrip button:hover:not([data-active='true']),
     .conversation-row:hover, .directory-row:hover, .tool-menu > :is(button, a):hover,
-    .reference-chip button:hover, .asset-table tr:is([data-active], .folder-list-row):hover, .delivery-list label:hover) { background: var(--raised); }
+    .reference-chip button:hover, .asset-table tr:is([data-active], .folder-list-row):hover) { background: var(--raised); }
   :is(.tabstrip button[data-active='true'],
     .workspace .composer-trigger:hover:not(:disabled), .workspace .composer-trigger[aria-expanded='true'],
     .workspace .composer-menu-item:hover:not(:disabled)) { background: var(--raised); color: var(--text); }
   :is(.directory-row[data-active='true']:hover, .conversation-row[data-active='true'],
     .workspace .composer-menu-item[aria-checked='true'],
     .workspace .composer-menu-item:focus-visible,
-    .asset-card[data-active='true'], .asset-table tr[data-active='true'], .review-item[data-active='true'],
-    .review-items.grid .review-item[data-active='true'], .channel-buttons button[aria-pressed='true']) {
+    .asset-card[data-active='true'], .asset-table tr[data-active='true'], .channel-buttons button[aria-pressed='true']) {
     background: var(--active); color: #234b80;
   }
   .workspace .composer-trigger { color: var(--muted); }
@@ -102,12 +101,11 @@
   .tabstrip button[data-active='true'] .icon { color: currentColor; }
 
   :is(.asset-card, .folder-card) { background: transparent; border-radius: 10px; }
-  :is(.review-items.grid .review-item, .delivery-list label, .delivery-pending) { background: var(--panel); }
   :is(.asset-card:hover, .asset-gallery .folder-card:hover) { background: var(--surface); }
   .asset-card[data-active='true']:hover { background: var(--active); }
-  :is(.thumbnail, .thumbnail.checker, .review-resource img) { background: var(--surface); }
+  :is(.thumbnail, .thumbnail.checker) { background: var(--surface); }
   :is(.thumbnail, .table-thumb, .detail-preview):has(> img.model-thumbnail),
-  :is(.version-item, .review-resource) img.model-thumbnail { background: #e6e9ee; }
+  .version-item img.model-thumbnail { background: #e6e9ee; }
   .thumbnail { border-radius: 9px; }
   .checker { background: repeating-conic-gradient(#f7f7f7 0% 25%, #e9e9e9 0% 50%) 0 0 / 18px 18px; }
   .preview-canvas.checker { --image-boundary: #24252940; }
@@ -116,7 +114,6 @@
   }
   .card-actions > button[data-marked='true'] { color: var(--blue); }
   .asset-table tr[data-active='true']:hover { background: var(--active); }
-  .review-preview span { color: #e7edf6; }
   .detail-scroll .tag-chip { background: var(--surface); }
   .detail-scroll .tag-chip:hover { background: var(--raised); }
   .detail-scroll .asset-tag .tag-chip { background: #d6e7fd; border-color: #5a88c3; color: #1c457c; }
@@ -124,7 +121,6 @@
   .detail-scroll .tag-remove { background: #526683; color: #ffffff; }
   .detail-scroll .tag-remove:hover { background: #a52d2d; }
   .tag-picker-actions .tag-new:hover { color: var(--blue); }
-  .review-item [data-review-state='changes'] { color: #7a4f14; }
   :is(.channel-buttons [data-channel='R'], .channel-buttons .red) { color: #a32835; }
   :is(.channel-buttons [data-channel='G'], .channel-buttons .green) { color: #166744; }
   :is(.channel-buttons [data-channel='B'], .channel-buttons .blue) { color: #235ba2; }

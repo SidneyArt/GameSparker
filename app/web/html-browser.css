@@ -1,0 +1,18 @@
+.workspace .tabstrip { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.workspace .tabstrip::-webkit-scrollbar { display: none; }
+.tabstrip .browser-tab { display: inline-flex; flex: none; align-items: center; border-radius: 7px; }
+.tabstrip .browser-tab[data-active='true'] { background: var(--active); color: var(--text); }
+.tabstrip .browser-tab button:first-child { max-width: 150px; }
+.tabstrip .browser-tab .browser-tab-close { min-width: 19px; width: 19px; padding: 2px; height: 24px; justify-content: center; }
+.browser-tab-close .icon { width: 11px; height: 11px; }
+.html-browser { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; background: var(--surface); }
+.html-browser[hidden] { display: none; }
+.html-browser-toolbar { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 5px 12px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.html-browser-toolbar select { flex: 1; min-width: 0; }
+.html-browser iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: white; }
+.html-browser-empty { margin: auto; padding: 20px; text-align: center; color: var(--muted); }
+.html-browser-empty > .icon { display: block; margin: 0 auto 12px; width: 28px; height: 28px; }
+.html-browser-empty p { margin: 6px 0 0; }
+.agent-game-card { display: grid; gap: 8px; padding: 12px; margin-top: 8px; border: 1px solid var(--line); border-radius: 9px; }
+.agent-game-card > strong { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
+.agent-game-card .row { flex-wrap: wrap; }

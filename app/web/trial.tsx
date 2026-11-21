@@ -7,14 +7,14 @@ function minutes(value: number) {
   return value % 60 === 0 ? value / 60 + ' 小时' : value + ' 分钟';
 }
 
-export function TrialEntry({ trial, invite, error, enter }: {
-  trial: TrialStatus; invite: string | null; error: string; enter(id: string): Promise<void>;
+export function TrialEntry({ trial, error, enter }: {
+  trial: TrialStatus; error: string; enter(id: string): Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const reclaiming = trial.state === 'cleanup_pending' || trial.state === 'reclaiming';
   async function submit() {
     setBusy(true);
-    const storageKey = invite ? 'gamesparker-review-operation' : 'gamesparker-trial-operation';
+    const storageKey = 'gamesparker-trial-operation';
     const id = sessionStorage.getItem(storageKey) ?? operationId();
     sessionStorage.setItem(storageKey, id);
     try { await enter(id); sessionStorage.removeItem(storageKey); }
@@ -26,17 +26,15 @@ export function TrialEntry({ trial, invite, error, enter }: {
   return <main className="splash trial-entry">
     <section className="trial-card">
     <Brand name />
-    <h1>{invite ? '试用项目评审' : '限额试用'}</h1>
-    {invite ? <p>加入邀请中的项目，查看素材、批注和交付记录。</p> : <>
-      <p>打开林地营地示例，试用图像创作、版本管理和 Godot 交付。</p>
+    <h1>限额试用</h1>
+      <p>打开林地营地示例，试用素材预览、智能搜索和 Agent 创作。</p>
       <p className="muted">{fileSize(trial.bytes.limit)} · {trial.versions.limit} 个版本 · {trial.modelCalls.limit} 次 AI 调用</p>
       <p className="muted">试用 {minutes(trial.activeMinutes)} · 到期后 {minutes(trial.exportMinutes)}内可导出</p>
-    </>}
-    {reclaiming && !invite && <p role="status">试用已结束，项目正在回收。</p>}
-    {trial.state === 'reclaimed' && !invite && <p role="status">上次试用项目已回收。</p>}
+    {reclaiming && <p role="status">试用已结束，项目正在回收。</p>}
+    {trial.state === 'reclaimed' && <p role="status">上次试用项目已回收。</p>}
     {error && <p className="error" role="alert">{error}</p>}
-    <button className="primary" disabled={busy || (reclaiming && !invite)} onClick={() => void submit()}>
-      {invite ? '进入评审' : trial.state === 'reclaimed' ? '开始新试用' : '开始试用'}
+    <button className="primary" disabled={busy || (reclaiming)} onClick={() => void submit()}>
+      {trial.state === 'reclaimed' ? '开始新试用' : '开始试用'}
     </button>
     </section>
   </main>;

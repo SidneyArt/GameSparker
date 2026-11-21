@@ -1,7 +1,4 @@
-.agent-settings-dialog.host-management-dialog { width: min(560px, calc(100% - 24px)); }
-.host-management-dialog .agent-settings-title h2 { display: flex; align-items: center; gap: 8px; }
-.host-management-dialog .agent-settings-title h2 > .icon { width: 16px; height: 16px; flex: none; }
-.host-manager-content { display: grid; gap: 12px; padding: 16px; }
+.host-manager-content { display: grid; gap: 12px; }
 .host-manager-content :is(h3, p) { margin: 0; }
 .host-manager-content .field { margin: 0; }
 .host-management-dialog .icon { width: 15px; height: 15px; flex: none; }
@@ -9,7 +6,7 @@
 .host-manager-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .host-manager-tools input { min-width: 0; }
 .host-manager-tools button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.host-manager-list { display: grid; gap: 6px; max-height: min(410px, 56dvh); overflow-y: auto; }
+.host-manager-list { display: grid; gap: 6px; }
 .host-manager-row {
   display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 9px; align-items: start;
   padding: 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--base);
@@ -30,18 +27,6 @@
 .host-forget { margin-right: auto; }
 .host-check-detail { overflow-wrap: anywhere; white-space: pre-wrap; max-height: 8em; overflow-y: auto; }
 .host-manager-empty { padding: 12px 6px; color: var(--muted); }
-.agent-settings-dialog.host-settings-open { width: min(800px, calc(100% - 24px)); }
-.host-settings-open[open]:has(> .host-configuration) { display: flex; flex-direction: column; overflow: hidden; }
-.host-settings-open > .agent-settings-title { flex: none; }
-.host-back .icon { transform: rotate(180deg); }
-.host-configuration { display: grid; grid-template-columns: 174px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
-  min-height: min(300px, max(0px, calc(100dvh - 110px))); overflow: hidden; }
-.host-configuration nav { display: flex; flex-direction: column; gap: 4px; padding: 12px 8px; border-right: 1px solid var(--line); background: var(--base); }
-.host-configuration nav button { display: flex; align-items: center; gap: 8px; text-align: left; background: transparent; white-space: nowrap; }
-.host-configuration nav button[aria-current] { background: var(--active); }
-.host-configuration-page { min-width: 0; min-height: 0; padding: 20px; overflow-y: auto; overscroll-behavior: contain; }
-.host-configuration-page h3 { margin: 0 0 12px; }
-.host-settings-runtime { display: flex; align-items: center; gap: 6px; margin: -4px 0 14px; }
 .host-facts, .host-model-list { margin: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .host-facts > div, .host-model-row + .host-model-row { border-top: 1px solid var(--line); }
 .host-facts > div:first-child { border: 0; }
@@ -59,6 +44,9 @@
 .host-check-feedback .check-symbol { display: grid; place-items: center; flex: none; width: 21px; height: 21px;
   border-radius: 50%; background: color-mix(in srgb, var(--check-color) 16%, transparent); }
 .host-check-feedback > div { min-width: 0; }
+.host-check-feedback[data-state] { border-inline-start: 3px solid var(--check-color); }
+.host-check-heading { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.host-check-heading code { color: var(--muted); font-size: .85em; overflow-wrap: anywhere; }
 .host-check-feedback small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
 .host-check-feedback .host-check-detail { color: var(--text); margin-top: 4px; }
 .host-manager-info .host-check-feedback[data-state] { margin-top: 3px; padding: 6px 8px; }
@@ -68,7 +56,7 @@
 }
 .host-model-summary { display: flex; width: 100%; min-height: 44px; gap: 8px; align-items: center; text-align: left; padding: 8px 12px; background: transparent; border: 0; border-radius: 0; }
 .host-model-summary:hover { background: var(--raised); }
-.host-model-summary > .icon, .host-configuration nav .icon { width: 15px; height: 15px; flex: none; }
+.host-model-summary > .icon { width: 15px; height: 15px; flex: none; }
 .host-model-status { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .host-model-status i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
 .host-model-status i[data-state="true"] { background: var(--green); }
@@ -77,14 +65,48 @@
 .host-model-summary[aria-expanded="true"] .host-model-chevron { transform: rotate(180deg); }
 .host-model-editor { padding: 14px; border-top: 1px solid var(--line); }
 .host-model-error { display: grid; gap: 8px; justify-items: start; }
-@media (max-width: 600px) {
-  .host-configuration { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-  .host-configuration nav { flex-direction: row; flex-wrap: wrap; border: 0; border-bottom: 1px solid var(--line); }
-  .host-configuration-page { padding: 14px; }
-}
 .host-model-heading { display: flex; align-items: center; }
 .host-model-heading .host-model-summary { flex: 1; min-width: 0; }
 .host-provider-switch { width: 28px; height: 16px; min-height: 0; padding: 2px; margin: 0 12px 0 4px; flex: none; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .host-provider-switch span { display: block; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
 .host-provider-switch[aria-checked="true"] { background: var(--blue); border-color: var(--blue); }
 .host-provider-switch[aria-checked="true"] span { margin-left: auto; background: var(--base); }
+.agent-settings-dialog.settings-screen {
+  position: fixed; inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none;
+  margin: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: var(--base);
+}
+.settings-screen[open] { display: grid; grid-template-columns: clamp(192px, 23vw, 300px) minmax(0, 1fr); }
+.settings-sidebar { min-height: 0; display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--line); }
+.settings-back, .settings-window-bar { height: 46px; flex: none; -webkit-app-region: drag; }
+.settings-back { display: flex; align-items: center; padding-inline: 12px; border-bottom: 1px solid var(--line); }
+.settings-sidebar button { display: flex; align-items: center; gap: 9px; min-height: 34px; text-align: left; background: transparent; -webkit-app-region: no-drag; }
+.settings-back button { color: var(--muted); }
+.settings-back .icon { transform: rotate(180deg); }
+.settings-sidebar nav { min-height: 0; overflow: auto; padding: 8px 10px 24px; }
+.settings-sidebar nav p { padding: 10px 10px 5px; font-size: .85rem; color: var(--muted); }
+.settings-sidebar nav p:not(:first-child) { margin-top: 16px; }
+.settings-sidebar nav button { width: 100%; }
+.settings-sidebar nav button[aria-current] { background: var(--active); color: var(--text); }
+.settings-host-picker { display: flex; align-items: center; gap: 6px; padding: 6px 8px; margin: 4px 0; }
+.settings-host-picker select { flex: 1; width: 0; }
+.settings-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.settings-scroll { overflow: auto; overscroll-behavior: contain; flex: 1; min-height: 0; }
+.settings-content { width: min(100%, 880px); margin-inline: auto; padding: clamp(14px, 3vw, 42px) clamp(18px, 4vw, 56px) 50px; }
+.settings-content > h2 { font-size: clamp(1.45rem, 2.3vw, 2rem); line-height: 1.2; margin-bottom: 30px; letter-spacing: -.025em; }
+.settings-group { overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.settings-row { display: flex; gap: 16px; justify-content: space-between; align-items: center; padding: 15px 17px; }
+.settings-row + .settings-row { border-top: 1px solid var(--line); }
+.settings-row small { display: block; margin-top: 3px; }
+.settings-row > button { flex: none; }
+.settings-subheading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; color: var(--muted); }
+.settings-subheading button { display: flex; align-items: center; gap: 6px; }
+.settings-note { margin-top: 10px; }
+@media (max-width: 620px) {
+  .settings-screen[open] { grid-template-columns: 124px minmax(0, 1fr); }
+  .settings-sidebar nav { padding-inline: 4px; }
+  .settings-sidebar nav button, .settings-back { padding-inline: 5px; }
+  .settings-content { padding: 12px 12px 36px; }
+  .settings-row { flex-wrap: wrap; gap: 8px; padding: 12px; }
+  .settings-content > h2 { margin-bottom: 20px; }
+  .settings-content .agent-setting-columns { grid-template-columns: 1fr; }
+}

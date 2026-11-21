@@ -335,7 +335,8 @@ def svn_url(value):
 
 
 def svn(*args, cwd):
-    binary = shutil.which('svn')
+    # Non-interactive SSH sessions can omit the user's installed command-line tools.
+    binary = shutil.which('svn') or shutil.which('svn', path=os.path.expanduser('~/.local/bin'))
     if binary is None:
         raise ValueError('远程主机未安装 SVN 命令行客户端。')
     with tempfile.TemporaryFile() as output:
@@ -343,7 +344,8 @@ def svn(*args, cwd):
                                 cwd=cwd, stdin=subprocess.DEVNULL, stdout=output,
                                 stderr=subprocess.STDOUT, timeout=90, check=False)
         output.seek(0)
-        detail = output.read(65537).decode('utf-8', errors='replace').strip()
+        detail = output.read(65537).decode('utf-8', errors='replace')
+        detail = detail.rstrip('\r\n') if args[0] == 'status' else detail.strip()
     if result.returncode:
         raise ValueError('SVN 操作失败。' + ('\n' + detail[:2000] if detail else ''))
     return detail if len(detail) < 65537 else detail[:65536] + '\n…'

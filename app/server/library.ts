@@ -3,15 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import { z } from 'zod';
 import type pg from 'pg';
-import type { Asset, Comment, Gallery, ImportedPackage, Project, ProjectLocation, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
+import type { Asset, Comment, Gallery, Project, ProjectLocation, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename, projectUsesVersions } from '../shared/contracts.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { asepriteMime, formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
 import { hostDirectoryOperation, projectHostDirectory } from './host-directory.ts';
 import type { HostCatalog } from './host-directory.ts';
-import { projectMemberFields, projectVersionMode, requireProject } from './access.ts';
-import { planAssetPackage } from './asset-package.ts';
-import type { AssetPackage } from './asset-package.ts';
+import { ownedProjects, projectVersionMode, requireProject } from './access.ts';
 import { AppError } from './config.ts';
 import { transaction } from './database.ts';
 import type { Executor } from './database.ts';
@@ -51,8 +49,7 @@ const tutorialMedia = [
 ] as const;
 
 export async function projectsFor(db: Executor, login: string) {
-  return (await db.query<Project>(`SELECT ${projectMemberFields}
-    FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.login=$1
+  return (await db.query<Project>(`${ownedProjects} WHERE m.login=$1
     ORDER BY p.tutorial DESC, p.created_at DESC`, [login])).rows;
 }
 
@@ -139,14 +136,14 @@ type VersionRow = Omit<Version, 'fileUrl' | 'thumbnailUrl' | 'modelThumbnailNeed
 const selectVersion = `SELECT v.id,v.asset_id AS "assetId",v.ordinal,v.base_id AS "baseId",
   CASE WHEN v.published_at IS NULL THEN 'draft' ELSE 'published' END AS state,
   v.filename,f.mime,f.sha256,f.bytes::float8,f.width,f.height,f.alpha,
-  v.author,v.note,v.created_at AS "createdAt",r.state AS "reviewState",
+  v.author,v.note,v.created_at AS "createdAt",
   mp.version_id IS NOT NULL AS "hasPreview", mp.cover IS NOT NULL AS "hasModelCover",
   CASE WHEN v.provenance ? 'packageSha256' THEN jsonb_build_object(
     'projectId',v.provenance->>'sourceProject','assetId',v.provenance->>'sourceAsset',
     'versionId',v.provenance->>'sourceVersion','packageSha256',v.provenance->>'packageSha256'
   ) END AS source
   FROM asset_versions v JOIN file_objects f USING (sha256) JOIN assets a ON a.id=v.asset_id
-  LEFT JOIN reviews r ON r.version_id=v.id LEFT JOIN model_previews mp ON mp.version_id=v.id`;
+  LEFT JOIN model_previews mp ON mp.version_id=v.id`;
 
 function toVersion(projectId: string, row: VersionRow): Version {
   const { assetId, hasPreview, hasModelCover, ...version } = row;
@@ -417,73 +414,15 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
   });
 }
 
-export async function importAssetPackage(pool: pg.Pool, files: FileObjects, projectId: string, actor: string,
-  bundle: AssetPackage, folder: string, operationId: string, confirmation: string, autoTag: boolean) {
-  const fingerprint = sha256(JSON.stringify([bundle.packageSha256, folder, confirmation]));
-  const kind = 'import_delivery_package';
-  return transaction(pool, async db => {
-    const project = await requireProject(db, projectId, actor, 'owner');
-    const location = project.location?.host.kind === 'ssh' ? project.location : null;
-    await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
-    const replay = (await db.query<{ actor: string; kind: string; fingerprint: string; result: ImportedPackage }>(
-      'SELECT actor,kind,fingerprint,result FROM operations WHERE project_id=$1 AND id=$2', [projectId, operationId])).rows[0];
-    if (replay) {
-      if (replay.actor !== actor || replay.kind !== kind || replay.fingerprint !== fingerprint) throw new AppError(409, '操作编号已用于另一次提交。');
-      return replay.result;
-    }
-    const plan = await planAssetPackage(db, projectId, folder, bundle);
-    if (plan.confirmation !== confirmation) throw new AppError(409, '目录内容或交付包已变化，请重新检查并确认。');
-
-    const objects = new Map(bundle.entries.map(({ object }) => [object.sha256, object]));
-    const stored = await db.query<{ sha256: string }>(`SELECT DISTINCT v.sha256 FROM asset_versions v
-      JOIN assets a ON a.id=v.asset_id WHERE a.project_id=$1 AND v.sha256=ANY($2::text[])`, [projectId, [...objects.keys()]]);
-    const quota = (await db.query<{ used: number; limit: number }>(
-      `SELECT (${usedBytes})::float8 AS used,quota_bytes::float8 AS limit FROM projects WHERE id=$1`, [projectId])).rows[0];
-    for (const { sha256 } of stored.rows) objects.delete(sha256);
-    const extra = [...objects.values()].reduce((sum, object) => sum + object.bytes, 0);
-    if (quota.used + extra > quota.limit) throw new AppError(409, '项目空间不足，无法导入整份交付包。');
-    if (files.trial) await requireTrialVersions(db, projectId, bundle.entries.length);
-    await files.lockWrites(db);
-
-    const drafts: ImportedPackage['drafts'] = [];
-    const writes: { relative: string; sha256: string; bytes: string }[] = [];
-    for (const [index, entry] of bundle.entries.entries()) {
-      const planned = plan.entries[index];
-      const { object, bytes, asset } = entry;
-      if (!location) await files.write(object, bytes);
-      await recordObject(db, object, !location);
-      const filename = location ? 'texture-' + asset.assetId.slice(0, 8) + '-' + operationId.slice(0, 8) + '-' + index + '.png'
-        : 'texture-' + asset.assetId.slice(0, 8) + '.png';
-      const relative = [folder, filename].filter(Boolean).join('/');
-      const provenance = {
-        sourceProject: bundle.sourceProjectId, sourceAsset: asset.assetId, sourceVersion: asset.versionId,
-        sourceSha256: asset.sha256, packageSha256: bundle.packageSha256, ...(location && { hostFile: relative }),
-      };
-      const ref = await insertInitial(db, projectId, actor, planned.name, folder, filename, object.sha256, autoTag, false, provenance);
-      if (location) {
-        await db.query('UPDATE assets SET host_path=$2 WHERE id=$1', [ref.assetId, relative]);
-        writes.push({ relative, sha256: object.sha256, bytes: bytes.toString('base64') });
-      }
-      drafts.push({ ...ref, ...planned });
-    }
-    const result = { sourceProjectId: bundle.sourceProjectId, packageSha256: bundle.packageSha256, drafts };
-    await db.query('INSERT INTO operations(project_id,id,actor,kind,fingerprint,result) VALUES ($1,$2,$3,$4,$5,$6)',
-      [projectId, operationId, actor, kind, fingerprint, result]);
-    if (location) await hostDirectoryOperation(location, 'createFiles', { files: writes });
-    return result;
-  });
-}
-
-export async function publishDraft(db: Executor, projectId: string, ref: Reference) {
+export async function publishDraft(db: Executor, projectId: string, actor: string, ref: Reference) {
   await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
+  const project = await requireProject(db, projectId, actor, 'owner');
+  if (!projectUsesVersions(project)) throw new AppError(409, '此工程未启用版本管理。');
   const asset = (await db.query<{ latest_id: string; published_id: string | null }>(
     'SELECT latest_id,published_id FROM assets WHERE project_id=$1 AND id=$2 FOR UPDATE', [projectId, ref.assetId])).rows[0];
   if (!asset) throw new AppError(404, '找不到该素材。');
   if (asset.published_id === ref.versionId) return;
   if (asset.latest_id !== ref.versionId) throw new AppError(409, '当前草稿已变化，请刷新后重试。');
-  const review = (await db.query('SELECT state FROM reviews WHERE version_id=$1', [ref.versionId])).rows[0];
-  if (review?.state === 'pending') throw new AppError(409, '该版本正在评审，通过后可以确认入库。');
-  if (review?.state === 'changes') throw new AppError(409, '该版本已退回，请保存更新草稿。');
   await db.query('UPDATE asset_versions SET published_at=now() WHERE id=$1', [ref.versionId]);
   await db.query('UPDATE assets SET published_id=$2,updated_at=now() WHERE id=$1', [ref.assetId, ref.versionId]);
 }

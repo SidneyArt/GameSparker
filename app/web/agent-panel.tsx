@@ -9,6 +9,7 @@ import { api, describeError, json, operationId } from './api.ts';
 import { AgentCopy } from './agent-copy.tsx';
 import { AgentMessageRail } from './agent-message-rail.tsx';
 import { AgentMetrics } from './agent-metrics.tsx';
+import { notifyRun, stopBackgroundCheck, watchBackgroundRun } from './notifications.ts';
 import { Brand } from './brand.tsx';
 import { CandidatePreviewDialog } from './candidate-preview.tsx';
 import type { CandidatePreview } from './candidate-preview.tsx';
@@ -38,7 +39,8 @@ interface Props {
   onRemove(versionId: string): void;
   onRemoveMarkdownQuote(quote: MarkdownQuote): void;
   onInspect(ref: Reference): void;
-  onSaved(ref: Reference): void;
+  onSaved(ref: Reference, gameFilename?: string): void;
+  onPreviewGame(game: { filename: string; previewUrl: string }): void;
   saveFile(mutate: () => Promise<Reference>): Promise<Reference>;
   onWorkspaceAction(action: WorkspaceAction): void;
   folder: string;
@@ -54,7 +56,7 @@ interface Props {
 }
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
-const runnerNames: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '内置 Agent', codex: 'Codex' };
+const runnerNames: Record<Runner, string> = { pi: 'GameSparker Agent', 'pi-local': 'GameSparker Agent', codex: 'Codex' };
 function builtinChoices(caps: Capabilities | undefined, trial?: boolean): BuiltinModelChoice[] {
   if (!caps) return [];
   if (caps.builtinModels) return caps.builtinModels;
@@ -74,6 +76,7 @@ const quoteLines = (quote: MarkdownQuote) => quote.startLine === quote.endLine
 const toolNames: Readonly<Record<string, string>> = {
   find_assets: '查找素材', get_asset_version: '读取引用素材', read_attachment: '读取引用文件', list_comments: '读取批注',
   run_action: '处理素材', validate_candidate: '验证候选', generate_image: '生成图像', open_asset: '打开素材',
+  create_html_game: '制作 HTML 游戏', read_previous_game: '读取上次游戏',
 };
 function RunActivity({ run }: { run: AgentRun }) {
   const [clock, setClock] = useState(Date.now);
@@ -107,7 +110,7 @@ function updateSource(run: AgentRun, versioned: boolean) {
   return versioned || source?.version.mime === 'image/png' ? source : undefined;
 }
 
-export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, saveFile, onWorkspaceAction, folder, suggestion, onDropReferences,
+export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onPreviewGame, saveFile, onWorkspaceAction, folder, suggestion, onDropReferences,
   history, setHistory, hidden, resizer, readOnly, trial, showCodexQuota }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
@@ -152,6 +155,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const executionHost = !trial && project.location?.host.kind === 'ssh' ? project.location.host.destination : undefined;
   const runtimePrefix = executionHost ? endpoint : '';
   const activeId = runs.find(active)?.id;
+  const chatVisible = useRef(false);
+  chatVisible.current = !hidden && !history;
   const latestRun = runs.at(-1);
   const templateOpen = imageTask !== null;
   const imageCapability = imageTask?.backend === 'local' ? caps?.localImage : caps?.codexImage;
@@ -343,6 +348,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   useEffect(() => {
     if (!activeId) return;
     const runId = activeId;
+    stopBackgroundCheck(runId);
+    let finished = false;
     const source = new EventSource(`/api${endpoint}/runs/${runId}/events`);
     function applyTools(tools: ToolEvent[], offset = 0) {
       const seen = applied.current;
@@ -354,7 +361,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       const next = JSON.parse(event.data) as AgentRun;
       setRuns(rows => rows.map(item => item.id === next.id && (active(item) || !active(next)) ? next : item));
       applyTools(next.tools);
-      if (!active(next)) source.close();
+      if (!active(next)) {
+        finished = true; source.close();
+        void notifyRun(next, project.name, chatVisible.current && !document.querySelector('dialog[open]')).catch(() => {});
+      }
     };
     source.addEventListener('progress', event => {
       const { delta, tools, answerOffset, toolOffset } = JSON.parse((event as MessageEvent<string>).data) as AgentProgress;
@@ -365,7 +375,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       }));
       if (tools.length) applyTools(tools, toolOffset);
     });
-    return () => source.close();
+    return () => {
+      source.close();
+      if (!finished) watchBackgroundRun(project.id, project.name, runId);
+    };
   }, [activeId, endpoint]);
 
   useEffect(() => {
@@ -522,6 +535,18 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       const ref = await saveFile(() => api<Reference>(`${endpoint}/runs/${run.id}/save`, json('POST', { folder, filename: replace && source ? source.version.filename.replace(/\.[^.]+$/, '') + '.png' : `candidate_${run.id.slice(0, 8)}.png`, base })));
       setRuns(rows => rows.map(item => item.id === run.id && item.candidate ? { ...item, candidate: { ...item.candidate, saved: ref } } : item));
       onSaved(ref);
+    } catch (cause) { setError(describeError(cause)); }
+    finally { setBusy(false); }
+  }
+
+  async function saveGame(run: AgentRun, base?: Reference) {
+    const game = run.htmlGame;
+    if (!game) return;
+    setBusy(true); setError('');
+    try {
+      const ref = await saveFile(() => api<Reference>(`${endpoint}/runs/${run.id}/html-game/save`, json('POST', { folder, base })));
+      setRuns(rows => rows.map(item => item.id === run.id ? { ...item, htmlGame: { ...game, saved: ref } } : item));
+      onSaved(ref, game.filename);
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
@@ -707,6 +732,17 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
               <a href={item.original.fileUrl} target="_blank" rel="noreferrer">第 {item.attempt} 次原图</a><small>{item.error}</small>
             </li>)}</ul>
           </details>}
+          {run.htmlGame && <section className="agent-game-card" aria-label="HTML 游戏">
+            <strong><Icon name="code" />{run.htmlGame.filename}</strong>
+            <div className="row">
+              <button className="primary" onClick={() => onPreviewGame({ filename: run.htmlGame!.filename, previewUrl: `/api${endpoint}/runs/${run.id}/html-game` })}><Icon name="play" />试玩</button>
+              {run.htmlGame.saved ? <button onClick={() => onPreviewGame({ filename: run.htmlGame!.filename, previewUrl: `/api${endpoint}/assets/${run.htmlGame!.saved!.assetId}/versions/${run.htmlGame!.saved!.versionId}/html-preview` })}>查看已保存文件</button>
+                : writable && <><button disabled={busy} onClick={() => void saveGame(run)}>保存到资源库</button>
+                {run.htmlGame.basedOn && <button disabled={busy} onClick={() => void saveGame(run, run.htmlGame?.basedOn)}>更新上次保存的游戏</button>}
+                {run.references.filter(ref => !ref.external && ref.version.mime === 'text/html' && ref.versionId !== run.htmlGame?.basedOn?.versionId).map(ref =>
+                  <button key={ref.versionId} disabled={busy} onClick={() => void saveGame(run, { assetId: ref.assetId, versionId: ref.versionId })}>更新 {ref.version.filename}</button>)}</>}
+            </div>
+          </section>}
           {run.candidate && <div className="candidate">
             <div className="agent-candidate-heading"><strong>候选图</strong>
               {run.imageGeneration && <a className="edge" href={run.imageGeneration.original.fileUrl} target="_blank" rel="noreferrer">模型原图</a>}
@@ -747,6 +783,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           <p>{referenceCount ? '写下你的需求，或试试快捷建议。' : '拖入素材，或粘贴图片和文件。'}</p>
         </div></div>
         <div className="composer-quick-actions" aria-label="快捷建议">
+          <button disabled={disabled} onClick={() => {
+            setDraft('帮我做一个可以直接试玩的 HTML 小游戏，玩法是'); composerInput.current?.focus();
+          }}><Icon name="code" />制作 HTML 游戏</button>
           <button disabled={disabled} onClick={() => openTemplate(hasOneImage ? 'edit' : 'generate')}><Icon name="image" />从模板创作</button>
           <button disabled={disabled || !references.length} onClick={() => {
             setDraft('整理引用素材的标签和描述，先给出建议。'); composerInput.current?.focus();
@@ -829,7 +868,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         <div className="composer-providers" aria-label="Agent 配置">
           {!imageTask && <>
             {!trial && <ComposerMenu label="Agent" icon="agent" value={runner === 'codex' ? 'codex' : 'pi'} disabled={selectionDisabled} items={[
-              { value: 'pi', label: '内置 Agent', logo: <AgentProviderLogo runner="pi" />, detail: '使用执行主机配置的模型',
+              { value: 'pi', label: 'GameSparker Agent', logo: <AgentProviderLogo runner="pi" />, detail: '使用执行主机配置的模型',
                 disabled: Boolean(caps && !caps.pi.available && !caps['pi-local'].available) },
               { value: 'codex', label: 'Codex', logo: <AgentProviderLogo runner="codex" />, detail: caps?.codex.available === false ? '当前连接不可用' : '使用 Codex App Server', disabled: caps?.codex.available === false },
             ]} onPick={provider => void switchRunner(provider === 'codex' ? 'codex' : selectedBuiltinId === 'pi-local' ? 'pi-local' : 'pi')} />}

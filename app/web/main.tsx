@@ -8,6 +8,7 @@ import { FirstRun } from './setup.tsx';
 import { ProjectCreateDialog } from './project-create.tsx';
 import { ProjectSettingsDialog } from './project-settings.tsx';
 import { HostManagementDialog, useHostChecks } from './host-management.tsx';
+import type { AppSettingsSection } from './host-management.tsx';
 import { findProjectHost, loadProjectHosts, loadProjectListPreferences, projectHostEntries, projectHostId,
   removeProjectHost, saveProjectHost, storeProjectHosts, storeProjectListPreferences } from './project-hosts.ts';
 import type { HostSettingsPage } from './host-management.tsx';
@@ -43,13 +44,13 @@ function App() {
   const [error, setError] = useState('');
   const waitingForBootstrap = !bootstrap && !error;
   const [creating, setCreating] = useState<{ host?: ProjectHost }>();
-  const [configuringProject, setConfiguringProject] = useState<Project>();
-  const [hostManagerPage, setHostManagerPage] = useState<{ initialPage?: HostSettingsPage }>();
+  const [projectSettings, setProjectSettings] = useState<{ project: Project; connectSvn?: boolean }>();
+  const configuringProject = projectSettings?.project;
+  const [hostManagerPage, setHostManagerPage] = useState<{ initialPage?: HostSettingsPage; initialSection?: AppSettingsSection }>();
   const [hostRegistrations, setHostRegistrations] = useState(() => loadProjectHosts());
   const [projectPreferences, setProjectPreferences] = useState(() => loadProjectListPreferences());
   const [capabilitiesRevision, setCapabilitiesRevision] = useState(0);
   const refreshCapabilities = useCallback(() => setCapabilitiesRevision(value => value + 1), []);
-  const [invite, setInvite] = useState(() => new URLSearchParams(location.hash.slice(1)).get('review'));
   const admission = useRef(0);
   const catalog = bootstrap?.projects;
   const sampleId = bootstrap && !bootstrap.trial
@@ -162,10 +163,9 @@ function App() {
   async function enterTrial(id: string) {
     setError('');
     try {
-      const result = await api<Bootstrap>(invite ? '/trial/join' : '/trial/start', json('POST', { id, ...(invite ? { invite } : {}) }));
+      const result = await api<Bootstrap>('/trial/start', json('POST', { id }));
       admission.current++;
       setBootstrap(result);
-      setInvite(null);
       if (location.hash) window.history.replaceState(null, '', location.pathname + location.search);
     } catch (cause) { setError(describeError(cause)); throw cause; }
   }
@@ -211,9 +211,11 @@ function App() {
 
   if (waitingForBootstrap && startup?.isConnected) return null;
   if (!bootstrap) return <main className="splash"><Brand name />{error ? <><p role="status">正在重新连接项目服务…</p><small>{error}</small><button onClick={() => retryBootstrap(value => value + 1)}>立即重试</button></> : <p role="status">正在打开工作区</p>}</main>;
-  if (bootstrap.trial && (invite || !project)) return <TrialEntry trial={bootstrap.trial} invite={invite} error={error} enter={enterTrial} />;
+  if (bootstrap.trial && !project) return <TrialEntry trial={bootstrap.trial} error={error} enter={enterTrial} />;
   const manageHosts = bootstrap.canCreate && !bootstrap.trial ? () => setHostManagerPage({}) : undefined;
-  const hostManager = hostManagerPage && manageHosts && <HostManagementDialog hosts={hosts} checks={{ ...hostChecks, ...checks }} check={async host => {
+  const hostManager = hostManagerPage && <HostManagementDialog hosts={hosts} canManage={Boolean(manageHosts)}
+    theme={themePreference} onTheme={setThemePreference} initialSection={hostManagerPage.initialSection}
+    checks={{ ...hostChecks, ...checks }} check={async host => {
     const result = await checkHost(host);
     if (project && currentHostId === findProjectHost(hosts, projectHostId(host))?.id) connection.retry();
     return result;
@@ -228,8 +230,9 @@ function App() {
   return <>
     {project && projects ? <Workspace key={project.id} project={project} projects={projects} runner={bootstrap.setup.runner} choose={choose}
       hosts={hosts} hostChecks={hostChecks} projectPreferences={projectPreferences} onProjectPreferences={setProjectPreferences} manageHosts={manageHosts}
-      create={create} help={setup} settings={bootstrap.canCreate && !bootstrap.trial ? () => openModelSettings(project) : undefined}
-      configureProject={bootstrap.canCreate && !bootstrap.trial ? setConfiguringProject : undefined}
+      create={create} help={setup} appSettings={() => setHostManagerPage({ initialSection: 'appearance', initialPage: {
+        hostId: currentHostId ?? 'service', section: 'overview' } })} settings={manageHosts ? () => openModelSettings(project) : undefined}
+      configureProject={bootstrap.canCreate && !bootstrap.trial ? (project, connectSvn) => setProjectSettings({ project, connectSvn }) : undefined}
       canCreate={bootstrap.canCreate} connection={connection} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
       theme={theme} themePreference={themePreference} onTheme={setThemePreference} /> :
       <main className="splash"><Brand name /><p>暂无可打开的项目。</p><div className="row">
@@ -245,11 +248,11 @@ function App() {
         </> : <span>正在将示例素材保存到本机…</span>}
       </div>}
     {hostManager}
-    {configuringProject && <ProjectSettingsDialog project={configuringProject}
+    {configuringProject && <ProjectSettingsDialog project={configuringProject} connectSvn={projectSettings?.connectSvn}
       hostName={findProjectHost(hosts, projectHostId(configuringProject.location?.host))?.name ?? location.host}
-      close={() => setConfiguringProject(undefined)} saved={updateProject}
+      close={() => setProjectSettings(undefined)} saved={updateProject}
       openAgentSettings={() => {
-        setConfiguringProject(undefined); openModelSettings(configuringProject);
+        setProjectSettings(undefined); openModelSettings(configuringProject);
       }} />}
     {creating && <ProjectCreateDialog hosts={hosts} hostVerified={hostVerified} startingHost={creating.host} close={() => setCreating(undefined)}
       created={item => { openProject(item); setCreating(undefined); }} />}

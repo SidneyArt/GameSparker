@@ -8,7 +8,6 @@ import { storedAttachmentBytes } from './agent-attachments.ts';
 
 export const trialUploadBytes = 12 * 1024 ** 2;
 export const trialStageBytes = 12 * 1024 ** 2;
-export const trialPackageBytes = 24 * 1024 ** 2;
 export const versionObjectBytes = `COALESCE((SELECT SUM(f.bytes) FROM file_objects f WHERE EXISTS (
   SELECT 1 FROM asset_versions v JOIN assets a ON a.id=v.asset_id WHERE v.sha256=f.sha256 AND a.project_id=$1)),0)`;
 export const reservedStageBytes = `COALESCE((SELECT SUM(r.stage_bytes) FROM agent_runs r

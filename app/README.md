@@ -33,21 +33,21 @@ node --env-file=.env server/index.ts
 DATABASE_URL=postgresql://user:password@127.0.0.1:5432/gamesparker
 ```
 
-应用默认只监听回环地址。团队模式通过 `GAMESPARKER_BIND` 指定本机的 Tailscale 监听地址，通过 `GAMESPARKER_OWNER` 指定管理员登录名。若使用自定义访问地址，通过 `GAMESPARKER_ORIGIN` 设置完整来源。便捷脚本只在首次运行时写入环境文件，之后直接编辑环境文件并重启服务。
+应用默认只监听回环地址。需要从自己的其他设备访问时，通过 `GAMESPARKER_BIND` 指定本机的 Tailscale 监听地址，通过 `GAMESPARKER_OWNER` 指定所有者登录名。若使用自定义访问地址，通过 `GAMESPARKER_ORIGIN` 设置完整来源。便捷脚本只在首次运行时写入环境文件，之后直接编辑环境文件并重启服务。
 
 ## 配置模型和 Agent
 
-管理员从左下角「主机管理」选择主机，点击齿轮进入设置。「Agent Providers」中展开「内置 Agent」可添加多个模型供应商，为每个供应商填写 API 地址、密钥并添加模型。在会话中选择「内置 Agent」，再从模型菜单选择具体模型。Codex 有独立的账号和模型列表。「服务模型」用于图片标签、图像生成与编辑和语义搜索。
+从左下角「主机管理」选择主机，点击齿轮进入设置。「智能体供应商」中展开「GameSparker Agent」可添加多个模型供应商，为每个供应商填写 API 地址、密钥并添加模型。在会话中选择「GameSparker Agent」，再从模型菜单选择具体模型。Codex 有独立的账号和模型列表。「服务模型」可配置图片标签、图像生成与编辑、语义搜索，以及视频、3D、配音、音效和音乐。各类生成服务可单独选择默认供应商并手动测试。
 
-本机目录工程从桌面设备读取素材，模型在工作区后端所在的主机运行。本机的「概览」显示实际执行主机，点击「Agent Providers」会打开它的配置。SSH 工程使用目标主机的配置。后端与某个 SSH 连接使用同一运行账号时，可通过 `GAMESPARKER_NATIVE_AGENT_HOSTS` 声明对应别名，主机列表和工程筛选会将它们合并。已有的两组内置模型配置会在同一个 Agent 下显示。
+本机目录工程从桌面设备读取素材，模型在工作区后端所在的主机运行。本机的「概览」显示实际执行主机，点击「智能体供应商」会打开它的配置。SSH 工程使用目标主机的配置。后端与某个 SSH 连接使用同一运行账号时，可通过 `GAMESPARKER_NATIVE_AGENT_HOSTS` 声明对应别名，主机列表和工程筛选会将它们合并。已有的两组内置模型配置会在同一个 Agent 下显示。
 
-本机和 SSH 目录未连接 SVN 时，资产库展示当前文件，编辑后保存到工程目录。首次在桌面打开内置示例并准备好本机目录后，示例也使用这个流程。连接 SVN 的目录可在资源详情中查看 GameSparker 的素材版本。
+本机和 SSH 目录未连接 SVN 时，资产库展示当前文件，编辑后保存到工程目录。首次在桌面打开内置示例并准备好本机目录后，示例也使用这个流程。在目录工程的「版本管理」页连接 SVN 后，可查看工作副本变更、添加路径、拉取更新和提交。资源详情仍可查看 GameSparker 的素材版本。
 
 管理员也可在服务环境文件中设置默认值。语言和标签服务的 URL 与模型 ID 成对配置。
 
 | 服务 | 环境变量 |
 | --- | --- |
-| 内置 Agent | `GAMESPARKER_PI_URL`、`GAMESPARKER_PI_MODEL`、可选 `GAMESPARKER_PI_KEY` 和 `GAMESPARKER_PI_CONTEXT` |
+| GameSparker Agent | `GAMESPARKER_PI_URL`、`GAMESPARKER_PI_MODEL`、可选 `GAMESPARKER_PI_KEY` 和 `GAMESPARKER_PI_CONTEXT` |
 | 本机模型 | `GAMESPARKER_PI_LOCAL_URL`、`GAMESPARKER_PI_LOCAL_MODEL`、可选 `GAMESPARKER_PI_LOCAL_KEY` 和 `GAMESPARKER_PI_LOCAL_CONTEXT` |
 | 标签识别 | `GAMESPARKER_VISION_URL`、`GAMESPARKER_VISION_MODEL`、可选 `GAMESPARKER_VISION_KEY` |
 | 图像生成与编辑 | `GAMESPARKER_IMAGE_LOCAL_URL`，使用本机图像工作进程的地址 |
@@ -56,7 +56,7 @@ DATABASE_URL=postgresql://user:password@127.0.0.1:5432/gamesparker
 
 升级既有部署时，在环境文件为每个已配置地址显式填写实际模型 ID。启用仅本机模式的部署应设置 `GAMESPARKER_LOCAL_ONLY=true`。该模式关闭 Codex 和 Codex Image，并要求模型使用回环地址。主机先前保存的接入配置会继续生效。
 
-内置 Agent 通过 Pi SDK 保存和续接原生会话。Codex 直接连接模型执行主机上的 `codex app-server`，从该主机的运行账号获取模型列表，也可在「Agent Providers → Codex」绑定账号。两种 Agent 接收当前消息引用的原图与批注快照，共用项目资源工具。Codex 对话中的生图和重绘可直接回传可预览和保存的 PNG 候选。
+GameSparker Agent 通过 Pi SDK 保存和续接原生会话。Codex 直接连接模型执行主机上的 `codex app-server`，从该主机的运行账号获取模型列表，也可在「智能体供应商 → Codex」绑定账号。两种 Agent 接收当前消息引用的原图与批注快照，共用项目资源工具。Codex 对话中的生图和重绘可直接回传可预览和保存的 PNG 候选。
 
 ### 语义搜索
 
@@ -112,16 +112,15 @@ npm --prefix app run test:all
 - Pi 和 Codex 可处理授权图片、检查尺寸和透明区域，并保留工具记录。保存候选时可新建素材，也可基于未发生变化的引用版本保存更新草稿。
 - 第一次 PNG 检查固定本轮的目标尺寸、透明度和留白。输入不符合规格时按同一目标复检，通过后才提供候选保存。最终画布包含留白。
 - 选择“从模板创作”，使用像素道具图标模板。文生图从描述生成素材，参考图编辑固定选中版本。任务保存模型原图、提示词、模型和检查记录。通过检查的候选是 256 × 256 RGBA PNG，四周有至少 12 px 透明留白。本机模型生成的底色无法可靠去除时，最多再生成两次，并保留每次原图和失败原因。
-- 作者可以直接确认草稿入库，也可以把指定版本送给项目评审人。退回后保存新草稿重提。通过的 PNG 会出现在交付页，等待作者确认入库。作者在资源详情确认后，交付记录自动固定到该版本。交付页可下载 ZIP，并由作者在临时 Godot 工程中发起导入检查。
-- 在接收工程选择“导入交付 ZIP”，预检清单、PNG 与哈希。确认同名项的拟用名称后，将整包登记为草稿，并保留原项目、资源和版本的来源记录。
+- 已连接 SVN 的个人工程可在资源详情中直接确认最新草稿入库。批注随对应版本保留。
 
 首次配置的步骤保存、连接检测和起点选择参考了 [OhMyGame 首次配置源码](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/renderer/onboarding.tsx) 与 [状态存储源码](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/daemon/onboarding.ts)。
 
-### 用 Godot 独立验证交付 ZIP
+### 用 Godot 独立验证历史交付 ZIP
 
 将 `app/godot` 复制到空目录，解压交付 ZIP，使 `manifest.json` 与 `project.godot` 位于同一层。在 Godot 项目管理器导入这个 `project.godot` 后，按 F5 运行主场景。场景按交付清单加载 PNG，并检查尺寸与 SHA-256。
 
-也可用 Godot 4 在命令行验证。从解压的 `GameSparker` 目录执行，将 `delivery_zip` 指向下载的 ZIP，`GAMESPARKER_GODOT_BIN` 使用上文配置的 Godot 路径。
+也可用 Godot 4 在命令行验证。从解压的 `GameSparker` 目录执行，将 `delivery_zip` 指向已有的历史交付 ZIP，`GAMESPARKER_GODOT_BIN` 使用上文配置的 Godot 路径。
 
 ```sh
 delivery_zip=/path/to/GameSparker-delivery.zip
@@ -136,7 +135,7 @@ unzip "$delivery_zip" -d "$godot_check"
 
 ## 开设限额试用
 
-试用默认监听 `127.0.0.1:8771`。试用和私有工作区各用自己的数据库账号、项目数据库和文件目录。访客开启后获得林地营地示例工程，可邀请一位评审人通过独立会话加入。示例包含项目原创的路标晶石、营火余烬和林地羽叶，位于 `app/examples`。
+试用默认监听 `127.0.0.1:8771`。试用和私有工作区各用自己的数据库账号、项目数据库和文件目录。访客开启后获得林地营地示例工程。示例包含项目原创的路标晶石、营火余烬和林地羽叶，位于 `app/examples`。
 
 ```sh
 bash app/deploy/workspace.sh --prepare
@@ -149,7 +148,7 @@ bash app/deploy/trial.sh
 
 AI 调用按本机 Pi 请求、标签识别、提示词转换和生图尝试计数。排队先预留调用和暂存空间，处理完成后按实际文件空间结算。到期停止写入和模型任务，导出期限结束后按持久化清单回收。共享素材仍被其他工程引用时会保留。
 
-`test/trial-live.mjs` 在隔离验收库验证两个会话之间的项目隔离、本机调用计数、并发版本提交、评审往返和 Godot 下载。还会推进测试工程的到期时间，并在恢复服务后检查只读导出和文件回收。
+`test/trial-live.mjs` 在隔离验收库验证两个会话之间的项目隔离、本机调用计数、并发版本提交、批注和个人入库。还会推进测试工程的到期时间，并在恢复服务后检查只读导出和文件回收。
 
 ## 备份与恢复
 
@@ -173,10 +172,8 @@ npm run build
 npm test
 ```
 
-`test/live.mjs` 用真实模型、图片、数据库和 Godot 验证导入、标签识别和 Agent 候选的交付。用 `GAMESPARKER_TEST_RUNNERS=pi-local` 验证单机内置 Agent，加上 `GAMESPARKER_TEST_REQUIRE_REPAIR=true` 核对实际失败、修正和复检记录。`test/image-live.mjs` 用两个图像后端各做一次文生图和参考图编辑，并核对原图、透明边界、版本、ZIP 哈希和 Godot 加载。用 `GAMESPARKER_TEST_IMAGE_BACKENDS=local` 验证单机图像后端。请将 `GAMESPARKER_TEST_URL` 指向独立验收数据库的应用实例。这些检查会调用真实模型并提交验收素材。
+`test/live.mjs` 用真实模型、图片和数据库验证导入、标签识别和 Agent 候选入库。用 `GAMESPARKER_TEST_RUNNERS=pi-local` 验证单机GameSparker Agent，加上 `GAMESPARKER_TEST_REQUIRE_REPAIR=true` 核对实际失败、修正和复检记录。`test/image-live.mjs` 用两个图像后端各做一次文生图和参考图编辑，并核对原图、透明边界、版本和发布文件哈希。用 `GAMESPARKER_TEST_IMAGE_BACKENDS=local` 验证单机图像后端。请将 `GAMESPARKER_TEST_URL` 指向独立验收数据库的应用实例。这些检查会调用真实模型并提交验收素材。
 
-`test/review-live.mjs` 用作者和评审人两个身份验收退回、更新后重提、确认入库和固定版本交付。为隔离验收实例传入作者的 `GAMESPARKER_TEST_TOKEN` 和评审人 `GAMESPARKER_TEST_REVIEWER`。评审请求走该实例的登录校验。
+`test/review-live.mjs` 验证个人工程直接入库、并发确认、拒绝过时草稿和批注保留。`test/package-live.mjs` 验证旧的团队交付和 ZIP 导入接口已下线。设置 `GAMESPARKER_TEST_URL` 指向隔离验收实例；需要认证时同时传入 `GAMESPARKER_TEST_TOKEN`。
 
-`test/package-live.mjs` 将实际导出的两张 PNG 连同清单导回另一个工程，检查同名预检、全包登记、来源、哈希和重试。
-
-在单机验收配置中，`test/live.mjs` 用 Pi 读取路标晶石的指定版本，检查 64 × 64 的初稿，修正为 80 × 80 并复检。`test/image-live.mjs` 的本机后端实测了 256 × 256 道具生成、固定版本编辑和 Godot 4.7.2 加载。两个验收都使用本机模型。
+在单机验收配置中，`test/live.mjs` 用 Pi 读取路标晶石的指定版本，检查 64 × 64 的初稿，修正为 80 × 80 并复检。`test/image-live.mjs` 的本机后端实测了 256 × 256 道具生成、固定版本编辑和结果文件校验。两个验收都使用本机模型。

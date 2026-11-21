@@ -5,6 +5,8 @@ import { mediaKind, mediaLabels, mimeNames } from '../shared/media.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { api, describeError } from './api.ts';
 import type { OpenAssetMenu } from './asset-context-menu.tsx';
+import { ShortcutSection } from './directory-shortcuts.tsx';
+import type { DirectoryShortcuts } from './directory-shortcuts.tsx';
 import { ColorFilter, toRgb } from './color-filter.tsx';
 import { MediaThumbnail } from './media-thumbnail.tsx';
 import { useSemanticResultCount } from './semantic-search.tsx';
@@ -16,18 +18,17 @@ export type AssetLayout = 'grid' | 'list';
 export type AssetSelectionMode = 'toggle' | 'replace' | 'add';
 export const scopeNames = { all: '全部资源', favorites: '我的收藏', recent: '最近添加' };
 const scopeIcons: Record<AssetScope, IconName> = { all: 'grid', favorites: 'bookmark', recent: 'clock' };
-const states = { draft: '草稿', published: '已入库', pending: '待评审', changes: '待修改' } as const;
-export const assetState = (v: Version) => v.reviewState === 'pending' || v.reviewState === 'changes' ? v.reviewState : v.state;
+const states = { draft: '草稿', published: '已入库' } as const;
+export const assetState = (v: Version) => v.state;
 export const assetStateLabel = (v: Version) => states[assetState(v)];
 const thumbnailSize = { min: 104, max: 272, step: 8 };
 
 const sizeFields = { minWidth: '最小宽度', maxWidth: '最大宽度', minHeight: '最小高度', maxHeight: '最大高度' };
-const filterNames = { color: '颜色', tags: '标签', size: '尺寸', comment: '批注', link: '链接', date: '日期', type: '类型', format: '格式', status: '状态' };
+const filterNames = { color: '颜色', tags: '标签', size: '尺寸', comment: '批注', date: '日期', type: '类型', format: '格式', status: '状态' };
 type FilterName = keyof typeof filterNames;
 const assetTypeOptions: Readonly<Record<string, string>> = { ...mediaLabels, alpha: '带透明通道', opaque: '无透明通道' };
 const choices: Record<Exclude<FilterName, 'color' | 'tags' | 'size'>, Readonly<Record<string, string>>> = {
   comment: { with: '有批注', without: '无批注' },
-  link: { with: '来自交付包', without: '无交付来源' },
   date: { '1': '过去 24 小时', '7': '最近七天', '30': '最近一个月', '90': '最近 90 天' },
   type: assetTypeOptions,
   format: mimeNames,
@@ -39,13 +40,12 @@ export interface AssetFilters {
   tags: string[];
   size: Partial<Record<keyof typeof sizeFields, number>>;
   comment: string;
-  link: string;
   date: string;
   type: string;
   format: string;
   status: string;
 }
-export const blankFilters: AssetFilters = { color: '', colorAccuracy: 60, tags: [], size: {}, comment: '', link: '', date: '', type: '', format: '', status: '' };
+export const blankFilters: AssetFilters = { color: '', colorAccuracy: 60, tags: [], size: {}, comment: '', date: '', type: '', format: '', status: '' };
 const filterKeys = Object.keys(filterNames) as FilterName[];
 const hiddenFiltersKey = 'gamesparker-hidden-asset-filters';
 const isActive = (filters: AssetFilters, key: FilterName) =>
@@ -53,14 +53,13 @@ const isActive = (filters: AssetFilters, key: FilterName) =>
 export function hasAssetFilters(filters: AssetFilters) { return filterKeys.some(key => isActive(filters, key)); }
 
 export function matchesAsset(item: Asset, filters: AssetFilters, term: string) {
-  const { width, height, alpha, mime, source } = item.latest;
+  const { width, height, alpha, mime } = item.latest;
   const kind = mediaKind(mime);
   const { minWidth = 0, maxWidth = Infinity, minHeight = 0, maxHeight = Infinity } = filters.size;
   return (!filters.format || mime === filters.format)
     && (!filters.status || assetState(item.latest) === filters.status)
     && (!filters.type || filters.type === kind || (kind === 'image' && filters.type === (alpha ? 'alpha' : 'opaque')))
     && (!filters.comment || (item.commentCount > 0) === (filters.comment === 'with'))
-    && (!filters.link || Boolean(source) === (filters.link === 'with'))
     && (!filters.date || Date.parse(item.updatedAt) >= Date.now() - Number(filters.date) * 86400000)
     && (!Object.keys(filters.size).length || (kind === 'image' && width >= minWidth && width <= maxWidth && height >= minHeight && height <= maxHeight))
     && filters.tags.every(id => item.tags.some(tag => tag.id === id))
@@ -110,6 +109,9 @@ interface DirectoryProps {
   gallery: Gallery;
   favorites: number;
   favoriteFolders: string[];
+  shortcuts: DirectoryShortcuts;
+  selectedAssetIds: string[];
+  openAssetShortcut(asset: Asset): void;
   recent: number;
   scope: AssetScope;
   folder: string | null;
@@ -125,32 +127,50 @@ interface DirectoryProps {
   onContext: OpenAssetMenu;
   onImport(): void;
   onImportFolder(): void;
-  onImportPackage(): void;
   onVersionFolders?(): void;
   onFolderAdd(path: string): Promise<void>;
 }
 
-const folderFavoritesHeightKey = 'gamesparker-folder-favorites-height';
-const defaultFolderFavoritesHeight = 156;
+function useDirectorySection(key: string, initialHeight: number) {
+  const [height, setHeight] = useState(() => {
+    try { return Math.max(0, Number.parseInt(localStorage.getItem(key) || '', 10) || initialHeight); }
+    catch { return initialHeight; }
+  });
+  const [closed, setClosed] = useState(() => {
+    try { return localStorage.getItem(key + '-closed') === 'true'; } catch { return false; }
+  });
+  function collapse(value: boolean) {
+    setClosed(value);
+    try { localStorage.setItem(key + '-closed', String(value)); } catch {}
+  }
+  function resize(value: number) {
+    setHeight(value);
+    collapse(false);
+    try { localStorage.setItem(key, String(value)); } catch {}
+  }
+  return { height, closed, collapse, resize };
+}
 
-export function AssetDirectory({ gallery, favorites, favoriteFolders, recent, scope, folder, reveal, enabled, busy, compact, onScope, onFolder,
-  onOpenFavoriteFolder, onToggleFavoriteFolder, onShowFavoriteFolders, onContext, onImport, onImportFolder, onImportPackage,
+export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts, selectedAssetIds, openAssetShortcut, recent, scope, folder, reveal, enabled, busy, compact, onScope, onFolder,
+  onOpenFavoriteFolder, onToggleFavoriteFolder, onShowFavoriteFolders, onContext, onImport, onImportFolder,
   onVersionFolders, onFolderAdd }: DirectoryProps) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [folderDraft, setFolderDraft] = useState<{ parent: string; name: string; error?: string }>();
   const [creatingFolder, setCreatingFolder] = useState(false);
-  const [favoritesHeight, setFavoritesHeight] = useState(() => {
-    try { return Number.parseInt(localStorage.getItem(folderFavoritesHeightKey) ?? '', 10) || defaultFolderFavoritesHeight; }
-    catch { return defaultFolderFavoritesHeight; }
-  });
+  const favoriteSection = useDirectorySection('gamesparker-folder-favorites-height', 112);
+  const shortcutSection = useDirectorySection('gamesparker-shortcuts-height', 108);
   const [availableHeight, setAvailableHeight] = useState(320);
   const directoryContent = useRef<HTMLDivElement>(null);
   const activeScopeRow = useRef<HTMLButtonElement>(null);
   const revealedFolderRow = useRef<HTMLDivElement>(null);
-  const paneHeight = Math.max(0, availableHeight - 8);
-  const minFavoritesHeight = Math.min(86, Math.floor(paneHeight / 3));
-  const maxFavoritesHeight = paneHeight - Math.min(156, Math.ceil(paneHeight / 2));
-  const displayedFavoritesHeight = Math.max(minFavoritesHeight, Math.min(maxFavoritesHeight, favoritesHeight));
+  const paneHeight = Math.max(0, availableHeight - 16);
+  const lowerSpace = paneHeight - Math.min(156, Math.floor(paneHeight / 2));
+  const headerHeight = Math.min(34, Math.floor(lowerSpace / 2));
+  const desiredFavorite = favoriteSection.closed ? headerHeight : Math.max(headerHeight, favoriteSection.height);
+  const desiredShortcuts = shortcutSection.closed ? headerHeight : Math.max(headerHeight, shortcutSection.height);
+  const scale = Math.min(1, (lowerSpace - 2 * headerHeight) / Math.max(1, desiredFavorite + desiredShortcuts - 2 * headerHeight));
+  const displayedFavoritesHeight = headerHeight + Math.floor((desiredFavorite - headerHeight) * scale);
+  const displayedShortcutsHeight = headerHeight + Math.floor((desiredShortcuts - headerHeight) * scale);
   const activeFavorite = !!folder && favoriteFolders.includes(folder);
   const canFavorite = !!folder && gallery.folders.includes(folder);
   useLayoutEffect(() => {
@@ -193,11 +213,6 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, recent, sc
     });
     return () => { cancelAnimationFrame(frame); animation?.cancel(); };
   }, [reveal]);
-  function resizeFavorites(height: number) {
-    const next = height || defaultFolderFavoritesHeight;
-    setFavoritesHeight(next);
-    try { localStorage.setItem(folderFavoritesHeightKey, String(next)); } catch {}
-  }
   const folders = new Map<string, string[]>();
   const counts = new Map<string, number>();
   if (!compact) {
@@ -290,14 +305,14 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, recent, sc
     </div>;
   }
   return <div id="asset-directory" className="directory-content" data-compact={compact} ref={directoryContent}
-    style={{ '--folder-favorites-height': displayedFavoritesHeight + 'px' } as CSSProperties}>
+    style={{ '--folder-favorites-height': displayedFavoritesHeight + 'px', '--shortcuts-height': displayedShortcutsHeight + 'px',
+      '--directory-section-min': headerHeight + 'px' } as CSSProperties}>
     <div className="directory-main">
       {enabled && <div className="asset-actions" title={compact ? '导入素材' : undefined}>
         {!compact && <button className="primary" disabled={busy} onClick={onImport}><Icon name="import" />导入素材</button>}
         <ToolPopover label="" title={compact ? '导入素材' : '更多导入方式'} icon={compact ? 'import' : 'down'}>{close => <>
           {compact && <button disabled={busy} onClick={() => { close(); onImport(); }}><Icon name="import" />导入素材</button>}
           <button disabled={busy} onClick={() => { close(); onImportFolder(); }}><Icon name="folder" />导入文件夹</button>
-          <button disabled={busy} onClick={() => { close(); onImportPackage(); }}><Icon name="box" />导入交付 ZIP</button>
           {onVersionFolders && <button disabled={busy} onClick={() => { close(); onVersionFolders(); }}><Icon name="link" />资源管理器目录</button>}
         </>}</ToolPopover>
       </div>}
@@ -315,19 +330,24 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, recent, sc
       </div> : <div className="directory-tree">{branch('', 0)}</div>}
     </div>
     {compact ? <div className="directory-favorites-compact directory-scopes">
-      <button type="button" className="directory-scope" aria-label="我的收藏（文件夹）" title="我的收藏（文件夹）"
-        onClick={onShowFavoriteFolders}><Icon name="star" /></button>
+      <button type="button" className="directory-scope" aria-label="收藏文件夹" title="收藏文件夹"
+        onClick={() => { favoriteSection.collapse(false); onShowFavoriteFolders(); }}><Icon name="star" /></button>
+      <button type="button" className="directory-scope" aria-label="快捷入口" title="快捷入口"
+        onClick={() => { shortcutSection.collapse(false); onShowFavoriteFolders(); }}><Icon name="bolt" /></button>
     </div> : <>
-      <PanelResize side="folder-favorites" size={displayedFavoritesHeight} min={minFavoritesHeight} max={maxFavoritesHeight}
-        commit={resizeFavorites} />
-      <section id="directory-favorites" className="directory-favorites" aria-label="收藏的文件夹">
-        <button type="button" className="directory-scope directory-favorites-heading" aria-label="我的收藏（文件夹）"
+      <PanelResize side="folder-favorites" size={displayedFavoritesHeight} min={headerHeight} max={lowerSpace - displayedShortcutsHeight}
+        toggle={() => favoriteSection.collapse(!favoriteSection.closed)} commit={value => {
+          if (value <= headerHeight) favoriteSection.collapse(true);
+          else { if (!shortcutSection.closed) shortcutSection.resize(displayedShortcutsHeight); favoriteSection.resize(value); }
+        }} />
+      <section id="directory-favorites" className="directory-favorites" data-closed={favoriteSection.closed} aria-label="收藏文件夹">
+        <button type="button" className="directory-scope directory-favorites-heading" aria-label="收藏文件夹"
           aria-pressed={canFavorite ? activeFavorite : undefined} disabled={!canFavorite}
-          title={canFavorite ? (activeFavorite ? '取消收藏当前文件夹' : '收藏当前文件夹') : '我的收藏（文件夹）'}
+          title={canFavorite ? (activeFavorite ? '取消收藏当前文件夹' : '收藏当前文件夹') : '收藏文件夹'}
           onClick={() => { if (folder) onToggleFavoriteFolder(folder); }}>
-          <Icon name="star" /><span>我的收藏</span><small>{favoriteFolders.length}</small>
+          <Icon name="star" /><span>收藏文件夹</span><small>{favoriteFolders.length}</small>
         </button>
-        {favoriteFolders.length ? <ul className="directory-favorite-items">
+        {!favoriteSection.closed && (favoriteFolders.length ? <ul className="directory-favorite-items">
           {favoriteFolders.map(path => <li key={path}>
             <button type="button" className="directory-favorite-row directory-scope" title={path} aria-haspopup="menu"
               data-active={scope === 'all' && folder === path} aria-current={scope === 'all' && folder === path ? 'location' : undefined}
@@ -335,8 +355,18 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, recent, sc
               <Icon name="folder" /><span className="truncate">{path.split('/').at(-1)}</span>
             </button>
           </li>)}
-        </ul> : <small className="directory-favorite-empty">右键文件夹即可收藏</small>}
+        </ul> : <small className="directory-favorite-empty">右键文件夹即可收藏</small>)}
       </section>
+      <PanelResize side="shortcuts" size={displayedShortcutsHeight} min={headerHeight} max={lowerSpace - headerHeight}
+        toggle={() => shortcutSection.collapse(!shortcutSection.closed)} commit={value => {
+          if (value <= headerHeight) shortcutSection.collapse(true);
+          else {
+            if (!favoriteSection.closed) favoriteSection.resize(Math.max(headerHeight, displayedFavoritesHeight + displayedShortcutsHeight - value));
+            shortcutSection.resize(value);
+          }
+        }} />
+      <ShortcutSection shortcuts={shortcuts} selected={selectedAssetIds} open={openAssetShortcut} collapsed={shortcutSection.closed}
+        expand={() => shortcutSection.collapse(false)} />
     </>}
   </div>;
 }

@@ -36,7 +36,6 @@ export interface CodexWeeklyQuota { usedPercent: number; resetsAt: string | null
 export const exampleProjectName = '林地营地 · 入门工程';
 export const exampleAssetFilename = 'waystone.png';
 export type Role = 'owner' | 'reviewer';
-export type ReviewState = 'pending' | 'changes' | 'approved';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type TagStatus = 'queued' | 'running' | 'matched' | 'empty' | 'failed' | 'superseded';
 
@@ -161,7 +160,6 @@ export interface Version {
   alpha: boolean;
   author: string;
   note: string;
-  reviewState?: ReviewState | null;
   source?: { projectId: string; assetId: string; versionId: string; packageSha256: string } | null;
   createdAt: string;
   fileUrl: string;
@@ -208,42 +206,6 @@ export interface Comment {
 export interface Reference {
   assetId: string;
   versionId: string;
-}
-
-export interface PackagePlanEntry {
-  sourceVersionId: string;
-  sourceName: string;
-  name: string;
-  width: number;
-  height: number;
-}
-
-export interface PackagePlan {
-  sourceProjectId: string;
-  folder: string;
-  confirmation: string;
-  entries: PackagePlanEntry[];
-}
-
-export interface ImportedPackage {
-  sourceProjectId: string;
-  packageSha256: string;
-  drafts: Array<Reference & PackagePlanEntry>;
-}
-
-export interface ReviewOutcome {
-  state: ReviewState;
-  deliveryId: string | null;
-  deliveryError: string | null;
-}
-
-export interface Review extends Reference, ReviewOutcome {
-  name: string;
-  version: Version;
-  reviewer: string;
-  assignedToYou: boolean;
-  current: boolean;
-  events: { id: string; actor: string; text: string; action: ReviewState; createdAt: string }[];
 }
 
 export interface ReferenceSnapshot extends Reference {
@@ -294,6 +256,14 @@ export type WorkspaceAction =
   | { type: 'openAsset'; reference: Reference; tab: 'info' | 'comments' | 'versions' }
   | { type: 'refreshAssets' };
 
+export interface HtmlGame {
+  filename: string;
+  sha256: string;
+  bytes: number;
+  basedOn?: Reference;
+  saved?: Reference;
+}
+
 export interface Candidate {
   width: number;
   height: number;
@@ -339,6 +309,7 @@ export interface AgentRun {
   answer: string;
   tools: ToolEvent[];
   candidate: Candidate | null;
+  htmlGame?: HtmlGame | null;
   error: string | null;
   metrics?: AgentTurnMetrics | null;
   createdAt: string;

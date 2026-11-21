@@ -1,17 +1,35 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const versionFolder = (action, ...args) => ipcRenderer.invoke('desktop:version-folder:' + action, ...args);
 const projectDirectory = (action, ...args) => ipcRenderer.invoke('desktop:project-directory:' + action, ...args);
+const shortcutAction = (action, ...args) => navigator.userActivation.isActive
+  ? ipcRenderer.invoke('desktop:file-shortcut:' + action, ...args) : Promise.reject(new Error('请点击快捷入口操作。'));
 const chooseProjectDirectory = (action, ...args) => navigator.userActivation.isActive
   ? projectDirectory(action, ...args) : Promise.reject(new Error('请在工程界面操作目录。'));
 
-contextBridge.exposeInMainWorld('gameSparkerDesktop', {
+const workspacePage = window === window.top && ['http:', 'https:'].includes(window.location.protocol)
+  && ['/', '/index.html'].includes(window.location.pathname);
+if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
+  notifications: {
+    permission: () => ipcRenderer.invoke('desktop:notification-permission'),
+    allow: enabled => navigator.userActivation.isActive
+      ? ipcRenderer.invoke('desktop:notification-allow', enabled) : Promise.reject(new Error('请在通知设置中操作。')),
+    show: (title, body, silent) => ipcRenderer.invoke('desktop:notification-show', title, body, silent),
+  },
   chooseSaveDirectory: () => navigator.userActivation.isActive
     ? ipcRenderer.invoke('desktop:choose-directory') : Promise.resolve(false),
+  openMediaResult: (hostId, jobId) => navigator.userActivation.isActive
+    ? ipcRenderer.invoke('desktop:open-media-result', hostId, jobId) : Promise.reject(new Error('请点击生成文件链接。')),
   openInPhotoshop: filePath => navigator.userActivation.isActive
     ? ipcRenderer.invoke('desktop:open-in-photoshop', filePath) : Promise.resolve(null),
   openInExplorer: target => navigator.userActivation.isActive
     ? ipcRenderer.invoke('desktop:open-in-explorer', target) : Promise.resolve({ status: 'cancelled' }),
   setTheme: theme => ipcRenderer.send('desktop:set-theme', theme),
+  fileShortcuts: {
+    list: projectId => ipcRenderer.invoke('desktop:file-shortcut:list', projectId),
+    choose: projectId => shortcutAction('choose', projectId),
+    open: (projectId, id) => shortcutAction('open', projectId, id),
+    remove: (projectId, id) => shortcutAction('remove', projectId, id),
+  },
   versionFolders: {
     list: projectId => versionFolder('list', projectId),
     choose: () => navigator.userActivation.isActive ? versionFolder('choose') : Promise.resolve(null),
@@ -36,7 +54,8 @@ contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     saveLocal: (projectId, changes) => projectDirectory('saveLocal', projectId, changes),
     createLocalFolder: (projectId, relative) => projectDirectory('createLocalFolder', projectId, relative),
     localSample: projectId => projectDirectory('localSample', projectId),
-    svn: (projectId, action, argument) => chooseProjectDirectory('svn', projectId, action, argument),
+    svn: (projectId, action, argument) => action === 'status' ? projectDirectory('svn', projectId, action)
+      : chooseProjectDirectory('svn', projectId, action, argument),
   },
   onAssetSaved: callback => {
     const listener = (_event, filename) => callback(filename);

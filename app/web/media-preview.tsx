@@ -361,6 +361,8 @@ export function MediaPreview({ version, versioned = true, theme, comparing, vers
   if (kind === 'model') return <Suspense fallback={<p className="empty-note" role="status">正在加载 3D 查看器…</p>}>
     <ModelPreview {...controls} version={version} theme={theme} comparing={versioned ? comparing : null} versions={versions} onCompare={onCompare} onExit={onExit} save={saveModel} onPictures={onModelPictures} />
   </Suspense>;
+  if (kind === 'html') return <section className="html-browser"><iframe title={version.filename} src={version.fileUrl.replace(/\/file$/, '/html-preview')}
+    sandbox="allow-scripts" referrerPolicy="no-referrer" /></section>;
   if (kind === 'markdown') return <Suspense fallback={<p className="empty-note" role="status">正在加载 Markdown…</p>}>
     <MarkdownPreview {...controls} key={version.id} version={version} save={saveMarkdown} drafts={markdownDrafts} onSelection={onMarkdownSelection} />
   </Suspense>;

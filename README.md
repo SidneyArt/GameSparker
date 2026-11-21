@@ -1,13 +1,15 @@
 # GameSparker
 
-GameSparker 是面向游戏制作的 AI 素材工作区。支持导入与标签识别、Agent 创作、历史版本、可选评审和 Godot 交付。
+GameSparker 当前开发个人版，支持资产管理、Agent 创作和 HTML 游戏预览。连接 SVN 的本机或 SSH 工程可在「版本管理」页查看变更、更新和提交。团队评审与交付留待团队版开发。
 
 - [正式版启动与单机复现](app/README.md) · [部署验收记录](docs/部署验收记录.md) · [素材与依赖来源](app/素材与依赖来源.md)
 - [v0.15.14 设计文档](docs/GameSparker%20设计文档.md) · [v0.10.19 交互原型](prototype/GameSparker-ui.html)
 - [v0.8 存档](archive/2026-11-18-v0.8/README.md)与 [v0.7 存档](archive/2026-11-17-v0.7/README.md)：保留供赛后改造。
 - [Tiny Swords 本机测试工程](prototype/test-projects/README.md)。可用自己下载的素材生成独立测试工程，预览 PNG 和 Aseprite 源文件，验证评审与 Godot 交付。
 
-共享顶栏中的项目名可打开菜单，切换 Sylva 示例、Tiny Swords 测试工程或新建本机库。Agent 收起后仍可从顶栏切换项目。“导入素材”位于资产目录的“全部资源”上方。配置测试素材后，预览服务会提供 Tiny Swords 测试工程。项目状态保存在当前页面会话。
+## 历史交互原型
+
+以下说明对应上面的交互原型。在原型中，共享顶栏中的项目名可打开菜单，切换 Sylva 示例、Tiny Swords 测试工程或新建本机库。Agent 收起后仍可从顶栏切换项目。“导入素材”位于资产目录的“全部资源”上方。配置测试素材后，预览服务会提供 Tiny Swords 测试工程。项目状态保存在当前页面会话。
 
 ## 设计范围
 

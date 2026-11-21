@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { Asset, Comment, Gallery, ImportedPackage, MarkdownExcerpt, MarkdownQuote, PackagePlan, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
+import type { Asset, Comment, Gallery, MarkdownExcerpt, MarkdownQuote, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename, maxAgentReferences, projectUsesVersions } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, mediaAccept, mediaKind, mimeNames } from '../shared/media.ts';
 import type { SemanticKind } from '../shared/media.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { AgentPanel } from './agent-panel.tsx';
+import { HtmlBrowser, type BrowserDocument, type BrowserTab } from './html-browser.tsx';
 import type { ComposerReference, ComposerReferenceLimits, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { InlineMediaPreview, MediaPreview } from './media-preview.tsx';
@@ -14,7 +15,7 @@ import { SearchControls, SemanticSearchCriteria, SemanticSearchFeedback, useSema
 import type { SearchImage } from './semantic-search.tsx';
 import { VersionFoldersDialog } from './version-folders.tsx';
 import { localProjectLibrary } from './local-project-library.ts';
-import { Deliveries, Reviews } from './project-panels.tsx';
+import { VersionManagement } from './version-management.tsx';
 import { ProjectPicker, ProjectPickerPopover, projectHostForCreation, useProjectContextMenu } from './project-picker.tsx';
 import { findProjectHost, visibleProjects } from './project-hosts.ts';
 import type { ProjectHostEntry, ProjectListPreferences } from './project-hosts.ts';
@@ -23,6 +24,7 @@ import { Brand } from './brand.tsx';
 import { AssetBrowser, AssetDirectory, assetState, assetStateLabel, blankFilters, hasAssetFilters, matchesAsset, useColorFilter } from './asset-browser.tsx';
 import type { AssetFilters, AssetLayout, AssetScope, AssetSelectionMode } from './asset-browser.tsx';
 import { AssetContextMenu } from './asset-context-menu.tsx';
+import { useDirectoryShortcuts } from './directory-shortcuts.tsx';
 import type { AssetMenuItem, AssetMenuRequest, AssetMenuTarget, OpenAssetMenu } from './asset-context-menu.tsx';
 import { Icon, PanelResize, ToolPopover, useViewportWidth } from './workspace-chrome.tsx';
 import { TrialFooter } from './trial.tsx';
@@ -40,10 +42,11 @@ interface Props {
   runner: Runner;
   choose(id: string): void;
   create(host?: ProjectHost): void;
-  configureProject?(item: Project): void;
+  configureProject?(item: Project, connectSvn?: boolean): void;
   manageHosts?: () => void;
   help(): void;
   settings?: () => void;
+  appSettings(): void;
   capabilitiesRevision: number;
   theme: Theme;
   themePreference: ThemePreference;
@@ -57,7 +60,7 @@ const empty: Gallery = { assets: [], tags: [], folders: [], quota: { limit: 1, u
 const tagStatus = { queued: '等待匹配标签', running: '正在识别图片', matched: '已匹配项目标签', empty: '没有匹配的标签', failed: '标签匹配失败', superseded: '已保留手动标签' };
 const spritePrompt = '用引用素材制作一张 128 × 128 的透明 PNG 道具图标，保留像素边缘，检查实际尺寸和透明区域。';
 const versionLabel = (item: Version) => `V${item.ordinal}`;
-const viewTabs = [['assets', 'image', '资产'], ['reviews', 'team', '评审'], ['delivery', 'upload', '交付']] as const;
+const viewTabs = [['assets', 'image', '资产'], ['versions', 'branch', '版本管理']] as const;
 const themeOptions = [['light', 'sun', '浅色主题'], ['dark', 'moon', '深色主题'], ['system', 'monitor', '跟随系统']] as const;
 const loadWidth = (panel: string) => Number(localStorage.getItem('gamesparker-ui-width:' + panel)) || 0;
 const storeWidth = (panel: string, width: number) => localStorage.setItem('gamesparker-ui-width:' + panel, String(width));
@@ -74,7 +77,7 @@ function loadFavorites(key: string): string[] {
 }
 
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
-  configureProject, manageHosts, help, settings, canCreate, connection, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
+  configureProject, manageHosts, help, settings, appSettings, canCreate, connection, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
   const { projectMenu, projectMenuTrigger } = useProjectContextMenu(configureProject);
   const versioned = projectUsesVersions(project);
   const online = connection.state === 'connected';
@@ -82,9 +85,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const ready = online && loaded?.revision === connection.revision;
   const gallery = ready ? loaded.gallery : empty;
   const [libraryError, setLibraryError] = useState('');
-  const [view, setView] = useState<'assets' | 'reviews' | 'delivery'>('assets');
-  const [reviewFocus, setReviewFocus] = useState<string>();
-  const [deliveryFocus, setDeliveryFocus] = useState<string>();
+  const [view, setView] = useState<'assets' | 'versions' | 'browser'>('assets');
+  const [browserTabs, setBrowserTabs] = useState<BrowserTab[]>([]);
+  const [browserId, setBrowserId] = useState('');
   const [layout, setLayout] = useState<AssetLayout>('grid');
   const [thumb, setThumb] = useState(168);
   const [scope, setScope] = useState<AssetScope>('all');
@@ -113,7 +116,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [comments, setComments] = useState<Comment[]>([]);
   const [palette, setPalette] = useState<string[]>([]);
   const [large, setLarge] = useState(false);
-  const [previewFromReview, setPreviewFromReview] = useState(false);
   const [compare, setCompare] = useState<Version | null>(null);
   const [tab, setTab] = useState<'info' | 'comments' | 'versions' | 'preview'>('info');
   const [previewInspector, setPreviewInspector] = useState<HTMLDivElement | null>(null);
@@ -136,27 +138,23 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [agentWidth, setAgentWidth] = useState(() => loadWidth('agent'));
   const [directoryWidth, setDirectoryWidth] = useState(() => loadWidth('directory'));
   const [detailWidth, setDetailWidth] = useState(() => loadWidth('details'));
-  const [reviewDetail, setReviewDetail] = useState<HTMLDivElement | null>(null);
-  const [pane, setPane] = useState<'projects' | 'tags' | 'member' | 'review' | null>(null);
+  const [pane, setPane] = useState<'projects' | 'tags' | null>(null);
   const [versionFolderDialog, setVersionFolderDialog] = useState<{ folder: string | null; connect?: boolean }>();
   const [assetMenu, setAssetMenu] = useState<AssetMenuRequest>();
-  const [packageImport, setPackageImport] = useState<{ file: File; plan: PackagePlan; operation: string }>();
   const [formText, setFormText] = useState('');
   const [formAux, setFormAux] = useState('');
-  const [members, setMembers] = useState<{ login: string; role: string }[]>([]);
-  const [reviewInvite, setReviewInvite] = useState('');
   const [tagPickerAsset, setTagPickerAsset] = useState<string>();
   const [pendingTags, setPendingTags] = useState<Set<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const shortcuts = useDirectoryShortcuts(project.id, gallery.assets, setError);
   const [notice, setNotice] = useState('');
   const [tour, setTour] = useState(project.tutorial && !localStorage.getItem(`gamesparker-tour:${project.id}`) ? 1 : 0);
   const uploadInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const modelPictureQueue = useRef(Promise.resolve());
-  const packageInput = useRef<HTMLInputElement>(null);
   const versionInput = useRef<HTMLInputElement>(null);
-  const reviewRow = useRef<HTMLDivElement>(null);
+  const commentRow = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const directoryToggle = useRef<HTMLButtonElement>(null);
   const assetScroll = useRef<HTMLDivElement>(null);
@@ -173,8 +171,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const isLibrary = online && view === 'assets' && !large;
   const agentDocked = !agentCompact && !collapseAgent;
   const agentVisible = agentCompact ? agentDrawer : agentDocked;
-  const detailsDocked = online && view !== 'delivery' && !detailCompact && !collapseDetail;
-  const detailsVisible = online && view !== 'delivery' && (detailCompact ? detailsDrawer : detailsDocked);
+  const hasInspector = view === 'assets';
+  const detailsDocked = online && hasInspector && !detailCompact && !collapseDetail;
+  const detailsVisible = online && hasInspector && (detailCompact ? detailsDrawer : detailsDocked);
   const directoryCanDock = !directoryCompact && !(detailsDocked && directoryCrowded);
   const directoryDocked = isLibrary && directoryCanDock && !directoryCollapsed;
   const directoryVisible = directoryDocked || (isLibrary && !directoryCanDock && directoryDrawer);
@@ -188,7 +187,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const detailSize = fitWidth(preferredDetail, 280, maxDetail);
   const prefix = `/projects/${project.id}`;
   const asset = gallery.assets.find(item => item.id === picked?.assetId);
-  const pinnedFile = picked && (previewFromReview || markdownDrafts.current.has(picked.versionId));
+  const pinnedFile = picked && markdownDrafts.current.has(picked.versionId);
   const selection = !versioned && !pinnedFile && asset && picked?.versionId !== asset.latest.id
     ? { assetId: asset.id, versionId: asset.latest.id } : picked;
   const version = asset?.latest.id === selection?.versionId ? asset?.latest : versions.find(item => item.id === selection?.versionId);
@@ -236,7 +235,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       throw cause;
     }
   }, [online, prefix, connection.revision, connection.retry, remoteProject, localLibrary]);
-  const beforeFileAction = localLibrary && !versioned ? refresh : undefined;
   useEffect(() => {
     void refresh().catch(() => {});
     return () => { galleryRequests.current = { sent: 0, applied: 0 }; };
@@ -256,7 +254,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   useEffect(() => {
     if (!online) {
       setVersionFolderDialog(undefined); setAssetMenu(undefined); setDetailsDrawer(false);
-      setDirectoryDrawer(false); setPackageImport(undefined); setError(''); setNotice('');
+      setDirectoryDrawer(false); setError(''); setNotice('');
     }
   }, [online]);
   useEffect(() => desktop?.onAssetSaved(filename => setNotice(`已保存 ${filename}`)), []);
@@ -335,8 +333,28 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       return [...byId.values()];
     });
   }, []);
+  const openBrowser = useCallback((document?: BrowserDocument) => {
+    if (assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
+    const existing = document && browserTabs.find(tab => tab.document?.previewUrl === document.previewUrl);
+    const id = existing?.id ?? operationId();
+    if (!existing) setBrowserTabs(tabs => [...tabs, { id, document }]);
+    setBrowserId(id); setView('browser'); setLarge(false);
+    setAssetMenu(undefined); setDetailsDrawer(false); setDirectoryDrawer(false); setAgentDrawer(false);
+  }, [browserTabs]);
+  function closeBrowser(id: string) {
+    const index = browserTabs.findIndex(tab => tab.id === id);
+    const next = browserTabs.filter(tab => tab.id !== id);
+    setBrowserTabs(next);
+    if (id !== browserId) return;
+    setBrowserId(next[Math.min(index, next.length - 1)]?.id ?? '');
+    if (!next.length && view === 'browser') navigate('assets');
+  }
   const open = useCallback((ref: Reference, preview = true, details: typeof tab = 'info', revealDetails = true) => {
-    if (view === 'reviews') { setPreviewFromReview(true); setReviewFocus(ref.versionId); }
+    const item = gallery.assets.find(entry => entry.id === ref.assetId);
+    if (preview && item?.latest.mime === 'text/html' && details === 'info') {
+      openBrowser({ filename: item.latest.filename, previewUrl: `/api${prefix}/assets/${ref.assetId}/versions/${ref.versionId}/html-preview` });
+      return;
+    }
     if (preview) {
       if (assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
       setAssetLocation(undefined);
@@ -344,21 +362,20 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       setAssetMenu(undefined);
     }
     if (ref.assetId !== selection?.assetId) setTagPickerAsset(undefined);
-    const kind = mediaKind(gallery.assets.find(item => item.id === ref.assetId)?.latest.mime ?? '');
+    const kind = mediaKind(item?.latest.mime ?? '');
     setView('assets'); setLarge(preview); select(ref);
     const nextTab = details === 'versions' && !versioned ? 'info' : details;
     setTab(preview && nextTab === 'info' && (kind === 'model' || kind === 'markdown') ? 'preview' : nextTab);
     if (!revealDetails) return;
     if (!detailCompact || !preview || details !== 'info') showDetails();
     else setDetailsDrawer(false);
-  }, [view, versioned, selection?.assetId, gallery.assets, detailCompact, select, showDetails]);
+  }, [view, versioned, selection?.assetId, gallery.assets, detailCompact, select, showDetails, openBrowser, prefix]);
   const pick = useCallback((item: Asset, preview = false) => {
     if (!preview && item.id === selection?.assetId) { select(undefined); return; }
     open({ assetId: item.id, versionId: item.latest.id }, preview, 'info', false);
   }, [selection?.assetId, open, select]);
   function closePreview() {
     setLarge(false); setCompare(null); setHighlight(null); setDirectoryDrawer(false);
-    if (previewFromReview) { setView('reviews'); setPreviewFromReview(false); }
   }
   useLayoutEffect(() => {
     if (isLibrary && assetScroll.current) assetScroll.current.scrollTop = previousScroll.current;
@@ -579,34 +596,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     open(ref, true, 'versions', false);
   }
 
-  async function inspectPackage(file: File, target = folder ?? 'imports') {
-    if (!editable || busy) return;
-    await perform(async () => {
-      const params = new URLSearchParams({ folder: target });
-      const plan = await api<PackagePlan>(prefix + '/import-package/check?' + params, {
-        method: 'POST', body: file, headers: { 'Content-Type': 'application/zip' },
-      });
-      setPackageImport({ file, plan, operation: operationId() });
-    });
-  }
-
-  async function confirmPackage() {
-    if (!packageImport || busy || !editable) return;
-    const { file, plan, operation } = packageImport;
-    await perform(async () => {
-      const params = new URLSearchParams({ folder: plan.folder, confirmation: plan.confirmation, operationId: operation });
-      const submit = () => api<ImportedPackage>(prefix + '/import-package?' + params, {
-        method: 'POST', body: file, headers: { 'Content-Type': 'application/zip' },
-      });
-      const receipt = localLibrary ? await localLibrary.save(submit, result => result.drafts) : await submit();
-      await refresh();
-      setPackageImport(undefined);
-      changeFolder(plan.folder);
-      open(receipt.drafts[0], false, 'versions');
-      setNotice('已导入 ' + receipt.drafts.length + (versioned ? ' 项草稿' : ' 项素材'));
-    });
-  }
-
   const changeFolder = useCallback((next: string | null, keepDirectory = false) => {
     setScope('all'); setFolder(next); setLarge(false); select(undefined);
     setAssetLocation(undefined);
@@ -635,42 +624,18 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   function newDialog(next: typeof pane) { setFormText(''); setFormAux(''); setPane(next); }
   function navigate(next: typeof view) {
     if (isLibrary && assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
-    setView(next); setLarge(false); setPreviewFromReview(false); setDirectoryDrawer(false); setDetailsDrawer(false);
+    setView(next); setLarge(false); setDirectoryDrawer(false); setDetailsDrawer(false);
     setAssetMenu(undefined);
     setAssetLocation(undefined);
-  }
-  function showReview(versionId: string) { setReviewFocus(versionId); navigate('reviews'); }
-  function showDelivery(id?: string) {
-    setDeliveryFocus(id); navigate('delivery');
-    void refresh().catch(cause => setError(describeError(cause)));
   }
   async function saveDialog() {
     if (!editable) return;
     await perform(async () => {
       if (pane === 'tags') await api(prefix + '/tags', json('POST', { name: formText, group: formAux || '用途' }));
-      if (pane === 'member') await api(prefix + '/members', json('POST', { login: formText }));
-      if (pane === 'review' && versionPath) {
-        await beforeFileAction?.();
-        await api(versionPath + '/review', json('POST', { action: 'pending', note: formText, reviewer: formAux }));
-      }
       setPane(null); await refresh();
-      if (pane === 'review' && version) showReview(version.id);
     });
   }
-  function openReview() {
-    if (!editable) return;
-    void api<typeof members>(prefix + '/members').then(rows => { setMembers(rows.filter(member => member.role === 'reviewer')); newDialog('review'); })
-      .catch(cause => setError(describeError(cause)));
-  }
-  async function inviteReviewer() {
-    if (!trial || !editable || busy) return;
-    newDialog('projects');
-    await perform(async () => {
-      const result = await api<{ invite: string }>('/trial/review-invite', json('POST', {}));
-      setReviewInvite(location.origin + '/#review=' + result.invite);
-    });
-  }
-  function locate(id: string) { setTab('comments'); showDetails(); setHighlight(id); setTimeout(() => reviewRow.current?.scrollIntoView({ block: 'nearest' }), 0); }
+  function locate(id: string) { setTab('comments'); showDetails(); setHighlight(id); setTimeout(() => commentRow.current?.scrollIntoView({ block: 'nearest' }), 0); }
   async function saveComment() {
     if (!versionPath || !feedback.trim() || readOnly) return;
     const url = versionPath;
@@ -691,8 +656,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         event.preventDefault(); searchInput.current?.focus();
       }
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector(':popover-open, dialog[open]')) return;
-      if (packageImport && !busy) setPackageImport(undefined);
-      else if (pane) setPane(null);
+      if (pane) setPane(null);
       else if (agentCompact && agentDrawer) setAgentDrawer(false);
       else if (directoryDrawer && !directoryDocked) setDirectoryDrawer(false);
       else if (detailCompact && detailsDrawer) setDetailsDrawer(false);
@@ -735,11 +699,14 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     if ('asset' in target) {
       const { asset } = target;
       const image = mediaKind(asset.latest.mime) === 'image';
+      const shortcut = shortcuts.entries.find(entry => entry.kind === 'asset' && entry.id === asset.id);
       return [
         { label: '在项目目录中定位', icon: 'folderLocate', run: () => locateAsset(asset) },
         ...(!remoteProject ? [explorer] : []),
         { label: image ? '下载原图' : '下载原文件', icon: 'download', href: asset.latest.fileUrl + '?download=1' },
         { label: favorites.includes(asset.id) ? '取消收藏' : '收藏', icon: 'bookmark', run: () => favorite(asset.id) },
+        { label: shortcut ? '移除快捷入口' : '添加到快捷入口', icon: 'bolt',
+          run: () => { if (shortcut) void shortcuts.remove(shortcut); else shortcuts.addAssets([asset.id]); } },
       ];
     }
     const items: AssetMenuItem[] = [];
@@ -761,9 +728,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setFilters(current => ({ ...current, tags: current.tags.includes(id) ? current.tags.filter(tag => tag !== id) : [...current.tags, id] }));
   }
 
-  const canRequestReview = editable && version && version.id === asset?.latest.id && !version.reviewState && (!versioned || version.state === 'draft');
-  const canConfirm = versioned && editable && version?.id === asset?.latest.id && version?.state === 'draft'
-    && version.reviewState !== 'pending' && version.reviewState !== 'changes';
+  const canConfirm = versioned && editable && version?.id === asset?.latest.id && version?.state === 'draft';
   const recent = useMemo(() => gallery.assets.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 8), [gallery.assets]);
   const favoriteAssets = useMemo(() => gallery.assets.filter(item => favorites.includes(item.id)), [gallery.assets, favorites]);
   const availableFavoriteFolders = useMemo(() => {
@@ -806,17 +771,17 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     detailsVisible && 'details-visible', isLibrary && 'library-open',
     directoryDocked && 'directory-docked', directoryVisible && 'directory-visible'].filter(Boolean).join(' ');
   const notices = <>
-    {error && !packageImport && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
+    {error && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
     {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
     {tour > 0 && editable && <div className="tour" role="region" aria-label="示例工程引导">
-      <strong>{['预览一张素材', '交给 Agent', '检查 Godot 交付'][tour - 1]}</strong>
-      <span>{[tourSample ? `打开${tourSample.name}，查看源文件。` : '加载示例素材。', '将图标固定到会话，试做透明道具。', '选择素材生成 ZIP，并检查 Godot 导入。'][tour - 1]}</span>
+      <strong>{['预览一张素材', '交给 Agent', '查看版本管理'][tour - 1]}</strong>
+      <span>{[tourSample ? `打开${tourSample.name}，查看源文件。` : '加载示例素材。', '将图标固定到会话，试做透明道具。', '在版本管理中查看工程的 SVN 连接。'][tour - 1]}</span>
       <button disabled={tour <= 2 && !tourSample} onClick={() => {
         if (tour === 1 && tourSample) pick(tourSample, true);
         if (tour === 2 && tourSample) { void attachRef({ assetId: tourSample.id, versionId: tourSample.latest.id }); suggest({ id: operationId(), text: spritePrompt }); }
-        if (tour === 3) { navigate('delivery'); localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }
+        if (tour === 3) { navigate('versions'); localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }
         else setTour(tour + 1);
-      }}>{['打开素材', '引用示例', '打开交付'][tour - 1]}</button>
+      }}>{['打开素材', '引用示例', '打开版本管理'][tour - 1]}</button>
       <button aria-label="结束引导" onClick={() => { localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }}>×</button>
     </div>}
   </>;
@@ -870,18 +835,26 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             </button>)}
           </div>}
         </ToolPopover>
-        {settings && <button className="plain-icon" aria-label="当前主机的模型设置" title="当前主机的模型设置" aria-haspopup="dialog" onClick={settings}><Icon name="settings" /></button>}
+        <button className="plain-icon" aria-label="应用设置" title="应用设置" aria-haspopup="dialog" onClick={appSettings}><Icon name="settings" /></button>
         {manageHosts && <button className="plain-icon" aria-label="主机管理" title="主机管理" aria-haspopup="dialog" onClick={manageHosts}><Icon name="hosts" /></button>}
-        <button className="account-avatar" aria-label="项目与成员" title="项目与成员" onClick={() => newDialog('projects')}>{project.role === 'reviewer' ? '评' : trial ? '访' : '管'}</button>
+        <button className="account-avatar" aria-label="当前工程" title="当前工程" onClick={() => newDialog('projects')}>{trial ? '访' : '我'}</button>
       </div>
     </aside>
     <header className="topbar" aria-label="项目工具栏">
       <nav className="workspace-tabs" aria-label="工作区页面">
         <div className="tabstrip">{viewTabs.map(([key, icon, label]) => {
-          const active = (previewFromReview ? 'reviews' : view) === key;
+          const active = view === key;
           return <button key={key} aria-label={label} aria-current={active ? 'page' : undefined} data-active={active}
-            onClick={() => key === 'delivery' ? showDelivery() : navigate(key)}><Icon name={icon} /><span>{label}</span></button>;
-        })}</div>
+            onClick={() => navigate(key)}><Icon name={icon} /><span>{label}</span></button>;
+        })}
+          {online && <ToolPopover label="" title="新建页面" icon="plus">{close => <button onClick={() => { close(); openBrowser(); }}><Icon name="globe" />新建浏览器页</button>}</ToolPopover>}
+          {browserTabs.map(tab => <div key={tab.id} className="browser-tab" data-active={view === 'browser' && browserId === tab.id}>
+          <button type="button" title={tab.document?.filename ?? '浏览器页'} aria-label={tab.document?.filename ?? '浏览器页'}
+            aria-current={view === 'browser' && browserId === tab.id ? 'page' : undefined}
+            onClick={() => { setBrowserId(tab.id); navigate('browser'); }}><Icon name="globe" /><span className="truncate">{tab.document?.filename ?? '浏览器页'}</span></button>
+          <button className="browser-tab-close" title="关闭浏览器页" aria-label={'关闭 ' + (tab.document?.filename ?? '浏览器页')} onClick={() => closeBrowser(tab.id)}><Icon name="close" /></button>
+        </div>)}
+        </div>
         {online && <SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
           onAccuracy={accuracy => {
             setSemanticAccuracy(accuracy);
@@ -908,7 +881,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         commit={width => { setAgentWidth(width); storeWidth('agent', width); }} />}
       onRemove={id => setRefs(items => items.filter(item => item.versionId !== id))}
       onRemoveMarkdownQuote={quote => setMarkdownQuote(current => current === quote ? undefined : current)} onInspect={ref => open(ref, true, 'comments')}
-      saveFile={saveFile} onSaved={ref => { void refresh().then(() => open(ref, true, 'versions')).catch(cause => setError(describeError(cause))); }} folder={folder ?? ''} suggestion={suggestion}
+      saveFile={saveFile} onPreviewGame={openBrowser} onSaved={(ref, gameFilename) => {
+        void refresh().then(() => {
+          if (gameFilename) openBrowser({ filename: gameFilename, previewUrl: `/api${prefix}/assets/${ref.assetId}/versions/${ref.versionId}/html-preview` });
+          else open(ref, true, 'versions');
+        }).catch(cause => setError(describeError(cause)));
+      }} folder={folder ?? ''} suggestion={suggestion}
       onWorkspaceAction={action => {
         if (action.type === 'openAsset') open(action.reference, true, action.tab);
         else void refresh().catch(cause => setError(describeError(cause)));
@@ -928,28 +906,30 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           aria-label="项目目录" title="项目目录" onClick={() => setVersionFolderDialog({ folder: null })}><Icon name="folderLocate" /></button>}
       </header>
       <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} favoriteFolders={availableFavoriteFolders} recent={recent.length}
+        shortcuts={shortcuts} selectedAssetIds={selections.map(ref => ref.assetId)} openAssetShortcut={asset => pick(asset, true)}
         scope={scope} folder={folder} reveal={directoryReveal} enabled={editable} busy={busy} compact={!directoryVisible}
         onScope={changeScope} onFolder={changeFolder} onContext={showAssetMenu}
         onOpenFavoriteFolder={openFavoriteFolder} onToggleFavoriteFolder={favoriteFolder} onShowFavoriteFolders={expandDirectory}
-        onImport={() => uploadInput.current?.click()} onImportFolder={() => folderInput.current?.click()} onImportPackage={() => packageInput.current?.click()}
+        onImport={() => uploadInput.current?.click()} onImportFolder={() => folderInput.current?.click()}
         onVersionFolders={!project.location && desktop?.versionFolders && editable ? () => setVersionFolderDialog({ folder }) : undefined}
         onFolderAdd={async path => { if (localLibrary) await localLibrary.createFolder(path);
           else await api(prefix + '/folders', json('POST', { folder: path })); await refresh(); }} />
       {directoryDocked && <PanelResize side="directory" size={directorySize} min={180} max={maxDirectory}
         commit={width => { setDirectoryWidth(width); storeWidth('directory', width); }} collapse={collapseDirectory} />}
     </aside>
-    <main className="workspace-main" aria-label={viewTabs.find(([key]) => key === view)?.[2]} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
-      onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); void importAssets(Array.from(event.dataTransfer.files)); } }}>
+    <main className="workspace-main" aria-label={view === 'browser' ? '浏览器页' : viewTabs.find(([key]) => key === view)?.[2]} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
+      onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); if (view === 'assets') void importAssets(Array.from(event.dataTransfer.files)); } }}>
       {!isLibrary && notices}
-      <div className="workspace-scene" key={view === 'assets' ? (large ? 'preview' : 'library') : view}>
-      {!ready ? <div className="host-empty" role="status">{libraryError ? <>
+      {browserTabs.map(tab => <HtmlBrowser key={tab.id} tab={tab} assets={gallery.assets} visible={view === 'browser' && browserId === tab.id}
+        onChoose={document => setBrowserTabs(tabs => tabs.map(item => item.id === tab.id ? { ...item, document } : item))} />)}
+      {view !== 'browser' && <div className="workspace-scene" key={view === 'assets' ? (large ? 'preview' : 'library') : view}>
+      {view === 'versions' ? <VersionManagement project={project} editable={editable}
+        configure={configureProject && !project.tutorial && project.location ? () => configureProject(project, !project.location?.svnUrl) : undefined}
+        create={canCreate ? createOnFilteredHost : undefined} changed={refresh} /> : !ready ? <div className="host-empty" role="status">{libraryError ? <>
         <strong>无法读取资产库</strong><span>{libraryError}</span><button onClick={() => void refresh().catch(() => {})}>重试</button>
-      </> : <span>正在读取工程目录…</span>}</div> : view === 'reviews' ? <Reviews project={project} focusId={reviewFocus} detailTarget={reviewDetail} onShowDetails={showDetails} readOnly={readOnly} beforeFileAction={beforeFileAction}
-        onInspect={ref => open(ref, true, 'comments')} onDelivery={showDelivery} onRequestReview={canRequestReview ? openReview : undefined} />
-        : view === 'delivery' ? <Deliveries project={project} assets={gallery.assets} focusId={deliveryFocus} readOnly={readOnly} beforeFileAction={beforeFileAction}
-          onInspect={ref => open(ref, false, 'versions')} onImport={editable ? () => packageInput.current?.click() : undefined} /> : large ? asset && version ? <>
+      </> : <span>正在读取工程目录…</span>}</div> : large ? asset && version ? <>
         <header className="gallery-heading">
-          <button className="outline-control" onClick={closePreview}><Icon name="arrow" className="back-arrow" />{previewFromReview ? '返回评审' : '返回资产库'}</button>
+          <button className="outline-control" onClick={closePreview}><Icon name="arrow" className="back-arrow" />返回资产库</button>
           <div className="preview-identity"><strong className="truncate" title={asset.name}>{asset.name}</strong>
             {versioned && <span className="badge version-label">{compare ? '版本对比' : <>查看版本 <b>{versionLabel(version)}</b></>}</span>}
             {(remoteProject || !versioned) && version.id !== asset.latest.id && <button className="plain" onClick={() => open({assetId: asset.id, versionId: asset.latest.id}, true, tab, false)}>{versioned ? '查看最新版本 ' + versionLabel(asset.latest) : '查看当前文件'}</button>}</div>
@@ -969,7 +949,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             saveModel={editable && version.id === asset.latest.id && (versioned || version.mime === 'model/gltf-binary') ? saveEditedVersion : undefined}
             onModelPictures={editable ? (item, views) => { void saveModelPictures(item.fileUrl, views).catch(() => {}); } : undefined} />}
       </> : asset ? <p className="empty-note" role="status">正在加载素材…</p>
-        : <div className="host-empty" role="status"><strong>工程目录中已找不到此素材</strong><button onClick={closePreview}>{previewFromReview ? '返回评审' : '返回资产库'}</button></div>
+        : <div className="host-empty" role="status"><strong>工程目录中已找不到此素材</strong><button onClick={closePreview}>返回资产库</button></div>
       : <AssetBrowser versioned={versioned} scope={scope} folder={folder} folders={childFolders} selection={selectedReferences} location={assetLocation}
         includeSubfolders={includeSubfolders} onIncludeSubfolders={searching ? undefined : next => {
           setIncludeSubfolders(next);
@@ -988,18 +968,18 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder} onContext={showAssetMenu}
         onPick={pick} onSelect={selectAssets} onClearSelection={select} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
         scrollRef={assetScroll} notices={notices} />}
-      </div>
+      </div>}
     </main>
-    {view !== 'delivery' && <button type="button" className="plain-icon details-toggle" aria-label="切换详情面板"
+    {hasInspector && <button type="button" className="plain-icon details-toggle" aria-label="切换详情面板"
       title={detailsVisible ? '收起详情面板' : '展开详情面板'} aria-controls="workspace-inspector"
       aria-expanded={detailsVisible} inert={otherDrawerVisible} onClick={detailsVisible ? closeDetails : showDetails}>
       <Icon name="sidebarOpen" className="details-open-icon" /><Icon name="sidebarClose" className="details-close-icon" />
     </button>}
-    <aside className="inspector" aria-label={view === 'reviews' ? '评审详情' : '资源详情'} hidden={view === 'delivery'}>
+    <aside className="inspector" aria-label="资源详情" hidden={!hasInspector}>
       <div className="inspector-body">
       <header className="inspector-heading">
         <div className="inspector-heading-content" inert={!detailsVisible}>
-        <strong>{view === 'reviews' ? '评审详情' : '资源详情'}</strong>
+        <strong>资源详情</strong>
         {view === 'assets' && asset && version && <ToolPopover label="" title="资源操作" icon="dots">{close => <>
           <a href={version.fileUrl + '?download=1'}><Icon name={isImage ? 'image' : 'document'} />{isImage ? '下载原图' : '下载原文件'}</a>
           {!remoteProject && desktop?.openInExplorer && <button disabled={busy} onClick={() => { close(); void openInExplorer(asset.folder, version); }}>
@@ -1010,13 +990,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           </button>}
           {desktop && <button onClick={() => { close(); void chooseSaveDirectory(); }}><Icon name="folder" />选择本机保存目录</button>}
           {editable && <button onClick={() => { close(); versionInput.current?.click(); }}><Icon name="upload" />{versioned ? '导入更新草稿' : '替换文件…'}</button>}
-          {canRequestReview && <button onClick={() => { close(); openReview(); }}><Icon name="team" />发起评审</button>}
         </>}</ToolPopover>}
         </div>
       </header>
       <div id="workspace-inspector" className="inspector-content" inert={!detailsVisible}>
-      {view === 'reviews' ? <div className="review-detail-target" ref={setReviewDetail} />
-        : selections.length > 1 ? <p className="empty-note">已选择 {selections.length} 项素材。</p>
+      {selections.length > 1 ? <p className="empty-note">已选择 {selections.length} 项素材。</p>
         : !asset || !version ? <p className="empty-note">选中素材查看详情。</p> : <>
         <nav className="detail-tabs" aria-label="资源详情页签">
           {([
@@ -1092,7 +1070,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             </section>
             <details className="disclosure detail-section detail-source">
               <summary><Icon name="down" />来源与引用</summary>
-              {version.source && <p className="muted">来自交付包{versioned && ' · 源版本 ' + version.source.versionId.slice(0, 8)}</p>}
               <div className="detail-source-actions">
                 <a className="button outline-control" href={`${version.fileUrl}?download=1`}><Icon name="download" />{isImage ? '下载原图' : '下载原文件'}</a>
                 {selected && editable && <button className="outline-control" onClick={() => void attachRef(selected)}><Icon name="link" />引用给 Agent</button>}
@@ -1101,7 +1078,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           </>}
           {detailTab === 'comments' && <>
             <header className="detail-list-heading"><h3>{asset.name}</h3><small>{versioned && versionLabel(version) + ' · '}{comments.length} 条批注</small></header>
-            {comments.map(comment => <div key={comment.id} ref={highlight === comment.id ? reviewRow : undefined} className="comment" data-active={highlight === comment.id}
+            {comments.map(comment => <div key={comment.id} ref={highlight === comment.id ? commentRow : undefined} className="comment" data-active={highlight === comment.id}
               onPointerEnter={() => comment.region && setHighlight(comment.id)} onPointerLeave={() => setHighlight(null)}>
               <header>{comment.number && <b>{comment.number}</b>}<strong>{comment.author}</strong><small>{comment.resolved ? '已解决' : '待处理'}</small></header><p className="preserve">{comment.text}</p>
               <div className="row">{comment.region && <button className="plain" onClick={() => { setLarge(true); locate(comment.id); }}>定位标记</button>}
@@ -1117,7 +1094,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           {detailTab === 'versions' && <>
             <header className="detail-list-heading">
               <h3>{asset.name}</h3>
-              {version.source && <small title={version.source.versionId}>来自交付包 · 源版本 {version.source.versionId.slice(0, 8)}</small>}
             </header>
             {editable && <button className="outline-control" disabled={busy} onClick={() => versionInput.current?.click()}><Icon name="upload" />导入更新草稿</button>}
             <div className="version-list">{versions.map(item => <div key={item.id} className="version-item" data-active={version.id === item.id}>
@@ -1128,8 +1104,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           </>}
         </div>}
         <footer className="detail-actions">
-          {version.reviewState ? <button onClick={() => showReview(version.id)}>查看评审</button>
-            : canRequestReview && <button onClick={openReview}>送审</button>}
           {canConfirm && <button className="primary" disabled={busy} onClick={() => void perform(async () => {
             await api(versionPath! + '/publish', json('POST', {})); await refresh(); setVersions(await api<Version[]>(assetPath! + '/versions')); setNotice('已确认提交资源库。');
           })}>确认提交资源库</button>}
@@ -1172,61 +1146,27 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     {isLibrary && assetMenu && <AssetContextMenu request={assetMenu} items={assetMenuItems(assetMenu.target)}
       onClose={() => setAssetMenu(current => current === assetMenu ? undefined : current)} />}
     {versionFolderDialog && (project.location || desktop?.versionFolders) && <VersionFoldersDialog bridge={desktop?.versionFolders} projectId={project.id}
-      projectDirectories={desktop?.projectDirectories} projectLocation={project.location ?? undefined}
+      projectLocation={project.location ?? undefined}
       folders={gallery.folders} current={versionFolderDialog.folder} startAdding={versionFolderDialog.connect}
       close={() => setVersionFolderDialog(undefined)}
-      changed={() => { void refresh().catch(cause => setError(describeError(cause))); }} />}
+      openVersions={() => { setVersionFolderDialog(undefined); navigate('versions'); }} />}
     <input ref={uploadInput} type="file" accept={mediaAccept} hidden multiple onChange={event => { void importAssets(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
     <input ref={element => { folderInput.current = element; element?.setAttribute('webkitdirectory', ''); }}
       type="file" aria-label="选择素材文件夹" hidden multiple onChange={event => { void importAssets(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
-    <input ref={packageInput} type="file" aria-label="选择交付 ZIP" accept=".zip,application/zip" hidden onChange={event => {
-      const file = event.target.files?.[0];
-      if (file) void inspectPackage(file);
-      event.target.value = '';
-    }} />
     <input ref={versionInput} type="file" accept={mediaAccept} hidden onChange={event => { if (asset) void importAssets(Array.from(event.target.files ?? []), { assetId: asset.id, versionId: asset.latest.id }); event.target.value = ''; }} />
-    {packageImport && editable && <div className="modal-backdrop" onClick={event => { if (!busy && event.currentTarget === event.target) setPackageImport(undefined); }}>
-      <section className="modal" role="dialog" aria-modal="true" aria-label="预检交付包">
-        <header className="section-heading"><h3>预检交付包</h3><button aria-label="关闭" disabled={busy} onClick={() => setPackageImport(undefined)}>×</button></header>
-        <p className="muted">目标目录 {packageImport.plan.folder || '根目录'}</p>
-        <ul className="package-preview">{packageImport.plan.entries.map(entry => <li key={entry.sourceVersionId}>
-          <strong>{entry.name}</strong> <small>{entry.width} × {entry.height}</small>
-          {entry.sourceName !== entry.name && <small className="package-rename">原名 {entry.sourceName} · 同名已重命名</small>}
-        </li>)}</ul>
-        {error && <p className="error" role="alert">{error}</p>}
-        <div className="row">
-          <button className="primary" disabled={busy} onClick={() => void confirmPackage()}>{versioned ? '导入为草稿' : '导入文件'}</button>
-          <button disabled={busy} onClick={() => void inspectPackage(packageImport.file, packageImport.plan.folder)}>重新检查</button>
-        </div>
-      </section>
-    </div>}
     {pane && (pane === 'projects' || editable) && <div className="modal-backdrop" onClick={event => { if (event.currentTarget === event.target) setPane(null); }}>
       <section className={pane === 'projects' ? 'modal project-members-modal' : 'modal'} role="dialog" aria-modal="true" aria-labelledby="modal-title">
-        <header className="section-heading"><h3 id="modal-title">{{ projects: '项目', tags: '新建标签', member: '添加评审人', review: '提交评审' }[pane]}</h3><button aria-label="关闭" onClick={() => setPane(null)}>×</button></header>
+        <header className="section-heading"><h3 id="modal-title">{{ projects: '项目', tags: '新建标签' }[pane]}</h3><button aria-label="关闭" onClick={() => setPane(null)}>×</button></header>
         {pane === 'projects' ? <>
           <ProjectPicker {...picker} choose={id => { setPane(null); choose(id); }}
             configureProject={configureProject ? item => { setPane(null); configureProject(item); } : undefined} />
-          {(canCreate || editable) && <div className="row">
-            {canCreate && <button className="primary" onClick={() => { setPane(null); createOnFilteredHost(); }}>新建工程</button>}
-            {editable && (trial
-              ? <button disabled={busy} onClick={() => void inviteReviewer()}>{reviewInvite ? '更新评审邀请' : '生成评审邀请'}</button>
-              : <button onClick={() => newDialog('member')}>添加评审人</button>)}
-          </div>}
-          {editable && trial && reviewInvite && <label className="field">评审邀请链接
-            <input readOnly value={reviewInvite} onFocus={event => event.currentTarget.select()} />
-            <small>用另一个浏览器或隐私窗口打开，链接可加入一位评审人。</small>
-          </label>}
+          {canCreate && <button className="primary" onClick={() => { setPane(null); createOnFilteredHost(); }}>新建工程</button>}
           {error && <p className="error" role="alert">{error}</p>}
         </> : <form onSubmit={event => { event.preventDefault(); void saveDialog(); }}>
-          <label className="field">{{ tags: '标签名称', member: 'Tailscale 登录名', review: '评审说明' }[pane]}<input value={formText} onChange={event => setFormText(event.target.value)} required /></label>
+          <label className="field">标签名称<input value={formText} onChange={event => setFormText(event.target.value)} required /></label>
           {pane === 'tags' && <label className="field">分组<input placeholder="用途" value={formAux} onChange={event => setFormAux(event.target.value)} /></label>}
-          {pane === 'review' && <label className="field">评审人<select required value={formAux} onChange={event => setFormAux(event.target.value)}><option value="">选择评审人</option>{members.map(item => <option key={item.login}>{item.login}</option>)}</select>
-            {members.length === 0 && (trial
-              ? <button type="button" disabled={busy} onClick={() => void inviteReviewer()}>生成评审邀请</button>
-              : <button type="button" onClick={() => newDialog('member')}>先添加评审人</button>)}
-          </label>}
           {error && <p className="error" role="alert">{error}</p>}
-          <button className="primary" disabled={busy || (pane === 'review' && !formAux)}>确认</button>
+          <button className="primary" disabled={busy}>确认</button>
         </form>}
       </section>
     </div>}

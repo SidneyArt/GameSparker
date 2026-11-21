@@ -1,0 +1,156 @@
+import { useEffect, useState } from 'react';
+import { availableProviders, groupUses, mediaPresets, mediaProviderIds, mediaUses } from '../shared/media-services.ts';
+import type { MediaCatalog, MediaGroup, MediaJob, MediaModels, MediaProvider, MediaUse } from '../shared/media-services.ts';
+import { api, describeError, json, operationId } from './api.ts';
+import { Icon } from './workspace-chrome.tsx';
+import { desktop } from './desktop.ts';
+import './generation-settings.css';
+
+export function GenerationSettings({ group, catalog, hostId, endpoint, onSaved }: {
+  group: MediaGroup; catalog: MediaCatalog; hostId: string; endpoint: string; onSaved(next: MediaCatalog): void;
+}) {
+  const [editing, setEditing] = useState<MediaProvider>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const uses = groupUses[group];
+  async function setDefault(use: MediaUse, value: string) {
+    setBusy(true); setError('');
+    try { onSaved(await api<MediaCatalog>(endpoint + '/generation/defaults/' + use, json('PUT', { provider: value || null }))); }
+    catch (cause) { setError(describeError(cause)); } finally { setBusy(false); }
+  }
+  return <div className="media-generation-settings">
+    <section><h4>默认模型</h4>{uses.map(use => {
+      const options = availableProviders(catalog, use);
+      return <label className="media-default" key={use}><span>{mediaUses[use]}</span>
+        <select aria-label={mediaUses[use] + '默认模型'} disabled={busy || !options.length} value={catalog.defaults[use] ?? ''}
+          onChange={event => void setDefault(use, event.target.value)}>
+          <option value="">{options.length ? '自动 · ' + catalog.providers[options[0]]?.models[use] : '请先连接服务商'}</option>
+          {options.map(id => <option value={id} key={id}>{mediaPresets[id].name} · {catalog.providers[id]?.models[use]}</option>)}
+        </select></label>;
+    })}</section>
+    <section><h4>服务商</h4>{mediaProviderIds.filter(id => uses.some(use => Object.hasOwn(mediaPresets[id].models, use))).map(id => {
+      const saved = catalog.providers[id];
+      return <div className="media-provider" key={id}><button type="button" className="media-provider-heading" aria-expanded={editing === id}
+        onClick={() => setEditing(editing === id ? undefined : id)}><strong>{mediaPresets[id].name}</strong>
+        <span>{saved ? saved.enabled ? '已配置' : '已停用' : '未连接'}</span><Icon name="down" /></button>
+        {editing === id && <ProviderForm id={id} catalog={catalog} endpoint={endpoint} onSaved={next => { onSaved(next); setEditing(undefined); }} />}
+      </div>;
+    })}</section>
+    {error && <p role="alert" className="error">{error}</p>}
+    <GenerationTest group={group} endpoint={endpoint} hostId={hostId} catalog={catalog} />
+  </div>;
+}
+
+function ProviderForm({ id, catalog, endpoint, onSaved }: { id: MediaProvider; catalog: MediaCatalog; endpoint: string; onSaved(value: MediaCatalog): void }) {
+  const saved = catalog.providers[id], preset = mediaPresets[id];
+  const [url, setUrl] = useState(saved?.url ?? preset.url);
+  const [models, setModels] = useState<MediaModels>(saved?.models ?? preset.models);
+  const [key, setKey] = useState(''), [voice, setVoice] = useState(saved?.voice ?? '');
+  const [enabled, setEnabled] = useState(saved?.enabled ?? true);
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const retained = saved?.url === url.trim().replace(/\/+$/, '') && saved.hasKey;
+  async function save(remove = false) {
+    setBusy(true); setError('');
+    try {
+      const data = { url, key: key.trim() || undefined, enabled, voice, models: Object.fromEntries(Object.entries(models).filter(([, value]) => value.trim())) };
+      onSaved(await api<MediaCatalog>(endpoint + '/generation/providers/' + id, remove ? { method: 'DELETE' } : json('PUT', data)));
+    } catch (cause) { setError(describeError(cause)); } finally { setBusy(false); }
+  }
+  return <form className="connection-form media-provider-form" onSubmit={event => { event.preventDefault(); void save(); }}>
+    <label className="field">API 地址<input type="url" required value={url} onChange={e => setUrl(e.target.value)} /></label>
+    <label className="field">API 密钥<input type="password" autoComplete="new-password" required={!retained} value={key} onChange={e => setKey(e.target.value)}
+      placeholder={retained ? '已保存，留空继续使用' : '输入服务商 API 密钥'} /></label>
+    {(Object.keys(preset.models) as MediaUse[]).map(use => <label className="field" key={use}>{use === 'model3d' ? '3D 模型 ID' : mediaUses[use] + '模型 ID'}<input value={models[use] ?? ''}
+      placeholder="填写账户可用的模型 ID" onChange={e => setModels({ ...models, [use]: e.target.value })} /></label>)}
+    {'speech' in preset.models && <label className="field">配音音色 ID<input value={voice} onChange={e => setVoice(e.target.value)} placeholder="使用语音合成时填写" /></label>}
+    <label className="agent-setting-check"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} />启用服务商</label>
+    <div className="row"><button className="primary" disabled={busy}>保存配置</button>
+      {saved && <button type="button" disabled={busy} onClick={() => void save(true)}>断开连接</button>}</div>
+    {error && <p role="alert" className="error">{error}</p>}
+  </form>;
+}
+
+function GenerationTest({ group, endpoint, hostId, catalog }: { group: MediaGroup; endpoint: string; hostId: string; catalog: MediaCatalog }) {
+  const sessionKey = 'gamesparker-media-test:' + endpoint + ':' + group;
+  const [use, setUse] = useState(groupUses[group][0]), [prompt, setPrompt] = useState('');
+  const [job, setJob] = useState<MediaJob | null>(() => {
+    const id = sessionStorage.getItem(sessionKey);
+    return id ? { id, state: 'running' } : null;
+  });
+  const [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const path = endpoint + '/media-jobs';
+  useEffect(() => {
+    if (!job || job.state !== 'running' || busy) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function check() {
+      try {
+        const value = await api<MediaJob>(path + '/' + job!.id, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setJob(value); setError('');
+        if (value.state === 'running') timer = setTimeout(check, 2000);
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        if (cause instanceof Error && cause.cause === 404) { sessionStorage.removeItem(sessionKey); setJob(null); }
+        setError(describeError(cause));
+      }
+    }
+    void check();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [path, job?.id, job?.state, sessionKey, busy, attempt]);
+
+  async function submit() {
+    const id = operationId();
+    setBusy(true); setError(''); sessionStorage.setItem(sessionKey, id);
+    try { setJob(await api<MediaJob>(path, json('POST', { id, use, prompt }))); }
+    catch (cause) {
+      if (cause instanceof Error && typeof cause.cause === 'number' && cause.cause < 500) {
+        sessionStorage.removeItem(sessionKey); setJob(null);
+      } else setJob({ id, state: 'running' });
+      setError(describeError(cause));
+    }
+    finally { setBusy(false); }
+  }
+  async function download() {
+    if (!job?.bytes || !job.mime) return;
+    setBusy(true); setError('');
+    try {
+      const parts: Uint8Array<ArrayBuffer>[] = [];
+      let offset = 0;
+      while (offset < job.bytes) {
+        const chunk = await api<{ offset: number; data: string }>(path + '/' + job.id + '/' + offset);
+        const data = Uint8Array.from(atob(chunk.data), char => char.charCodeAt(0));
+        if (offset !== chunk.offset || !data.length) throw new Error('生成结果下载不完整。');
+        parts.push(data); offset += data.length;
+      }
+      const object = URL.createObjectURL(new Blob(parts, { type: job.mime }));
+      const a = document.createElement('a'); a.href = object; a.download = 'GameSparker-' + job.id + (job.mime === 'video/mp4' ? '.mp4' : '.mp3');
+      a.click(); setTimeout(() => URL.revokeObjectURL(object), 60_000);
+    } catch (cause) { setError(describeError(cause)); } finally { setBusy(false); }
+  }
+  const options = groupUses[group].filter(value => availableProviders(catalog, value).length);
+  const selectedUse = options.includes(use) ? use : options[0];
+  useEffect(() => { if (selectedUse) setUse(selectedUse); }, [selectedUse]);
+  if (!options.length && !job) return null;
+  return <details className="media-generation-test" open={job ? true : undefined}><summary>生成测试</summary>
+    <form className="connection-form" onSubmit={e => { e.preventDefault(); void submit(); }}>
+      {group === 'audio' && <label className="field">用途<select aria-label="用途" value={selectedUse ?? ''} onChange={e => setUse(e.target.value as MediaUse)}>
+        {options.map(value => <option value={value} key={value}>{mediaUses[value]}</option>)}</select></label>}
+      <label className="field">{selectedUse === 'speech' ? '配音文本' : '生成描述'}<textarea value={prompt} maxLength={3000} required
+        onChange={e => setPrompt(e.target.value)} /></label>
+      <div className="row"><button className="primary" disabled={busy || job?.state === 'running' || !selectedUse || !prompt.trim()}>提交生成测试</button>
+        <small>使用所选服务商的额度</small></div>
+    </form>
+    {job?.state === 'running' && <p role="status">正在等待供应商返回结果… {error && <button type="button" onClick={() => setAttempt(n => n + 1)}>重新查询</button>}</p>}
+    {job?.state === 'failed' && <p role="alert" className="error">{job.message}</p>}
+    {job?.state === 'done' && <p role="status" className="success">生成完成　{job.url
+      ? <a href={job.url} target="_blank" rel="noreferrer" onClick={event => {
+        if (!desktop?.openMediaResult) return;
+        event.preventDefault();
+        void desktop.openMediaResult(hostId, job.id).catch(cause => setError(describeError(cause)));
+      }}>打开生成文件</a>
+      : <button type="button" disabled={busy} onClick={() => void download()}>下载生成文件</button>}</p>}
+    {error && <p role="alert" className="error">{error}</p>}
+  </details>;
+}
