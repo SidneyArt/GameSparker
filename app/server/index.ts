@@ -39,7 +39,7 @@ import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, reasoningLevels } from '../shared/contracts.ts';
+import { exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, reasoningLevels, runnerIds } from '../shared/contracts.ts';
 import type { AgentProgress, AgentRun, Capabilities, Capability, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 
@@ -58,8 +58,10 @@ const app = Fastify({ logger: true, disableRequestLogging: true, bodyLimit: 512 
   ...(config.trial ? { requestTimeout: 45_000, connectionTimeout: 60_000 } : {}) });
 const report = (error: unknown) => app.log.error({ err: error });
 const agents = new AgentWorker(db, files, config, agentSettings, report);
-const runner = z.enum(['pi', 'pi-local', 'codex']);
+const runner = z.enum(runnerIds);
 const codexModel = z.string().trim().min(1).max(160).nullable();
+const acpModel = z.string().trim().min(1).max(240).nullable().optional();
+const acpEffort = z.string().trim().min(1).max(80).nullable().optional();
 const builtinModel = z.string().trim().min(1).max(160).nullable();
 const builtinLevel = z.enum(reasoningLevels).nullish();
 const codexOption = z.string().regex(/^[a-z0-9_-]{1,64}$/i).nullable();
@@ -148,13 +150,15 @@ function checkCapabilities() {
       available: Boolean(probe?.models.length), detail: probe?.models.length ? 'Codex 已连接' : 'Codex 未就绪',
       model: probe?.current, models: probe?.models,
     }));
+  const loaded = agentSettings.load();
   const value = Promise.all([
-    agentSettings.load().then(() => describeBuiltinModels(agentSettings)),
+    loaded.then(() => describeBuiltinModels(agentSettings)),
     codex,
     check(vision && (() => checkModel(vision)), '图像标签模型可用', '图像标签模型未就绪', vision?.model),
     check(godotVersion, 'Godot 可以执行导入验证', '尚未找到可用的 Godot'),
     localImage,
-  ]).then(([builtin, codex, vision, godot, localImage]) => {
+    loaded.then(() => agents.acp.capabilities(agentSettings)),
+  ]).then(([builtin, codex, vision, godot, localImage, acp]) => {
     const status = (runner: 'pi' | 'pi-local') => {
       const available = runner === 'pi' ? builtin.builtinModels.some(choice => choice.available) : Boolean(builtin[runner]?.available);
       return provider(runner, { available, defaultBuiltinModel: builtin[runner]?.id, model: builtin[runner]?.model,
@@ -162,7 +166,7 @@ function checkCapabilities() {
     };
     return {
       builtinModels: builtin.builtinModels.map(({ revision, ...choice }) => choice),
-      pi: status('pi'), 'pi-local': status('pi-local'), codex: provider('codex', codex), vision, godot, localImage,
+      pi: status('pi'), 'pi-local': status('pi-local'), codex: provider('codex', codex), vision, godot, localImage, acp,
       codexImage: { available: config.codexImage && codex.available,
         detail: config.codexImage ? (codex.available ? 'Codex 已连接，提交后运行图像工具' : 'Codex 尚未连接') : 'Codex Image 已关闭' },
     };
@@ -587,13 +591,14 @@ const conversationQuotes = z.array(z.object({
 app.get(conversations, async request => listConversations(db, (await project(request)).id, request.login));
 app.post(conversations, async request => {
   const { id } = await project(request, 'owner');
-  const input = z.object({ runner, builtinModel: builtinModel.optional(), builtinLevel, codexModel: codexModel.optional(), codexPreferences: codexPreferences.optional() }).parse(request.body);
-  return createConversation(db, id, request.login, input.runner, input.codexModel, input.codexPreferences, input.builtinModel, input.builtinLevel);
+  const input = z.object({ runner, builtinModel: builtinModel.optional(), builtinLevel, codexModel: codexModel.optional(),
+    codexPreferences: codexPreferences.optional(), acpModel, acpEffort }).parse(request.body);
+  return createConversation(db, id, request.login, input.runner, input.codexModel, input.codexPreferences, input.builtinModel, input.builtinLevel, input.acpModel, input.acpEffort);
 });
 app.patch(conversations + '/:conversationId', async request => {
   const { id } = await project(request, 'owner');
   const patch = z.object({ runner: runner.optional(), builtinModel: builtinModel.optional(), builtinLevel, codexModel: codexModel.optional(), codexPreferences: codexPreferences.optional(),
-    draft: z.string().max(8000).optional(), archived: z.boolean().optional() }).parse(request.body);
+    acpModel, acpEffort, draft: z.string().max(8000).optional(), archived: z.boolean().optional() }).parse(request.body);
   return updateConversation(db, id, request.login, idParam(request, 'conversationId'), patch);
 });
 app.get(conversations + '/:conversationId/runs', async request => listRuns(db, (await project(request)).id, request.login, idParam(request, 'conversationId')));

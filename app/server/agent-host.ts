@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { reasoningLevels } from '../shared/contracts.ts';
-import type { AgentModel, BuiltinModelChoice, BuiltinRunner, Capabilities, ProjectLocation, ReasoningLevel, Runner } from '../shared/contracts.ts';
+import { acpRunners, isBuiltinRunner, reasoningLevels } from '../shared/contracts.ts';
+import type { AcpCapability, AcpRunner, AgentModel, BuiltinModelChoice, BuiltinRunner, Capabilities, ProjectLocation, ReasoningLevel, Runner } from '../shared/contracts.ts';
 import { defaultApi, modelDefaultLevel, modelLevels } from '../shared/builtin-models.ts';
 import { AppError } from './config.ts';
 import type { Config } from './config.ts';
@@ -19,6 +19,7 @@ export interface RemoteModel {
 }
 
 export interface RemoteAgentDescription {
+  acp?: Partial<Record<AcpRunner, AcpCapability>>;
   builtinModels?: (BuiltinModelChoice & { revision: string })[];
   pi: RemoteModel | null;
   'pi-local': RemoteModel | null;
@@ -66,7 +67,7 @@ export async function describeBuiltinModels(settings: AgentSettings) {
 }
 
 export function remoteBuiltinModel(description: RemoteAgentDescription, runner: Runner, selected?: string | null) {
-  if (runner === 'codex') return null;
+  if (!isBuiltinRunner(runner)) return null;
   if (!selected) return description[runner];
   if (description.builtinModels) return description.builtinModels.find(item => item.id === selected) ?? null;
   return selected === 'pi' || selected === 'pi-local' ? description[selected] : null;
@@ -89,6 +90,7 @@ export function remoteAgentCapabilities(description?: RemoteAgentDescription, fa
   const codex = description?.codex;
   return {
     builtinModels: description?.builtinModels?.map(({ revision, ...choice }) => choice),
+    acp: description?.acp ?? (failure ? Object.fromEntries(acpRunners.map(id => [id, { available: false, detail: failure }])) : undefined),
     pi: model('pi'), 'pi-local': model('pi-local'),
     codex: { available: Boolean(codex?.available), model: codex?.model, models: codex?.models,
       detail: failure ?? (codex?.available ? '远程 Codex 已连接' : '远程主机的 Codex 未就绪'), ...disabled('codex') },
@@ -98,6 +100,6 @@ export function remoteAgentCapabilities(description?: RemoteAgentDescription, fa
       detail: description?.localImage?.available ? '主机图像模型可用' : '主机图像模型未就绪' },
     vision: { available: Boolean(description?.vision?.available), model: description?.vision?.model,
       detail: description?.vision?.available ? '主机图像标签模型可用' : '主机图像标签模型未就绪' },
-    godot: { available: false, detail: '交付由工作区服务验证。' },
+    godot: { available: false, detail: '此连接未提供 Godot 检测。' },
   };
 }

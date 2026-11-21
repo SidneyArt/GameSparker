@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { maxAgentReferenceBytes, maxAgentReferences, reasoningLevels } from '../shared/contracts.ts';
+import { isAcpRunner, maxAgentReferenceBytes, maxAgentReferences, reasoningLevels, runnerIds } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
 import { AgentSettings, connectionRevision } from './agent-settings.ts';
 import { runHostModel } from './host-model-runtime.ts';
@@ -13,6 +13,7 @@ import { hostModelSettings } from './host-model-settings.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
 import { CodexRuntime } from './codex-runtime.ts';
+import { AcpRuntime } from './acp-runtime.ts';
 import { AppError, readConfig } from './config.ts';
 import { checkModel } from './model.ts';
 import { runPi } from './pi.ts';
@@ -32,12 +33,14 @@ const preferences = z.object({ effort: z.string().max(50).nullable(), serviceTie
 const toolDescriptor = z.object({ name: z.string().regex(/^[a-z_]{1,64}$/), label: z.string().max(100).optional(),
   description: z.string().max(4000), schema: z.record(z.string(), z.unknown()) });
 const turnRequest = z.object({
-  runner: z.enum(['pi', 'pi-local', 'codex']), conversationId: z.uuid(),
+  runner: z.enum(runnerIds), conversationId: z.uuid(),
   images: z.array(z.object({ mimeType: z.string().refine(value => imageMimes.includes(value)),
     data: z.string().max(encodedImageLimit).regex(/^[a-z0-9+/]+={0,2}$/i).refine(value => value.length % 4 === 0) })).max(maxAgentReferences),
   tools: z.array(toolDescriptor).max(40), instructions: text, text, resumeText: text,
   requestedModel: z.string().max(240).nullish(), builtinModel: z.string().min(1).max(160).nullish(), preferences: preferences.nullish(), threadId: codexId.nullish(),
   builtinLevel: z.enum(reasoningLevels).nullish(),
+  acpSessionId: z.string().min(1).max(512).nullish(),
+  acpEffort: z.string().max(80).nullish(),
   fork: z.object({ threadId: codexId, turnId: codexId }).nullish(), transcript: z.string().max(transcriptLimit).nullish(),
   requestedConnection: z.string().regex(/^[a-f0-9]{64}$/).nullish(),
 });
@@ -83,6 +86,7 @@ async function serve() {
   await settings.load();
   const root = join(config.dataDir, 'remote-agent-sessions');
   const codex = new CodexRuntime(config, root);
+  const acp = new AcpRuntime(root);
   const active = new Map<RequestId, Active>();
   const callbacks = new Map<string, { resolve(value: unknown): void; reject(error: unknown): void }>();
   let turning = false;
@@ -107,19 +111,20 @@ async function serve() {
   async function changeSettings(input: unknown) {
     const { verb, path, body } = settingsRequest.parse(input);
     return hostModelSettings(settings, { codexBinding: () => codex.binding(), startCodexLogin: () => codex.startLogin(),
-      cancelCodexLogin: () => codex.cancelLogin(), codexWeeklyQuota: () => codex.weeklyQuota() }, verb, path, body);
+      cancelCodexLogin: () => codex.cancelLogin(), codexWeeklyQuota: () => codex.weeklyQuota(),
+      probeAcp: (runner, refresh) => acp.probe(runner, refresh) }, verb, path, body);
   }
 
   async function describe() {
     const vision = settings.vision();
     const image = settings.image();
-    const [builtin, probe, visionReady, imageModel] = await Promise.all([describeBuiltinModels(settings),
+    const [builtin, probe, visionReady, imageModel, external] = await Promise.all([describeBuiltinModels(settings),
       config.codexChat ? codex.probe().catch(() => null) : null, vision ? checkModel(vision).catch(() => false) : false,
-      image.url ? checkImageWorker(image.url).catch(() => null) : null]);
+      image.url ? checkImageWorker(image.url).catch(() => null) : null, acp.capabilities(settings)]);
     return { ...builtin, disabledProviders: (['pi', 'pi-local', 'codex'] as const).filter(id => !settings.providerEnabled(id)),
       codex: { available: Boolean(probe?.models.length), model: probe?.current, models: probe?.models },
       codexImage: config.codexImage, vision: { available: visionReady, model: vision?.model },
-      localImage: { available: Boolean(imageModel), model: imageModel ?? undefined } };
+      localImage: { available: Boolean(imageModel), model: imageModel ?? undefined }, acp: external };
   }
 
   async function turn(id: RequestId, input: unknown, signal: AbortSignal) {
@@ -146,6 +151,13 @@ async function serve() {
         },
       };
       const stage = { async images() { return params.images; } };
+      if (isAcpRunner(params.runner)) {
+        if (!settings.providerEnabled(params.runner)) throw new AppError(503, '远程主机已停用此智能体。');
+        const result = await acp.run(params.runner, { conversationId: params.conversationId, sessionId: params.acpSessionId ?? undefined,
+          signal, sink, tools, instructions: params.instructions, text: params.text, resumeText: params.resumeText,
+          model: params.requestedModel, effort: params.acpEffort, images: stage.images });
+        return { model: result.model, metrics: result.metrics, checkpoint: { runtime: 'acp', runner: params.runner, sessionId: result.sessionId } };
+      }
       if (params.runner === 'codex') {
         if (!config.codexChat) throw new AppError(503, '远程主机未启用 Codex。');
         const result = await codex.run({ directory: join(root, params.conversationId), stage, signal, sink, tools,

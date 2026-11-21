@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { reasoningLevels } from '../shared/contracts.ts';
 import { defaultApi, initialLevels, levelIssue, providerApis, retryDefaults } from '../shared/builtin-models.ts';
 import type { ProviderApi } from '../shared/builtin-models.ts';
+import { acpRunners, isAcpRunner, isBuiltinRunner } from '../shared/contracts.ts';
 import type { AgentConnectionInput, AgentConnections, BuiltinRunner, Runner } from '../shared/contracts.ts';
 import type { BuiltinCatalog, BuiltinCatalogInput, BuiltinProviderInput } from '../shared/builtin-models.ts';
 import { AppError } from './config.ts';
@@ -94,6 +95,7 @@ const savedSchema = z.object({
   generators: z.partialRecord(mediaProviderSchema, generatorSchema).optional(),
   mediaDefaults: z.partialRecord(mediaUseSchema, mediaProviderSchema).optional(),
   disabledProviders: z.array(z.enum(['pi', 'pi-local', 'codex'])).max(3).optional(),
+  acpEnabled: z.partialRecord(z.enum(acpRunners), z.boolean()).optional(),
 });
 type Saved = z.infer<typeof savedSchema>;
 const lockFile = createRequire(import.meta.url)('proper-lockfile') as {
@@ -152,7 +154,7 @@ export class AgentSettings {
   }
 
   private builtIn(runner: Runner): BuiltinRunner | null {
-    if (runner === 'codex') return null;
+    if (!isBuiltinRunner(runner)) return null;
     return this.config.localOnly ? 'pi-local' : runner;
   }
 
@@ -263,6 +265,7 @@ export class AgentSettings {
 
   providerEnabled(runner: Runner) {
     if (runner === 'codex') return this.config.codexChat && !this.saved.disabledProviders?.includes('codex');
+    if (isAcpRunner(runner)) return !this.config.trial && !this.config.localOnly && this.saved.acpEnabled?.[runner] === true;
     if (!this.builtinEnabled()) return false;
     if (runner === 'pi-local') return !this.saved.disabledProviders?.includes('pi-local')
       && this.entries().find(provider => provider.id === 'pi-local')?.enabled !== false;
@@ -271,14 +274,18 @@ export class AgentSettings {
 
   providers() {
     const connections = this.publicSettings();
-    const runners = this.config.localOnly ? ['pi-local'] as const : ['pi', 'pi-local', 'codex'] as const;
+    const runners = this.config.localOnly ? ['pi-local'] as const : ['pi', 'pi-local', 'codex', ...acpRunners] as const;
     return { connections, enabled: Object.fromEntries(runners.map(id => [id, this.providerEnabled(id)])) };
   }
 
   async setProviderEnabled(runner: Runner, enabled: boolean) {
     if (this.config.trial || this.config.localOnly && runner !== 'pi-local') throw new AppError(403, '此主机禁止更改该 Provider。');
     await this.update(next => {
-      if (runner !== 'codex') {
+      if (isAcpRunner(runner)) {
+        next.acpEnabled = { ...next.acpEnabled, [runner]: enabled };
+        return;
+      }
+      if (isBuiltinRunner(runner)) {
         const providers = this.storedEntries(next);
         if (runner === 'pi' || this.config.localOnly) this.storeCatalog(next, enabled, providers);
         else this.storeCatalog(next, this.builtinEnabled(next), providers.map(p => p.id === runner ? { ...p, enabled } : p));
@@ -292,7 +299,7 @@ export class AgentSettings {
   }
 
   model(runner: Runner, modelId?: string | null): ModelConfig | null {
-    if (runner === 'codex') return null;
+    if (!isBuiltinRunner(runner)) return null;
     const models = this.builtinModels();
     const selected = modelId == null ? this.preferredModel(runner, models) : models.find(entry => entry.id === modelId);
     return selected?.config ?? null;

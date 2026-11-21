@@ -1,7 +1,18 @@
 import type { LevelMapping, ProviderApi, ProviderRetry } from './builtin-models.ts';
 
-export type Runner = 'pi' | 'pi-local' | 'codex';
-export type BuiltinRunner = Exclude<Runner, 'codex'>;
+export const acpRunners = ['claude', 'opencode', 'deepseek-harness'] as const;
+export const runnerIds = ['pi', 'pi-local', 'codex', ...acpRunners] as const;
+export type AcpRunner = typeof acpRunners[number];
+export type Runner = typeof runnerIds[number];
+export type BuiltinRunner = 'pi' | 'pi-local';
+
+export const runnerNames: Record<Runner, string> = {
+  pi: 'GameSparker Agent', 'pi-local': 'GameSparker Agent', codex: 'Codex',
+  claude: 'Claude Code', opencode: 'OpenCode', 'deepseek-harness': 'DeepSeek Harness',
+};
+
+export const isAcpRunner = (runner: Runner): runner is AcpRunner => (acpRunners as readonly Runner[]).includes(runner);
+export const isBuiltinRunner = (runner: Runner): runner is BuiltinRunner => runner === 'pi' || runner === 'pi-local';
 export const reasoningLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ReasoningLevel = typeof reasoningLevels[number];
 
@@ -65,6 +76,12 @@ export interface Capability {
   defaultBuiltinModel?: string;
 }
 
+export interface AcpCapability extends Capability {
+  version?: string;
+  input?: ('text' | 'image')[];
+  reasoning?: { options: { id: string; name: string }[]; current?: string };
+}
+
 export interface BuiltinModelChoice {
   id: string;
   name: string;
@@ -79,6 +96,7 @@ export interface BuiltinModelChoice {
 
 export interface Capabilities {
   builtinModels?: BuiltinModelChoice[];
+  acp?: Partial<Record<AcpRunner, AcpCapability>>;
   pi: Capability;
   'pi-local': Capability;
   codex: Capability;
@@ -240,6 +258,8 @@ export interface Conversation {
   builtinLevel?: ReasoningLevel | null;
   codexModel?: string | null;
   codexPreferences?: CodexPreferences | null;
+  acpModel?: string | null;
+  acpEffort?: string | null;
   draft: string;
   archived: boolean;
   updatedAt: string;

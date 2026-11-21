@@ -2,7 +2,7 @@ CREATE TABLE IF NOT EXISTS onboarding (
   login text PRIMARY KEY,
   status text NOT NULL CHECK (status IN ('pending', 'completed', 'skipped')),
   step text NOT NULL CHECK (step IN ('welcome', 'connect', 'start')),
-  runner text NOT NULL CHECK (runner IN ('pi', 'pi-local', 'codex'))
+  runner text NOT NULL CHECK (runner IN ('pi', 'pi-local', 'codex', 'claude', 'opencode', 'deepseek-harness'))
 );
 
 CREATE TABLE IF NOT EXISTS projects (
@@ -167,7 +167,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   login text NOT NULL,
   title text NOT NULL DEFAULT '新会话',
-  runner text NOT NULL CHECK (runner IN ('pi', 'pi-local', 'codex')),
+  runner text NOT NULL CHECK (runner IN ('pi', 'pi-local', 'codex', 'claude', 'opencode', 'deepseek-harness')),
   draft text NOT NULL DEFAULT '',
   archived boolean NOT NULL DEFAULT false,
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -177,7 +177,7 @@ CREATE INDEX IF NOT EXISTS conversations_by_project ON conversations(project_id,
 CREATE TABLE IF NOT EXISTS agent_runs (
   id uuid PRIMARY KEY,
   conversation_id uuid NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-  runner text NOT NULL CHECK (runner IN ('pi', 'pi-local', 'codex')),
+  runner text NOT NULL CHECK (runner IN ('pi', 'pi-local', 'codex', 'claude', 'opencode', 'deepseek-harness')),
   state text NOT NULL CHECK (state IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
   prompt text NOT NULL,
   references_snapshot jsonb NOT NULL,
@@ -209,8 +209,11 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS html_game jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_preferences jsonb;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS acp_model text;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS acp_effort text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_model text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_codex_preferences jsonb;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_acp_effort text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_connection text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS builtin_model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS builtin_model text;
@@ -235,9 +238,9 @@ BEGIN
   FOREACH relation IN ARRAY ARRAY['onboarding', 'conversations', 'agent_runs'] LOOP
     constraint_name := relation || '_runner_check';
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid = relation::regclass AND conname = constraint_name
-        AND strpos(pg_get_constraintdef(oid), 'pi-local') = 0) THEN
-      EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I, ADD CONSTRAINT %I CHECK (runner IN (%L,%L,%L))',
-        relation, constraint_name, constraint_name, 'pi', 'pi-local', 'codex');
+        AND strpos(pg_get_constraintdef(oid), 'deepseek-harness') = 0) THEN
+      EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I, ADD CONSTRAINT %I CHECK (runner IN (%L,%L,%L,%L,%L,%L))',
+        relation, constraint_name, constraint_name, 'pi', 'pi-local', 'codex', 'claude', 'opencode', 'deepseek-harness');
     END IF;
   END LOOP;
 END $$;
