@@ -1,8 +1,9 @@
 import { Compartment, EditorState } from '@codemirror/state';
-import { drawSelection, EditorView, keymap, lineNumbers } from '@codemirror/view';
+import { drawSelection, EditorView, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { markdown } from '@codemirror/lang-markdown';
+import { tags } from '@lezer/highlight';
 import type { Extension } from '@codemirror/state';
 import { createElement, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { HTMLAttributes, RefObject } from 'react';
@@ -20,8 +21,18 @@ import './markdown-preview.css';
 
 type Mode = 'reading' | 'live' | 'source';
 const documentModes = [['live', '编辑模式', 'edit'], ['reading', '阅读模式', 'bookOpen'], ['source', '源码模式', 'code']] as const;
+const sourceHighlight = HighlightStyle.define([
+  { tag: tags.heading, color: 'var(--text)', fontWeight: '650' },
+  { tag: tags.link, textDecoration: 'underline' },
+  { tag: [tags.url, tags.labelName], color: 'var(--blue)' },
+  { tag: [tags.processingInstruction, tags.meta, tags.comment], color: 'var(--muted)' },
+  { tag: tags.monospace, color: 'var(--text)' },
+  { tag: tags.emphasis, fontStyle: 'italic' },
+  { tag: tags.strong, fontWeight: '650' },
+  { tag: tags.strikethrough, textDecoration: 'line-through' },
+]);
 const modeExtension = (mode: Mode): Extension => mode === 'live' ? markdownLive : [
-  lineNumbers(), syntaxHighlighting(defaultHighlightStyle),
+  lineNumbers(), highlightActiveLineGutter(), syntaxHighlighting(sourceHighlight),
 ];
 const headingTags = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
 const renderedHeadings: Components = Object.fromEntries(headingTags.map(tag => [tag,
@@ -169,20 +180,20 @@ function MarkdownOutline({ headings, current, jump }: {
   }, [activeKey, follow]);
   return <section className="md-outline" aria-label="Markdown 大纲">
     <header>
-      <strong>大纲</strong>
+      <strong><Icon name="list" />大纲</strong>
       <button className="plain-icon" title="筛选大纲" aria-label="筛选大纲" aria-pressed={filter} onClick={() => {
         if (filter) { setFilter(false); setQuery(''); }
         else { setFilter(true); requestAnimationFrame(() => field.current?.focus()); }
       }}><Icon name="search" /></button>
       <button className="plain-icon" title="自动滚动至当前章节" aria-label="自动滚动至当前章节" aria-pressed={follow}
-        onClick={() => setFollow(!follow)}><Icon name="square" /></button>
+        onClick={() => setFollow(!follow)}><Icon name="locate" /></button>
       <button className="plain-icon md-fold-all" title={allCollapsed ? '全部展开' : '全部折叠'} aria-label={allCollapsed ? '全部展开' : '全部折叠'}
         disabled={!parents.size} onClick={() => { setQuery(''); setCollapsed(allCollapsed ? new Set() : new Set(parents)); }}>
         <Icon name="down" /><Icon name="down" />
       </button>
     </header>
     {filter && <label className="md-outline-search"><Icon name="search" />
-      <input ref={field} type="search" aria-label="搜索章节" placeholder="输入并开始搜索…" value={query} onChange={event => setQuery(event.target.value)} />
+      <input ref={field} type="search" aria-label="搜索章节" placeholder="搜索章节…" value={query} onChange={event => setQuery(event.target.value)} />
       {query && <button className="plain-icon" aria-label="清除大纲筛选" onClick={() => { setQuery(''); field.current?.focus(); }}><Icon name="close" /></button>}
     </label>}
     <div className="md-outline-list" ref={list}>
@@ -283,7 +294,7 @@ export default function MarkdownPreview({ version, inspector, toolsVisible, show
 
   return <section className="markdown-preview" aria-label="Markdown 预览">
     <div className="preview-tools markdown-toolbar">
-      <div className="media-segments" role="group" aria-label="Markdown 显示模式">
+      <div className="markdown-modes" role="group" aria-label="Markdown 显示模式">
         {documentModes.map(([value, label, icon]) => <button type="button" key={value} className="plain"
           aria-pressed={mode === value} onClick={() => chooseMode(value)} disabled={source === undefined}><Icon name={icon} />{label}</button>)}
       </div>

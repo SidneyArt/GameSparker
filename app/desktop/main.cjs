@@ -115,6 +115,7 @@ async function openWorkspace(workspace) {
     },
     browse: (host, directory) => projectDirectories.browse(host, directory),
     prepare: request => projectDirectories.prepare(request),
+    prepareSvn: (projectId, svnUrl, choiceId) => projectDirectories.prepareSvn(projectId, svnUrl, choiceId),
     bind: (projectId, preparationId) => projectDirectories.bind(projectId, preparationId),
     link: projectId => projectDirectories.link(projectId),
     localSample,

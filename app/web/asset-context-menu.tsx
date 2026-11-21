@@ -12,11 +12,14 @@ export type AssetMenuTarget = { asset: Asset } | {
 };
 export type OpenAssetMenu = (event: MouseEvent<HTMLElement>, target: AssetMenuTarget) => void;
 
-export interface AssetMenuRequest {
-  target: AssetMenuTarget;
+export interface MenuPosition {
   anchor: HTMLElement;
   x: number;
   y: number;
+}
+
+export interface AssetMenuRequest extends MenuPosition {
+  target: AssetMenuTarget;
 }
 
 export type AssetMenuItem = { label: string; icon: IconName; disabled?: boolean; title?: string }
@@ -28,6 +31,14 @@ function menuItems(menu: HTMLDivElement) {
 
 export function AssetContextMenu({ request, items, onClose }: {
   request: AssetMenuRequest; items: AssetMenuItem[]; onClose(): void;
+}) {
+  const { target } = request;
+  const name = 'asset' in target ? target.asset.name : target.folder.split('/').at(-1) || '根目录';
+  return <ContextMenu name={name} className="asset-context-menu" request={request} items={items} onClose={onClose} />;
+}
+
+export function ContextMenu({ name, className, request, items, onClose }: {
+  name: string; className: string; request: MenuPosition; items: AssetMenuItem[]; onClose(): void;
 }) {
   const popup = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -52,9 +63,7 @@ export function AssetContextMenu({ request, items, onClose }: {
     popup.current?.hidePopover();
     request.anchor.focus({ preventScroll: true });
   }
-  const { target } = request;
-  const name = 'asset' in target ? target.asset.name : target.folder.split('/').at(-1) || '根目录';
-  return <div className="tool-menu asset-context-menu" ref={popup} popover="auto" role="menu" tabIndex={-1} aria-label={name + '的操作'}
+  return <div className={'tool-menu ' + className} ref={popup} popover="auto" role="menu" tabIndex={-1} aria-label={name + '的操作'}
     onContextMenu={event => event.preventDefault()}
     onToggle={event => { if (event.newState === 'closed') onClose(); }}
     onKeyDown={event => {

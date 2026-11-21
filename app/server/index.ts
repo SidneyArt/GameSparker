@@ -22,12 +22,12 @@ import { createDelivery, deliveryFor, deliveryZip, godotVersion, listDeliveries,
 import { FileObjects, maxImageBytes } from './files.ts';
 import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-task.ts';
 import { addComment, commentsFor, createProject, folderPath, gallery, identifier, importAssetPackage, loadVersion, projectsFor,
-  recordFolders, regionSchema, replaceTags, saveAsset, saveImage, setAssetTag, updateAsset, versionsFor } from './library.ts';
+  recordFolders, regionSchema, replaceTags, saveAsset, saveImage, setAssetTag, updateAsset, updateProjectSettings, versionsFor } from './library.ts';
 import { readByteRange, videoPoster } from './media.ts';
 import { trimMedia } from './media-trim.ts';
 import { isPngModelView, modelCover, normalizeModelView } from './model-previews.ts';
 import { checkModel, listModels } from './model.ts';
-import { projectLocation } from './project-location.ts';
+import { projectLocation, projectSettingsUpdate } from './project-location.ts';
 import { listReviews, publishVersion, reviewAction } from './reviews.ts';
 import { checkEmbedding, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
@@ -288,6 +288,14 @@ app.post('/api/projects', async (request, reply) => {
   if (!tutorial && !location) throw new AppError(400, '请在 Windows 客户端选择本机或 SSH 项目目录。');
   if (tutorial && location) throw new AppError(400, '示例工程使用内置素材。');
   return reply.code(201).send(await createProject(db, files, request.login, name, config.quota, tutorial, { id, location }));
+});
+
+app.patch('/api/projects/:projectId/settings', async (request, reply) => {
+  const { id, location } = await project(request, 'owner');
+  const update = projectSettingsUpdate.parse(request.body);
+  if (update.svnUrl !== undefined && !location) throw new AppError(409, '工程未绑定主机目录，无法配置 SVN。');
+  reply.header('Cache-Control', 'private, no-store');
+  return updateProjectSettings(db, id, request.login, update);
 });
 
 app.get('/api/projects/:projectId/location', async (request, reply) => {

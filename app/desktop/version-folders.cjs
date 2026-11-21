@@ -153,7 +153,15 @@ class VersionFolders {
     return this.change(links => {
       const previous = [...links.values()].find(item => item.projectId === projectId && item.host);
       if (previous?.id === preparationId) return;
-      if (previous || links.has(preparationId)) throw new Error('此工程已有连接目录。');
+      if (links.has(preparationId)) throw new Error('此工程已有连接目录。');
+      if (previous) {
+        if (previous.host.kind !== location.host.kind || previous.host.destination !== location.host.destination ||
+          previous.directory !== location.directory) throw new Error('不能替换此工程已连接的目录。');
+        if (previous.svnUrl === location.svnUrl) return;
+        if (this.scanning(previous.id) || this.svnLocks.has(previous.id)) throw new Error('工程目录正在操作，请稍后再试。');
+        links.set(previous.id, { ...previous, svnUrl: location.svnUrl });
+        return;
+      }
       if ([...links.values()].some(item => item.projectId === projectId && item.remote === '')) {
         throw new Error('工程根目录已连接，请先移除旧连接。');
       }

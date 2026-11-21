@@ -1,5 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
+import type { ButtonHTMLAttributes } from 'react';
 import type { Project, ProjectHost } from '../shared/contracts.ts';
+import { ContextMenu } from './asset-context-menu.tsx';
+import type { MenuPosition } from './asset-context-menu.tsx';
 import type { HostCheck } from './host-management.tsx';
 import { projectHostId, visibleProjects } from './project-hosts.ts';
 import type { ProjectHostEntry, ProjectListPreferences } from './project-hosts.ts';
@@ -14,6 +17,7 @@ interface PickerProps {
   hostChecks?: Readonly<Record<string, HostCheck>>;
   onPreferences(preferences: ProjectListPreferences): void;
   choose(id: string): void;
+  configureProject?(item: Project): void;
 }
 
 const hostCheckLabel = {
@@ -30,15 +34,42 @@ export function projectHostForCreation(hosts: ProjectHostEntry[], preferences: P
   return hosts.find(host => host.id === preferences.hostIds[0])?.host ?? undefined;
 }
 
-export function ProjectPicker({ projects, currentId, hosts, preferences, hostChecks, onPreferences, choose }: PickerProps) {
+export function useProjectContextMenu(configureProject?: (item: Project) => void) {
+  const [request, setRequest] = useState<MenuPosition & { project: Project }>();
+  function projectMenuTrigger(project: Project): ButtonHTMLAttributes<HTMLButtonElement> | undefined {
+    if (!configureProject || project.role !== 'owner') return;
+    function open(anchor: HTMLButtonElement, x?: number, y?: number) {
+      const bounds = anchor.getBoundingClientRect();
+      setRequest({ project, anchor, x: x ?? bounds.left, y: y ?? bounds.bottom });
+    }
+    return {
+      'aria-haspopup': 'menu',
+      onContextMenu(event) {
+        event.preventDefault();
+        open(event.currentTarget, event.clientX || undefined, event.clientY || undefined);
+      },
+      onKeyDown(event) {
+        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+        event.preventDefault();
+        open(event.currentTarget);
+      },
+    };
+  }
+  const projectMenu = request && configureProject && <ContextMenu name={request.project.name} className="project-context-menu"
+    request={request} onClose={() => setRequest(current => current === request ? undefined : current)}
+    items={[{ label: '工程设置', icon: 'settings', run: () => configureProject(request.project) }]} />;
+  return { projectMenu, projectMenuTrigger };
+}
+
+export function ProjectPicker({ projects, currentId, hosts, preferences, hostChecks, onPreferences, choose, configureProject }: PickerProps) {
   const [search, setSearch] = useState('');
+  const { projectMenu, projectMenuTrigger } = useProjectContextMenu(configureProject);
   const query = search.trim().normalize('NFC').toLowerCase();
   const known = new Map(hosts.map(item => [item.id, item]));
   const selected = Boolean(preferences.hostIds.length || preferences.projectIds.length);
   const hostOf = (project: Project) => known.get(projectHostId(project.location?.host));
-  const directoryLabel = (project: Project) => !project.location && project.role === 'owner' ? '未绑定目录' : hostOf(project)?.name;
   const matches = visibleProjects(projects, preferences).filter(project => !query || [
-    project.name, project.location?.directory ?? '', hostOf(project)?.name ?? '', directoryLabel(project) ?? '',
+    project.name, project.location?.directory ?? '', hostOf(project)?.name ?? '',
     project.location?.host.kind === 'ssh' ? project.location.host.destination : '',
   ].some(value => matchesText(value, query)));
   const groups = Map.groupBy(matches, project => projectHostId(project.location?.host));
@@ -47,14 +78,12 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
 
   function openRow(item: Project) {
     const current = item.id === currentId;
-    const directory = directoryLabel(item);
     return <li key={item.id}>
-      <button className="project-picker-row" type="button" aria-current={current ? 'page' : undefined}
+      <button className="project-picker-row" type="button" {...projectMenuTrigger(item)} aria-current={current ? 'page' : undefined}
         onClick={() => choose(item.id)} title={item.location?.directory || item.name}>
         <Icon name="folder" />
         <span className="project-picker-name">
           <strong className="truncate">{item.name}</strong>
-          {!preferences.groupByHost && directory && <small className="truncate">{directory}</small>}
         </span>
         {current && <Icon name="check" className="project-picker-current" />}
       </button>
@@ -96,12 +125,12 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
             所有项目{!preferences.projectIds.length && <Icon name="check" />}
           </button>
           {scopedProjectChoices.map(item => {
-            const directory = directoryLabel(item);
+            const hostName = hostOf(item)?.name;
             return <label className="project-picker-choice" key={item.id}>
               <input type="checkbox" checked={preferences.projectIds.includes(item.id)} aria-label={item.name}
                 onChange={() => onPreferences({ ...preferences, projectIds: toggleId(preferences.projectIds, item.id) })} />
               <span className="truncate" title={item.name}>{item.name}</span>
-              {directory && <small className="truncate" title={directory}>{directory}</small>}
+              {hostName && <small className="truncate" title={hostName}>{hostName}</small>}
             </label>;
           })}
           {!scopedProjectChoices.length && <small className="project-picker-filter-empty">所选主机没有项目</small>}
@@ -118,21 +147,22 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
       </label>
     </div>
     <div className="project-picker-display">
-      <label><input type="checkbox" checked={preferences.groupByHost}
-        onChange={event => onPreferences({ ...preferences, groupByHost: event.target.checked })} />按主机分组</label>
-      <small role="status">{matches.length} 个项目</small>
       {(selected || query) && <button type="button" className="plain" onClick={() => {
         setSearch('');
         onPreferences({ ...preferences, hostIds: [], projectIds: [] });
       }}>清除筛选</button>}
+      <small role="status">{matches.length} 个项目</small>
     </div>
     <div className="project-picker-results">
-      {!matches.length ? <p className="project-picker-empty">没有匹配的项目</p> : preferences.groupByHost
-        ? [...groups].map(([id, items]) => <section className="project-picker-group" key={id} aria-label={known.get(id)?.name || '工作区工程'}>
-          <h4>{known.get(id)?.name || '工作区工程'}</h4>
+      {!matches.length ? <p className="project-picker-empty">没有匹配的项目</p> : [...groups].map(([id, items]) => {
+        const hostName = known.get(id)?.name ?? '服务主机';
+        return <section className="project-picker-group" key={id} aria-label={hostName}>
+          <h4 className="truncate" title={hostName}>{hostName}</h4>
           <ul>{items.map(openRow)}</ul>
-        </section>) : <ul>{matches.map(openRow)}</ul>}
+        </section>;
+      })}
     </div>
+    {projectMenu}
   </div>;
 }
 
@@ -169,7 +199,8 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
         </button>}
         <button className="plain-icon" type="button" aria-label="关闭项目列表" title="关闭项目列表" onClick={close}><Icon name="close" /></button>
       </header>
-      {open && <ProjectPicker {...props} choose={id => { close(); props.choose(id); }} />}
+      {open && <ProjectPicker {...props} choose={id => { close(); props.choose(id); }}
+        configureProject={props.configureProject ? item => { close(); props.configureProject?.(item); } : undefined} />}
       {create && <footer className="project-picker-footer">
         <button type="button" className="plain" onClick={() => { close(); create(projectHostForCreation(props.hosts, props.preferences)); }}>
           <Icon name="plus" />新建工程

@@ -184,11 +184,22 @@ class ProjectDirectories {
     return this.ssh(host.destination, 'browse', { directory });
   }
 
-  async prepare(input) {
+  prepare(input) {
+    return this.#prepare(input, null);
+  }
+
+  async prepareSvn(projectId, svnUrl, choiceId) {
+    checkProjectId(projectId);
+    const current = await this.loadLocation(projectId);
+    return this.#prepare({ ...current, svnUrl, choiceId }, this.link(projectId), projectId);
+  }
+
+  async #prepare(input, linked, projectId) {
     const host = projectHost(input?.host);
     const directory = checkDirectory(input?.directory);
     const url = repositoryUrl(input?.svnUrl);
-    if (host.kind === 'local' && capability(this.choices, input.choiceId) !== directory) {
+    if (host.kind === 'local' && capability(this.choices, input.choiceId) !== directory &&
+      !(linked?.host.kind === 'local' && linked.directory === directory)) {
       throw new Error('请重新选择本机目录。');
     }
     const key = JSON.stringify([host.kind, host.destination, directory]);
@@ -200,20 +211,21 @@ class ProjectDirectories {
       const location = { host, directory: checkDirectory(prepared?.directory), svnUrl: repositoryUrl(prepared?.svnUrl) };
       if (host.kind === 'ssh' && !location.directory.startsWith('/')) throw new Error('远程工程目录无效。');
       if ((location.svnUrl === null) !== (url === null)) throw new Error('无法验证工程的 SVN 设置。');
-      return { id: issueCapability(this.preparations, location), location };
+      return { id: issueCapability(this.preparations, { location, projectId }), location };
     } finally { this.preparing.delete(key); }
   }
 
   async bind(projectId, preparationId) {
     checkProjectId(projectId);
     const current = this.link(projectId);
-    const location = current?.id === preparationId ? current : capability(this.preparations, preparationId);
-    if (!location) throw new Error('工程目录准备信息已过期，请重新选择。');
+    const prepared = capability(this.preparations, preparationId);
+    const location = current?.id === preparationId ? current : prepared?.location;
+    if (!location || (prepared?.projectId && prepared.projectId !== projectId)) throw new Error('工程目录准备信息无效或已过期，请重新选择。');
     if (!sameLocation(location, await this.loadLocation(projectId))) throw new Error('此目录与工程配置不一致。');
     await this.folders.bind(preparationId, projectId, {
       host: location.host, directory: location.directory, svnUrl: location.svnUrl,
     });
-    this.preparations.delete(preparationId);
+    if (!prepared?.projectId) this.preparations.delete(preparationId);
   }
 
   link(projectId) {
@@ -228,8 +240,9 @@ class ProjectDirectories {
       throw new Error('请输入 SVN 提交说明。');
     }
     if (action === 'add') addParts(argument);
-    return this.folders.withManagedLink(projectId, link => {
+    return this.folders.withManagedLink(projectId, async link => {
       if (link.svnUrl === null) throw new Error('此工程尚未配置 SVN。');
+      if (!sameLocation(link, await this.loadLocation(projectId))) throw new Error('工程版本管理设置已更新，请重新连接工程目录。');
       return link.host.kind === 'local' ? manageLocalSvn(link, action, argument, this.localSvn)
         : this.ssh(link.host.destination, 'svn', { directory: link.directory, svnUrl: link.svnUrl, action, message: argument });
     });

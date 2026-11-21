@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     browse: (host, directory) => chooseProjectDirectory('browse', host, directory),
     prepare: input => input?.host?.kind === 'local'
       ? projectDirectory('prepare', input) : chooseProjectDirectory('prepare', input),
+    prepareSvn: (projectId, svnUrl, choiceId) => chooseProjectDirectory('prepareSvn', projectId, svnUrl, choiceId),
     bind: (projectId, preparationId) => projectDirectory('bind', projectId, preparationId),
     link: projectId => projectDirectory('link', projectId),
     localSample: projectId => projectDirectory('localSample', projectId),
