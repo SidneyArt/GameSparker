@@ -167,7 +167,7 @@ export function PanelResize({ side, size, min, max, commit, collapse, toggle }: 
   useLayoutEffect(() => cancel, [side]);
   function targetSize(position: number, drag: { start: number; size: number }) {
     const requested = drag.size + (position - drag.start) * direction;
-    return collapse && requested < min - 28 ? 0 : clamp(requested);
+    return collapse && side !== 'directory' && requested < min - 28 ? 0 : clamp(requested);
   }
   return <div className={'panel-resizer resizer-' + side} role="separator" tabIndex={0} aria-orientation={horizontal ? 'horizontal' : 'vertical'}
     aria-label={panelNames[side]} aria-controls={panelIds[side]} aria-valuenow={size} aria-valuemin={min} aria-valuemax={max}
