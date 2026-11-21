@@ -7,7 +7,7 @@ import type { OpenAssetMenu } from './asset-context-menu.tsx';
 import { ColorFilter, toRgb } from './color-filter.tsx';
 import { MediaThumbnail } from './media-thumbnail.tsx';
 import { useSemanticResultCount } from './semantic-search.tsx';
-import { Icon, ToolPopover } from './workspace-chrome.tsx';
+import { Icon, PanelResize, ToolPopover } from './workspace-chrome.tsx';
 import type { IconName } from './workspace-chrome.tsx';
 
 export type AssetScope = 'all' | 'favorites' | 'recent';
@@ -108,6 +108,7 @@ export function useColorFilter(candidates: Asset[], color: string, accuracy: num
 interface DirectoryProps {
   gallery: Gallery;
   favorites: number;
+  favoriteFolders: string[];
   recent: number;
   scope: AssetScope;
   folder: string | null;
@@ -117,6 +118,9 @@ interface DirectoryProps {
   compact: boolean;
   onScope(scope: AssetScope): void;
   onFolder(path: string, keepDirectory?: boolean): void;
+  onOpenFavoriteFolder(path: string): void;
+  onToggleFavoriteFolder(path: string): void;
+  onShowFavoriteFolders(): void;
   onContext: OpenAssetMenu;
   onImport(): void;
   onImportFolder(): void;
@@ -125,13 +129,41 @@ interface DirectoryProps {
   onFolderAdd(path: string): Promise<void>;
 }
 
-export function AssetDirectory({ gallery, favorites, recent, scope, folder, reveal, enabled, busy, compact, onScope, onFolder, onContext, onImport, onImportFolder,
-  onImportPackage, onVersionFolders, onFolderAdd }: DirectoryProps) {
+const folderFavoritesHeightKey = 'gamesparker-folder-favorites-height';
+const defaultFolderFavoritesHeight = 156;
+
+export function AssetDirectory({ gallery, favorites, favoriteFolders, recent, scope, folder, reveal, enabled, busy, compact, onScope, onFolder,
+  onOpenFavoriteFolder, onToggleFavoriteFolder, onShowFavoriteFolders, onContext, onImport, onImportFolder, onImportPackage,
+  onVersionFolders, onFolderAdd }: DirectoryProps) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [folderDraft, setFolderDraft] = useState<{ parent: string; name: string; error?: string }>();
   const [creatingFolder, setCreatingFolder] = useState(false);
+  const [favoritesHeight, setFavoritesHeight] = useState(() => {
+    try { return Number.parseInt(localStorage.getItem(folderFavoritesHeightKey) ?? '', 10) || defaultFolderFavoritesHeight; }
+    catch { return defaultFolderFavoritesHeight; }
+  });
+  const [availableHeight, setAvailableHeight] = useState(320);
+  const directoryContent = useRef<HTMLDivElement>(null);
   const activeScopeRow = useRef<HTMLButtonElement>(null);
   const revealedFolderRow = useRef<HTMLDivElement>(null);
+  const paneHeight = Math.max(0, availableHeight - 8);
+  const minFavoritesHeight = Math.min(86, Math.floor(paneHeight / 3));
+  const maxFavoritesHeight = paneHeight - Math.min(156, Math.ceil(paneHeight / 2));
+  const displayedFavoritesHeight = Math.max(minFavoritesHeight, Math.min(maxFavoritesHeight, favoritesHeight));
+  const activeFavorite = !!folder && favoriteFolders.includes(folder);
+  const canFavorite = !!folder && gallery.folders.includes(folder);
+  useLayoutEffect(() => {
+    const content = directoryContent.current;
+    if (!content) return;
+    const measure = () => {
+      const height = content.clientHeight;
+      if (height) setAvailableHeight(height);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
   useLayoutEffect(() => {
     if (!reveal) return;
     if (reveal.folder) {
@@ -160,6 +192,11 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, reve
     });
     return () => { cancelAnimationFrame(frame); animation?.cancel(); };
   }, [reveal]);
+  function resizeFavorites(height: number) {
+    const next = height || defaultFolderFavoritesHeight;
+    setFavoritesHeight(next);
+    try { localStorage.setItem(folderFavoritesHeightKey, String(next)); } catch {}
+  }
   const folders = new Map<string, string[]>();
   const counts = new Map<string, number>();
   if (!compact) {
@@ -251,26 +288,55 @@ export function AssetDirectory({ gallery, favorites, recent, scope, folder, reve
       </div>}
     </div>;
   }
-  return <div id="asset-directory" className="directory-content" data-compact={compact}>
-    {enabled && <div className="asset-actions" title={compact ? '导入素材' : undefined}>
-      {!compact && <button className="primary" disabled={busy} onClick={onImport}><Icon name="import" />导入素材</button>}
-      <ToolPopover label="" title={compact ? '导入素材' : '更多导入方式'} icon={compact ? 'import' : 'down'}>{close => <>
-        {compact && <button disabled={busy} onClick={() => { close(); onImport(); }}><Icon name="import" />导入素材</button>}
-        <button disabled={busy} onClick={() => { close(); onImportFolder(); }}><Icon name="folder" />导入文件夹</button>
-        <button disabled={busy} onClick={() => { close(); onImportPackage(); }}><Icon name="box" />导入交付 ZIP</button>
-        {onVersionFolders && <button disabled={busy} onClick={() => { close(); onVersionFolders(); }}><Icon name="link" />本机版本目录</button>}
-      </>}</ToolPopover>
-    </div>}
-    <div className="directory-scopes">
-      {(Object.keys(scopeNames) as AssetScope[]).map(item => <button className="directory-scope" key={item}
-        ref={scope === item && folder === null ? activeScopeRow : undefined} data-active={scope === item && folder === null}
-        aria-label={scopeNames[item]} title={compact ? scopeNames[item] : undefined} onClick={() => onScope(item)}>
-        <Icon name={scopeIcons[item]} /><span>{scopeNames[item]}</span><small>{navCounts[item]}</small>
-      </button>)}
-      {compact && <button type="button" className="directory-scope" data-active={folder === ''} aria-label="根目录"
-        title="根目录" onClick={() => onFolder('')}><Icon name="folder" /></button>}
+  return <div id="asset-directory" className="directory-content" data-compact={compact} ref={directoryContent}
+    style={{ '--folder-favorites-height': displayedFavoritesHeight + 'px' } as CSSProperties}>
+    <div className="directory-main">
+      {enabled && <div className="asset-actions" title={compact ? '导入素材' : undefined}>
+        {!compact && <button className="primary" disabled={busy} onClick={onImport}><Icon name="import" />导入素材</button>}
+        <ToolPopover label="" title={compact ? '导入素材' : '更多导入方式'} icon={compact ? 'import' : 'down'}>{close => <>
+          {compact && <button disabled={busy} onClick={() => { close(); onImport(); }}><Icon name="import" />导入素材</button>}
+          <button disabled={busy} onClick={() => { close(); onImportFolder(); }}><Icon name="folder" />导入文件夹</button>
+          <button disabled={busy} onClick={() => { close(); onImportPackage(); }}><Icon name="box" />导入交付 ZIP</button>
+          {onVersionFolders && <button disabled={busy} onClick={() => { close(); onVersionFolders(); }}><Icon name="link" />本机版本目录</button>}
+        </>}</ToolPopover>
+      </div>}
+      <div className="directory-scopes">
+        {(Object.keys(scopeNames) as AssetScope[]).map(item => <button className="directory-scope" key={item}
+          ref={scope === item && folder === null ? activeScopeRow : undefined} data-active={scope === item && folder === null}
+          aria-label={scopeNames[item]} title={compact ? scopeNames[item] : undefined} onClick={() => onScope(item)}>
+          <Icon name={scopeIcons[item]} /><span>{scopeNames[item]}</span><small>{navCounts[item]}</small>
+        </button>)}
+      </div>
+      <hr className="directory-root-divider" />
+      {compact ? <div className="directory-scopes">
+        <button type="button" className="directory-scope" data-active={folder === ''} aria-label="根目录"
+          title="根目录" onClick={() => onFolder('')}><Icon name="folder" /></button>
+      </div> : <div className="directory-tree">{branch('', 0)}</div>}
     </div>
-    {!compact && <div className="directory-tree">{branch('', 0)}</div>}
+    {compact ? <div className="directory-favorites-compact directory-scopes">
+      <button type="button" className="directory-scope" aria-label="我的收藏（文件夹）" title="我的收藏（文件夹）"
+        onClick={onShowFavoriteFolders}><Icon name="star" /></button>
+    </div> : <>
+      <PanelResize side="folder-favorites" size={displayedFavoritesHeight} min={minFavoritesHeight} max={maxFavoritesHeight}
+        commit={resizeFavorites} />
+      <section id="directory-favorites" className="directory-favorites" aria-label="收藏的文件夹">
+        <button type="button" className="directory-scope directory-favorites-heading" aria-label="我的收藏（文件夹）"
+          aria-pressed={canFavorite ? activeFavorite : undefined} disabled={!canFavorite}
+          title={canFavorite ? (activeFavorite ? '取消收藏当前文件夹' : '收藏当前文件夹') : '我的收藏（文件夹）'}
+          onClick={() => { if (folder) onToggleFavoriteFolder(folder); }}>
+          <Icon name="star" /><span>我的收藏</span><small>{favoriteFolders.length}</small>
+        </button>
+        {favoriteFolders.length ? <ul className="directory-favorite-items">
+          {favoriteFolders.map(path => <li key={path}>
+            <button type="button" className="directory-favorite-row directory-scope" title={path} aria-haspopup="menu"
+              data-active={scope === 'all' && folder === path} aria-current={scope === 'all' && folder === path ? 'location' : undefined}
+              onClick={() => onOpenFavoriteFolder(path)} onContextMenu={event => onContext(event, { folder: path })}>
+              <Icon name="folder" /><span className="truncate">{path.split('/').at(-1)}</span>
+            </button>
+          </li>)}
+        </ul> : <small className="directory-favorite-empty">右键文件夹即可收藏</small>}
+      </section>
+    </>}
   </div>;
 }
 
