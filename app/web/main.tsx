@@ -16,6 +16,9 @@ import './light-theme.css';
 
 interface Bootstrap { setup: Setup; projects: Project[]; canCreate: boolean; trial?: TrialStatus }
 
+const root = document.getElementById('root')!;
+const startup = document.getElementById('startup');
+
 function App() {
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => {
     const saved = localStorage.getItem('gamesparker-theme');
@@ -26,6 +29,7 @@ function App() {
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [projectId, setProjectId] = useState(localStorage.getItem('gamesparker-project') ?? '');
   const [error, setError] = useState('');
+  const waitingForBootstrap = !bootstrap && !error;
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -40,6 +44,15 @@ function App() {
     document.documentElement.dataset.theme = theme;
     document.documentElement.toggleAttribute('data-desktop', Boolean(desktop));
   }, [theme]);
+  useLayoutEffect(() => {
+    if (waitingForBootstrap || !startup?.isConnected) return;
+    const dismiss = () => {
+      startup.remove();
+      root.inert = false;
+    };
+    if (error) { dismiss(); return; }
+    void Promise.allSettled(startup.getAnimations({ subtree: true }).map(animation => animation.finished)).then(dismiss);
+  }, [waitingForBootstrap, error]);
   useEffect(() => {
     const preference = matchMedia('(prefers-color-scheme: dark)');
     const sync = () => setSystemTheme(preference.matches ? 'dark' : 'light');
@@ -104,6 +117,7 @@ function App() {
     if (bootstrap) void saveSetup({ ...bootstrap.setup, status: 'pending', step: 'welcome' }).catch(cause => setError(describeError(cause)));
   }
 
+  if (waitingForBootstrap && startup?.isConnected) return null;
   if (!bootstrap) return <main className="splash"><Brand name />{error ? <><p className="error" role="alert">{error}</p><button onClick={load}>重新连接</button></> : <p role="status">正在打开工作区</p>}</main>;
   if (bootstrap.trial && (invite || !project)) return <TrialEntry trial={bootstrap.trial} invite={invite} error={error} enter={enterTrial} />;
   if (bootstrap.setup.status === 'pending') return <FirstRun setup={bootstrap.setup} save={saveSetup} finish={finish} canCreate={bootstrap.canCreate} />;
@@ -130,4 +144,4 @@ function App() {
   </>;
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(root).render(<App />);

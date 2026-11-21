@@ -5,9 +5,58 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <title>GameSparker</title>
+    <style>
+      #startup {
+        position: fixed;
+        inset: 0;
+        z-index: 30;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 13px;
+        background: radial-gradient(ellipse 200px 160px at 50% 46%, #7aa7ed15, transparent), var(--base, #191c21);
+        color: var(--text, #e6ebf2);
+        font-family: 'Segoe UI', sans-serif;
+      }
+      #startup svg { width: 88px; height: 88px; overflow: visible; }
+      #startup h1 { margin: 0; font-size: clamp(25px, 6vw, 34px); font-weight: 650; letter-spacing: -.035em; }
+      #startup-mark, #startup-spark { transform-box: fill-box; transform-origin: center; }
+      @media (prefers-reduced-motion: no-preference) {
+        #startup-mark { animation: startup-mark 450ms cubic-bezier(.2,.75,.25,1) both; }
+        #startup-spark { animation: startup-spark 540ms 70ms cubic-bezier(.15,.75,.2,1) both; }
+        #startup-trace { animation: startup-trace 570ms ease-out both; }
+        #startup h1 { animation: startup-title 420ms 110ms ease-out both; }
+      }
+      @keyframes startup-mark {
+        from { opacity: .3; transform: translate(-2px, 2px) scale(.88); }
+        to { opacity: 1; transform: translate(0, 0) scale(1); }
+      }
+      @keyframes startup-spark {
+        from { opacity: .2; transform: translate(7px, -6px) scale(.75); }
+        58% { opacity: 1; transform: translate(-.6px, .6px) scale(1.07); filter: drop-shadow(0 0 3px #7aa7ed); }
+        to { opacity: 1; transform: translate(0, 0) scale(1); }
+      }
+      @keyframes startup-trace {
+        from { opacity: 0; stroke-dashoffset: 1; }
+        32% { opacity: .65; }
+        to { opacity: 0; stroke-dashoffset: 0; }
+      }
+      @keyframes startup-title {
+        from { opacity: .35; transform: translateY(5px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <main id="startup" role="status" aria-label="正在打开工作区">
+      <svg viewBox="0 0 40 40" width="88" height="88" aria-hidden="true">
+        <path id="startup-trace" d="M4 27A18 18 0 0 1 24 3" pathLength="1" fill="none" stroke="#7aa7ed" stroke-width=".65" stroke-linecap="round" stroke-dasharray="1" opacity="0" />
+        <path id="startup-mark" fill="var(--brand-mark, #d9dde3)" d="M25 7H15L7 15v10l8 8h10l8-8v-6H21v5h6l-4 4h-6l-5-5v-6l5-5h7z" />
+        <path id="startup-spark" fill="#7aa7ed" d="m30 3 7 7-7 7-3.5-3.5L30 10l-3.5-3.5z" />
+      </svg>
+      <h1>GameSparker</h1>
+    </main>
+    <div id="root" inert></div>
     <script type="module" src="/web/main.tsx"></script>
   </body>
 </html>
