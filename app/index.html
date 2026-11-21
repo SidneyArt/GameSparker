@@ -30,7 +30,12 @@
         letter-spacing: -.035em;
       }
       #startup-spark { transform-box: fill-box; transform-origin: center; }
-      #startup-impact { opacity: 0; transform-box: fill-box; transform-origin: center; }
+      #startup-impact {
+        opacity: 0;
+        filter: drop-shadow(0 0 2px #619efcc4);
+        transform-box: fill-box;
+        transform-origin: center;
+      }
       @media (prefers-reduced-motion: no-preference) {
         #startup-ink { stroke-dashoffset: 1; opacity: 0; }
         #startup-spark, #startup h1 { opacity: 0; }
@@ -65,8 +70,9 @@
       }
       @keyframes startup-impact {
         from { opacity: 0; scale: 1; }
-        16% { opacity: .65; }
-        to { opacity: 0; scale: 2.5; }
+        16% { opacity: .92; }
+        55% { opacity: .45; }
+        to { opacity: 0; scale: 4.2; }
       }
       @keyframes startup-title {
         from { opacity: 0; transform: translateY(9px) scale(.96); clip-path: inset(-10% 100% -15% -10%); }
@@ -82,7 +88,13 @@
           <path id="startup-ink" d="M21 21.5H30.5V24L24 30.5H16L9.5 24V16L16 9.5H25"
             pathLength="1" fill="none" stroke="white" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1" />
         </mask>
-        <circle id="startup-impact" cx="30" cy="10" r="7" fill="none" stroke="#7aa7ed" stroke-width="0.75" />
+        <radialGradient id="startup-impact-glow">
+          <stop stop-color="#7ab7ff" stop-opacity=".28" />
+          <stop offset="70%" stop-color="#66a5ff" stop-opacity=".1" />
+          <stop offset="100%" stop-color="#66a5ff" stop-opacity="0" />
+        </radialGradient>
+        <circle id="startup-impact" cx="30" cy="10" r="7.5" fill="url(#startup-impact-glow)"
+          stroke="#83baff" stroke-width="0.8" />
         <path id="startup-mark" mask="url(#startup-write-mask)" fill="var(--brand-mark, #d9dde3)" d="M25 7H15L7 15v10l8 8h10l8-8v-6H21v5h6l-4 4h-6l-5-5v-6l5-5h7z" />
         <path id="startup-spark" fill="#7aa7ed" d="m30 3 7 7-7 7-3.5-3.5L30 10l-3.5-3.5z" />
       </svg>
