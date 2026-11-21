@@ -103,13 +103,12 @@ export function HostModelSettings({ hostId, section, onChanged }: {
         <Icon name="down" className="host-model-chevron" />
         <span className="host-model-mark">{provider ? <AgentProviderLogo runner={key} />
           : <Icon name={key === 'semantic' ? 'semantic' : key === 'video' ? 'play' : key === 'model3d' ? 'box' : key === 'audio' ? 'music' : 'image'} />}</span>
-        <span className="host-model-main">
-          <strong>{provider ? runnerNames[key] : mediaTabs[key]}</strong>
-          <small className="host-model-status" title={state?.detail ?? detail}>
-            {provider && <><i data-state={indicator} aria-hidden="true" />{status}</>}
-            {detail && <span className="host-model-detail">{provider && '· '}{detail}</span>}
-          </small>
-        </span>
+        <strong className="host-model-label">{provider ? runnerNames[key] : mediaTabs[key]}</strong>
+        <small className="host-model-status" title={state?.detail ?? detail}>
+          {provider && <span className="host-model-state"><i data-state={indicator} aria-hidden="true" />{status}</span>}
+          {provider && detail && <span aria-hidden="true">·</span>}
+          {detail && <span className="truncate">{detail}</span>}
+        </small>
       </button>
       {provider && <button type="button" className="host-provider-switch" role="switch" aria-label={runnerNames[key]}
         aria-checked={active ?? false} disabled={saving} onClick={() => void toggle(key)}><span /></button>}</div>

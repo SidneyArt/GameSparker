@@ -13,12 +13,14 @@
   --green: #126a50;
   --brand-mark: #303338;
   --chrome: #f5f5f5;
+  --field-fill: #ffffff;
+  --field-border: var(--line);
   --action: #eceef0;
   --action-hover: #e2e5e8;
   --action-border: #d9dce0;
   --action-text: #36393e;
 
-  .workspace {
+  :is(.workspace, .settings-screen) {
     --base: inherit;
     --panel: inherit;
     --surface: inherit;
@@ -29,6 +31,12 @@
     --blue: inherit;
     --active: inherit;
     --scrollbar-thumb: inherit;
+    --chrome: inherit;
+    --field-fill: inherit;
+    --field-border: inherit;
+  }
+  .composer-menu[data-agent-picker] {
+    background: var(--panel); border-color: var(--line); box-shadow: 0 8px 24px #00000014;
   }
 
   :is(.workspace h2, .workspace h3, .asset-card-title strong, .library-crumb, .inspector-heading,
