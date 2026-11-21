@@ -13,7 +13,7 @@ export interface BrowserCapture extends BrowserSize {
   element?: { selector: string; text: string; viewportWidth: number; viewportHeight: number };
 }
 export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'cancel-pick' | 'devtools' | 'external';
-type BrowserEvent = { id: string } & ({ type: 'state'; state: BrowserState } | { type: 'open'; url: string } | { type: 'focus' });
+type BrowserEvent = { id: string } & ({ type: 'state'; state: BrowserState } | { type: 'open'; url: string } | { type: 'focus' } | { type: 'activate' });
 export interface DesktopBrowser {
   navigate(id: string, target: BrowserTarget, agent?: boolean): Promise<void>;
   control?(id: string, command: BrowserCommand): Promise<BrowserAnswer>;
@@ -65,6 +65,8 @@ export interface ProjectDirectoryBridge {
   probeLocal?(projectId: string): Promise<string | null>;
   localCatalog?(projectId: string): Promise<{ files: { relative: string; sha256: string }[]; folders: string[] }>;
   readLocal?(projectId: string, relative: string, digest: string): Promise<Uint8Array<ArrayBuffer>>;
+  saveLocalModel?(projectId: string, intent: import('../shared/contracts.ts').BlenderSaveIntent, recover: boolean):
+    Promise<{ saved: NonNullable<import('../shared/contracts.ts').BlenderModel['saved']> } | { rejected: string }>;
   saveLocal?(projectId: string, changes: { relative: string; fileUrl: string; sha256: string; previous: string | null }[]): Promise<{ conflict: string } | undefined>;
   createLocalFolder?(projectId: string, relative: string): Promise<void>;
   localSample?(projectId: string): Promise<ProjectLocation>;
@@ -82,6 +84,7 @@ declare global {
     gameSparkerDesktop?: {
       agent?: {
         capabilities(): Promise<Capabilities>;
+        blenderInputs?(projectId: string, path?: string, offset?: number): Promise<{ entries: { name: string; directory: boolean }[]; nextOffset?: number }>;
         settings(verb: string, path: string, body?: unknown): Promise<unknown>;
         prepare(projectId: string, runId: string, selection: DesktopAgentSelection): Promise<string>;
         release(runId: string): Promise<void>;

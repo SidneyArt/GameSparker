@@ -2,7 +2,7 @@ export const mediaFormats = {
   png: ['image', 'image/png', 'PNG'], jpeg: ['image', 'image/jpeg', 'JPEG'], jpg: ['image', 'image/jpeg', 'JPEG'], webp: ['image', 'image/webp', 'WebP'],
   ase: ['image', 'application/x-aseprite', 'Aseprite'], aseprite: ['image', 'application/x-aseprite', 'Aseprite'],
   glb: ['model', 'model/gltf-binary', 'GLB'], gltf: ['model', 'model/gltf+json', 'glTF'], fbx: ['model', 'model/fbx', 'FBX'],
-  obj: ['model', 'model/obj', 'OBJ'], stl: ['model', 'model/stl', 'STL'],
+  blend: ['model', 'application/x-blender', 'Blender'], obj: ['model', 'model/obj', 'OBJ'], stl: ['model', 'model/stl', 'STL'],
   wav: ['audio', 'audio/wav', 'WAV'], mp3: ['audio', 'audio/mpeg', 'MP3'], ogg: ['audio', 'audio/ogg', 'OGG'],
   opus: ['audio', 'audio/ogg', 'OGG'], flac: ['audio', 'audio/flac', 'FLAC'], m4a: ['audio', 'audio/mp4', 'M4A'],
   mp4: ['video', 'video/mp4', 'MP4'], webm: ['video', 'video/webm', 'WebM'],

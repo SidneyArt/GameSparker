@@ -13,7 +13,8 @@ export const versionObjectBytes = `COALESCE((SELECT SUM(f.bytes) FROM file_objec
 export const reservedStageBytes = `COALESCE((SELECT SUM(r.stage_bytes) FROM agent_runs r
   JOIN conversations c ON c.id=r.conversation_id WHERE c.project_id=$1),0)
   + COALESCE((SELECT SUM(octet_length(c.pi_session)) FROM conversations c WHERE c.project_id=$1),0)
-  + ${storedAttachmentBytes}`;
+  + ${storedAttachmentBytes}
+  + COALESCE((SELECT SUM(octet_length(image)) FROM visual_notes WHERE project_id=$1),0)`;
 const versionCount = `(SELECT count(*)::integer FROM asset_versions v JOIN assets a ON a.id=v.asset_id WHERE a.project_id=$1)`;
 const modelCount = `(SELECT count(*)::integer FROM trial_model_calls WHERE project_id=$1)`;
 const unstartedRuns = `(SELECT count(*)::integer FROM agent_runs r JOIN conversations c ON c.id=r.conversation_id

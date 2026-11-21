@@ -16,6 +16,7 @@ if (workspacePage) ipcRenderer.on('desktop:browser-event', (_event, data) => {
 if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
   agent: {
     capabilities: () => ipcRenderer.invoke('desktop:agent:capabilities'),
+    blenderInputs: (projectId, path, offset) => ipcRenderer.invoke('desktop:agent:blenderInputs', projectId, path, offset),
     settings: (verb, path, body) => verb === 'GET' || navigator.userActivation.isActive
       ? ipcRenderer.invoke('desktop:agent:settings', verb, path, body)
       : Promise.reject(new Error('请在本机主机设置里操作。')),
@@ -81,6 +82,7 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     probeLocal: projectId => projectDirectory('probeLocal', projectId),
     localCatalog: projectId => projectDirectory('localCatalog', projectId),
     readLocal: (projectId, relative, digest) => projectDirectory('readLocal', projectId, relative, digest),
+    saveLocalModel: (projectId, intent, recover) => projectDirectory('saveLocalModel', projectId, intent, recover),
     saveLocal: (projectId, changes) => projectDirectory('saveLocal', projectId, changes),
     createLocalFolder: (projectId, relative) => projectDirectory('createLocalFolder', projectId, relative),
     localSample: projectId => projectDirectory('localSample', projectId),

@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { extname } from 'node:path';
+import { createGunzip, createZstdDecompress } from 'node:zlib';
 import { promisify } from 'node:util';
 import { asepriteMime, maxHtmlBytes, maxMarkdownBytes, mediaFormats } from '../shared/media.ts';
 import { asepriteInfo } from './aseprite.ts';
@@ -82,6 +83,24 @@ function validMedia(bytes: Buffer, mime: string) {
   }
 }
 
+async function blenderHeader(bytes: Buffer) {
+  if (bytes.length < 32) return false;
+  const valid = (header: Buffer) => /^BLENDER(?:[-_][vV]\d{3}|\d{2}[-_]\d{2}[vV]\d{4})/.test(header.toString('ascii', 0, 32));
+  const signature = bytes.readUInt32LE();
+  const decoder = signature === 0xfd2fb528 ? createZstdDecompress() : (signature & 0xffff) === 0x8b1f ? createGunzip() : undefined;
+  if (!decoder) return valid(bytes);
+  try {
+    decoder.end(bytes);
+    let header = Buffer.alloc(0);
+    for await (const chunk of decoder) {
+      header = Buffer.concat([header, chunk.subarray(0, 32 - header.length)]);
+      if (header.length === 32) return valid(header);
+    }
+    return false;
+  } catch { return false; }
+  finally { decoder.destroy(); }
+}
+
 export async function inspectMedia(bytes: Buffer, filename: string): Promise<FileObject> {
   const extension = extname(filename).slice(1).toLowerCase();
   const format = Object.hasOwn(mediaFormats, extension) ? mediaFormats[extension as keyof typeof mediaFormats] : undefined;
@@ -95,7 +114,7 @@ export async function inspectMedia(bytes: Buffer, filename: string): Promise<Fil
   const maximum = mime === 'text/html' ? maxHtmlBytes : mime === 'text/markdown' ? maxMarkdownBytes : maxImageBytes;
   if (bytes.length > maximum) throw new AppError(413, `单个 ${label} 文件上限为 ${maximum / 1024 ** 2} MiB。`);
   try {
-    if (validMedia(bytes, mime)) return { sha256: sha256(bytes), bytes: bytes.length, mime, width: 0, height: 0, alpha: false };
+    if (mime === 'application/x-blender' ? await blenderHeader(bytes) : validMedia(bytes, mime)) return { sha256: sha256(bytes), bytes: bytes.length, mime, width: 0, height: 0, alpha: false };
   } catch (error) {
     if (error instanceof AppError) throw error;
   }

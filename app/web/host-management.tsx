@@ -6,6 +6,7 @@ import type { ModelSection } from './agent-settings.tsx';
 import { desktop } from './desktop.ts';
 import type { ThemePreference } from './desktop.ts';
 import { NotificationSettings } from './notification-settings.tsx';
+import { BlenderSettings } from './blender-settings.tsx';
 import { findProjectHost, normalizeProjectHostDestination, projectHostId } from './project-hosts.ts';
 import type { ProjectHostEntry } from './project-hosts.ts';
 import { Icon } from './workspace-chrome.tsx';
@@ -227,6 +228,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
               {checks[selected.id]?.state === 'checking' ? '正在检测…' : checks[selected.id]?.state === 'unreachable' ? '重新检测' : '检测连接'}</button>
             <button type="button" onClick={() => edit(selected)}><Icon name="edit" />编辑主机</button>
           </div></>}
+          {(selected.host?.kind !== 'local' || localAvailable) && <BlenderSettings key={runtimeId} hostId={runtimeId} changed={onChanged} />}
         </> : <HostModelSettings key={runtimeId + ':' + page.section} hostId={runtimeId} section={page.section} onChanged={onChanged} />}
       </section>
      : <div className="host-manager-content">

@@ -54,7 +54,7 @@ async function openWorkspace(workspace) {
     webPreferences: { session: browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: path.join(__dirname, 'preload.cjs') } });
   const workspaceContents = window.webContents;
-  const fetchAsset = url => browserSession.fetch(url, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(60_000) });
+  const fetchAsset = (url, init = {}) => browserSession.fetch(url, { ...init, credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(60_000) });
   const localSample = createLocalSample(versionFolders, { userData, workspaceKey, origin: workspace.origin, load: fetchAsset });
   const projectDirectories = new ProjectDirectories(versionFolders, async projectId => {
     const url = new URL('/api/projects/' + projectId + '/location', workspace.origin);
@@ -172,6 +172,7 @@ async function openWorkspace(workspace) {
     localCatalog: localLibrary.catalog,
     readLocal: localLibrary.read,
     saveLocal: localLibrary.save,
+    saveLocalModel: localLibrary.saveModel,
     createLocalFolder: localLibrary.mkdir,
     localSample,
     svn: (projectId, action, argument) => projectDirectories.svn(projectId, action, argument),

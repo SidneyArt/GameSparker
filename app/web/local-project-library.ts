@@ -1,4 +1,4 @@
-import type { Asset, Gallery, Reference } from '../shared/contracts.ts';
+import type { Asset, BlenderSaveIntent, Gallery, Reference } from '../shared/contracts.ts';
 import { api, json, operationId } from './api.ts';
 import type { ProjectDirectoryBridge } from './desktop.ts';
 
@@ -9,9 +9,10 @@ function assetPath(asset: Asset) {
   return [asset.folder, asset.latest.filename].filter(Boolean).join('/');
 }
 
-export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBridge, 'localCatalog' | 'readLocal' | 'saveLocal' | 'createLocalFolder'>) {
+export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBridge, 'localCatalog' | 'readLocal' | 'saveLocal' | 'saveLocalModel' | 'createLocalFolder'>) {
   const prefix = '/projects/' + id;
   const load = () => api<Gallery>(prefix + '/gallery', { cache: 'no-store' });
+  const modelKey = 'gamesparker-pending-blender:' + id;
   const pendingKey = 'gamesparker-pending-local-writes:' + id;
   let queue = Promise.resolve();
   let reading: Promise<Gallery> | undefined;
@@ -19,6 +20,17 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
     const result = queue.then(work);
     queue = result.then(() => {}, () => {});
     return result;
+  }
+  async function confirmModel(intent: BlenderSaveIntent, recover: boolean) {
+    if (!bridge?.saveLocalModel) throw new Error('请更新桌面客户端后再保存 Blender 模型。');
+    const result = await bridge.saveLocalModel(id, intent, recover);
+    localStorage.removeItem(modelKey);
+    if ('rejected' in result) throw new Error(result.rejected);
+    return result.saved;
+  }
+  async function finishPendingModel() {
+    const pending = localStorage.getItem(modelKey);
+    if (pending) return confirmModel(JSON.parse(pending), true);
   }
   async function finishPending() {
     const saved = localStorage.getItem(pendingKey);
@@ -47,9 +59,12 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
       else localStorage.removeItem(pendingKey);
     }
     while (remaining.length) {
-      const outcome = await bridge.saveLocal(id, [remaining[0]]);
+      const pair = remaining.length === 2 && remaining.every(item => item.previous === null)
+        && remaining[0].relative.toLowerCase().endsWith('.glb') && remaining[1].relative === remaining[0].relative.slice(0, -4) + '.blend';
+      const count = pair ? 2 : 1;
+      const outcome = await bridge.saveLocal(id, remaining.slice(0, count));
       if (outcome) conflicts.push(outcome.conflict);
-      remaining.shift();
+      remaining.splice(0, count);
       if (remaining.length) localStorage.setItem(pendingKey, JSON.stringify(remaining));
       else localStorage.removeItem(pendingKey);
     }
@@ -57,6 +72,7 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
   }
   async function read(): Promise<Gallery> {
     if (!bridge?.localCatalog || !bridge.readLocal) throw new Error('请使用更新的桌面客户端读取本机素材。');
+    await finishPendingModel();
     await finishPending();
     const [catalog, first] = await Promise.all([bridge.localCatalog(id), load()]);
     let indexed = first;
@@ -115,5 +131,21 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
     if (!bridge?.createLocalFolder) throw new Error('请使用更新的桌面客户端创建本机目录。');
     await enqueue(() => bridge.createLocalFolder!(id, relative));
   }
-  return { gallery, save, createFolder };
+  function saveModel(intent: BlenderSaveIntent) {
+    return enqueue(async () => {
+      if (!bridge?.saveLocalModel) throw new Error('请更新桌面客户端后再保存 Blender 模型。');
+      const pending = localStorage.getItem(modelKey);
+      if (pending) {
+        const previous: BlenderSaveIntent = JSON.parse(pending);
+        const result = await confirmModel(previous, true);
+        if (previous.runId === intent.runId) {
+          if (previous.folder !== intent.folder || previous.basename !== intent.basename) throw new Error('此候选已保存为 ' + previous.basename + '。');
+          return result;
+        }
+      }
+      localStorage.setItem(modelKey, JSON.stringify(intent));
+      return confirmModel(intent, false);
+    });
+  }
+  return { gallery, save, saveModel, createFolder };
 }

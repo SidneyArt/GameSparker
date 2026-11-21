@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>GameSparker preview tests</title>
+<link rel="stylesheet" href="/web/workspace.css">
+<style>
+  body { margin: 0; }
+  #host { height: calc(100vh - 48px); position: relative; display: flex; flex-direction: column; }
+  #root { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+</style>
+<button id="workspace-tab" style="height:48px">工作区标签</button>
+<main id="host" class="pane-content"><div id="root"></div></main>
+<script type="module">
+  import React from 'react';
+  import { createRoot } from 'react-dom/client';
+  import { Preview } from '/web/preview.tsx';
+  import { MediaPreview } from '/web/media-preview.tsx';
+  const root = createRoot(document.getElementById('root'));
+  const noop = () => {};
+  const annotations = {
+    async save(input) {
+      window.saved = input;
+      return { ...input, id: 'saved', imageUrl: input.image };
+    },
+    async attach() { window.attached = true; },
+  };
+  function swatch(color) {
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 32;
+    const ctx = canvas.getContext('2d'); ctx.fillStyle = color; ctx.fillRect(0, 0, 32, 32);
+    return canvas.toDataURL();
+  }
+  const png = { id: 'v1', ordinal: 1, filename: 'leaf.png', mime: 'image/png',
+    fileUrl: swatch('red'), width: 32, height: 32, alpha: true };
+  window.selectPreview = kind => {
+    const props = { asset: { name: 'leaf', folder: '' }, version: png, versions: [png], comments: [], highlighted: null, highlight: noop,
+      locate: noop, region: null, onRegion: noop, comparing: null, onExitCompare: noop, busy: false, annotationActions: annotations };
+    if (kind === 'compare') {
+      props.comparing = { ...png, id: 'v2', ordinal: 2, fileUrl: swatch('blue') };
+      props.versions = [png, props.comparing];
+    }
+    if (kind === 'sequence') props.version = { ...png, id: 'seq', width: 128, filename: 'ember_loop.png', fileUrl: '/examples/ember_loop.png' };
+    if (kind === 'aseprite') props.version = { ...png, id: 'ase', mime: 'application/x-aseprite',
+      filename: 'ember_loop.aseprite', fileUrl: '/api/fixture/file', thumbnailUrl: '/api/fixture/sprite-frames/0' };
+    if (kind === 'model' || kind === 'video' || kind === 'html') {
+      const [mime, file] = kind === 'model' ? ['model/gltf-binary', 'camp_lantern.glb'] :
+        kind === 'video' ? ['video/mp4', 'river_crossing.mp4'] : ['text/html', 'game.html'];
+      root.render(React.createElement(MediaPreview, { ...props, theme: 'dark', version: {
+        ...png, id: kind, mime, filename: file, fileUrl: kind === 'html' ? '/api/fixture/file' : '/examples/' + file,
+      }, versioned: true, inspector: null, toolsVisible: false, showTools: noop, onCompare: noop, onExit: noop, markdownDrafts: new Map() }));
+    } else root.render(React.createElement(Preview, props));
+  };
+</script>

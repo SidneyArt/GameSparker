@@ -1,0 +1,87 @@
+import type { BrowserTarget } from './desktop.ts';
+import type { BrowserTab } from './html-browser.tsx';
+
+export const sides = ['left', 'right'] as const;
+export type Side = typeof sides[number];
+export const fixedTabs = ['agent', 'assets', 'versions'] as const;
+interface Group { ids: string[]; active: string | null }
+export interface WorkspaceLayout {
+  left: Group;
+  right: Group;
+  focus: Side;
+  width: number;
+  browsers: BrowserTab[];
+}
+export const layoutKey = (project: string) => 'gamesparker-workspace-tabs:' + project;
+const defaults = (): WorkspaceLayout => ({
+  left: { ids: ['agent'], active: 'agent' }, right: { ids: ['assets', 'versions'], active: 'assets' },
+  focus: 'right', width: 0, browsers: [],
+});
+
+function restoredTarget(target: BrowserTarget | undefined, project: string): BrowserTarget | undefined {
+  if (target?.kind === 'url' && typeof target.url === 'string') {
+    const url = URL.parse(target.url);
+    if (url && ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return { kind: 'url', url: url.href };
+  }
+  if (target?.kind === 'document' && typeof target.document?.filename === 'string'
+    && typeof target.document.previewUrl === 'string' && target.document.previewUrl.startsWith('/api/projects/' + project + '/')
+    && /^\/api\/projects\/[\da-f-]+\/(?:assets\/[\da-f-]+\/versions\/[\da-f-]+\/html-preview|(?:conversations\/[\da-f-]+\/)?runs\/[\da-f-]+\/html-game(?:\?revision=[a-f0-9]{64})?)$/i.test(target.document.previewUrl)) {
+    return { kind: 'document', document: { filename: target.document.filename, previewUrl: target.document.previewUrl } };
+  }
+}
+
+export function readLayout(project: string, storage?: Pick<Storage, 'getItem'>): WorkspaceLayout {
+  try {
+    const saved = JSON.parse((storage ?? localStorage).getItem(layoutKey(project)) ?? 'null');
+    const result = defaults();
+    if (!saved || !Array.isArray(saved.left?.ids) || !Array.isArray(saved.right?.ids)) return result;
+    const known = new Set<string>(fixedTabs);
+    for (const item of Array.isArray(saved.browsers) ? saved.browsers : []) {
+      if (typeof item?.id !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(item.id) || known.has(item.id)) continue;
+      known.add(item.id);
+      const initial = restoredTarget(item.target ?? item.initial, project);
+      result.browsers.push({ id: item.id, initial, title: typeof item.title === 'string' ? item.title : undefined,
+        agent: item.agent === true ? true : undefined });
+    }
+    for (const side of sides) {
+      const ids: string[] = saved[side].ids.filter((id: unknown) => typeof id === 'string' && known.delete(id));
+      result[side] = { ids, active: ids.includes(saved[side].active) ? saved[side].active : ids[0] ?? null };
+    }
+    for (const id of known) {
+      const group = result[id === 'agent' ? 'left' : 'right'];
+      group.ids.push(id); group.active ??= id;
+    }
+    result.focus = saved.focus === 'left' ? 'left' : 'right';
+    result.width = Number.isFinite(saved.width) && saved.width > 0 ? saved.width : 0;
+    return result;
+  } catch { return defaults(); }
+}
+
+export function sideOf(layout: WorkspaceLayout, id: string): Side { return layout.left.ids.includes(id) ? 'left' : 'right'; }
+export function selectTab(layout: WorkspaceLayout, id: string): WorkspaceLayout {
+  const side = sideOf(layout, id), group = layout[side];
+  if (!group.ids.includes(id) || layout.focus === side && group.active === id) return layout;
+  return { ...layout, focus: side, [side]: { ...group, active: id } };
+}
+function remove(group: Group, id: string): Group {
+  const ids = group.ids.filter(value => value !== id);
+  return { ids, active: group.active === id ? ids[Math.min(group.ids.indexOf(id), ids.length - 1)] ?? null : group.active };
+}
+export function moveTab(layout: WorkspaceLayout, id: string, to: Side, before?: string): WorkspaceLayout {
+  const from = sideOf(layout, id);
+  if (!layout[from].ids.includes(id) || id === before) return layout;
+  const source = remove(layout[from], id);
+  const ids = [...(from === to ? source : layout[to]).ids];
+  const index = before ? ids.indexOf(before) : -1;
+  ids.splice(index < 0 ? ids.length : index, 0, id);
+  return { ...layout, [from]: source, [to]: { ids, active: id }, focus: to };
+}
+export function addBrowserTab(layout: WorkspaceLayout, browser: BrowserTab, side: Side): WorkspaceLayout {
+  return { ...layout, browsers: [...layout.browsers, browser], focus: side,
+    [side]: { ids: [...layout[side].ids, browser.id], active: browser.id } };
+}
+export function closeBrowserTab(layout: WorkspaceLayout, id: string): WorkspaceLayout {
+  const side = sideOf(layout, id);
+  if (!layout.browsers.some(tab => tab.id === id)) return layout;
+  return { ...layout, [side]: remove(layout[side], id), browsers: layout.browsers.filter(tab => tab.id !== id) };
+}

@@ -15,6 +15,7 @@ import { transaction } from './database.ts';
 import type { Executor } from './database.ts';
 import { inspectImage, sha256 } from './files.ts';
 import type { FileObject, FileObjects, ImageObject } from './files.ts';
+import { copyCandidateNotes, noteJson } from './visual-annotations.ts';
 import { inspectMedia } from './media.ts';
 import type { ProjectSettingsUpdate } from './project-location.ts';
 import { requireTrialVersions, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
@@ -317,6 +318,60 @@ export interface Upload {
   writeDesktop?: (relative: string, digest: string, previous: string, bytes: Buffer) => Promise<void>;
 }
 
+export async function saveBlenderAssets(pool: pg.Pool, files: FileObjects, projectId: string, actor: string, runId: string,
+  folder: string, stem: string, glb: Buffer, blend: Buffer, localWritten = false) {
+  const inputs = await Promise.all(([['glb', glb], ['blend', blend]] as const).map(async ([extension, bytes]) => {
+    const filename = stem + '.' + extension;
+    return { bytes, filename, relative: [folder, filename].filter(Boolean).join('/'), object: await inspectMedia(bytes, filename) };
+  }));
+  return transaction(pool, async db => {
+    const project = await requireProject(db, projectId, actor, 'owner');
+    await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
+    const saved = (await db.query<{ saved: { glb: Reference; blend: Reference } | null }>(
+      "SELECT blender_model->'saved' AS saved FROM agent_runs WHERE id=$1 FOR UPDATE", [runId])).rows[0]?.saved;
+    if (saved) {
+      const original = await db.query('SELECT a.folder,v.filename FROM assets a JOIN asset_versions v ON v.asset_id=a.id WHERE v.id=$1',
+        [saved.glb.versionId]);
+      if (original.rows[0]?.folder !== folder || original.rows[0]?.filename !== inputs[0].filename) throw new AppError(409, '此候选已使用其他文件名保存。');
+      return saved;
+    }
+    const local = project.location?.host.kind === 'local';
+    if (local !== localWritten) throw new AppError(409, local ? '请在新版桌面客户端中保存本机 Blender 模型。' : '请选择绑定的本机工程。');
+    const existing = await db.query<Reference & { filename: string; sha256: string }>('SELECT a.id AS "assetId",v.id AS "versionId",v.filename,v.sha256'
+      + ' FROM assets a JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.folder=$2 AND NOT a.host_missing'
+      + ' AND (lower(v.filename)=ANY($3::text[]) OR a.host_path=ANY($4::text[]))',
+      [projectId, folder, inputs.map(i => i.filename.toLowerCase()), inputs.map(i => i.relative)]);
+    if (existing.rows.length && (!local || existing.rows.some(row => !inputs.some(i => row.filename === i.filename && row.sha256 === i.object.sha256)))) {
+      throw new AppError(409, '目标目录已有同名模型或 Blender 源文件，请更换名称。');
+    }
+    const location = project.location?.host.kind === 'ssh' ? project.location : null;
+    await files.lockWrites(db);
+    const references = [];
+    for (const { filename, relative, bytes, object } of inputs) {
+      // Another desktop window may already have indexed the exact files created by this save.
+      const indexed = existing.rows.find(row => row.filename === filename);
+      if (indexed) {
+        references.push({ assetId: indexed.assetId, versionId: indexed.versionId });
+        continue;
+      }
+      await checkQuota(db, projectId, object);
+      if (!location) await files.write(object, bytes);
+      await recordObject(db, object, !location);
+      const ref = await insertInitial(db, projectId, actor, stem, folder, filename, object.sha256, false, false,
+        { runId, ...(location && { hostFile: relative }) });
+      if (location) await db.query('UPDATE assets SET host_path=$2 WHERE id=$1', [ref.assetId, relative]);
+      references.push(ref);
+    }
+    const result = { glb: references[0], blend: references[1] };
+    await copyCandidateNotes(db, runId, result.glb.versionId);
+    await db.query("UPDATE agent_runs SET blender_model=jsonb_set(blender_model,'{saved}',$2::jsonb) WHERE id=$1", [runId, JSON.stringify(result)]);
+    if (location) await hostDirectoryOperation(location, 'createFiles', { files: inputs.map(i => ({
+      relative: i.relative, sha256: i.object.sha256, bytes: i.bytes.toString('base64'),
+    })) });
+    return result;
+  });
+}
+
 export async function saveImage(pool: pg.Pool, files: FileObjects, input: Upload) {
   return saveFileVersion(pool, files, input, await inspectImage(input.bytes));
 }
@@ -483,7 +538,9 @@ async function writeAssetTags(pool: pg.Pool, projectId: string, assetId: string,
 const commentFields = 'id,number,author,text,region,resolved,created_at AS "createdAt"';
 
 export async function commentsFor(db: Executor, versionId: string) {
-  return (await db.query<Comment>(`SELECT ${commentFields} FROM comments WHERE version_id=$1 ORDER BY created_at,id`, [versionId])).rows;
+  return (await db.query<Comment>(`SELECT c.id,c.number,c.author,c.text,c.region,c.resolved,c.created_at AS "createdAt",
+    CASE WHEN n.id IS NOT NULL THEN ${noteJson} END AS visual FROM comments c LEFT JOIN visual_notes n ON n.id=c.visual_note_id
+    WHERE c.version_id=$1 ORDER BY c.created_at,c.id`, [versionId])).rows;
 }
 
 export async function addComment(pool: pg.Pool, ref: Reference, login: string, text: string, region: Region | null) {

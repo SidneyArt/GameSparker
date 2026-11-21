@@ -1,3 +1,6 @@
+import type { VisualNote } from '../shared/visual-annotations.ts';
+import { PaneDialog } from './pane-dialog.tsx';
+import { AnnotationButton, VisualNoteList, captureLayers, type AnnotationActions } from './visual-annotation.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent } from 'react';
 import type { Candidate, CandidateReference, Region, TemporaryAnnotation } from '../shared/contracts.ts';
@@ -23,12 +26,15 @@ function rectangle(start: Point, end: Point): Region {
   return { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), w: Math.abs(end.x - start.x), h: Math.abs(end.y - start.y) };
 }
 
-export function CandidatePreviewDialog({ preview, close, attach }: {
+export function CandidatePreviewDialog({ preview, close, attach, annotationActions, notes }: {
   preview: CandidatePreview;
   close(): void;
+  annotationActions?: AnnotationActions;
+  notes?: VisualNote[];
   attach?: (annotations: TemporaryAnnotation[]) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const displayed = useRef<HTMLImageElement>(null);
   const textInput = useRef<HTMLTextAreaElement>(null);
   const drag = useRef<{ pointerId: number; start: Point } | null>(null);
   const [annotations, setAnnotations] = useState(preview.annotations);
@@ -39,7 +45,6 @@ export function CandidatePreviewDialog({ preview, close, attach }: {
   const [text, setText] = useState('');
   const [imageFailed, setImageFailed] = useState(false);
 
-  useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => { if (pending) textInput.current?.focus(); }, [pending]);
 
   function start(event: PointerEvent<HTMLDivElement>) {
@@ -72,29 +77,36 @@ export function CandidatePreviewDialog({ preview, close, attach }: {
 
   const { image } = preview;
   const activeRegion = dragged ?? pending;
-  return <dialog ref={dialog} className="agent-image-dialog" aria-label="图片预览" onClose={close} onClick={event => {
+  return <PaneDialog dialogRef={dialog} className="agent-image-dialog" aria-label="图片预览" onClose={event => { if (event.target === event.currentTarget) close(); }} onClick={event => {
     if (event.target === event.currentTarget) event.currentTarget.close();
   }}>
     <div className="agent-image-content">
-      <header>
-        <span className="edge">{image.width} × {image.height} · PNG</span>
-        {attach && <button className="outline-control" aria-pressed={marking} disabled={imageFailed || Boolean(pending) || annotations.length >= maxAnnotations}
-          onClick={() => setMarking(!marking)}><Icon name="square" />{marking ? '退出框选' : '框选批注'}</button>}
-        <button className="plain-icon" aria-label="关闭图片预览" title="关闭图片预览" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
-      </header>
-      <div className="agent-image-stage checker">
+      <div className="candidate-view-stage">
+        <div className="model-viewport-actions">
+          <AnnotationButton actions={annotationActions} disabled={imageFailed} capture={() => {
+            const img = displayed.current!;
+            const rect = img.getBoundingClientRect();
+            return captureLayers(rect, [{ image: img, bounds: rect }], '会话候选图片 · ' + image.width + ' × ' + image.height, 'checker', true);
+          }} />
+          {attach && !annotationActions && <button className="plain-icon" aria-pressed={marking} disabled={imageFailed || Boolean(pending) || annotations.length >= maxAnnotations}
+            aria-label="框选批注" title="框选批注" onClick={() => setMarking(!marking)}><Icon name="square" /></button>}
+        </div>
+        <button className="plain-icon candidate-overlay-close" aria-label="关闭图片预览" title="关闭图片预览" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
+        <div className="agent-image-stage checker">
         {imageFailed ? <p role="alert">无法加载候选图片。</p> :
           <div className="candidate-image-frame" data-marking={marking} style={{ '--aspect': image.width / image.height } as CSSProperties}
             onPointerDown={start} onPointerMove={move} onPointerUp={finish}
             onPointerCancel={() => { drag.current = null; setDragged(undefined); }}>
-            <img src={image.fileUrl} alt="候选图片预览" draggable={false} onError={() => { setImageFailed(true); setMarking(false); }} />
+            <img ref={displayed} src={image.fileUrl} alt="候选图片预览" draggable={false} onError={() => { setImageFailed(true); setMarking(false); }} />
             {annotations.map(({ region }, index) => <div className="annotation" key={index} style={regionStyle(region)} aria-hidden="true">
               <span>{index + 1}</span>
             </div>)}
             {activeRegion && <div className="annotation pending" style={regionStyle(activeRegion)} aria-hidden="true" />}
           </div>}
       </div>
-      {(annotations.length > 0 || pending || marking || attach) && <div className="candidate-annotations">
+      </div><p className="candidate-view-caption">{image.width} × {image.height} · PNG</p>
+      <VisualNoteList actions={annotationActions} notes={notes} />
+      {(annotations.length > 0 || pending || marking || (attach && !annotationActions)) && <div className="candidate-annotations">
         {marking && <p className="muted" role="status">拖动鼠标或手指框选图片区域。</p>}
         {annotations.length > 0 && <ol aria-label="临时批注">
           {annotations.map((note, index) => <li key={index}>
@@ -121,5 +133,5 @@ export function CandidatePreviewDialog({ preview, close, attach }: {
         }}><Icon name="link" />引用到会话</button>}
       </div>}
     </div>
-  </dialog>;
+  </PaneDialog>;
 }

@@ -13,6 +13,7 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const maxFrame = 64 * 1024 ** 2;
 const postChunk = 128 * 1024;
 const settingsPaths = new Map([
+  ['/blender', ['GET', 'PUT']], ['/blender/check', ['POST']],
   ['/providers', ['GET', 'PUT']], ['/builtin', ['GET', 'PUT']], ['/builtin/models', ['POST']],
   ['/acp/check', ['POST']], ['/codex-login', ['GET', 'POST', 'DELETE']], ['/codex-usage', ['GET']],
 ]);
@@ -93,6 +94,9 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
         }
         await post(Buffer.from(JSON.stringify(reply) + '\n'));
         continue;
+      } else if (packet.method === 'blender' || packet.method === 'blenderList') {
+        if (!turned || selection.image || !packet.params) throw new Error('本机 Blender 请求无效。');
+        packet.params.projectDirectory = directory;
       } else if (packet.method === 'model') {
         const { op, backend, image } = packet.params ?? {};
         if (!(op === 'image' && (!selection.image || backend === selection.image) || op === 'translate' && image === true)) {
@@ -182,6 +186,12 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
   }
 
   const handlers = {
+    blenderInputs: async (projectId, path = '', offset = 0) => {
+      if (!uuid.test(projectId)) throw new Error('工程无效。');
+      const projectDirectory = await directoryFor(projectId);
+      if (!projectDirectory) throw new Error('请先在这台设备上绑定工程目录。');
+      return (await local()).request('blenderList', { projectDirectory, path, offset });
+    },
     capabilities: async () => {
       const { remoteAgentCapabilities } = await import(modules['agent-host']);
       return remoteAgentCapabilities(await (await local()).request('describe', {}), undefined, true);

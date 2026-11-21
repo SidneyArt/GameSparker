@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { agentPermissionModes, isAcpRunner, maxAgentReferenceBytes, maxAgentReferences, reasoningLevels, runnerIds, runnerPermissionModes } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
 import { AgentSettings, connectionRevision } from './agent-settings.ts';
+import { probeBlender, runBlender, listBlenderInputs } from './blender.ts';
 import { runHostModel } from './host-model-runtime.ts';
 import { describeBuiltinModels } from './agent-host.ts';
 import { checkImageWorker } from './image-task.ts';
@@ -22,7 +23,7 @@ const frameLimit = 64 * 1024 ** 2;
 const transcriptLimit = 24 * 1024 ** 2;
 const encodedImageLimit = Math.ceil(maxAgentReferenceBytes / 3) * 4;
 const requestId = z.union([z.number().int().nonnegative(), z.string().min(1).max(100)]);
-const request = z.object({ id: requestId, method: z.enum(['settings', 'describe', 'turn', 'model']), params: z.unknown().optional() });
+const request = z.object({ id: requestId, method: z.enum(['settings', 'describe', 'turn', 'model', 'blender', 'blenderList']), params: z.unknown().optional() });
 const callback = z.object({ callId: z.string().uuid(), result: z.unknown().optional(), error: z.union([
   z.string().max(1000), z.object({ message: z.string().max(1000), status: z.number().int().optional() }),
 ]).optional() });
@@ -123,7 +124,7 @@ async function serve() {
     const [builtin, probe, visionReady, imageModel, external] = await Promise.all([describeBuiltinModels(settings),
       config.codexChat ? codex.probe().catch(() => null) : null, vision ? checkModel(vision).catch(() => false) : false,
       image.url ? checkImageWorker(image.url).catch(() => null) : null, acp.capabilities(settings)]);
-    return { ...builtin, agentPermissions: !config.localOnly, disabledProviders: (['pi', 'pi-local', 'codex'] as const).filter(id => !settings.providerEnabled(id)),
+    return { ...builtin, blender: settings.blender().enabled && (await probeBlender(settings.blender())).available, agentPermissions: !config.localOnly, disabledProviders: (['pi', 'pi-local', 'codex'] as const).filter(id => !settings.providerEnabled(id)),
       codex: { available: Boolean(probe?.models.length), model: probe?.current, models: probe?.models },
       codexImage: config.codexImage, vision: { available: visionReady, model: vision?.model },
       localImage: { available: Boolean(imageModel), model: imageModel ?? undefined }, acp: external };
@@ -222,11 +223,13 @@ async function serve() {
     if (active.has(id)) return;
     if (active.size >= 12) { send({ id, error: { message: '远程 Agent 请求过多。', status: 429 } }); return; }
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(method === 'turn' || method === 'model' ? 360_000 : 45_000)]);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(method === 'turn' || method === 'model' || method === 'blender' ? 360_000 : 45_000)]);
     const next: Active = { controller };
     active.set(id, next);
     next.done = settings.load().then<unknown>(() => {
       signal.throwIfAborted();
+      if (method === 'blender') return runBlender(settings, params, signal);
+      if (method === 'blenderList') return listBlenderInputs(settings, params);
       return method === 'turn' ? turn(id, params, signal) : method === 'model' ? runHostModel(config, settings, params, signal)
         : method === 'settings' ? changeSettings(params) : describe();
     }).then(result => {

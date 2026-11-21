@@ -1,8 +1,11 @@
+import { PaneDialog } from './pane-dialog.tsx';
+import { AnnotationButton, VisualNoteList, captureLayers, viewCanvas, type AnnotationActions } from './visual-annotation.tsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import { Vector3 } from 'three';
 import type { Texture } from 'three';
+import type { VisualNote } from '../shared/visual-annotations.ts';
 import type { Version } from '../shared/contracts.ts';
 import { describeError } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
@@ -538,11 +541,12 @@ function AnimationControls({ scene }: { scene: ModelScene }) {
   </div>;
 }
 
-export default function ModelPreview({ version, versioned = true, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, onPictures, save }: {
+export default function ModelPreview({ version, versioned = true, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, onPictures, save, annotationActions }: {
   version: Version; versioned?: boolean; theme: Theme; comparing: Version | null; versions: Version[]; onCompare(version: Version): void; onExit(): void;
   inspector: HTMLElement | null; toolsVisible: boolean; showTools(): void;
   onPictures?(version: Version, views: string[]): void;
   save?(data: Blob, filename: string): Promise<void>;
+  annotationActions?: AnnotationActions;
 }) {
   const [main, setMain] = useState<ModelScene>();
   const [other, setOther] = useState<ModelScene>();
@@ -600,7 +604,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
   }, []);
   useEffect(() => {
     function escape(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || settingsOpen || !exitWindowFullscreen()) return;
+      if (event.key !== 'Escape' || settingsOpen || document.querySelector('.visual-note-dialog[open]') || !exitWindowFullscreen()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
     }
@@ -716,6 +720,61 @@ export default function ModelPreview({ version, versioned = true, theme, compari
     } catch (cause) { setError(describeError(cause)); }
   }
 
+  function captureAnnotation() {
+    if (!main || (comparing && !other)) throw new Error('请等待模型加载完成。');
+    const canvases = (comparing ? [main, other!] : [main]).map((scene, i) => {
+      const visible = scene.renderer.domElement;
+      const bounds = visible.getBoundingClientRect();
+      const image = viewCanvas(visible.width, visible.height);
+      const ctx = image.getContext('2d')!;
+      scene.copyFrame(ctx);
+      const pane = visible.parentElement!;
+      ctx.save();
+      ctx.scale(image.width / bounds.width, image.height / bounds.height);
+      const measure = pane.querySelector<SVGSVGElement>('.model-measure-lines');
+      if (measure && measure.getAttribute('visibility') !== 'hidden') {
+        const line = measure.querySelector('line')!;
+        const coord = (node: Element, name: string) => Number(node.getAttribute(name));
+        if (line.getAttribute('visibility') !== 'hidden') {
+          const style = getComputedStyle(line);
+          ctx.strokeStyle = style.stroke; ctx.lineWidth = parseFloat(style.strokeWidth);
+          ctx.beginPath(); ctx.moveTo(coord(line, 'x1'), coord(line, 'y1')); ctx.lineTo(coord(line, 'x2'), coord(line, 'y2')); ctx.stroke();
+        }
+        for (const dot of measure.querySelectorAll('circle')) {
+          const style = getComputedStyle(dot);
+          ctx.beginPath(); ctx.arc(coord(dot, 'cx'), coord(dot, 'cy'), coord(dot, 'r'), 0, Math.PI * 2);
+          ctx.fillStyle = style.fill; ctx.fill();
+          ctx.strokeStyle = style.stroke; ctx.lineWidth = parseFloat(style.strokeWidth); ctx.stroke();
+        }
+      }
+      ctx.translate(-bounds.x, -bounds.y);
+      for (const selector of ['.model-version', '.model-measure-result', '.model-topology']) {
+        const badge = pane.querySelector<HTMLElement>(selector);
+        if (!badge) continue;
+        const box = badge.getBoundingClientRect(), style = getComputedStyle(badge);
+        ctx.fillStyle = style.backgroundColor; ctx.fillRect(box.x, box.y, box.width, box.height);
+        for (const label of badge.matches('span') ? [badge] : badge.querySelectorAll<HTMLElement>('output,td,th')) {
+          const rect = label.getBoundingClientRect(), labelStyle = getComputedStyle(label);
+          ctx.font = labelStyle.font; ctx.fillStyle = labelStyle.color; ctx.textBaseline = 'middle';
+          ctx.fillText(label.textContent || '', rect.x + parseFloat(labelStyle.paddingLeft), rect.y + rect.height / 2);
+        }
+      }
+      ctx.restore();
+      const edge = bounds.width * comparisonLevel / 100;
+      return { image, bounds, alpha: i && comparisonMode === 'overlay' ? comparisonLevel / 100 : 1,
+        clip: i && comparisonMode === 'wipe' ? new DOMRect(bounds.x + edge, bounds.y, bounds.width - edge, bounds.height) : undefined };
+    });
+    const first = canvases[0].bounds, last = canvases[canvases.length - 1].bounds;
+    const area = new DOMRect(first.x, first.y, Math.max(first.right, last.right) - first.x, Math.max(first.bottom, last.bottom) - first.y);
+    const pose = main.pose();
+    const selection = new Vector3().copy(pose.direction).toArray().map(value => value.toFixed(2)).join(', ');
+    const source = [version.filename, 'V' + version.ordinal, comparing && '对比 V' + comparing.ordinal + ' · ' +
+      ({ split: '并排', wipe: '擦拭', overlay: '叠加' })[comparisonMode], isBreakdown ? breakdownPasses.map(k => passes[k]).join('/') : passes[pass],
+      projection === 'orthographic' ? '正交' : '透视', '视角 (' + selection + ')',
+      main.animationPosition && main.animationPosition.name + ' · ' + main.animationPosition.time.toFixed(3) + ' 秒'].filter(Boolean).join(' · ');
+    return captureLayers(area, canvases, source, modelBackgrounds[theme]);
+  }
+
   async function toggleFullscreen() {
     const element = viewport.current;
     if (!element || exitWindowFullscreen()) return;
@@ -772,6 +831,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
         <button ref={settingsButton} className="plain-icon" disabled={!main} aria-label="视图设置" title="视图设置"
           aria-expanded={settingsOpen} onClick={() => setSettingsOpen(open => !open)}><Icon name="settings" /></button>
         <button className="plain-icon" disabled={!main} aria-label="截图" title="截图" onClick={() => void snapshot()}><Icon name="camera" /></button>
+        <AnnotationButton actions={annotationActions} disabled={!main || Boolean(comparing && !other)} capture={captureAnnotation} />
         <button className="plain-icon" disabled={!main} aria-label="多通道效果预览" title="多通道效果预览" aria-pressed={isBreakdown}
           onClick={() => setBreakdown(active => !active)}><Icon name="channelStrips" /></button>
         <button className="plain-icon" disabled={!main} aria-label="两点测量" title="两点测量" aria-pressed={measuring}
@@ -865,4 +925,18 @@ export default function ModelPreview({ version, versioned = true, theme, compari
         <div className="model-settings" hidden={section !== 'tools'}><ModelInspectionTools key={version.id} scene={main} version={version} snapshot={snapshot} /></div>
     </div>, inspector)}
   </div>;
+}
+
+export function ModelCandidatePreviewDialog({ version, theme, close, annotationActions, notes }: {
+  version: Version; theme: Theme; close(): void; annotationActions?: AnnotationActions; notes?: VisualNote[];
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  return <PaneDialog dialogRef={dialog} className="model-candidate-dialog" aria-label="模型候选预览" onClose={event => {
+    if (event.target === event.currentTarget) close();
+  }}>
+    <header><strong>{version.filename}</strong><button type="button" className="plain-icon" aria-label="关闭模型预览" onClick={() => dialog.current?.close()}><Icon name="close" /></button></header>
+    <ModelPreview key={version.id} version={version} versioned={false} theme={theme} comparing={null} versions={[version]}
+      onCompare={() => {}} onExit={() => {}} inspector={null} toolsVisible={false} showTools={() => {}} annotationActions={annotationActions} />
+    <VisualNoteList actions={annotationActions} notes={notes} />
+  </PaneDialog>;
 }

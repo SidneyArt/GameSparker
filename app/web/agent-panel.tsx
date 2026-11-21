@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
-import type { ReactNode, Ref } from 'react';
+import type { Ref } from 'react';
 import { acpRunners, iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
 import type { AgentApproval, AgentPermissionMode, AgentProgress, AgentRun, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
@@ -13,6 +13,10 @@ import { notifyRun, stopBackgroundCheck, watchBackgroundRun } from './notificati
 import { Brand } from './brand.tsx';
 import { CandidatePreviewDialog } from './candidate-preview.tsx';
 import type { CandidatePreview } from './candidate-preview.tsx';
+import type { VisualNote } from '../shared/visual-annotations.ts';
+import { annotationFile, annotationPrompt, useCandidateAnnotations } from './annotation-bindings.tsx';
+import { BlenderInputPicker } from './blender-input-picker.tsx';
+import type { Theme } from './desktop.ts';
 import { ComposerMenu } from './composer-menu.tsx';
 import { desktop } from './desktop.ts';
 import { QuoteChip, QuoteSelection, SentConversationQuotes } from './conversation-quotes.tsx';
@@ -23,11 +27,13 @@ import { AgentProviderLogo } from './agent-provider-logo.tsx';
 import './agent-panel.css';
 
 const AgentMarkdown = lazy(() => import('./agent-markdown.tsx'));
+const ModelCandidateDialog = lazy(() => import('./model-preview.tsx').then(module => ({ default: module.ModelCandidatePreviewDialog })));
+type ModelPair = { glb: Reference; blend: Reference };
 
 export interface ComposerReference extends Reference { name: string; version: Version; count: number }
 export interface ComposerReferenceLimits { total: number; images: number; imagesOnly?: boolean }
 export interface ComposerSuggestion { id: string; text?: string; templateMode?: ImageTask['mode'] }
-export interface ComposerAttachments { add(files: File[]): boolean }
+export interface ComposerAttachments { add(files: File[], context?: string): boolean }
 
 interface Props {
   project: Project;
@@ -44,6 +50,8 @@ interface Props {
   onPreviewGame(game: { filename: string; previewUrl: string }): void;
   onBrowserRun?(run: AgentRun, key: string): void;
   saveFile(mutate: () => Promise<Reference>): Promise<Reference>;
+  saveModelPair(intent: import('../shared/contracts.ts').BlenderSaveIntent, mutate: () => Promise<ModelPair>): Promise<ModelPair>;
+  theme: Theme;
   onWorkspaceAction(action: WorkspaceAction): void;
   syncAssets?(): Promise<unknown>;
   folder: string;
@@ -53,7 +61,6 @@ interface Props {
   history: boolean;
   setHistory(open: boolean): void;
   hidden: boolean;
-  resizer?: ReactNode;
   readOnly?: boolean;
   trial?: boolean;
   showCodexQuota?: boolean;
@@ -153,7 +160,7 @@ function updateSource(run: AgentRun, versioned: boolean) {
 }
 
 export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, suggestion, attachmentRef, onDropReferences,
-  history, setHistory, hidden, resizer, readOnly, trial, showCodexQuota }: Props) {
+  history, setHistory, hidden, readOnly, trial, showCodexQuota, theme, saveModelPair }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
   const [runner, setRunner] = useState(defaultRunner);
@@ -180,6 +187,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const [historyQuery, setHistoryQuery] = useState('');
   const [jumpVisible, setJumpVisible] = useState(false);
   const [imagePreview, setImagePreview] = useState<CandidatePreview>();
+  const [modelRunId,setModelRunId] = useState<string>();
+  const [pickingModel,setPickingModel] = useState(false);
+  const [saveModelName,setSaveModelName] = useState<{ id: string; name: string }>();
   const [candidateDraft, setCandidateDraft] = useState<CandidatePreview>();
   const messages = useRef<HTMLDivElement>(null);
   const messageRows = useRef<HTMLDivElement>(null);
@@ -196,6 +206,19 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const applied = useRef<{ runId: string; count: number } | undefined>(undefined);
   workspaceAction.current = onWorkspaceAction;
   const endpoint = `/projects/${project.id}`;
+  const modelRun = runs.find(item => item.id === modelRunId);
+  const model = modelRun?.blenderModel;
+  const noteTarget = imagePreview ? { id: imagePreview.runId, kind: 'image' } : modelRun ? { id: modelRun.id, kind: 'model' } : undefined;
+  const candidateNotes = useCandidateAnnotations(noteTarget && `${endpoint}/runs/${noteTarget.id}/${noteTarget.kind}/visual-notes`,
+    note => attachNote(note),setError);
+
+  async function attachNote(note: VisualNote) {
+    const file = await annotationFile(note);
+    const target = noteTarget && (noteTarget.kind === 'model' ? 'Blender 模型候选 ' : '图片候选 ') + noteTarget.id;
+    if (!addWithContext([file],annotationPrompt(note,target))) throw new Error('当前会话无法添加批注，请检查附件数量及大小。');
+    setImagePreview(undefined); setModelRunId(undefined);
+    requestAnimationFrame(() => composerInput.current?.focus());
+  }
   const versioned = projectUsesVersions(project);
   const onDesktop = !trial && projectRunsOnDesktop(project);
   const sshHost = !trial && project.location?.host.kind === 'ssh' ? project.location.host.destination : undefined;
@@ -570,7 +593,17 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     return true;
   }
 
-  useImperativeHandle(attachmentRef, () => ({ add: files => addAttachments(files, true) }));
+  function addWithContext(files: File[], context?: string) {
+    if (!canAttach) return false;
+    const images = context && imageLimit === 0 ? files.filter(file => !isAttachmentImage(file)) : files;
+    if (context && draft.length + 1 + context.length > 8000) {
+      return addAttachments([...images, new File([context], '画面批注.txt', { type: 'text/plain' })], true);
+    }
+    if (images.length && !addAttachments(images,true)) return false;
+    if (context) setDraft(current => [current,context].filter(Boolean).join('\n'));
+    return Boolean(context || images.length);
+  }
+  useImperativeHandle(attachmentRef, () => ({ add: addWithContext }));
 
   function addAttachments(files: File[], allOrNothing = false) {
     if (!canAttach) return false;
@@ -624,6 +657,18 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
 
   function showImage(preview: CandidatePreview) {
     setImagePreview(candidateDraft?.runId === preview.runId ? candidateDraft : preview);
+  }
+  async function saveBlender(run: AgentRun, basename: string) {
+    if (busy || !run.blenderModel || !basename.trim()) return;
+    setBusy(true); setError('');
+    try {
+      const saved = await saveModelPair({ runId: run.id, folder, basename: basename.trim(), sha256: run.blenderModel.sha256,
+        blendSha256: run.blenderModel.blendSha256 }, () => api<ModelPair>(`${endpoint}/runs/${run.id}/blender-model/save`,
+        json('POST',{ folder,basename: basename.trim() })));
+      setRuns(rows => rows.map(item => item.id === run.id && item.blenderModel ? { ...item,blenderModel: { ...item.blenderModel,saved } } : item));
+      setSaveModelName(undefined); onSaved(saved.glb);
+    } catch (cause) { setError(describeError(cause)); }
+    finally { setBusy(false); }
   }
   function editPrompt(run: AgentRun) {
     cancelRunJump();
@@ -824,6 +869,18 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
                   <button key={ref.versionId} disabled={busy} onClick={() => void saveGame(run, { assetId: ref.assetId, versionId: ref.versionId })}>更新 {ref.version.filename}</button>)}</>}
             </div>
           </section>}
+          {run.blenderModel && <section className="agent-game-card" aria-label="Blender 模型候选">
+            <strong><Icon name="box" />{run.blenderModel.filename}</strong>
+            <div className="row"><button type="button" onClick={() => setModelRunId(run.id)}>预览与批注</button>
+              {run.blenderModel.saved ? <button type="button" onClick={() => onInspect(run.blenderModel!.saved!.glb)}>查看已保存模型</button>
+                : writable && <button type="button" onClick={() => setSaveModelName({ id: run.id,name: run.blenderModel!.filename.replace(/\.glb$/i,'') })}>保存到工程</button>}</div>
+            {saveModelName?.id === run.id && <form onSubmit={event => { event.preventDefault(); void saveBlender(run,saveModelName.name); }}>
+              <label className="field">模型文件名<input autoFocus value={saveModelName.name} maxLength={96}
+                onChange={event => setSaveModelName({ id: run.id,name: event.target.value })} /></label>
+              <small>{[folder,saveModelName.name].filter(Boolean).join('/')}（.blend / .glb）</small>
+              <div className="row"><button disabled={busy || !saveModelName.name.trim()}>保存两个文件</button>
+              <button type="button" disabled={busy} onClick={() => setSaveModelName(undefined)}>取消</button></div></form>}
+          </section>}
           {run.candidate && <div className="candidate">
             <div className="agent-candidate-heading"><strong>候选图</strong>
               {run.imageGeneration && <a className="edge" href={run.imageGeneration.original.fileUrl} target="_blank" rel="noreferrer">模型原图</a>}
@@ -936,10 +993,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
             detail: selected?.name ?? '先在资源库选中一个素材',
             disabled: !selected || referenceCount >= referenceLimit || (referencesForEditing && !selectedImage) || (selectedImage && imageCount >= imageLimit) },
           { value: 'attachment', label: '添加外部文件', icon: 'document', disabled: referenceCount >= referenceLimit },
+          ...(!imageTask && project.location && !trial ? [{ value: 'blender-input',label: '选择 Blender 工程文件',icon: 'box' as const }] : []),
           ...(!imageTask ? [{ value: 'template', label: '从模板创作', icon: 'spark' as const, detail: iconTemplate.name, disabled: Boolean(activeId) }] : []),
         ]} onPick={action => {
           if (action === 'reference' && selected) onReference(selected);
           if (action === 'attachment') attachmentPicker.current?.click();
+          if (action === 'blender-input') setPickingModel(true);
           if (action === 'template') openTemplate(hasOneImage ? 'edit' : 'generate');
         }} />}
         <input type="file" ref={attachmentPicker} hidden multiple onChange={event => {
@@ -1022,12 +1081,21 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         codexUsagePath={runtimePrefix + '/agent-settings/codex-usage'} />
     </div>}
     </div>
+    {pickingModel && <BlenderInputPicker project={project} close={() => setPickingModel(false)} choose={path => {
+      setDraft(current => [current,'Blender 工程文件：' + JSON.stringify(path)].filter(Boolean).join('\n'));
+      setPickingModel(false); requestAnimationFrame(() => composerInput.current?.focus());
+    }} />}
+    {model && modelRun && <Suspense fallback={<small role="status">正在打开 3D 预览…</small>}><ModelCandidateDialog theme={theme}
+      close={() => setModelRunId(undefined)} notes={candidateNotes?.notes} annotationActions={writable && !conversation?.archived ? candidateNotes : undefined}
+      version={{ id: modelRun.id, ordinal: 1,baseId: null,state: 'draft',filename: model.filename,mime: 'model/gltf-binary',
+        width: 0,height: 0,alpha: false,bytes: model.bytes,sha256: model.sha256,author: 'Blender',note: '',createdAt: modelRun.createdAt,
+        fileUrl: `/api${endpoint}/runs/${modelRun.id}/blender-model/glb` }} /></Suspense>}
     {imagePreview && <CandidatePreviewDialog preview={imagePreview} close={() => setImagePreview(undefined)}
+      notes={candidateNotes?.notes} annotationActions={writable && !conversation?.archived ? candidateNotes : undefined}
       attach={writable && !conversation?.archived ? annotations => {
         setCandidateDraft({ ...imagePreview, annotations });
         setImageTask(task => task?.mode === 'generate' ? { ...task, mode: 'edit' } : task);
         requestAnimationFrame(() => composerInput.current?.focus());
       } : undefined} />}
-    {resizer}
   </aside>;
 }

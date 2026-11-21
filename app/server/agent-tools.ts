@@ -1,3 +1,4 @@
+import { blenderListSchema, blenderToolSchema, type BlenderToolInput } from './blender.ts';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type pg from 'pg';
@@ -46,6 +47,10 @@ const canEmbed = (mime: string) => imageMimes.includes(mime) || mediaKind(mime) 
 export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: string, login: string, stage: AgentStage,
   signal: AbortSignal, canGenerate: boolean, versioned: boolean, readPreviousGame: (offset: number) => Promise<unknown>, options: {
     browser?: { run(command: BrowserCommand): Promise<ToolResult>; game(): Promise<BrowserDocument> };
+    blender?: {
+      list?(input: Static<typeof blenderListSchema>): Promise<unknown>;
+      build(input: BlenderToolInput, source?: { filename: string; data: string }): Promise<unknown>;
+    };
     runId?: string;
     writeDesktop?: Upload['writeDesktop'];
   } = {}): Tool[] {
@@ -204,6 +209,21 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
         return { value, terminate: value.matched };
       }),
   ];
+  const blender = options.blender;
+  if (blender) {
+    if (blender.list) tools.push(tool('list_model_files', '查看工程建模文件', 'List ordinary files and directories on the project host for Blender import, including unindexed inputs. Use offset for more entries.',
+      blenderListSchema, async input => ({ value: await blender.list!(input) })));
+    tools.push(tool('blender_model', '用 Blender 建模', 'Create or revise a 3D scene in Blender; produces a GLB preview and editable .blend candidate. Supply a .glb filename. Start empty or choose exactly one source: projectPath (preserves neighboring textures), versionId (library or attachment), previous:true (latest draft), or previousRunId (specific conversation draft). Operations run in order. Use named primitives or mesh vertices/faces, or modify/duplicate/delete an existing object by target name. Transforms are absolute, XYZ Euler rotation in degrees, color is linear RGB 0..1. Empty operations imports/inspects the scene; result lists node names for subsequent edits.',
+      blenderToolSchema, async input => {
+        if ([input.projectPath, input.versionId, input.previous, input.previousRunId].filter(Boolean).length > 1) throw new AppError(400, '请选择一个建模来源。');
+        let source: { filename: string; data: string } | undefined;
+        if (input.versionId) {
+          const ref = await pinAsset(input.versionId);
+          source = { filename: ref.version.filename, data: (await stage.source(input.versionId)).toString('base64') };
+        }
+        return { value: await blender.build(input, source) };
+      }));
+  }
   if (browser) {
     const ref = Type.String({ pattern: '^e[1-9][0-9]{0,2}$' });
     const coordinate = Type.Integer({ minimum: 0, maximum: 8192 });

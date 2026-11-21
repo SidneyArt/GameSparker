@@ -56,3 +56,36 @@ test('browser screenshot export waits for the native PNG clipboard write', async
   written.resolve();
   assert.equal(await result, true);
 });
+
+test('two native panes keep independent surfaces, focus events and visibility', async () => {
+  const handlers = new Map(), views = [], events = [];
+  const appContents = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false, send: (_channel, event) => events.push(event), getZoomFactor: () => 1,
+  });
+  const window = Object.assign(new EventEmitter(), { webContents: appContents, getContentSize: () => [1000, 700],
+    contentView: { addChildView: view => views.push(view) } });
+  class WebContentsView {
+    webContents = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false, getTitle: () => '', isLoadingMainFrame: () => false, loadURL: async () => {},
+      navigationHistory: { canGoBack: () => false, canGoForward: () => false }, setWindowOpenHandler() {},
+    });
+    setVisible(value) { this.visible = value; }
+    setBounds(value) { this.bounds = value; }
+  }
+  const electron = { WebContentsView, ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
+    session: { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, protocol: { handle() {} } }) } };
+  registerBrowserTabs({ electron, window, workspace: new URL('http://localhost:8780'), workspaceKey: 'dual', fromWorkspace: () => true });
+  const navigate = handlers.get('desktop:browser:navigate'), surface = handlers.get('desktop:browser:surface');
+  const ids = ['71da4849-df76-4bd3-bd8a-faa2608bb59c', 'a6f5be72-fb41-4030-bd32-6df76e815af5'];
+  ids.forEach((id, i) => {
+    navigate({}, id, { kind: 'url', url: 'https://example.org/' + i });
+    surface({}, id, { bounds: { x: i * 500, y: 35, width: 500, height: 600 } });
+  });
+  assert.deepEqual(views.map(view => view.visible), [true, true]);
+  assert.deepEqual(views.map(view => view.bounds.x), [0, 500]);
+  views[0].webContents.emit('focus');
+  assert.deepEqual(events.at(-1), { id: ids[0], type: 'activate' });
+  surface({}, ids[0], null);
+  assert.deepEqual(views.map(view => view.visible), [false, true]);
+  await assert.rejects(async () => handlers.get('desktop:browser:capture')({}, ids[0]), /当前浏览器页/);
+});

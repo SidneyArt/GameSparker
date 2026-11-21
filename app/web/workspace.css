@@ -1,5 +1,5 @@
 /* Workspace geometry follows prototype/GameSparker-ui.html. */
-@property --agent-grid-width { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --left-pane { syntax: '<length>'; inherits: false; initial-value: 320px; }
 @property --directory-grid-width { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --detail-grid-width { syntax: '<length>'; inherits: false; initial-value: 0px; }
 :is(.workspace, .settings-screen) {
@@ -22,25 +22,22 @@
   --rail-width: 52px;
   --status-height: 28px;
   --directory-width: 188px;
-  --agent-track: 0px;
   --detail-track: 0px;
   --directory-track: 0px;
   --panel-resizer-width: 8px;
   --gutter: clamp(10px, .9vw, 18px);
   --motion: 220ms cubic-bezier(.2, .7, .2, 1);
-  --agent-grid-width: var(--agent-track);
   display: grid;
   position: relative;
   height: 100dvh;
   overflow: hidden;
   overflow: clip;
-  grid-template-columns: var(--rail-width) var(--agent-grid-width) minmax(0, 1fr);
+  grid-template-columns: var(--rail-width) var(--left-pane) minmax(0, 1fr);
   grid-template-rows: var(--topbar-height) minmax(0, 1fr) var(--status-height);
   background: var(--base);
   color: var(--text);
   font-size: 13px;
 }
-.workspace.agent-docked { --agent-track: var(--agent-panel); }
 .workspace.library-open { --directory-track: var(--directory-rail-width); }
 .workspace.directory-docked { --directory-track: var(--directory-width); }
 .workspace.details-docked { --detail-track: var(--detail-panel); }
@@ -189,7 +186,7 @@
   app-region: drag;
   padding-right: var(--caption-width);
 }
-:root[data-desktop] .agent-docked .agent-session-heading { app-region: drag; }
+:root[data-desktop] .split-workspace:not(.single-pane) .pane-tabbar[data-side='left'] { padding-right: 0; }
 :root[data-desktop] :is(.topbar, .agent-session-heading, .settings-bar) :is(button, .search-tools, [popover]) { app-region: no-drag; }
 
 .studio-workspace {
@@ -214,10 +211,7 @@
 /* This frame-local width belongs only to the grid, so moving a divider does not
    invalidate inherited styles throughout the asset library. */
 @property --live-panel-width { syntax: '<length>'; inherits: false; initial-value: 0px; }
-.workspace.sizing-agent {
-  --agent-grid-width: var(--live-panel-width);
-}
-.sizing-agent .assistant-panel { width: 100%; }
+.workspace.sizing-panes { grid-template-columns: var(--rail-width) var(--live-panel-width) minmax(0, 1fr); }
 .studio-workspace.sizing-directory {
   --directory-grid-width: var(--live-panel-width);
 }
@@ -227,14 +221,14 @@
 .studio-workspace.sizing-directory > .directory { grid-area: 1 / 1 / 2 / 2; width: 100%; }
 .sizing-details > .inspector { grid-area: 1 / 3 / 2 / 4; width: 100%; }
 .panel-resizer { position: absolute; top: 0; bottom: 0; width: var(--panel-resizer-width); cursor: col-resize; touch-action: none; user-select: none; z-index: 2; }
-.resizer-agent, .resizer-directory { right: 0; }
+.resizer-directory { right: 0; }
 .resizer-details { left: 0; }
 .panel-resizer::after { content: ''; position: absolute; inset: 0 2px; transition: background 120ms; }
 .panel-resizer:is(:hover, :focus-visible)::after { background: #7ca7e6; }
 .resizer-details::before { content: ''; position: absolute; top: calc(50% - 9px); left: 0; width: 3px; height: 18px; border-radius: 2px; background: #687180; }
 .workspace-backdrop {
   position: absolute;
-  inset: var(--topbar-height) 0 var(--status-height) var(--rail-width);
+  inset: 0;
   z-index: 5;
   width: auto;
   min-height: 0;
@@ -249,19 +243,15 @@
 
 .assistant-panel, .directory, .inspector, .workspace-main { min-width: 0; min-height: 0; }
 .assistant-panel {
-  grid-column: 2;
-  grid-row: 1 / 3;
   position: relative;
-  width: var(--agent-panel);
-  z-index: 9;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   background: #272a2f;
-  border-right: 1px solid #444950;
   color: #e1e4e8;
   visibility: hidden;
 }
 .agent-visible .assistant-panel { visibility: visible; }
-.agent-docked .assistant-panel { padding-inline-end: var(--panel-resizer-width); }
 .agent-panel-body {
   container-type: inline-size;
   display: flex;
@@ -1234,17 +1224,15 @@
 }
 @keyframes tip-in { from { opacity: .35; } to { opacity: 1; } }
 .preview-foot { display: flex; align-items: center; justify-content: center; flex: none; gap: 13px; min-height: 38px; color: var(--muted); background: var(--panel); font-size: 12px; }
-.compare-tools { flex-wrap: wrap; }
-.compare-tools select { min-width: 92px; margin-left: 0; }
-.compare-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-left: auto; }
-.comparison-opacity { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 3px 12px; color: var(--muted); font-size: 12px; }
-.comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1; align-items: stretch; min-height: 0; }
-.comparison figure { display: grid; grid-template-rows: auto minmax(0, 1fr); place-items: center; gap: 7px; min-width: 0; min-height: 0; margin: 0; padding: 12px; border: 1px solid var(--line); }
+.comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1; position: relative; overflow: hidden;
+  align-items: stretch; min-width: 0; min-height: 0; background: var(--panel, #292c30); }
+.comparison figure { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; margin: 0; padding: 12px; }
 .comparison img { min-height: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .comparison.overlay { grid-template-columns: 1fr; }
 .comparison.overlay figure { grid-area: 1 / 1; }
-.comparison.overlay figure:first-child figcaption { justify-self: start; }
-.comparison.overlay figure:last-child figcaption { justify-self: end; }
+.comparison[data-mode='wipe'] figure:first-child { clip-path: inset(0 calc(100% - var(--compare-level)) 0 0); }
+.comparison[data-mode='wipe'] figure:nth-child(2) { clip-path: inset(0 0 0 var(--compare-level)); }
+.image-compare-foot { flex-wrap: wrap; padding: 3px 8px; }
 
 :is(.thumbnail, .detail-preview, .table-thumb, .version-item) img.model-thumbnail { image-rendering: auto; }
 .main-alert, .tour { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 7px; padding: 5px var(--gutter); border-bottom: 1px solid var(--line); background: #28323f; white-space: pre-line; }
@@ -1283,16 +1271,6 @@
   .asset-table { --list-columns: 40% repeat(3, minmax(0, 1fr)); }
   .asset-table :is(th, td):nth-child(5) { display: none; }
 }
-@media (max-width: 1100px) {
-  .assistant-panel {
-    position: absolute;
-    grid-area: auto;
-    inset: var(--topbar-height) auto var(--status-height) var(--rail-width);
-    z-index: 7;
-    width: min(360px, calc(100vw - var(--rail-width) - 14px));
-    box-shadow: 14px 0 28px #0005;
-  }
-}
 @media (max-width: 760px) {
   .workspace { --rail-width: 44px; }
   .inspector { width: min(320px, calc(100% - 12px)); }
@@ -1324,6 +1302,34 @@
 }
 
 .studio-workspace > .host-empty { grid-area: 1 / 1 / 2 / -1; }
+.split-workspace > [data-side='left'] { grid-column: 2; }
+.split-workspace > [data-side='right'] { grid-column: 3; }
+.split-workspace > [data-side][hidden] { display: none; }
+.pane-content { grid-row: 2; display: flex; flex-direction: column; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.pane-content.studio-workspace { display: grid; }
+.split-workspace .resizer-panes {
+  position: relative; grid-area: 1 / 2 / 3 / 3; justify-self: end; margin-right: -4px; z-index: 12;
+  background: linear-gradient(to right, transparent 3px, var(--line) 3px 4px, transparent 4px);
+}
+.split-workspace .empty-pane { align-items: center; justify-content: center; }
+.empty-pane .brand { display: grid; justify-items: center; gap: 7px; color: var(--muted); }
+.empty-pane .brand svg { width: 44px; height: 44px; }
+.pane-version { container-type: inline-size; }
+.pane-tabbar { align-items: center; }
+.pane-tabbar .workspace-tab-area { align-self: stretch; position: relative; }
+.pane-tabbar .workspace-tab { position: relative; app-region: no-drag; }
+.workspace-tab[data-insert]::before, .workspace-tab-area[data-drop-end]::after {
+  content: ''; position: absolute; inset: 4px auto 4px -2px; width: 2px; background: var(--blue); pointer-events: none;
+}
+.workspace-tab-area[data-drop-end]::after { inset: 5px 0 5px auto; }
+.pane-switch { display: flex; align-items: center; gap: 4px; padding-inline: 5px; flex: none; font-size: 12px; }
+.split-workspace.single-pane { grid-template-columns: var(--rail-width) minmax(0, 1fr); }
+.split-workspace.single-pane > [data-side] { grid-column: 2; }
+@container (max-width: 580px) {
+  .pane-tabbar .workspace-tabs .search-tools { flex-basis: min(180px, 38cqi); }
+  .pane-tabbar .workspace-tabs { padding-right: 3px; }
+  .pane-tabbar .workspace-tab button:first-child { max-width: 105px; }
+}
 .host-empty {
   flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 8px; padding: 24px; color: var(--muted); text-align: center; overflow: auto;
