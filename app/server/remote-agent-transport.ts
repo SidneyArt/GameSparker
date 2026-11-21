@@ -5,7 +5,7 @@ import { isIP } from 'node:net';
 import type { Readable, Writable } from 'node:stream';
 import { AppError } from './config.ts';
 
-export type AgentHostMethod = 'settings' | 'describe' | 'turn' | 'model';
+export type AgentHostMethod = 'settings' | 'describe' | 'turn' | 'model' | 'writeAsset';
 type TransportEvent = 'text' | 'tool' | 'thread';
 type TransportCall = 'tool' | 'validation' | 'candidate' | 'approval';
 type Launch = (args: string[]) => ChildProcessWithoutNullStreams;

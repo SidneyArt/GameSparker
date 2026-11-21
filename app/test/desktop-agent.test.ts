@@ -9,7 +9,7 @@ test('a local turn receives streamed replies and callbacks only through its own 
   t.after(() => agents.stop());
   const scope = { projectId: 'local-project', login: 'owner' };
   const key = 'key-from-client';
-  const channel = agents.open('run', scope, key, 'device-id');
+  const channel = agents.open('run', scope, key, 'device-id', true);
   assert.throws(() => agents.get('run', scope, 'wrong key'), /桌面客户端/);
   assert.throws(() => agents.get('run', { ...scope, login: 'someone-else' }, key), /桌面客户端/);
   assert.throws(() => agents.get('run', { ...scope, projectId: 'other-project' }, key), /桌面客户端/);
@@ -35,13 +35,23 @@ test('a local turn receives streamed replies and callbacks only through its own 
   const stream: unknown[] = [];
   const result = channel.request(destination, 'turn', { runner: 'deepseek-harness' }, {
     onEvent: (_event, value) => { stream.push(value); },
-    onCall: async (call, name) => { assert.equal(call, 'tool'); assert.equal(name, 'find_assets'); return 'fixture asset'; },
+    onCall: async (call, name) => {
+      assert.equal(call, 'tool');
+      assert.equal(name, 'save_asset_edit');
+      await channel.writeAsset('docs/notes.md', 'a'.repeat(64), 'b'.repeat(64), Buffer.from('updated'), AbortSignal.timeout(5000));
+      return 'fixture asset saved';
+    },
   });
   const turn = await nextPacket();
   assert.equal(turn.method, 'turn');
   reply({ requestId: turn.id, event: 'text', value: 'Windows' });
-  reply({ requestId: turn.id, call: 'tool', name: 'find_assets', callId: 'tool-1' });
-  assert.deepEqual(await nextPacket(), { callId: 'tool-1', result: 'fixture asset' });
+  reply({ requestId: turn.id, call: 'tool', name: 'save_asset_edit', callId: 'tool-1' });
+  const write = await nextPacket();
+  assert.equal(write.method, 'writeAsset');
+  assert.equal(write.params.relative, 'docs/notes.md');
+  assert.equal(Buffer.from(write.params.data, 'base64').toString(), 'updated');
+  reply({ id: write.id, result: null });
+  assert.deepEqual(await nextPacket(), { callId: 'tool-1', result: 'fixture asset saved' });
   reply({ requestId: turn.id, event: 'text', value: ' project' });
   reply({ id: turn.id, result: { model: 'DeepSeek Flash' } });
   assert.deepEqual(await result, { model: 'DeepSeek Flash' });

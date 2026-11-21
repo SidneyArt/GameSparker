@@ -163,13 +163,13 @@ export async function versionsFor(db: Executor, projectId: string, assetId: stri
   return rows.map(row => toVersion(projectId, row));
 }
 
-export async function loadVersion(db: Executor, projectId: string, reference: Reference) {
+export async function loadVersion(db: Executor, projectId: string, reference: { versionId: string; assetId?: string }) {
   const row = (await db.query<VersionRow & { name: string; hostBacked: boolean }>(`${selectVersion.replace('SELECT v.id', `SELECT a.name,
     EXISTS(SELECT 1 FROM projects p WHERE p.id=a.project_id AND p.location->'host'->>'kind'='ssh') AS "hostBacked",v.id`)}
-    WHERE a.project_id=$1 AND a.id=$2 AND v.id=$3`, [projectId, reference.assetId, reference.versionId])).rows[0];
+    WHERE a.project_id=$1 AND ($2::uuid IS NULL OR a.id=$2) AND v.id=$3`, [projectId, reference.assetId ?? null, reference.versionId])).rows[0];
   if (!row) throw new AppError(404, '找不到该素材版本。');
   const { name, hostBacked, ...fields } = row;
-  return { name, hostBacked, version: toVersion(projectId, fields) };
+  return { assetId: fields.assetId, name, hostBacked, version: toVersion(projectId, fields) };
 }
 
 type AssetRow = Omit<Asset, 'latest' | 'tags'> & { latestId: string };
@@ -310,9 +310,11 @@ export interface Upload {
   bytes: Buffer;
   autoTag?: boolean;
   preservePath?: boolean;
+  preserveFormat?: boolean;
   base?: Reference;
   note?: string;
   provenance?: Record<string, string>;
+  writeDesktop?: (relative: string, digest: string, previous: string, bytes: Buffer) => Promise<void>;
 }
 
 export async function saveImage(pool: pg.Pool, files: FileObjects, input: Upload) {
@@ -374,8 +376,10 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
         if (!current) throw new AppError(404, '找不到该素材。');
         if (base.versionId !== current.id) throw new AppError(409, '素材已有更新，请重新打开文件后再保存。');
         if (mediaKind(current.mime) !== mediaKind(object.mime)) throw new AppError(422, '更新文件必须与原素材类型一致。');
-        if (directoryFile) {
-          if (current.mime !== object.mime) throw new AppError(422, '写回主机文件时必须保留原文件格式。');
+        if ((directoryFile || input.preserveFormat) && current.mime !== object.mime) {
+          throw new AppError(422, '更新素材时必须保留原文件格式。');
+        }
+        if (directoryFile || input.writeDesktop) {
           if (current.host_missing && !absent) throw new AppError(409, '主机上的原文件已移除，请刷新目录。');
           relative = current.relative;
           previous = current.host_missing ? null : current.sha256;
@@ -402,6 +406,9 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
       if (location) {
         await db.query('UPDATE assets SET host_path=$2,host_missing=false WHERE id=$1', [ref.assetId, relative]);
         await hostDirectoryOperation(location, 'save', { relative, sha256: object.sha256, previousSha256: previous, bytes: input.bytes });
+      } else if (input.writeDesktop) {
+        if (!previous) throw new AppError(409, '找不到本机原文件。');
+        await input.writeDesktop(relative, object.sha256, previous, input.bytes);
       }
     } else if (location) {
       // A stale catalog entry cannot make an upload succeed when the source file has changed.

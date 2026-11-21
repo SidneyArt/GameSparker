@@ -23,7 +23,7 @@ test('the game tool stages playable UTF-8 HTML and keeps the resource in its tur
   t.after(() => rm(root, { recursive: true, force: true }));
   const stage = new AgentStage(root, []);
   const owner = { query: async () => ({ rows: [{ role: 'owner' }] }) } as unknown as pg.Pool;
-  const tools = workspaceTools(owner, randomUUID(), 'tester', stage, AbortSignal.timeout(5000), false, false, async () => ({ found: false }));
+  const tools = workspaceTools(owner, new FileObjects(root), randomUUID(), 'tester', stage, AbortSignal.timeout(5000), false, false, async () => ({ found: false }));
   const create = tools.find(tool => tool.name === 'create_html_game')!;
   const html = '<!doctype html><html lang="zh"><title>计数游戏</title><button onclick="this.textContent=Number(this.textContent)+1">0</button></html>';
   await create.execute({ filename: '点击.html', html });
@@ -36,6 +36,40 @@ test('the game tool stages playable UTF-8 HTML and keeps the resource in its tur
   await assert.rejects(create.execute({ filename: '../outside.html', html }), /文件名/);
   await assert.rejects(create.execute({ filename: 'broken.html', html: 'plain text' }), /HTML 文档/);
   await assert.rejects(inspectMedia(Buffer.from([0xff]), 'broken.html'), /检查格式/);
+});
+
+test('Agent tools read and embed a project asset without attaching it or opening the asset panel', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'gamesparker-agent-library-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const files = new FileObjects(root);
+  const png = await image();
+  const object = await inspectImage(png);
+  await files.write(object, png);
+  const projectId = randomUUID(), assetId = randomUUID(), versionId = randomUUID();
+  const row = { ...object, assetId, id: versionId, name: '营火', filename: 'ember_loop.png', ordinal: 1 };
+  const db = { query: async (sql: string, args: unknown[]) => {
+    if (sql.includes('m.login=$2')) return { rows: [{ role: 'owner' }] };
+    if (sql.includes('FROM comments')) return { rows: [] };
+    assert.match(sql, /a.project_id=\$1/);
+    return { rows: args[0] === projectId && (!args[1] || args[1] === assetId) && args[2] === versionId ? [row] : [] };
+  } } as unknown as pg.Pool;
+  const stage = new AgentStage(root, []);
+  const tools = workspaceTools(db, files, projectId, 'tester', stage, AbortSignal.timeout(5000), false, false, async () => ({ found: false }));
+  const call = (name: string, input: unknown) => tools.find(tool => tool.name === name)!.execute(input);
+  assert.deepEqual((await call('read_attachment', { versionId })).value, {
+    encoding: 'base64', offset: 0, data: png.toString('base64'), nextOffset: undefined,
+  });
+  const result = await call('open_asset', { assetId, versionId });
+  assert.equal(result.action, undefined);
+  assert.equal(result.image?.mimeType, 'image/jpeg');
+  assert.equal((result.value as { sha256: string }).sha256, object.sha256);
+  assert.deepEqual(await stage.images(), []);
+  await assert.rejects(call('open_asset', { assetId: randomUUID(), versionId }), /找不到/);
+  await assert.rejects(call('read_attachment', { versionId: randomUUID() }), /找不到/);
+  await call('create_html_game', { filename: 'game.html', html: '<html><img src="{{asset:' + versionId + '}}"></html>' });
+  assert.match(await readFile(join(root, 'game.html'), 'utf8'), /src="data:image\/png;base64,/);
+  await stage.releaseLibraryAssets();
+  await assert.rejects(readFile(join(root, 'source-' + versionId)), { code: 'ENOENT' });
 });
 
 test('external attachments keep their original bytes and only images reach the image input', async t => {

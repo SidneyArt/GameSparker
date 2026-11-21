@@ -42,6 +42,12 @@ test('local project reads changes, additions and deletions from its bound direct
   await library.save(id, [{ ...change, previous: hash('外部编辑') }]);
   await library.save(id, [{ ...change, previous: hash('外部编辑') }]); // idempotent after a lost acknowledgement
   assert.equal(await readFile(filename, 'utf8'), '编辑结果');
+  const agentEdit = { relative: '设计.md', previous: hash('编辑结果'), sha256: hash('Agent 修改'), data: Buffer.from('Agent 修改').toString('base64') };
+  await assert.rejects(library.writeExisting(id, temp, agentEdit), /目录已变更/);
+  await assert.rejects(library.writeExisting(id, directory, { ...agentEdit, previous: hash('外部编辑') }), /素材已有变化/);
+  await library.writeExisting(id, directory, agentEdit);
+  await library.writeExisting(id, directory, agentEdit);
+  assert.equal(await readFile(filename, 'utf8'), 'Agent 修改');
   await assert.rejects(library.read(id, 'outside/设计.md', hash('编辑结果')), /符号链接/);
   await assert.rejects(library.mkdir(id, '../escape'), /目录名无效/);
   await assert.rejects(lstat(path.join(temp,'escape')), { code: 'ENOENT' });

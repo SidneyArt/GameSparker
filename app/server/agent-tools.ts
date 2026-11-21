@@ -1,12 +1,17 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import type pg from 'pg';
 import { Type, type Static, type TSchema } from 'typebox';
 import { Value } from 'typebox/value';
+import { z } from 'zod';
 import { requireProject } from './access.ts';
+import { attachmentExcerpt } from './agent-attachments.ts';
 import type { AgentStage } from './agent-stage.ts';
 import { AppError } from './config.ts';
-import { commentsFor, gallery, refreshHostCatalog, listTags, loadVersion, replaceTags, updateAsset, versionsFor } from './library.ts';
+import { sha256, type FileObjects } from './files.ts';
+import { commentsFor, gallery, refreshHostCatalog, listTags, loadVersion, replaceTags, saveAsset, updateAsset, versionsFor, type Upload } from './library.ts';
 import { maxAgentReferenceBytes } from '../shared/contracts.ts';
-import type { AgentApprovalIntent, ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
+import type { AgentApprovalIntent, ReferenceSnapshot, ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
 import type { BrowserCommand, BrowserDocument, BrowserToolImage } from '../shared/browser-control.ts';
 import { imageMimes, maxHtmlBytes, mediaKind } from '../shared/media.ts';
 
@@ -33,12 +38,18 @@ interface Tool {
 
 const id = Type.String({ pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' });
 const object = { additionalProperties: false };
+const writableText = new Set(['text/html', 'text/markdown', 'model/gltf+json', 'model/obj']);
+const base64File = z.base64().max(Math.ceil(maxAgentReferenceBytes / 3) * 4);
+const assetToken = /\{\{asset:([^{}\s]+)\}\}/g;
+const canEmbed = (mime: string) => imageMimes.includes(mime) || mediaKind(mime) === 'audio' || mediaKind(mime) === 'video';
 
-export function workspaceTools(pool: pg.Pool, projectId: string, login: string, stage: AgentStage, signal: AbortSignal, canGenerate: boolean, versioned: boolean,
-  readPreviousGame: (offset: number) => Promise<unknown>, browser?: {
-    run(command: BrowserCommand): Promise<ToolResult>;
-    game(): Promise<BrowserDocument>;
-  }): Tool[] {
+export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: string, login: string, stage: AgentStage,
+  signal: AbortSignal, canGenerate: boolean, versioned: boolean, readPreviousGame: (offset: number) => Promise<unknown>, options: {
+    browser?: { run(command: BrowserCommand): Promise<ToolResult>; game(): Promise<BrowserDocument> };
+    runId?: string;
+    writeDesktop?: Upload['writeDesktop'];
+  } = {}): Tool[] {
+  const { browser, runId, writeDesktop } = options;
   function tool<T extends TSchema>(name: string, label: string, description: string, schema: T,
     run: (input: Static<T>) => ToolResult | Promise<ToolResult>): Tool {
     return { name, label, description, schema, async execute(input) {
@@ -49,41 +60,77 @@ export function workspaceTools(pool: pg.Pool, projectId: string, login: string, 
       return run(input);
     } };
   }
-  const inspect = ({ version, name, comments }: ReturnType<AgentStage['lookup']>) => ({
-    name, filename: version.filename, mime: version.mime, kind: mediaKind(version.mime), bytes: version.bytes,
-    width: version.width || undefined, height: version.height || undefined, sha256: version.sha256, ordinal: versioned ? version.ordinal : undefined, comments,
-  });
+  async function libraryAsset(versionId: string, assetId?: string): Promise<ReferenceSnapshot> {
+    const loaded = await loadVersion(pool, projectId, { versionId, assetId });
+    return { ...loaded, versionId: loaded.version.id, comments: await commentsFor(pool, loaded.version.id) };
+  }
+  async function pinAsset(versionId: string, assetId?: string) {
+    const pinned = stage.findReference(versionId);
+    if (pinned && (!assetId || (!pinned.external && !pinned.candidateRunId && pinned.assetId === assetId.toLowerCase()))) return pinned;
+    return stage.pinLibraryAsset(await libraryAsset(versionId, assetId), files, signal);
+  }
+  async function inspectAsset(versionId: string, assetId?: string): Promise<ToolResult> {
+    const ref = await pinAsset(versionId, assetId);
+    const { version, name, comments } = ref;
+    return {
+      value: {
+        assetId: ref.external || ref.candidateRunId ? undefined : ref.assetId, versionId: ref.versionId,
+        name, filename: version.filename, mime: version.mime, kind: mediaKind(version.mime), bytes: version.bytes,
+        width: version.width || undefined, height: version.height || undefined, sha256: version.sha256,
+        ordinal: versioned ? version.ordinal : undefined, comments,
+        ...(canEmbed(version.mime) && { htmlMediaUrl: '{{asset:' + ref.versionId + '}}' }),
+        ...await stage.formatDetails(ref.versionId, signal), ...await stage.readAttachmentText(ref.versionId),
+      },
+      image: await stage.previewImage(ref.versionId),
+    };
+  }
+  async function embedHtmlMedia(html: string) {
+    const urls = new Map<string, string>();
+    let bytes = Buffer.byteLength(html);
+    for (const [token, versionId] of html.matchAll(assetToken)) {
+      if (!Value.Check(id, versionId)) throw new AppError(400, 'HTML 中的素材标识无效。');
+      const ref = stage.findReference(versionId) ?? await libraryAsset(versionId);
+      const { mime, bytes: fileBytes } = ref.version;
+      if (!canEmbed(mime)) throw new AppError(415, 'HTML 可嵌入图片、音频和视频原件。');
+      const prefix = 'data:' + mime + ';base64,';
+      bytes += prefix.length + Math.ceil(fileBytes / 3) * 4 - token.length;
+      if (bytes > maxHtmlBytes) throw new AppError(413, '嵌入素材后 HTML 文件超过 4 MiB。请缩减素材体积。');
+      if (!urls.has(versionId)) {
+        if (!stage.findReference(versionId)) await stage.pinLibraryAsset(ref, files, signal);
+        urls.set(versionId, prefix + (await stage.source(versionId)).toString('base64'));
+      }
+    }
+    return urls.size ? html.replace(assetToken, (_, versionId: string) => urls.get(versionId)!) : html;
+  }
   const size = Type.Integer({ minimum: 1, maximum: stage.byteLimit === undefined ? 2048 : 1024 });
   const padding = Type.Integer({ minimum: 0, maximum: 256 });
+  const check = Type.Object({ width: size, height: size, requireTransparent: Type.Boolean(), padding: Type.Optional(padding) }, object);
   const tools = [
-    tool('create_html_game', '制作 HTML 游戏', 'Submit a complete playable single-file HTML game for the user to play and save. Inline the CSS, JavaScript and any media. Later calls in this turn replace the current game.',
+    tool('create_html_game', '制作 HTML 游戏', 'Submit a complete playable single-file HTML game. Inline CSS and JavaScript. Use {{asset:VERSION_ID}} as a media URL to embed original images, audio or video found in this project. Later calls in this turn replace the current game.',
       Type.Object({ filename: Type.String({ minLength: 1, maxLength: 120 }), html: Type.String({ minLength: 1, maxLength: maxHtmlBytes }) }, object),
-      async ({ filename, html }) => ({ value: await stage.writeHtmlGame(filename, html) })),
+      async ({ filename, html }) => ({ value: await stage.writeHtmlGame(filename, await embedHtmlMedia(html)) })),
     tool('read_previous_game', '读取上次游戏', 'Read the latest playable HTML game in this conversation for a requested revision. Use nextOffset to continue.',
       Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0, maximum: maxHtmlBytes })) }, object),
       async ({ offset = 0 }) => ({ value: await readPreviousGame(offset) })),
-    tool('find_assets', '搜索项目资源', 'Search by name, description, folder or tag. Returns the exact project total, exact match count and up to 16 matching assets. An empty query matches all assets.',
+    tool('find_assets', '搜索项目资源', 'Search the current project by name, filename, path, description or tag. Returns the exact counts and up to 16 matching assets with IDs for reading or editing. An empty query matches all assets.',
       Type.Object({ query: Type.String({ maxLength: 160 }) }, object), async ({ query }) => {
         await refreshHostCatalog(pool, projectId);
         const data = await gallery(pool, projectId);
         const term = query.trim().toLocaleLowerCase();
-        const matches = data.assets.filter(item => [item.name, item.folder, item.description, ...item.tags.map(tag => tag.name)]
+        const matches = data.assets.filter(item => [item.name, item.folder, item.latest.filename, [item.folder, item.latest.filename].filter(Boolean).join('/'),
+          item.description, ...item.tags.map(tag => tag.name)]
           .some(text => text.toLocaleLowerCase().includes(term)));
         const assets = matches.slice(0, 16).map(item => ({
           assetId: item.id, versionId: item.latest.id, name: item.name, folder: item.folder, tags: item.tags.map(tag => tag.name),
+          filename: item.latest.filename, mime: item.latest.mime, bytes: item.latest.bytes,
           ...(versioned ? { version: item.latest.ordinal, state: item.latest.state } : {}), width: item.latest.width, height: item.latest.height,
         }));
         return { value: { projectTotal: data.assets.length, totalMatches: matches.length, assets } };
       }),
-    tool('open_asset', '在界面打开素材', 'Open a selected asset in the current workspace and return its metadata and comments.',
+    tool('open_asset', '读取素材预览', 'Inspect a current-project asset privately. Returns metadata, comments, a text excerpt or an image preview where available. Leaves the user’s asset panel alone.',
       Type.Object({ assetId: id, versionId: id, tab: Type.Optional(versioned ? Type.Union([Type.Literal('info'), Type.Literal('comments'), Type.Literal('versions')])
         : Type.Union([Type.Literal('info'), Type.Literal('comments')])) }, object),
-      async ({ assetId, versionId, tab = 'info' }) => {
-        const reference = { assetId, versionId };
-        const { name, version } = await loadVersion(pool, projectId, reference);
-        const comments = await commentsFor(pool, versionId);
-        return { value: inspect({ ...reference, name, version, comments }), action: { type: 'openAsset', reference, tab } };
-      }),
+      ({ assetId, versionId }) => inspectAsset(versionId, assetId)),
     tool('set_asset_description', '修改素材描述', 'Update the description of a current-project asset when the user asks to change it.',
       Type.Object({ assetId: id, description: Type.String({ maxLength: 4000 }) }, object), async ({ assetId, description }) => {
         await updateAsset(pool, projectId, assetId, { description });
@@ -96,23 +143,62 @@ export function workspaceTools(pool: pg.Pool, projectId: string, login: string, 
         await replaceTags(pool, projectId, assetId, tagIds);
         return { value: { saved: true }, action: { type: 'refreshAssets' } };
       }),
-    tool('get_asset_version', '读取引用素材', 'Read file type, metadata, available format details and comments from a file attached to this message.',
-      Type.Object({ versionId: id }, object), async ({ versionId }) => {
-        const ref = stage.lookup(versionId);
-        const excerpt = ref.version.mime === 'text/markdown' || (ref.external && !imageMimes.includes(ref.version.mime))
-          ? await stage.readAttachmentText(versionId) : undefined;
-        return { value: { ...inspect(ref), ...await stage.formatDetails(versionId, signal), ...excerpt } };
-      }),
-    tool('read_attachment', '读取引用文件', 'Read a pinned file from this message. UTF-8 text uses character offsets; binary files return base64 chunks with byte offsets. Continue with nextOffset.',
+    tool('get_asset_version', '读取素材详情', 'Read metadata, comments and previews of a current-project asset or a file attached to this turn. Accepts versionId from find_assets.',
+      Type.Object({ versionId: id }, object), ({ versionId }) => inspectAsset(versionId)),
+    tool('read_attachment', '读取原文件', 'Read original content by versionId from this project or this turn’s attachments. UTF-8 text uses character offsets; binary files return Base64 chunks with byte offsets. Continue with nextOffset.',
       Type.Object({ versionId: id, offset: Type.Optional(Type.Integer({ minimum: 0, maximum: maxAgentReferenceBytes })) }, object), async ({ versionId, offset }) => {
+        await pinAsset(versionId);
         const part = await stage.readAttachmentText(versionId, offset);
         return { value: part ?? await stage.readAttachmentChunk(versionId, offset) };
       }),
-    tool('run_action', '处理图片', 'Resize an attached image to a PNG canvas using nearest-neighbour sampling. Width and height include padding.',
+    tool('save_asset_edit', '保存素材修改', 'Update an existing current-project file when requested. Pass its latest versionId and exactly one of text (complete UTF-8 content), replace (one exact text match), base64 (complete binary content), or fromCandidate (save a PNG made by run_action after checking the final dimensions and padding). Original filename and file type are preserved. HTML can embed media using {{asset:VERSION_ID}}.',
+      Type.Object({ versionId: id, text: Type.Optional(Type.String({ maxLength: maxAgentReferenceBytes })),
+        replace: Type.Optional(Type.Object({ search: Type.String({ minLength: 1, maxLength: maxHtmlBytes }), text: Type.String({ maxLength: maxHtmlBytes }) }, object)),
+        base64: Type.Optional(Type.String({ minLength: 4, maxLength: Math.ceil(maxAgentReferenceBytes / 3) * 4 })),
+        fromCandidate: Type.Optional(check) }, object),
+      async ({ versionId, text, replace, base64, fromCandidate }) => {
+        if ([text, replace, base64, fromCandidate].filter(value => value !== undefined).length !== 1) {
+          throw new AppError(400, '请选择一种素材修改方式。');
+        }
+        const ref = await libraryAsset(versionId);
+        let bytes: Buffer;
+        if (fromCandidate) {
+          if (ref.version.mime !== 'image/png') throw new AppError(415, 'PNG 候选只能写回 PNG 文件。');
+          const report = await stage.validate(fromCandidate.width, fromCandidate.height, fromCandidate.requireTransparent, fromCandidate.padding);
+          if (!report.matched) throw new AppError(422, 'PNG 候选未通过规格检查。');
+          bytes = await readFile(stage.candidatePath());
+          if (sha256(bytes) !== report.sha256) throw new AppError(409, 'PNG 候选已变更，请重新检查。');
+        } else if (base64 !== undefined) {
+          if (!base64File.safeParse(base64).success) throw new AppError(400, '素材内容必须是有效的 Base64。');
+          bytes = Buffer.from(base64, 'base64');
+        } else {
+          if (!writableText.has(ref.version.mime)) throw new AppError(415, '此素材请使用原格式的文件内容。');
+          if (replace) {
+            await pinAsset(ref.versionId, ref.assetId);
+            const source = attachmentExcerpt(await stage.source(versionId), 0, maxAgentReferenceBytes)?.text;
+            const start = source?.indexOf(replace.search) ?? -1;
+            if (source === undefined || start < 0 || start !== source.lastIndexOf(replace.search)) {
+              throw new AppError(409, '找不到唯一匹配的原文，请重新读取素材。');
+            }
+            text = source.slice(0, start) + replace.text + source.slice(start + replace.search.length);
+          }
+          bytes = Buffer.from(ref.version.mime === 'text/html' ? await embedHtmlMedia(text!) : text!);
+        }
+        signal.throwIfAborted();
+        const saved = await saveAsset(pool, files, { projectId, actor: login, operationId: randomUUID(),
+          filename: ref.version.filename, folder: '', bytes, preserveFormat: true, base: { assetId: ref.assetId, versionId: ref.versionId },
+          note: 'Agent 修改', provenance: runId ? { runId } : undefined, writeDesktop });
+        return { value: { saved: true, filename: ref.version.filename, assetId: saved.assetId, versionId: saved.versionId,
+          sha256: sha256(bytes), bytes: bytes.length }, action: { type: 'refreshAssets' } };
+      }),
+    tool('run_action', '处理图片', 'Resize a current-project or attached image to a PNG canvas using nearest-neighbour sampling. Width and height include padding.',
       Type.Object({ versionId: id, width: size, height: size, padding }, object),
-      async ({ versionId, width, height, padding }) => ({ value: await stage.resize(versionId, width, height, padding) })),
+      async ({ versionId, width, height, padding }) => {
+        await pinAsset(versionId);
+        return { value: await stage.resize(versionId, width, height, padding) };
+      }),
     tool('validate_candidate', '检查 PNG', 'Check the PNG against the final specification. The first check fixes the target for this turn.',
-      Type.Object({ width: size, height: size, requireTransparent: Type.Boolean(), padding: Type.Optional(padding) }, object),
+      check,
       async ({ width, height, requireTransparent, padding }) => {
         const value = await stage.validate(width, height, requireTransparent, padding);
         return { value, terminate: value.matched };
@@ -152,11 +238,12 @@ export function workspaceTools(pool: pg.Pool, projectId: string, login: string, 
     Type.Object({ assetId: id }, object), async ({ assetId }) => ({ value: (await versionsFor(pool, projectId, assetId)).slice(0, 24)
       .map(({ id, ordinal, state, width, height, sha256 }) => ({ versionId: id, ordinal, state, width, height, sha256 })) })));
   if (canGenerate) tools.push(tool('generate_image', '生成或重绘图片',
-    'Submit one game image request. Use versionId for an attached reference. Keep the brief short and describe the visuals. Pass the requested width, height and transparency as separate fields. For a horizontal sprite strip, set frames to its frame count, using the reference dimensions when they show square frames. The workspace generates the candidate after this turn.',
+    'Submit one game image request. Use versionId for a current-project or attached reference. Keep the brief short and describe the visuals. Pass the requested width, height and transparency as separate fields. For a horizontal sprite strip, set frames to its frame count, using the reference dimensions when they show square frames. The workspace generates the candidate after this turn.',
     Type.Object({ brief: Type.String({ minLength: 1, maxLength: 4000 }), versionId: Type.Optional(id),
       width: Type.Optional(size), height: Type.Optional(size), transparent: Type.Optional(Type.Boolean()),
       frames: Type.Optional(Type.Integer({ minimum: 2, maximum: 16 })) }, object),
     async input => {
+      if (input.versionId) await pinAsset(input.versionId);
       await stage.requestImage(input);
       return { value: { status: 'queued', referenceVersion: input.versionId } };
     }));

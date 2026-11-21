@@ -45,6 +45,7 @@ interface Props {
   onBrowserRun?(run: AgentRun, key: string): void;
   saveFile(mutate: () => Promise<Reference>): Promise<Reference>;
   onWorkspaceAction(action: WorkspaceAction): void;
+  syncAssets?(): Promise<unknown>;
   folder: string;
   suggestion?: ComposerSuggestion;
   attachmentRef?: Ref<ComposerAttachments>;
@@ -91,8 +92,8 @@ const messageTime = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'nume
 const quoteLines = (quote: MarkdownQuote) => quote.startLine === quote.endLine
   ? `第 ${quote.startLine} 行` : `第 ${quote.startLine} 至 ${quote.endLine} 行`;
 const toolNames: Readonly<Record<string, string>> = {
-  find_assets: '查找素材', get_asset_version: '读取引用素材', read_attachment: '读取引用文件', list_comments: '读取批注',
-  run_action: '处理素材', validate_candidate: '验证候选', generate_image: '生成图像', open_asset: '打开素材',
+  find_assets: '查找素材', get_asset_version: '读取素材详情', read_attachment: '读取原文件', list_comments: '读取批注',
+  run_action: '处理素材', validate_candidate: '验证候选', generate_image: '生成图像', open_asset: '读取素材预览', save_asset_edit: '保存素材修改',
   create_html_game: '制作 HTML 游戏', read_previous_game: '读取上次游戏',
   browser_open: '打开网页', browser_open_game: '打开游戏试玩', browser_snapshot: '读取网页',
   browser_click: '点击网页', browser_type: '在网页输入', browser_press: '在网页按键', browser_screenshot: '截取网页',
@@ -146,11 +147,12 @@ function RunApproval({ approval, path }: { approval: AgentApproval; path: string
 
 function updateSource(run: AgentRun, versioned: boolean) {
   const pinned = run.imageGeneration?.referenceVersionId;
-  const source = run.references.find(ref => !ref.candidateRunId && !ref.external && imageMimes.includes(ref.version.mime) && (!pinned || ref.versionId === pinned));
-  return versioned || source?.version.mime === 'image/png' ? source : undefined;
+  const ref = run.references.find(ref => !ref.candidateRunId && !ref.external && imageMimes.includes(ref.version.mime) && (!pinned || ref.versionId === pinned));
+  const source = run.candidate?.source ?? (ref && { assetId: ref.assetId, versionId: ref.versionId, filename: ref.version.filename, mime: ref.version.mime });
+  return versioned || source?.mime === 'image/png' ? source : undefined;
 }
 
-export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, folder, suggestion, attachmentRef, onDropReferences,
+export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, suggestion, attachmentRef, onDropReferences,
   history, setHistory, hidden, resizer, readOnly, trial, showCodexQuota }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
@@ -516,6 +518,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     const id = operationId();
     let desktopKey: string | undefined;
     try {
+      await syncAssets?.();
       desktopKey = await localAgent?.prepare(project.id, id, { runner, permissionMode: imageTask ? 'default' : permissionMode, image: imageTask?.backend });
       const files = await Promise.all(outgoingAttachments.map(encodeAttachment));
       const current = conversation ?? await create(true);
@@ -600,7 +603,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     const base = replace && source ? { assetId: source.assetId, versionId: source.versionId } : undefined;
     setBusy(true); setError('');
     try {
-      const ref = await saveFile(() => api<Reference>(`${endpoint}/runs/${run.id}/save`, json('POST', { folder, filename: replace && source ? source.version.filename.replace(/\.[^.]+$/, '') + '.png' : `candidate_${run.id.slice(0, 8)}.png`, base })));
+      const ref = await saveFile(() => api<Reference>(`${endpoint}/runs/${run.id}/save`, json('POST', { folder, filename: replace && source ? source.filename.replace(/\.[^.]+$/, '') + '.png' : `candidate_${run.id.slice(0, 8)}.png`, base })));
       setRuns(rows => rows.map(item => item.id === run.id && item.candidate ? { ...item, candidate: { ...item.candidate, saved: ref } } : item));
       onSaved(ref);
     } catch (cause) { setError(describeError(cause)); }
@@ -646,6 +649,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     setBusy(true); setError('');
     let desktopKey: string | undefined;
     try {
+      await syncAssets?.();
       desktopKey = await localAgent?.prepare(project.id, id, { runner: latestRun.runner, image: latestRun.imageTask?.backend,
         permissionMode: latestRun.imageTask || latestRun.runner !== runner ? 'default' : permissionMode });
       const next = await api<AgentRun>(`${endpoint}/conversations/${conversation.id}/runs/${runId}/edit`, json('POST', { id, prompt, browserKey, desktopKey }));

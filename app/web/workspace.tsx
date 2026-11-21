@@ -901,9 +901,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           else open(ref, true, 'versions');
         }).catch(cause => setError(describeError(cause)));
       }} folder={folder ?? ''} suggestion={suggestion}
+      syncAssets={localLibrary?.gallery}
       onWorkspaceAction={action => {
-        if (action.type === 'openAsset') open(action.reference, true, action.tab);
-        else void refresh().catch(cause => setError(describeError(cause)));
+        if (action.type === 'refreshAssets') void refresh().catch(cause => setError(describeError(cause)));
       }}
       onDropReferences={(incoming, limits) => void attachReferences(incoming, limits)} />
     <section className="studio-workspace" aria-label="项目工作区">

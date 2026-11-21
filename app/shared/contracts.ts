@@ -315,6 +315,7 @@ export interface Candidate {
   transparentPixels: boolean;
   checks: string[];
   fileUrl: string;
+  source?: Reference & Pick<Version, 'filename' | 'mime'>;
   saved?: Reference;
 }
 
