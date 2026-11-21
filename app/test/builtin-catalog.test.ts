@@ -12,7 +12,7 @@ const base = { DATABASE_URL: 'postgresql://localhost/test', GAMESPARKER_PI_URL: 
   GAMESPARKER_PI_LOCAL_MODEL: 'on-host' };
 const upstream: BuiltinProviderInput = { id: 'other', name: '另一个提供商', url: 'https://other.test/v1', enabled: true, key: 'other-secret',
   models: [{ id: 'second-chat', name: '第二个 Chat', model: 'chat', context: 1_048_576, maxTokens: 131072,
-    input: ['text'], protocol: 'openai', effort: 'high' }] };
+    input: ['text'], levels: [{ level: 'high', value: 'high' }], defaultLevel: 'high' }] };
 
 test('imports both legacy connections and routes duplicate upstream model names by stable ID', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'gamesparker-catalog-'));
@@ -26,7 +26,14 @@ test('imports both legacy connections and routes duplicate upstream model names 
   const first = settings.builtinCatalog();
   assert.deepEqual(first.providers.map(p => [p.id, p.models[0].model, p.hasKey]), [['pi', 'chat', true], ['pi-local', 'local-chat', true]]);
   assert(!JSON.stringify(first).includes('old-secret'));
+  const imported = first.providers[1].models[0];
+  assert.deepEqual(imported.levels, [{ level: 'off', value: null }, { level: 'low', value: 'low' },
+    { level: 'medium', value: 'medium' }, { level: 'high', value: 'high' }]);
+  assert.equal(imported.defaultLevel, 'low');
+  assert(!('protocol' in imported));
   const added = await settings.changeBuiltin({ ...first, providers: [...first.providers, upstream] });
+  assert(!(await readFile(file, 'utf8')).includes('vllm'));
+  assert(!builtinCatalogSchema.safeParse({ ...added, providers: [{ ...upstream, models: [{ ...imported, protocol: 'vllm' }] }] }).success);
   assert.equal(added.providers.length, 3);
   assert.equal(settings.model('pi', 'pi')?.key, 'from-environment');
   assert.equal(settings.model('pi', 'pi-local')?.key, 'old-secret');

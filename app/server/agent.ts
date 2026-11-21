@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type pg from 'pg';
 import { maxAgentReferenceBytes, maxAgentReferences, projectUsesVersions } from '../shared/contracts.ts';
+import type { ReasoningLevel } from '../shared/contracts.ts';
+import { modelLevels } from '../shared/builtin-models.ts';
 import type { AgentRun, AgentTurnMetrics, Candidate, CandidateReference, CodexPreferences, Conversation, ConversationQuote, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
 import { imageMimes, mediaKind } from '../shared/media.ts';
 import { prepareAttachments, readRunAttachment } from './agent-attachments.ts';
@@ -34,9 +36,9 @@ import { chargeTrialModel, reserveTrialRun, reservedStageBytes, versionObjectByt
 import type { ModelCallKind } from './trial-budget.ts';
 
 const localReferenceLimit = '所选模型每轮支持一张原图引用。';
-const conversationFields = 'id,title,runner,builtin_model AS "builtinModel",codex_model AS "codexModel",codex_preferences AS "codexPreferences",draft,archived,updated_at AS "updatedAt"';
+const conversationFields = 'id,title,runner,builtin_model AS "builtinModel",builtin_level AS "builtinLevel",codex_model AS "codexModel",codex_preferences AS "codexPreferences",draft,archived,updated_at AS "updatedAt"';
 const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.references_snapshot AS references,r.markdown_quote AS "markdownQuote",
-  r.conversation_quotes AS "conversationQuotes",r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,r.builtin_model AS "builtinModel",
+  r.conversation_quotes AS "conversationQuotes",r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,r.builtin_model AS "builtinModel",r.builtin_level AS "builtinLevel",
   r.answer,r.tools,r.candidate,r.error,r.metrics,r.created_at AS "createdAt",r.updated_at AS "updatedAt"`;
 
 // Each fork pins an existing turn. A branch of a branch follows the same cutoffs
@@ -62,16 +64,16 @@ export async function listConversations(db: Executor, projectId: string, login: 
 }
 
 export async function createConversation(db: Executor, projectId: string, login: string, runner: Runner, codexModel?: string | null,
-  codexPreferences?: CodexPreferences | null, builtinModel?: string | null) {
-  return (await db.query<Conversation>(`INSERT INTO conversations(id,project_id,login,runner,codex_model,codex_preferences,builtin_model)
-    VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${conversationFields}`,
-  [randomUUID(), projectId, login, runner, codexModel, codexPreferences, builtinModel])).rows[0];
+  codexPreferences?: CodexPreferences | null, builtinModel?: string | null, builtinLevel?: ReasoningLevel | null) {
+  return (await db.query<Conversation>(`INSERT INTO conversations(id,project_id,login,runner,codex_model,codex_preferences,builtin_model,builtin_level)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${conversationFields}`,
+  [randomUUID(), projectId, login, runner, codexModel, codexPreferences, builtinModel, builtinLevel])).rows[0];
 }
 
 export async function forkConversation(db: Executor, projectId: string, login: string, conversationId: string, runId: string, id: string) {
   const fork = (await db.query<Conversation>(`${conversationHistory}
-    INSERT INTO conversations(id,project_id,login,title,runner,codex_model,codex_preferences,builtin_model,fork_run_id)
-    SELECT $5,$1,$2,'分支 · ' || left(r.prompt,32),r.runner,r.requested_model,r.requested_codex_preferences,r.builtin_model,r.id
+    INSERT INTO conversations(id,project_id,login,title,runner,codex_model,codex_preferences,builtin_model,builtin_level,fork_run_id)
+    SELECT $5,$1,$2,'分支 · ' || left(r.prompt,32),r.runner,r.requested_model,r.requested_codex_preferences,r.builtin_model,r.builtin_level,r.id
     ${visibleHistoryRuns} WHERE r.id=$4 AND r.state NOT IN ('queued','running') AND (r.answer<>'' OR r.candidate IS NOT NULL)
     ON CONFLICT (id) DO NOTHING RETURNING ${conversationFields}`, [projectId, login, conversationId, runId, id])).rows[0];
   if (fork) return fork;
@@ -82,14 +84,16 @@ export async function forkConversation(db: Executor, projectId: string, login: s
 }
 
 export async function updateConversation(db: Executor, projectId: string, login: string, id: string,
-  patch: { runner?: Runner; builtinModel?: string | null; codexModel?: string | null; codexPreferences?: CodexPreferences | null; draft?: string; archived?: boolean }) {
+  patch: { runner?: Runner; builtinModel?: string | null; builtinLevel?: ReasoningLevel | null; codexModel?: string | null; codexPreferences?: CodexPreferences | null; draft?: string; archived?: boolean }) {
   const next = (await db.query<Conversation>(`UPDATE conversations SET runner=COALESCE($4,runner),draft=COALESCE($5,draft),
     archived=COALESCE($6,archived),codex_model=CASE WHEN $7 THEN $8 ELSE codex_model END,
     codex_preferences=CASE WHEN $9 THEN $10 ELSE codex_preferences END,
     builtin_model=CASE WHEN $11 THEN $12 WHEN $4 IS NOT NULL AND $4<>runner AND $4<>'codex' THEN NULL ELSE builtin_model END,
+    builtin_level=CASE WHEN $13 THEN $14 WHEN ($11 AND $12 IS DISTINCT FROM builtin_model) OR ($4 IS NOT NULL AND $4<>runner) THEN NULL ELSE builtin_level END,
     updated_at=now() WHERE id=$1 AND project_id=$2 AND login=$3 RETURNING ${conversationFields}`,
   [id, projectId, login, patch.runner, patch.draft, patch.archived, patch.codexModel !== undefined, patch.codexModel,
-    patch.codexPreferences !== undefined, patch.codexPreferences, patch.builtinModel !== undefined, patch.builtinModel])).rows[0];
+    patch.codexPreferences !== undefined, patch.codexPreferences, patch.builtinModel !== undefined, patch.builtinModel,
+    patch.builtinLevel !== undefined, patch.builtinLevel])).rows[0];
   if (!next) throw new AppError(404, '找不到该会话。');
   return next;
 }
@@ -112,7 +116,7 @@ function remoteModel(profile: RemoteRunProfile, runner: Runner, selected?: strin
 }
 
 function runModel(config: Config, settings: AgentSettings, runner: Runner, imageTask: ImageTask | null | undefined,
-  referenceCount: number, remote?: RemoteRunProfile, selected?: string | null) {
+  referenceCount: number, remote?: RemoteRunProfile, selected?: string | null, level?: ReasoningLevel | null) {
   if (imageTask) {
     if (imageTask.mode === 'generate' && referenceCount) throw new AppError(400, '文生图无需引用，请切换参考图编辑或移除素材引用。');
     if (imageTask.mode === 'edit' && referenceCount !== 1) throw new AppError(400, '参考图编辑需要一张固定的参考图。');
@@ -129,7 +133,9 @@ function runModel(config: Config, settings: AgentSettings, runner: Runner, image
       if (!remote.description.codex.available) throw new AppError(503, '远程主机的 Codex 尚未就绪。');
       return null;
     }
-    if (!remoteBuiltinModel(remote.description, runner, selected)?.available) throw new AppError(503, '远程主机上的模型不可用，请检查配置或重新选择。');
+    const model = remoteBuiltinModel(remote.description, runner, selected);
+    if (!model?.available) throw new AppError(503, '远程主机上的模型不可用，请检查配置或重新选择。');
+    if (level && !model.levels?.includes(level)) throw new AppError(400, '所选模型的推理档位已变更，请重新选择。');
     return remoteModel(remote, runner, selected);
   }
   if (runner === 'codex') {
@@ -138,6 +144,7 @@ function runModel(config: Config, settings: AgentSettings, runner: Runner, image
   }
   const model = settings.model(runner, selected);
   if (!model) throw new AppError(503, '所选模型已停用或移除，请检查主机配置。');
+  if (level && !modelLevels(model).some(row => row.level === level)) throw new AppError(400, '所选模型的推理档位已变更，请重新选择。');
   return model;
 }
 
@@ -188,7 +195,8 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
     const { runner } = conversation;
     const selected = runner === 'codex' ? null : conversation.builtinModel ?? (remote
       ? remote.description[runner]?.id ?? runner : settings.builtinDefault(runner));
-    const model = runModel(config, settings, runner, imageTask, referenceCount, remote, selected);
+    const level = runner === 'codex' || imageTask ? null : conversation.builtinLevel;
+    const model = runModel(config, settings, runner, imageTask, referenceCount, remote, selected, level);
     if ((await db.query("SELECT 1 FROM agent_runs WHERE conversation_id=$1 AND state IN ('queued','running')", [conversationId])).rowCount) {
       throw new AppError(409, '会话中的任务还在执行。');
     }
@@ -237,10 +245,10 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       }
     }
     await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes,
-      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,builtin_model) VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,builtin_model,builtin_level) VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
     [id, conversationId, conversation.runner, prompt, JSON.stringify(snapshot), imageTask, stageBytes, conversation.codexModel,
       conversation.codexPreferences, remote ? remoteAgentRevision(remote, runner, selected) : model ? connectionRevision(model) : null,
-      markdownQuote, JSON.stringify(conversationQuotes), selected]);
+      markdownQuote, JSON.stringify(conversationQuotes), selected, level]);
     for (const { ref, bytes } of attachments) {
       await db.query('INSERT INTO agent_run_attachments (run_id,id,content) VALUES ($1,$2,$3)', [id, ref.versionId, bytes]);
     }
@@ -274,17 +282,17 @@ export async function editLatestRun(pool: pg.Pool, projectId: string, login: str
     if (source?.id !== sourceId) throw new AppError(409, '只能编辑当前会话中最近一条发送的消息。');
     if (source.status === 'queued' || source.status === 'running') throw new AppError(409, '请等当前任务完成，或停止后再编辑。');
     const snapshot = source.references.map(ref => ref.external ? { ...ref, attachmentRunId: ref.attachmentRunId ?? source.id } : ref);
-    const model = runModel(config, settings, source.runner, source.imageTask, snapshot.length, remote, source.builtinModel);
+    const model = runModel(config, settings, source.runner, source.imageTask, snapshot.length, remote, source.builtinModel, source.builtinLevel);
     checkReferenceLimits(snapshot, source.imageTask, model);
     const revision = remote ? remoteAgentRevision(remote, source.runner, source.builtinModel) : model && connectionRevision(model);
     const stageBytes = config.trial ? await reserveTrialRun(db, projectId, snapshot) : 0;
 
     // Keep the original run for existing forks, attachments and generated assets.
     await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes,
-      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,supersedes_run_id,builtin_model,created_at)
-      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,clock_timestamp())`,
+      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,supersedes_run_id,builtin_model,builtin_level,created_at)
+      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,clock_timestamp())`,
     [id, conversationId, source.runner, prompt, JSON.stringify(snapshot), source.imageTask, stageBytes, source.requestedModel,
-      source.requestedPreferences, revision, source.markdownQuote, JSON.stringify(source.conversationQuotes ?? []), source.id, source.builtinModel]);
+      source.requestedPreferences, revision, source.markdownQuote, JSON.stringify(source.conversationQuotes ?? []), source.id, source.builtinModel, source.builtinLevel]);
     let transcript: string | undefined;
     if (model && conversation.piSession && (!conversation.piConnection || conversation.piConnection === revision)) {
       const previous = (await db.query<{ checkpoint: RunCheckpoint }>(`${conversationHistory}
@@ -548,7 +556,7 @@ export class AgentWorker {
           const transcript = model ? reusedTranscript() : null;
           const result = await this.remoteAgents.request<RemoteTurn>(remote.destination, 'turn', {
             runner: !remote.description.builtinModels && item.runner !== 'codex' && item.builtinModel === 'pi-local' ? 'pi-local' : item.runner,
-            builtinModel: item.builtinModel, conversationId: item.conversationId, images: await stage.images(),
+            builtinModel: item.builtinModel, builtinLevel: item.builtinLevel, conversationId: item.conversationId, images: await stage.images(),
             tools: tools.map(({ name, label, description, schema }) => ({ name, label, description, schema })),
             instructions, requestedModel: item.requestedModel, preferences: item.requestedCodexPreferences,
             threadId: codexThread, fork: codexSource?.checkpoint, transcript,
@@ -587,7 +595,7 @@ export class AgentWorker {
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, model.model]);
           const transcript = reusedTranscript();
           const prompt = promptWith(transcript ? transfer : history(recent));
-          const result = await runPi(model, stage, prompt, signal, sink, tools, instructions, transcript, charge);
+          const result = await runPi(model, stage, prompt, signal, sink, tools, instructions, transcript, charge, item.builtinLevel);
           piSession = result.transcript;
           metrics = result.metrics;
           if (result.leaf) checkpoint = { runtime: 'pi', leaf: result.leaf };

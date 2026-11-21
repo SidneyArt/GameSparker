@@ -39,17 +39,17 @@ test('Agent connection settings persist and keep credentials scoped to the origi
     GAMESPARKER_PI_URL: 'http://localhost:8000/v1', GAMESPARKER_PI_MODEL: 'test-model', GAMESPARKER_PI_KEY: 'test-baseline' });
   const settings = new AgentSettings(config);
   const input = { url: 'https://example.test/v1', key: 'test-replacement', model: 'example', context: 8192,
-    protocol: 'openai', effort: 'high' } as const;
+    api: 'openai-completions' as const, levels: [{ level: 'high' as const, value: 'high' }], defaultLevel: 'high' as const };
   assert.equal(settings.credentials('pi', { url: input.url }).key, undefined);
   assert.equal(settings.credentials('pi', { url: 'http://localhost:8000/v1/' }).key, 'test-baseline');
   assert.throws(() => settings.credentials('pi-local', input), /本机模型/);
   const visible = await settings.change('pi', input);
   assert.deepEqual(visible.pi, { url: input.url, model: input.model, context: input.context,
-    protocol: input.protocol, effort: input.effort, hasKey: true, custom: true });
+    api: input.api, levels: input.levels, defaultLevel: input.defaultLevel, retry: undefined, hasKey: true, custom: true });
   const restored = new AgentSettings(config);
   await restored.load();
   assert.equal(restored.model('pi')?.key, input.key);
-  assert.equal(restored.model('pi')?.effort, 'high');
+  assert.equal(restored.model('pi')?.defaultLevel, 'high');
   assert.equal(restored.credentials('pi', { url: input.url, key: null }).key, undefined);
   await restored.change('pi', null);
   assert.equal(restored.model('pi')?.key, 'test-baseline');
@@ -79,7 +79,7 @@ test('custom Pi credentials travel literally and reasoning effort reaches the se
   const key = '!test-$literal';
   let answer = '';
   const config = { url: `http://127.0.0.1:${address.port}/v1`, key, model: 'fixture', context: 8192,
-    protocol: 'openai' as const, effort: 'high' as const };
+    levels: [{ level: 'high' as const, value: 'high' }], defaultLevel: 'high' as const };
   const stage = new AgentStage(directory, []);
   const first = await runPi(config, stage, '回复测试文本。', AbortSignal.timeout(8000),
     { text: text => { answer += text; }, tool() {} }, [], '测试对话。', null);

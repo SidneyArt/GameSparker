@@ -39,7 +39,7 @@ import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialPackageBytes, trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectUsesVersions } from '../shared/contracts.ts';
+import { exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectUsesVersions, reasoningLevels } from '../shared/contracts.ts';
 import type { AgentProgress, AgentRun, Capabilities, Capability, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 
@@ -61,6 +61,7 @@ const agents = new AgentWorker(db, files, config, agentSettings, report);
 const runner = z.enum(['pi', 'pi-local', 'codex']);
 const codexModel = z.string().trim().min(1).max(160).nullable();
 const builtinModel = z.string().trim().min(1).max(160).nullable();
+const builtinLevel = z.enum(reasoningLevels).nullish();
 const codexOption = z.string().regex(/^[a-z0-9_-]{1,64}$/i).nullable();
 const codexPreferences = z.object({ effort: codexOption, serviceTier: codexOption }).nullable();
 const text = (maximum: number) => z.string().trim().min(1).max(maximum);
@@ -589,12 +590,12 @@ const conversationQuotes = z.array(z.object({
 app.get(conversations, async request => listConversations(db, (await project(request)).id, request.login));
 app.post(conversations, async request => {
   const { id } = await project(request, 'owner');
-  const input = z.object({ runner, builtinModel: builtinModel.optional(), codexModel: codexModel.optional(), codexPreferences: codexPreferences.optional() }).parse(request.body);
-  return createConversation(db, id, request.login, input.runner, input.codexModel, input.codexPreferences, input.builtinModel);
+  const input = z.object({ runner, builtinModel: builtinModel.optional(), builtinLevel, codexModel: codexModel.optional(), codexPreferences: codexPreferences.optional() }).parse(request.body);
+  return createConversation(db, id, request.login, input.runner, input.codexModel, input.codexPreferences, input.builtinModel, input.builtinLevel);
 });
 app.patch(conversations + '/:conversationId', async request => {
   const { id } = await project(request, 'owner');
-  const patch = z.object({ runner: runner.optional(), builtinModel: builtinModel.optional(), codexModel: codexModel.optional(), codexPreferences: codexPreferences.optional(),
+  const patch = z.object({ runner: runner.optional(), builtinModel: builtinModel.optional(), builtinLevel, codexModel: codexModel.optional(), codexPreferences: codexPreferences.optional(),
     draft: z.string().max(8000).optional(), archived: z.boolean().optional() }).parse(request.body);
   return updateConversation(db, id, request.login, idParam(request, 'conversationId'), patch);
 });

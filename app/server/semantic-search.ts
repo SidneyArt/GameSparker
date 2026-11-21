@@ -12,6 +12,7 @@ import type { FileObjects } from './files.ts';
 import { asepriteImage } from './aseprite.ts';
 import { isPngModelView } from './model-previews.ts';
 import { modelSceneTerms } from './media.ts';
+import { translateModelText } from './model.ts';
 
 const command = promisify(execFile);
 const inputStart = "<|im_start|>system\nRepresent the user's input.<|im_end|>\n<|im_start|>user\n";
@@ -84,19 +85,9 @@ export async function audioEmbedding(url: string, input: string | Buffer) {
 
 export async function audioQueryText(text: string, translator?: ModelConfig | null) {
   if (!translator || /^[\x00-\x7f]*$/.test(text)) return text;
-  const response = await fetch(translator.url + '/chat/completions', {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12_000),
-    headers: { 'Content-Type': 'application/json', ...(translator.key ? { Authorization: 'Bearer ' + translator.key } : {}) },
-    body: JSON.stringify({ model: translator.model, temperature: 0, max_tokens: 100, chat_template_kwargs: { enable_thinking: false },
-      messages: [
-        { role: 'system', content: 'Translate the sound description to concise English for audio retrieval. Preserve every sound source and characteristic. Return only the translation.' },
-        { role: 'user', content: text },
-      ],
-    }),
-  });
-  if (!response.ok) return text;
-  const payload = await response.json() as { choices?: { message?: { content?: string } }[] };
-  return payload.choices?.[0]?.message?.content?.trim() || text;
+  return await translateModelText(translator,
+    'Translate the sound description to concise English for audio retrieval. Preserve every sound source and characteristic. Return only the translation.',
+    text, 100, AbortSignal.timeout(12_000)) ?? text;
 }
 
 export interface EmbeddingRuntime {

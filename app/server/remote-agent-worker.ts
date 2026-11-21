@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { maxAgentReferenceBytes, maxAgentReferences } from '../shared/contracts.ts';
+import { maxAgentReferenceBytes, maxAgentReferences, reasoningLevels } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
 import { AgentSettings, connectionRevision } from './agent-settings.ts';
 import { runHostModel } from './host-model-runtime.ts';
@@ -37,6 +37,7 @@ const turnRequest = z.object({
     data: z.string().max(encodedImageLimit).regex(/^[a-z0-9+/]+={0,2}$/i).refine(value => value.length % 4 === 0) })).max(maxAgentReferences),
   tools: z.array(toolDescriptor).max(40), instructions: text, text, resumeText: text,
   requestedModel: z.string().max(240).nullish(), builtinModel: z.string().min(1).max(160).nullish(), preferences: preferences.nullish(), threadId: codexId.nullish(),
+  builtinLevel: z.enum(reasoningLevels).nullish(),
   fork: z.object({ threadId: codexId, turnId: codexId }).nullish(), transcript: z.string().max(transcriptLimit).nullish(),
   requestedConnection: z.string().regex(/^[a-f0-9]{64}$/).nullish(),
 });
@@ -167,7 +168,7 @@ async function serve() {
       const piStage = { ...stage, directory: temporary,
         validation: () => call<Awaited<ReturnType<AgentStage['validation']>>>(id, signal, 'validation'),
         candidate: () => call<Awaited<ReturnType<AgentStage['candidate']>>>(id, signal, 'candidate') };
-      const result = await runPi(model, piStage, params.text, signal, sink, tools, params.instructions, params.transcript ?? null);
+      const result = await runPi(model, piStage, params.text, signal, sink, tools, params.instructions, params.transcript ?? null, undefined, params.builtinLevel);
       // A large Pi journal is rebuilt from the stored workspace messages on the next turn.
       const journal = Buffer.byteLength(result.transcript) <= transcriptLimit ? result.transcript : undefined;
       return { model: model.model, metrics: result.metrics, transcript: journal,

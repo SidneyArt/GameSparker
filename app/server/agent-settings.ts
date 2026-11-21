@@ -3,7 +3,9 @@ import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { builtinEfforts, reasoningProtocols } from '../shared/contracts.ts';
+import { reasoningLevels } from '../shared/contracts.ts';
+import { defaultApi, initialLevels, levelIssue, providerApis, retryDefaults } from '../shared/builtin-models.ts';
+import type { ProviderApi } from '../shared/builtin-models.ts';
 import type { AgentConnectionInput, AgentConnections, BuiltinRunner, Runner } from '../shared/contracts.ts';
 import type { BuiltinCatalog, BuiltinCatalogInput, BuiltinProviderInput } from '../shared/builtin-models.ts';
 import { AppError } from './config.ts';
@@ -13,32 +15,75 @@ const endpoint = z.string().trim().min(1).max(1000);
 const key = z.string().trim().min(1).max(4096).regex(/^[\x21-\x7e]+$/).nullable().optional();
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/);
 const label = z.string().trim().min(1).max(240);
-const modelEntry = z.object({
+const levelEntry = z.object({ level: z.enum(reasoningLevels), value: z.string().trim().min(1).max(100).nullable() })
+  .refine(row => row.level === 'off' || row.value !== null, '启用的推理档位需要填写 API 参数值。');
+const retryPolicy = z.object({
+  mode: z.enum(['normal', 'always']), maxRetries: z.number().int().nonnegative().optional(),
+  initialDelayMs: z.number().int().min(1).max(2_147_483_647).optional(),
+  maxDelayMs: z.number().int().min(1).max(2_147_483_647).optional(), jitter: z.number().min(0).max(1).optional(),
+}).refine(p => (p.initialDelayMs ?? retryDefaults.initialDelayMs) <= (p.maxDelayMs ?? retryDefaults.maxDelayMs), '初始等待时间不能大于最长等待时间。');
+const modelReasoning = {
+  levels: z.array(levelEntry).max(reasoningLevels.length).refine(rows => new Set(rows.map(row => row.level)).size === rows.length,
+    '同一模型的推理档位不能重复。').optional(),
+  defaultLevel: z.enum(reasoningLevels).optional(),
+};
+const providerOptions = { api: z.enum(providerApis).optional(), retry: retryPolicy.optional() };
+const modelEntry = z.strictObject({
   id, name: label, model: label, context: z.number().int().min(4096).max(2_097_152),
   maxTokens: z.number().int().positive().optional(),
   input: z.array(z.enum(['text', 'image'])).min(1).max(2)
-    .refine(items => items.includes('text') && new Set(items).size === items.length, '输入类型须包含文本且不可重复。').optional(),
-  protocol: z.enum(reasoningProtocols), effort: z.enum(builtinEfforts),
+    .refine(items => new Set(items).size === items.length, '输入类型不可重复。').optional(),
+  ...modelReasoning,
 }).refine(item => !item.maxTokens || item.maxTokens <= item.context, '最大输出不能超过上下文窗口。');
-const providerEntry = z.object({ id, name: label, url: endpoint, key, enabled: z.boolean(), models: z.array(modelEntry).max(256) });
-export const builtinCatalogSchema = z.object({ revision: z.string().min(1).max(100), enabled: z.boolean(), providers: z.array(providerEntry).max(128) })
+const providerEntry = z.object({ id, name: label, url: endpoint, key, enabled: z.boolean(), models: z.array(modelEntry).max(256),
+  ...providerOptions })
+  .superRefine((provider, ctx) => provider.models.forEach((model, i) => {
+    const message = levelIssue(provider.api ?? defaultApi, model);
+    if (message) ctx.addIssue({ code: 'custom', path: ['models', i, 'levels'], message });
+  }));
+export const builtinCatalogSchema = z.object({ revision: z.string().min(1).max(100), optionsVersion: z.literal(1).optional(),
+  enabled: z.boolean(), providers: z.array(providerEntry).max(128) })
   .refine(data => new Set(data.providers.map(p => p.id)).size === data.providers.length, '提供商标识重复。')
   .refine(data => {
     const ids = data.providers.flatMap(p => p.models.map(m => m.id));
     return new Set(ids).size === ids.length;
   }, '模型标识重复。');
-export const builtinProbeSchema = z.object({ providerId: id.optional(), url: endpoint, key });
+export const builtinProbeSchema = z.object({ providerId: id.optional(), url: endpoint, key, api: z.enum(providerApis).optional() });
 export const modelProbeSchema = z.object({ url: endpoint, key });
-export const agentConnectionSchema = modelProbeSchema.extend({
+export const agentConnectionSchema = z.strictObject({ ...modelProbeSchema.shape,
   model: z.string().trim().min(1).max(240), context: z.number().int().min(4096).max(262144),
-  protocol: z.enum(reasoningProtocols), effort: z.enum(builtinEfforts),
+  ...providerOptions, ...modelReasoning,
+}).superRefine((connection, ctx) => {
+  const message = levelIssue(connection.api ?? defaultApi, connection);
+  if (message) ctx.addIssue({ code: 'custom', path: ['levels'], message });
 });
 export const semanticConnectionSchema = z.object({ url: endpoint, model: z.string().trim().min(1).max(240), audioUrl: endpoint.optional() });
 export const visionConnectionSchema = modelProbeSchema.extend({ model: z.string().trim().min(1).max(240) });
 export const imageConnectionSchema = z.object({ url: z.string().trim().max(1000), codex: z.boolean() });
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// Import the selection from old settings into the provider's ordinary level map.
+function upgradeStoredModel(value: unknown) {
+  if (!isRecord(value) || !('protocol' in value || 'effort' in value)) return value;
+  const { protocol, effort, ...model } = value;
+  if (model.levels || protocol !== 'openai' && protocol !== 'vllm') return model;
+  const levels = initialLevels(defaultApi);
+  const defaultLevel = levels.find(row => row.level === effort)?.level;
+  return { ...model, levels, defaultLevel };
+}
+
+function upgradeStoredCatalog(value: unknown) {
+  if (!isRecord(value) || !Array.isArray(value.providers)) return value;
+  return { ...value, providers: value.providers.map(provider => isRecord(provider) && Array.isArray(provider.models)
+    ? { ...provider, models: provider.models.map(upgradeStoredModel) } : provider) };
+}
+
+const storedConnection = z.preprocess(upgradeStoredModel, agentConnectionSchema).optional();
 const savedSchema = z.object({
-  builtin: builtinCatalogSchema.optional(),
-  pi: agentConnectionSchema.optional(), 'pi-local': agentConnectionSchema.optional(), semantic: semanticConnectionSchema.optional(),
+  builtin: z.preprocess(upgradeStoredCatalog, builtinCatalogSchema).optional(),
+  pi: storedConnection, 'pi-local': storedConnection, semantic: semanticConnectionSchema.optional(),
   vision: visionConnectionSchema.optional(), image: imageConnectionSchema.optional(),
   disabledProviders: z.array(z.enum(['pi', 'pi-local', 'codex'])).max(3).optional(),
 });
@@ -48,9 +93,13 @@ const lockFile = createRequire(import.meta.url)('proper-lockfile') as {
 };
 
 export function connectionRevision(model: ModelConfig) {
-  const { url, model: id, key, context, maxReferences, protocol, effort } = model;
-  const fields: unknown[] = [url, id, key, context, maxReferences, protocol, effort];
+  const { url, model: id, key, context, maxReferences } = model;
+  // Keep the digest of unchanged, unconfigured connections for pending runs.
+  const fields: unknown[] = [url, id, key, context, maxReferences, null, null];
   if (model.maxTokens !== undefined || model.input !== undefined) fields.push(model.maxTokens, model.input);
+  if ((model.api ?? defaultApi) !== defaultApi || model.retry || model.defaultLevel || model.levels?.length) {
+    fields.push({ api: model.api ?? defaultApi, retry: model.retry, levels: model.levels, defaultLevel: model.defaultLevel });
+  }
   return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 }
 
@@ -106,9 +155,9 @@ export class AgentSettings {
     const model = override ?? this.baseline(runner);
     if (!model) return;
     return { id: runner, name: runner === 'pi' ? '默认模型接口' : '主机本地接口', url: model.url,
-      enabled: !saved.disabledProviders?.includes(runner), key: override ? override.key ?? null : undefined,
+      enabled: !saved.disabledProviders?.includes(runner), key: override ? override.key ?? null : undefined, api: model.api ?? defaultApi, retry: model.retry,
       models: [{ id: runner, name: model.model, model: model.model, context: model.context,
-        protocol: model.protocol ?? 'default', effort: model.effort ?? 'off' }] };
+        levels: model.levels, defaultLevel: model.defaultLevel }] };
   }
 
   private storedEntries(saved: Saved): BuiltinProviderInput[] {
@@ -137,17 +186,19 @@ export class AgentSettings {
   builtinCatalog(): BuiltinCatalog {
     const providers = this.entries().map(provider => {
       const { key: _secret, ...publicFields } = provider;
-      return { ...publicFields, hasKey: Boolean(this.providerKey(provider)) };
+      const baseline = provider.id === 'pi' || provider.id === 'pi-local' ? this.legacyProvider(provider.id, {}) : undefined;
+      const defaultModels = baseline && normalizeUrl('pi', baseline.url) === normalizeUrl('pi', provider.url) ? baseline.models : undefined;
+      return { ...publicFields, defaultModels, hasKey: Boolean(this.providerKey(provider)) };
     });
     const enabled = this.builtinEnabled();
     const revision = this.saved.builtin?.revision ?? createHash('sha256').update(JSON.stringify([providers, enabled])).digest('hex');
-    return { enabled, revision, localOnly: this.config.localOnly, providers };
+    return { enabled, revision, optionsVersion: 1, localOnly: this.config.localOnly, providers };
   }
 
-  builtinCredentials(input: { providerId?: string; url: string; key?: string | null }) {
+  builtinCredentials(input: { providerId?: string; url: string; key?: string | null; api?: ProviderApi }) {
     const url = normalizeUrl(this.config.localOnly ? 'pi-local' : 'pi', input.url);
     const provider = this.entries().find(p => p.id === input.providerId && normalizeUrl('pi', p.url) === url);
-    return { url, key: input.key === undefined && provider ? this.providerKey(provider) : input.key ?? undefined };
+    return { url, api: input.api ?? provider?.api, key: input.key === undefined && provider ? this.providerKey(provider) : input.key ?? undefined };
   }
 
   private storeCatalog(next: Saved, enabled: boolean, providers: BuiltinProviderInput[]) {
@@ -166,13 +217,18 @@ export class AgentSettings {
         const url = normalizeUrl(this.config.localOnly ? 'pi-local' : 'pi', provider.url);
         const previous = prior.get(provider.id);
         const retained = previous && normalizeUrl('pi', previous.url) === url ? previous.key : null;
-        return { ...provider, url, key: provider.key === undefined ? retained : provider.key };
+        // The earlier client sent model fields back intact but omitted both provider options.
+        return { ...(!input.optionsVersion && previous && { api: previous.api, retry: previous.retry }),
+          ...provider, url, key: provider.key === undefined ? retained : provider.key };
       });
       // A temporary local-only policy hides existing external endpoints without erasing them.
       const hidden = this.config.localOnly ? this.storedEntries(next).filter(p => !isLoopback(p.url)) : [];
       const combined = [...providers, ...hidden];
-      builtinCatalogSchema.parse({ ...input, providers: combined });
-      this.storeCatalog(next, input.enabled, combined);
+      const parsed = builtinCatalogSchema.parse({ ...input, providers: combined });
+      for (const provider of providers) {
+        if (provider.api === 'google-generative-ai' && !this.providerKey(provider)) throw new AppError(400, 'Gemini API 需要 API 密钥。');
+      }
+      this.storeCatalog(next, input.enabled, parsed.providers);
     });
     return this.builtinCatalog();
   }
@@ -180,11 +236,9 @@ export class AgentSettings {
   builtinModels() {
     if (!this.builtinEnabled()) return [];
     return this.entries().filter(p => p.enabled).flatMap(provider => provider.models.map(entry => {
-      const envDefault = (entry.id === 'pi' || entry.id === 'pi-local') && !this.saved[entry.id]
-        && this.baseline(entry.id)?.model === entry.model;
       const config: ModelConfig = { url: provider.url, key: this.providerKey(provider), model: entry.model, context: entry.context,
-        protocol: envDefault && entry.protocol === 'default' ? undefined : entry.protocol,
-        effort: envDefault && entry.effort === 'off' ? undefined : entry.effort, maxTokens: entry.maxTokens, input: entry.input,
+        maxTokens: entry.maxTokens, input: entry.input,
+        api: provider.api ?? defaultApi, retry: provider.retry, levels: entry.levels, defaultLevel: entry.defaultLevel,
         maxReferences: this.config.localOnly || entry.id === 'pi-local' ? 1 : undefined };
       return { id: entry.id, name: entry.name, providerName: provider.name, config };
     }));
@@ -243,7 +297,8 @@ export class AgentSettings {
     const entry = provider?.models.find(m => m.id === builtin);
     if (!provider || !entry) return null;
     return { url: provider.url, key: this.providerKey(provider), model: entry.model, context: entry.context,
-      protocol: entry.protocol, effort: entry.effort, ...(builtin === 'pi-local' ? { maxReferences: 1 } : {}) };
+      api: provider.api ?? defaultApi, retry: provider.retry, levels: entry.levels, defaultLevel: entry.defaultLevel,
+      ...(builtin === 'pi-local' ? { maxReferences: 1 } : {}) };
   }
 
   isCustom(runner: Runner, modelId?: string | null) {
@@ -256,7 +311,8 @@ export class AgentSettings {
     return Object.fromEntries(runners.map(runner => {
       const config = this.configuredModel(runner);
       return [runner, { url: config?.url ?? '', model: config?.model ?? '', context: config?.context ?? (runner === 'pi-local' ? 8192 : 32768),
-        protocol: config?.protocol ?? 'default', effort: config?.effort ?? 'off', hasKey: Boolean(config?.key), custom: this.isCustom(runner) }];
+        api: config?.api ?? defaultApi, retry: config?.retry, levels: config?.levels, defaultLevel: config?.defaultLevel,
+        hasKey: Boolean(config?.key), custom: this.isCustom(runner) }];
     }));
   }
 
@@ -306,17 +362,22 @@ export class AgentSettings {
     }).then(() => this.mediaSettings());
   }
 
-  credentials(runner: BuiltinRunner, input: Pick<AgentConnectionInput, 'url' | 'key'>) {
+  credentials(runner: BuiltinRunner, input: Pick<AgentConnectionInput, 'url' | 'key' | 'api'>) {
     if (this.config.localOnly && runner === 'pi') throw new AppError(403, '当前只允许使用本机模型。');
     const url = normalizeUrl(runner, input.url);
     const existing = this.configuredModel(runner);
-    const key = input.key === undefined && existing && normalizeUrl(runner, existing.url) === url ? existing.key : input.key ?? undefined;
-    return { url, key };
+    const sameEndpoint = existing && normalizeUrl(runner, existing.url) === url ? existing : undefined;
+    return { url, key: input.key === undefined ? sameEndpoint?.key : input.key ?? undefined,
+      api: input.api ?? sameEndpoint?.api ?? defaultApi };
   }
 
   change(runner: BuiltinRunner, input: AgentConnectionInput | null) {
     return this.update(next => {
       if (this.config.localOnly && runner === 'pi') throw new AppError(403, '当前只允许使用本机模型。');
+      if (input) {
+        input = agentConnectionSchema.parse(input);
+        if (input.api === 'google-generative-ai' && !this.credentials(runner, input).key) throw new AppError(400, 'Gemini API 需要 API 密钥。');
+      }
       if (!next.builtin) {
         if (input) next[runner] = { ...input, ...this.credentials(runner, input) };
         else delete next[runner];
@@ -330,7 +391,8 @@ export class AgentSettings {
       } else {
         const provider = providers[index];
         const extra = provider.models.filter(model => model.id !== runner);
-        if (extra.length && replacement && normalizeUrl('pi', replacement.url) !== normalizeUrl('pi', provider.url)) {
+        if (extra.length && replacement && (normalizeUrl('pi', replacement.url) !== normalizeUrl('pi', provider.url)
+          || (replacement.api ?? defaultApi) !== (provider.api ?? defaultApi) || JSON.stringify(replacement.retry) !== JSON.stringify(provider.retry))) {
           throw new AppError(409, '此接口下有多个模型，请在内置 Agent 设置中编辑提供商。');
         }
         if (replacement) providers[index] = { ...replacement, name: provider.name, enabled: provider.enabled, models: [...replacement.models, ...extra] };

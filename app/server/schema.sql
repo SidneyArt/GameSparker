@@ -213,6 +213,8 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_codex_preferences json
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_connection text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS builtin_model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS builtin_model text;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS builtin_level text;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS builtin_level text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pi_session text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pi_connection text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_thread text;
