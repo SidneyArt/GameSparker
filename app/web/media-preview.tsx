@@ -288,15 +288,17 @@ function TimedMediaPreview({ version, versioned, video, inspector, toolsVisible,
         <span>{mediaTime(elapsed)} / {mediaTime(duration)}</span>
       </div>
       <div className="media-playback-actions">
-        <button className="plain-icon" aria-label="后退 5 秒" title="后退 5 秒" disabled={!ready} onClick={() => seek(elapsed - 5)}>
-          <Icon name="arrow" className="back-arrow" />
-        </button>
-        <button className="primary media-play" aria-label={paused ? '播放' : '暂停'} disabled={unplayable} onClick={togglePlayback}>
-          <Icon name={paused ? 'play' : 'pause'} />
-        </button>
-        <button className="plain-icon" aria-label="前进 5 秒" title="前进 5 秒" disabled={!ready} onClick={() => seek(elapsed + 5)}>
-          <Icon name="arrow" />
-        </button>
+        <div className="media-playback-main" role="group" aria-label="播放控制">
+          <button className="plain-icon" aria-label="后退 5 秒" title="后退 5 秒" disabled={!ready} onClick={() => seek(elapsed - 5)}>
+            <Icon name="arrow" className="back-arrow" />
+          </button>
+          <button className="primary media-play" aria-label={paused ? '播放' : '暂停'} disabled={unplayable} onClick={togglePlayback}>
+            <Icon name={paused ? 'play' : 'pause'} />
+          </button>
+          <button className="plain-icon" aria-label="前进 5 秒" title="前进 5 秒" disabled={!ready} onClick={() => seek(elapsed + 5)}>
+            <Icon name="arrow" />
+          </button>
+        </div>
         <div className="media-playback-options">
           <button className="plain" aria-pressed={muted} onClick={() => setMuted(value => !value)}>静音</button>
           <input className="media-volume" type="range" min="0" max="1" step=".01" aria-label="音量" value={volume} onChange={event => {
