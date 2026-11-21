@@ -26,6 +26,7 @@ import { readByteRange, videoPoster } from './media.ts';
 import { trimMedia } from './media-trim.ts';
 import { isPngModelView, modelCover, normalizeModelView } from './model-previews.ts';
 import { checkModel, listModels } from './model.ts';
+import { projectLocation } from './project-location.ts';
 import { listReviews, publishVersion, reviewAction } from './reviews.ts';
 import { checkEmbedding, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
@@ -95,7 +96,8 @@ function idParam(request: FastifyRequest, name: string) {
 
 app.get('/api/health', async () => { await db.query('SELECT 1'); return { status: 'ok', version: '1.0.0' }; });
 
-app.get('/api/bootstrap', async request => {
+app.get('/api/bootstrap', async (request, reply) => {
+  reply.header('Cache-Control', 'private, no-store');
   if (config.trial) return trialBootstrap(db, request.trialSession, config);
   const [setup, projects] = await Promise.all([
     db.query<Setup>('SELECT status,step,runner FROM onboarding WHERE login=$1', [request.login]),
@@ -224,8 +226,18 @@ app.delete('/api/agent-settings/codex-login', request => {
 
 app.post('/api/projects', async (request, reply) => {
   if (config.trial || request.login !== config.owner) throw new AppError(403, '当前账号无法新建项目。');
-  const { name, tutorial } = z.object({ name: text(80).default(exampleProjectName), tutorial: z.boolean().optional() }).parse(request.body);
-  return reply.code(201).send(await createProject(db, files, request.login, name, config.quota, tutorial));
+  const { name, tutorial, id, location } = z.object({ name: text(80).default(exampleProjectName), tutorial: z.boolean().default(false),
+    id: identifier.optional(), location: projectLocation.optional() }).parse(request.body);
+  if (!tutorial && !location) throw new AppError(400, '请在 Windows 客户端选择本机或 SSH 项目目录。');
+  if (tutorial && location) throw new AppError(400, '示例工程使用内置素材。');
+  return reply.code(201).send(await createProject(db, files, request.login, name, config.quota, tutorial, { id, location }));
+});
+
+app.get('/api/projects/:projectId/location', async (request, reply) => {
+  const { location } = await project(request, 'owner');
+  if (!location) throw new AppError(404, '该项目没有指定主机目录。');
+  reply.header('Cache-Control', 'private, no-store');
+  return location;
 });
 
 app.get('/api/projects/:projectId/preview', async (request, reply) => {

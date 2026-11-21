@@ -1,0 +1,239 @@
+const { execFile } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
+const { lstat, readdir, realpath, stat } = require('node:fs/promises');
+const path = require('node:path');
+const { promisify } = require('node:util');
+const { normalizeSshDestination, sshOperation } = require('./project-ssh.cjs');
+const { invalidPathPart, localDirectory, within } = require('./version-folders.cjs');
+
+const expiration = 15 * 60_000;
+const identifier = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+const svnActions = new Set(['status', 'update', 'commit', 'add']);
+const exec = promisify(execFile);
+let windowsDecoder;
+
+function checkProjectId(value) {
+  if (typeof value !== 'string' || !identifier.test(value)) throw new Error('工程标识无效。');
+}
+
+function projectHost(value) {
+  if (value?.kind === 'local') return { kind: 'local' };
+  if (value?.kind === 'ssh') return { kind: 'ssh', destination: normalizeSshDestination(value.destination) };
+  throw new Error('请选择本机或 SSH 主机。');
+}
+
+function checkDirectory(value) {
+  if (typeof value !== 'string' || !value || value.length > 2048 || /\p{Cc}/u.test(value)) {
+    throw new Error('工程目录无效。');
+  }
+  return value;
+}
+
+function repositoryUrl(value) {
+  if (value === null) return null;
+  if (typeof value !== 'string' || value.length > 2048 || /[\s\p{Cc}]/u.test(value) || !URL.canParse(value)) {
+    throw new Error('请输入有效的 SVN 仓库地址。');
+  }
+  const url = new URL(value);
+  const valid = url.protocol === 'file:'
+    ? !url.host && !url.username && url.pathname.startsWith('/')
+    : ['http:', 'https:', 'svn:', 'svn+ssh:'].includes(url.protocol) && Boolean(url.hostname);
+  if (!valid || url.password || url.search || url.hash) throw new Error('请输入有效的 SVN 仓库地址。');
+  return value;
+}
+
+function sameLocation(expected, actual) {
+  return expected.host.kind === actual?.host?.kind
+    && expected.host.destination === actual.host.destination
+    && expected.directory === actual.directory && expected.svnUrl === actual.svnUrl;
+}
+
+async function svnBinary() {
+  const windows = process.platform === 'win32';
+  const directories = (process.env.PATH ?? '').split(path.delimiter).map(dir => dir.replace(/^"(.*)"$/, '$1'));
+  if (windows && process.env.ProgramFiles) directories.push(path.join(process.env.ProgramFiles, 'TortoiseSVN', 'bin'));
+  for (const directory of directories.filter(dir => path.isAbsolute(dir))) {
+    const binary = path.join(directory, windows ? 'svn.exe' : 'svn');
+    if ((await stat(binary).catch(() => null))?.isFile()) return binary;
+  }
+  throw new Error('本机未安装 SVN 命令行客户端，或其未添加到 PATH。');
+}
+
+function svnDecoder() {
+  if (process.platform !== 'win32' || !process.env.SystemRoot) return new TextDecoder();
+  windowsDecoder ??= exec(path.join(process.env.SystemRoot, 'System32', 'reg.exe'), [
+    'query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage', '/v', 'ACP',
+  ], { windowsHide: true, timeout: 3000 }).then(({ stdout }) => {
+    const codepage = /\bACP\s+REG_SZ\s+(\d+)\b/.exec(stdout)?.[1];
+    const names = { 65001: 'utf-8', 932: 'shift_jis', 936: 'gb18030', 949: 'euc-kr', 950: 'big5' };
+    return new TextDecoder(names[codepage] ?? 'windows-' + codepage);
+  }).catch(() => new TextDecoder());
+  return windowsDecoder;
+}
+
+async function localSvn(args, directory) {
+  const [binary, decoder] = await Promise.all([svnBinary(), svnDecoder()]);
+  const [command, ...options] = args;
+  try {
+    const { stdout } = await exec(binary, [command, '--non-interactive', '--no-auth-cache', ...options], {
+      cwd: directory, encoding: 'buffer', windowsHide: true, timeout: 120_000, maxBuffer: 2 * 1024 * 1024,
+    });
+    const output = decoder.decode(stdout).trim();
+    return output.length <= 65_536 ? output : output.slice(0, 65_536) + '\n…';
+  } catch (error) {
+    if (error.killed) throw new Error('SVN 操作超时，请查看工作副本状态后重试。');
+    const detail = decoder.decode(error.stderr?.length ? error.stderr : error.stdout).trim().slice(0, 2000);
+    throw new Error('SVN 操作失败。' + (detail ? '\n' + detail : ''));
+  }
+}
+
+async function workingCopy(directory, url, svn) {
+  const marker = await lstat(path.join(directory, '.svn')).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  if (!marker?.isDirectory() || marker.isSymbolicLink()) throw new Error('请选择 SVN 工作副本的根目录。');
+  const root = await svn(['info', '--show-item', 'wc-root', '--', '.'], directory);
+  if (await realpath(root).catch(() => null) !== directory) throw new Error('请选择 SVN 工作副本的根目录。');
+  if (await svn(['info', '--show-item', 'url', '--', '.'], directory) !== url) {
+    throw new Error('此目录关联的 SVN 仓库已变更。');
+  }
+}
+
+async function prepareLocal(directory, url, svn) {
+  await localDirectory(directory, []);
+  if (url === null) return { directory, svnUrl: null };
+  const entries = await readdir(directory, { withFileTypes: true });
+  if (entries.length && !entries.some(item => item.name === '.svn' && item.isDirectory() && !item.isSymbolicLink())) {
+    throw new Error('请为 SVN 选择空目录或此仓库已有的工作副本。');
+  }
+  const canonical = repositoryUrl(await svn(['info', '--show-item', 'url', '--', url + '@'], directory));
+  if (!entries.length) {
+    await localDirectory(directory, []);
+    if ((await readdir(directory)).length) throw new Error('目录已有文件，请选择空目录。');
+    await svn(['checkout', '--ignore-externals', '--', canonical + '@', '.'], directory);
+  }
+  await workingCopy(directory, canonical, svn);
+  return { directory, svnUrl: canonical };
+}
+
+function addParts(value) {
+  if (typeof value !== 'string' || value.length > 420) throw new Error('请输入工程内的相对路径。');
+  const parts = value.split('/');
+  if (parts.some(part => invalidPathPart(part) || /^(?:\.svn|\.git)$/i.test(part))) {
+    throw new Error('请输入工程内的相对路径。');
+  }
+  return parts;
+}
+
+async function manageLocalSvn(link, action, argument, svn) {
+  const directory = await localDirectory(link.directory, []);
+  await workingCopy(directory, link.svnUrl, svn);
+  let args;
+  if (action === 'add') {
+    const parts = addParts(argument);
+    const parent = await localDirectory(directory, parts.slice(0, -1));
+    const target = path.join(parent, parts.at(-1));
+    const info = await lstat(target);
+    if (info.isSymbolicLink() || (!info.isFile() && !info.isDirectory()) || !within(directory, await realpath(target))) {
+      throw new Error('请选择工程目录中的普通文件或文件夹。');
+    }
+    args = ['add', '--force', '--depth', 'empty', '--parents', '--', target + '@'];
+  } else if (action === 'commit') {
+    args = ['commit', '-m', argument, '--', '.'];
+  } else {
+    args = [action, '--ignore-externals', '--', '.'];
+  }
+  return { output: await svn(args, directory) };
+}
+
+function issueCapability(records, value) {
+  const now = Date.now();
+  for (const [id, record] of records) if (record.until <= now) records.delete(id);
+  const id = randomUUID();
+  records.set(id, { value, until: now + expiration });
+  return id;
+}
+
+function capability(records, id) {
+  const record = records.get(id);
+  return record && record.until > Date.now() ? record.value : null;
+}
+
+class ProjectDirectories {
+  constructor(folders, loadLocation, { ssh = sshOperation, svn = localSvn } = {}) {
+    this.folders = folders;
+    this.loadLocation = loadLocation;
+    this.ssh = ssh;
+    this.localSvn = svn;
+    this.choices = new Map();
+    this.preparations = new Map();
+    this.preparing = new Set();
+  }
+
+  async choose(directory) {
+    const selected = checkDirectory(await realpath(directory));
+    if (!(await lstat(selected)).isDirectory()) throw new Error('请选择本机目录。');
+    return { id: issueCapability(this.choices, selected), directory: selected };
+  }
+
+  browse(input, directory) {
+    const host = projectHost(input);
+    if (host.kind !== 'ssh') throw new Error('请选择 SSH 主机。');
+    if (directory !== undefined) checkDirectory(directory);
+    return this.ssh(host.destination, 'browse', { directory });
+  }
+
+  async prepare(input) {
+    const host = projectHost(input?.host);
+    const directory = checkDirectory(input?.directory);
+    const url = repositoryUrl(input?.svnUrl);
+    if (host.kind === 'local' && capability(this.choices, input.choiceId) !== directory) {
+      throw new Error('请重新选择本机目录。');
+    }
+    const key = JSON.stringify([host.kind, host.destination, directory]);
+    if (this.preparing.has(key)) throw new Error('正在准备此工程目录，请稍后再试。');
+    this.preparing.add(key);
+    try {
+      const prepared = host.kind === 'local' ? await prepareLocal(directory, url, this.localSvn)
+        : await this.ssh(host.destination, 'prepare', { directory, svnUrl: url });
+      const location = { host, directory: checkDirectory(prepared?.directory), svnUrl: repositoryUrl(prepared?.svnUrl) };
+      if (host.kind === 'ssh' && !location.directory.startsWith('/')) throw new Error('远程工程目录无效。');
+      if ((location.svnUrl === null) !== (url === null)) throw new Error('无法验证工程的 SVN 设置。');
+      return { id: issueCapability(this.preparations, location), location };
+    } finally { this.preparing.delete(key); }
+  }
+
+  async bind(projectId, preparationId) {
+    checkProjectId(projectId);
+    const current = this.link(projectId);
+    const location = current?.id === preparationId ? current : capability(this.preparations, preparationId);
+    if (!location) throw new Error('工程目录准备信息已过期，请重新选择。');
+    if (!sameLocation(location, await this.loadLocation(projectId))) throw new Error('此目录与工程配置不一致。');
+    await this.folders.bind(preparationId, projectId, {
+      host: location.host, directory: location.directory, svnUrl: location.svnUrl,
+    });
+    this.preparations.delete(preparationId);
+  }
+
+  link(projectId) {
+    checkProjectId(projectId);
+    return this.folders.managedLink(projectId);
+  }
+
+  svn(projectId, action, argument) {
+    checkProjectId(projectId);
+    if (!svnActions.has(action)) throw new Error('SVN 操作无效。');
+    if (action === 'commit' && (typeof argument !== 'string' || !argument.trim() || argument.length > 1024 || argument.includes('\0'))) {
+      throw new Error('请输入 SVN 提交说明。');
+    }
+    if (action === 'add') addParts(argument);
+    return this.folders.withManagedLink(projectId, link => {
+      if (link.svnUrl === null) throw new Error('此工程尚未配置 SVN。');
+      return link.host.kind === 'local' ? manageLocalSvn(link, action, argument, this.localSvn)
+        : this.ssh(link.host.destination, 'svn', { directory: link.directory, svnUrl: link.svnUrl, action, message: argument });
+    });
+  }
+}
+
+module.exports = { ProjectDirectories };

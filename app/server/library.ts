@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import { z } from 'zod';
 import type pg from 'pg';
-import type { Asset, Comment, Gallery, ImportedPackage, Project, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
+import type { Asset, Comment, Gallery, ImportedPackage, Project, ProjectLocation, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename } from '../shared/contracts.ts';
 import { asepriteMime, imageMimes, mediaKind } from '../shared/media.ts';
 import { requireProject } from './access.ts';
@@ -18,7 +18,10 @@ import { inspectMedia } from './media.ts';
 import { requireTrialVersions, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
 
 export const identifier = z.uuid();
-export const folderPath = z.string().max(160).regex(/^(?:[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*)?$/, '目录请使用小写英文、数字、下划线和连字符。');
+export const folderPath = z.string().max(420).refine(value => !value || value.split('/').every(part =>
+  part && !part.startsWith('.') && !/[ .]$/.test(part) && !/[<>:"\\|?*\p{Cc}]/u.test(part)
+  && !/^(?:con|nul|prn|aux|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i.test(part)
+), '项目目录路径无效。');
 export const regionSchema = z.strictObject({
   x: z.number().min(0).max(1), y: z.number().min(0).max(1),
   w: z.number().positive().max(1), h: z.number().positive().max(1),
@@ -47,7 +50,8 @@ const tutorialMedia = [
 ] as const;
 
 export async function projectsFor(db: Executor, login: string) {
-  return (await db.query<Project>(`SELECT p.id, p.name, p.tutorial, m.role, p.created_at AS "createdAt"
+  return (await db.query<Project>(`SELECT p.id, p.name, p.tutorial, m.role, p.created_at AS "createdAt",
+    CASE WHEN m.role='owner' THEN p.location END AS location
     FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.login=$1
     ORDER BY p.tutorial DESC, p.created_at DESC`, [login])).rows;
 }
@@ -60,7 +64,10 @@ async function tutorialAssets(includeMedia: boolean) {
   }));
 }
 
-export async function createProjectRecord(db: Executor, files: FileObjects, login: string, name: string, quota: number, tutorial: boolean) {
+interface ProjectCreation { id?: string; location?: ProjectLocation }
+
+export async function createProjectRecord(db: Executor, files: FileObjects, login: string, name: string, quota: number,
+  tutorial: boolean, creation: ProjectCreation = {}) {
   if (tutorial) {
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`tutorial:${login}`]);
     const existing = (await projectsFor(db, login)).find(project => project.tutorial);
@@ -69,8 +76,16 @@ export async function createProjectRecord(db: Executor, files: FileObjects, logi
   const examples = tutorial ? await tutorialAssets(!files.trial) : [];
   if (examples.reduce((bytes, item) => bytes + item.object.bytes, 0) > quota) throw new AppError(409, '项目额度不足以放入示例素材。');
   await files.lockWrites(db);
-  const id = randomUUID();
-  await db.query('INSERT INTO projects (id,name,created_by,tutorial,quota_bytes) VALUES ($1,$2,$3,$4,$5)', [id, name, login, tutorial, quota]);
+  const id = creation.id ?? randomUUID();
+  const location = creation.location ?? null;
+  const created = await db.query(`INSERT INTO projects (id,name,created_by,tutorial,quota_bytes,location) VALUES ($1,$2,$3,$4,$5,$6)
+    ON CONFLICT (id) DO NOTHING`, [id, name, login, tutorial, quota, location]);
+  if (!created.rowCount) {
+    const retry = await db.query(`SELECT 1 FROM projects WHERE id=$1 AND name=$2 AND created_by=$3
+      AND tutorial=$4 AND location IS NOT DISTINCT FROM $5::jsonb`, [id, name, login, tutorial, location]);
+    if (!retry.rowCount) throw new AppError(409, '项目编号已用于另一个项目。');
+    return requireProject(db, id, login, 'owner');
+  }
   await db.query("INSERT INTO project_members (project_id,login,role) VALUES ($1,$2,'owner')", [id, login]);
   for (const [tag, group] of defaultTags) {
     await db.query('INSERT INTO tags (id,project_id,name,group_name) VALUES ($1,$2,$3,$4)', [randomUUID(), id, tag, group]);
@@ -86,8 +101,9 @@ export async function createProjectRecord(db: Executor, files: FileObjects, logi
   return requireProject(db, id, login);
 }
 
-export async function createProject(pool: pg.Pool, files: FileObjects, login: string, name: string, quota: number, tutorial = false) {
-  return transaction(pool, db => createProjectRecord(db, files, login, name, quota, tutorial));
+export async function createProject(pool: pg.Pool, files: FileObjects, login: string, name: string, quota: number,
+  tutorial = false, creation: ProjectCreation = {}) {
+  return transaction(pool, db => createProjectRecord(db, files, login, name, quota, tutorial, creation));
 }
 
 export async function listTags(db: Executor, projectId: string) {
@@ -237,7 +253,7 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
   const autoTag = Boolean(input.autoTag) && imageMimes.includes(object.mime);
   const fingerprint = sha256(JSON.stringify([object.sha256, filename, input.folder, input.base, input.note, input.provenance, ...(input.preservePath ? [true] : [])]));
   return transaction(pool, async db => {
-    await requireProject(db, input.projectId, input.actor, 'owner');
+    const project = await requireProject(db, input.projectId, input.actor, 'owner');
     await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [input.projectId]);
     const replay = (await db.query<{ actor: string; fingerprint: string; result: Reference & { deduplicated: boolean } }>(
       'SELECT actor,fingerprint,result FROM operations WHERE project_id=$1 AND id=$2', [input.projectId, input.operationId])).rows[0];
@@ -254,8 +270,11 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
     }
     const deduplicated = Boolean(ref);
     if (!input.base && input.preservePath && !ref && (await db.query(`SELECT 1 FROM assets a
-      JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.folder=$2 AND lower(v.filename)=lower($3) LIMIT 1`,
-    [input.projectId, input.folder, filename])).rowCount) throw new AppError(409, '工作区已有同名文件，请更新现有素材的版本。');
+      JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.folder=$2
+        AND (v.filename=$3 OR ($4::boolean AND lower(v.filename)=lower($3))) LIMIT 1`,
+    [input.projectId, input.folder, filename, project.location?.host.kind !== 'ssh'])).rowCount) {
+      throw new AppError(409, '工作区已有同名文件，请更新现有素材的版本。');
+    }
     if (files.trial) await requireTrialVersions(db, input.projectId, deduplicated ? 0 : 1);
     if (!ref) {
       const base = input.base;

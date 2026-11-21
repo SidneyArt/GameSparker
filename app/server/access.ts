@@ -81,7 +81,8 @@ function validAdmin(request: FastifyRequest, config: Config) {
 }
 
 export async function requireProject(db: Executor, projectId: string, login: string, role?: Role): Promise<Project> {
-  const result = await db.query<Project>(`SELECT p.id, p.name, p.tutorial, m.role, p.created_at AS "createdAt"
+  const result = await db.query<Project>(`SELECT p.id, p.name, p.tutorial, m.role, p.created_at AS "createdAt",
+    CASE WHEN m.role='owner' THEN p.location END AS location
     FROM projects p JOIN project_members m ON m.project_id = p.id
     WHERE p.id = $1 AND m.login = $2`, [projectId, login]);
   const project = result.rows[0];

@@ -5,6 +5,7 @@ import type { Project, Setup, TrialStatus } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
 import { Brand } from './brand.tsx';
 import { FirstRun } from './setup.tsx';
+import { ProjectCreateDialog } from './project-create.tsx';
 import { AgentSettingsDialog } from './agent-settings.tsx';
 import { Workspace } from './workspace.tsx';
 import { TrialEntry } from './trial.tsx';
@@ -31,12 +32,11 @@ function App() {
   const [projectId, setProjectId] = useState(localStorage.getItem('gamesparker-project') ?? '');
   const [error, setError] = useState('');
   const waitingForBootstrap = !bootstrap && !error;
-  const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
+  const [directoryProject, setDirectoryProject] = useState<string>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [capabilitiesRevision, setCapabilitiesRevision] = useState(0);
   const refreshCapabilities = useCallback(() => setCapabilitiesRevision(value => value + 1), []);
-  const [busy, setBusy] = useState(false);
   const [invite, setInvite] = useState(() => new URLSearchParams(location.hash.slice(1)).get('review'));
   const admission = useRef(0);
   const project = bootstrap?.projects.find(item => item.id === projectId) ?? bootstrap?.projects[0];
@@ -99,19 +99,23 @@ function App() {
       if (location.hash) window.history.replaceState(null, '', location.pathname + location.search);
     } catch (cause) { setError(describeError(cause)); throw cause; }
   }
-  function choose(id: string) { setProjectId(id); localStorage.setItem('gamesparker-project', id); }
+  function choose(id: string) {
+    setDirectoryProject(undefined);
+    setProjectId(id);
+    localStorage.setItem('gamesparker-project', id);
+  }
   async function saveSetup(setup: Setup) {
     const saved = await api<Setup>('/onboarding', json('PUT', setup));
     setBootstrap(previous => previous && { ...previous, setup: saved });
   }
-  async function createProject(name: string, tutorial = false) {
-    const item = await api<Project>('/projects', json('POST', { name, tutorial }));
+  function openProject(item: Project) {
     setBootstrap(previous => previous && { ...previous, projects: [item, ...previous.projects.filter(project => project.id !== item.id)] });
     choose(item.id);
+    if (item.location) setDirectoryProject(item.id);
   }
-  async function finish(setup: Setup, choice: 'sample' | 'blank' | 'skip', name?: string) {
-    if (choice === 'sample') await createProject(exampleProjectName, true);
-    if (choice === 'blank' && name) await createProject(name);
+  async function finish(setup: Setup, choice: 'sample' | 'blank' | 'skip', item?: Project) {
+    if (choice === 'sample') openProject(await api<Project>('/projects', json('POST', { name: exampleProjectName, tutorial: true })));
+    else if (item) openProject(item);
     await saveSetup(setup);
   }
   function setup() {
@@ -124,8 +128,8 @@ function App() {
   if (bootstrap.setup.status === 'pending') return <FirstRun setup={bootstrap.setup} save={saveSetup} finish={finish} canCreate={bootstrap.canCreate} />;
   return <>
     {project ? <Workspace key={project.id} project={project} projects={bootstrap.projects} runner={bootstrap.setup.runner} choose={choose}
-      create={() => { setName(''); setCreating(true); }} help={setup} settings={bootstrap.canCreate && !bootstrap.trial ? () => setSettingsOpen(true) : undefined}
-      canCreate={bootstrap.canCreate} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
+      create={() => setCreating(true)} help={setup} settings={bootstrap.canCreate && !bootstrap.trial ? () => setSettingsOpen(true) : undefined}
+      canCreate={bootstrap.canCreate} startProjectDirectory={directoryProject === project.id} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
       theme={theme} themePreference={themePreference} onTheme={setThemePreference} /> :
       <main className="splash"><Brand name /><p>暂无可打开的项目。</p><div className="row">
         {bootstrap.canCreate && <button className="primary" onClick={() => setCreating(true)}>新建工程</button>}
@@ -133,15 +137,7 @@ function App() {
         <button onClick={setup}>首次设置</button>
       </div></main>}
     {settingsOpen && <AgentSettingsDialog close={() => setSettingsOpen(false)} onChanged={refreshCapabilities} />}
-    {creating && <div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label="新建工程">
-      <header className="section-heading"><h3>新建工程</h3><button aria-label="关闭" onClick={() => setCreating(false)}>×</button></header>
-      <form onSubmit={event => {
-        event.preventDefault(); setError(''); setBusy(true);
-        void createProject(name.trim()).then(() => { setCreating(false); setName(''); }).catch(cause => setError(describeError(cause))).finally(() => setBusy(false));
-      }}><label className="field">项目名称<input value={name} onChange={event => setName(event.target.value)} autoFocus required maxLength={80} /></label>
-        {error && <p className="error" role="alert">{error}</p>}<button className="primary" disabled={busy || !name.trim()}>创建工程</button>
-      </form>
-    </section></div>}
+    {creating && <ProjectCreateDialog close={() => setCreating(false)} created={item => { openProject(item); setCreating(false); }} />}
   </>;
 }
 

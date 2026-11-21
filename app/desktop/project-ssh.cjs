@@ -1,0 +1,111 @@
+const { spawn } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const { readFileSync } = require('node:fs');
+const { isIP } = require('node:net');
+const path = require('node:path');
+const { assetExtensions } = require('./local-save.cjs');
+
+const extensions = [...new Set(Object.values(assetExtensions).flat())];
+const maxBytes = 24 * 1024 * 1024;
+const maxEncoded = Math.ceil(maxBytes / 3) * 4;
+const operations = new Set(['browse', 'prepare', 'scan', 'read', 'write', 'svn']);
+const worker = readFileSync(path.join(__dirname, 'project-ssh-worker.py')).toString('base64');
+// Keep the SSH command fixed and send input as JSON over standard input.
+const remoteCommand = "python3 -c \"exec(__import__('base64').b64decode('" + worker + "'))\"";
+
+function parseSshDestination(value) {
+  const invalid = () => new Error('请输入 SSH 主机、user@host 或 ssh://user@host:端口。');
+  if (typeof value !== 'string' || value.length > 512) throw invalid();
+  const input = value.trim();
+  const uri = /^ssh:\/\//i.test(input);
+  const match = uri
+    ? /^ssh:\/\/(?:([a-z0-9_.-]+)@)?(\[[a-f0-9:]+\]|[a-z0-9_.-]+)(?::(\d{1,5}))?\/?$/i.exec(input)
+    : /^(?:([a-z0-9_.-]+)@)?(\[[a-f0-9:]+\]|[a-z0-9_.-]+|[a-f0-9:]+)$/i.exec(input);
+  if (!match) throw invalid();
+  const [, user, namedHost, rawPort] = match;
+  const host = namedHost.startsWith('[') ? namedHost.slice(1, -1) : namedHost;
+  const port = rawPort === undefined ? undefined : Number(rawPort);
+  if (user?.startsWith('-') || !(/^[a-z0-9][a-z0-9_.-]*$/i.test(host) || isIP(host) === 6)
+    || (port !== undefined && (port < 1 || port > 65535))) throw invalid();
+  const destination = (user ? user + '@' : '') + (isIP(host) === 6 ? '[' + host + ']' : host);
+  return { host, user, port, normalized: port === undefined ? destination : 'ssh://' + destination + ':' + port };
+}
+
+function normalizeSshDestination(value) {
+  return parseSshDestination(value).normalized;
+}
+
+function runWorker(target, input, operation) {
+  const { host, user, port } = target;
+  const args = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=yes',
+    '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=2'];
+  if (user) args.push('-l', user);
+  if (port !== undefined) args.push('-p', String(port));
+  args.push('--', host, remoteCommand);
+  const outputLimit = operation === 'read' ? maxEncoded + 1024 : 4 * 1024 * 1024;
+  const timeout = operation === 'prepare' || operation === 'svn' ? 135_000 : 45_000;
+  return new Promise((resolve, reject) => {
+    const process = spawn('ssh', args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const chunks = [];
+    let bytes = 0;
+    let stderr = '';
+    let failure;
+    const abort = message => {
+      if (!failure) failure = new Error(message);
+      process.kill();
+    };
+    const timer = setTimeout(() => abort('连接远程主机超时。'), timeout);
+    process.stdout.on('data', chunk => {
+      bytes += chunk.length;
+      if (bytes > outputLimit) abort('远程主机返回的数据过多。');
+      else chunks.push(chunk);
+    });
+    process.stderr.on('data', chunk => {
+      if (stderr.length < 2048) stderr += chunk.toString('utf8').slice(0, 2048 - stderr.length);
+    });
+    process.stdin.on('error', error => {
+      if (error.code !== 'EPIPE') abort('无法向远程主机发送请求。');
+    });
+    process.on('error', error => {
+      if (!failure) failure = new Error(error.code === 'ENOENT' ? '本机未安装 OpenSSH 客户端。' : '无法启动 OpenSSH 客户端。');
+    });
+    process.once('close', code => {
+      clearTimeout(timer);
+      if (failure) return reject(failure);
+      if (code !== 0) return reject(new Error('SSH 连接失败。' + (stderr.trim() ? '\n' + stderr.trim() : '')));
+      try {
+        const response = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (typeof response?.error === 'string') throw new Error(response.error);
+        if (!response || !Object.hasOwn(response, 'result')) throw new Error('无法读取远程主机返回的数据。');
+        resolve(response.result);
+      } catch (error) {
+        reject(error instanceof SyntaxError ? new Error('无法读取远程主机返回的数据。') : error);
+      }
+    });
+    process.stdin.end(input);
+  });
+}
+
+async function sshOperation(destination, operation, payload = {}) {
+  if (!operations.has(operation) || !payload || typeof payload !== 'object') throw new Error('远程操作无效。');
+  const target = parseSshDestination(destination);
+  const data = { ...payload };
+  if (operation === 'write') {
+    if (!Buffer.isBuffer(data.bytes) || data.bytes.length > maxBytes) throw new Error('文件不受支持或超过 24 MiB。');
+    data.bytes = data.bytes.toString('base64');
+  }
+  const input = JSON.stringify({ operation, payload: data, extensions });
+  if (input.length > (operation === 'write' ? maxEncoded + 8_192 : 8_192)) throw new Error('远程操作数据过多。');
+  const result = await runWorker(target, input, operation);
+  if (operation === 'read') {
+    if (typeof result !== 'string') throw new Error('无法读取远程文件。');
+    const bytes = Buffer.from(result, 'base64');
+    if (bytes.length > maxBytes || createHash('sha256').update(bytes).digest('hex') !== data.sha256) {
+      throw new Error('远程文件已变更，请重新扫描。');
+    }
+    return bytes;
+  }
+  if (operation !== 'write') return result;
+}
+
+module.exports = { normalizeSshDestination, sshOperation };

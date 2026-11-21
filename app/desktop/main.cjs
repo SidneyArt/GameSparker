@@ -5,7 +5,8 @@ const { mkdir, realpath, rmdir, unlink } = require('node:fs/promises');
 const path = require('node:path');
 const { assetDownloadUrl, isAssetDownload, matchesLocalAsset, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset } = require('./local-save.cjs');
 const { findPhotoshop, openPhotoshop } = require('./photoshop.cjs');
-const { VersionFolders } = require('./version-folders.cjs');
+const { ProjectDirectories } = require('./project-directories.cjs');
+const { VersionFolders, responseBytes } = require('./version-folders.cjs');
 
 const icon = path.join(__dirname, 'gamesparker.ico');
 const caption = light => ({ color: light ? '#f5f5f5' : '#28292d', symbolColor: light ? '#242529' : '#d5d8dd', height: 46 });
@@ -25,6 +26,7 @@ function configuredWorkspace() {
 async function openWorkspace(workspace) {
   let directory;
   let choosing = false;
+  let choosingProject = false;
   let exploring = false;
   const savedAssets = new Map();
   const workspaceKey = createHash('sha256').update(workspace.origin).digest('hex').slice(0, 16);
@@ -43,6 +45,11 @@ async function openWorkspace(workspace) {
       preload: path.join(__dirname, 'preload.cjs') } });
   const workspaceContents = window.webContents;
   const fetchAsset = url => browserSession.fetch(url, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(60_000) });
+  const projectDirectories = new ProjectDirectories(versionFolders, async projectId => {
+    const url = new URL('/api/projects/' + projectId + '/location', workspace.origin);
+    try { return JSON.parse(await responseBytes(await fetchAsset(url.href), 16 * 1024)); }
+    catch { throw new Error('无法从工作区验证工程目录，请检查连接和项目权限。'); }
+  });
 
   async function saveAssetCopy(url, target, options) {
     const filename = await saveDownloadedAsset(await fetchAsset(url), target, app.getPath('temp'), options);
@@ -95,10 +102,32 @@ async function openWorkspace(workspace) {
       return handler(...args);
     });
   }
+  const projectDirectoryActions = {
+    choose: async () => {
+      if (choosingProject) return null;
+      choosingProject = true;
+      try {
+        const picked = await dialog.showOpenDialog(window, { title: '选择本机工程目录', properties: ['openDirectory'] });
+        return picked.canceled || !picked.filePaths[0] ? null : projectDirectories.choose(picked.filePaths[0]);
+      } finally { choosingProject = false; }
+    },
+    browse: (host, directory) => projectDirectories.browse(host, directory),
+    prepare: request => projectDirectories.prepare(request),
+    bind: (projectId, preparationId) => projectDirectories.bind(projectId, preparationId),
+    link: projectId => projectDirectories.link(projectId),
+    svn: (projectId, action, argument) => projectDirectories.svn(projectId, action, argument),
+  };
+  for (const [action, handler] of Object.entries(projectDirectoryActions)) {
+    ipcMain.handle('desktop:project-directory:' + action, (event, ...args) => {
+      if (!fromWorkspace(event)) throw new Error('无权访问工程目录。');
+      return handler(...args);
+    });
+  }
   ipcMain.handle('desktop:choose-directory', event => fromWorkspace(event) ? chooseDirectory() : false);
   ipcMain.handle('desktop:open-in-explorer', async (event, request) => {
     if (!fromWorkspace(event) || exploring) return { status: 'cancelled' };
     const { projectId, folder, asset } = request ?? {};
+    if (versionFolders.managedLink(projectId)?.host.kind === 'ssh') return { status: 'unlinked' };
     const url = asset && assetDownloadUrl(asset.fileUrl, workspace.origin);
     if (asset && (!url || !asset.fileUrl.startsWith('/api/projects/' + projectId + '/')
       || typeof asset.sha256 !== 'string' || !/^[\da-f]{64}$/.test(asset.sha256))) {

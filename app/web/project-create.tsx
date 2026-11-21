@@ -1,0 +1,209 @@
+import { useId, useLayoutEffect, useRef, useState } from 'react';
+import type { Project, ProjectHost, ProjectLocation } from '../shared/contracts.ts';
+import { api, describeError, json, operationId } from './api.ts';
+import { desktop } from './desktop.ts';
+import type { ProjectDirectoryChoice, ProjectDirectoryListing } from './desktop.ts';
+import { Icon } from './workspace-chrome.tsx';
+import './project-create.css';
+
+const recentHostsKey = 'gamesparker-project-ssh-hosts';
+
+function recentHosts(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(recentHostsKey) ?? '[]');
+    if (Array.isArray(saved)) return saved.filter((host): host is string => typeof host === 'string').slice(0, 8);
+  } catch {}
+  return [];
+}
+
+interface CreationAttempt {
+  request: { id: string; name: string; location: ProjectLocation };
+  preparationId: string;
+  project?: Project;
+  bound?: boolean;
+}
+
+export function ProjectCreateDialog({ close, created }: { close(): void; created(project: Project): void | Promise<void> }) {
+  const id = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const bridge = desktop?.projectDirectories;
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<ProjectHost['kind']>('local');
+  const [destination, setDestination] = useState('');
+  const [previousHosts] = useState(recentHosts);
+  const [choice, setChoice] = useState<ProjectDirectoryChoice>();
+  const [remoteDirectory, setRemoteDirectory] = useState('');
+  const [listing, setListing] = useState<ProjectDirectoryListing>();
+  const [useSvn, setUseSvn] = useState(false);
+  const [svnUrl, setSvnUrl] = useState('');
+  const [activity, setActivity] = useState<'pick' | 'browse' | 'create'>();
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState<CreationAttempt>();
+  const busy = Boolean(activity);
+  const host: ProjectHost = kind === 'local' ? { kind } : { kind, destination: destination.trim() };
+  const directory = kind === 'local' ? choice?.directory ?? '' : remoteDirectory;
+  const ready = Boolean(name.trim() && directory.trim() && (host.kind === 'local' || host.destination) && (!useSvn || svnUrl.trim()));
+
+  useLayoutEffect(() => {
+    dialog.current?.showModal();
+    nameInput.current?.focus();
+  }, []);
+
+  async function chooseDirectory() {
+    if (!bridge || busy) return;
+    setActivity('pick');
+    setError('');
+    try {
+      const selected = await bridge.choose();
+      if (selected) setChoice(selected);
+    } catch (cause) { setError(describeError(cause)); }
+    finally { setActivity(undefined); }
+  }
+
+  async function browse(path?: string) {
+    if (!bridge || busy || host.kind !== 'ssh' || !host.destination) return;
+    setActivity('browse');
+    setError('');
+    try { setListing(await bridge.browse(host, path)); }
+    catch (cause) { setError(describeError(cause)); }
+    finally { setActivity(undefined); }
+  }
+
+  async function openProject(project: Project) {
+    if (project.location?.host.kind === 'ssh') {
+      const saved = project.location.host.destination;
+      try { localStorage.setItem(recentHostsKey, JSON.stringify([saved, ...previousHosts.filter(item => item !== saved)].slice(0, 8))); }
+      catch {}
+    }
+    await created(project);
+  }
+
+  async function dismiss() {
+    if (busy) return;
+    if (!attempt?.project || attempt.bound) { close(); return; }
+    setActivity('create');
+    setError('');
+    try { await openProject(attempt.project); }
+    catch (cause) { setError(describeError(cause)); }
+    finally { setActivity(undefined); }
+  }
+
+  async function submit() {
+    if (!bridge || busy || (!attempt && !ready)) return;
+    setActivity('create');
+    setError('');
+    let pending = attempt;
+    try {
+      if (!pending) {
+        const id = operationId();
+        const prepared = await bridge.prepare({
+          host, directory, choiceId: kind === 'local' ? choice?.id : undefined,
+          svnUrl: useSvn ? svnUrl.trim() : null,
+        });
+        pending = { request: { id, name: name.trim(), location: prepared.location }, preparationId: prepared.id };
+        setAttempt(pending);
+      }
+      let project = pending.project;
+      if (!project) {
+        project = await api<Project>('/projects', json('POST', pending.request));
+        pending = { ...pending, project };
+        setAttempt(pending);
+      }
+      if (!pending.bound) {
+        await bridge.bind(project.id, pending.preparationId);
+        pending = { ...pending, bound: true };
+        setAttempt(pending);
+      }
+      await openProject(project);
+    } catch (cause) {
+      const status = cause instanceof Error ? cause.cause : undefined;
+      if (!pending?.project && typeof status === 'number' && [400, 401, 403, 409, 422].includes(status)) setAttempt(undefined);
+      setError(describeError(cause));
+    } finally { setActivity(undefined); }
+  }
+
+  return <dialog className="agent-settings-dialog project-create-dialog" ref={dialog} aria-labelledby={id + '-title'}
+    onCancel={event => { event.preventDefault(); void dismiss(); }}>
+    <header className="agent-settings-title">
+      <h2 id={id + '-title'}>新建工程</h2>
+      <button type="button" className="plain-icon" aria-label="关闭" disabled={busy} onClick={() => void dismiss()}><Icon name="close" /></button>
+    </header>
+    {bridge ? <form className="project-create-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
+      <fieldset disabled={busy || Boolean(attempt)}>
+        <label className="field">项目名称<input ref={nameInput} value={name} onChange={event => setName(event.target.value)} required maxLength={80} /></label>
+        <div className="field">
+          <span id={id + '-host'}>工程位置</span>
+          <div className="project-host-options" role="group" aria-labelledby={id + '-host'}>
+            <button type="button" aria-pressed={kind === 'local'} onClick={() => { setKind('local'); setError(''); }}><Icon name="monitor" />本机</button>
+            <button type="button" aria-pressed={kind === 'ssh'} onClick={() => { setKind('ssh'); setError(''); }}><Icon name="link" />SSH 远程主机</button>
+          </div>
+        </div>
+        {kind === 'local' ? <div className="field">
+          <label htmlFor={id + '-directory'}>本机目录</label>
+          <div className="project-directory-picker">
+            <input id={id + '-directory'} readOnly value={directory} placeholder="选择一个本机目录" />
+            <button type="button" onClick={() => void chooseDirectory()}><Icon name="folder" />选择目录</button>
+          </div>
+        </div> : <>
+          <label className="field">SSH 主机
+            <input value={destination} required list={id + '-hosts'} placeholder="dgx3 或 ssh://user@host:22"
+              spellCheck={false} autoComplete="off" autoCapitalize="none" maxLength={512}
+              onChange={event => { setDestination(event.target.value); setRemoteDirectory(''); setListing(undefined); setError(''); }} />
+          </label>
+          <datalist id={id + '-hosts'}>{previousHosts.map(item => <option key={item} value={item} />)}</datalist>
+          <small>使用本机 OpenSSH 配置和密钥。首次连接请先在终端验证主机指纹。</small>
+          <div className="field">
+            <label htmlFor={id + '-directory'}>远程目录</label>
+            <div className="project-directory-picker">
+              <input id={id + '-directory'} value={remoteDirectory} placeholder="/home/user/project" required
+                spellCheck={false} autoCapitalize="none" maxLength={2048}
+                onChange={event => { setRemoteDirectory(event.target.value); setListing(undefined); }} />
+              <button type="button" disabled={!destination.trim()} onClick={() => void browse(directory || undefined)}>
+                <Icon name="folder" />{activity === 'browse' ? '正在读取…' : '浏览目录'}
+              </button>
+            </div>
+          </div>
+          {listing && <div className="project-directory-listing" aria-label="远程目录浏览">
+            <div className="project-directory-picker">
+              <code className="truncate" title={listing.directory}>{listing.directory}</code>
+              <button type="button" onClick={() => { setRemoteDirectory(listing.directory); setListing(undefined); }}>使用此目录</button>
+            </div>
+            <div className="project-directory-entries">
+              {listing.parent && <button type="button" onClick={() => void browse(listing.parent!)}><Icon name="up" />上一级</button>}
+              {listing.directories.map(entry => <button key={entry.path} type="button" title={entry.path} onClick={() => void browse(entry.path)}>
+                <Icon name="folder" /><span className="truncate">{entry.name}</span>
+              </button>)}
+              {!listing.directories.length && <small>没有子目录</small>}
+            </div>
+          </div>}
+        </>}
+        <label className="field">版本管理
+          <select value={useSvn ? 'svn' : 'none'} onChange={event => setUseSvn(event.target.value === 'svn')}>
+            <option value="none">不启用版本管理</option>
+            <option value="svn">SVN</option>
+          </select>
+        </label>
+        {useSvn && <>
+          <label className="field">SVN 仓库地址
+            <input value={svnUrl} required placeholder="https://svn.example.com/project" spellCheck={false} maxLength={2048}
+              onChange={event => setSvnUrl(event.target.value)} />
+          </label>
+          <small>选择空目录检出，或选择该仓库已有的工作副本。</small>
+        </>}
+      </fieldset>
+      {error && <p className="error" role="alert">{error}</p>}
+      <footer className="project-create-actions">
+        <button type="button" disabled={busy} onClick={() => void dismiss()}>
+          {attempt?.project && !attempt.bound ? '稍后连接' : '取消'}
+        </button>
+        <button className="primary" disabled={busy || (!attempt && !ready)}>
+          {activity === 'create' ? '正在创建…' : attempt ? '重试' : '创建工程'}
+        </button>
+      </footer>
+    </form> : <div className="project-create-content">
+      <p>请{desktop ? '更新' : '使用'} GameSparker Windows 客户端，选择本机或 SSH 远程目录后创建工程。</p>
+      <footer className="project-create-actions"><button type="button" onClick={close}>关闭</button></footer>
+    </div>}
+  </dialog>;
+}
