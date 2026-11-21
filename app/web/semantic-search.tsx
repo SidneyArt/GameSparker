@@ -80,6 +80,7 @@ export function SearchControls({ value, onValue, onSubmit, onClear, semantic, on
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
+  const [hoverPulse, setHoverPulse] = useState(false);
   useEffect(() => {
     request.current++;
     setError('');
@@ -121,12 +122,15 @@ export function SearchControls({ value, onValue, onSubmit, onClear, semantic, on
       setDragging(false);
       select(event.dataTransfer.files[0]);
     }}>
+      <button type="button" className="semantic-toggle" title={semantic ? '关闭 AI 模式' : '开启 AI 模式'} aria-label="AI 模式" aria-pressed={semantic}
+        onPointerEnter={event => { if (event.pointerType !== 'touch') setHoverPulse(true); }}
+        onPointerLeave={() => setHoverPulse(false)} onPointerDown={() => setHoverPulse(false)}
+        onClick={() => { request.current++; setHoverPulse(false); onToggle(); }}>
+        <Icon name="semantic" /><span className="semantic-toggle-label">AI 模式</span>
+        {hoverPulse && <span className="search-edge-pulse search-edge-hover" aria-hidden="true" />}
+      </button>
       {semantic && <button type="button" className="search-image-pick" title="添加参考图" aria-label="添加参考图"
         onClick={() => picker.current?.click()}><Icon name="plus" /></button>}
-      <button type="button" className="semantic-toggle" title={semantic ? '关闭 AI 模式' : '开启 AI 模式'} aria-label="AI 模式" aria-pressed={semantic}
-        onClick={() => { request.current++; onToggle(); }}>
-        <Icon name="semantic" /><span>AI 模式</span>
-      </button>
       {image && semantic && <button type="button" title={image.name} aria-label="移除搜索图片" className="search-image-clear" onClick={() => {
         request.current++; setError(''); onImage();
       }}><img src={image.dataUrl} alt="" /><Icon name="close" /></button>}
