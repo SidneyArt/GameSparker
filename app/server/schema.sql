@@ -215,6 +215,10 @@ ALTER TABLE conversations ADD COLUMN IF NOT EXISTS acp_effort text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_model text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_codex_preferences jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_acp_effort text;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS permission_mode text NOT NULL DEFAULT 'default'
+  CHECK (permission_mode IN ('default','auto-review','full-access'));
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS permission_mode text NOT NULL DEFAULT 'default'
+  CHECK (permission_mode IN ('default','auto-review','full-access'));
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_connection text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS builtin_model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS builtin_model text;

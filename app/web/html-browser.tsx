@@ -243,6 +243,7 @@ export function HtmlBrowser({ tab, assets, visible, work, onChange, onOpen, onAt
 
   async function exportImage(mode: 'copy' | 'save') {
     if (!bridge || !capture) return;
+    setError(''); setNotice('');
     try {
       if (await bridge.export(id, mode, capture.png)) setNotice(mode === 'copy' ? '已复制截图' : '已保存截图');
     } catch (cause) { setError(browserError(cause)); }

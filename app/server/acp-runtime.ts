@@ -3,7 +3,8 @@ import { constants } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { acpRunners, runnerNames } from '../shared/contracts.ts';
-import type { AcpCapability, AcpRunner, AgentModel, AgentTokenUsage, AgentTurnMetrics } from '../shared/contracts.ts';
+import type { AcpCapability, AcpRunner, AgentModel, AgentPermissionMode, AgentTokenUsage, AgentTurnMetrics } from '../shared/contracts.ts';
+import { agentWorkingDirectory } from './agent-permissions.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
 import type { AgentSettings } from './agent-settings.ts';
@@ -25,7 +26,7 @@ const providerVariables: Record<AcpRunner, RegExp> = {
 };
 const windows = process.platform === 'win32';
 
-async function launch(runner: AcpRunner, directory: string) {
+async function launch(runner: AcpRunner, directory: string, permissionMode?: AgentPermissionMode, deepseekKey?: string) {
   const { bin, variable, pkg } = programs[runner];
   const override = process.env[variable];
   const toolHome = join(homedir(), '.local', 'share', 'gamesparker', 'agent-clis');
@@ -51,12 +52,14 @@ async function launch(runner: AcpRunner, directory: string) {
   let args: string[] = [];
   if (runner === 'opencode') {
     args = ['acp'];
-    env.OPENCODE_PERMISSION = JSON.stringify({ '*': 'ask', 'gamesparker_*': 'allow' });
+    env.OPENCODE_PERMISSION = JSON.stringify({ '*': permissionMode === 'full-access' ? 'allow' : 'ask', 'gamesparker_*': 'allow' });
   }
   if (runner === 'deepseek-harness') {
     const profile = process.env.GAMESPARKER_DSH_PROFILE || 'acp';
     if (!/^[\w-]{1,80}$/.test(profile)) throw new AppError(503, 'DeepSeek Harness 的 ACP profile 名称无效。');
     args = ['--profile', profile];
+    if (permissionMode) env.DSH_PERMISSION_MODE = permissionMode === 'full-access' ? 'danger-full-access' : 'workspace-write';
+    if (deepseekKey) env.DEEPSEEK_API_KEY = deepseekKey;
   }
   return new StdioRpc(fromNode ? process.execPath : filename, fromNode ? [filename, ...args] : args,
     directory, env, runnerNames[runner], '2.0');
@@ -79,7 +82,7 @@ type Session = {
   configOptions?: Select[];
   models?: { currentModelId?: string; availableModels?: { modelId: string; name: string }[] };
 };
-type ToolUpdate = { toolCallId?: string; name?: string; title?: string; status?: string };
+type ToolUpdate = { toolCallId?: string; name?: string; title?: string; status?: string; kind?: string; rawInput?: unknown; locations?: { path?: string }[] };
 type Update = ToolUpdate & {
   sessionUpdate?: string;
   content?: { type?: string; text?: string };
@@ -116,11 +119,18 @@ function catalog(session: Session) {
 }
 
 function isAuthError(cause: unknown) {
-  return cause instanceof RpcError && (cause.code === -32000 || /auth(?:entication|orization)|log[ -]?in|credential|API.key|unauthorized/i.test(cause.message));
+  return cause instanceof RpcError && /auth(?:entication|orization)|log[ -]?in|credential|API.key|unauthorized|\b401\b/i.test(cause.message);
 }
 
 function statusError(runner: AcpRunner, cause: unknown, probing = false) {
   if (cause instanceof AppError) return cause;
+  if (runner === 'deepseek-harness' && cause instanceof RpcError) {
+    if (/no API key|missing API key|API key.*(?:required|not configured)|no credentials/i.test(cause.message)) {
+      return new AppError(503, '此执行主机缺少 DeepSeek API 密钥。请在「主机管理 → 智能体供应商 → DeepSeek Harness」配置。');
+    }
+    if (isAuthError(cause)) return new AppError(503, 'DeepSeek 拒绝了此执行主机的凭据。请检查保存的 API 密钥或主机上的 DSH 登录。');
+    if (/insufficient balance|\b402\b/i.test(cause.message)) return new AppError(503, 'DeepSeek API 账户余额不足。');
+  }
   if (isAuthError(cause)) return new AppError(503, `请在执行主机登录 ${runnerNames[runner]}，或检查该程序的模型凭据。`);
   if (cause instanceof Error && cause.name === 'TimeoutError') return new AppError(504, `${runnerNames[runner]} 响应超时。`);
   return new AppError(502, probing ? `${runnerNames[runner]} 未能建立会话。请检查 CLI 版本、模型和 ACP 配置。`
@@ -143,7 +153,12 @@ export class AcpRuntime {
   private probes = new Map<AcpRunner, { until: number; result: Promise<AcpCapability> }>();
   private readonly root: string;
 
-  constructor(root: string) { this.root = root; }
+  private readonly deepseekKey: () => string | undefined;
+
+  constructor(root: string, deepseekKey: () => string | undefined = () => undefined) {
+    this.root = root;
+    this.deepseekKey = deepseekKey;
+  }
 
   async capabilities(settings: AgentSettings) {
     const entries = await Promise.all(acpRunners.map(async id => [id, settings.providerEnabled(id)
@@ -154,32 +169,54 @@ export class AcpRuntime {
   probe(runner: AcpRunner, refresh = false) {
     const cached = this.probes.get(runner);
     if (!refresh && cached && cached.until > Date.now()) return cached.result;
-    const result = this.inspect(runner);
-    this.probes.set(runner, { until: Date.now() + 90_000, result });
+    const result = this.inspect(runner, refresh && runner === 'deepseek-harness');
+    // A failed model test should be reported to the caller without hiding the configured provider.
+    if (refresh && runner === 'deepseek-harness') this.probes.delete(runner);
+    else this.probes.set(runner, { until: Date.now() + 90_000, result });
     return result;
   }
 
-  private async inspect(runner: AcpRunner): Promise<AcpCapability> {
+  private async inspect(runner: AcpRunner, testModel = false): Promise<AcpCapability> {
     let rpc: StdioRpc | undefined;
     let version: string | undefined;
     try {
       const cwd = join(this.root, 'acp-check', runner);
       await mkdir(cwd, { recursive: true, mode: 0o700 });
-      const signal = AbortSignal.timeout(16_000);
-      rpc = await launch(runner, cwd);
+      const signal = AbortSignal.timeout(testModel ? 25_000 : 16_000);
+      rpc = await launch(runner, cwd, undefined, runner === 'deepseek-harness' ? this.deepseekKey() : undefined);
       const info = await initialize(rpc, signal);
       version = info.agentInfo?.version;
       const capabilities = info.agentCapabilities;
       const session = await rpc.request<Session>('session/new', { cwd, mcpServers: [] }, signal);
       if (!session?.sessionId) throw new AppError(502, '智能体未返回会话编号。');
       const result = catalog(session);
-      if (capabilities?.sessionCapabilities?.close) {
-        await rpc.request('session/close', { sessionId: session.sessionId }, AbortSignal.timeout(1800)).catch(() => {});
+      let received = false;
+      try {
+        if (testModel) {
+          rpc.handle = async method => {
+            if (method === 'session/request_permission') return { outcome: { outcome: 'cancelled' } };
+            throw new Error('连接测试仅支持模型回复。');
+          };
+          rpc.notify = (method, raw) => {
+            const event = raw as { sessionId?: string; update?: Update };
+            received ||= method === 'session/update' && event?.sessionId === session.sessionId &&
+              event.update?.sessionUpdate === 'agent_message_chunk' && Boolean(event.update.content?.text);
+          };
+          const result = await rpc.request<PromptResult>('session/prompt', { sessionId: session.sessionId,
+            prompt: [{ type: 'text', text: 'Reply with OK. Do not use tools.' }] }, signal);
+          if (!received || !result.stopReason || result.stopReason === 'refusal' || result.stopReason === 'cancelled') {
+            throw new AppError(502, 'DeepSeek Harness 会话已建立，但模型未返回有效回复。');
+          }
+        }
+      } finally {
+        if (capabilities?.sessionCapabilities?.close) {
+          await rpc.request('session/close', { sessionId: session.sessionId }, AbortSignal.timeout(1800)).catch(() => {});
+        }
+        if (capabilities?.sessionCapabilities?.delete) {
+          await rpc.request('session/delete', { sessionId: session.sessionId }, AbortSignal.timeout(1800)).catch(() => {});
+        }
       }
-      if (capabilities?.sessionCapabilities?.delete) {
-        await rpc.request('session/delete', { sessionId: session.sessionId }, AbortSignal.timeout(1800)).catch(() => {});
-      }
-      return { available: true, detail: '已建立 ACP 会话。', version, ...result,
+      return { available: true, detail: testModel ? '已收到模型回复。' : '已建立 ACP 会话。', version, ...result,
         input: capabilities?.promptCapabilities?.image ? ['text', 'image'] : ['text'] };
     } catch (cause) {
       return { available: false, version, detail: statusError(runner, cause, true).message };
@@ -188,12 +225,12 @@ export class AcpRuntime {
 
   async run(runner: AcpRunner, options: { conversationId: string; sessionId?: string; instructions: string;
     text: string; resumeText: string; images(): ReturnType<AgentStage['images']>; model?: string | null; effort?: string | null;
+    permissionMode?: AgentPermissionMode; projectDirectory?: string;
     signal: AbortSignal; sink: TurnSink; tools: Tools }) {
-    const { signal, sink, tools } = options;
-    const cwd = join(this.root, 'acp-sessions', options.conversationId, runner);
-    await mkdir(cwd, { recursive: true, mode: 0o700 });
+    const { signal, sink, tools, permissionMode } = options;
+    const cwd = await agentWorkingDirectory(join(this.root, 'acp-sessions', options.conversationId, runner), permissionMode ? options.projectDirectory : undefined);
     signal.throwIfAborted();
-    const rpc = await launch(runner, cwd);
+    const rpc = await launch(runner, cwd, permissionMode, runner === 'deepseek-harness' ? this.deepseekKey() : undefined);
     const timing = new TurnMeasurements();
     let bridge: Awaited<ReturnType<typeof startAcpTools>> | undefined;
     let sessionId: string | undefined;
@@ -242,10 +279,17 @@ export class AcpRuntime {
       rpc.handle = async (method, raw) => {
         if (method !== 'session/request_permission') throw new Error('此客户端未声明该功能。');
         const request = raw as { sessionId?: string; toolCall?: ToolUpdate; options?: { kind?: string; optionId?: string }[] };
-        const name = request.toolCall?.name ?? '';
-        const allowed = Boolean(bridge && !signal.aborted && request.sessionId === sessionId &&
-          (workspaceTool(name, tools) || toolCalls.get(request.toolCall?.toolCallId ?? '')?.workspace));
-        const selected = request.options?.find(item => item.kind === (allowed ? 'allow_once' : 'reject_once'));
+        if (signal.aborted || request?.sessionId !== sessionId) return { outcome: { outcome: 'cancelled' } };
+        const tool = request.toolCall;
+        const name = tool?.name ?? tool?.title ?? '';
+        const workspace = Boolean(bridge && (workspaceTool(name, tools) || toolCalls.get(tool?.toolCallId ?? '')?.workspace));
+        const once = request.options?.find(item => item.kind === 'allow_once' && item.optionId);
+        const declined = request.options?.find(item => item.kind === 'reject_once');
+        const detail = [typeof tool?.rawInput === 'string' ? tool.rawInput : JSON.stringify(tool?.rawInput, null, 2),
+          ...(tool?.locations ?? []).map(location => location.path)].filter(Boolean).join('\n');
+        const confirmed = once && (workspace || permissionMode === 'full-access' ||
+          await sink.approve?.({ title: (tool?.title || name || '工具调用').slice(0, 200), detail, cwd }));
+        const selected = confirmed && !signal.aborted ? once : declined;
         return { outcome: selected?.optionId ? { outcome: 'selected', optionId: selected.optionId } : { outcome: 'cancelled' } };
       };
       rpc.notify = (method, raw) => {
@@ -278,7 +322,9 @@ export class AcpRuntime {
         }
       };
       const text = resumed ? options.resumeText : options.text;
-      const instructions = bridge ? options.instructions : '当前智能体只提供会话能力。只能根据收到的内容回答，不能执行素材库操作。';
+      const instructions = bridge ? options.instructions : permissionMode
+        ? '当前会话可以使用所选权限允许的原生工具。素材库工具在此会话中不可用。'
+        : '当前智能体只提供会话能力。只能根据收到的内容回答，不能执行素材库操作。';
       const prompt = [{ type: 'text', text: instructions + '\n\n' + text }];
       const images = capability?.promptCapabilities?.image ? await options.images() : [];
       timing.beginStep();

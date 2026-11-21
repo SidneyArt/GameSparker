@@ -17,7 +17,7 @@ function browserUrl(value) {
 }
 
 function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset }) {
-  const { BrowserWindow, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, session, shell } = electron;
+  const { BrowserWindow, ClipboardItem, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, session, shell } = electron;
   const appContents = window.webContents;
   const browserSession = session.fromPartition('persist:gamesparker-browser-' + workspaceKey);
   const pages = new Map();
@@ -296,7 +296,10 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
           !data.startsWith('data:image/png;base64,')) throw new Error('截图格式无效。');
       const image = nativeImage.createFromDataURL(data);
       if (image.isEmpty()) throw new Error('截图为空。');
-      if (action === 'copy') { clipboard.writeImage(image); return true; }
+      if (action === 'copy') {
+        await clipboard.write([new ClipboardItem({ 'image/png': new Blob([image.toPNG()], { type: 'image/png' }) })]);
+        return true;
+      }
       const output = await dialog.showSaveDialog(window, { title: '保存网页截图', defaultPath: app.getPath('downloads') + '/网页截图.png',
         filters: [{ name: 'PNG 图片', extensions: ['png'] }] });
       if (output.canceled || !output.filePath) return false;

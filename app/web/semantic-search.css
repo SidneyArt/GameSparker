@@ -115,7 +115,7 @@
 .workspace .semantic-feedback button { min-height: 25px; padding: 2px 5px; color: var(--blue); }
 @container (max-width: 440px) {
   .workspace .search-tools .search-box { padding-inline-start: 4px; gap: 3px; }
-  .workspace .search-tools[data-semantic='true'] { flex-basis: min(266px, calc(100cqi - 44px)); }
+  .workspace .search-tools { flex-basis: min(266px, calc(100cqi - 44px)); }
 }
 @container (max-width: 325px) {
   .workspace .search-tools .search-box > .icon { display: none; }

@@ -5,14 +5,15 @@ import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type pg from 'pg';
-import { isAcpRunner, isBuiltinRunner, maxAgentReferenceBytes, maxAgentReferences, projectUsesVersions, runnerNames } from '../shared/contracts.ts';
-import type { AcpRunner, HtmlGame, ReasoningLevel } from '../shared/contracts.ts';
+import { isAcpRunner, isBuiltinRunner, maxAgentReferenceBytes, maxAgentReferences, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
+import type { AcpRunner, AgentPermissionMode, HtmlGame, ReasoningLevel } from '../shared/contracts.ts';
 import { modelLevels } from '../shared/builtin-models.ts';
 import type { AgentRun, AgentTurnMetrics, Candidate, CandidateReference, CodexPreferences, Conversation, ConversationQuote, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
 import { imageMimes, mediaKind } from '../shared/media.ts';
 import { prepareAttachments, readRunAttachment } from './agent-attachments.ts';
 import type { AttachmentInput } from './agent-attachments.ts';
 import { AgentBrowsers } from './agent-browser.ts';
+import { projectExecutionPath, TurnApprovals } from './agent-permissions.ts';
 import { requireProject } from './access.ts';
 import { AppError } from './config.ts';
 import type { Config, ModelConfig } from './config.ts';
@@ -39,10 +40,22 @@ import type { ModelCallKind } from './trial-budget.ts';
 
 const localReferenceLimit = '所选模型每轮支持一张原图引用。';
 const conversationFields = `id,title,runner,builtin_model AS "builtinModel",builtin_level AS "builtinLevel",
-  codex_model AS "codexModel",codex_preferences AS "codexPreferences",acp_model AS "acpModel",acp_effort AS "acpEffort",draft,archived,updated_at AS "updatedAt"`;
+  codex_model AS "codexModel",codex_preferences AS "codexPreferences",acp_model AS "acpModel",acp_effort AS "acpEffort",
+  permission_mode AS "permissionMode",draft,archived,updated_at AS "updatedAt"`;
 const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.references_snapshot AS references,r.markdown_quote AS "markdownQuote",
   r.conversation_quotes AS "conversationQuotes",r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,r.builtin_model AS "builtinModel",r.builtin_level AS "builtinLevel",
-  r.answer,r.tools,r.candidate,r.html_game AS "htmlGame",r.error,r.metrics,r.created_at AS "createdAt",r.updated_at AS "updatedAt"`;
+  r.permission_mode AS "permissionMode",r.answer,r.tools,r.candidate,r.html_game AS "htmlGame",r.error,r.metrics,r.created_at AS "createdAt",r.updated_at AS "updatedAt"`;
+
+function checkRunnerPermission(runner: Runner, mode: AgentPermissionMode) {
+  if (!runnerPermissionModes(runner).includes(mode)) throw new AppError(400, '当前 Agent 不支持所选权限。');
+}
+
+function executionPermission(config: Config, login: string, runner: Runner, mode: AgentPermissionMode = 'default', remote?: RemoteRunProfile) {
+  checkRunnerPermission(runner, mode);
+  const enabled = !config.localOnly && login === config.owner && !isBuiltinRunner(runner) && (!remote || remote.description.agentPermissions);
+  if (!enabled && mode !== 'default') throw new AppError(409, '当前执行主机或账户无法应用所选权限。');
+  return enabled ? mode : undefined;
+}
 
 // Each fork pins an existing turn. A branch of a branch follows the same cutoffs
 // without copying files, run records, or messages that came after the selected turn.
@@ -61,7 +74,7 @@ const visibleHistoryRuns = `${historyRuns} AND NOT EXISTS (
     AND (h.cutoff_id IS NULL OR (edit.created_at,edit.id)<=(h.cutoff_at,h.cutoff_id)))`;
 
 type RunCheckpoint = (CodexCheckpoint & { runtime: 'codex'; host?: string }) | { runtime: 'pi'; leaf: string }
-  | { runtime: 'acp'; runner: AcpRunner; sessionId: string; host?: string };
+  | { runtime: 'acp'; runner: AcpRunner; sessionId: string; host?: string; permissionMode?: AgentPermissionMode; projectDirectory?: string };
 
 export async function listConversations(db: Executor, projectId: string, login: string) {
   return (await db.query<Conversation>(`SELECT ${conversationFields} FROM conversations WHERE project_id=$1 AND login=$2 ORDER BY updated_at DESC`, [projectId, login])).rows;
@@ -69,10 +82,11 @@ export async function listConversations(db: Executor, projectId: string, login: 
 
 export async function createConversation(db: Executor, projectId: string, login: string, runner: Runner, codexModel?: string | null,
   codexPreferences?: CodexPreferences | null, builtinModel?: string | null, builtinLevel?: ReasoningLevel | null,
-  acpModel?: string | null, acpEffort?: string | null) {
-  return (await db.query<Conversation>(`INSERT INTO conversations(id,project_id,login,runner,codex_model,codex_preferences,builtin_model,builtin_level,acp_model,acp_effort)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING ${conversationFields}`,
-  [randomUUID(), projectId, login, runner, codexModel, codexPreferences, builtinModel, builtinLevel, acpModel, acpEffort])).rows[0];
+  acpModel?: string | null, acpEffort?: string | null, permissionMode: AgentPermissionMode = 'default') {
+  checkRunnerPermission(runner, permissionMode);
+  return (await db.query<Conversation>(`INSERT INTO conversations(id,project_id,login,runner,codex_model,codex_preferences,builtin_model,builtin_level,acp_model,acp_effort,permission_mode)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING ${conversationFields}`,
+  [randomUUID(), projectId, login, runner, codexModel, codexPreferences, builtinModel, builtinLevel, acpModel, acpEffort, permissionMode])).rows[0];
 }
 
 export async function forkConversation(db: Executor, projectId: string, login: string, conversationId: string, runId: string, id: string) {
@@ -92,7 +106,17 @@ export async function forkConversation(db: Executor, projectId: string, login: s
 
 export async function updateConversation(db: Executor, projectId: string, login: string, id: string,
   patch: { runner?: Runner; builtinModel?: string | null; builtinLevel?: ReasoningLevel | null; codexModel?: string | null; codexPreferences?: CodexPreferences | null;
-    acpModel?: string | null; acpEffort?: string | null; draft?: string; archived?: boolean }) {
+    acpModel?: string | null; acpEffort?: string | null; permissionMode?: AgentPermissionMode; draft?: string; archived?: boolean }) {
+  let expectedRunner: Runner | undefined;
+  if (patch.permissionMode) {
+    if (!patch.runner && patch.permissionMode !== 'default') {
+      expectedRunner = (await db.query<{ runner: Runner }>('SELECT runner FROM conversations WHERE id=$1 AND project_id=$2 AND login=$3',
+        [id, projectId, login])).rows[0]?.runner;
+      if (!expectedRunner) throw new AppError(404, '找不到该会话。');
+    }
+    const runner = patch.runner ?? expectedRunner;
+    if (runner) checkRunnerPermission(runner, patch.permissionMode);
+  }
   const next = (await db.query<Conversation>(`UPDATE conversations SET runner=COALESCE($4,runner),draft=COALESCE($5,draft),
     archived=COALESCE($6,archived),codex_model=CASE WHEN $7 THEN $8 ELSE codex_model END,
     codex_preferences=CASE WHEN $9 THEN $10 ELSE codex_preferences END,
@@ -100,10 +124,13 @@ export async function updateConversation(db: Executor, projectId: string, login:
     builtin_level=CASE WHEN $13 THEN $14 WHEN ($11 AND $12 IS DISTINCT FROM builtin_model) OR ($4 IS NOT NULL AND $4<>runner) THEN NULL ELSE builtin_level END,
     acp_model=CASE WHEN $15 THEN $16 WHEN $4 IS NOT NULL AND $4<>runner THEN NULL ELSE acp_model END,
     acp_effort=CASE WHEN $17 THEN $18 WHEN ($15 AND $16 IS DISTINCT FROM acp_model) OR ($4 IS NOT NULL AND $4<>runner) THEN NULL ELSE acp_effort END,
-    updated_at=now() WHERE id=$1 AND project_id=$2 AND login=$3 RETURNING ${conversationFields}`,
+    permission_mode=COALESCE($19,CASE WHEN $4 IS NOT NULL AND $4<>runner THEN 'default' ELSE permission_mode END),
+    updated_at=now() WHERE id=$1 AND project_id=$2 AND login=$3 AND ($20::text IS NULL OR runner=$20) RETURNING ${conversationFields}`,
   [id, projectId, login, patch.runner, patch.draft, patch.archived, patch.codexModel !== undefined, patch.codexModel,
     patch.codexPreferences !== undefined, patch.codexPreferences, patch.builtinModel !== undefined, patch.builtinModel,
-    patch.builtinLevel !== undefined, patch.builtinLevel, patch.acpModel !== undefined, patch.acpModel, patch.acpEffort !== undefined, patch.acpEffort])).rows[0];
+    patch.builtinLevel !== undefined, patch.builtinLevel, patch.acpModel !== undefined, patch.acpModel, patch.acpEffort !== undefined, patch.acpEffort,
+    patch.permissionMode, expectedRunner])).rows[0];
+  if (!next && expectedRunner) throw new AppError(409, '会话的 Agent 已切换，请重新选择权限。');
   if (!next) throw new AppError(404, '找不到该会话。');
   return next;
 }
@@ -209,6 +236,7 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       return getRun(db, projectId, login, id);
     }
     const { runner } = conversation;
+    const permissionMode = imageTask ? 'default' : executionPermission(config, login, runner, conversation.permissionMode, remote) ?? 'default';
     const selected = !isBuiltinRunner(runner) ? null : conversation.builtinModel ?? (remote
       ? remote.description[runner]?.id ?? runner : settings.builtinDefault(runner));
     const level = !isBuiltinRunner(runner) || imageTask ? null : conversation.builtinLevel;
@@ -261,11 +289,11 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       }
     }
     await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes,
-      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,builtin_model,builtin_level,requested_acp_effort)
-      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,builtin_model,builtin_level,requested_acp_effort,permission_mode)
+      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
     [id, conversationId, conversation.runner, prompt, JSON.stringify(snapshot), imageTask, stageBytes, isAcpRunner(runner) ? conversation.acpModel : conversation.codexModel,
       conversation.codexPreferences, remote ? remoteAgentRevision(remote, runner, selected) : model ? connectionRevision(model) : null,
-      markdownQuote, JSON.stringify(conversationQuotes), selected, level, isAcpRunner(runner) ? conversation.acpEffort : null]);
+      markdownQuote, JSON.stringify(conversationQuotes), selected, level, isAcpRunner(runner) ? conversation.acpEffort : null, permissionMode]);
     for (const { ref, bytes } of attachments) {
       await db.query('INSERT INTO agent_run_attachments (run_id,id,content) VALUES ($1,$2,$3)', [id, ref.versionId, bytes]);
     }
@@ -279,8 +307,8 @@ export async function editLatestRun(pool: pg.Pool, projectId: string, login: str
   prompt: string, config: Config, settings: AgentSettings, remote?: RemoteRunProfile) {
   return transaction(pool, async db => {
     if (config.trial) await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
-    const conversation = (await db.query<{ archived: boolean; piSession: string | null; piConnection: string | null }>(`
-      SELECT archived,pi_session AS "piSession",pi_connection AS "piConnection" FROM conversations
+    const conversation = (await db.query<Pick<Conversation, 'runner' | 'archived' | 'permissionMode'> & { piSession: string | null; piConnection: string | null }>(`
+      SELECT archived,runner,permission_mode AS "permissionMode",pi_session AS "piSession",pi_connection AS "piConnection" FROM conversations
       WHERE id=$1 AND login=$2 AND project_id=$3 FOR UPDATE`, [conversationId, login, projectId])).rows[0];
     if (!conversation) throw new AppError(404, '找不到该会话。');
     if (conversation.archived) throw new AppError(409, '请先恢复会话。');
@@ -299,6 +327,8 @@ export async function editLatestRun(pool: pg.Pool, projectId: string, login: str
     if (source?.id !== sourceId) throw new AppError(409, '只能编辑当前会话中最近一条发送的消息。');
     if (source.status === 'queued' || source.status === 'running') throw new AppError(409, '请等当前任务完成，或停止后再编辑。');
     const snapshot = source.references.map(ref => ref.external ? { ...ref, attachmentRunId: ref.attachmentRunId ?? source.id } : ref);
+    const permissionMode = source.imageTask || source.runner !== conversation.runner ? 'default'
+      : executionPermission(config, login, source.runner, conversation.permissionMode, remote) ?? 'default';
     const model = runModel(config, settings, source.runner, source.imageTask, snapshot.length, remote, source.builtinModel, source.builtinLevel);
     checkReferenceLimits(snapshot, source.imageTask, model);
     const revision = remote ? remoteAgentRevision(remote, source.runner, source.builtinModel) : model && connectionRevision(model);
@@ -306,10 +336,10 @@ export async function editLatestRun(pool: pg.Pool, projectId: string, login: str
 
     // Keep the original run for existing forks, attachments and generated assets.
     await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes,
-      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,supersedes_run_id,builtin_model,builtin_level,requested_acp_effort,created_at)
-      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,clock_timestamp())`,
+      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,supersedes_run_id,builtin_model,builtin_level,requested_acp_effort,permission_mode,created_at)
+      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,clock_timestamp())`,
     [id, conversationId, source.runner, prompt, JSON.stringify(snapshot), source.imageTask, stageBytes, source.requestedModel,
-    source.requestedPreferences, revision, source.markdownQuote, JSON.stringify(source.conversationQuotes ?? []), source.id, source.builtinModel, source.builtinLevel, source.requestedAcpEffort]);
+    source.requestedPreferences, revision, source.markdownQuote, JSON.stringify(source.conversationQuotes ?? []), source.id, source.builtinModel, source.builtinLevel, source.requestedAcpEffort, permissionMode]);
     let transcript: string | undefined;
     if (model && conversation.piSession && (!conversation.piConnection || conversation.piConnection === revision)) {
       const previous = (await db.query<{ checkpoint: RunCheckpoint }>(`${conversationHistory}
@@ -345,6 +375,7 @@ interface RemoteTurn {
 }
 
 type RunOutput = Pick<AgentRun, 'answer' | 'tools'>;
+type ActiveRun = { controller: AbortController; output: RunOutput; stage?: AgentStage; approvals: TurnApprovals };
 
 export class AgentWorker {
   readonly db: pg.Pool;
@@ -352,7 +383,7 @@ export class AgentWorker {
   readonly config: Config;
   readonly onError: (error: unknown) => void;
   private readonly settings: AgentSettings;
-  private active = new Map<string, { controller: AbortController; output: RunOutput; stage?: AgentStage }>();
+  private active = new Map<string, ActiveRun>();
   private readonly progressEvents = new EventEmitter().setMaxListeners(0);
   private stopping = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -369,10 +400,14 @@ export class AgentWorker {
     this.settings = settings;
     this.onError = onError;
     this.codex = new CodexRuntime(config, join(config.dataDir, 'agent-sessions'));
-    this.acp = new AcpRuntime(config.dataDir);
+    this.acp = new AcpRuntime(config.dataDir, () => settings.deepseekHarnessKey());
   }
 
   directory(id: string) { return join(this.config.dataDir, 'agent-runs', id); }
+  pendingApprovals(id: string) { return this.active.get(id)?.approvals.current(); }
+  respondToApproval(id: string, approval: string, allow: boolean) {
+    if (!this.active.get(id)?.approvals.respond(approval, allow)) throw new AppError(409, '此审批已结束。');
+  }
   isActive(id: string) { return this.active.has(id); }
   output(id: string) { return this.active.get(id)?.output; }
   subscribe(id: string, listen: (output: RunOutput) => void) {
@@ -515,12 +550,12 @@ export class AgentWorker {
     if (!item) return;
     const controller = new AbortController();
     const output: RunOutput = { answer: '', tools: [] };
-    const running: { controller: AbortController; output: RunOutput; stage?: AgentStage } = { controller, output };
-    this.active.set(item.id, running);
     const workspaceCanGenerate = this.config.codexImage || Boolean(this.config.imageLocalUrl);
     const duration = item.imageTask || workspaceCanGenerate ? 360_000 : 180_000;
     const expires = item.expiresAt?.getTime();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(expires ? Math.max(0, Math.min(duration, expires - Date.now())) : duration)]);
+    const running: ActiveRun = { controller, output, approvals: new TurnApprovals(signal) };
+    this.active.set(item.id, running);
     const charge = this.config.trial ? (kind: ModelCallKind) => chargeTrialModel(this.db, item.projectId, kind, item.id) : undefined;
     let status: 'succeeded' | 'failed' | 'cancelled' = 'succeeded', error: string | null = null;
     let candidate: Candidate | null = null, pending = Promise.resolve(), nextUpdateAt = 0, piSession: string | undefined;
@@ -547,6 +582,8 @@ export class AgentWorker {
       const project = await requireProject(this.db, item.projectId, item.login, 'owner');
       const versioned = projectUsesVersions(project);
       const remote = await this.remoteProfile(remoteAgentDestination(this.config, project.location), signal);
+      const permissionMode = item.imageTask ? undefined : executionPermission(this.config, item.login, item.runner, item.permissionMode, remote);
+      const projectDirectory = permissionMode ? projectExecutionPath(project.location, this.config.localMode) : undefined;
       const canGenerate = remote ? Boolean(remote.description.localImage?.available || remote.description.codexImage && remote.description.codex.available) : workspaceCanGenerate;
       const imageHost = remote && remoteImageService(this.remoteAgents, remote.destination);
       const stage = await AgentStage.prepare(this.directory(item.id), item.references, this.files, this.config.trial ? item.stageBytes : undefined,
@@ -556,6 +593,7 @@ export class AgentWorker {
       const sink = {
         text(delta: string) { output.answer = (output.answer + delta).slice(0, 60_000); flush(); },
         tool(event: ToolEvent) { if (output.tools.length < 120) output.tools.push(event); flush(true); },
+        approve: permissionMode ? (value: unknown) => running.approvals.request(value) : undefined,
       };
       const originalUrl = `/api/projects/${item.projectId}/runs/${item.id}/original`;
       const conversationContext = conversationQuoteContext(item.conversationQuotes);
@@ -587,7 +625,7 @@ export class AgentWorker {
         const transfer = history(handoff === -1 ? recent : recent.slice(0, handoff));
         const nativeImage = item.runner === 'codex' && (remote ? Boolean(remote.description.codexImage && remote.description.codex.available) : this.config.codexImage);
         const browser = this.browsers.forTurn(item.id, item);
-        const instructions = workspaceInstructions(canGenerate, nativeImage, true, versioned, Boolean(browser));
+        const instructions = workspaceInstructions(canGenerate, nativeImage, true, versioned, Boolean(browser), Boolean(permissionMode));
         const previousGame = async () => (await this.db.query<AgentRun>(`${conversationHistory} SELECT ${runFields} ${visibleHistoryRuns}
             WHERE r.state='succeeded' AND r.html_game IS NOT NULL ORDER BY r.created_at DESC,r.id DESC LIMIT 1`,
           [item.projectId, item.login, item.conversationId])).rows[0];
@@ -635,7 +673,8 @@ export class AgentWorker {
             [item.conversationId, item.id])).rows[0] : undefined;
         const acpSource = acpPrevious?.requestedModel === item.requestedModel && acpPrevious?.requestedEffort === item.requestedAcpEffort
           ? acpPrevious?.checkpoint : undefined;
-        const acpSessionId = acpSource?.runtime === 'acp' && acpSource.runner === item.runner && acpSource.host === remote?.destination
+        const acpSessionId = acpSource?.runtime === 'acp' && acpSource.runner === item.runner && acpSource.host === remote?.destination &&
+          acpSource.permissionMode === permissionMode && acpSource.projectDirectory === projectDirectory
           ? acpSource.sessionId : undefined;
         if (remote) {
           const transcript = model ? reusedTranscript() : null;
@@ -645,6 +684,7 @@ export class AgentWorker {
             tools: tools.map(({ name, label, description, schema }) => ({ name, label, description, schema })),
             instructions, requestedModel: item.requestedModel, preferences: item.requestedCodexPreferences,
             threadId: codexThread, fork: codexSource?.checkpoint, transcript, acpSessionId, acpEffort: item.requestedAcpEffort,
+            permissionMode, projectDirectory,
             requestedConnection: remoteBuiltinModel(remote.description, item.runner, item.builtinModel)?.revision,
             text: promptWith(transcript ? transfer : history(recent)),
             resumeText: promptWith(transfer),
@@ -657,6 +697,7 @@ export class AgentWorker {
             },
             onCall: async (call, name, value) => {
               signal.throwIfAborted();
+              if (call === 'approval') return await sink.approve?.(value) === true;
               if (call === 'validation') return stage.validation();
               if (call === 'candidate') return stage.candidate();
               const tool = tools.find(tool => tool.name === name);
@@ -667,6 +708,7 @@ export class AgentWorker {
           signal.throwIfAborted();
           piSession = result.transcript;
           checkpoint = result.checkpoint && result.checkpoint.runtime !== 'pi' ? { ...result.checkpoint, host: remote.destination } : result.checkpoint;
+          if (checkpoint?.runtime === 'acp') checkpoint = { ...checkpoint, permissionMode, projectDirectory };
           metrics = result.metrics;
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, result.model]);
           if (result.image && item.runner === 'codex' && canGenerate) {
@@ -678,10 +720,10 @@ export class AgentWorker {
           }
         } else if (isAcpRunner(item.runner)) {
           if (!this.settings.providerEnabled(item.runner)) throw new AppError(503, '执行主机已停用此智能体。');
-          const result = await this.acp.run(item.runner, { conversationId: item.conversationId, sessionId: acpSessionId,
+          const result = await this.acp.run(item.runner, { conversationId: item.conversationId, sessionId: acpSessionId, permissionMode, projectDirectory,
             model: item.requestedModel, effort: item.requestedAcpEffort, instructions, text: promptWith(history(recent)),
             resumeText: promptWith(transfer), images: () => stage.images(), signal, sink, tools });
-          checkpoint = { runtime: 'acp', runner: item.runner, sessionId: result.sessionId };
+          checkpoint = { runtime: 'acp', runner: item.runner, sessionId: result.sessionId, permissionMode, projectDirectory };
           metrics = result.metrics;
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, result.model]);
         } else if (model) {
@@ -695,7 +737,7 @@ export class AgentWorker {
         } else if (item.runner === 'codex') {
           if (!this.config.codexChat) throw new AppError(503, '当前工作区未启用 Codex。');
           const result = await this.codex.run({
-            directory: join(this.config.dataDir, 'agent-sessions', item.conversationId), stage,
+            directory: join(this.config.dataDir, 'agent-sessions', item.conversationId), stage, permissionMode, projectDirectory,
             threadId: codexThread, model: item.requestedModel, preferences: item.requestedCodexPreferences, signal, sink, tools, instructions,
             fork: codexSource?.checkpoint?.runtime === 'codex' ? codexSource.checkpoint : undefined,
             text: promptWith(history(recent)), resumeText: promptWith(transfer),
@@ -740,6 +782,7 @@ export class AgentWorker {
         cause instanceof AppError ? cause.message : 'Agent 未完成请求。请检查运行状态后重试。';
       if (status === 'failed') this.onError(cause);
     } finally {
+      running.approvals.close();
       this.browsers.close(item.id);
       if (progressTimer) { clearTimeout(progressTimer); publish(); }
       await pending;
