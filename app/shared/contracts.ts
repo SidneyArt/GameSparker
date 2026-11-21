@@ -56,6 +56,7 @@ export interface Setup {
 }
 
 export interface Capability {
+  disabledByHost?: boolean;
   available: boolean;
   detail: string;
   model?: string;
@@ -97,6 +98,12 @@ export interface ImageGeneration extends ImageAttempt {
 }
 
 export type ProjectHost = { kind: 'local' } | { kind: 'ssh'; destination: string };
+
+export interface ProjectConnectionStatus {
+  source: 'service' | 'desktop' | 'ssh';
+  state: 'connected' | 'reconnecting' | 'directory-unavailable';
+  detail?: string;
+}
 
 export interface ProjectLocation {
   host: ProjectHost;

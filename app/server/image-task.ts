@@ -32,7 +32,7 @@ export async function checkImageWorker(url: string) {
 }
 
 export async function runCodexChatImage(config: Config, stage: AgentStage, request: ImageRequest, fileUrl: string,
-  signal: AbortSignal, sink: TurnSink): Promise<ImageGeneration> {
+  signal: AbortSignal, sink: TurnSink, host?: HostImageService): Promise<ImageGeneration> {
   const ref = request.versionId ? stage.lookup(request.versionId) : null;
   const reference = ref ? { mime: ref.version.mime, bytes: await stage.source(ref.versionId) } : null;
   const prompt = [
@@ -47,7 +47,9 @@ export async function runCodexChatImage(config: Config, stage: AgentStage, reque
     request.brief,
   ].filter(Boolean).join('\n');
   sink.tool({ name: 'Codex Image', phase: 'started' });
-  const { bytes, model, providerRef } = await createCodexImage(config, stage.directory, prompt, reference, signal);
+  const { bytes, model, providerRef } = host
+    ? await host.generate('codex', reference ? 'edit' : 'generate', prompt, reference, signal)
+    : await createCodexImage(config, stage.directory, prompt, reference, signal);
   return await recordConversationImage(stage, { bytes, model, providerRef }, prompt, ref?.versionId, fileUrl, signal, sink);
 }
 
@@ -90,7 +92,15 @@ function formatBrief(task: ImageTask, brief: string, stage: AgentStage) {
 
 type LocalStyle = 'image' | 'transparent' | 'sprite-sheet';
 
-async function generateLocally(config: Config, mode: ImageTask['mode'], prompt: string, reference: Buffer | null,
+export interface HostImageService {
+  generate(backend: ImageTask['backend'], mode: ImageTask['mode'], prompt: string,
+    reference: { bytes: Buffer; mime: string } | null, signal: AbortSignal, style?: LocalStyle):
+    Promise<{ bytes: Buffer; model: string; seed?: number; revision?: string; providerRef?: string }>;
+  translate(brief: string, signal: AbortSignal): Promise<string>;
+}
+
+
+export async function generateLocally(config: Config, mode: ImageTask['mode'], prompt: string, reference: Buffer | null,
   signal: AbortSignal, style?: LocalStyle) {
   if (!config.imageLocalUrl) throw new AppError(503, '图像模型尚未配置。');
   const seed = randomInt(2 ** 32);
@@ -114,11 +124,12 @@ async function generateLocally(config: Config, mode: ImageTask['mode'], prompt: 
 }
 
 async function localImagePrompt(config: Config, brief: string, source: AgentStage['references'][number] | undefined,
-  signal: AbortSignal, charge?: ChargeModel) {
+  signal: AbortSignal, charge?: ChargeModel, host?: HostImageService) {
   const numbers = new Set([...brief.matchAll(/\d{1,3}/g)].map(match => Number(match[0])));
   const notes = source?.candidateRunId ? source.comments
     : source?.comments.filter(note => note.number !== null && numbers.has(note.number) && /批注|annotation/i.test(brief)) ?? [];
   const input = [brief, ...notes.map(note => note.text)].join('\n');
+  if (host) return host.translate(input, signal);
   if (config.piLocal && /[^\u0000-\u007f]/.test(input)) {
     await charge?.('translation');
     return imagePromptInEnglish(config.piLocal, input, signal);
@@ -127,7 +138,7 @@ async function localImagePrompt(config: Config, brief: string, source: AgentStag
 }
 
 export async function runLocalChatImage(config: Config, stage: AgentStage, request: ImageRequest, fileUrl: string,
-  signal: AbortSignal, sink: TurnSink, record: (image: ImageGeneration) => Promise<void>, charge?: ChargeModel) {
+  signal: AbortSignal, sink: TurnSink, record: (image: ImageGeneration) => Promise<void>, charge?: ChargeModel, host?: HostImageService) {
   const ref = request.versionId ? stage.lookup(request.versionId) : undefined;
   const layout = localImageLayout(request, ref?.version);
   const frames = layout.tiles.length;
@@ -136,7 +147,7 @@ export async function runLocalChatImage(config: Config, stage: AgentStage, reque
   const pinnedFrames = input && frames > 1 && layout.transparent && ref?.version.width === layout.width && ref.version.height === layout.height
     ? await visibleLocalFrames(input, frames) : null;
   const style = layout.transparent ? (frames > 1 ? 'sprite-sheet' : 'transparent') : 'image';
-  const brief = await localImagePrompt(config, request.brief, ref, signal, charge);
+  const brief = await localImagePrompt(config, request.brief, ref, signal, charge, host);
   const prompt = frames === 1 ? brief : `${layout.columns} columns by ${layout.rows} rows, ${frames} animation frames. ${brief}`;
   const previous: Array<ImageAttempt & { error: string }> = [];
   const attempts = pinnedFrames ? maxImageAttempts : 1;
@@ -144,7 +155,9 @@ export async function runLocalChatImage(config: Config, stage: AgentStage, reque
     signal.throwIfAborted();
     sink.tool({ name: 'run_image_task', phase: 'started', detail: attempt === 1 ? localBackend : `${localBackend} · 第 ${attempt} 次生成` });
     await charge?.('image');
-    const { bytes, ...provenance } = await generateLocally(config, source ? 'edit' : 'generate', prompt, source, signal, style);
+    const { bytes, ...provenance } = host
+      ? await host.generate('local', source ? 'edit' : 'generate', prompt, source && { mime: 'image/png', bytes: source }, signal, style)
+      : await generateLocally(config, source ? 'edit' : 'generate', prompt, source, signal, style);
     const original = await inspectImage(bytes);
     signal.throwIfAborted();
     await stage.writeOriginal(attempt, bytes);
@@ -178,20 +191,20 @@ export async function runLocalChatImage(config: Config, stage: AgentStage, reque
 }
 
 export async function runImageTask(config: Config, task: ImageTask, brief: string, stage: AgentStage, fileUrl: string,
-  signal: AbortSignal, sink: TurnSink, record: (image: ImageGeneration) => Promise<void>, charge?: ChargeModel) {
-  if (task.backend === 'codex' && !config.codexImage) throw new AppError(503, 'Codex Image 未启用。');
+  signal: AbortSignal, sink: TurnSink, record: (image: ImageGeneration) => Promise<void>, charge?: ChargeModel, host?: HostImageService) {
+  if (!host && task.backend === 'codex' && !config.codexImage) throw new AppError(503, 'Codex Image 未启用。');
   const ref = stage.references[0];
   const source = ref ? { mime: ref.version.mime, bytes: await stage.source(ref.versionId) } : null;
   const backend = task.backend === 'codex' ? 'Codex Image' : localBackend;
   sink.tool({ name: 'run_image_task', phase: 'started', detail: backend });
-  const prompt = task.backend === 'codex' ? formatBrief(task, brief, stage) : await localImagePrompt(config, brief, ref, signal, charge);
+  const prompt = task.backend === 'codex' ? formatBrief(task, brief, stage) : await localImagePrompt(config, brief, ref, signal, charge, host);
   const attempts = task.backend === 'local' ? maxImageAttempts : 1;
   const previous: Array<ImageAttempt & { error: string }> = [];
   for (let attempt = 1; attempt <= attempts; attempt++) {
     signal.throwIfAborted();
     if (attempt > 1) sink.tool({ name: 'run_image_task', phase: 'started', detail: backend + ' · 第 ' + attempt + ' 次生成' });
     await charge?.('image');
-    const generated = task.backend === 'codex'
+    const generated = host ? await host.generate(task.backend, task.mode, prompt, source, signal) : task.backend === 'codex'
       ? await createCodexImage(config, stage.directory, prompt, source, signal)
       : await generateLocally(config, task.mode, prompt, source?.bytes ?? null, signal);
     const { bytes, ...provenance } = generated;

@@ -13,6 +13,7 @@ import { MediaThumbnail } from './media-thumbnail.tsx';
 import { SearchControls, SemanticSearchCriteria, SemanticSearchFeedback, useSemanticSearch } from './semantic-search.tsx';
 import type { SearchImage } from './semantic-search.tsx';
 import { VersionFoldersDialog } from './version-folders.tsx';
+import { localProjectLibrary } from './local-project-library.ts';
 import { Deliveries, Reviews } from './project-panels.tsx';
 import { ProjectPicker, ProjectPickerPopover, projectHostForCreation, useProjectContextMenu } from './project-picker.tsx';
 import { visibleProjects } from './project-hosts.ts';
@@ -25,6 +26,7 @@ import { AssetContextMenu } from './asset-context-menu.tsx';
 import type { AssetMenuItem, AssetMenuRequest, AssetMenuTarget, OpenAssetMenu } from './asset-context-menu.tsx';
 import { Icon, PanelResize, ToolPopover, useViewportWidth } from './workspace-chrome.tsx';
 import { TrialFooter } from './trial.tsx';
+import type { ConnectionSnapshot } from './project-connection.ts';
 import { desktop } from './desktop.ts';
 import type { Theme, ThemePreference } from './desktop.ts';
 
@@ -47,7 +49,7 @@ interface Props {
   themePreference: ThemePreference;
   onTheme(preference: ThemePreference): void;
   canCreate: boolean;
-  startProjectDirectory?: boolean;
+  connection: ConnectionSnapshot & { retry(): void };
   trial?: TrialStatus;
 }
 
@@ -72,9 +74,13 @@ function loadFavorites(key: string): string[] {
 }
 
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
-  configureProject, manageHosts, help, settings, canCreate, startProjectDirectory, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
+  configureProject, manageHosts, help, settings, canCreate, connection, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
   const { projectMenu, projectMenuTrigger } = useProjectContextMenu(configureProject);
-  const [gallery, setGallery] = useState<Gallery>(empty);
+  const online = connection.state === 'connected';
+  const [loaded, setLoaded] = useState<{ revision: number; gallery: Gallery }>();
+  const ready = online && loaded?.revision === connection.revision;
+  const gallery = ready ? loaded.gallery : empty;
+  const [libraryError, setLibraryError] = useState('');
   const [view, setView] = useState<'assets' | 'reviews' | 'delivery'>('assets');
   const [reviewFocus, setReviewFocus] = useState<string>();
   const [deliveryFocus, setDeliveryFocus] = useState<string>();
@@ -114,6 +120,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [feedback, setFeedback] = useState('');
   const [refs, setRefs] = useState<ComposerReference[]>([]);
   const [markdownQuote, setMarkdownQuote] = useState<MarkdownQuote>();
+  const markdownDrafts = useRef(new Map<string, string>());
   const [suggestion, suggest] = useState<ComposerSuggestion>();
   const [collapseAgent, toggleAgent] = useState(false);
   const [collapseDetail, toggleDetail] = useState(true);
@@ -129,8 +136,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [detailWidth, setDetailWidth] = useState(() => loadWidth('details'));
   const [reviewDetail, setReviewDetail] = useState<HTMLDivElement | null>(null);
   const [pane, setPane] = useState<'projects' | 'tags' | 'member' | 'review' | null>(null);
-  const [versionFolderDialog, setVersionFolderDialog] = useState<{ folder: string | null; connect?: boolean } | undefined>(
-    startProjectDirectory ? { folder: null } : undefined);
+  const [versionFolderDialog, setVersionFolderDialog] = useState<{ folder: string | null; connect?: boolean }>();
   const [assetMenu, setAssetMenu] = useState<AssetMenuRequest>();
   const [packageImport, setPackageImport] = useState<{ file: File; plan: PackagePlan; operation: string }>();
   const [formText, setFormText] = useState('');
@@ -162,11 +168,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const detailCompact = viewportWidth <= 760;
   const directoryCrowded = viewportWidth <= 1399;
   const wide = viewportWidth >= 1750;
-  const isLibrary = view === 'assets' && !large;
+  const isLibrary = online && view === 'assets' && !large;
   const agentDocked = !agentCompact && !collapseAgent;
   const agentVisible = agentCompact ? agentDrawer : agentDocked;
-  const detailsDocked = view !== 'delivery' && !detailCompact && !collapseDetail;
-  const detailsVisible = view !== 'delivery' && (detailCompact ? detailsDrawer : detailsDocked);
+  const detailsDocked = online && view !== 'delivery' && !detailCompact && !collapseDetail;
+  const detailsVisible = online && view !== 'delivery' && (detailCompact ? detailsDrawer : detailsDocked);
   const directoryCanDock = !directoryCompact && !(detailsDocked && directoryCrowded);
   const directoryDocked = isLibrary && directoryCanDock && !directoryCollapsed;
   const directoryVisible = directoryDocked || (isLibrary && !directoryCanDock && directoryDrawer);
@@ -183,9 +189,14 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const version = asset?.latest.id === selection?.versionId ? asset?.latest : versions.find(item => item.id === selection?.versionId);
   const assetPath = asset && `${prefix}/assets/${asset.id}`;
   const versionPath = version && `${assetPath}/versions/${version.id}`;
-  const readOnly = Boolean(trial && trial.state !== 'active');
+  const readOnly = !online || Boolean(trial && trial.state !== 'active');
   const editable = project.role === 'owner' && !readOnly;
-  const remoteProject = project.location?.host.kind === 'ssh';
+  const remoteProject = project.location?.host.kind === 'ssh' || connection.source === 'ssh';
+  const localProject = project.location?.host.kind === 'local';
+  const localLibrary = useMemo(() => localProject ? localProjectLibrary(project.id, desktop?.projectDirectories) : undefined, [project.id, localProject]);
+  function saveFile<T extends Reference>(work: () => Promise<T>) {
+    return localLibrary ? localLibrary.save(work, ref => [ref]) : work();
+  }
   const previewKind = view === 'assets' && large && version ? mediaKind(version.mime) : undefined;
   const markdownPreviewVersion = editable && previewKind === 'markdown' ? version?.id : undefined;
   useLayoutEffect(() => { setMarkdownQuote(undefined); }, [markdownPreviewVersion]);
@@ -198,18 +209,50 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const lastTag = asset?.tags.at(-1);
   const waiting = gallery.assets.some(item => item.tagStatus === 'queued' || item.tagStatus === 'running');
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
+    if (!online) return;
     const requests = galleryRequests.current;
     const request = ++requests.sent;
-    const next = await api<Gallery>(prefix + '/gallery');
-    if (request > requests.applied) {
+    try {
+      const next = await (localLibrary?.gallery() ?? api<Gallery>(prefix + '/gallery', { cache: 'no-store' }));
+      if (requests !== galleryRequests.current || request <= requests.applied) return;
       requests.applied = request;
-      setGallery(next);
+      setLibraryError('');
+      setLoaded({ revision: connection.revision, gallery: next });
+    } catch (cause) {
+      if (requests !== galleryRequests.current || request < requests.applied) return;
+      setLibraryError(describeError(cause));
+      if (localLibrary) { setLoaded(undefined); connection.retry(); }
+      if (remoteProject && (cause instanceof TypeError || (cause instanceof Error && [403, 404, 409, 502, 503, 504].includes(Number(cause.cause))))) {
+        requests.applied = request;
+        setLoaded(undefined);
+        connection.retry();
+      }
+      throw cause;
     }
-  }
+  }, [online, prefix, connection.revision, connection.retry, remoteProject, localLibrary]);
   useEffect(() => {
-    void refresh().catch(cause => setError(describeError(cause)));
-  }, [prefix]);
+    void refresh().catch(() => {});
+    return () => { galleryRequests.current = { sent: 0, applied: 0 }; };
+  }, [refresh]);
+  useEffect(() => {
+    if (!online || (!remoteProject && !localLibrary)) return;
+    let pending = false;
+    const update = () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      void refresh().catch(() => {}).finally(() => { pending = false; });
+    };
+    const timer = setInterval(update, 10000);
+    window.addEventListener('focus', update);
+    return () => { clearInterval(timer); window.removeEventListener('focus', update); };
+  }, [refresh, online, remoteProject, localLibrary]);
+  useEffect(() => {
+    if (!online) {
+      setVersionFolderDialog(undefined); setAssetMenu(undefined); setDetailsDrawer(false);
+      setDirectoryDrawer(false); setPackageImport(undefined); setError(''); setNotice('');
+    }
+  }, [online]);
   useEffect(() => desktop?.onAssetSaved(filename => setNotice(`已保存 ${filename}`)), []);
   useEffect(() => {
     if (directoryCanDock) setDirectoryDrawer(false);
@@ -218,7 +261,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     if (!waiting) return;
     const timer = setInterval(() => void refresh().catch(cause => setError(describeError(cause))), 1200);
     return () => clearInterval(timer);
-  }, [prefix, waiting]);
+  }, [refresh, waiting]);
   useEffect(() => {
     if (!tagPickerOpen || pane === 'tags') return;
     function closeTagPickerOutside(event: MouseEvent) {
@@ -228,15 +271,15 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     return () => document.removeEventListener('click', closeTagPickerOutside, true);
   }, [tagPickerOpen, pane]);
   useEffect(() => {
-    if (!selection) { setVersions([]); return; }
+    if (!online || !selection) { setVersions([]); return; }
     const controller = new AbortController();
     void api<Version[]>(`${prefix}/assets/${selection.assetId}/versions`, { signal: controller.signal }).then(setVersions)
       .catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); });
     return () => controller.abort();
-  }, [prefix, selection?.assetId, selection?.versionId]);
+  }, [prefix, online, selection?.assetId, selection?.versionId]);
   useEffect(() => {
     setComments([]); setPalette([]); setFeedback(''); setRegion(null); setHighlight(null); setCompare(null);
-    if (!selection) return;
+    if (!online || !selection) return;
     const controller = new AbortController();
     const url = `${prefix}/assets/${selection.assetId}/versions/${selection.versionId}`;
     void api<Comment[]>(url + '/comments', { signal: controller.signal }).then(rows => {
@@ -244,7 +287,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     }).catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); });
     void api<string[]>(url + '/palette', { signal: controller.signal }).then(setPalette).catch(() => {});
     return () => controller.abort();
-  }, [prefix, selection?.assetId, selection?.versionId]);
+  }, [prefix, online, selection?.assetId, selection?.versionId]);
 
   function showAgent() {
     toggleAgent(false);
@@ -377,6 +420,21 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     try { await work(); } catch (cause) { setError(describeError(cause)); } finally { setBusy(false); }
   }
 
+  async function reconnectLocal() {
+    const bridge = desktop?.projectDirectories;
+    const location = project.location;
+    if (!bridge || location?.host.kind !== 'local' || busy) return;
+    await perform(async () => {
+      const picked = await bridge.choose();
+      if (!picked) return;
+      const normalized = (path: string) => path.replace(/\\/g, '/').toLowerCase();
+      if (normalized(picked.directory) !== normalized(location.directory)) throw new Error('请选择工程保存的目录：' + location.directory);
+      const prepared = await bridge.prepare({ ...location, choiceId: picked.id });
+      await bridge.bind(project.id, prepared.id);
+      connection.retry();
+    });
+  }
+
   async function chooseSaveDirectory() {
     try {
       if (await desktop?.chooseSaveDirectory()) setNotice('保存目录已选择');
@@ -404,7 +462,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         if (project.location && editable) setVersionFolderDialog({ folder });
         else if (editable && desktop?.versionFolders) setVersionFolderDialog({ folder, connect: true });
         else setError('请先为工作区目录连接本机文件夹。');
-      } else if (result.status === 'missing') setError('找不到对应的本机文件夹。请检查目录连接和同步状态。');
+      } else if (result.status === 'missing') setError('找不到对应的本机文件夹。请检查目录路径。');
       else if (result.status === 'error') setError(result.message);
       else if (result.status === 'opened' && result.filename) setNotice('已保存并定位 ' + result.filename);
     });
@@ -445,7 +503,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   function restoreVersion(id: string) {
     if (!asset || !assetPath || !editable) return;
     void perform(async () => {
-      const ref = await api<Reference>(`${assetPath}/versions/${id}/restore`, json('POST', { operationId: operationId(), baseVersionId: asset.latest.id }));
+      const ref = await saveFile(() => api<Reference>(`${assetPath}/versions/${id}/restore`, json('POST', { operationId: operationId(), baseVersionId: asset.latest.id })));
       await refresh(); open(ref, true, 'versions');
     });
   }
@@ -462,12 +520,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         if (list.length >= 20 && position % 20 === 0) setNotice(`正在导入 ${position + 1} / ${list.length} 项素材…`);
         const relative = updated ? '' : file.webkitRelativePath.split('/').slice(0, -1).join('/');
         const targetFolder = [updated ? selectedFolder : (folder ?? ''), relative].filter(Boolean).join('/');
-        const params = new URLSearchParams({ filename: file.name, folder: targetFolder, operationId: operationId() });
-        if (relative) params.set('preservePath', '1');
+        const params = new URLSearchParams({ filename: localLibrary && updated && asset ? asset.latest.filename : file.name, folder: targetFolder, operationId: operationId() });
+        if (relative || localLibrary) params.set('preservePath', '1');
         if (updated) params.set('baseVersionId', updated.versionId);
         try {
-          const result = await api<Reference & { deduplicated: boolean }>(`${updated ? `${prefix}/assets/${updated.assetId}/versions` : `${prefix}/assets`}?${params}`,
-            { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } });
+          const result = await saveFile(() => api<Reference & { deduplicated: boolean }>(`${updated ? `${prefix}/assets/${updated.assetId}/versions` : `${prefix}/assets`}?${params}`,
+            { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } }));
           if (result.deduplicated) duplicates++; else imported++;
           const format = formatForFilename(file.name);
           if (!result.deduplicated && format?.[0] === 'model') {
@@ -494,11 +552,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   }
 
   async function saveEditedVersion(content: Blob, filename: string) {
-    if (!asset || !version || !editable || version.id !== asset.latest.id) return;
+    if (!asset || !version || !editable || version.id !== asset.latest.id) throw new Error('当前版本无法保存，请先打开最新版本。');
     const params = new URLSearchParams({ filename, folder: asset.folder, operationId: operationId(), baseVersionId: version.id });
-    const ref = await api<Reference>(`${prefix}/assets/${asset.id}/versions?${params}`, {
+    const ref = await saveFile(() => api<Reference>(`${prefix}/assets/${asset.id}/versions?${params}`, {
       method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: content,
-    });
+    }));
     await refresh();
     setCompare(null);
     open(ref, true, 'versions', false);
@@ -506,7 +564,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
 
   async function saveTrimmedVersion(start: number, end: number, trimId: string) {
     if (!versionPath || !canTrim) return;
-    const ref = await api<Reference>(versionPath + '/trim', json('POST', { operationId: trimId, start, end }));
+    const ref = await saveFile(() => api<Reference>(versionPath + '/trim', json('POST', { operationId: trimId, start, end })));
     await refresh();
     open(ref, true, 'versions', false);
   }
@@ -527,9 +585,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     const { file, plan, operation } = packageImport;
     await perform(async () => {
       const params = new URLSearchParams({ folder: plan.folder, confirmation: plan.confirmation, operationId: operation });
-      const receipt = await api<ImportedPackage>(prefix + '/import-package?' + params, {
+      const submit = () => api<ImportedPackage>(prefix + '/import-package?' + params, {
         method: 'POST', body: file, headers: { 'Content-Type': 'application/zip' },
       });
+      const receipt = localLibrary ? await localLibrary.save(submit, result => result.drafts) : await submit();
       await refresh();
       setPackageImport(undefined);
       changeFolder(plan.folder);
@@ -605,8 +664,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     await perform(async () => {
       const note = await api<Comment>(url + '/comments', json('POST', { text: feedback, region }));
       setComments(rows => [...rows, note]);
-      setGallery(previous => ({ ...previous, assets: previous.assets.map(item => item.latest.id === version?.id
-        ? { ...item, commentCount: item.commentCount + 1 } : item) }));
+      setLoaded(previous => previous && { ...previous, gallery: { ...previous.gallery,
+        assets: previous.gallery.assets.map(item => item.latest.id === version?.id
+          ? { ...item, commentCount: item.commentCount + 1 } : item) } });
       setRefs(items => items.map(ref => ref.versionId === version?.id ? { ...ref, count: ref.count + 1 } : ref));
       setFeedback(''); setRegion(null);
     });
@@ -712,7 +772,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const searchAssetIds = semanticActive && (filtering || scope !== 'all')
     ? scopeAssets.map(item => item.id).join(',') : undefined;
   const searchAssetRevision = semanticActive ? scopeAssets.map(item => `${item.latest.id}:${item.updatedAt}:${Boolean(item.latest.thumbnailUrl)}`).join(',') : undefined;
-  const semanticSearch = useSemanticSearch({ path: prefix, enabled: semantic, text: query, image: searchImage, kind: searchKind, folder,
+  const semanticSearch = useSemanticSearch({ path: prefix, enabled: online && semantic, text: query, image: searchImage, kind: searchKind, folder,
     assetIds: searchAssetIds, assetRevision: searchAssetRevision, capabilitiesRevision, retry: searchRetry });
   const searchHits = semanticSearch.result?.hits;
   const searchRanks = useMemo(() => new Map(searchHits
@@ -796,7 +856,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             </button>)}
           </div>}
         </ToolPopover>
-        {settings && <button className="plain-icon" aria-label="模型设置" title="模型设置" aria-haspopup="dialog" onClick={settings}><Icon name="settings" /></button>}
+        {settings && <button className="plain-icon" aria-label="当前主机的模型设置" title="当前主机的模型设置" aria-haspopup="dialog" onClick={settings}><Icon name="settings" /></button>}
         {manageHosts && <button className="plain-icon" aria-label="主机管理" title="主机管理" aria-haspopup="dialog" onClick={manageHosts}><Icon name="hosts" /></button>}
         <button className="account-avatar" aria-label="项目与成员" title="项目与成员" onClick={() => newDialog('projects')}>{project.role === 'reviewer' ? '评' : trial ? '访' : '管'}</button>
       </div>
@@ -808,7 +868,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           return <button key={key} aria-label={label} aria-current={active ? 'page' : undefined} data-active={active}
             onClick={() => key === 'delivery' ? showDelivery() : navigate(key)}><Icon name={icon} /><span>{label}</span></button>;
         })}</div>
-        <SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
+        {online && <SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
           onAccuracy={accuracy => {
             setSemanticAccuracy(accuracy);
             localStorage.setItem(semanticAccuracyKey, String(accuracy));
@@ -824,23 +884,24 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           }} onValue={value => {
             setQuery(value);
             if (!isLibrary) navigate('assets');
-          }} />
+          }} />}
       </nav>
     </header>
-    <AgentPanel project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision} references={refs} markdownQuote={markdownQuote}
+    <AgentPanel project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision + connection.revision} references={refs} markdownQuote={markdownQuote}
       selected={selected} onReference={attachRef}
       hidden={!agentVisible} history={history} setHistory={setHistory} readOnly={readOnly} trial={Boolean(trial)} showCodexQuota={Boolean(settings)}
       resizer={agentDocked && <PanelResize side="agent" size={agentSize} min={280} max={maxAgent}
         commit={width => { setAgentWidth(width); storeWidth('agent', width); }} />}
       onRemove={id => setRefs(items => items.filter(item => item.versionId !== id))}
       onRemoveMarkdownQuote={quote => setMarkdownQuote(current => current === quote ? undefined : current)} onInspect={ref => open(ref, true, 'comments')}
-      onSaved={ref => { void refresh().then(() => open(ref, true, 'versions')); }} folder={folder ?? ''} suggestion={suggestion}
+      saveFile={saveFile} onSaved={ref => { void refresh().then(() => open(ref, true, 'versions')).catch(cause => setError(describeError(cause))); }} folder={folder ?? ''} suggestion={suggestion}
       onWorkspaceAction={action => {
         if (action.type === 'openAsset') open(action.reference, true, action.tab);
         else void refresh().catch(cause => setError(describeError(cause)));
       }}
       onDropReferences={(incoming, limits) => void attachReferences(incoming, limits)} />
     <section className="studio-workspace" aria-label="项目工作区">
+    {online ? <>
     <aside className="directory" aria-label="资产库目录" hidden={!isLibrary} inert={agentCompact && agentDrawer}>
       <header className="directory-heading">
         <button ref={directoryToggle} type="button" className="plain directory-toggle" aria-label={directoryVisible ? '收起目录' : '展开目录'}
@@ -858,7 +919,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         onOpenFavoriteFolder={openFavoriteFolder} onToggleFavoriteFolder={favoriteFolder} onShowFavoriteFolders={expandDirectory}
         onImport={() => uploadInput.current?.click()} onImportFolder={() => folderInput.current?.click()} onImportPackage={() => packageInput.current?.click()}
         onVersionFolders={!project.location && desktop?.versionFolders && editable ? () => setVersionFolderDialog({ folder }) : undefined}
-        onFolderAdd={async path => { await api(prefix + '/folders', json('POST', { folder: path })); await refresh(); }} />
+        onFolderAdd={async path => { if (localLibrary) await localLibrary.createFolder(path);
+          else await api(prefix + '/folders', json('POST', { folder: path })); await refresh(); }} />
       {directoryDocked && <PanelResize side="directory" size={directorySize} min={180} max={maxDirectory}
         commit={width => { setDirectoryWidth(width); storeWidth('directory', width); }} collapse={collapseDirectory} />}
     </aside>
@@ -866,7 +928,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); void importAssets(Array.from(event.dataTransfer.files)); } }}>
       {!isLibrary && notices}
       <div className="workspace-scene" key={view === 'assets' ? (large ? 'preview' : 'library') : view}>
-      {view === 'reviews' ? <Reviews project={project} focusId={reviewFocus} detailTarget={reviewDetail} onShowDetails={showDetails} readOnly={readOnly}
+      {!ready ? <div className="host-empty" role="status">{libraryError ? <>
+        <strong>无法读取资产库</strong><span>{libraryError}</span><button onClick={() => void refresh().catch(() => {})}>重试</button>
+      </> : <span>正在读取工程目录…</span>}</div> : view === 'reviews' ? <Reviews project={project} focusId={reviewFocus} detailTarget={reviewDetail} onShowDetails={showDetails} readOnly={readOnly}
         onInspect={ref => open(ref, true, 'comments')} onDelivery={showDelivery} onRequestReview={canConfirm && !version?.reviewState ? openReview : undefined} />
         : view === 'delivery' ? <Deliveries project={project} assets={gallery.assets} focusId={deliveryFocus} readOnly={readOnly}
           onInspect={ref => open(ref, false, 'versions')} onImport={editable ? () => packageInput.current?.click() : undefined} /> : large ? asset && version ? <>
@@ -874,7 +938,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           <button className="outline-control" onClick={closePreview}><Icon name="arrow" className="back-arrow" />{previewFromReview ? '返回评审' : '返回资产库'}</button>
           <div className="preview-identity"><strong className="truncate" title={asset.name}>{asset.name}</strong>
             {compare ? <span className="badge version-label">版本对比</span>
-              : <span className="badge version-label">查看版本 <b>{versionLabel(version)}</b></span>}</div>
+              : <span className="badge version-label">查看版本 <b>{versionLabel(version)}</b></span>}
+            {remoteProject && version.id !== asset.latest.id && <button className="plain" onClick={() => open({assetId: asset.id, versionId: asset.latest.id}, true, tab, false)}>查看最新版本 {versionLabel(asset.latest)}</button>}</div>
         </header>
         {isImage ? <Preview asset={asset} version={version} versions={versions} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate}
           region={readOnly ? null : region} readOnly={readOnly} busy={busy} comparing={compare} onExitCompare={id => {
@@ -884,12 +949,14 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           onRestoreVersion={editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
           : <MediaPreview key={version.id} version={version} theme={theme} comparing={compare} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
             inspector={previewInspector} toolsVisible={previewToolsVisible} showTools={showPreviewTools}
+            markdownDrafts={markdownDrafts.current}
             saveMarkdown={editable && version.id === asset.latest.id ? source => saveEditedVersion(new Blob([source]), version.filename) : undefined}
             onMarkdownSelection={editable ? attachMarkdown : undefined}
             saveTrim={canTrim ? saveTrimmedVersion : undefined}
             saveModel={editable && version.id === asset.latest.id ? saveEditedVersion : undefined}
             onModelPictures={editable ? (item, views) => { void saveModelPictures(item.fileUrl, views).catch(() => {}); } : undefined} />}
-      </> : <p className="empty-note" role="status">正在加载素材…</p>
+      </> : asset ? <p className="empty-note" role="status">正在加载素材…</p>
+        : <div className="host-empty" role="status"><strong>工程目录中已找不到此素材</strong><button onClick={closePreview}>{previewFromReview ? '返回评审' : '返回资产库'}</button></div>
       : <AssetBrowser scope={scope} folder={folder} folders={childFolders} selection={selectedReferences} location={assetLocation}
         includeSubfolders={includeSubfolders} onIncludeSubfolders={searching ? undefined : next => {
           setIncludeSubfolders(next);
@@ -1065,15 +1132,28 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       {detailsDocked && <PanelResize side="details" size={detailSize} min={280} max={maxDetail}
         commit={width => { setDetailWidth(width); storeWidth('details', width); }} />}
     </aside>
+    </> : <main className="host-empty" aria-label="资产库连接状态">
+      <Icon name={connection.state === 'directory-unavailable' ? 'folder' : 'hosts'} />
+      <strong>{connection.state === 'connecting' ? '正在连接主机…' : connection.state === 'directory-unavailable' ? '工程目录不可用' : 'Host 未连接'}</strong>
+      <span>{[project.location?.host.kind === 'ssh' ? project.location.host.destination : '', project.name].filter(Boolean).join(' · ')}</span>
+      {connection.detail && <small>{connection.detail}</small>}
+      {connection.state !== 'connecting' && <div className="row">
+        {connection.needsLocalBinding && project.location?.host.kind === 'local' && project.role === 'owner' &&
+          <button disabled={busy} onClick={() => void reconnectLocal()}>选择本机目录</button>}
+        <button onClick={connection.retry}><Icon name="refresh" />重试</button>
+      </div>}
+      {error && <small role="alert">{error}</small>}
+    </main>}
     </section>
+    {connection.state === 'reconnecting' && <div className="host-reconnecting" role="status"><i aria-hidden="true" />正在重新连接</div>}
     <button className="workspace-backdrop" aria-label="关闭浮动面板" data-visible={showBackdrop} inert={!showBackdrop}
       onClick={() => { setAgentDrawer(false); setDirectoryDrawer(false); setDetailsDrawer(false); }} />
     <footer className="statusbar">{trial ? <TrialFooter trial={trial} projectId={project.id} /> : <>
-      <span title={`工作区服务 ${location.origin}`}>私有工作区</span>
+      <span title={`项目服务 ${location.origin}`}>私有工作区</span>
       {project.role === 'owner' && <span className="truncate" title={project.location?.directory}>
-        {project.location?.host.kind === 'ssh' ? `SSH · ${project.location.host.destination}` : project.location ? '本机目录' : '未绑定目录'}
+        {project.location?.host.kind === 'ssh' ? `SSH · ${project.location.host.destination}` : project.location ? '本机目录' : '项目服务'}
       </span>}
-      <span className="edge">{fileSize(gallery.quota.used)} / {fileSize(gallery.quota.limit)}</span>
+      <span className="edge">{ready && `${fileSize(gallery.quota.used)} / ${fileSize(gallery.quota.limit)}`}</span>
       <button onClick={help}>首次设置与帮助</button>
     </>}</footer>
     {isLibrary && assetMenu && <AssetContextMenu request={assetMenu} items={assetMenuItems(assetMenu.target)}

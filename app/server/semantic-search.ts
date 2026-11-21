@@ -20,8 +20,8 @@ const vectorWidth = 1024;
 const queueSize = 100;
 const indexVersion = 'qwen-vl-clap-3';
 
-type Model = { url: string; model: string; audioUrl?: string };
-type Input = string | { content: ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] };
+export type SemanticModel = { url: string; model: string; audioUrl?: string };
+export type EmbeddingInput = string | { content: ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] };
 interface Vectors { text: number[][]; visual: number[][]; audio?: number[][] }
 interface Cached { fingerprint: string; vectors: Vectors }
 interface Query { text?: string; image?: Buffer; kind: SemanticKind; retryFailed?: boolean }
@@ -39,7 +39,7 @@ export function similarity(left: number[], right: number[]) {
   return left.reduce((score, value, index) => score + value * right[index], 0);
 }
 
-function modelInput(text = '', jpeg?: Buffer): Input {
+function modelInput(text = '', jpeg?: Buffer): EmbeddingInput {
   const plain = text.replace(/<\|[^<>]*\|>/g, ' ');
   if (!jpeg) return inputStart + plain + inputEnd;
   return { content: [{ type: 'text', text: inputStart }, {
@@ -47,7 +47,7 @@ function modelInput(text = '', jpeg?: Buffer): Input {
   }, { type: 'text', text: plain + inputEnd }] };
 }
 
-async function embeds(model: Model, inputs: Input[]) {
+export async function embeds(model: SemanticModel, inputs: EmbeddingInput[]) {
   const base = model.url.endsWith('/v1') ? model.url : model.url + '/v1';
   const response = await fetch(base + '/embeddings', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(40_000),
@@ -62,14 +62,14 @@ async function embeds(model: Model, inputs: Input[]) {
   return rows.map(row => row.embedding);
 }
 
-export async function checkEmbedding(model: Model) {
+export async function checkEmbedding(model: SemanticModel) {
   const [vector] = await embeds(model, [modelInput('GameSparker search connectivity check')]);
   normalized(vector);
   const audioDimensions = model.audioUrl ? (await audioEmbedding(model.audioUrl, 'water flowing')).length : 0;
   return { dimensions: vector.length, model: model.model, audioDimensions };
 }
 
-async function audioEmbedding(url: string, input: string | Buffer) {
+export async function audioEmbedding(url: string, input: string | Buffer) {
   const text = typeof input === 'string';
   const response = await fetch(url + (text ? '/text' : '/audio'), {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(35_000),
@@ -82,7 +82,7 @@ async function audioEmbedding(url: string, input: string | Buffer) {
   return normalized(embedding);
 }
 
-async function audioQueryText(text: string, translator?: ModelConfig | null) {
+export async function audioQueryText(text: string, translator?: ModelConfig | null) {
   if (!translator || /^[\x00-\x7f]*$/.test(text)) return text;
   const response = await fetch(translator.url + '/chat/completions', {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12_000),
@@ -97,6 +97,20 @@ async function audioQueryText(text: string, translator?: ModelConfig | null) {
   if (!response.ok) return text;
   const payload = await response.json() as { choices?: { message?: { content?: string } }[] };
   return payload.choices?.[0]?.message?.content?.trim() || text;
+}
+
+export interface EmbeddingRuntime {
+  identity: readonly (string | undefined)[];
+  embed(inputs: EmbeddingInput[]): Promise<number[][]>;
+  audio?: (input: string | Buffer) => Promise<number[]>;
+  translate?: (text: string) => Promise<string>;
+}
+
+export function localEmbeddings(model: SemanticModel, translator?: ModelConfig | null): EmbeddingRuntime {
+  const audioUrl = model.audioUrl;
+  return { identity: [model.url, model.model, audioUrl],
+    embed: inputs => embeds(model, inputs), audio: audioUrl ? input => audioEmbedding(audioUrl, input) : undefined,
+    translate: text => audioQueryText(text, translator) };
 }
 
 async function thumbnail(bytes: Buffer) {
@@ -124,7 +138,7 @@ async function videoFrames(path: string) {
   return frames;
 }
 
-async function audioFrames(path: string, url: string) {
+async function audioFrames(path: string, embed: NonNullable<EmbeddingRuntime['audio']>) {
   const duration = await durationOf(path);
   const offsets = duration > 30 ? [0, duration * .46, Math.max(0, duration - 10)] : duration > 12 ? [0, duration - 10] : [0];
   const vectors: number[][] = [];
@@ -132,7 +146,7 @@ async function audioFrames(path: string, url: string) {
     const { stdout } = await command('ffmpeg', ['-nostdin', '-v', 'error', '-threads', '1', '-protocol_whitelist', 'file,pipe',
       '-ss', start.toFixed(3), '-i', path, '-map', '0:a:0', '-t', '10', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-'],
     { encoding: 'buffer', timeout: 15_000, maxBuffer: 2 * 1024 ** 2 });
-    if (stdout.length) vectors.push(await audioEmbedding(url, stdout));
+    if (stdout.length) vectors.push(await embed(stdout));
   }
   return vectors;
 }
@@ -148,13 +162,13 @@ export class SemanticSearch {
 
   constructor(db: pg.Pool, files: FileObjects) { this.db = db; this.files = files; }
 
-  private async vectorForQuery(model: Model, revision: string, query: Query) {
+  private async vectorForQuery(model: EmbeddingRuntime, revision: string, query: Query) {
     const key = sha256(JSON.stringify([revision, query.text ?? '', query.image && sha256(query.image)]));
     const cached = this.queryEmbeddings.get(key);
     if (cached) return cached;
     const task = (async () => {
       const jpeg = query.image && await thumbnail(query.image).catch(() => { throw new AppError(422, '无法解码搜索图片。'); });
-      try { return normalized((await embeds(model, [modelInput(query.text, jpeg)]))[0]); }
+      try { return normalized((await model.embed([modelInput(query.text, jpeg)]))[0]); }
       catch { throw new AppError(503, '语义搜索模型暂不可用。请在模型设置中检查连接。'); }
     })();
     this.queryEmbeddings.set(key, task);
@@ -163,27 +177,27 @@ export class SemanticSearch {
     return task;
   }
 
-  private audioForQuery(url: string, text: string, translator?: ModelConfig | null) {
-    const key = sha256(JSON.stringify([url, translator?.model, text]));
+  private audioForQuery(model: EmbeddingRuntime, text: string) {
+    const key = sha256(JSON.stringify([model.identity, text]));
     const cached = this.audioQueries.get(key);
     if (cached) return cached;
-    const request = audioQueryText(text, translator).catch(() => text).then(translated => audioEmbedding(url, translated));
+    const request = (model.translate?.(text) ?? Promise.resolve(text)).catch(() => text).then(translated => model.audio!(translated));
     this.audioQueries.set(key, request);
     if (this.audioQueries.size > 32) this.audioQueries.delete(this.audioQueries.keys().next().value!);
     void request.catch(() => this.audioQueries.delete(key));
     return request;
   }
 
-  async search(model: Model, assets: Asset[], query: Query, translator?: ModelConfig | null): Promise<SemanticResult> {
-    const revision = sha256(JSON.stringify([indexVersion, model.url, model.model, model.audioUrl]));
+  async search(model: EmbeddingRuntime, assets: Asset[], query: Query): Promise<SemanticResult> {
+    const revision = sha256(JSON.stringify([indexVersion, ...model.identity]));
     const candidates = assets.filter(item => {
       const kind = mediaKind(item.latest.mime);
       return (!query.image || kind === 'image' || kind === 'video' || kind === 'model') && (query.kind === 'all' || query.kind === kind);
     });
     if (!candidates.length) return { hits: [], pending: 0, failed: 0, total: 0 };
     const includeAudio = candidates.some(item => mediaKind(item.latest.mime) === 'audio');
-    const audio = includeAudio && model.audioUrl && query.text
-      ? this.audioForQuery(model.audioUrl, query.text, translator).catch(() => undefined) : undefined;
+    const audio = includeAudio && model.audio && query.text
+      ? this.audioForQuery(model, query.text).catch(() => undefined) : undefined;
     const [vector, indexed, audioVector] = await Promise.all([this.vectorForQuery(model, revision, query), this.db.query<Cached & { versionId: string }>(
       'SELECT version_id AS "versionId",fingerprint,vectors FROM semantic_vectors WHERE version_id=ANY($1::uuid[])',
       [candidates.map(item => item.latest.id)],
@@ -255,20 +269,20 @@ export class SemanticSearch {
     })();
   }
 
-  private async index(model: Model, asset: Asset, metadata: string, fingerprint: string) {
+  private async index(model: EmbeddingRuntime, asset: Asset, metadata: string, fingerprint: string) {
     const version = asset.latest;
     const kind = mediaKind(version.mime);
-    const images = kind === 'image' ? [await thumbnail(await this.files.read(version.sha256).then(bytes => version.mime === asepriteMime ? asepriteImage(bytes) : bytes))]
-      : kind === 'video' ? await videoFrames(this.files.path(version.sha256))
+    const images = kind === 'image' ? [await thumbnail(await this.files.read(version.sha256, version.id).then(bytes => version.mime === asepriteMime ? asepriteImage(bytes) : bytes))]
+      : kind === 'video' ? await this.files.withVersionPath(version.sha256, version.id, videoFrames)
       : kind === 'model' && version.thumbnailUrl ? (await this.db.query<{ views: Buffer[] }>('SELECT views FROM model_previews WHERE version_id=$1', [version.id])).rows[0]?.views ?? [] : [];
-    const extra = kind === 'markdown' ? (await this.files.read(version.sha256)).toString('utf8').slice(0, 2000)
-      : kind === 'model' ? modelSceneTerms(await this.files.read(version.sha256), version.mime) : '';
+    const extra = kind === 'markdown' ? (await this.files.read(version.sha256, version.id)).toString('utf8').slice(0, 2000)
+      : kind === 'model' ? modelSceneTerms(await this.files.read(version.sha256, version.id), version.mime) : '';
     const document = [kind && mediaLabels[kind], metadata, extra].filter(Boolean).join('\n').slice(0, 3500);
-    const text = (await embeds(model, [modelInput(document)])).map(row => normalized(row));
+    const text = (await model.embed([modelInput(document)])).map(row => normalized(row));
     const visualInputs = await Promise.all(images.map(async image =>
       modelInput('', kind === 'model' && isPngModelView(image) ? await thumbnail(image) : image)));
-    const visual = visualInputs.length ? (await embeds(model, visualInputs)).map(row => normalized(row)) : [];
-    const audio = kind === 'audio' && model.audioUrl ? await audioFrames(this.files.path(version.sha256), model.audioUrl) : undefined;
+    const visual = visualInputs.length ? (await model.embed(visualInputs)).map(row => normalized(row)) : [];
+    const audio = kind === 'audio' && model.audio ? await this.files.withVersionPath(version.sha256, version.id, path => audioFrames(path, model.audio!)) : undefined;
     await this.db.query(`INSERT INTO semantic_vectors(version_id,fingerprint,vectors) VALUES ($1,$2,$3)
       ON CONFLICT(version_id) DO UPDATE SET fingerprint=EXCLUDED.fingerprint,vectors=EXCLUDED.vectors`,
     [version.id, fingerprint, JSON.stringify({ text, visual, audio })]);

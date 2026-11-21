@@ -3,10 +3,12 @@ const { createHash } = require('node:crypto');
 const { mkdtempSync, readFileSync } = require('node:fs');
 const { mkdir, realpath, rmdir, unlink } = require('node:fs/promises');
 const path = require('node:path');
+const { setTimeout: wait } = require('node:timers/promises');
 const { assetDownloadUrl, isAssetDownload, matchesLocalAsset, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset } = require('./local-save.cjs');
 const { findPhotoshop, openPhotoshop } = require('./photoshop.cjs');
 const { ProjectDirectories } = require('./project-directories.cjs');
 const { createLocalSample } = require('./project-sample.cjs');
+const { localProjectLibrary } = require('./local-project-library.cjs');
 const { VersionFolders, responseBytes } = require('./version-folders.cjs');
 
 const icon = path.join(__dirname, 'gamesparker.ico');
@@ -52,6 +54,8 @@ async function openWorkspace(workspace) {
     try { return JSON.parse(await responseBytes(await fetchAsset(url.href), 16 * 1024)); }
     catch { throw new Error('无法从工作区验证工程目录，请检查连接和项目权限。'); }
   });
+
+  const localLibrary = localProjectLibrary(projectDirectories, workspace.origin, fetchAsset);
 
   async function saveAssetCopy(url, target, options) {
     const filename = await saveDownloadedAsset(await fetchAsset(url), target, app.getPath('temp'), options);
@@ -118,6 +122,11 @@ async function openWorkspace(workspace) {
     prepareSvn: (projectId, svnUrl, choiceId) => projectDirectories.prepareSvn(projectId, svnUrl, choiceId),
     bind: (projectId, preparationId) => projectDirectories.bind(projectId, preparationId),
     link: projectId => projectDirectories.link(projectId),
+    probeLocal: projectId => projectDirectories.probeLocal(projectId),
+    localCatalog: localLibrary.catalog,
+    readLocal: localLibrary.read,
+    saveLocal: localLibrary.save,
+    createLocalFolder: localLibrary.mkdir,
     localSample,
     svn: (projectId, action, argument) => projectDirectories.svn(projectId, action, argument),
   };
@@ -257,9 +266,35 @@ async function openWorkspace(workspace) {
     });
   });
 
-  void workspaceContents.loadURL(workspace.href).catch(() => {
-    showError(`无法打开 ${workspace.href}。请检查连接后重启客户端。`);
+  let reconnecting = false;
+  const lifetime = new AbortController();
+  window.once('closed', () => lifetime.abort());
+  async function reconnectWorkspace() {
+    if (reconnecting || lifetime.signal.aborted) return;
+    reconnecting = true;
+    let pause = 1000;
+    try {
+      await workspaceContents.loadFile(path.join(__dirname, 'reconnecting.html'));
+      while (!lifetime.signal.aborted) {
+        await wait(pause, undefined, { signal: lifetime.signal });
+        try {
+          const response = await browserSession.fetch(workspace.href, { method: 'HEAD', cache: 'no-store',
+            redirect: 'error', signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]) });
+          if (response.ok) {
+            try { await workspaceContents.loadURL(workspace.href); return; }
+            catch { if (!lifetime.signal.aborted) await workspaceContents.loadFile(path.join(__dirname, 'reconnecting.html')); }
+          }
+        } catch { /* A later probe will retry the same configured address. */ }
+        pause = Math.min(pause * 2, 15_000);
+      }
+    } catch (error) {
+      if (!lifetime.signal.aborted) showError(error.message);
+    } finally { reconnecting = false; }
+  }
+  workspaceContents.on('did-fail-load', (_event, code, _detail, url, mainFrame) => {
+    if (mainFrame && code !== -3 && URL.canParse(url) && new URL(url).origin === workspace.origin) void reconnectWorkspace();
   });
+  void workspaceContents.loadURL(workspace.href).catch(reconnectWorkspace);
 }
 
 app.whenReady().then(async () => {

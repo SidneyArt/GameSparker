@@ -18,9 +18,7 @@ import { QuoteChip, QuoteSelection, SentConversationQuotes } from './conversatio
 import type { DraftConversationQuote } from './conversation-quotes.tsx';
 import { MediaThumbnail, mediaIcon } from './media-thumbnail.tsx';
 import { Icon } from './workspace-chrome.tsx';
-// The Codex marks are from OpenAI's Windows app package.
-import codexOnDark from './codex-on-dark.png';
-import codexOnLight from './codex-on-light.png';
+import { AgentProviderLogo } from './agent-provider-logo.tsx';
 import './agent-panel.css';
 
 const AgentMarkdown = lazy(() => import('./agent-markdown.tsx'));
@@ -41,6 +39,7 @@ interface Props {
   onRemoveMarkdownQuote(quote: MarkdownQuote): void;
   onInspect(ref: Reference): void;
   onSaved(ref: Reference): void;
+  saveFile(mutate: () => Promise<Reference>): Promise<Reference>;
   onWorkspaceAction(action: WorkspaceAction): void;
   folder: string;
   suggestion?: ComposerSuggestion;
@@ -55,10 +54,6 @@ interface Props {
 }
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
-const builtinLogo = <span className="agent-provider-logo" aria-hidden="true"><Brand /></span>;
-const codexLogo = <span className="agent-provider-logo" aria-hidden="true">
-  <img className="codex-on-dark" src={codexOnDark} alt="" /><img className="codex-on-light" src={codexOnLight} alt="" />
-</span>;
 const runnerNames: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '内置 Agent', codex: 'Codex' };
 const imageBackends = { codex: 'Codex Image', local: 'Stable Diffusion v1.5' };
 const speedNames: Record<string, string> = { fast: '快速', priority: '快速', ultrafast: '极速' };
@@ -100,7 +95,7 @@ function updateSource(run: AgentRun) {
   return run.references.find(ref => !ref.candidateRunId && !ref.external && imageMimes.includes(ref.version.mime) && (!pinned || ref.versionId === pinned));
 }
 
-export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onWorkspaceAction, folder, suggestion, onDropReferences,
+export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, saveFile, onWorkspaceAction, folder, suggestion, onDropReferences,
   history, setHistory, hidden, resizer, readOnly, trial, showCodexQuota }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
@@ -149,8 +144,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const editingRuntime = latestRun?.imageTask
     ? latestRun.imageTask.backend === 'local' ? caps?.localImage : caps?.codexImage
     : latestRun && caps?.[latestRun.runner];
-  const remoteSendBlocked = Boolean(executionHost && selectedRuntime?.available !== true);
-  const remoteEditBlocked = Boolean(executionHost && editingRuntime?.available !== true);
+  const sendRuntimeBlocked = Boolean(selectedRuntime?.disabledByHost || executionHost && selectedRuntime?.available !== true);
+  const editRuntimeBlocked = Boolean(editingRuntime?.disabledByHost || executionHost && editingRuntime?.available !== true);
   const imageReferences = references.filter(ref => imageMimes.includes(ref.version.mime));
   const referencesForEditing = imageTask?.mode === 'edit';
   const outgoingRefs = imageTask?.mode === 'generate' ? [] : referencesForEditing ? imageReferences : references;
@@ -415,7 +410,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }
   async function send() {
     const prompt = draft.trim();
-    if (!prompt || editing || disabled || activeId || missingReference || tooManyReferences || remoteSendBlocked
+    if (!prompt || editing || disabled || activeId || missingReference || tooManyReferences || sendRuntimeBlocked
       || (imageTask && imageCapability?.available === false)) return;
     setBusy(true); setError('');
     try {
@@ -493,7 +488,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     const base = replace && source ? { assetId: source.assetId, versionId: source.versionId } : undefined;
     setBusy(true); setError('');
     try {
-      const ref = await api<Reference>(`${endpoint}/runs/${run.id}/save`, json('POST', { folder, filename: replace && source ? source.version.filename.replace(/\.[^.]+$/, '') + '.png' : `candidate_${run.id.slice(0, 8)}.png`, base }));
+      const ref = await saveFile(() => api<Reference>(`${endpoint}/runs/${run.id}/save`, json('POST', { folder, filename: replace && source ? source.version.filename.replace(/\.[^.]+$/, '') + '.png' : `candidate_${run.id.slice(0, 8)}.png`, base })));
       setRuns(rows => rows.map(item => item.id === run.id && item.candidate ? { ...item, candidate: { ...item.candidate, saved: ref } } : item));
       onSaved(ref);
     } catch (cause) { setError(describeError(cause)); }
@@ -516,7 +511,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }
 
   async function resendEdit() {
-    if (!editing || !conversation || disabled || activeId || remoteEditBlocked
+    if (!editing || !conversation || disabled || activeId || editRuntimeBlocked
       || latestRun?.id !== editing.runId || latestRun.conversationId !== conversation.id) return;
     const prompt = editing.prompt.trim();
     if (!prompt) return;
@@ -632,12 +627,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
                 if (event.key === 'Escape') { event.preventDefault(); cancelEdit(); }
                 if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void resendEdit(); }
               }} />
-            {(editing.error || remoteEditBlocked) && <p className="error" role="alert">
+            {(editing.error || editRuntimeBlocked) && <p className="error" role="alert">
               {editing.error || capabilitiesError || editingRuntime?.detail || '正在检测该主机的 Agent…'}
             </p>}
             <div className="row agent-edit-actions">
               <button type="button" disabled={busy} onClick={cancelEdit}>取消</button>
-              <button type="submit" className="primary" disabled={disabled || remoteEditBlocked || !editing.prompt.trim()}>重新发送</button>
+              <button type="submit" className="primary" disabled={disabled || editRuntimeBlocked || !editing.prompt.trim()}>重新发送</button>
             </div>
           </form> : <p data-quote-role="user">{run.prompt}</p>}
           {run.references.some(ref => !ref.candidateRunId) && <div className="agent-sent-assets">{run.references.filter(ref => !ref.candidateRunId).map(ref =>
@@ -728,7 +723,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div>
       </>}
       {error && <p role="alert" className="error">{error}</p>}
-      {remoteSendBlocked && writable && <div className="agent-execution-status">
+      {sendRuntimeBlocked && writable && <div className="agent-execution-status">
         {capabilitiesError || selectedRuntime ? <>
           <small role="alert" className="error">{capabilitiesError || selectedRuntime?.detail || '该主机的运行时未就绪。'}</small>
           <button type="button" className="plain" onClick={() => setCapabilitiesAttempt(value => value + 1)}>重新检测</button>
@@ -803,8 +798,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         <div className="composer-providers" aria-label="Agent 配置">
           {!imageTask && <>
             {!trial && <ComposerMenu label="Agent" icon="agent" value={runner === 'codex' ? 'codex' : 'pi'} disabled={selectionDisabled} items={[
-              { value: 'pi', label: '内置 Agent', logo: builtinLogo, detail: '使用 GameSparker 配置的模型' },
-              { value: 'codex', label: 'Codex', logo: codexLogo, detail: caps?.codex.available === false ? '当前连接不可用' : '使用 Codex App Server', disabled: caps?.codex.available === false },
+              { value: 'pi', label: '内置 Agent', logo: <AgentProviderLogo runner="pi" />, detail: '使用执行主机配置的模型',
+                disabled: Boolean(caps && !caps.pi.available && !caps['pi-local'].available) },
+              { value: 'codex', label: 'Codex', logo: <AgentProviderLogo runner="codex" />, detail: caps?.codex.available === false ? '当前连接不可用' : '使用 Codex App Server', disabled: caps?.codex.available === false },
             ]} onPick={provider => void switchRunner(provider === 'codex' ? 'codex' : defaultPi)} />}
             {runner === 'codex' ? <>
               <ComposerMenu label="模型" icon="chip" emphasis value={codexModel ?? ''} disabled={selectionDisabled || !caps?.codex.available} items={[
@@ -824,14 +820,14 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
               ]} onPick={option => void switchRunner('codex', codexModel, { effort: effort || null, serviceTier: option || null })} />
             </> : <ComposerMenu label="模型" icon="chip" emphasis value={runner} disabled={selectionDisabled || !caps}
               items={piModels.filter(model => model === runner || caps?.[model].model).map(model => ({
-                value: model, label: caps?.[model].model ?? '默认模型', detail: model === 'pi-local' ? '本机模型' : '已配置的模型服务',
+                value: model, label: caps?.[model].model ?? '默认模型', detail: model === 'pi-local' ? '主机本地模型' : '已配置的模型服务',
                 disabled: caps?.[model].available === false,
               }))} onPick={model => void switchRunner(model as Runner)} />}
           </>}
         </div>
           {activeId ? <button className="agent-send agent-stop" aria-label="停止" title="停止任务" onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeId}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}><Icon name="square" /></button>
             : <button className={imageTask ? 'agent-send agent-create' : 'agent-send'} aria-label={imageTask ? '开始创作' : '发送 Agent 需求'} title="发送 · Enter"
-              disabled={disabled || Boolean(editing) || !draft.trim() || missingReference || tooManyReferences || remoteSendBlocked
+              disabled={disabled || Boolean(editing) || !draft.trim() || missingReference || tooManyReferences || sendRuntimeBlocked
                 || Boolean(imageTask && imageCapability?.available === false)} onClick={() => void send()}>
               <Icon name={imageTask ? 'spark' : 'up'} />{imageTask && '开始创作'}
             </button>}

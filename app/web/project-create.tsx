@@ -10,7 +10,7 @@ import './project-create.css';
 
 interface CreationAttempt {
   request: { id: string; name: string; location: ProjectLocation };
-  preparationId: string;
+  preparationId?: string;
   project?: Project;
   bound?: boolean;
 }
@@ -24,7 +24,7 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
   const nameInput = useRef<HTMLInputElement>(null);
   const bridge = desktop?.projectDirectories;
   const [name, setName] = useState('');
-  const [kind, setKind] = useState<ProjectHost['kind']>(startingHost?.kind ?? 'local');
+  const [kind, setKind] = useState<ProjectHost['kind']>(bridge && startingHost?.kind !== 'ssh' ? 'local' : 'ssh');
   const [destination, setDestination] = useState(startingHost?.kind === 'ssh' ? startingHost.destination : '');
   const [hostId, setHostId] = useState(startingHost?.kind === 'ssh' ? projectHostId(startingHost) : '');
   const [choice, setChoice] = useState<ProjectDirectoryChoice>();
@@ -59,11 +59,11 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
   }
 
   async function browse(path?: string) {
-    if (!bridge || busy || host.kind !== 'ssh' || !host.destination) return;
+    if (busy || host.kind !== 'ssh' || !host.destination) return;
     setActivity('browse');
     setError('');
     try {
-      setListing(await bridge.browse(host, path));
+      setListing(await api<ProjectDirectoryListing>('/host-directories/browse', json('POST', { host, directory: path })));
       hostVerified(host);
     }
     catch (cause) { setError(describeError(cause)); }
@@ -81,19 +81,20 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
   }
 
   async function submit() {
-    if (!bridge || busy || (!attempt && !ready)) return;
+    if ((host.kind === 'local' && !bridge) || busy || (!attempt && !ready)) return;
     setActivity('create');
     setError('');
     let pending = attempt;
     try {
       if (!pending) {
         const id = operationId();
-        const prepared = await bridge.prepare({
-          host, directory, choiceId: kind === 'local' ? choice?.id : undefined,
-          svnUrl: useSvn ? svnUrl.trim() : null,
-        });
-        hostVerified(prepared.location.host);
-        pending = { request: { id, name: name.trim(), location: prepared.location }, preparationId: prepared.id };
+        const location = { host, directory: directory.trim(), svnUrl: useSvn ? svnUrl.trim() : null };
+        if (kind === 'local') {
+          const prepared = await bridge!.prepare({ ...location, choiceId: choice?.id });
+          pending = { request: { id, name: name.trim(), location: prepared.location }, preparationId: prepared.id };
+        } else {
+          pending = { request: { id, name: name.trim(), location }, bound: true };
+        }
         setAttempt(pending);
       }
       let project = pending.project;
@@ -103,10 +104,11 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
         setAttempt(pending);
       }
       if (!pending.bound) {
-        await bridge.bind(project.id, pending.preparationId);
+        await bridge!.bind(project.id, pending.preparationId!);
         pending = { ...pending, bound: true };
         setAttempt(pending);
       }
+      hostVerified(project.location!.host);
       await created(project);
     } catch (cause) {
       const status = cause instanceof Error ? cause.cause : undefined;
@@ -121,13 +123,13 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
       <h2 id={id + '-title'}>新建工程</h2>
       <button type="button" className="plain-icon" aria-label="关闭" disabled={busy} onClick={() => void dismiss()}><Icon name="close" /></button>
     </header>
-    {bridge ? <form className="project-create-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
+    <form className="project-create-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
       <fieldset disabled={busy || Boolean(attempt)}>
         <label className="field">项目名称<input ref={nameInput} value={name} onChange={event => setName(event.target.value)} required maxLength={80} /></label>
         <div className="field">
           <span id={id + '-host'}>工程位置</span>
           <div className="project-host-options" role="group" aria-labelledby={id + '-host'}>
-            <button type="button" aria-pressed={kind === 'local'} onClick={() => { setKind('local'); setError(''); }}><Icon name="monitor" />本机</button>
+            <button type="button" disabled={!bridge} title={bridge ? undefined : '本机目录需使用桌面客户端'} aria-pressed={kind === 'local'} onClick={() => { setKind('local'); setError(''); }}><Icon name="monitor" />本机</button>
             <button type="button" aria-pressed={kind === 'ssh'} onClick={() => { setKind('ssh'); setError(''); }}><Icon name="link" />SSH 远程主机</button>
           </div>
         </div>
@@ -153,7 +155,7 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
               spellCheck={false} autoComplete="off" autoCapitalize="none" maxLength={512}
               onChange={event => { setDestination(event.target.value); setRemoteDirectory(''); setListing(undefined); setError(''); }} />
           </label>}
-          <small>使用本机 OpenSSH 配置和密钥。首次连接请先在终端验证主机指纹。</small>
+          <small>使用项目服务所在主机的 SSH 配置和密钥。</small>
           <div className="field">
             <label htmlFor={id + '-directory'}>远程目录</label>
             <div className="project-directory-picker">
@@ -202,9 +204,6 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
           {activity === 'create' ? '正在创建…' : attempt ? '重试' : '创建工程'}
         </button>
       </footer>
-    </form> : <div className="project-create-content">
-      <p>请{desktop ? '更新' : '使用'} GameSparker Windows 客户端，选择本机或 SSH 远程目录后创建工程。</p>
-      <footer className="project-create-actions"><button type="button" onClick={close}>关闭</button></footer>
-    </div>}
+    </form>
   </dialog>;
 }

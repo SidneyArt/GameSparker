@@ -1,0 +1,51 @@
+const assert = require('node:assert/strict');
+const { createHash, randomUUID } = require('node:crypto');
+const { lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } = require('node:fs/promises');
+const path = require('node:path');
+const { tmpdir } = require('node:os');
+const test = require('node:test');
+const { ProjectDirectories } = require('../project-directories.cjs');
+const { VersionFolders } = require('../version-folders.cjs');
+const { localProjectLibrary } = require('../local-project-library.cjs');
+
+const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+
+test('local project reads changes, additions and deletions from its bound directory, preserving concurrent edits on save', async t => {
+  const temp = await realpath(await mkdtemp(path.join(tmpdir(), 'gamesparker-files-')));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const directory = path.join(temp, 'source');
+  await mkdir(directory);
+  const id = randomUUID(), origin = 'https://workspace.example';
+  const location = { host: { kind: 'local' }, directory, svnUrl: null };
+  const links = new VersionFolders(path.join(temp, 'folders.json'));
+  const directories = new ProjectDirectories(links, async () => location);
+  const chosen = await directories.choose(directory);
+  const prepared = await directories.prepare({ ...location, choiceId: chosen.id });
+  await directories.bind(id, prepared.id);
+  const filename = path.join(directory, '设计.md');
+  const fileUrl = '/api/projects/' + id + '/assets/' + randomUUID() + '/versions/' + randomUUID() + '/file';
+  const library = localProjectLibrary(directories, origin, async url => {
+    assert.equal(url, origin + fileUrl + '?download=1');
+    return new Response('编辑结果');
+  });
+  await library.mkdir(id, '素材/场景');
+  await writeFile(filename, '最初设计');
+  await symlink(temp, path.join(directory, 'outside'), 'junction');
+  await writeFile(path.join(directory, 'ignored.exe'), '');
+  assert.deepEqual((await library.catalog(id)).files, [{ relative: '设计.md', sha256: hash('最初设计') }]);
+  assert.deepEqual((await library.catalog(id)).folders.sort(), ['素材','素材/场景']);
+  await writeFile(filename, '外部编辑');
+  assert((await library.read(id, '设计.md', hash('外部编辑'))).equals(Buffer.from('外部编辑')));
+  const change = { relative: '设计.md', previous: hash('最初设计'), sha256: hash('编辑结果'), fileUrl };
+  assert.deepEqual(await library.save(id, [change]), { conflict: '设计.md' });
+  assert.equal(await readFile(filename, 'utf8'), '外部编辑');
+  await library.save(id, [{ ...change, previous: hash('外部编辑') }]);
+  await library.save(id, [{ ...change, previous: hash('外部编辑') }]); // idempotent after a lost acknowledgement
+  assert.equal(await readFile(filename, 'utf8'), '编辑结果');
+  await assert.rejects(library.read(id, 'outside/设计.md', hash('编辑结果')), /符号链接/);
+  await assert.rejects(library.mkdir(id, '../escape'), /目录名无效/);
+  await assert.rejects(lstat(path.join(temp,'escape')), { code: 'ENOENT' });
+  await rm(filename);
+  assert.deepEqual((await library.catalog(id)).files, []);
+  await assert.rejects(library.catalog(randomUUID()), /未绑定/);
+});

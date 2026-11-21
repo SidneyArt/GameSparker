@@ -24,6 +24,7 @@ test('a local project needs a directory picked in the app and binds only to the 
   const directories = new ProjectDirectories(folders, loadProject, {
     svn: async () => assert.fail('projects without SVN should never invoke it'),
   });
+  assert.equal(await directories.probeLocal(projectId), null);
   await writeFile(path.join(directory, 'Read Me.md'), '# Existing files');
   const selection = await directories.choose(directory);
   const input = { host: { kind: 'local' }, directory, svnUrl: null };
@@ -48,6 +49,9 @@ test('a local project needs a directory picked in the app and binds only to the 
   const reopened = new ProjectDirectories(restarted, loadProject);
   await reopened.bind(projectId, prepared.id);
   assert.deepEqual(reopened.link(projectId), link);
+  assert.equal(await reopened.probeLocal(projectId), directory);
+  await rm(directory, { recursive: true });
+  await assert.rejects(reopened.probeLocal(projectId), /目录无法打开/);
 });
 
 test('local SVN checks the working-copy root and permits deliberate non-recursive add', async t => {

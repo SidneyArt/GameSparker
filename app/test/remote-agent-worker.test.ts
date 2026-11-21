@@ -46,7 +46,18 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
     if (request.url?.endsWith('/models')) { response.end(JSON.stringify({ data: [{ id: 'fixture-pi' }] })); return; }
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
-    const body = JSON.parse(Buffer.concat(chunks).toString()) as typeof requests[number]['body'];
+    const body = JSON.parse(Buffer.concat(chunks).toString()) as typeof requests[number]['body'] & { input?: unknown[]; seed?: number };
+    if (request.url === '/v1/embeddings') {
+      assert.equal(body.model, 'host-embedding');
+      response.end(JSON.stringify({ data: body.input!.map((_, index) => ({ index, embedding: [0.6, 0.8] })) })); return;
+    }
+    if (request.url === '/v1/image') {
+      response.end(JSON.stringify({ model: 'host-image', revision: 'fixture', image: 'cG5n', seed: body.seed })); return;
+    }
+    if (body.model === 'host-vision') {
+      assert.equal(request.headers.authorization, 'Bearer host-vision-key');
+      response.end(JSON.stringify({ choices: [{ message: { content: '{"matches":[2]}' } }] })); return;
+    }
     requests.push({ authorization: request.headers.authorization, body });
     const tool = !body.messages.some(item => item.role === 'tool');
     const delta = tool ? { role: 'assistant', tool_calls: [{ index: 0, id: 'fixture-call', type: 'function',
@@ -132,6 +143,30 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   const thread = JSON.parse(await readFile(join(codexDirectory, 'thread.json'), 'utf8'));
   assert.equal(thread.cwd, join(codexDirectory, conversationId));
   assert.equal(thread.sandbox, 'read-only');
+
+  const providerState = await ask<{ enabled: { pi: boolean } }>('disable', 'settings', {
+    verb: 'PUT', path: '/providers', body: { runner: 'pi', enabled: false } });
+  assert.equal(providerState.enabled.pi, false);
+  await assert.rejects(ask('disabled-turn', 'turn', { ...turn, runner: 'pi' }), /尚未配置所选内置 Agent/);
+  await ask('enable', 'settings', { verb: 'PUT', path: '/providers', body: { runner: 'pi', enabled: true } });
+
+  await ask('semantic-settings', 'settings', { verb: 'PUT', path: '/semantic', body: { url, model: 'host-embedding' } });
+  const embedding = await ask('embed', 'model', { op: 'embed', model: JSON.stringify([url, 'host-embedding', undefined]), inputs: ['水'] });
+  assert.deepEqual(embedding, [[0.6, 0.8]]);
+  const vision = await ask('vision-settings', 'settings', { verb: 'PUT', path: '/media-models/vision',
+    body: { url, model: 'host-vision', key: 'host-vision-key' } });
+  assert(!JSON.stringify(vision).includes('host-vision-key'));
+  assert.deepEqual(await ask('tag', 'model', { op: 'tag', image: 'cG5n', labels: ['地形', '角色'] }), [1]);
+  await ask('image-settings', 'settings', { verb: 'PUT', path: '/media-models/image', body: { url, codex: false } });
+  const services = await ask<{ vision: { model: string; hasKey: boolean }; image: { url: string }; semantic: { model: string } }>(
+    'service-list', 'settings', { verb: 'GET', path: '/services' });
+  assert.deepEqual([services.vision.model, services.vision.hasKey, services.image.url, services.semantic.model],
+    ['host-vision', true, url, 'host-embedding']);
+  assert(!JSON.stringify(services).includes('host-vision-key'));
+  const image = await ask<{ model: string; bytes: string }>('image', 'model', { op: 'image', mode: 'generate',
+    backend: 'local', prompt: 'a game icon', reference: null });
+  assert.equal(image.model, 'host-image');
+  assert.equal(image.bytes, 'cG5n');
 
   const savedPath = join(directory, 'agent-connections.json');
   const saved = JSON.parse(await readFile(savedPath, 'utf8'));

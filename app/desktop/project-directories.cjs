@@ -1,6 +1,6 @@
 const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const { lstat, readdir, realpath, stat } = require('node:fs/promises');
+const { lstat, opendir, readdir, realpath, stat } = require('node:fs/promises');
 const path = require('node:path');
 const { promisify } = require('node:util');
 const { normalizeSshDestination, sshOperation } = require('./project-ssh.cjs');
@@ -231,6 +231,19 @@ class ProjectDirectories {
   link(projectId) {
     checkProjectId(projectId);
     return this.folders.managedLink(projectId);
+  }
+
+  async probeLocal(projectId) {
+    const link = this.link(projectId);
+    if (link?.host.kind !== 'local') return null;
+    try {
+      const directory = await localDirectory(link.directory, []);
+      const handle = await opendir(directory);
+      await handle.close();
+      return directory;
+    } catch {
+      throw new Error('本机工程目录无法打开，请检查目录位置和访问权限。');
+    }
   }
 
   svn(projectId, action, argument) {

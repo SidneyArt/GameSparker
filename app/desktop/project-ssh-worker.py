@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -15,7 +16,7 @@ from urllib.parse import urlsplit
 
 
 MAX_BYTES = 24 * 1024**2
-MAX_REQUEST = 32 * 1024**2 + 8192
+MAX_REQUEST = 128 * 1024**2
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 
@@ -64,6 +65,120 @@ def checksum(value):
     return value
 
 
+def object_store(directory):
+    state = os.environ.get('XDG_STATE_HOME') or os.path.expanduser('~/.local/state')
+    store = os.path.join(state, 'gamesparker', 'directory-history', hashlib.sha256(os.fsencode(directory)).hexdigest())
+    os.makedirs(store, mode=0o700, exist_ok=True)
+    return store
+
+
+def preserve(store, digest, content):
+    target = os.path.join(store, digest)
+    if os.path.isfile(target):
+        return
+    with tempfile.NamedTemporaryFile(dir=store) as tmp:
+        tmp.write(content)
+        tmp.flush()
+        os.fsync(tmp.fileno())
+        try:
+            os.link(tmp.name, target)
+        except FileExistsError:
+            pass
+
+
+def image_size(content, extension):
+    if extension == '.png' and content.startswith(b'\x89PNG\r\n\x1a\n'):
+        return (*struct.unpack_from('>II', content, 16), content[25] in (4, 6) or b'tRNS' in content)
+    if extension in ('.ase', '.aseprite') and content[4:6] == b'\xe0\xa5':
+        return (*struct.unpack_from('<HH', content, 8), True)
+    if extension == '.webp' and content[8:12] == b'WEBP':
+        kind = content[12:16]
+        if kind == b'VP8X':
+            return (1 + int.from_bytes(content[24:27], 'little'), 1 + int.from_bytes(content[27:30], 'little'), bool(content[20] & 16))
+        if kind == b'VP8L' and content[20] == 47:
+            size = struct.unpack_from('<I', content, 21)[0]
+            return (1 + (size & 16383), 1 + ((size >> 14) & 16383), bool(size & (1 << 28)))
+        if kind == b'VP8 ' and content[23:26] == b'\x9d\x01\x2a':
+            width, height = struct.unpack_from('<HH', content, 26)
+            return (width & 16383, height & 16383, False)
+    if extension in ('.jpg', '.jpeg') and content.startswith(b'\xff\xd8'):
+        pos = 2
+        while pos + 8 <= len(content) and content[pos] == 255:
+            marker = content[pos + 1]
+            if marker == 255:
+                pos += 1
+                continue
+            if marker in (192,193,194,195,197,198,199,201,202,203,205,206,207):
+                height, width = struct.unpack_from('>HH', content, pos + 5)
+                return (width, height, False)
+            length = struct.unpack_from('>H', content, pos + 2)[0]
+            if length < 2 or marker == 218:
+                break
+            pos += 2 + length
+    if extension in ('.jpg', '.jpeg', '.png', '.webp', '.ase', '.aseprite'):
+        raise ValueError('无法读取图片尺寸。')
+    return (0, 0, False)
+
+
+def catalog(root, directory, extensions):
+    store = object_store(directory)
+    index = os.path.join(store, 'catalog.json')
+    try:
+        with open(index, encoding='utf-8') as f:
+            previous = json.load(f)
+    except (FileNotFoundError, ValueError):
+        previous = {}
+    entries = {}
+    folders = []
+    visited = 0
+
+    def walk(parent, prefix):
+        nonlocal visited
+        with os.scandir(parent) as children:
+            for entry in children:
+                visited += 1
+                if visited > 20000:
+                    raise ValueError('工程文件数超出限制。')
+                relative = prefix + entry.name
+                if not valid_part(entry.name) or len(relative) > 420:
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    folders.append(relative)
+                    with open_directory(parent, [entry.name]) as child:
+                        walk(child, relative + '/')
+                    continue
+                extension = os.path.splitext(entry.name)[1].lower()
+                if extension not in extensions or not entry.is_file(follow_symlinks=False):
+                    continue
+                info = entry.stat(follow_symlinks=False)
+                if info.st_size > MAX_BYTES or (info.st_size == 0 and extension not in ('.md', '.markdown')):
+                    continue
+                stamp = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+                known = previous.get(relative)
+                if known and known[0] == stamp:
+                    entries[relative] = known
+                    continue
+                with open_directory(parent) as safe:
+                    content, _ = read_regular(safe, entry.name)
+                try:
+                    width, height, alpha = image_size(content, extension)
+                    if width < 0 or height < 0 or width * height > 33554432:
+                        continue
+                except (ValueError, IndexError, struct.error):
+                    continue
+                digest = hashlib.sha256(content).hexdigest()
+                preserve(store, digest, content)
+                entries[relative] = [stamp, {'relative': relative, 'sha256': digest, 'bytes': len(content),
+                                              'width': width, 'height': height, 'alpha': alpha}]
+
+    walk(root, '')
+    if entries != previous:
+        with tempfile.NamedTemporaryFile(dir=store, mode='w', encoding='utf-8', delete=False) as f:
+            json.dump(entries, f, separators=(',', ':'))
+        os.replace(f.name, index)
+    return {'files': [entry[1] for entry in entries.values()], 'folders': sorted(folders)}
+
+
 @contextmanager
 def open_directory(root, parts=(), create=False):
     directory = os.dup(root)
@@ -84,12 +199,13 @@ def open_directory(root, parts=(), create=False):
 
 @contextmanager
 def open_root(path, exclusive=False):
-    root = os.open(path, DIR_FLAGS)
+    anchor = os.open('/', DIR_FLAGS)
     try:
-        fcntl.flock(root, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
-        yield root
+        with open_directory(anchor, path.split('/')[1:] if path != '/' else []) as root:
+            fcntl.flock(root, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+            yield root
     finally:
-        os.close(root)
+        os.close(anchor)
 
 
 def read_regular(directory, name):
@@ -150,14 +266,14 @@ def scan(root, extensions):
     return sorted(files, key=lambda entry: entry['relative'])
 
 
-def read_asset(root, payload, extensions):
+def read_asset(root, payload, extensions, verify_only=False):
     *parents, name = asset_parts(payload.get('relative'), extensions)
     expected = checksum(payload.get('sha256'))
     with open_directory(root, parents) as directory:
         content, _ = read_regular(directory, name)
     if hashlib.sha256(content).hexdigest() != expected:
-        raise ValueError('远程文件已变更，请重新扫描。')
-    return base64.b64encode(content).decode('ascii')
+        raise ValueError('主机文件已更改，请重新打开最新版本。')
+    return True if verify_only else base64.b64encode(content).decode('ascii')
 
 
 def write_asset(root, payload, extensions):
@@ -298,13 +414,70 @@ def execute(request):
     if operation == 'browse':
         return browse(payload)
     directory = canonical_directory(payload.get('directory'), require_unchanged=operation != 'prepare')
-    with open_root(directory, exclusive=operation in ('prepare', 'write', 'svn')) as root:
+    with open_root(directory, exclusive=operation in ('prepare', 'write', 'save', 'svn', 'mkdir', 'move', 'catalog', 'createFiles')) as root:
+        if operation == 'probe':
+            return True
+        if operation == 'catalog':
+            return catalog(root, directory, extensions)
+        if operation == 'revision':
+            digest = checksum(payload.get('sha256'))
+            with open(os.path.join(object_store(directory), digest), 'rb') as file:
+                content = file.read(MAX_BYTES + 1)
+            if len(content) > MAX_BYTES or hashlib.sha256(content).hexdigest() != digest:
+                raise ValueError('主机上的历史版本校验失败。')
+            return base64.b64encode(content).decode('ascii')
+        if operation == 'save':
+            write_asset(root, payload, extensions)
+            preserve(object_store(directory), checksum(payload['sha256']), base64.b64decode(payload['bytes'], validate=True))
+            return None
+        if operation == 'mkdir':
+            with open_directory(root, relative_parts(payload.get('relative')), create=True):
+                return None
+        if operation == 'move':
+            *before, old = asset_parts(payload.get('relative'), extensions)
+            *after, new = asset_parts(payload.get('target'), extensions)
+            with open_directory(root, before) as source, open_directory(root, after, create=True) as dest:
+                content, _ = read_regular(source, old)
+                if hashlib.sha256(content).hexdigest() != checksum(payload.get('sha256')):
+                    raise ValueError('文件已被修改，请刷新后再移动。')
+                os.link(old, new, src_dir_fd=source, dst_dir_fd=dest, follow_symlinks=False)
+                try:
+                    os.unlink(old, dir_fd=source)
+                except OSError:
+                    os.unlink(new, dir_fd=dest)
+                    raise
+            return None
+        if operation == 'createFiles':
+            created = []
+            store = object_store(directory)
+            try:
+                for file in payload['files']:
+                    parts = asset_parts(file.get('relative'), extensions)
+                    with open_directory(root, parts[:-1], create=True) as parent:
+                        try:
+                            content, _ = read_regular(parent, parts[-1])
+                            if hashlib.sha256(content).hexdigest() != checksum(file['sha256']):
+                                raise FileExistsError()
+                        except FileNotFoundError:
+                            write_asset(root, {**file, 'previousSha256': None}, extensions)
+                            created.append((parts, file['sha256']))
+                    preserve(store, checksum(file['sha256']), base64.b64decode(file['bytes'], validate=True))
+            except Exception:
+                for parts, digest in reversed(created):
+                    with open_directory(root, parts[:-1]) as parent:
+                        current, _ = read_regular(parent, parts[-1])
+                        if hashlib.sha256(current).hexdigest() == digest:
+                            os.unlink(parts[-1], dir_fd=parent)
+                raise
+            return None
         if operation == 'prepare':
             return prepare(directory, payload)
         if operation == 'scan':
             return scan(root, extensions)
         if operation == 'read':
             return read_asset(root, payload, extensions)
+        if operation == 'verify':
+            return read_asset(root, payload, extensions, verify_only=True)
         if operation == 'write':
             return write_asset(root, payload, extensions)
         if operation == 'svn':
@@ -319,15 +492,15 @@ def main():
             raise ValueError('远程操作数据过多。')
         response = {'result': execute(json.loads(message))}
     except FileNotFoundError:
-        response = {'error': '远程主机上的目录或文件不存在。'}
+        response = {'status': 404, 'error': '主机上的目录或文件不存在。'}
     except PermissionError:
-        response = {'error': '没有权限访问此远程目录或文件。'}
+        response = {'status': 403, 'error': '没有权限访问此主机目录或文件。'}
     except (FileExistsError, NotADirectoryError):
-        response = {'error': '远程路径已变更或同名文件已存在。'}
+        response = {'status': 409, 'error': '主机路径已变更或同名文件已存在。'}
     except subprocess.TimeoutExpired:
         response = {'error': '远程 SVN 操作超时，请查看工作副本状态后重试。'}
     except (TypeError, ValueError, OSError, KeyError) as error:
-        response = {'error': str(error)[:2500]}
+        response = {'status': 409, 'error': str(error)[:2500]}
     print(json.dumps(response, ensure_ascii=True, separators=(',', ':')))
 
 

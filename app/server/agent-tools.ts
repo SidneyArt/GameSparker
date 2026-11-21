@@ -4,7 +4,7 @@ import { Value } from 'typebox/value';
 import { requireProject } from './access.ts';
 import type { AgentStage } from './agent-stage.ts';
 import { AppError } from './config.ts';
-import { commentsFor, gallery, listTags, loadVersion, replaceTags, updateAsset, versionsFor } from './library.ts';
+import { commentsFor, gallery, refreshHostCatalog, listTags, loadVersion, replaceTags, updateAsset, versionsFor } from './library.ts';
 import { maxAgentReferenceBytes } from '../shared/contracts.ts';
 import type { ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
 import { imageMimes, mediaKind } from '../shared/media.ts';
@@ -51,6 +51,7 @@ export function workspaceTools(pool: pg.Pool, projectId: string, login: string, 
   const tools = [
     tool('find_assets', '搜索项目资源', 'Search by name, description, folder or tag. Returns the exact project total, exact match count and up to 16 matching assets. An empty query matches all assets.',
       Type.Object({ query: Type.String({ maxLength: 160 }) }, object), async ({ query }) => {
+        await refreshHostCatalog(pool, projectId);
         const data = await gallery(pool, projectId);
         const term = query.trim().toLocaleLowerCase();
         const matches = data.assets.filter(item => [item.name, item.folder, item.description, ...item.tags.map(tag => tag.name)]

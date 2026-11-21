@@ -1,3 +1,4 @@
+import { remoteImageService } from './host-model-runtime.ts';
 import { readFile, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -14,7 +15,7 @@ import { AppError } from './config.ts';
 import type { Config, ModelConfig } from './config.ts';
 import type { Executor } from './database.ts';
 import { transaction } from './database.ts';
-import { loadVersion, projectAssetCount, saveImage, snapshotReferences } from './library.ts';
+import { loadVersion, projectAssetCount, refreshHostCatalog, saveImage, snapshotReferences } from './library.ts';
 import { originalImageName, sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
 import { AgentStage, conversationQuoteContext, markdownQuoteContext, stageSize, turnPrompt, workspaceInstructions } from './agent-stage.ts';
@@ -111,8 +112,18 @@ function remoteModel(profile: RemoteRunProfile, runner: Runner) {
 
 function runModel(config: Config, settings: AgentSettings, runner: Runner, imageTask: ImageTask | null | undefined,
   referenceCount: number, remote?: RemoteRunProfile) {
+  if (imageTask) {
+    if (imageTask.mode === 'generate' && referenceCount) throw new AppError(400, '文生图无需引用，请切换参考图编辑或移除素材引用。');
+    if (imageTask.mode === 'edit' && referenceCount !== 1) throw new AppError(400, '参考图编辑需要一张固定的参考图。');
+    if (imageTask.backend === 'codex' && !(remote ? remote.description.codexImage && remote.description.codex.available : config.codexImage)) {
+      throw new AppError(503, '执行主机的 Codex Image 未就绪。');
+    }
+    if (imageTask.backend === 'local' && !(remote ? remote.description.localImage?.available : config.imageLocalUrl)) {
+      throw new AppError(503, '执行主机的图像模型未就绪。');
+    }
+    return null;
+  }
   if (remote) {
-    if (imageTask) throw new AppError(409, '此 SSH 主机的图像生成可通过 Codex 会话使用。');
     if (runner === 'codex') {
       if (!remote.description.codex.available) throw new AppError(503, '远程主机的 Codex 尚未就绪。');
       return null;
@@ -120,13 +131,6 @@ function runModel(config: Config, settings: AgentSettings, runner: Runner, image
     const model = remoteModel(remote, runner);
     if (!model || !remote.description[runner]?.available) throw new AppError(503, '远程主机尚未配置可用的语言模型。');
     return model;
-  }
-  if (imageTask) {
-    if (imageTask.mode === 'generate' && referenceCount) throw new AppError(400, '文生图无需引用，请切换参考图编辑或移除素材引用。');
-    if (imageTask.mode === 'edit' && referenceCount !== 1) throw new AppError(400, '参考图编辑需要一张固定的参考图。');
-    if (imageTask.backend === 'codex' && !config.codexImage) throw new AppError(503, 'Codex Image 未启用。');
-    if (imageTask.backend === 'local' && !config.imageLocalUrl) throw new AppError(503, '图像模型尚未配置。');
-    return null;
   }
   if (runner === 'codex') {
     if (!config.codexChat) throw new AppError(503, '当前工作区未启用 Codex。');
@@ -423,8 +427,9 @@ export class AgentWorker {
       ...(run.model ? { model: run.model } : {}),
       ...(referenceVersion ? { referenceVersion } : {}),
     };
+    const host = remoteAgentDestination(this.config, (await requireProject(this.db, projectId, login, 'owner')).location);
     const result = await saveImage(this.db, this.files, { projectId, actor: login, operationId: run.id, filename, folder, bytes, base,
-      note: 'Agent 检查通过的候选', provenance, autoTag: Boolean(this.config.vision) });
+      note: 'Agent 检查通过的候选', provenance, autoTag: Boolean(host || this.config.vision) });
     await this.db.query("UPDATE agent_runs SET candidate=jsonb_set(candidate,'{saved}',$2::jsonb) WHERE id=$1", [run.id, JSON.stringify(result)]);
     return result;
   }
@@ -475,7 +480,8 @@ export class AgentWorker {
       signal.throwIfAborted();
       const project = await requireProject(this.db, item.projectId, item.login, 'owner');
       const remote = await this.remoteProfile(remoteAgentDestination(this.config, project.location), signal);
-      const canGenerate = remote ? item.runner === 'codex' && Boolean(remote.description.codexImage) : workspaceCanGenerate;
+      const canGenerate = remote ? Boolean(remote.description.localImage?.available || remote.description.codexImage && remote.description.codex.available) : workspaceCanGenerate;
+      const imageHost = remote && remoteImageService(this.remoteAgents, remote.destination);
       const stage = await AgentStage.prepare(this.directory(item.id), item.references, this.files, this.config.trial ? item.stageBytes : undefined,
         async id => this.readCandidate(await getRun(this.db, item.projectId, item.login, id)),
         ref => readRunAttachment(this.db, item.id, ref));
@@ -486,12 +492,11 @@ export class AgentWorker {
       const originalUrl = `/api/projects/${item.projectId}/runs/${item.id}/original`;
       const conversationContext = conversationQuoteContext(item.conversationQuotes);
       if (item.imageTask) {
-        if (remote) throw new AppError(409, '此 SSH 主机的图像生成可通过 Codex 会话使用。');
         const excerpts = conversationContext + markdownQuoteContext(item.markdownQuote);
         const prompt = excerpts ? excerpts + '本轮需求：' + item.prompt : item.prompt;
         await runImageTask(this.config, item.imageTask, prompt, stage, originalUrl, signal, sink, async image => {
           await this.db.query("UPDATE agent_runs SET image_generation=$2,model=$3 WHERE id=$1 AND state='running'", [item.id, image, image.model]);
-        }, charge);
+        }, charge, imageHost);
       } else {
         const model = remote ? remoteModel(remote, item.runner) : this.settings.model(item.runner);
         const custom = Boolean(remote) || this.settings.isCustom(item.runner);
@@ -511,9 +516,10 @@ export class AgentWorker {
           && (entry.checkpoint.host ?? null) === codexHost) : undefined;
         const handoff = recent.findIndex(entry => codexSource ? entry === codexSource : (entry.runner === 'codex') === (item.runner === 'codex'));
         const transfer = history(handoff === -1 ? recent : recent.slice(0, handoff));
-        const nativeImage = item.runner === 'codex' && (remote ? Boolean(remote.description.codexImage) : this.config.codexImage);
-        const instructions = workspaceInstructions(canGenerate, nativeImage, !remote);
-        const tools = workspaceTools(this.db, item.projectId, item.login, stage, signal, canGenerate && !remote);
+        const nativeImage = item.runner === 'codex' && (remote ? Boolean(remote.description.codexImage && remote.description.codex.available) : this.config.codexImage);
+        const instructions = workspaceInstructions(canGenerate, nativeImage);
+        const tools = workspaceTools(this.db, item.projectId, item.login, stage, signal, canGenerate);
+        await refreshHostCatalog(this.db, item.projectId);
         const assetCount = await projectAssetCount(this.db, item.projectId);
         const referenceContext = await stage.attachmentContext() + conversationContext;
         const fork = model && item.forkRunId && !item.piSession
@@ -567,6 +573,7 @@ export class AgentWorker {
             const image = await recordConversationImage(stage, { ...result.image, bytes: decodeImageBytes(result.image.bytes),
               model: result.model ?? 'Codex Image' }, item.prompt, ref, originalUrl, signal, sink);
             await this.db.query("UPDATE agent_runs SET image_generation=$2 WHERE id=$1 AND state='running'", [item.id, image]);
+            madeImage = true;
           }
         } else if (model) {
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, model.model]);
@@ -598,15 +605,17 @@ export class AgentWorker {
             madeImage = true;
           }
         } else throw new AppError(503, '内置模型配置不可用。');
-        const request = canGenerate && !madeImage && !remote ? await stage.imageRequest() : null;
+        const request = canGenerate && !madeImage ? await stage.imageRequest() : null;
         if (request) {
           const save = async (image: ImageGeneration) => {
             await this.db.query("UPDATE agent_runs SET image_generation=$2 WHERE id=$1 AND state='running'", [item.id, image]);
           };
-          if (this.config.codexImage && (!model || !this.config.imageLocalUrl)) {
-            await save(await runCodexChatImage(this.config, stage, request, originalUrl, signal, sink));
+          const codexImage = remote ? remote.description.codexImage && remote.description.codex.available : this.config.codexImage;
+          const localImage = remote ? remote.description.localImage?.available : this.config.imageLocalUrl;
+          if (codexImage && (!model || !localImage)) {
+            await save(await runCodexChatImage(this.config, stage, request, originalUrl, signal, sink, imageHost));
           } else {
-            await runLocalChatImage(this.config, stage, request, originalUrl, signal, sink, save, charge);
+            await runLocalChatImage(this.config, stage, request, originalUrl, signal, sink, save, charge, imageHost);
           }
         }
       }

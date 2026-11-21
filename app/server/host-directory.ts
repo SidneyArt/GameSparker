@@ -1,0 +1,54 @@
+import { createRequire } from 'node:module';
+import type { ProjectLocation } from '../shared/contracts.ts';
+import { AppError } from './config.ts';
+import type { Executor } from './database.ts';
+import type { FileObject } from './files.ts';
+
+const { sshOperation } = createRequire(import.meta.url)('../desktop/project-ssh.cjs') as {
+  sshOperation: (destination: string, operation: string, payload: object, native: boolean) => Promise<unknown>;
+};
+
+export async function hostDirectoryOperation<T>(location: ProjectLocation, operation: string, payload: Record<string, unknown> = {}): Promise<T> {
+  if (location.host.kind !== 'ssh') throw new AppError(400, '请选择 SSH 主机工程。');
+  const destination = location.host.destination;
+  const native = (process.env.GAMESPARKER_NATIVE_AGENT_HOSTS ?? '').split(',').some(alias => alias.trim() === destination);
+  try {
+    return await sshOperation(destination, operation, { ...payload, directory: location.directory }, native) as T;
+  } catch (error) {
+    const status = (error as { statusCode?: number }).statusCode;
+    throw new AppError(status ?? 503, error instanceof Error ? error.message : '无法连接工程主机。');
+  }
+}
+
+export const probeHostDirectory = (location: ProjectLocation) => hostDirectoryOperation<void>(location, 'probe');
+
+export async function projectHostDirectory(db: Executor, projectId: string) {
+  const { rows: [row] } = await db.query<{ location: ProjectLocation | null }>(
+    'SELECT location FROM projects WHERE id=$1', [projectId]);
+  return row?.location?.host.kind === 'ssh' ? row.location : null;
+}
+
+export interface HostCatalog {
+  files: (Omit<FileObject, 'mime'> & { relative: string })[];
+  folders: string[];
+}
+
+export async function readHostVersion(db: Executor, digest: string, versionId: string, verifyOnly = false) {
+  const { rows: [row] } = await db.query<{
+    location: ProjectLocation | null; relative: string; live: boolean; missing: boolean; archivedOnHost: boolean;
+  }>(`SELECT p.location,COALESCE(a.host_path,concat_ws('/',nullif(a.folder,''),v.filename)) AS relative,
+     a.latest_id=v.id AS live,a.host_missing AS missing,v.provenance ? 'hostFile' AS "archivedOnHost"
+     FROM asset_versions v JOIN assets a ON a.id=v.asset_id JOIN projects p ON p.id=a.project_id
+     WHERE v.id=$1 AND v.sha256=$2`, [versionId, digest]);
+  if (!row) throw new AppError(404, '找不到该文件版本。');
+  if (row.location?.host.kind !== 'ssh') return;
+  if (row.live && !row.missing) {
+    const payload = { relative: row.relative, sha256: digest };
+    if (!verifyOnly) return hostDirectoryOperation<Buffer>(row.location, 'read', payload);
+    await hostDirectoryOperation(row.location, 'verify', payload);
+    return;
+  }
+  if (row.archivedOnHost) return hostDirectoryOperation<Buffer>(row.location, 'revision', { sha256: digest });
+  // Pre-host versions live in the original immutable history. Access still requires a connected host.
+  await probeHostDirectory(row.location);
+}

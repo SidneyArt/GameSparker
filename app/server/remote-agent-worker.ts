@@ -5,21 +5,22 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { maxAgentReferenceBytes, maxAgentReferences } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
-import { AgentSettings, agentConnectionSchema, connectionRevision, imageConnectionSchema, modelProbeSchema,
-  semanticConnectionSchema, visionConnectionSchema } from './agent-settings.ts';
+import { AgentSettings, connectionRevision } from './agent-settings.ts';
+import { runHostModel } from './host-model-runtime.ts';
+import { checkImageWorker } from './image-task.ts';
+import { hostModelSettings } from './host-model-settings.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
 import { CodexRuntime } from './codex-runtime.ts';
 import { AppError, readConfig } from './config.ts';
-import { listModels, checkModel } from './model.ts';
+import { checkModel } from './model.ts';
 import { runPi } from './pi.ts';
-import { checkEmbedding } from './semantic-search.ts';
 
 const frameLimit = 64 * 1024 ** 2;
 const transcriptLimit = 24 * 1024 ** 2;
 const encodedImageLimit = Math.ceil(maxAgentReferenceBytes / 3) * 4;
 const requestId = z.union([z.number().int().nonnegative(), z.string().min(1).max(100)]);
-const request = z.object({ id: requestId, method: z.enum(['settings', 'describe', 'turn']), params: z.unknown().optional() });
+const request = z.object({ id: requestId, method: z.enum(['settings', 'describe', 'turn', 'model']), params: z.unknown().optional() });
 const callback = z.object({ callId: z.string().uuid(), result: z.unknown().optional(), error: z.union([
   z.string().max(1000), z.object({ message: z.string().max(1000), status: z.number().int().optional() }),
 ]).optional() });
@@ -75,7 +76,7 @@ async function* frames() {
 async function serve() {
   const defaults = configForWorker();
   const settings = new AgentSettings(defaults);
-  const config = { ...defaults, get codexImage() { return settings.image().codex; } };
+  const config = { ...defaults, get codexChat() { return settings.providerEnabled('codex'); }, get codexImage() { return settings.image().codex; } };
   await mkdir(config.dataDir, { recursive: true, mode: 0o700 });
   await settings.load();
   const root = join(config.dataDir, 'remote-agent-sessions');
@@ -103,39 +104,8 @@ async function serve() {
 
   async function changeSettings(input: unknown) {
     const { verb, path, body } = settingsRequest.parse(input);
-    if (verb === 'GET' && (path === '' || path === '/')) return settings.publicSettings();
-    if (path === '/codex-login') {
-      if (verb === 'GET') return codex.binding();
-      if (verb === 'POST') return codex.startLogin();
-      if (verb === 'DELETE') return codex.cancelLogin();
-    }
-    if (path === '/codex-usage' && verb === 'GET') return { weekly: await codex.weeklyQuota() };
-    if (path === '/media-models' && verb === 'GET') return settings.mediaSettings();
-    if (path === '/media-models/vision') {
-      if (verb === 'PUT') return settings.changeVision(visionConnectionSchema.parse(body));
-      if (verb === 'DELETE') return settings.changeVision(null);
-    }
-    if (path === '/media-models/image') {
-      if (verb === 'PUT') return settings.changeImage(imageConnectionSchema.parse(body));
-      if (verb === 'DELETE') return settings.changeImage(null);
-    }
-    if (path === '/semantic') {
-      if (verb === 'GET') return settings.semantic();
-      if (verb === 'PUT') return settings.changeSemantic(semanticConnectionSchema.parse(body));
-      if (verb === 'DELETE') return settings.changeSemantic(null);
-    }
-    if (path === '/semantic/test' && verb === 'POST') {
-      const model = settings.semantic();
-      if (!model) throw new AppError(503, '尚未配置语义搜索模型。');
-      try { return await checkEmbedding(model); }
-      catch { throw new AppError(502, '无法取得语义向量，请检查远程服务地址、模型和连接。'); }
-    }
-    for (const runner of ['pi', 'pi-local'] as const) {
-      if (path === '/' + runner + '/models' && verb === 'POST') return listModels(settings.credentials(runner, modelProbeSchema.parse(body)));
-      if (path === '/' + runner && verb === 'PUT') return settings.change(runner, agentConnectionSchema.parse(body));
-      if (path === '/' + runner && verb === 'DELETE') return settings.change(runner, null);
-    }
-    throw new AppError(404, '此远程 Agent 设置不存在。');
+    return hostModelSettings(settings, { codexBinding: () => codex.binding(), startCodexLogin: () => codex.startLogin(),
+      cancelCodexLogin: () => codex.cancelLogin(), codexWeeklyQuota: () => codex.weeklyQuota() }, verb, path, body);
   }
 
   async function describe() {
@@ -144,10 +114,15 @@ async function serve() {
       return model ? { model: model.model, revision: connectionRevision(model), maxReferences: model.maxReferences,
         available: await checkModel(model).catch(() => false) } : null;
     };
-    const [pi, local, probe] = await Promise.all([readModel('pi'), readModel('pi-local'),
-      config.codexChat ? codex.probe().catch(() => null) : null]);
-    return { pi, 'pi-local': local, codex: { available: Boolean(probe?.models.length), model: probe?.current, models: probe?.models },
-      codexImage: config.codexImage };
+    const vision = settings.vision();
+    const image = settings.image();
+    const [pi, local, probe, visionReady, imageModel] = await Promise.all([readModel('pi'), readModel('pi-local'),
+      config.codexChat ? codex.probe().catch(() => null) : null, vision ? checkModel(vision).catch(() => false) : false,
+      image.url ? checkImageWorker(image.url).catch(() => null) : null]);
+    return { pi, 'pi-local': local, disabledProviders: (['pi', 'pi-local', 'codex'] as const).filter(id => !settings.providerEnabled(id)),
+      codex: { available: Boolean(probe?.models.length), model: probe?.current, models: probe?.models },
+      codexImage: config.codexImage, vision: { available: visionReady, model: vision?.model },
+      localImage: { available: Boolean(imageModel), model: imageModel ?? undefined } };
   }
 
   async function turn(id: RequestId, input: unknown, signal: AbortSignal) {
@@ -229,12 +204,13 @@ async function serve() {
     if (active.has(id)) return;
     if (active.size >= 12) { send({ id, error: { message: '远程 Agent 请求过多。', status: 429 } }); return; }
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(method === 'turn' ? 360_000 : 45_000)]);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(method === 'turn' || method === 'model' ? 360_000 : 45_000)]);
     const next: Active = { controller };
     active.set(id, next);
     next.done = settings.load().then<unknown>(() => {
       signal.throwIfAborted();
-      return method === 'turn' ? turn(id, params, signal) : method === 'settings' ? changeSettings(params) : describe();
+      return method === 'turn' ? turn(id, params, signal) : method === 'model' ? runHostModel(config, settings, params, signal)
+        : method === 'settings' ? changeSettings(params) : describe();
     }).then(result => {
       signal.throwIfAborted();
       send({ id, result: result ?? null });

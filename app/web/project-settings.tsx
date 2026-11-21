@@ -20,7 +20,7 @@ export function ProjectSettingsDialog({ project, hostName, openAgentSettings, cl
   const [error, setError] = useState('');
   const bridge = desktop?.projectDirectories;
   const directory = project.location;
-  const supportsSvn = !!(bridge?.prepareSvn && directory && !project.tutorial);
+  const supportsSvn = !!(directory && !project.tutorial && (directory.host.kind === 'ssh' || bridge?.prepareSvn));
   const nextUrl = useSvn ? svnUrl.trim() : null;
   const patchSvn = supportsSvn && nextUrl !== directory?.svnUrl;
   const patchName = name.trim() !== project.name;
@@ -40,7 +40,10 @@ export function ProjectSettingsDialog({ project, hostName, openAgentSettings, cl
       if (!prepared) {
         const patch: { name?: string; svnUrl?: string | null; expectedSvnUrl?: string | null } = {};
         if (patchName) patch.name = name.trim();
-        if (patchSvn && bridge?.prepareSvn && directory) {
+        if (patchSvn && directory?.host.kind === 'ssh') {
+          patch.svnUrl = nextUrl;
+          patch.expectedSvnUrl = directory.svnUrl;
+        } else if (patchSvn && bridge?.prepareSvn && directory) {
           let choiceId: string | undefined;
           if (directory.host.kind === 'local' && (await bridge.link(project.id))?.directory !== directory.directory) {
             const choice = await bridge.choose();
@@ -73,7 +76,7 @@ export function ProjectSettingsDialog({ project, hostName, openAgentSettings, cl
         <label className="field">工程名称<input ref={nameField} value={name} onChange={event => setName(event.target.value)} required maxLength={80} /></label>
         <dl className="project-settings-location">
           <div><dt>主机</dt><dd>{hostName}</dd></div>
-          <div><dt>目录</dt><dd>{directory?.directory ?? '未连接文件目录'}</dd></div>
+          <div><dt>目录</dt><dd>{directory?.directory ?? '由项目服务管理'}</dd></div>
         </dl>
         {directory && !project.tutorial && <>
           <label className="field">版本管理
@@ -93,7 +96,7 @@ export function ProjectSettingsDialog({ project, hostName, openAgentSettings, cl
       {preparationId && <p className="muted" role="status">设置已保存，等待更新此客户端的目录连接。</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <footer className="project-settings-actions">
-        {openAgentSettings && <button type="button" disabled={busy} onClick={openAgentSettings}><Icon name="agent" />Agent 设置</button>}
+        {openAgentSettings && <button type="button" disabled={busy} onClick={openAgentSettings}><Icon name="hosts" />主机模型设置</button>}
         <button className="primary" type="submit" disabled={busy || (!preparationId && (!valid || !(patchName || patchSvn)))}>
           {busy ? '正在保存…' : preparationId ? '重试连接' : '保存设置'}
         </button>

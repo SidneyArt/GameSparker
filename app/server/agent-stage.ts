@@ -117,7 +117,7 @@ export class AgentStage {
     const stage = new AgentStage(directory, references, byteLimit);
     for (const reference of references) {
       const bytes = reference.external ? await readAttachment?.(reference)
-        : reference.candidateRunId ? await readCandidate?.(reference.candidateRunId) : await files.read(reference.version.sha256);
+        : reference.candidateRunId ? await readCandidate?.(reference.candidateRunId) : await files.read(reference.version.sha256, reference.versionId);
       if (!bytes || sha256(bytes) !== reference.version.sha256) throw new Error('Referenced file failed verification.');
       await stage.write(stage.sourcePath(reference.versionId), bytes, 0o400);
     }

@@ -12,8 +12,9 @@ import { z } from 'zod';
 import { protect, requireProject } from './access.ts';
 import { AgentWorker, createConversation, editLatestRun, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
 import { agentAttachmentsSchema, readRunAttachment } from './agent-attachments.ts';
-import { AgentSettings, agentConnectionSchema, imageConnectionSchema, modelProbeSchema, semanticConnectionSchema, visionConnectionSchema } from './agent-settings.ts';
-import { remoteAgentCapabilities, remoteAgentDestination } from './agent-host.ts';
+import { AgentSettings } from './agent-settings.ts';
+import { hostModelSettings } from './host-model-settings.ts';
+import { remoteAgentCapabilities, remoteAgentDestination, hostAgentDestination } from './agent-host.ts';
 import { asepriteImage, asepriteInfo } from './aseprite.ts';
 import { maxDeliveryAssets, maxPackageInputBytes, planAssetPackage, readAssetPackage } from './asset-package.ts';
 import { AppError, readConfig } from './config.ts';
@@ -22,28 +23,33 @@ import { createDelivery, deliveryFor, deliveryZip, godotVersion, listDeliveries,
 import { FileObjects, maxImageBytes } from './files.ts';
 import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-task.ts';
 import { addComment, commentsFor, createProject, folderPath, gallery, identifier, importAssetPackage, loadVersion, projectsFor,
-  recordFolders, regionSchema, replaceTags, saveAsset, saveImage, setAssetTag, updateAsset, updateProjectSettings, versionsFor } from './library.ts';
+  recordFolders, refreshHostCatalog, regionSchema, replaceTags, saveAsset, saveImage, setAssetTag, updateAsset, updateProjectSettings, versionsFor } from './library.ts';
 import { readByteRange, videoPoster } from './media.ts';
 import { trimMedia } from './media-trim.ts';
+import { indexLocalPaths, localDirectoryListing } from './local-directory-index.ts';
 import { isPngModelView, modelCover, normalizeModelView } from './model-previews.ts';
-import { checkModel, listModels } from './model.ts';
+import { checkModel, classify } from './model.ts';
 import { projectLocation, projectSettingsUpdate } from './project-location.ts';
+import { hostDirectoryOperation, probeHostDirectory, readHostVersion } from './host-directory.ts';
 import { listReviews, publishVersion, reviewAction } from './reviews.ts';
-import { checkEmbedding, SemanticSearch } from './semantic-search.ts';
+import type { SemanticModel } from './semantic-search.ts';
+import { remoteEmbeddings } from './host-model-runtime.ts';
+import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialPackageBytes, trialStatus, trialUploadBytes } from './trial-budget.ts';
 import { exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes } from '../shared/contracts.ts';
-import type { AgentProgress, AgentRun, Capabilities, Capability, Role, Setup } from '../shared/contracts.ts';
+import type { AgentProgress, AgentRun, Capabilities, Capability, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 
 const defaults = readConfig(process.env);
 const agentSettings = new AgentSettings(defaults);
-const config = { ...defaults, get vision() { return agentSettings.vision(); },
+const config = { ...defaults, get codexChat() { return agentSettings.providerEnabled('codex'); }, get vision() { return agentSettings.vision(); },
   get imageLocalUrl() { return agentSettings.image().url || undefined; }, get codexImage() { return agentSettings.image().codex; } };
 await mkdir(config.dataDir, { recursive: true, mode: 0o700 });
-const files = new FileObjects(join(config.dataDir, 'objects'), Boolean(config.trial));
 const db = await openDatabase(config.databaseUrl);
+const files = new FileObjects(join(config.dataDir, 'objects'), Boolean(config.trial),
+  config.trial ? undefined : (digest, versionId) => readHostVersion(db,digest,versionId));
 await agentSettings.load();
 const semanticSearch = new SemanticSearch(db, files);
 const releaseTrialWorker = config.trial ? await holdTrialWorker(db) : undefined;
@@ -55,7 +61,6 @@ const runner = z.enum(['pi', 'pi-local', 'codex']);
 const codexModel = z.string().trim().min(1).max(160).nullable();
 const codexOption = z.string().regex(/^[a-z0-9_-]{1,64}$/i).nullable();
 const codexPreferences = z.object({ effort: codexOption, serviceTier: codexOption }).nullable();
-const connectionParams = z.object({ runner: z.enum(['pi', 'pi-local']) });
 const text = (maximum: number) => z.string().trim().min(1).max(maximum);
 const reference = z.object({ assetId: identifier, versionId: identifier });
 
@@ -122,6 +127,9 @@ function checkCapabilities() {
     try { if (probe && await probe()) return { available: true, detail: confirmed, model }; } catch { /* Reviewed independently. */ }
     return { available: false, detail: unavailable, model };
   };
+  function provider(id: 'pi' | 'pi-local' | 'codex', result: Capability): Capability {
+    return agentSettings.providerEnabled(id) ? result : { available: false, disabledByHost: true, detail: '此主机已停用该 Agent。' };
+  }
   const pi = agentSettings.model('pi'), local = agentSettings.model('pi-local'), vision = config.vision;
   const imageModel = config.imageLocalUrl;
   const localImage = (imageModel ? checkImageWorker(imageModel).catch(() => null) : Promise.resolve(null))
@@ -139,7 +147,7 @@ function checkCapabilities() {
     check(() => godotVersion(config), 'Godot 可以执行导入验证', '尚未找到可用的 Godot'),
     localImage,
   ]).then(([pi, local, codex, vision, godot, localImage]) => ({
-    pi, 'pi-local': local, codex, vision, godot, localImage,
+    pi: provider('pi', pi), 'pi-local': provider('pi-local', local), codex: provider('codex', codex), vision, godot, localImage,
     codexImage: { available: config.codexImage && codex.available,
       detail: config.codexImage ? (codex.available ? 'Codex 已连接，提交后运行图像工具' : 'Codex 尚未连接') : 'Codex Image 已关闭' },
   }));
@@ -152,83 +160,7 @@ function settingsOwner(request: FastifyRequest) {
   if (config.trial || request.login !== config.owner) throw new AppError(403, '只有私有工作区管理员可以配置 Agent 接入。');
 }
 
-app.get('/api/agent-settings', request => { settingsOwner(request); return agentSettings.publicSettings(); });
-app.get('/api/agent-settings/media-models', request => { settingsOwner(request); return agentSettings.mediaSettings(); });
-app.put('/api/agent-settings/media-models/vision', async request => {
-  settingsOwner(request);
-  const result = await agentSettings.changeVision(visionConnectionSchema.parse(request.body));
-  capabilities = undefined;
-  return result;
-});
-app.delete('/api/agent-settings/media-models/vision', async request => {
-  settingsOwner(request);
-  const result = await agentSettings.changeVision(null);
-  capabilities = undefined;
-  return result;
-});
-app.put('/api/agent-settings/media-models/image', async request => {
-  settingsOwner(request);
-  const result = await agentSettings.changeImage(imageConnectionSchema.parse(request.body));
-  capabilities = undefined;
-  return result;
-});
-app.delete('/api/agent-settings/media-models/image', async request => {
-  settingsOwner(request);
-  const result = await agentSettings.changeImage(null);
-  capabilities = undefined;
-  return result;
-});
-app.get('/api/agent-settings/semantic', request => { settingsOwner(request); return agentSettings.semantic(); });
-app.put('/api/agent-settings/semantic', request => { settingsOwner(request); return agentSettings.changeSemantic(semanticConnectionSchema.parse(request.body)); });
-app.delete('/api/agent-settings/semantic', request => { settingsOwner(request); return agentSettings.changeSemantic(null); });
-app.post('/api/agent-settings/semantic/test', async request => {
-  settingsOwner(request);
-  const model = agentSettings.semantic();
-  if (!model) throw new AppError(503, '尚未配置语义搜索模型。');
-  try { return await checkEmbedding(model); }
-  catch { throw new AppError(502, '无法取得语义向量，请检查服务地址、模型和连接。'); }
-});
-app.post('/api/agent-settings/:runner/models', async request => {
-  settingsOwner(request);
-  const { runner } = connectionParams.parse(request.params);
-  return listModels(agentSettings.credentials(runner, modelProbeSchema.parse(request.body)));
-});
-app.put('/api/agent-settings/:runner', async request => {
-  settingsOwner(request);
-  const { runner } = connectionParams.parse(request.params);
-  const settings = await agentSettings.change(runner, agentConnectionSchema.parse(request.body));
-  capabilities = undefined;
-  return settings;
-});
-app.delete('/api/agent-settings/:runner', async request => {
-  settingsOwner(request);
-  const { runner } = connectionParams.parse(request.params);
-  const settings = await agentSettings.change(runner, null);
-  capabilities = undefined;
-  return settings;
-});
-app.get('/api/agent-settings/codex-login', request => {
-  settingsOwner(request);
-  capabilities = undefined;
-  return agents.codexBinding();
-});
-app.get('/api/agent-settings/codex-usage', async request => {
-  settingsOwner(request);
-  return { weekly: await agents.codexWeeklyQuota() };
-});
-app.post('/api/agent-settings/codex-login', request => {
-  settingsOwner(request);
-  return agents.startCodexLogin();
-});
-app.delete('/api/agent-settings/codex-login', request => {
-  settingsOwner(request);
-  return agents.cancelCodexLogin();
-});
-
-app.get('/api/projects/:projectId/capabilities', async (request, reply) => {
-  const access = await project(request, 'owner');
-  reply.header('Cache-Control', 'private, no-store');
-  const destination = remoteAgentDestination(config, access.location);
+async function hostCapabilities(destination?: string) {
   if (!destination) return checkCapabilities();
   try {
     const remote = await agents.remoteProfile(destination);
@@ -236,64 +168,73 @@ app.get('/api/projects/:projectId/capabilities', async (request, reply) => {
   } catch (cause) {
     return remoteAgentCapabilities(undefined, cause instanceof AppError ? cause.message : '无法连接远程 Agent。');
   }
+}
+
+app.get('/api/projects/:projectId/capabilities', async (request, reply) => {
+  const access = await project(request, 'owner');
+  reply.header('Cache-Control', 'private, no-store');
+  return hostCapabilities(remoteAgentDestination(config, access.location));
+});
+
+app.get('/api/hosts/:hostId/capabilities', async (request, reply) => {
+  settingsOwner(request);
+  reply.header('Cache-Control', 'private, no-store');
+  return hostCapabilities(hostAgentDestination(config, (request.params as { hostId: string }).hostId));
 });
 
 async function scopedAgentSettings(request: FastifyRequest, reply: import('fastify').FastifyReply) {
   settingsOwner(request);
-  const access = await project(request, 'owner');
-  const { '*': suffix } = request.params as { '*': string | undefined };
+  reply.header('Cache-Control', 'private, no-store');
+  const { projectId, hostId, '*': suffix } = request.params as { projectId?: string; hostId?: string; '*'?: string };
+  const destination = projectId ? remoteAgentDestination(config, (await project(request, 'owner')).location)
+    : hostAgentDestination(config, hostId ?? 'service');
   const path = suffix ? '/' + suffix : '';
   const verb = request.method;
-  const destination = remoteAgentDestination(config, access.location);
-  reply.header('Cache-Control', 'private, no-store');
-  if (path === '' && verb === 'GET') {
-    return destination ? agents.remoteAgents.request(destination, 'settings', { verb, path }) : agentSettings.publicSettings();
-  }
-  if (path === '/codex-usage' && verb === 'GET') {
-    return destination ? agents.remoteAgents.request(destination, 'settings', { verb, path }) : { weekly: await agents.codexWeeklyQuota() };
-  }
-  if (path === '/codex-login' && ['GET', 'POST', 'DELETE'].includes(verb)) {
-    if (destination) return agents.remoteAgents.request(destination, 'settings', { verb, path });
-    capabilities = undefined;
-    if (verb === 'POST') return agents.startCodexLogin();
-    if (verb === 'DELETE') return agents.cancelCodexLogin();
-    return agents.codexBinding();
-  }
-  const match = /^\/(pi|pi-local)(\/models)?$/.exec(path);
-  if (match) {
-    const { runner } = connectionParams.parse({ runner: match[1] });
-    if (match[2] && verb === 'POST') {
-      const body = modelProbeSchema.parse(request.body);
-      return destination ? agents.remoteAgents.request(destination, 'settings', { verb, path, body })
-        : listModels(agentSettings.credentials(runner, body));
-    }
-    if (!match[2] && (verb === 'PUT' || verb === 'DELETE')) {
-      const body = verb === 'PUT' ? agentConnectionSchema.parse(request.body) : null;
-      if (destination) return agents.remoteAgents.request(destination, 'settings', { verb, path, body });
-      const settings = await agentSettings.change(runner, body);
-      capabilities = undefined;
-      return settings;
-    }
-  }
-  throw new AppError(404, '该主机设置项不可用。');
+  if (destination) return agents.remoteAgents.request(destination, 'settings', { verb, path, body: request.body });
+  const result = await hostModelSettings(agentSettings, agents, verb, path, request.body);
+  if (verb !== 'GET') capabilities = undefined;
+  return result;
 }
 
-app.get('/api/projects/:projectId/agent-settings', scopedAgentSettings);
-app.route({ url: '/api/projects/:projectId/agent-settings/*', method: ['GET', 'POST', 'PUT', 'DELETE'], handler: scopedAgentSettings });
+for (const prefix of ['/api/hosts/:hostId', '/api/projects/:projectId', '/api']) {
+  app.get(prefix + '/agent-settings', scopedAgentSettings);
+  app.route({ url: prefix + '/agent-settings/*', method: ['GET', 'POST', 'PUT', 'DELETE'], handler: scopedAgentSettings });
+}
+
+app.post('/api/host-directories/browse', async request => {
+  if (config.trial || request.login !== config.owner) throw new AppError(403, '只有主机管理员可以浏览目录。');
+  const input = z.object({ host: z.object({ kind: z.literal('ssh'), destination: text(512) }), directory: text(2048).optional() }).parse(request.body);
+  return hostDirectoryOperation({ ...input, directory: input.directory || '~', svnUrl: null }, 'browse');
+});
+
+app.post('/api/projects/:projectId/directory/svn', async request => {
+  const { location } = await project(request, 'owner');
+  if (location?.host.kind !== 'ssh' || !location.svnUrl || config.trial) throw new AppError(400, '当前工程未连接远程 SVN 工作副本。');
+  const { action, message } = z.object({ action: z.enum(['status', 'update', 'commit', 'add']), message: text(1024).optional() }).parse(request.body);
+  return hostDirectoryOperation(location, 'svn', { action, message, svnUrl: location.svnUrl });
+});
 
 app.post('/api/projects', async (request, reply) => {
   if (config.trial || request.login !== config.owner) throw new AppError(403, '当前账号无法新建项目。');
   const { name, tutorial, id, location } = z.object({ name: text(80).default(exampleProjectName), tutorial: z.boolean().default(false),
     id: identifier.optional(), location: projectLocation.optional() }).parse(request.body);
-  if (!tutorial && !location) throw new AppError(400, '请在 Windows 客户端选择本机或 SSH 项目目录。');
+  if (!tutorial && !location) throw new AppError(400, '请选择工程主机和目录。');
   if (tutorial && location) throw new AppError(400, '示例工程使用内置素材。');
-  return reply.code(201).send(await createProject(db, files, request.login, name, config.quota, tutorial, { id, location }));
+  const prepared = location?.host.kind === 'ssh' ? await hostDirectoryOperation<{ directory: string; svnUrl: string | null }>(
+    location, 'prepare', { svnUrl: location.svnUrl }) : undefined;
+  return reply.code(201).send(await createProject(db, files, request.login, name, config.quota, tutorial,
+    { id, location: location && prepared ? { ...location, ...prepared } : location }));
 });
 
 app.patch('/api/projects/:projectId/settings', async (request, reply) => {
   const { id, location } = await project(request, 'owner');
   const update = projectSettingsUpdate.parse(request.body);
   if (update.svnUrl !== undefined && !location) throw new AppError(409, '工程未绑定主机目录，无法配置 SVN。');
+  if (update.svnUrl !== undefined && location?.host.kind === 'ssh') {
+    if (location.svnUrl !== update.expectedSvnUrl && location.svnUrl !== update.svnUrl) throw new AppError(409, '工程设置已变化，请重新打开设置。');
+    const prepared = await hostDirectoryOperation<{ svnUrl: string | null }>(location, 'prepare', { svnUrl: update.svnUrl });
+    update.svnUrl = prepared.svnUrl;
+  }
   reply.header('Cache-Control', 'private, no-store');
   return updateProjectSettings(db, id, request.login, update);
 });
@@ -305,22 +246,63 @@ app.get('/api/projects/:projectId/location', async (request, reply) => {
   return location;
 });
 
+app.post('/api/hosts/check', async (request, reply) => {
+  if (config.trial || request.login !== config.owner) throw new AppError(403, '只有管理员可以检测主机。');
+  const { destination } = z.strictObject({ destination: z.string().min(1).max(512) }).parse(request.body);
+  await probeHostDirectory({ host: { kind: 'ssh', destination }, directory: '/', svnUrl: null });
+  reply.header('Cache-Control', 'private, no-store');
+  return { state: 'available' };
+});
+
+app.post('/api/projects/:projectId/local-directory/index', { bodyLimit: 8 * 1024 ** 2 }, async (request, reply) => {
+  const selected = await project(request, 'owner');
+  if (config.trial || (selected.location?.host.kind !== 'local' && !(selected.tutorial && !selected.location)))
+    throw new AppError(403, '此工程未绑定本机目录。');
+  const listing = localDirectoryListing.parse(request.body);
+  reply.header('Cache-Control', 'private, no-store');
+  return transaction(db, async tx => {
+    await indexLocalPaths(tx, selected.id, listing);
+    return gallery(tx, selected.id);
+  });
+});
+
+app.get('/api/projects/:projectId/connection', async (request, reply): Promise<ProjectConnectionStatus> => {
+  const selected = await project(request);
+  reply.header('Cache-Control', 'private, no-store');
+  // Membership was checked above. Reviewers may poll readiness without receiving the host address or path.
+  const location = selected.role === 'owner' ? selected.location
+    : (await db.query<{ location: ProjectLocation | null }>('SELECT location FROM projects WHERE id=$1', [selected.id])).rows[0]?.location;
+  if (!location) return { source: 'service', state: 'connected' };
+  if (location.host.kind === 'local') return { source: 'desktop', state: 'connected' };
+  try {
+    await probeHostDirectory(location);
+    return { source: 'ssh', state: 'connected' };
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    const directory = [403, 404, 409].includes(error.statusCode);
+    return { source: 'ssh', state: directory ? 'directory-unavailable' : 'reconnecting',
+      detail: selected.role === 'owner' ? error.message : directory ? '此工程目录暂不可访问。' : 'SSH 主机暂时无法连接。' };
+  }
+});
+
 app.get('/api/projects/:projectId/preview', async (request, reply) => {
   const { id } = await project(request);
-  const { rows: [source] } = await db.query<{ sha256: string }>(`SELECT v.sha256
+  const { rows: [source] } = await db.query<{ sha256: string; id: string }>(`SELECT v.sha256,v.id
     FROM assets a JOIN asset_versions v ON v.id=a.latest_id JOIN file_objects f ON f.sha256=v.sha256
-    WHERE a.project_id=$1 AND f.mime=ANY($2::text[])
+    WHERE a.project_id=$1 AND NOT a.host_missing AND f.mime=ANY($2::text[])
     ORDER BY (lower(a.name) IN ('logo', 'project logo', 'project-logo', '项目logo', '项目 logo', '项目封面', 'cover')) DESC,
       a.created_at, a.id LIMIT 1`, [id, imageMimes]);
   reply.header('Cache-Control', 'private, no-store');
   if (!source) return reply.code(204).send();
-  const image = await sharp(files.path(source.sha256)).rotate()
+  const image = await sharp(await files.read(source.sha256,source.id)).rotate()
     .resize(96, 96, { fit: 'inside', withoutEnlargement: true }).webp().toBuffer();
   return reply.type('image/webp').send(image);
 });
 
-app.get('/api/projects/:projectId/gallery', async request => {
+app.get('/api/projects/:projectId/gallery', async (request,reply) => {
   const { id } = await project(request);
+  reply.header('Cache-Control','private, no-store');
+  await refreshHostCatalog(db,id);
   return transaction(db, async tx => {
     await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const result = await gallery(tx, id);
@@ -330,21 +312,26 @@ app.get('/api/projects/:projectId/gallery', async request => {
 
 app.post('/api/projects/:projectId/semantic-search', { bodyLimit: maxSearchImageBytes * 2 }, async request => {
   const { id } = await project(request);
-  const model = agentSettings.semantic();
-  if (!model) throw new AppError(503, '尚未配置语义搜索模型。');
+  const { rows: [projectHost] } = await db.query<{ location: ProjectLocation | null }>('SELECT location FROM projects WHERE id=$1', [id]);
+  const destination = remoteAgentDestination(config, projectHost.location);
+  const model = destination ? await agents.remoteAgents.request<SemanticModel | null>(destination, 'settings', { verb: 'GET', path: '/semantic' })
+    : agentSettings.semantic();
+  if (!model) throw new AppError(503, '执行主机尚未配置语义搜索模型。');
+  const runtime = destination ? remoteEmbeddings(agents.remoteAgents, destination, model) : localEmbeddings(model, agentSettings.model('pi-local'));
   const input = z.object({ text: text(1500).optional(), image: z.string().min(1).max(Math.ceil(maxSearchImageBytes / 3) * 4).optional(),
     kind: z.enum(['all', 'image', 'video', 'audio', 'model', 'markdown']).default('all'), folder: folderPath.optional(),
     assetIds: z.array(identifier).optional(), retryFailed: z.boolean().optional(),
   }).refine(value => value.text || value.image, '请输入搜索描述或添加图片。').parse(request.body);
   const image = input.image && Buffer.from(input.image, 'base64');
   if (image && image.length > maxSearchImageBytes) throw new AppError(413, '搜索图片上限为 4 MiB。');
+  await refreshHostCatalog(db, id);
   const assets = (await transaction(db, tx => gallery(tx, id))).assets;
   const ids = input.assetIds && new Set(input.assetIds);
   const candidates = assets.filter(item => (!ids || ids.has(item.id))
     && (!input.folder || item.folder === input.folder || item.folder.startsWith(input.folder + '/')));
-  return semanticSearch.search(model, candidates, {
+  return semanticSearch.search(runtime, candidates, {
     text: input.text, image: image || undefined, kind: input.kind, retryFailed: input.retryFailed,
-  }, agentSettings.model('pi-local'));
+  });
 });
 app.get('/api/projects/:projectId/members', async request => {
   const { id } = await project(request);
@@ -359,8 +346,9 @@ app.post('/api/projects/:projectId/members', async request => {
   return { login, role: 'reviewer' };
 });
 app.post('/api/projects/:projectId/folders', async request => {
-  const { id } = await project(request, 'owner');
+  const { id, location } = await project(request, 'owner');
   const { folder } = z.object({ folder: folderPath.min(1) }).parse(request.body);
+  if (location?.host.kind === 'ssh') await hostDirectoryOperation(location,'mkdir',{ relative: folder });
   await recordFolders(db, id, folder);
   return { folder };
 });
@@ -381,17 +369,17 @@ const path = '/api/projects/:projectId/assets/:assetId';
 const versionPath = path + '/versions/:versionId';
 
 app.post('/api/projects/:projectId/assets', { bodyLimit: uploadLimit }, async (request, reply) => {
-  const { id } = await project(request, 'owner');
+  const { id, location } = await project(request, 'owner');
   const input = upload.parse(request.query);
   if (!Buffer.isBuffer(request.body)) throw new AppError(400, '缺少素材内容。');
-  return reply.code(201).send(await saveAsset(db, files, { ...input, projectId: id, actor: request.login, bytes: request.body, autoTag: Boolean(config.vision) }));
+  return reply.code(201).send(await saveAsset(db, files, { ...input, projectId: id, actor: request.login, bytes: request.body, autoTag: Boolean(config.vision || remoteAgentDestination(config, location)) }));
 });
 app.post(path + '/versions', { bodyLimit: uploadLimit }, async (request, reply) => {
-  const { id } = await project(request, 'owner');
+  const { id, location } = await project(request, 'owner');
   const { baseVersionId, ...input } = upload.extend({ baseVersionId: identifier }).parse(request.query);
   if (!Buffer.isBuffer(request.body)) throw new AppError(400, '缺少素材内容。');
   const base = { assetId: idParam(request, 'assetId'), versionId: baseVersionId };
-  return reply.code(201).send(await saveAsset(db, files, { ...input, projectId: id, actor: request.login, bytes: request.body, base, autoTag: Boolean(config.vision) }));
+  return reply.code(201).send(await saveAsset(db, files, { ...input, projectId: id, actor: request.login, bytes: request.body, base, autoTag: Boolean(config.vision || remoteAgentDestination(config, location)) }));
 });
 app.get(path + '/versions', async request => versionsFor(db, (await project(request)).id, idParam(request, 'assetId')));
 app.post(versionPath + '/trim', async (request, reply) => {
@@ -402,7 +390,7 @@ app.post(versionPath + '/trim', async (request, reply) => {
     start: z.number().min(0), end: z.number().positive(),
   }).refine(range => hasMinimumClipDuration(range.start, range.end), '剪辑片段至少需要 0.05 秒。').parse(request.body);
   const { version } = await loadVersion(db, id, base);
-  const bytes = await trimMedia(files.path(version.sha256), version.mime, start, end, uploadLimit);
+  const bytes = await files.withVersionPath(version.sha256,version.id,path => trimMedia(path, version.mime, start, end, uploadLimit));
   const note = '快速剪辑 ' + start.toFixed(3) + '–' + end.toFixed(3) + ' 秒';
   return reply.code(201).send(await saveAsset(db, files, { projectId: id, actor: request.login, operationId,
     filename: version.filename, folder: '', bytes, base, note }));
@@ -415,31 +403,34 @@ app.get(versionPath + '/file', async (request, reply) => {
   reply.type(kind === 'markdown' ? version.mime + '; charset=utf-8' : version.mime)
     .header('Cache-Control', 'private, no-store').header('ETag', `"${version.sha256}"`);
   if (query.download) reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(version.filename)}`);
+  const hostBytes = await files.hostBytes(version.sha256,version.id);
   if (kind === 'audio' || kind === 'video') {
     reply.header('Accept-Ranges', 'bytes');
     if (request.headers.range && (!request.headers['if-range'] || request.headers['if-range'] === `"${version.sha256}"`)) {
       const range = readByteRange(request.headers.range, version.bytes);
       if (!range) return reply.code(416).header('Content-Range', `bytes */${version.bytes}`).send();
       return reply.code(206).header('Content-Range', `bytes ${range.start}-${range.end}/${version.bytes}`)
-        .header('Content-Length', range.end - range.start + 1).send(createReadStream(files.path(version.sha256), range));
+        .header('Content-Length', range.end - range.start + 1).send(hostBytes ? hostBytes.subarray(range.start,range.end+1) : createReadStream(files.path(version.sha256), range));
     }
   }
   reply.header('Content-Length', version.bytes);
-  return reply.send(createReadStream(files.path(version.sha256)));
+  return reply.send(hostBytes ?? createReadStream(files.path(version.sha256)));
 });
 app.get(versionPath + '/thumbnail', async (request, reply) => {
   const { id } = await project(request);
-  const { version } = await loadVersion(db, id, reference.parse(request.params));
+  const { version, hostBacked } = await loadVersion(db, id, reference.parse(request.params));
+  reply.header('Cache-Control', hostBacked ? 'private, no-store' : 'private, max-age=3600');
   if (mediaKind(version.mime) === 'video') {
-    const poster = await videoPoster(files.path(version.sha256), version.mime);
-    return reply.type('image/jpeg').header('Cache-Control', 'private, max-age=3600').send(poster);
+    const poster = await files.withVersionPath(version.sha256,version.id,path => videoPoster(path, version.mime,version.sha256));
+    return reply.type('image/jpeg').send(poster);
   }
+  if (hostBacked) await readHostVersion(db, version.sha256, version.id, true);
   const row = (await db.query<{ thumb: Buffer; ready: boolean }>(
     'SELECT COALESCE(cover, views[1]) AS thumb, cover IS NOT NULL AS ready FROM model_previews WHERE version_id=$1', [version.id],
   )).rows[0];
   if (!row) throw new AppError(404, '此版本还没有预览图。');
   const cover = row.ready ? row.thumb : await modelCover(row.thumb);
-  return reply.type('image/png').header('Cache-Control', 'private, max-age=3600').send(cover);
+  return reply.type('image/png').send(cover);
 });
 app.post(versionPath + '/model-previews', { bodyLimit: 3 * 1024 * 1024 }, async request => {
   const { id } = await project(request, 'owner');
@@ -463,21 +454,22 @@ app.get(versionPath + '/sprite-info', async request => {
   const { id } = await project(request);
   const { version } = await loadVersion(db, id, reference.parse(request.params));
   if (version.mime !== asepriteMime) throw new AppError(415, '此素材不是 Aseprite 文件。');
-  return (asepriteInfo(await files.read(version.sha256))).frames.map(frame => frame.duration);
+  return (asepriteInfo(await files.read(version.sha256, version.id))).frames.map(frame => frame.duration);
 });
 app.get(versionPath + '/sprite-frames/:frame', async (request, reply) => {
   const { id } = await project(request);
   const frame = z.coerce.number().int().min(0).max(1999).parse((request.params as { frame: string }).frame);
-  const { version } = await loadVersion(db, id, reference.parse(request.params));
+  const { version, hostBacked } = await loadVersion(db, id, reference.parse(request.params));
   if (version.mime !== asepriteMime) throw new AppError(415, '此素材不是 Aseprite 文件。');
-  return reply.type('image/png').header('Cache-Control', 'private, max-age=3600').send(await asepriteImage(await files.read(version.sha256), frame));
+  return reply.type('image/png').header('Cache-Control', hostBacked ? 'private, no-store' : 'private, max-age=3600')
+    .send(await asepriteImage(await files.read(version.sha256, version.id), frame));
 });
 app.get(versionPath + '/channels/:channel', async (request, reply) => {
   const { id } = await project(request);
   const { channel } = z.object({ channel: z.enum(['R', 'G', 'B', 'A']) }).parse(request.params);
   const { version } = await loadVersion(db, id, reference.parse(request.params));
   if (mediaKind(version.mime) !== 'image') throw new AppError(415, '此素材没有图像通道。');
-  const original = await files.read(version.sha256);
+  const original = await files.read(version.sha256, version.id);
   const result = await sharp(version.mime === asepriteMime ? await asepriteImage(original) : original).toColourspace('srgb').ensureAlpha()
     .extractChannel(({ R: 0, G: 1, B: 2, A: 3 } as const)[channel]).png().toBuffer();
   return reply.type('image/png').header('Cache-Control', 'private, no-store').send(result);
@@ -486,7 +478,7 @@ app.get(versionPath + '/palette', async request => {
   const { id } = await project(request);
   const { version } = await loadVersion(db, id, reference.parse(request.params));
   if (mediaKind(version.mime) !== 'image') return [];
-  const original = await files.read(version.sha256);
+  const original = await files.read(version.sha256, version.id);
   const { data } = await sharp(version.mime === asepriteMime ? await asepriteImage(original) : original).resize(64, 64, { fit: 'inside', withoutEnlargement: true })
     .toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const cells = new Map<number, { n: number; sums: number[] }>();
@@ -508,7 +500,7 @@ app.post(versionPath + '/restore', async request => {
   const { version } = await loadVersion(db, id, selected);
   const saveVersion = imageMimes.includes(version.mime) ? saveImage : saveAsset;
   return saveVersion(db, files, { projectId: id, actor: request.login, operationId, filename: version.filename, folder: '',
-    bytes: await files.read(version.sha256), base: { assetId: selected.assetId, versionId: baseVersionId },
+    bytes: await files.read(version.sha256, version.id), base: { assetId: selected.assetId, versionId: baseVersionId },
     note: `由 V${version.ordinal} 恢复的草稿`, provenance: { restoredVersion: version.id } });
 });
 app.patch(path, async request => {
@@ -530,8 +522,8 @@ app.patch(path + '/tags', async request => {
   return { saved: true };
 });
 app.post(path + '/match-tags', async request => {
-  const { id } = await project(request, 'owner');
-  if (!config.vision) throw new AppError(503, '尚未配置图像识别服务。');
+  const { id, location } = await project(request, 'owner');
+  if (!config.vision && !remoteAgentDestination(config, location)) throw new AppError(503, '尚未配置图像识别服务。');
   await retryTags(db, id, idParam(request, 'assetId'));
   return { queued: true };
 });
@@ -704,9 +696,9 @@ app.post(packagePath + '/check', { bodyLimit: packageLimit }, async request => {
   return planAssetPackage(db, id, folder, await packageBody(request));
 });
 app.post(packagePath, { bodyLimit: packageLimit }, async (request, reply) => {
-  const { id } = await project(request, 'owner');
+  const { id, location } = await project(request, 'owner');
   const { folder, operationId, confirmation } = packageQuery.extend({ operationId: identifier, confirmation: z.string().regex(/^[a-f0-9]{64}$/) }).parse(request.query);
-  return reply.code(201).send(await importAssetPackage(db, files, id, request.login, await packageBody(request), folder, operationId, confirmation, Boolean(config.vision)));
+  return reply.code(201).send(await importAssetPackage(db, files, id, request.login, await packageBody(request), folder, operationId, confirmation, Boolean(config.vision || remoteAgentDestination(config, location))));
 });
 app.get(deliveriesPath, async request => listDeliveries(db, (await project(request)).id));
 app.post(deliveriesPath, async request => {
@@ -724,7 +716,12 @@ app.post(deliveriesPath + '/:deliveryId/verify', async request => verifyDelivery
 if (config.trial) trialRoutes(app, db, files, config);
 await app.register(staticFiles, { root: fileURLToPath(new URL('../dist/', import.meta.url)) });
 await agents.start();
-const stopTags = await startTagWorker(db, files, () => config.vision, report);
+const stopTags = await startTagWorker(db, files, async (location, image, labels, signal) => {
+  const host = remoteAgentDestination(config, location);
+  if (host) return agents.remoteAgents.request<number[]>(host, 'model', { op: 'tag', image: image.toString('base64'), labels }, { signal });
+  if (!config.vision) throw new AppError(503, '主机尚未配置图像识别服务。');
+  return classify(config.vision, image, labels.map((_, i) => i), i => labels[i], signal);
+}, report);
 const stopTrial = config.trial ? startTrialSweep(db, files, agents, report) : undefined;
 app.addHook('onClose', async () => {
   await Promise.all([agents.stop(), stopTags?.(), stopTrial?.()]);

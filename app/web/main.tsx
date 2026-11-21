@@ -10,9 +10,9 @@ import { ProjectSettingsDialog } from './project-settings.tsx';
 import { HostManagementDialog, useHostChecks } from './host-management.tsx';
 import { loadProjectHosts, loadProjectListPreferences, projectHostEntries, projectHostId,
   removeProjectHost, saveProjectHost, storeProjectHosts, storeProjectListPreferences } from './project-hosts.ts';
-import { AgentSettingsDialog } from './agent-settings.tsx';
-import type { AgentSettingsScope } from './agent-settings.tsx';
+import type { HostSettingsPage } from './host-management.tsx';
 import { Workspace } from './workspace.tsx';
+import { useProjectConnection } from './use-project-connection.ts';
 import { TrialEntry } from './trial.tsx';
 import { desktop } from './desktop.ts';
 import type { Theme, ThemePreference } from './desktop.ts';
@@ -43,11 +43,9 @@ function App() {
   const waitingForBootstrap = !bootstrap && !error;
   const [creating, setCreating] = useState<{ host?: ProjectHost }>();
   const [configuringProject, setConfiguringProject] = useState<Project>();
-  const [hostsOpen, setHostsOpen] = useState(false);
+  const [hostManagerPage, setHostManagerPage] = useState<{ initialPage?: HostSettingsPage }>();
   const [hostRegistrations, setHostRegistrations] = useState(() => loadProjectHosts());
   const [projectPreferences, setProjectPreferences] = useState(() => loadProjectListPreferences());
-  const [directoryProject, setDirectoryProject] = useState<string>();
-  const [settingsOpen, setSettingsOpen] = useState<{ scope?: AgentSettingsScope }>();
   const [capabilitiesRevision, setCapabilitiesRevision] = useState(0);
   const refreshCapabilities = useCallback(() => setCapabilitiesRevision(value => value + 1), []);
   const [invite, setInvite] = useState(() => new URLSearchParams(location.hash.slice(1)).get('review'));
@@ -71,7 +69,14 @@ function App() {
     : catalog, [catalog, sample, sampleId]);
   const project = projects?.find(item => item.id === projectId) ?? projects?.[0];
   const hosts = useMemo(() => projectHostEntries(projects ?? [], hostRegistrations, location.host), [projects, hostRegistrations]);
-  const { checks: hostChecks, check: checkHost, verified: hostVerified } = useHostChecks();
+  const { checks, check: checkHost, verified: hostVerified } = useHostChecks();
+  const preparingSample = Boolean(desktop?.projectDirectories?.localSample && project && project.id === sampleId && sample?.state !== 'ready');
+  const connection = useProjectConnection(preparingSample ? undefined : project);
+  const currentHostId = projectHostId(project?.location?.host);
+  const hostChecks = project && checks[currentHostId]?.state !== 'checking' ? { ...checks, [currentHostId]: {
+    state: connection.state === 'connecting' ? 'checking' as const : connection.state === 'reconnecting' ? 'unreachable' as const : 'available' as const,
+    detail: connection.detail,
+  } } : checks;
   useEffect(() => { storeProjectHosts(hostRegistrations); }, [hostRegistrations]);
   useEffect(() => { storeProjectListPreferences(projectPreferences); }, [projectPreferences]);
   useEffect(() => {
@@ -111,11 +116,26 @@ function App() {
     desktop?.setTheme(themePreference);
   }, [themePreference]);
 
-  function load() {
-    setError('');
-    void api<Bootstrap>('/bootstrap').then(setBootstrap).catch(cause => setError(describeError(cause)));
-  }
-  useEffect(load, []);
+  const [bootstrapAttempt, retryBootstrap] = useState(0);
+  useEffect(() => {
+    if (bootstrap) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    let failures = 0;
+    const load = async () => {
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(18_000)]);
+        const data = await api<Bootstrap>('/bootstrap', { signal });
+        if (!controller.signal.aborted) { setBootstrap(data); setError(''); }
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        setError(describeError(cause));
+        timer = setTimeout(load, Math.min(15000, 1000 * 2 ** Math.min(failures++, 4)));
+      }
+    };
+    void load();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [Boolean(bootstrap), bootstrapAttempt]);
   const trialEnabled = Boolean(bootstrap?.trial);
   useEffect(() => {
     if (!trialEnabled) return;
@@ -145,7 +165,6 @@ function App() {
     } catch (cause) { setError(describeError(cause)); throw cause; }
   }
   function choose(id: string) {
-    setDirectoryProject(undefined);
     setProjectId(id);
     localStorage.setItem('gamesparker-project', id);
   }
@@ -156,7 +175,6 @@ function App() {
   function openProject(item: Project) {
     setBootstrap(previous => previous && { ...previous, projects: [item, ...previous.projects.filter(project => project.id !== item.id)] });
     choose(item.id);
-    if (item.location) setDirectoryProject(item.id);
   }
   function updateProject(item: Project) {
     setBootstrap(previous => previous && {
@@ -182,43 +200,35 @@ function App() {
     }));
   }
   function openModelSettings(target?: Project) {
-    const host = target?.location?.host;
-    const scope = target && host?.kind === 'ssh' ? {
-      projectId: target.id, name: hosts.find(entry => entry.id === projectHostId(host))?.name ?? host.destination,
-      destination: host.destination,
-    } : undefined;
-    setSettingsOpen({ scope });
-  }
-  function configureHostAgent(hostId: string) {
-    const target = project?.role === 'owner' && projectHostId(project.location?.host) === hostId ? project
-      : projects?.find(item => item.role === 'owner' && projectHostId(item.location?.host) === hostId);
-    if (target) openModelSettings(target);
+    setHostManagerPage({ initialPage: { hostId: projectHostId(target?.location?.host), section: 'providers' } });
   }
 
   if (waitingForBootstrap && startup?.isConnected) return null;
-  if (!bootstrap) return <main className="splash"><Brand name />{error ? <><p className="error" role="alert">{error}</p><button onClick={load}>重新连接</button></> : <p role="status">正在打开工作区</p>}</main>;
+  if (!bootstrap) return <main className="splash"><Brand name />{error ? <><p role="status">正在重新连接项目服务…</p><small>{error}</small><button onClick={() => retryBootstrap(value => value + 1)}>立即重试</button></> : <p role="status">正在打开工作区</p>}</main>;
   if (bootstrap.trial && (invite || !project)) return <TrialEntry trial={bootstrap.trial} invite={invite} error={error} enter={enterTrial} />;
-  const manageHosts = bootstrap.canCreate && !bootstrap.trial ? () => setHostsOpen(true) : undefined;
-  const hostManager = hostsOpen && manageHosts && <HostManagementDialog hosts={hosts} checks={hostChecks} check={checkHost} save={saveHost}
-    remove={id => setHostRegistrations(current => removeProjectHost(current, id))} configureAgent={configureHostAgent} close={() => setHostsOpen(false)} />;
-  const agentSettings = settingsOpen && <AgentSettingsDialog key={settingsOpen.scope?.projectId ?? 'workspace'} scope={settingsOpen.scope}
-    close={() => setSettingsOpen(undefined)} onChanged={refreshCapabilities} />;
+  const manageHosts = bootstrap.canCreate && !bootstrap.trial ? () => setHostManagerPage({}) : undefined;
+  const hostManager = hostManagerPage && manageHosts && <HostManagementDialog hosts={hosts} checks={hostChecks} check={async host => {
+    const result = await checkHost(host);
+    if (project && currentHostId === projectHostId(host)) connection.retry();
+    return result;
+  }} save={saveHost}
+    remove={id => setHostRegistrations(current => removeProjectHost(current, id))} initialPage={hostManagerPage.initialPage}
+    onChanged={refreshCapabilities} close={() => setHostManagerPage(undefined)} />;
   if (bootstrap.setup.status === 'pending') return <>
     <FirstRun setup={bootstrap.setup} save={saveSetup} finish={finish} canCreate={bootstrap.canCreate} hosts={hosts}
       hostVerified={hostVerified} manageHosts={manageHosts} />
-    {hostManager}{agentSettings}
+    {hostManager}
   </>;
   return <>
     {project && projects ? <Workspace key={project.id} project={project} projects={projects} runner={bootstrap.setup.runner} choose={choose}
       hosts={hosts} hostChecks={hostChecks} projectPreferences={projectPreferences} onProjectPreferences={setProjectPreferences} manageHosts={manageHosts}
       create={create} help={setup} settings={bootstrap.canCreate && !bootstrap.trial ? () => openModelSettings(project) : undefined}
       configureProject={bootstrap.canCreate && !bootstrap.trial ? setConfiguringProject : undefined}
-      canCreate={bootstrap.canCreate} startProjectDirectory={directoryProject === project.id} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
+      canCreate={bootstrap.canCreate} connection={connection} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
       theme={theme} themePreference={themePreference} onTheme={setThemePreference} /> :
       <main className="splash"><Brand name /><p>暂无可打开的项目。</p><div className="row">
         {bootstrap.canCreate && <button className="primary" onClick={() => create()}>新建工程</button>}
         {manageHosts && <button onClick={manageHosts}>主机管理</button>}
-        {bootstrap.canCreate && !bootstrap.trial && <button onClick={() => openModelSettings()}>模型设置</button>}
         <button onClick={setup}>首次设置</button>
       </div></main>}
     {sampleId && project?.id === sampleId && sample?.id === sampleId && sample.state !== 'ready' &&
@@ -229,13 +239,12 @@ function App() {
         </> : <span>正在将示例素材保存到本机…</span>}
       </div>}
     {hostManager}
-    {agentSettings}
     {configuringProject && <ProjectSettingsDialog project={configuringProject}
       hostName={hosts.find(host => host.id === projectHostId(configuringProject.location?.host))?.name ?? location.host}
       close={() => setConfiguringProject(undefined)} saved={updateProject}
-      openAgentSettings={configuringProject.location?.host.kind === 'ssh' ? () => {
+      openAgentSettings={() => {
         setConfiguringProject(undefined); openModelSettings(configuringProject);
-      } : undefined} />}
+      }} />}
     {creating && <ProjectCreateDialog hosts={hosts} hostVerified={hostVerified} startingHost={creating.host} close={() => setCreating(undefined)}
       created={item => { openProject(item); setCreating(undefined); }} />}
   </>;

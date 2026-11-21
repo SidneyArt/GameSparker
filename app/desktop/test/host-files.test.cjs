@@ -1,0 +1,48 @@
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const { mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const { sshOperation } = require('../project-ssh.cjs');
+
+// Exercise the same Linux worker used over SSH without requiring an SSH daemon.
+test('host catalog, revision history, guarded writes, and batch rollback', { skip: process.platform !== 'linux' }, async t => {
+  const sandbox = await mkdtemp(path.join(tmpdir(), 'gamesparker-host-test-'));
+  const directory = path.join(sandbox, 'project');
+  const state = path.join(sandbox, 'state');
+  await mkdir(directory);
+  const oldState = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = state;
+  t.after(async () => {
+    if (oldState === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = oldState;
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  const call = (operation, payload = {}) => sshOperation('native', operation, { directory, ...payload }, true);
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  await mkdir(path.join(directory, 'empty'));
+  await writeFile(path.join(directory, 'note.md'), 'old');
+  await writeFile(path.join(directory, 'copy.md'), 'old');
+  await symlink(state, path.join(directory, 'outside'));
+  const first = await call('catalog');
+  assert.deepEqual(first.folders, ['empty']);
+  assert.deepEqual(first.files.map(file => file.sha256), [hash('old'), hash('old')]);
+  const store = path.join(state, 'gamesparker', 'directory-history', hash(directory));
+  assert.deepEqual((await readdir(store)).sort(), [hash('old'), 'catalog.json'].sort());
+  const before = (await stat(path.join(store, 'catalog.json'))).mtimeMs;
+  assert.deepEqual(await call('catalog'), first);
+  assert.equal((await stat(path.join(store, 'catalog.json'))).mtimeMs, before);
+  await writeFile(path.join(directory, 'note.md'), 'new');
+  await assert.rejects(call('read', { relative: 'note.md', sha256: hash('old') }));
+  await assert.rejects(call('save', { relative: 'note.md', sha256: hash('app'), previousSha256: hash('old'), bytes: Buffer.from('app') }));
+  const next = await call('catalog');
+  assert.equal(next.files.find(file => file.relative === 'note.md').sha256, hash('new'));
+  assert.equal((await call('revision', { sha256: hash('old') })).toString(), 'old');
+  const entry = (relative, content) => ({ relative, sha256: hash(content), bytes: Buffer.from(content).toString('base64') });
+  await assert.rejects(call('createFiles', { files: [entry('first.md', 'created'), entry('note.md', 'conflict')] }));
+  await assert.rejects(readFile(path.join(directory, 'first.md')), { code: 'ENOENT' });
+  assert.equal(await readFile(path.join(directory, 'note.md'), 'utf8'), 'new');
+  await assert.rejects(call('read', { relative: '../note.md', sha256: hash('new') }));
+  await assert.rejects(call('save', { relative: 'outside/note.md', sha256: hash('bad'), bytes: Buffer.from('bad') }));
+});
