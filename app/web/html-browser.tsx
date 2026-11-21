@@ -46,12 +46,12 @@ const overlays = 'dialog[open], [popover]:popover-open, .modal-backdrop, .worksp
 function browserSurface(element: HTMLDivElement | null, device?: BrowserSize) {
   const rect = element?.getBoundingClientRect();
   if (!rect || rect.width < 1 || rect.height < 1) return null;
-  for (const overlay of document.querySelectorAll(overlays)) {
-    if (overlay.matches('dialog[open]')) return null;
+  const covered = Array.from(document.querySelectorAll(overlays)).some(overlay => {
+    if (overlay.matches('dialog[open]')) return true;
     const above = overlay.getBoundingClientRect();
-    if (above.width && above.height && above.left < rect.right && above.right > rect.left && above.top < rect.bottom && above.bottom > rect.top) return null;
-  }
-  return { bounds: { x: rect.left, y: rect.top, width: rect.width, height: rect.height }, device };
+    return above.width > 0 && above.height > 0 && above.left < rect.right && above.right > rect.left && above.top < rect.bottom && above.bottom > rect.top;
+  });
+  return { covered, layout: { bounds: { x: rect.left, y: rect.top, width: rect.width, height: rect.height }, device } };
 }
 
 function useBrowserSurface(id: string, visible: boolean, native: boolean, device?: BrowserSize) {
@@ -72,16 +72,32 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
   }, [device, visible]);
   useLayoutEffect(() => {
     const element = surface.current;
-    if (!bridge || !visible || !native || !element) return;
-    let frame = 0, previous = '';
-    function update() {
+    const browser = bridge;
+    if (!browser || !visible || !native || !element) return;
+    let frame = 0, revision = 0, previous = '';
+    const clearImage = () => element.style.removeProperty('background-image');
+    const cover = async (current: number) => {
+      // The native view sits above HTML menus. Keep its last frame behind the menu.
+      const capture = await browser.capture(id).catch(() => undefined);
+      if (current !== revision || !browserSurface(element, device)?.covered) return;
+      if (capture) element.style.backgroundImage = 'url("' + capture.png + '")';
+      await browser.surface(id, null);
+    };
+    const update = () => {
       frame = 0;
       const next = browserSurface(element, device);
-      const key = JSON.stringify(next);
+      const key = next?.covered ? 'covered' : JSON.stringify(next?.layout ?? null);
       if (key === previous) return;
       previous = key;
-      void bridge!.surface(id, next).catch(() => {});
-    }
+      const current = ++revision;
+      if (next?.covered) {
+        void cover(current).catch(() => {});
+        return;
+      }
+      void browser.surface(id, next?.layout ?? null).then(() => {
+        if (current === revision) clearImage();
+      }).catch(() => {});
+    };
     function schedule() { if (!frame) frame = requestAnimationFrame(update); }
     const size = new ResizeObserver(schedule);
     size.observe(element);
@@ -92,17 +108,19 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
     window.addEventListener('scroll', schedule, true);
     update();
     return () => {
+      revision++;
+      clearImage();
       cancelAnimationFrame(frame); size.disconnect(); tree.disconnect();
       document.removeEventListener('toggle', schedule, true);
       window.removeEventListener('resize', schedule);
       window.removeEventListener('scroll', schedule, true);
-      void bridge!.surface(id, null).catch(() => {});
+      void browser.surface(id, null).catch(() => {});
     };
   }, [id, visible, native, device]);
   async function show() {
-    const layout = browserSurface(surface.current, device);
-    if (!bridge || !visible || !native || !layout) throw new Error('请在当前网页操作。');
-    await bridge.surface(id, layout);
+    const next = browserSurface(surface.current, device);
+    if (!bridge || !visible || !native || !next || next.covered) throw new Error('请在当前网页操作。');
+    await bridge.surface(id, next.layout);
   }
   return { container, surface, fit, show };
 }
