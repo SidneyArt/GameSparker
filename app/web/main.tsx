@@ -144,4 +144,14 @@ function App() {
   </>;
 }
 
+if (startup) {
+  const sound = startup.querySelector('audio');
+  startup.addEventListener('animationend', function playSnap(event) {
+    if (event.animationName !== 'startup-drop') return;
+    this.removeEventListener('animationend', playSnap);
+    void sound?.play().catch(() => {});
+  });
+  startup.dataset.playing = '';
+}
+
 createRoot(root).render(<App />);
