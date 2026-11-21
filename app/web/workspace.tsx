@@ -178,6 +178,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const editable = project.role === 'owner' && !readOnly;
   const remoteProject = project.location?.host.kind === 'ssh';
   const previewKind = view === 'assets' && large && version ? mediaKind(version.mime) : undefined;
+  const markdownPreviewVersion = editable && previewKind === 'markdown' ? version?.id : undefined;
+  useLayoutEffect(() => { setMarkdownQuote(undefined); }, [markdownPreviewVersion]);
   const canTrim = (previewKind === 'audio' || previewKind === 'video') && editable && version?.id === asset?.latest.id;
   const previewTabTitle = previewKind === 'model' ? '预览' : previewKind === 'markdown' ? '大纲' : canTrim ? '剪辑' : undefined;
   const detailTab = tab === 'preview' && !previewTabTitle ? 'info' : tab;
@@ -351,7 +353,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setRefs(current => current === refs ? planned.items : combine(current).items);
   }
   function attachRef(ref: Reference) { return attachReferences([ref]); }
-  function attachMarkdown(excerpt: MarkdownExcerpt) {
+  function attachMarkdown(excerpt?: MarkdownExcerpt) {
+    if (!excerpt) { setMarkdownQuote(undefined); return; }
     if (!selection || !version || !editable) return;
     setMarkdownQuote({ ...selection, ...excerpt, filename: version.filename, ordinal: version.ordinal });
     showAgent(); setHistory(false);
