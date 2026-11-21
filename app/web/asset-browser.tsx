@@ -387,6 +387,8 @@ interface BrowserProps {
   semanticActive?: boolean;
   semanticPending?: boolean;
   searchRevealKey?: symbol;
+  searchPulseKey?: symbol;
+  onSearchPulseComplete(key: symbol): void;
   failures: number;
   tags: Tag[];
   onTagAdd?(): void;
@@ -412,7 +414,7 @@ interface BrowserProps {
 }
 
 export function AssetBrowser({ versioned = true, scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, onTagAdd, query,
-  searchRevealKey, searchCriteria, searchFeedback, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
+  searchRevealKey, searchPulseKey, onSearchPulseComplete, searchCriteria, searchFeedback, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const selectionAnchor = useRef<string>(undefined);
   useEffect(() => {
     const area = scrollRef.current;
@@ -563,6 +565,7 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
     {failures > 0 && <p className="empty-note" role="status">{failures} 项素材暂时无法读取主色。</p>}
     <AssetCollection versioned={versioned} assets={assets} folder={folder} folders={folders} selection={selection} selectionAnchor={selectionAnchor} location={location}
       searchFeedback={searchFeedback} searchRevealKey={searchRevealKey} searchPending={pending || Boolean(semanticPending)}
+      searchPulseKey={searchPulseKey} onSearchPulseComplete={onSearchPulseComplete}
       favorites={favorites} layout={layout} thumb={thumb} scrollRef={scrollRef}
       onPick={onPick} onSelect={onSelect} onFavorite={onFavorite} onOpenFolder={onOpenFolder} onContext={onContext} onClearSelection={onClearSelection}
       emptyMessage={!pending && !semanticActive && !assets.length && !folders.length
@@ -571,7 +574,8 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
   </>;
 }
 
-type CollectionProps = Pick<BrowserProps, 'versioned' | 'assets' | 'folder' | 'folders' | 'selection' | 'location' | 'searchFeedback' | 'searchRevealKey' | 'favorites' | 'layout' | 'thumb' | 'scrollRef'
+type CollectionProps = Pick<BrowserProps, 'versioned' | 'assets' | 'folder' | 'folders' | 'selection' | 'location' | 'searchFeedback' | 'searchRevealKey'
+  | 'searchPulseKey' | 'onSearchPulseComplete' | 'favorites' | 'layout' | 'thumb' | 'scrollRef'
   | 'onPick' | 'onSelect' | 'onFavorite' | 'onOpenFolder' | 'onContext' | 'onClearSelection'> & {
   emptyMessage?: string;
   searchPending: boolean;
@@ -579,9 +583,12 @@ type CollectionProps = Pick<BrowserProps, 'versioned' | 'assets' | 'folder' | 'f
 };
 
 const AssetCollection = memo(function AssetCollection({ versioned, assets: results, folder, folders, selection, selectionAnchor, location, favorites, layout, thumb, scrollRef,
-  onPick, onSelect, onFavorite, onOpenFolder, onContext, onClearSelection, emptyMessage, searchFeedback, searchRevealKey, searchPending }: CollectionProps) {
+  onPick, onSelect, onFavorite, onOpenFolder, onContext, onClearSelection, emptyMessage, searchFeedback, searchRevealKey, searchPending, searchPulseKey, onSearchPulseComplete }: CollectionProps) {
   const resultCount = useSearchResultCount(results.length, searchRevealKey);
-  const searching = searchRevealKey !== undefined && (searchPending || resultCount < results.length);
+  const loadingResults = searchPending || resultCount < results.length;
+  useEffect(() => {
+    if (searchPulseKey && !loadingResults) onSearchPulseComplete(searchPulseKey);
+  }, [searchPulseKey, loadingResults, onSearchPulseComplete]);
   const assets = resultCount < results.length ? results.slice(0, resultCount) : results;
   const folderPointerType = useRef('');
   useLayoutEffect(() => {
@@ -651,7 +658,7 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
   }
 
   return <>
-    <SearchEdgePulse className="library-search-pulse" searching={searching} />
+    <SearchEdgePulse className="library-search-pulse" searching={Boolean(searchPulseKey) && loadingResults} />
     <div className="asset-scroll" ref={scrollRef} data-search-results={searchRevealKey !== undefined || undefined}
       style={{ '--thumb': thumb + 'px' } as CSSProperties} onClick={clearOnBackground}
       onContextMenu={event => onContext(event, { folder: folder ?? '', background: true })} onKeyDown={event => {

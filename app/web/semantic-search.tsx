@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Ref } from 'react';
+import type { CSSProperties, Ref } from 'react';
 import { formatForFilename, imageMimes, maxSearchImageBytes } from '../shared/media.ts';
 import type { SemanticKind, SemanticResult } from '../shared/media.ts';
 import { api, describeError, fileSize, json } from './api.ts';
@@ -69,18 +69,32 @@ export function useSearchResultCount(total: number, key?: symbol) {
   return count;
 }
 
-export function SearchEdgePulse({ className, searching }: { className: string; searching?: boolean }) {
+const searchTrail = [
+  { color: '#ffa498', opacity: 1 },
+  { color: '#ffd093', opacity: .87 },
+  { color: '#e2e699', opacity: .72 },
+  { color: '#97e1bb', opacity: .55 },
+  { color: '#8ecff4', opacity: .38 },
+  { color: '#b3a5f2', opacity: .23 },
+  { color: '#d69cdd', opacity: .11 },
+];
+
+export function SearchEdgePulse({ className, searching, single = false }: { className: string; searching?: boolean; single?: boolean }) {
+  const samples = (single ? searchTrail.slice(0, 4) : searchTrail).map(({ color, opacity }, index) =>
+    <span className="search-edge-light" key={color} style={{ '--search-light-index': index, '--search-light-color': color, opacity } as CSSProperties} />);
   return <span className={className} data-searching={searching || undefined} aria-hidden="true">
-    <span className="search-edge-track" />
+    <span className="search-edge-track">
+      <span className="search-edge-trail">{samples}</span>
+      {!single && <span className="search-edge-trail">{samples}</span>}
+    </span>
   </span>;
 }
 
-export function SearchControls({ value, onValue, onClear, semantic, onToggle, accuracy, onAccuracy, image, onImage, inputRef, searching }: {
+export function SearchControls({ value, onValue, onClear, semantic, onToggle, accuracy, onAccuracy, image, onImage, inputRef }: {
   value: string; onValue(value: string): void; onClear(): void; semantic: boolean; onToggle(): void;
   accuracy: number; onAccuracy(value: number): void;
   image?: SearchImage; onImage(value?: SearchImage): void;
   inputRef: Ref<HTMLInputElement>;
-  searching?: boolean;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const request = useRef(0);
@@ -114,7 +128,7 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
   }
 
   return <div className="search-tools" data-dragging={dragging}>
-    <div className="search-box" data-semantic={semantic || undefined} data-searching={searching || undefined} onDragEnter={event => {
+    <div className="search-box" data-semantic={semantic || undefined} onDragEnter={event => {
       if (!semantic || !event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
       dragDepth.current++;
@@ -136,7 +150,7 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
         onPointerLeave={() => setHoverPulse(false)} onPointerDown={() => setHoverPulse(false)}
         onClick={() => { request.current++; setHoverPulse(false); onToggle(); }}>
         <Icon name="semantic" /><span className="semantic-toggle-label">AI 模式</span>
-        {hoverPulse && <SearchEdgePulse className="search-edge-pulse search-edge-hover" />}
+        {hoverPulse && <SearchEdgePulse className="search-edge-pulse search-edge-hover" single />}
       </button>
       {semantic && <button type="button" className="search-image-pick" title="添加参考图" aria-label="添加参考图"
         onClick={() => picker.current?.click()}><Icon name="plus" /></button>}

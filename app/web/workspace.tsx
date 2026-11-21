@@ -104,6 +104,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   });
   const [searchImage, setSearchImage] = useState<SearchImage>();
   const [searchRetry, setSearchRetry] = useState(0);
+  const [completedSearchPulse, setCompletedSearchPulse] = useState<symbol>();
   const [savedFilters, setFilters] = useState<AssetFilters>(blankFilters);
   const filters = useMemo(() => versioned || !savedFilters.status ? savedFilters : { ...savedFilters, status: '' }, [versioned, savedFilters]);
   const folderFavoritesKey = 'gamesparker-folder-favorites:' + project.id;
@@ -795,6 +796,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const searchText = query.trim();
   const semanticInput = useMemo(() => semantic && (searchText || searchImage) ? { text: searchText, image: searchImage } : undefined,
     [semantic, searchText, searchImage]);
+  const searchImageData = searchImage?.dataUrl;
+  const semanticPulseKey = useMemo(() => semantic && (searchText || searchImageData) ? Symbol() : undefined,
+    [semantic, searchText, searchImageData]);
   const semanticActive = Boolean(semanticInput);
   const keywordSearch = semantic ? '' : searchText;
   const searching = Boolean(keywordSearch || semanticInput);
@@ -908,7 +912,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             localStorage.setItem(semanticAccuracyKey, String(accuracy));
           }}
           onToggle={toggleSearchMode} onImage={changeSearchImage} onValue={changeSearchText}
-          onClear={clearSearchText} searching={semanticSearch.pending || (searching && palettePending)} />}
+          onClear={clearSearchText} />}
       </nav>
     </header>
     <AgentPanel project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision + connection.revision} references={refs} markdownQuote={markdownQuote}
@@ -997,6 +1001,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         directoryVisible={directoryVisible} onOpenDirectory={() => revealDirectory()}
         assets={visible} pending={palettePending} semanticActive={semanticSearch.active} semanticPending={semanticSearch.pending}
         searchRevealKey={searchRevealKey}
+        searchPulseKey={semanticSearch.active && semanticPulseKey !== completedSearchPulse ? semanticPulseKey : undefined}
+        onSearchPulseComplete={setCompletedSearchPulse}
         failures={paletteFailures} tags={gallery.tags} onTagAdd={editable ? () => newDialog('tags') : undefined} query={keywordSearch}
         searchCriteria={semanticSearch.active && semanticInput ? <SemanticSearchCriteria text={semanticInput.text} image={semanticInput.image}
           onClearText={clearSearchText} onClearImage={() => changeSearchImage(undefined)} /> : undefined}
