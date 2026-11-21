@@ -96,3 +96,51 @@ test('local SVN checks the working-copy root and permits deliberate non-recursiv
   await assert.rejects(directories.svn(projectId, 'update'), /仓库已变更/);
   assert(!args.some(([command]) => command === 'update'));
 });
+
+test('SVN settings cannot rebind the directory and preserve its sync baseline', async t => {
+  const { directory, state } = await fixture(t);
+  const projectId = randomUUID();
+  const file = 'source.md';
+  const hash = '1'.repeat(64);
+  const url = 'https://svn.example.test/team/assets';
+  const folders = new VersionFolders(state);
+  let location = { host: { kind: 'local' }, directory, svnUrl: null };
+  const directories = new ProjectDirectories(folders, async () => location, {
+    svn: async ([command, , item], cwd) => {
+      assert.equal(cwd, directory);
+      if (command === 'info') return item === 'wc-root' ? directory : url;
+      if (command === 'checkout') await mkdir(path.join(directory, '.svn'));
+      return '';
+    },
+  });
+  await assert.rejects(directories.prepareSvn(projectId, url), /重新选择本机目录/);
+  const choice = await directories.choose(directory);
+  const initial = await directories.prepare({ ...location, choiceId: choice.id });
+  await directories.bind(projectId, initial.id);
+  const prepared = await directories.prepareSvn(projectId, url);
+  await assert.rejects(directories.bind(projectId, prepared.id), /与工程配置不一致/);
+  location = prepared.location;
+  await writeFile(path.join(directory, file), '# Existing file');
+  const active = await folders.scan(initial.id);
+  await assert.rejects(directories.bind(projectId, prepared.id), /正在操作/);
+  await folders.finish(active.scanId, { [file]: hash });
+  await directories.bind(projectId, prepared.id);
+  await directories.bind(projectId, prepared.id);
+  await assert.rejects(directories.bind(randomUUID(), prepared.id), /准备信息无效/);
+  assert.equal(directories.link(projectId).id, initial.id);
+  assert.equal(directories.link(projectId).svnUrl, url);
+  const result = await folders.scan(initial.id);
+  assert.equal(result.baseline[file], hash);
+  await folders.finish(result.scanId);
+
+  const disabled = await directories.prepareSvn(projectId, null);
+  location = disabled.location;
+  await assert.rejects(directories.svn(projectId, 'update'), /设置已更新/);
+  await directories.bind(projectId, disabled.id);
+  assert.equal(directories.link(projectId).svnUrl, null);
+  const other = await directories.choose(path.dirname(directory));
+  const replacement = await directories.prepare({ ...location, directory: other.directory, choiceId: other.id });
+  location = replacement.location;
+  await assert.rejects(directories.bind(projectId, replacement.id), /不能替换/);
+  assert.equal(directories.link(projectId).directory, directory);
+});

@@ -51,14 +51,15 @@ test('forgetting a host retains its project binding and makes its entry availabl
     project('old', '旧工程', '2026-11-15'),
   ];
   const saved = saveProjectHost(saveProjectHost([], 'spare'), 'dgx3', '渲染主机');
-  assert.deepEqual(projectHostEntries(projects, saved).map(({ id, name, projectCount }) => [id, name, projectCount]), [
-    ['local', '本机', 0], ['ssh:spare', 'spare', 0], ['ssh:dgx3', '渲染主机', 1], ['unassigned', '工作区工程', 1],
+  const serviceAddress = 'studio.test:8770';
+  assert.deepEqual(projectHostEntries(projects, saved, serviceAddress).map(({ id, name, projectCount }) => [id, name, projectCount]), [
+    ['local', '本机', 0], ['ssh:spare', 'spare', 0], ['ssh:dgx3', '渲染主机', 1], ['service', serviceAddress, 1],
   ]);
   const forgotten = removeProjectHost(saved, 'ssh:dgx3');
-  const derived = projectHostEntries(projects, forgotten).find(entry => entry.id === 'ssh:dgx3');
+  const derived = projectHostEntries(projects, forgotten, serviceAddress).find(entry => entry.id === 'ssh:dgx3');
   assert.deepEqual(derived, { id: 'ssh:dgx3', host: remoteHost, name: 'dgx3', saved: false, projectCount: 1 });
   assert.equal(projects[0].location?.host, remoteHost);
-  assert.equal(projectHostEntries(projects, saveProjectHost(forgotten, 'dgx3')).find(entry => entry.id === 'ssh:dgx3')?.saved, true);
+  assert.equal(projectHostEntries(projects, saveProjectHost(forgotten, 'dgx3'), serviceAddress).find(entry => entry.id === 'ssh:dgx3')?.saved, true);
 });
 
 test('host and project filters combine and their preferences persist across loads', () => {
@@ -73,10 +74,13 @@ test('host and project filters combine and their preferences persist across load
   ];
   const defaults = loadProjectListPreferences(storage);
   assert.deepEqual(visibleProjects(projects, defaults).map(({ id }) => id), ['a', 'b', 'c', 'd']);
-  storeProjectListPreferences({ hostIds: ['local', 'ssh:dgx3'], projectIds: ['a', 'b', 'd'], sort: 'name', groupByHost: true }, storage);
+  storeProjectListPreferences({ hostIds: ['local', 'ssh:dgx3'], projectIds: ['a', 'b', 'd'], sort: 'name' }, storage);
   const saved = loadProjectListPreferences(storage);
   assert.deepEqual(visibleProjects(projects, saved).map(({ id }) => id), ['b', 'a']);
-  assert.equal(saved.groupByHost, true);
-  assert.deepEqual(visibleProjects(projects, { ...defaults, hostIds: ['unassigned'] }).map(({ id }) => id), ['d']);
+  const legacy = loadProjectListPreferences(memoryStorage({
+    'gamesparker-project-list': JSON.stringify({ hostIds: ['unassigned'], groupByHost: false }),
+  }));
+  assert.deepEqual(legacy, { hostIds: ['service'], projectIds: [], sort: 'recent' });
+  assert.deepEqual(visibleProjects(projects, legacy).map(({ id }) => id), ['d']);
   assert.deepEqual(visibleProjects(projects, { ...defaults, hostIds: ['local'] }).map(({ id }) => id), ['a']);
 });

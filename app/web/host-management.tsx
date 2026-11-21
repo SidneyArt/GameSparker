@@ -66,7 +66,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, confi
   const search = query.trim().toLocaleLowerCase();
   const rows = hosts.filter(item => item.host && [item.name, item.host.kind === 'ssh' ? item.host.destination : '本机']
     .some(value => value.toLocaleLowerCase().includes(search)));
-  const workspaceProjects = hosts.find(item => item.host === null);
+  const serviceProjects = hosts.find(item => item.host === null);
   useEffect(() => { dialog.current?.showModal(); }, []);
 
   function edit(entry?: ProjectHostEntry) {
@@ -130,12 +130,12 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, confi
         </button>
       </footer>
     </form> : <div className="host-manager-content">
-      <section className="host-manager-service" aria-label="工作区服务">
+      <section className="host-manager-service" aria-label="项目服务">
         <span className="host-manager-icon"><Icon name="database" /></span>
         <div className="host-manager-info">
-          <strong>工作区服务</strong>
+          <strong>项目服务</strong>
           <code className="truncate" title={location.origin}>{location.origin}</code>
-          <small>提供项目列表、素材库和会话</small>
+          <small>提供项目列表、素材库和会话{serviceProjects && ` · 托管 ${serviceProjects.projectCount} 个工程`}</small>
         </div>
       </section>
       <h3 className="host-manager-section-title">工程目录主机</h3>
@@ -175,7 +175,6 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, confi
         })}
         {!rows.length && <p className="host-manager-empty" role="status">没有匹配的主机。</p>}
       </div>
-      {!!workspaceProjects?.projectCount && <small>工作区工程 · {workspaceProjects.projectCount} 个项目未显示目录</small>}
     </div>}
   </dialog>;
 }

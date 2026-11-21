@@ -129,7 +129,7 @@ export function VersionFoldersDialog({ bridge, projectDirectories, projectLocati
       if (projectLocation) {
         if (!bridge || !projectDirectories) return [];
         const link = await projectDirectories.link(projectId);
-        return link ? [link] : [];
+        return link && link.svnUrl === projectLocation.svnUrl ? [link] : [];
       }
       return bridge ? bridge.list(projectId) : [];
     }

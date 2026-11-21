@@ -4,6 +4,7 @@ const registryKey = 'gamesparker-project-hosts';
 const recentHostsKey = 'gamesparker-project-ssh-hosts';
 const projectListKey = 'gamesparker-project-list';
 const hostNameLimit = 80;
+const serviceHostId = 'service';
 
 export interface ProjectHostRegistration {
   destination: string;
@@ -22,7 +23,6 @@ export interface ProjectListPreferences {
   hostIds: string[];
   projectIds: string[];
   sort: 'recent' | 'name';
-  groupByHost: boolean;
 }
 
 export function normalizeProjectHostDestination(value: string): string {
@@ -49,7 +49,7 @@ export function projectHostId(host?: ProjectHost | null): string {
   if (host?.kind === 'ssh') {
     try { return 'ssh:' + normalizeProjectHostDestination(host.destination); } catch {}
   }
-  return 'unassigned';
+  return serviceHostId;
 }
 
 export function saveProjectHost(registrations: readonly ProjectHostRegistration[], destination: string, name?: string): ProjectHostRegistration[] {
@@ -99,21 +99,21 @@ export function storeProjectHosts(registrations: readonly ProjectHostRegistratio
   try { (storage ?? localStorage).setItem(registryKey, JSON.stringify(registrations)); } catch {}
 }
 
-export function projectHostEntries(projects: readonly Project[], registrations: readonly ProjectHostRegistration[]): ProjectHostEntry[] {
+export function projectHostEntries(projects: readonly Project[], registrations: readonly ProjectHostRegistration[], serviceAddress: string): ProjectHostEntry[] {
   const entries = new Map<string, ProjectHostEntry>([['local', {
     id: 'local', host: { kind: 'local' }, name: '本机', saved: true, projectCount: 0,
   }]]);
   for (const registration of registrations) {
     const host: ProjectHost = { kind: 'ssh', destination: registration.destination };
     const id = projectHostId(host);
-    if (id !== 'unassigned') entries.set(id, { id, host, name: registration.name, saved: true, projectCount: 0 });
+    if (id !== serviceHostId) entries.set(id, { id, host, name: registration.name, saved: true, projectCount: 0 });
   }
   for (const project of projects) {
     const host = project.location?.host ?? null;
     const id = projectHostId(host);
     const existing = entries.get(id);
     if (existing) existing.projectCount++;
-    else if (id === 'unassigned') entries.set(id, { id, host: null, name: '工作区工程', saved: false, projectCount: 1 });
+    else if (id === serviceHostId) entries.set(id, { id, host: null, name: serviceAddress || '服务主机', saved: false, projectCount: 1 });
     else if (host?.kind === 'ssh') entries.set(id, { id, host, name: host.destination, saved: false, projectCount: 1 });
   }
   return [...entries.values()];
@@ -126,15 +126,14 @@ function filterIds(ids: unknown): string[] {
 }
 
 export function loadProjectListPreferences(storage?: Pick<Storage, 'getItem'>): ProjectListPreferences {
-  const defaults: ProjectListPreferences = { hostIds: [], projectIds: [], sort: 'recent', groupByHost: false };
+  const defaults: ProjectListPreferences = { hostIds: [], projectIds: [], sort: 'recent' };
   try {
     const saved = JSON.parse((storage ?? localStorage).getItem(projectListKey) ?? 'null') as Partial<ProjectListPreferences> | null;
     if (!saved) return defaults;
     return {
-      hostIds: filterIds(saved.hostIds),
+      hostIds: [...new Set(filterIds(saved.hostIds).map(id => id === 'unassigned' ? serviceHostId : id))],
       projectIds: filterIds(saved.projectIds),
       sort: saved.sort === 'name' ? 'name' : 'recent',
-      groupByHost: saved.groupByHost === true,
     };
   } catch { return defaults; }
 }

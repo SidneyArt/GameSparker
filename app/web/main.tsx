@@ -6,6 +6,7 @@ import { api, describeError, json } from './api.ts';
 import { Brand } from './brand.tsx';
 import { FirstRun } from './setup.tsx';
 import { ProjectCreateDialog } from './project-create.tsx';
+import { ProjectSettingsDialog } from './project-settings.tsx';
 import { HostManagementDialog, useHostChecks } from './host-management.tsx';
 import { loadProjectHosts, loadProjectListPreferences, projectHostEntries, projectHostId,
   removeProjectHost, saveProjectHost, storeProjectHosts, storeProjectListPreferences } from './project-hosts.ts';
@@ -41,6 +42,7 @@ function App() {
   const [error, setError] = useState('');
   const waitingForBootstrap = !bootstrap && !error;
   const [creating, setCreating] = useState<{ host?: ProjectHost }>();
+  const [configuringProject, setConfiguringProject] = useState<Project>();
   const [hostsOpen, setHostsOpen] = useState(false);
   const [hostRegistrations, setHostRegistrations] = useState(() => loadProjectHosts());
   const [projectPreferences, setProjectPreferences] = useState(() => loadProjectListPreferences());
@@ -68,7 +70,7 @@ function App() {
     ? catalog?.map(item => item.id === sampleId ? { ...item, location: sample.location } : item)
     : catalog, [catalog, sample, sampleId]);
   const project = projects?.find(item => item.id === projectId) ?? projects?.[0];
-  const hosts = useMemo(() => projectHostEntries(projects ?? [], hostRegistrations), [projects, hostRegistrations]);
+  const hosts = useMemo(() => projectHostEntries(projects ?? [], hostRegistrations, location.host), [projects, hostRegistrations]);
   const { checks: hostChecks, check: checkHost, verified: hostVerified } = useHostChecks();
   useEffect(() => { storeProjectHosts(hostRegistrations); }, [hostRegistrations]);
   useEffect(() => { storeProjectListPreferences(projectPreferences); }, [projectPreferences]);
@@ -156,6 +158,11 @@ function App() {
     choose(item.id);
     if (item.location) setDirectoryProject(item.id);
   }
+  function updateProject(item: Project) {
+    setBootstrap(previous => previous && {
+      ...previous, projects: previous.projects.map(project => project.id === item.id ? item : project),
+    });
+  }
   async function finish(setup: Setup, choice: 'sample' | 'blank' | 'skip', item?: Project) {
     if (choice === 'sample') openProject(await api<Project>('/projects', json('POST', { name: exampleProjectName, tutorial: true })));
     else if (item) openProject(item);
@@ -205,6 +212,7 @@ function App() {
     {project && projects ? <Workspace key={project.id} project={project} projects={projects} runner={bootstrap.setup.runner} choose={choose}
       hosts={hosts} hostChecks={hostChecks} projectPreferences={projectPreferences} onProjectPreferences={setProjectPreferences} manageHosts={manageHosts}
       create={create} help={setup} settings={bootstrap.canCreate && !bootstrap.trial ? () => openModelSettings(project) : undefined}
+      configureProject={bootstrap.canCreate && !bootstrap.trial ? setConfiguringProject : undefined}
       canCreate={bootstrap.canCreate} startProjectDirectory={directoryProject === project.id} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
       theme={theme} themePreference={themePreference} onTheme={setThemePreference} /> :
       <main className="splash"><Brand name /><p>暂无可打开的项目。</p><div className="row">
@@ -222,6 +230,12 @@ function App() {
       </div>}
     {hostManager}
     {agentSettings}
+    {configuringProject && <ProjectSettingsDialog project={configuringProject}
+      hostName={hosts.find(host => host.id === projectHostId(configuringProject.location?.host))?.name ?? location.host}
+      close={() => setConfiguringProject(undefined)} saved={updateProject}
+      openAgentSettings={configuringProject.location?.host.kind === 'ssh' ? () => {
+        setConfiguringProject(undefined); openModelSettings(configuringProject);
+      } : undefined} />}
     {creating && <ProjectCreateDialog hosts={hosts} hostVerified={hostVerified} startingHost={creating.host} close={() => setCreating(undefined)}
       created={item => { openProject(item); setCreating(undefined); }} />}
   </>;

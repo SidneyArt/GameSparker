@@ -15,6 +15,7 @@ import type { Executor } from './database.ts';
 import { inspectImage, sha256 } from './files.ts';
 import type { FileObject, FileObjects, ImageObject } from './files.ts';
 import { inspectMedia } from './media.ts';
+import type { ProjectSettingsUpdate } from './project-location.ts';
 import { requireTrialVersions, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
 
 export const identifier = z.uuid();
@@ -54,6 +55,22 @@ export async function projectsFor(db: Executor, login: string) {
     CASE WHEN m.role='owner' THEN p.location END AS location
     FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.login=$1
     ORDER BY p.tutorial DESC, p.created_at DESC`, [login])).rows;
+}
+
+export async function updateProjectSettings(db: Executor, id: string, login: string, update: ProjectSettingsUpdate) {
+  const changeSvn = update.svnUrl !== undefined;
+  const { rows: [saved] } = await db.query<Project>(`UPDATE projects AS p
+    SET name=COALESCE($3::text,p.name),
+      location=CASE WHEN $4::boolean THEN p.location || jsonb_build_object('svnUrl',$5::text) ELSE p.location END
+    WHERE p.id=$1 AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id=p.id AND m.login=$2 AND m.role='owner')
+      AND (NOT $4::boolean OR (p.location IS NOT NULL AND (
+        p.location->>'svnUrl' IS NOT DISTINCT FROM $6::text OR
+        (p.location->>'svnUrl' IS NOT DISTINCT FROM $5::text AND ($3::text IS NULL OR p.name=$3::text))
+      )))
+    RETURNING p.id, p.name, p.tutorial, 'owner' AS role, p.created_at AS "createdAt", p.location`,
+  [id, login, update.name ?? null, changeSvn, update.svnUrl ?? null, update.expectedSvnUrl ?? null]);
+  if (!saved) throw new AppError(409, '工程设置已变化，请重新打开设置后再试。');
+  return saved;
 }
 
 async function tutorialAssets(includeMedia: boolean) {

@@ -14,12 +14,12 @@ import { SearchControls, SemanticSearchCriteria, SemanticSearchFeedback, useSema
 import type { SearchImage } from './semantic-search.tsx';
 import { VersionFoldersDialog } from './version-folders.tsx';
 import { Deliveries, Reviews } from './project-panels.tsx';
-import { ProjectPicker, ProjectPickerPopover, projectHostForCreation } from './project-picker.tsx';
+import { ProjectPicker, ProjectPickerPopover, projectHostForCreation, useProjectContextMenu } from './project-picker.tsx';
 import { visibleProjects } from './project-hosts.ts';
 import type { ProjectHostEntry, ProjectListPreferences } from './project-hosts.ts';
 import type { HostCheck } from './host-management.tsx';
 import { Brand } from './brand.tsx';
-import { AssetBrowser, AssetDirectory, assetStateLabel, blankFilters, hasAssetFilters, matchesAsset, useColorFilter } from './asset-browser.tsx';
+import { AssetBrowser, AssetDirectory, assetState, assetStateLabel, blankFilters, hasAssetFilters, matchesAsset, useColorFilter } from './asset-browser.tsx';
 import type { AssetFilters, AssetLayout, AssetScope, AssetSelectionMode } from './asset-browser.tsx';
 import { AssetContextMenu } from './asset-context-menu.tsx';
 import type { AssetMenuItem, AssetMenuRequest, AssetMenuTarget, OpenAssetMenu } from './asset-context-menu.tsx';
@@ -38,6 +38,7 @@ interface Props {
   runner: Runner;
   choose(id: string): void;
   create(host?: ProjectHost): void;
+  configureProject?(item: Project): void;
   manageHosts?: () => void;
   help(): void;
   settings?: () => void;
@@ -64,7 +65,8 @@ const semanticAccuracyKey = 'gamesparker-semantic-accuracy';
 const defaultSemanticAccuracy = 45;
 
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
-  manageHosts, help, settings, canCreate, startProjectDirectory, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
+  configureProject, manageHosts, help, settings, canCreate, startProjectDirectory, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
+  const { projectMenu, projectMenuTrigger } = useProjectContextMenu(configureProject);
   const [gallery, setGallery] = useState<Gallery>(empty);
   const [view, setView] = useState<'assets' | 'reviews' | 'delivery'>('assets');
   const [reviewFocus, setReviewFocus] = useState<string>();
@@ -727,7 +729,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const railProjects = currentOutsideFilter ? [project, ...matchingProjects] : matchingProjects;
   const picker = {
     projects, currentId: project.id, hosts, hostChecks, preferences: projectPreferences,
-    onPreferences: onProjectPreferences, choose,
+    onPreferences: onProjectPreferences, choose, configureProject,
   };
   const createOnFilteredHost = () => create(projectHostForCreation(hosts, projectPreferences));
 
@@ -751,7 +753,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           const latest = current ? gallery.assets[0]?.latest.id : undefined;
           const preview = `/api/projects/${item.id}/preview${latest ? '?v=' + latest : ''}`;
           const outsideFilter = current && currentOutsideFilter;
-          return <button key={item.id} className="project-tile" aria-label={item.name}
+          return <button key={item.id} className="project-tile" {...projectMenuTrigger(item)} aria-label={item.name}
             title={outsideFilter ? item.name + ' · 当前项目（筛选之外）' : item.name} data-outside-filter={outsideFilter || undefined}
             aria-current={current ? 'page' : undefined} onClick={() => choose(item.id)}>
             <span aria-hidden="true">{Array.from(item.name.trim())[0] ?? '·'}</span>
@@ -760,6 +762,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           </button>;
         })}
       </nav>
+      {projectMenu}
       {canCreate && <button className="plain-icon rail-create-project" title="新建工程" aria-label="新建工程" onClick={createOnFilteredHost}><Icon name="plus" /></button>}
       <div className="rail-footer">
         <ToolPopover label="" title="切换颜色主题" placement="above" icon={themeOptions.find(([value]) => value === themePreference)?.[1]}>
@@ -892,7 +895,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       <div className="inspector-body">
       <header className="inspector-heading">
         <div className="inspector-heading-content" inert={!detailsVisible}>
-        <strong>{view === 'reviews' ? '版本评审' : '资源详情'}</strong><span className="edge" />
+        <strong>{view === 'reviews' ? '版本评审' : '资源详情'}</strong>
         {view === 'assets' && asset && version && <ToolPopover label="" title="资源操作" icon="dots">{close => <>
           <a href={version.fileUrl + '?download=1'}><Icon name={isImage ? 'image' : 'document'} />{isImage ? '下载原图' : '下载原文件'}</a>
           {!remoteProject && desktop?.openInExplorer && <button disabled={busy} onClick={() => { close(); void openInExplorer(asset.folder, version); }}>
@@ -912,9 +915,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         : selections.length > 1 ? <p className="empty-note">已选择 {selections.length} 项素材。</p>
         : !asset || !version ? <p className="empty-note">选中素材查看详情。</p> : <>
         <nav className="detail-tabs" aria-label="资源详情页签">
-          {([['info', '信息'], ['comments', '批注'], ['versions', '版本'], ['preview', previewTabTitle]] as const).map(([item, label]) => label &&
+          {([
+            ['info', '信息', 'document'], ['comments', '批注', 'chat'], ['versions', '版本', 'layers'],
+            ['preview', previewTabTitle, previewKind === 'markdown' ? 'list' : previewKind === 'model' ? 'box' : 'ruler'],
+          ] as const).map(([item, label, icon]) => label &&
             <button key={item} type="button" aria-pressed={detailTab === item} data-active={detailTab === item}
-              onClick={() => setTab(item)}>{label}</button>)}
+              onClick={() => setTab(item)}><Icon name={icon} />{label}</button>)}
         </nav>
         {previewTabTitle && <div className="inspector-format" hidden={detailTab !== 'preview'} ref={setPreviewInspector} />}
         {detailTab !== 'preview' && <div className="detail-scroll" key={detailTab}>
@@ -928,11 +934,16 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
                 navigate('assets'); setFilters(current => ({ ...current, color }));
                 if (detailCompact) setDetailsDrawer(false);
               }} />)}</div>}
-            <div className="asset-info-title"><h3 className="truncate" title={asset.name}>{asset.name}</h3>
-              <button className="plain-icon" aria-label={favorites.includes(asset.id) ? '取消收藏' : '收藏'}
-                aria-pressed={favorites.includes(asset.id)} onClick={() => favorite(asset.id)}><Icon name="bookmark" /></button></div>
-            <div className="asset-info-meta"><small>{mimeNames[version.mime]} · {versionLabel(version)}</small>
-              <span className="badge">{assetStateLabel(version)}</span></div>
+            <header className="asset-info-heading">
+              <div className="asset-info-title">
+                <h3 title={asset.name}>{asset.name}</h3>
+                <button className="plain-icon" aria-label={favorites.includes(asset.id) ? '取消收藏' : '收藏'}
+                  title={favorites.includes(asset.id) ? '取消收藏' : '收藏'}
+                  aria-pressed={favorites.includes(asset.id)} onClick={() => favorite(asset.id)}><Icon name="bookmark" /></button>
+              </div>
+              <div className="asset-info-meta"><small>{mimeNames[version.mime]} · {versionLabel(version)}</small>
+                <span className="badge asset-info-state" data-state={assetState(version)}>{assetStateLabel(version)}</span></div>
+            </header>
             <div className="asset-tags" ref={tagRegion}>
               <strong className="detail-label">标签</strong>
               {(asset.tags.length > 0 || editable) && <div className="tag-list">
@@ -958,25 +969,34 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             </div>
             {asset.tagStatus && <p className="muted" role="status">{tagStatus[asset.tagStatus]}{asset.tagError ? ` · ${asset.tagError}` : ''}</p>}
             {asset.tagStatus === 'failed' && editable && <button onClick={() => void perform(async () => { await api(assetPath! + '/match-tags', json('POST', {})); await refresh(); })}>重新匹配标签</button>}
-            <label className="detail-label" htmlFor="asset-description">描述</label>
-            <textarea aria-label="资源描述" id="asset-description" key={asset.id} defaultValue={asset.description} placeholder="添加资源描述…" disabled={!editable} onBlur={event => {
-              const description = event.target.value;
-              if (description !== asset.description) void perform(async () => { await api(assetPath!, json('PATCH', { description })); await refresh(); });
-            }} />
+            <div className="asset-description-field">
+              <label className="detail-label" htmlFor="asset-description">描述</label>
+              <textarea aria-label="资源描述" id="asset-description" key={asset.id} defaultValue={asset.description} placeholder="添加资源描述…" disabled={!editable} onBlur={event => {
+                const description = event.target.value;
+                if (description !== asset.description) void perform(async () => { await api(assetPath!, json('PATCH', { description })); await refresh(); });
+              }} />
+            </div>
             <section className="detail-section" aria-label="文件信息"><strong className="detail-label">文件信息</strong>
-              <dl className="file-facts"><dt>源文件</dt><dd>{version.filename}</dd><dt>目录</dt><dd>{asset.folder || '根目录'}</dd>
-                {isImage && <><dt>尺寸</dt><dd>{version.width} × {version.height}</dd></>}<dt>大小</dt><dd>{fileSize(version.bytes)}</dd>
-                <dt>更新时间</dt><dd>{new Date(asset.updatedAt).toLocaleString('zh-CN')}</dd>
-                <dt>SHA-256</dt><dd title={version.sha256}><code>{version.sha256.slice(0, 12)}</code></dd></dl>
+              <dl className="file-facts">
+                <div><dt>源文件</dt><dd>{version.filename}</dd></div>
+                <div><dt>目录</dt><dd>{asset.folder || '根目录'}</dd></div>
+                {isImage && <div><dt>尺寸</dt><dd>{version.width} × {version.height}</dd></div>}
+                <div><dt>大小</dt><dd>{fileSize(version.bytes)}</dd></div>
+                <div><dt>更新时间</dt><dd>{new Date(asset.updatedAt).toLocaleString('zh-CN')}</dd></div>
+                <div><dt>SHA-256</dt><dd title={version.sha256}><code>{version.sha256.slice(0, 12)}</code></dd></div>
+              </dl>
             </section>
-            <details className="disclosure detail-section"><summary>来源与引用</summary>
+            <details className="disclosure detail-section detail-source">
+              <summary><Icon name="down" />来源与引用</summary>
               {version.source && <p className="muted">来自交付包 · 源版本 {version.source.versionId.slice(0, 8)}</p>}
-              <a className="button outline-control" href={`${version.fileUrl}?download=1`}>{isImage ? '下载原图' : '下载原文件'}</a>
-              {selected && editable && <button className="outline-control" onClick={() => void attachRef(selected)}>引用给 Agent</button>}
+              <div className="detail-source-actions">
+                <a className="button outline-control" href={`${version.fileUrl}?download=1`}><Icon name="download" />{isImage ? '下载原图' : '下载原文件'}</a>
+                {selected && editable && <button className="outline-control" onClick={() => void attachRef(selected)}><Icon name="link" />引用给 Agent</button>}
+              </div>
             </details>
           </>}
           {detailTab === 'comments' && <>
-            <h3>{asset.name}</h3><p className="muted">{versionLabel(version)} · {comments.length} 条批注</p>
+            <header className="detail-list-heading"><h3>{asset.name}</h3><small>{versionLabel(version)} · {comments.length} 条批注</small></header>
             {comments.map(comment => <div key={comment.id} ref={highlight === comment.id ? reviewRow : undefined} className="comment" data-active={highlight === comment.id}
               onPointerEnter={() => comment.region && setHighlight(comment.id)} onPointerLeave={() => setHighlight(null)}>
               <header>{comment.number && <b>{comment.number}</b>}<strong>{comment.author}</strong><small>{comment.resolved ? '已解决' : '待处理'}</small></header><p className="preserve">{comment.text}</p>
@@ -991,9 +1011,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             </div>}
           </>}
           {detailTab === 'versions' && <>
-            <h3>{asset.name}</h3>
-            {version.source && <p className="muted" title={version.source.versionId}>来自交付包 · 源版本 {version.source.versionId.slice(0, 8)}</p>}
-            {editable && <button disabled={busy} onClick={() => versionInput.current?.click()}>导入更新草稿</button>}
+            <header className="detail-list-heading">
+              <h3>{asset.name}</h3>
+              {version.source && <small title={version.source.versionId}>来自交付包 · 源版本 {version.source.versionId.slice(0, 8)}</small>}
+            </header>
+            {editable && <button className="outline-control" disabled={busy} onClick={() => versionInput.current?.click()}><Icon name="upload" />导入更新草稿</button>}
             <div className="version-list">{versions.map(item => <div key={item.id} className="version-item" data-active={version.id === item.id}>
               <button onClick={() => open({ assetId: asset.id, versionId: item.id }, true, 'versions')}><MediaThumbnail version={item} /><span>{versionLabel(item)} <small>{item.id === asset.publishedId ? '库内当前版' : item.state === 'draft' ? '草稿' : '历史版'}</small></span></button>
               {item.note && <p>{item.note}</p>}{item.id !== version.id && <div className="row">{(isImage || mediaKind(version.mime) === 'model') && <button onClick={() => { setLarge(true); setCompare(item); }}>与当前选中对比</button>}
@@ -1007,7 +1029,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           {canConfirm && <button className="primary" disabled={busy} onClick={() => void perform(async () => {
             await api(versionPath! + '/publish', json('POST', {})); await refresh(); setVersions(await api<Version[]>(assetPath! + '/versions')); setNotice('已确认提交资源库。');
           })}>确认提交资源库</button>}
-          {selected && editable && <button className="outline-control" onClick={() => void attachRef(selected)}>引用给 Agent</button>}
+          {selected && editable && <button className="outline-control detail-agent-action" onClick={() => void attachRef(selected)}><Icon name="link" />引用给 Agent</button>}
           {editable && selected && imageMimes.includes(selected.version.mime) && <button className="primary creative-action" title="使用像素道具模板" onClick={() => {
             setRefs([selected]); showAgent(); setHistory(false);
             suggest({ id: operationId(), templateMode: 'edit' });
@@ -1065,7 +1087,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       <section className={pane === 'projects' ? 'modal project-members-modal' : 'modal'} role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <header className="section-heading"><h3 id="modal-title">{{ projects: '项目', tags: '新建标签', member: '添加评审人', review: '提交评审' }[pane]}</h3><button aria-label="关闭" onClick={() => setPane(null)}>×</button></header>
         {pane === 'projects' ? <>
-          <ProjectPicker {...picker} choose={id => { setPane(null); choose(id); }} />
+          <ProjectPicker {...picker} choose={id => { setPane(null); choose(id); }}
+            configureProject={configureProject ? item => { setPane(null); configureProject(item); } : undefined} />
           {(canCreate || editable) && <div className="row">
             {canCreate && <button className="primary" onClick={() => { setPane(null); createOnFilteredHost(); }}>新建工程</button>}
             {editable && (trial
