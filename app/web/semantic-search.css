@@ -34,18 +34,20 @@
   outline: 1px solid var(--text); outline-offset: 1px;
 }
 .search-edge-pulse {
-  --search-light-size: 158px;
-  --search-light-depth: 36px;
+  --search-light-size: 48px;
+  --search-light-step: 2.65%;
   inset: -1px; z-index: 1; border-radius: inherit;
   filter: drop-shadow(0 0 2px #bc9cf491);
 }
 .search-edge-hover {
   --search-edge-radius: 12px;
-  --search-light-size: 54px;
+  --search-light-size: 31px;
+  --search-light-step: 6%;
 }
 .workspace-scene[data-library] { position: relative; }
 .library-search-pulse {
-  --search-light-size: clamp(170px, 38%, 380px);
+  --search-light-size: clamp(146px, 25%, 244px);
+  --search-light-step: 1.8%;
   --search-progress-opacity: .55;
   inset: 1px; z-index: 3; border-radius: 8px;
   filter: drop-shadow(0 0 2px #b39af269);
@@ -58,28 +60,26 @@
   mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
   mask-composite: exclude;
 }
-.search-edge-track::before, .search-edge-track::after {
-  content: ''; position: absolute; top: 0; left: 0;
-  width: var(--search-light-size); height: var(--search-light-depth, auto); aspect-ratio: 1;
-  background: linear-gradient(90deg in oklab, #d99fea, #a09bec 23%, #87caff 38%, #91e2ce 53%, #e7e19e 68%, #ffc096 82%, #f89da6);
-  mask-image: radial-gradient(closest-side, #000 8%, #000d 36%, #0007 68%, transparent);
+.search-edge-trail + .search-edge-trail { --search-trail-offset: 50%; }
+.search-edge-light {
+  --search-light-start: calc(var(--search-trail-offset, 0%) - var(--search-light-index) * var(--search-light-step));
+  position: absolute; top: 0; left: 0; width: var(--search-light-size); aspect-ratio: 1;
+  background: radial-gradient(circle closest-side, var(--search-light-color),
+    color-mix(in srgb, var(--search-light-color) 78%, transparent) 45%, transparent);
   offset-path: inset(.5px round var(--search-edge-radius, 8px));
-  offset-distance: var(--search-edge-start, 0%);
+  offset-distance: var(--search-light-start);
+  offset-rotate: 0deg;
 }
-.search-edge-track::after { --search-edge-start: 50%; }
-.search-edge-hover .search-edge-track::after { content: none; }
 .search-edge-activation { opacity: .62; }
 .search-edge-progress, .library-search-pulse {
   display: none;
   transition: opacity var(--search-fade-duration) ease-out, display var(--search-fade-duration) allow-discrete;
 }
-.search-box[data-searching] > .search-edge-progress,
 .workspace:has(.library-search-pulse[data-searching]) .search-edge-progress,
 .library-search-pulse[data-searching] {
   display: block; opacity: var(--search-progress-opacity, 1); transition-duration: 130ms;
   @starting-style { opacity: 0; }
 }
-.search-box[data-searching] > .search-edge-activation,
 .workspace:has(.library-search-pulse[data-searching]) .search-edge-activation { visibility: hidden; }
 .workspace .search-box input[type='search']::-webkit-search-cancel-button { display: none; }
 .workspace .search-box :is(.search-image-pick, .search-text-clear, .semantic-search-settings .tool-trigger) {
@@ -93,16 +93,11 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .search-edge-hover { animation: search-edge-sweep 650ms ease; }
-  .search-edge-hover .search-edge-track::before { animation: search-edge-travel 650ms linear; }
+  .search-edge-hover .search-edge-light { animation: search-edge-travel 650ms linear; }
   .search-edge-activation { animation: search-edge-sweep 620ms ease; }
-  .search-edge-activation .search-edge-track::before,
-  .search-edge-activation .search-edge-track::after {
-    animation: search-edge-travel 620ms linear, search-edge-travel 8s linear 620ms infinite;
-  }
-  .search-edge-progress .search-edge-track::before,
-  .search-edge-progress .search-edge-track::after { animation: search-edge-travel 760ms linear infinite; }
-  .library-search-pulse .search-edge-track::before,
-  .library-search-pulse .search-edge-track::after { animation: search-edge-travel 1100ms linear infinite; }
+  .search-edge-activation .search-edge-light { animation: search-edge-travel 8s linear infinite; }
+  .search-edge-progress .search-edge-light { animation: search-edge-travel 760ms linear infinite; }
+  .library-search-pulse .search-edge-light { animation: search-edge-travel 1100ms linear infinite; }
   .asset-scroll[data-search-results] :is(.asset-card, .asset-table tr[data-asset]) {
     animation: semantic-result-appear 140ms ease-out;
   }
@@ -115,7 +110,7 @@
   35% { opacity: .88; }
 }
 @keyframes search-edge-travel {
-  to { offset-distance: calc(var(--search-edge-start, 0%) + 100%); }
+  to { offset-distance: calc(var(--search-light-start) + 100%); }
 }
 .workspace .search-tools[data-dragging='true'] .search-box {
   background: color-mix(in srgb, var(--text) 13%, var(--panel));
