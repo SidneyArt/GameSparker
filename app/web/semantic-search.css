@@ -20,12 +20,14 @@
 }
 .workspace .semantic-toggle[aria-pressed='true']:hover { background: var(--text); }
 .workspace .search-box[data-semantic] {
-  border-color: color-mix(in srgb, var(--text) 40%, var(--line));
+  border-color: color-mix(in srgb, var(--text) 16%, var(--line));
   background-image: linear-gradient(115deg, color-mix(in srgb, var(--text) 8%, transparent), transparent 72%);
-  box-shadow: 0 0 5px color-mix(in srgb, var(--text) 17%, transparent);
 }
 .workspace .search-box:focus-within {
   border-color: color-mix(in srgb, var(--text) 52%, var(--line));
+}
+.workspace .search-box[data-semantic]:focus-within {
+  border-color: color-mix(in srgb, var(--text) 27%, var(--line));
 }
 .workspace .search-box > button:focus-visible,
 .workspace .semantic-search-settings .tool-trigger:focus-visible {
@@ -48,7 +50,7 @@
 :is(.search-edge-pulse, .library-search-pulse)::before,
 :is(.search-edge-pulse, .library-search-pulse)::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit;
-  background: conic-gradient(from var(--search-edge-angle) in oklab, var(--search-spectrum));
+  background: conic-gradient(from calc(var(--search-edge-angle) + var(--search-edge-offset, 0turn)) in oklab, var(--search-spectrum));
   mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
   mask-composite: exclude;
 }
@@ -56,6 +58,7 @@
   padding: var(--search-halo-width); filter: blur(var(--search-halo-blur)); opacity: .64;
 }
 :is(.search-edge-pulse, .library-search-pulse)::after { padding: 1px; }
+.search-edge-activation { --search-edge-offset: .11turn; opacity: .38; }
 .search-edge-progress, .library-search-pulse {
   display: none;
   transition: opacity var(--search-fade-duration) ease-out, display var(--search-fade-duration) allow-discrete;
@@ -80,9 +83,9 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .search-edge-hover { animation: search-edge-sweep 650ms linear; }
-  .search-edge-activation { animation: search-edge-sweep 1100ms linear; }
-  .search-edge-progress { animation: search-edge-spin 1.35s linear infinite; }
-  .library-search-pulse { animation: search-edge-spin 740ms linear infinite; }
+  .search-edge-activation { animation: search-edge-sweep 620ms linear; }
+  .search-edge-progress { animation: search-edge-spin 760ms linear infinite; }
+  .library-search-pulse { animation: search-edge-spin 480ms linear infinite; }
   .asset-scroll[data-search-results] :is(.asset-card, .asset-table tr[data-asset]) {
     animation: semantic-result-appear 140ms ease-out;
   }
@@ -92,9 +95,8 @@
   to { opacity: 1; translate: 0 0; }
 }
 @keyframes search-edge-sweep {
-  from { opacity: 0; --search-edge-angle: 0turn; }
   12%, 60% { opacity: 1; }
-  to { opacity: 0; --search-edge-angle: 1turn; }
+  to { --search-edge-angle: 1turn; }
 }
 @keyframes search-edge-spin {
   to { --search-edge-angle: 1turn; }
