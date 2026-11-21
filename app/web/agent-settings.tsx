@@ -14,10 +14,6 @@ const providerRows = ['pi', 'codex', ...acpRunners] as const;
 type ProviderRow = typeof providerRows[number];
 const mediaTabs = { vision: '图片识别与标签', image: '图像生成与编辑', ...mediaGroups, semantic: '语义搜索' } as const;
 type MediaTab = keyof typeof mediaTabs;
-export const effortNames: Record<string, string> = {
-  off: '关闭', none: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高', ultra: '超高',
-};
-
 interface HostProviders { enabled: Partial<Record<Runner, boolean>> }
 
 export type ModelSection = 'providers' | 'services';
@@ -135,26 +131,62 @@ const acpHelp = {
 } as const;
 
 function AcpConnection({ runner, endpoint, state, onChecked }: {
-  runner: AcpRunner; endpoint: string; state?: AcpCapability; onChecked(result: AcpCapability): void;
+  runner: AcpRunner; endpoint: string; state?: AcpCapability; onChecked(result?: AcpCapability): void;
 }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'check' | 'save'>();
   const [result, setResult] = useState<AcpCapability>();
+  const [hasKey, setHasKey] = useState<boolean>();
+  const [key, setKey] = useState('');
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const harness = runner === 'deepseek-harness';
+  const credentialPath = endpoint + '/acp/deepseek-harness';
   const displayed = result ?? (state?.disabledByHost ? undefined : state);
+  useEffect(() => {
+    if (!harness) return;
+    const request = new AbortController();
+    void api<{ hasKey: boolean }>(credentialPath, { signal: request.signal })
+      .then(value => { if (!request.signal.aborted) setHasKey(value.hasKey); })
+      .catch(cause => { if (!request.signal.aborted) setError(describeError(cause)); });
+    return () => request.abort();
+  }, [credentialPath, harness]);
+  async function changeKey(remove = false) {
+    setBusy('save'); setError(''); setNotice('');
+    try {
+      const next = await api<{ hasKey: boolean }>(credentialPath, remove ? { method: 'DELETE' } : json('PUT', { key: key.trim() }));
+      setHasKey(next.hasKey); setKey(''); setResult(undefined); onChecked();
+      setNotice(remove ? '已移除保存的密钥。' : '密钥已保存。');
+    } catch (cause) { setError(describeError(cause)); }
+    finally { setBusy(undefined); }
+  }
   async function check() {
-    setBusy(true); setResult(undefined);
+    setBusy('check'); setResult(undefined); setError(''); setNotice('');
     try {
       const next = await api<AcpCapability>(endpoint + '/acp/check', json('POST', { runner }));
       setResult(next); onChecked(next);
     } catch (cause) { setResult({ available: false, detail: describeError(cause) }); }
-    finally { setBusy(false); }
+    finally { setBusy(undefined); }
   }
   return <div className="settings-acp">
     <p>{acpHelp[runner].text}</p>
+    {harness && <form className="connection-form" onSubmit={event => { event.preventDefault(); void changeKey(); }}>
+      <label className="field">DeepSeek API Key<input type="password" autoComplete="new-password" required maxLength={4096}
+        placeholder={hasKey ? '已保存密钥' : '输入 DeepSeek API Key'} value={key} disabled={Boolean(busy)}
+        onChange={event => setKey(event.target.value)} /></label>
+      <div className="row">
+        <button type="submit" disabled={Boolean(busy) || !key.trim()}>{busy === 'save' ? '正在保存…' : '保存密钥'}</button>
+        {hasKey && <button type="button" disabled={Boolean(busy)} onClick={() => void changeKey(true)}>移除密钥</button>}
+      </div>
+    </form>}
     <div className="settings-acp-actions">
       <code>{acpHelp[runner].command}</code>
-      <button disabled={busy} onClick={() => void check()}><Icon name="refresh" />{busy ? '正在检测…' : '检测连接'}</button>
+      <button disabled={Boolean(busy)} onClick={() => void check()}><Icon name="refresh" />{busy === 'check' ? '正在检测…' : '检测连接'}</button>
     </div>
-    <p className="settings-acp-output" role="status">{busy ? '正在读取 CLI 和模型列表。' : displayed?.detail}</p>
+    {error && <p className="error" role="alert">{error}</p>}
+    {(busy === 'check' || notice || displayed?.detail) && <p role="status" className={'settings-acp-output ' +
+      (!busy && !notice && displayed?.available === false ? 'error' : !busy && (notice || result?.available) ? 'success' : '')}>
+      {busy === 'check' ? (harness ? '正在验证模型回复…' : '正在读取 CLI 和模型列表…') : notice || displayed?.detail}
+    </p>}
   </div>;
 }
 

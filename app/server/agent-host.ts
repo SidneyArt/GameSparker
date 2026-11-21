@@ -19,6 +19,7 @@ export interface RemoteModel {
 }
 
 export interface RemoteAgentDescription {
+  agentPermissions?: boolean;
   acp?: Partial<Record<AcpRunner, AcpCapability>>;
   builtinModels?: (BuiltinModelChoice & { revision: string })[];
   pi: RemoteModel | null;
@@ -89,6 +90,7 @@ export function remoteAgentCapabilities(description?: RemoteAgentDescription, fa
   };
   const codex = description?.codex;
   return {
+    agentPermissions: Boolean(description?.agentPermissions),
     builtinModels: description?.builtinModels?.map(({ revision, ...choice }) => choice),
     acp: description?.acp ?? (failure ? Object.fromEntries(acpRunners.map(id => [id, { available: false, detail: failure }])) : undefined),
     pi: model('pi'), 'pi-local': model('pi-local'),

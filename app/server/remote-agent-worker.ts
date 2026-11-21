@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { isAcpRunner, maxAgentReferenceBytes, maxAgentReferences, reasoningLevels, runnerIds } from '../shared/contracts.ts';
+import { agentPermissionModes, isAcpRunner, maxAgentReferenceBytes, maxAgentReferences, reasoningLevels, runnerIds, runnerPermissionModes } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
 import { AgentSettings, connectionRevision } from './agent-settings.ts';
 import { runHostModel } from './host-model-runtime.ts';
@@ -41,13 +41,15 @@ const turnRequest = z.object({
   builtinLevel: z.enum(reasoningLevels).nullish(),
   acpSessionId: z.string().min(1).max(512).nullish(),
   acpEffort: z.string().max(80).nullish(),
+  permissionMode: z.enum(agentPermissionModes).optional(),
+  projectDirectory: z.string().min(1).max(4096).optional(),
   fork: z.object({ threadId: codexId, turnId: codexId }).nullish(), transcript: z.string().max(transcriptLimit).nullish(),
   requestedConnection: z.string().regex(/^[a-f0-9]{64}$/).nullish(),
 });
 
 type RequestId = z.infer<typeof requestId>;
 type Tools = ReturnType<typeof workspaceTools>;
-type Call = 'tool' | 'validation' | 'candidate';
+type Call = 'tool' | 'validation' | 'candidate' | 'approval';
 type Active = { controller: AbortController; done?: Promise<void> };
 
 function configForWorker() {
@@ -86,7 +88,7 @@ async function serve() {
   await settings.load();
   const root = join(config.dataDir, 'remote-agent-sessions');
   const codex = new CodexRuntime(config, root);
-  const acp = new AcpRuntime(root);
+  const acp = new AcpRuntime(root, () => settings.deepseekHarnessKey());
   const active = new Map<RequestId, Active>();
   const callbacks = new Map<string, { resolve(value: unknown): void; reject(error: unknown): void }>();
   let turning = false;
@@ -121,7 +123,7 @@ async function serve() {
     const [builtin, probe, visionReady, imageModel, external] = await Promise.all([describeBuiltinModels(settings),
       config.codexChat ? codex.probe().catch(() => null) : null, vision ? checkModel(vision).catch(() => false) : false,
       image.url ? checkImageWorker(image.url).catch(() => null) : null, acp.capabilities(settings)]);
-    return { ...builtin, disabledProviders: (['pi', 'pi-local', 'codex'] as const).filter(id => !settings.providerEnabled(id)),
+    return { ...builtin, agentPermissions: !config.localOnly, disabledProviders: (['pi', 'pi-local', 'codex'] as const).filter(id => !settings.providerEnabled(id)),
       codex: { available: Boolean(probe?.models.length), model: probe?.current, models: probe?.models },
       codexImage: config.codexImage, vision: { available: visionReady, model: vision?.model },
       localImage: { available: Boolean(imageModel), model: imageModel ?? undefined }, acp: external };
@@ -130,6 +132,9 @@ async function serve() {
   async function turn(id: RequestId, input: unknown, signal: AbortSignal) {
     if (turning) throw new AppError(409, '远程 Agent 正在执行另一项任务。');
     const params = turnRequest.parse(input);
+    if (params.permissionMode && (config.localOnly || !runnerPermissionModes(params.runner).includes(params.permissionMode))) {
+      throw new AppError(400, '远程 Agent 不支持所选权限。');
+    }
     if (params.images.reduce((bytes, image) => bytes + Buffer.byteLength(image.data, 'base64'), 0) > maxAgentReferenceBytes) {
       throw new AppError(413, '本轮远程图片引用超出 24 MiB。');
     }
@@ -149,18 +154,21 @@ async function serve() {
         tool(value) {
           if (toolEvents++ < 120 && !signal.aborted) send({ requestId: id, event: 'tool', value });
         },
+        approve: params.permissionMode ? async value => await call<boolean>(id, signal, 'approval', undefined, value) === true : undefined,
       };
       const stage = { async images() { return params.images; } };
       if (isAcpRunner(params.runner)) {
         if (!settings.providerEnabled(params.runner)) throw new AppError(503, '远程主机已停用此智能体。');
         const result = await acp.run(params.runner, { conversationId: params.conversationId, sessionId: params.acpSessionId ?? undefined,
           signal, sink, tools, instructions: params.instructions, text: params.text, resumeText: params.resumeText,
+          permissionMode: params.permissionMode, projectDirectory: params.projectDirectory,
           model: params.requestedModel, effort: params.acpEffort, images: stage.images });
         return { model: result.model, metrics: result.metrics, checkpoint: { runtime: 'acp', runner: params.runner, sessionId: result.sessionId } };
       }
       if (params.runner === 'codex') {
         if (!config.codexChat) throw new AppError(503, '远程主机未启用 Codex。');
         const result = await codex.run({ directory: join(root, params.conversationId), stage, signal, sink, tools,
+          permissionMode: params.permissionMode, projectDirectory: params.projectDirectory,
           model: params.requestedModel ?? null, preferences: params.preferences, threadId: params.threadId, fork: params.fork ?? undefined,
           instructions: params.instructions, text: params.text, resumeText: params.resumeText,
           async rememberThread(value) { send({ requestId: id, event: 'thread', value }); } });

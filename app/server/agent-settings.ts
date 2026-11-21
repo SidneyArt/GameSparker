@@ -15,7 +15,9 @@ import { mediaPresets, mediaProviderIds, availableProviders } from '../shared/me
 import type { MediaCatalog, MediaUse, MediaProvider } from '../shared/media-services.ts';
 
 const endpoint = z.string().trim().min(1).max(1000);
-const key = z.string().trim().min(1).max(4096).regex(/^[\x21-\x7e]+$/).nullable().optional();
+const secretKey = z.string().trim().min(1).max(4096).regex(/^[\x21-\x7e]+$/);
+const key = secretKey.nullable().optional();
+export const deepseekKeySchema = z.object({ key: secretKey });
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/);
 const label = z.string().trim().min(1).max(240);
 const levelEntry = z.object({ level: z.enum(reasoningLevels), value: z.string().trim().min(1).max(100).nullable() })
@@ -96,6 +98,7 @@ const savedSchema = z.object({
   mediaDefaults: z.partialRecord(mediaUseSchema, mediaProviderSchema).optional(),
   disabledProviders: z.array(z.enum(['pi', 'pi-local', 'codex'])).max(3).optional(),
   acpEnabled: z.partialRecord(z.enum(acpRunners), z.boolean()).optional(),
+  deepseekHarnessKey: secretKey.optional(),
 });
 type Saved = z.infer<typeof savedSchema>;
 const lockFile = createRequire(import.meta.url)('proper-lockfile') as {
@@ -270,6 +273,19 @@ export class AgentSettings {
     if (runner === 'pi-local') return !this.saved.disabledProviders?.includes('pi-local')
       && this.entries().find(provider => provider.id === 'pi-local')?.enabled !== false;
     return true;
+  }
+
+  deepseekHarnessKey() {
+    return this.config.localOnly ? undefined : this.saved.deepseekHarnessKey;
+  }
+
+  async changeDeepSeekHarnessKey(value: string | null) {
+    if (this.config.localOnly) throw new AppError(403, '此主机仅运行本机模型。');
+    await this.update(next => {
+      if (value === null) delete next.deepseekHarnessKey;
+      else next.deepseekHarnessKey = value;
+    });
+    return { hasKey: Boolean(this.deepseekHarnessKey()) };
   }
 
   providers() {

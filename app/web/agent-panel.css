@@ -154,6 +154,16 @@
 .agent-activity li { display: grid; grid-template-columns: auto 1fr auto; gap: 3px 5px; align-items: center; min-width: 0; }
 .agent-activity li > .icon { width: 13px; height: 13px; color: var(--blue); }
 .agent-activity li code { grid-column: 2 / -1; overflow-wrap: anywhere; color: var(--muted); }
+.agent-approval {
+  display: grid; min-width: 0; gap: 6px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+}
+.agent-approval > strong { display: flex; align-items: center; gap: 6px; }
+.agent-approval > strong .icon { color: var(--blue); }
+.agent-approval > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-approval pre { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+  margin: 0; padding: 6px 8px; border-radius: 5px; background: var(--base); }
+.agent-approval .row { justify-content: flex-end; }
 .agent-answer { font-size: 13px; line-height: 1.65; min-width: 0; overflow-wrap: anywhere; }
 .agent-answer > * { margin-block: 0 8px; }
 .agent-answer > :last-child { margin-bottom: 0; }

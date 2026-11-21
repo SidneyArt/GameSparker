@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { acpRunners, runnerIds } from '../shared/contracts.ts';
-import { AgentSettings, agentConnectionSchema, builtinCatalogSchema, builtinProbeSchema, imageConnectionSchema,
+import { AgentSettings, agentConnectionSchema, builtinCatalogSchema, builtinProbeSchema, deepseekKeySchema, imageConnectionSchema,
   semanticConnectionSchema, visionConnectionSchema, generatorSchema, mediaProviderSchema, mediaUseSchema } from './agent-settings.ts';
 import { mediaJobs } from './media-jobs.ts';
 import type { AgentWorker } from './agent.ts';
@@ -29,6 +29,11 @@ export async function hostModelSettings(settings: AgentSettings, runtime: AgentR
   if (path === '/acp/check' && verb === 'POST') {
     if (!('codex' in settings.providers().enabled)) throw new AppError(403, '此主机仅运行本机模型。');
     return runtime.probeAcp(z.object({ runner: z.enum(acpRunners) }).parse(body).runner, true);
+  }
+  if (path === '/acp/deepseek-harness') {
+    if (verb === 'GET') return { hasKey: Boolean(settings.deepseekHarnessKey()) };
+    if (verb === 'PUT') return settings.changeDeepSeekHarnessKey(deepseekKeySchema.parse(body).key);
+    if (verb === 'DELETE') return settings.changeDeepSeekHarnessKey(null);
   }
   if (path === '/codex-login') {
     if (verb === 'GET') return runtime.codexBinding();

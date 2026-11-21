@@ -6,7 +6,7 @@ import { AppError } from './config.ts';
 
 type Method = 'settings' | 'describe' | 'turn' | 'model';
 type TransportEvent = 'text' | 'tool' | 'thread';
-type TransportCall = 'tool' | 'validation' | 'candidate';
+type TransportCall = 'tool' | 'validation' | 'candidate' | 'approval';
 type Launch = (args: string[]) => ChildProcessWithoutNullStreams;
 
 interface RequestOptions {
@@ -218,7 +218,7 @@ class Connection {
     const request = this.pending.get(id);
     if (typeof message.callId === 'string') {
       const { call, name, value, callId } = message;
-      if (!callId || callId.length > 128 || (call !== 'tool' && call !== 'validation' && call !== 'candidate')
+      if (!callId || callId.length > 128 || (call !== 'tool' && call !== 'validation' && call !== 'candidate' && call !== 'approval')
         || (name !== undefined && (typeof name !== 'string' || name.length > 128))) throw protocolError();
       if (!request) {
         this.send({ callId, error: { status: 410, message: '此 Agent 请求已结束。' } });

@@ -142,7 +142,8 @@ form.host-manager-content { max-width: 640px; }
 .settings-acp code { user-select: text; overflow-wrap: anywhere; }
 .settings-acp-actions { display: flex; align-items: center; gap: 11px; flex-wrap: wrap; }
 .settings-acp-actions button { display: inline-flex; align-items: center; gap: 6px; }
-.settings-acp-output { margin: 0; color: var(--muted); font-size: 12px; }
+.settings-acp-output { margin: 0; font-size: 12px; }
+.settings-acp-output:not(.error, .success) { color: var(--muted); }
 @media (max-width: 760px) {
   .host-model-heading .host-model-summary { grid-template-columns: 13px 26px minmax(0, 1fr); row-gap: 1px; }
   .host-model-summary > :is(.host-model-chevron, .host-model-mark) { grid-row: span 2; }

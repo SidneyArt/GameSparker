@@ -6,13 +6,14 @@ import type { AgentStage } from './agent-stage.ts';
 import { AppError } from './config.ts';
 import { commentsFor, gallery, refreshHostCatalog, listTags, loadVersion, replaceTags, updateAsset, versionsFor } from './library.ts';
 import { maxAgentReferenceBytes } from '../shared/contracts.ts';
-import type { ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
+import type { AgentApprovalIntent, ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
 import type { BrowserCommand, BrowserDocument, BrowserToolImage } from '../shared/browser-control.ts';
 import { imageMimes, maxHtmlBytes, mediaKind } from '../shared/media.ts';
 
 export interface TurnSink {
   text(delta: string): void;
   tool(event: ToolEvent): void;
+  approve?(intent: AgentApprovalIntent): Promise<boolean>;
 }
 
 interface ToolResult {

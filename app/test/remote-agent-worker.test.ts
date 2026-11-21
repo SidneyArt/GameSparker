@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,27 +19,60 @@ type Frame = { id?: string | number; requestId?: string | number; event?: string
 test('the SSH worker executes Pi and Codex turns using host settings and relays scoped tools', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'gamesparker-remote-agent-wire-'));
   const codexDirectory = join(directory, 'remote-agent-sessions');
+  const dsh = join(directory, 'fixture-dsh.cjs');
   await mkdir(codexDirectory);
   await writeFile(join(codexDirectory, 'app-server'), `
     const { createInterface } = require('node:readline');
     const { writeFileSync } = require('node:fs');
     const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
+    function finish(delta) {
+      const turnId = 'fixture-turn';
+      const reply = { threadId: 'fixture-thread', turnId };
+      send({ method: 'item/agentMessage/delta', params: { ...reply, delta } });
+      send({ method: 'turn/completed', params: { ...reply, turn: { id: turnId, status: 'completed' } } });
+    }
     createInterface({ input: process.stdin }).on('line', line => {
-      const { id, method, params } = JSON.parse(line);
+      const { id, method, params, result: decision } = JSON.parse(line);
+      if (id === 'approve') { finish(decision.decision); return; }
       if (!id) return;
       let result = {};
       if (method === 'account/read') result = { account: { type: 'chatgpt' } };
       if (method === 'model/list') result = { data: [{ id: 'fixture-codex', isDefault: true }] };
       if (method === 'thread/start') {
         writeFileSync('thread.json', JSON.stringify(params));
-        result = { thread: { id: 'fixture-thread' }, sandbox: { type: 'readOnly' } };
+        result = { thread: { id: 'fixture-thread' }, approvalsReviewer: params.approvalsReviewer,
+          sandbox: { type: params.sandbox === 'workspace-write' ? 'workspaceWrite' : 'readOnly' } };
       }
       if (method === 'turn/start') result = { turn: { id: 'fixture-turn' } };
       send({ id, result });
-      if (method === 'turn/start') {
-        const reply = { threadId: 'fixture-thread', turnId: 'fixture-turn' };
-        send({ method: 'item/agentMessage/delta', params: { ...reply, delta: '远程 Codex 已回复。' } });
-        send({ method: 'turn/completed', params: { ...reply, turn: { id: 'fixture-turn', status: 'completed' } } });
+      if (method === 'turn/start' && params.approvalPolicy === 'on-request') {
+        send({ id: 'approve', method: 'item/commandExecution/requestApproval', params: {
+          threadId: 'fixture-thread', turnId: 'fixture-turn', itemId: 'read', command: 'pwd', cwd: params.cwd, availableDecisions: ['accept', 'decline'],
+        } });
+      } else if (method === 'turn/start') finish('远程 Codex 已回复。');
+    });
+  `);
+  await writeFile(dsh, `
+    const assert = require('node:assert/strict');
+    const { createInterface } = require('node:readline');
+    const send = value => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...value }) + '\\n');
+    const sessionId = 'fixture-dsh';
+    assert.deepEqual(process.argv.slice(2), ['--profile', 'acp']);
+    createInterface({ input: process.stdin }).on('line', line => {
+      const { id, method } = JSON.parse(line);
+      if (method === 'initialize') send({ id, result: { protocolVersion: 1 } });
+      if (method === 'session/new') send({ id, result: { sessionId, models: {
+        currentModelId: 'deepseek-v4-flash', availableModels: [{ modelId: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash' }],
+      } } });
+      if (method === 'session/prompt') {
+        if (process.env.DEEPSEEK_API_KEY !== 'fixture-dsh-key') {
+          send({ id, error: { code: -32603, message: 'Internal error: no API key for provider route "deepseek-official"' } });
+          return;
+        }
+        send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: 'DeepSeek reply' },
+        } } });
+        send({ id, result: { stopReason: 'end_turn' } });
       }
     });
   `);
@@ -83,7 +116,8 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   const url = `http://127.0.0.1:${address.port}/v1`;
   const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GAMESPARKER_')));
   const env: NodeJS.ProcessEnv = { ...cleanEnv, DATABASE_URL: 'postgres://unused.invalid/unused', GAMESPARKER_DATA_DIR: directory,
-    GAMESPARKER_PI_URL: url, GAMESPARKER_PI_MODEL: 'fixture-pi', GAMESPARKER_CODEX_BIN: process.execPath, GAMESPARKER_LOCAL_ONLY: 'false' };
+    GAMESPARKER_PI_URL: url, GAMESPARKER_PI_MODEL: 'fixture-pi', GAMESPARKER_CODEX_BIN: process.execPath, GAMESPARKER_LOCAL_ONLY: 'false',
+    GAMESPARKER_DSH_BIN: dsh, GAMESPARKER_DSH_PROFILE: 'acp' };
   const child = spawn(process.execPath, [fileURLToPath(new URL('../server/remote-agent-worker.ts', import.meta.url))], {
     env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
   });
@@ -105,7 +139,7 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   createInterface({ input: child.stdout }).on('line', line => {
     const frame = JSON.parse(line) as Frame;
     frames.push(frame);
-    if (frame.callId) send({ callId: frame.callId, result: frame.call === 'tool' ? { value: { matched: true } } : null });
+    if (frame.callId) send({ callId: frame.callId, result: frame.call === 'approval' ? true : frame.call === 'tool' ? { value: { matched: true } } : null });
     if (frame.id !== undefined) responses.get(frame.id)?.resolve(frame);
   });
   async function ask<T>(id: string | number, method: string, params: object): Promise<T> {
@@ -151,6 +185,25 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   const thread = JSON.parse(await readFile(join(codexDirectory, 'thread.json'), 'utf8'));
   assert.equal(thread.cwd, join(codexDirectory, conversationId));
   assert.equal(thread.sandbox, 'read-only');
+
+  const projectDirectory = await realpath(directory);
+  await ask('codex-approval', 'turn', { ...turn, runner: 'codex', requestedModel: 'fixture-codex', permissionMode: 'default', projectDirectory });
+  assert(frames.some(frame => frame.requestId === 'codex-approval' && frame.event === 'text' && frame.value === 'accept'));
+  assert.deepEqual(frames.find(frame => frame.requestId === 'codex-approval' && frame.call === 'approval')?.value,
+    { title: '运行命令', detail: 'pwd', cwd: projectDirectory });
+
+  const dshPath = '/acp/deepseek-harness';
+  const checkDsh = (id: string) => ask<{ available: boolean; detail: string }>(id, 'settings', {
+    verb: 'POST', path: '/acp/check', body: { runner: 'deepseek-harness' },
+  });
+  assert.match((await checkDsh('dsh-missing-key')).detail, /缺少 DeepSeek API 密钥/);
+  assert.deepEqual(await ask('dsh-key', 'settings', { verb: 'PUT', path: dshPath, body: { key: 'fixture-dsh-key' } }), { hasKey: true });
+  assert.deepEqual(await ask('dsh-status', 'settings', { verb: 'GET', path: dshPath }), { hasKey: true });
+  assert.equal((await checkDsh('dsh-connected')).available, true);
+  await ask('dsh-enable', 'settings', { verb: 'PUT', path: '/providers', body: { runner: 'deepseek-harness', enabled: true } });
+  await ask('dsh-turn', 'turn', { ...turn, runner: 'deepseek-harness', permissionMode: 'default', projectDirectory });
+  assert(frames.some(frame => frame.requestId === 'dsh-turn' && frame.event === 'text' && frame.value === 'DeepSeek reply'));
+  assert.deepEqual(await ask('dsh-remove-key', 'settings', { verb: 'DELETE', path: dshPath }), { hasKey: false });
 
   const providerState = await ask<{ enabled: { pi: boolean } }>('disable', 'settings', {
     verb: 'PUT', path: '/providers', body: { runner: 'pi', enabled: false } });

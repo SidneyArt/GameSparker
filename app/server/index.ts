@@ -40,7 +40,7 @@ import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, reasoningLevels, runnerIds } from '../shared/contracts.ts';
+import { agentPermissionModes, exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, reasoningLevels, runnerIds } from '../shared/contracts.ts';
 import type { AgentProgress, AgentRun, Capabilities, Capability, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 
@@ -65,6 +65,7 @@ const acpModel = z.string().trim().min(1).max(240).nullable().optional();
 const acpEffort = z.string().trim().min(1).max(80).nullable().optional();
 const builtinModel = z.string().trim().min(1).max(160).nullable();
 const builtinLevel = z.enum(reasoningLevels).nullish();
+const permissionMode = z.enum(agentPermissionModes).optional();
 const codexOption = z.string().regex(/^[a-z0-9_-]{1,64}$/i).nullable();
 const codexPreferences = z.object({ effort: codexOption, serviceTier: codexOption }).nullable();
 const text = (maximum: number) => z.string().trim().min(1).max(maximum);
@@ -175,13 +176,15 @@ function checkCapabilities() {
   capabilities = { until: Date.now() + 15_000, value };
   return value;
 }
-app.get('/api/capabilities', checkCapabilities);
+app.get('/api/capabilities', async request => ({
+  ...await checkCapabilities(), agentPermissions: !config.localOnly && request.login === config.owner,
+}));
 
 function settingsOwner(request: FastifyRequest) {
   if (config.trial || request.login !== config.owner) throw new AppError(403, '只有私有工作区管理员可以配置 Agent 接入。');
 }
 
-async function hostCapabilities(destination?: string) {
+async function hostCapabilities(destination?: string): Promise<Capabilities> {
   if (!destination) return checkCapabilities();
   try {
     const remote = await agents.remoteProfile(destination);
@@ -194,7 +197,10 @@ async function hostCapabilities(destination?: string) {
 app.get('/api/projects/:projectId/capabilities', async (request, reply) => {
   const access = await project(request, 'owner');
   reply.header('Cache-Control', 'private, no-store');
-  return hostCapabilities(remoteAgentDestination(config, access.location));
+  const destination = remoteAgentDestination(config, access.location);
+  const capabilities = await hostCapabilities(destination);
+  return { ...capabilities, agentPermissions: !config.localOnly && request.login === config.owner &&
+    (!destination || capabilities.agentPermissions) };
 });
 
 app.get('/api/hosts/:hostId/capabilities', async (request, reply) => {
@@ -607,13 +613,16 @@ app.get(conversations, async request => listConversations(db, (await project(req
 app.post(conversations, async request => {
   const { id } = await project(request, 'owner');
   const input = z.object({ runner, builtinModel: builtinModel.optional(), builtinLevel, codexModel: codexModel.optional(),
-    codexPreferences: codexPreferences.optional(), acpModel, acpEffort }).parse(request.body);
-  return createConversation(db, id, request.login, input.runner, input.codexModel, input.codexPreferences, input.builtinModel, input.builtinLevel, input.acpModel, input.acpEffort);
+    codexPreferences: codexPreferences.optional(), acpModel, acpEffort, permissionMode }).parse(request.body);
+  if (input.permissionMode && input.permissionMode !== 'default') settingsOwner(request);
+  return createConversation(db, id, request.login, input.runner, input.codexModel, input.codexPreferences, input.builtinModel, input.builtinLevel,
+    input.acpModel, input.acpEffort, input.permissionMode);
 });
 app.patch(conversations + '/:conversationId', async request => {
   const { id } = await project(request, 'owner');
   const patch = z.object({ runner: runner.optional(), builtinModel: builtinModel.optional(), builtinLevel, codexModel: codexModel.optional(), codexPreferences: codexPreferences.optional(),
-    acpModel, acpEffort, draft: z.string().max(8000).optional(), archived: z.boolean().optional() }).parse(request.body);
+    acpModel, acpEffort, permissionMode, draft: z.string().max(8000).optional(), archived: z.boolean().optional() }).parse(request.body);
+  if (patch.permissionMode && patch.permissionMode !== 'default') settingsOwner(request);
   return updateConversation(db, id, request.login, idParam(request, 'conversationId'), patch);
 });
 app.get(conversations + '/:conversationId/runs', async request => listRuns(db, (await project(request)).id, request.login, idParam(request, 'conversationId')));
@@ -647,6 +656,14 @@ app.post(conversations + '/:conversationId/runs/:runId/edit', async (request, re
 });
 const runPath = '/api/projects/:projectId/runs/:runId';
 app.get(runPath, async request => getRun(db, (await project(request)).id, request.login, idParam(request, 'runId')));
+app.post(runPath + '/approvals/:approvalId', async request => {
+  settingsOwner(request);
+  const { id } = await project(request, 'owner');
+  const run = await getRun(db, id, request.login, idParam(request, 'runId'));
+  const { allow } = z.object({ allow: z.boolean() }).parse(request.body);
+  agents.respondToApproval(run.id, idParam(request, 'approvalId'), allow);
+  return { resolved: true };
+});
 async function runBrowser(request: FastifyRequest) {
   const { id } = await project(request, 'owner');
   const key = identifier.parse(request.headers['x-gamesparker-browser']);
@@ -704,7 +721,7 @@ app.get(runPath + '/events', async (request, reply) => {
     while (!abort.signal.aborted) {
       const output = running() ? agents.output(run.id) : undefined;
       if (output && previous) writeProgress(output);
-      const current = output ? { ...run, status: 'running', ...output } : run;
+      const current = output ? { ...run, status: 'running', ...output, approvals: agents.pendingApprovals(run.id) } : run;
       const snapshot = JSON.stringify(current);
       if (previous !== snapshot && !response.writableNeedDrain) {
         response.write(`data: ${snapshot}\n\n`);

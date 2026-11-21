@@ -116,7 +116,7 @@ export function SearchControls({ value, onValue, semantic, onToggle, accuracy, o
     reader.readAsDataURL(file.type ? file : new Blob([file], { type }));
   }
 
-  return <div className="search-tools" data-dragging={dragging} data-semantic={semantic}>
+  return <div className="search-tools" data-dragging={dragging}>
     <div className="search-box" data-semantic={semantic || undefined} onDragEnter={event => {
       if (!semantic || !event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();

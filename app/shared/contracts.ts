@@ -16,6 +16,12 @@ export const isBuiltinRunner = (runner: Runner): runner is BuiltinRunner => runn
 export const reasoningLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ReasoningLevel = typeof reasoningLevels[number];
 
+export const agentPermissionModes = ['default', 'auto-review', 'full-access'] as const;
+export type AgentPermissionMode = typeof agentPermissionModes[number];
+export function runnerPermissionModes(runner: Runner): readonly AgentPermissionMode[] {
+  return runner === 'codex' ? agentPermissionModes : isAcpRunner(runner) ? ['default', 'full-access'] : ['default'];
+}
+
 export interface AgentConnectionInput {
   url: string;
   model: string;
@@ -95,6 +101,7 @@ export interface BuiltinModelChoice {
 }
 
 export interface Capabilities {
+  agentPermissions?: boolean;
   builtinModels?: BuiltinModelChoice[];
   acp?: Partial<Record<AcpRunner, AcpCapability>>;
   pi: Capability;
@@ -261,6 +268,7 @@ export interface Conversation {
   codexPreferences?: CodexPreferences | null;
   acpModel?: string | null;
   acpEffort?: string | null;
+  permissionMode?: AgentPermissionMode;
   draft: string;
   archived: boolean;
   updatedAt: string;
@@ -272,6 +280,14 @@ export interface ToolEvent {
   detail?: string;
   action?: WorkspaceAction;
 }
+
+export interface AgentApprovalIntent {
+  title: string;
+  detail?: string;
+  cwd?: string;
+}
+
+export interface AgentApproval extends AgentApprovalIntent { id: string }
 
 export type WorkspaceAction =
   | { type: 'openAsset'; reference: Reference; tab: 'info' | 'comments' | 'versions' }
@@ -319,6 +335,8 @@ export interface AgentRun {
   runner: Runner;
   builtinModel?: string | null;
   builtinLevel?: ReasoningLevel | null;
+  permissionMode?: AgentPermissionMode;
+  approvals?: AgentApproval[];
   status: JobStatus;
   prompt: string;
   references: ReferenceSnapshot[];

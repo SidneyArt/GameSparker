@@ -1,11 +1,12 @@
 import { mkdir } from 'node:fs/promises';
 import { CodexRpc, scopedCodexConfig } from './codex-rpc.ts';
+import { agentWorkingDirectory, codexPermission } from './agent-permissions.ts';
 import { imageFromThread, type CodexImageItem } from './codex-image.ts';
 import { AppError, type Config } from './config.ts';
 import { TurnMeasurements } from './agent-metrics.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
-import type { AgentModel, AgentTurnMetrics, CodexBinding, CodexPreferences, CodexWeeklyQuota } from '../shared/contracts.ts';
+import type { AgentModel, AgentPermissionMode, AgentTurnMetrics, CodexBinding, CodexPreferences, CodexWeeklyQuota } from '../shared/contracts.ts';
 
 const prefix = 'gamesparker_';
 type Tools = ReturnType<typeof workspaceTools>;
@@ -13,15 +14,41 @@ type Model = { id: string; model?: string; displayName?: string; isDefault?: boo
   supportedReasoningEfforts?: { reasoningEffort: string }[]; defaultReasoningEffort?: string;
   serviceTiers?: { id: string; name: string }[]; additionalSpeedTiers?: string[] };
 type DeviceLogin = NonNullable<CodexBinding['device']> & { loginId: string; rpc: CodexRpc };
-type Thread = { thread: { id: string }; model?: string; sandbox?: { type?: string }; activePermissionProfile?: { id?: string } };
+type Thread = { thread: { id: string }; model?: string; sandbox?: { type?: string }; activePermissionProfile?: { id?: string }; approvalsReviewer?: string };
 type Turn = { id: string; status: string; error?: { message?: string } };
 export type CodexCheckpoint = { threadId: string; turnId: string };
 type TokenCounts = { totalTokens: number; inputTokens: number; cachedInputTokens: number; outputTokens: number };
 type TokenUsage = { total: TokenCounts; last: TokenCounts; modelContextWindow: number | null };
-type Event = { threadId?: string; turnId?: string; turn?: Turn; delta?: string; item?: CodexImageItem; tokenUsage?: TokenUsage };
+type Event = { threadId?: string; turnId?: string; turn?: Turn; delta?: string;
+  item?: CodexImageItem & { changes?: { path: string }[] }; tokenUsage?: TokenUsage };
 type ToolCall = { threadId?: string; turnId?: string; tool?: string; callId?: string; arguments?: unknown };
+type PermissionCall = ToolCall & { itemId?: string; cwd?: string; reason?: string; command?: string; grantRoot?: string;
+  availableDecisions?: unknown[]; permissions?: { fileSystem?: unknown; network?: unknown }; networkApprovalContext?: unknown; additionalPermissions?: unknown };
 type RateLimitWindow = { usedPercent: number; windowDurationMins: number | null; resetsAt: number | null };
 type RateLimitBucket = { limitId?: string | null; primary?: RateLimitWindow | null; secondary?: RateLimitWindow | null };
+
+async function approveCodexRequest(method: string, request: PermissionCall, files: string[] | undefined, sink: TurnSink) {
+  const { cwd, reason, command, grantRoot, availableDecisions, permissions } = request;
+  if (method === 'item/commandExecution/requestApproval') {
+    const extra = request.additionalPermissions ?? request.networkApprovalContext;
+    const detail = [command, reason, extra && JSON.stringify(extra, null, 2)].filter(Boolean).join('\n\n');
+    const allowed = (!availableDecisions || availableDecisions.includes('accept')) && detail &&
+      await sink.approve?.({ title: command ? '运行命令' : '放行命令请求', detail, cwd });
+    return { decision: allowed ? 'accept' : 'decline' };
+  }
+  if (method === 'item/fileChange/requestApproval') {
+    const detail = [files?.join('\n'), grantRoot, reason].filter(Boolean).join('\n\n');
+    return { decision: detail && await sink.approve?.({ title: '更改文件', detail, cwd }) ? 'accept' : 'decline' };
+  }
+  if (method === 'item/permissions/requestApproval') {
+    const requested = { ...(permissions?.fileSystem ? { fileSystem: permissions.fileSystem } : {}),
+      ...(permissions?.network ? { network: permissions.network } : {}) };
+    const detail = [JSON.stringify(requested, null, 2), reason].filter(Boolean).join('\n\n');
+    const allowed = Object.keys(requested).length && await sink.approve?.({ title: '授予本轮权限', detail, cwd });
+    return { permissions: allowed ? requested : {}, scope: 'turn' };
+  }
+  throw new Error('此会话未注册该请求。');
+}
 
 export class CodexRuntime {
   private connection?: Promise<CodexRpc>;
@@ -180,14 +207,15 @@ export class CodexRuntime {
   }
 
   async run(options: { directory: string; stage: Pick<AgentStage, 'images'>; threadId?: string | null; model: string | null; preferences?: CodexPreferences | null;
+    projectDirectory?: string; permissionMode?: AgentPermissionMode;
     fork?: CodexCheckpoint;
     text: string; resumeText: string; instructions: string; tools: Tools; signal: AbortSignal; sink: TurnSink;
     rememberThread(id: string): Promise<void> }) {
-    const { directory, text, resumeText, instructions, model, tools, signal, sink } = options;
+    const { directory, text, resumeText, instructions, model, tools, signal, sink, permissionMode } = options;
     if (this.device || this.starting) throw new AppError(409, '请先完成或取消 Codex 绑定。');
     this.active = true;
     try {
-      await mkdir(directory, { recursive: true, mode: 0o700 });
+      const cwd = await agentWorkingDirectory(directory, permissionMode ? options.projectDirectory : undefined);
       const rpc = await this.server();
       signal.throwIfAborted();
       const preferences = options.preferences;
@@ -202,8 +230,13 @@ export class CodexRuntime {
         }
         effort = preferences.effort ?? selected.defaultEffort;
       }
-      const settings = { cwd: directory, approvalPolicy: 'never', sandbox: 'read-only',
-        ...(model ? { model } : {}), config: await scopedCodexConfig(rpc, directory, this.config.codexImage),
+      const policy = permissionMode && codexPermission(permissionMode);
+      const { approvalPolicy, sandbox, approvalsReviewer, sandboxPolicy } = policy || {
+        approvalPolicy: 'never', sandbox: 'read-only', approvalsReviewer: undefined, sandboxPolicy: undefined,
+      };
+      const workspace = policy ? { cwd, runtimeWorkspaceRoots: [cwd] } : { cwd };
+      const settings = { ...workspace, approvalPolicy, sandbox, approvalsReviewer,
+        ...(model ? { model } : {}), config: await scopedCodexConfig(rpc, cwd, this.config.codexImage, Boolean(policy)),
         developerInstructions: instructions };
       const dynamicTools = tools.map(tool => ({ type: 'function', name: prefix + tool.name,
         description: tool.description, inputSchema: tool.schema }));
@@ -229,8 +262,12 @@ export class CodexRuntime {
       }
       const resumed = Boolean(opened);
       if (!opened) opened = await rpc.request<Thread>('thread/start', { ...settings, dynamicTools });
-      if (opened.activePermissionProfile?.id ? opened.activePermissionProfile.id !== ':read-only' : opened.sandbox?.type !== 'readOnly') {
-        throw new AppError(503, 'Codex 无法建立受限的工作区会话。');
+      if (permissionMode === 'auto-review' && opened.approvalsReviewer !== 'auto_review' && opened.approvalsReviewer !== 'guardian_subagent') {
+        throw new AppError(503, '执行主机的 Codex 无法启用 Auto-review。请检查 Codex 版本和主机策略。');
+      }
+      if ((!policy && (opened.activePermissionProfile?.id ? opened.activePermissionProfile.id !== ':read-only' : opened.sandbox?.type !== 'readOnly')) ||
+        (policy && !resumed && opened.sandbox?.type !== sandboxPolicy?.type)) {
+        throw new AppError(503, 'Codex 无法应用所选会话权限。');
       }
       const threadId = opened.thread.id;
       await options.rememberThread(threadId);
@@ -243,6 +280,7 @@ export class CodexRuntime {
       let turnId: string | undefined;
       let output: CodexImageItem | undefined, imageFailure = false, streamed = false;
       const calls = new Map<string, Promise<unknown>>();
+      const fileChanges = new Map<string, string[]>();
       const measurements = new TurnMeasurements();
       let lastTotals: TokenCounts | undefined;
       let context: AgentTurnMetrics['context'];
@@ -280,6 +318,9 @@ export class CodexRuntime {
           measurements.beginTool('image:' + event.item.id);
           sink.tool({ name: 'Codex Image', phase: 'started' });
         }
+        if (method === 'item/started' && event.item?.type === 'fileChange' && event.item.id && event.item.changes) {
+          fileChanges.set(event.item.id, event.item.changes.map(change => change.path));
+        }
         if (method === 'item/completed' && event.item?.type === 'imageGeneration') {
           measurements.endTool('image:' + event.item.id);
           if (event.item.status === 'completed' && !event.item.failure) output = event.item;
@@ -290,10 +331,12 @@ export class CodexRuntime {
       };
       rpc.handle = async (method, raw) => {
         await ready.promise;
-        const call = raw as ToolCall;
-        if (!running || signal.aborted || method !== 'item/tool/call' || call?.threadId !== threadId || call.turnId !== turnId || !call.callId) {
+        const call = raw as PermissionCall;
+        if (!running || signal.aborted || call?.threadId !== threadId || call.turnId !== turnId) {
           throw new Error('工具调用不属于当前任务。');
         }
+        if (method !== 'item/tool/call') return approveCodexRequest(method, call, fileChanges.get(call.itemId ?? ''), sink);
+        if (!call.callId) throw new Error('工具调用缺少编号。');
         const existing = calls.get(call.callId);
         if (existing) return existing;
         const name = call.tool?.startsWith(prefix) ? call.tool.slice(prefix.length) : undefined;
@@ -322,6 +365,7 @@ export class CodexRuntime {
       try {
         measurements.beginStep();
         const started = await rpc.request<{ turn: Turn }>('turn/start', { threadId, input, ...(model ? { model } : {}), effort,
+          ...(policy ? { ...workspace, approvalPolicy, approvalsReviewer, sandboxPolicy } : {}),
           serviceTierForTurn: preferences?.serviceTier ?? undefined },
           AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
         if (!started.turn?.id) throw new AppError(502, 'Codex 未返回任务编号。');
