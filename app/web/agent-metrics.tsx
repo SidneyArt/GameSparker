@@ -82,7 +82,7 @@ function StatPopover({ title, summary, children }: { title: string; summary: Rea
   </>;
 }
 
-function WeeklyQuota({ open }: { open: boolean }) {
+function WeeklyQuota({ open, path }: { open: boolean; path: string }) {
   const [weekly, setWeekly] = useState<CodexWeeklyQuota | null>();
   const [failed, setFailed] = useState(false);
   const loadedAt = useRef(0);
@@ -90,13 +90,13 @@ function WeeklyQuota({ open }: { open: boolean }) {
     if (!open || Date.now() - loadedAt.current < 20_000) return;
     const controller = new AbortController();
     setFailed(false);
-    void api<{ weekly: CodexWeeklyQuota | null }>('/agent-settings/codex-usage', { signal: controller.signal }).then(result => {
+    void api<{ weekly: CodexWeeklyQuota | null }>(path, { signal: controller.signal }).then(result => {
       if (controller.signal.aborted) return;
       setWeekly(result.weekly);
       loadedAt.current = Date.now();
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [open]);
+  }, [open, path]);
   return <section className="agent-weekly-quota" aria-label="Codex 每周额度">
     <header><strong>Codex 每周额度</strong>{weekly && !failed && <span>已用 {decimal.format(weekly.usedPercent)}%</span>}</header>
     {failed ? <small>暂时无法读取额度</small> : weekly ? <>
@@ -106,7 +106,7 @@ function WeeklyQuota({ open }: { open: boolean }) {
   </section>;
 }
 
-export function AgentMetrics({ runs, codexRevision }: { runs: AgentRun[]; codexRevision?: number }) {
+export function AgentMetrics({ runs, codexRevision, codexUsagePath }: { runs: AgentRun[]; codexRevision?: number; codexUsagePath: string }) {
   const s = useMemo(() => summarize(runs), [runs]);
   const { context } = s;
   const percent = context ? Math.min(100, Math.max(0, Math.round(context.used / context.limit * 100))) : undefined;
@@ -141,7 +141,7 @@ export function AgentMetrics({ runs, codexRevision }: { runs: AgentRun[]; codexR
           <progress aria-label="上下文占用" max={context.limit} value={Math.min(context.used, context.limit)} />
           {context.output !== undefined && <small>最近一次模型回复生成了 {number.format(context.output)} 个 token。</small>}
         </div> : <p>暂无实测数据</p>}
-        {codexRevision !== undefined && <WeeklyQuota key={codexRevision} open={open} />}
+        {codexRevision !== undefined && <WeeklyQuota key={`${codexUsagePath}/${codexRevision}`} open={open} path={codexUsagePath} />}
       </>}
     </StatPopover>
   </div>;

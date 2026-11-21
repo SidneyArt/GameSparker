@@ -1,5 +1,13 @@
 .agent-session-heading { border-bottom: 1px solid var(--line); }
-.agent-conversation { --message-rail-width: 49px; position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
+.agent-execution-host {
+  display: flex; flex: none; align-items: center; gap: 5px; min-width: 0; padding: 4px 14px;
+  border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px;
+}
+.agent-execution-host .icon { width: 13px; height: 13px; flex: none; }
+.agent-execution-status { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 2px 6px; }
+.agent-execution-status small { min-width: 0; overflow-wrap: anywhere; }
+.agent-execution-status button { flex: none; min-height: 24px; font-size: 12px; }
+.agent-conversation { --message-rail-width: 40px; position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
 .agent-welcome {
   position: absolute;
   inset: 0;
@@ -29,18 +37,19 @@
   border: 0; border-radius: 0; background: transparent; color: var(--muted);
 }
 .agent-message-ticks button span {
-  flex: none; width: 39px; height: 2px; border-radius: 99px; background: currentColor; opacity: var(--tick-opacity, .4);
-  transform: scaleX(var(--tick-scale, calc(9 / 39))); transform-origin: left;
+  flex: none; width: 30px; height: 2px; border-radius: 99px; background: currentColor; opacity: var(--tick-opacity, .4);
+  transform: scaleX(var(--tick-scale, calc(8 / 30))); transform-origin: left;
   transition: transform 140ms ease-out, opacity 140ms ease-out;
 }
 .workspace .agent-message-ticks button[data-preview] { color: var(--text); }
 .agent-message-ticks button[aria-current] span {
-  height: 3px; background: var(--blue); opacity: 1; transform: scaleX(var(--tick-scale, calc(15 / 39)));
+  height: 3px; background: var(--blue); opacity: 1; transform: scaleX(var(--tick-scale, calc(13 / 30)));
 }
 .agent-message-ticks button:focus-visible { outline-offset: -1px; }
 .agent-message-tick-preview {
   position: absolute; left: calc(var(--message-rail-width) + 5px); translate: 0 -50%; pointer-events: none;
-  width: max-content; max-width: min(250px, calc(var(--agent-panel) - 80px), calc(100vw - 110px)); padding: 5px 8px;
+  width: max-content; max-width: min(250px, calc(var(--agent-panel) - var(--message-rail-width) - 31px),
+    calc(100vw - var(--message-rail-width) - 61px)); padding: 5px 8px;
   border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); box-shadow: 0 3px 10px #0003;
   font-size: 12px; line-height: 1.35;
 }

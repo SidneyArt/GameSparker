@@ -13,6 +13,7 @@ import { protect, requireProject } from './access.ts';
 import { AgentWorker, createConversation, editLatestRun, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
 import { agentAttachmentsSchema, readRunAttachment } from './agent-attachments.ts';
 import { AgentSettings, agentConnectionSchema, imageConnectionSchema, modelProbeSchema, semanticConnectionSchema, visionConnectionSchema } from './agent-settings.ts';
+import { remoteAgentCapabilities, remoteAgentDestination } from './agent-host.ts';
 import { asepriteImage, asepriteInfo } from './aseprite.ts';
 import { maxDeliveryAssets, maxPackageInputBytes, planAssetPackage, readAssetPackage } from './asset-package.ts';
 import { AppError, readConfig } from './config.ts';
@@ -223,6 +224,62 @@ app.delete('/api/agent-settings/codex-login', request => {
   settingsOwner(request);
   return agents.cancelCodexLogin();
 });
+
+app.get('/api/projects/:projectId/capabilities', async (request, reply) => {
+  const access = await project(request, 'owner');
+  reply.header('Cache-Control', 'private, no-store');
+  const destination = remoteAgentDestination(config, access.location);
+  if (!destination) return checkCapabilities();
+  try {
+    const remote = await agents.remoteProfile(destination);
+    return remoteAgentCapabilities(remote?.description);
+  } catch (cause) {
+    return remoteAgentCapabilities(undefined, cause instanceof AppError ? cause.message : '无法连接远程 Agent。');
+  }
+});
+
+async function scopedAgentSettings(request: FastifyRequest, reply: import('fastify').FastifyReply) {
+  settingsOwner(request);
+  const access = await project(request, 'owner');
+  const { '*': suffix } = request.params as { '*': string | undefined };
+  const path = suffix ? '/' + suffix : '';
+  const verb = request.method;
+  const destination = remoteAgentDestination(config, access.location);
+  reply.header('Cache-Control', 'private, no-store');
+  if (path === '' && verb === 'GET') {
+    return destination ? agents.remoteAgents.request(destination, 'settings', { verb, path }) : agentSettings.publicSettings();
+  }
+  if (path === '/codex-usage' && verb === 'GET') {
+    return destination ? agents.remoteAgents.request(destination, 'settings', { verb, path }) : { weekly: await agents.codexWeeklyQuota() };
+  }
+  if (path === '/codex-login' && ['GET', 'POST', 'DELETE'].includes(verb)) {
+    if (destination) return agents.remoteAgents.request(destination, 'settings', { verb, path });
+    capabilities = undefined;
+    if (verb === 'POST') return agents.startCodexLogin();
+    if (verb === 'DELETE') return agents.cancelCodexLogin();
+    return agents.codexBinding();
+  }
+  const match = /^\/(pi|pi-local)(\/models)?$/.exec(path);
+  if (match) {
+    const { runner } = connectionParams.parse({ runner: match[1] });
+    if (match[2] && verb === 'POST') {
+      const body = modelProbeSchema.parse(request.body);
+      return destination ? agents.remoteAgents.request(destination, 'settings', { verb, path, body })
+        : listModels(agentSettings.credentials(runner, body));
+    }
+    if (!match[2] && (verb === 'PUT' || verb === 'DELETE')) {
+      const body = verb === 'PUT' ? agentConnectionSchema.parse(request.body) : null;
+      if (destination) return agents.remoteAgents.request(destination, 'settings', { verb, path, body });
+      const settings = await agentSettings.change(runner, body);
+      capabilities = undefined;
+      return settings;
+    }
+  }
+  throw new AppError(404, '该主机设置项不可用。');
+}
+
+app.get('/api/projects/:projectId/agent-settings', scopedAgentSettings);
+app.route({ url: '/api/projects/:projectId/agent-settings/*', method: ['GET', 'POST', 'PUT', 'DELETE'], handler: scopedAgentSettings });
 
 app.post('/api/projects', async (request, reply) => {
   if (config.trial || request.login !== config.owner) throw new AppError(403, '当前账号无法新建项目。');
@@ -529,21 +586,23 @@ app.post(conversations + '/:conversationId/fork', async (request, reply) => {
   return reply.code(201).send(await forkConversation(db, id, request.login, idParam(request, 'conversationId'), input.runId, input.id));
 });
 app.post(conversations + '/:conversationId/runs', { bodyLimit: Math.ceil(maxAgentAttachmentBytes / 3) * 4 + 512 * 1024 }, async (request, reply) => {
-  const { id } = await project(request, 'owner');
+  const { id, location } = await project(request, 'owner');
   const candidateReference = z.object({ runId: identifier, annotations: z.array(z.object({ text: text(1000), region: regionSchema })).min(1).max(12) });
   const input = z.object({
     id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional(),
     candidateReference: candidateReference.optional(), markdownSelection: markdownSelection.optional(), attachments: agentAttachmentsSchema.optional(),
     conversationQuotes: conversationQuotes.optional(),
   }).parse(request.body);
+  const remote = await agents.remoteProfile(remoteAgentDestination(config, location));
   return reply.code(202).send(await enqueueRun(db, id, request.login, idParam(request, 'conversationId'), input.id, input.prompt,
-    input.references, input.imageTask, config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes));
+    input.references, input.imageTask, config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes, remote));
 });
 app.post(conversations + '/:conversationId/runs/:runId/edit', async (request, reply) => {
-  const { id } = await project(request, 'owner');
+  const { id, location } = await project(request, 'owner');
   const input = z.object({ id: identifier, prompt: text(8000) }).parse(request.body);
+  const remote = await agents.remoteProfile(remoteAgentDestination(config, location));
   return reply.code(202).send(await editLatestRun(db, id, request.login, idParam(request, 'conversationId').toLowerCase(),
-    idParam(request, 'runId').toLowerCase(), input.id.toLowerCase(), input.prompt, config, agentSettings));
+    idParam(request, 'runId').toLowerCase(), input.id.toLowerCase(), input.prompt, config, agentSettings, remote));
 });
 const runPath = '/api/projects/:projectId/runs/:runId';
 app.get(runPath, async request => getRun(db, (await project(request)).id, request.login, idParam(request, 'runId')));

@@ -209,6 +209,7 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_connection text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pi_session text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pi_connection text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_thread text;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_host text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS fork_run_id uuid REFERENCES agent_runs(id) ON DELETE SET NULL;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS checkpoint jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS metrics jsonb;

@@ -4,7 +4,7 @@ import type { AgentConnection, AgentConnectionInput, AgentConnections, BuiltinRu
 import { api, describeError, json } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
 
-const endpoint = '/agent-settings';
+const settingsEndpoint = '/agent-settings';
 const labels: Record<Runner, string> = { pi: '内置 Agent', 'pi-local': '本机模型', codex: 'Codex' };
 const mediaTabs = { vision: '图片识别与标签', image: '图像生成与编辑', semantic: '语义搜索' } as const;
 type MediaTab = keyof typeof mediaTabs;
@@ -12,37 +12,51 @@ export const effortNames: Record<string, string> = {
   off: '关闭', none: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高', ultra: '超高',
 };
 
-export function AgentSettingsDialog({ close, onChanged }: { close(): void; onChanged(): void }) {
+export interface AgentSettingsScope {
+  projectId: string;
+  name: string;
+  destination: string;
+}
+
+export function AgentSettingsDialog({ scope, close, onChanged }: { scope?: AgentSettingsScope; close(): void; onChanged(): void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [connections, setConnections] = useState<AgentConnections>();
   const [tab, setTab] = useState<Runner | MediaTab>();
   const [error, setError] = useState('');
+  const endpoint = scope ? `/projects/${scope.projectId}${settingsEndpoint}` : settingsEndpoint;
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
     const request = new AbortController();
     void api<AgentConnections>(endpoint, { signal: request.signal }).then(connections => {
+      if (request.signal.aborted) return;
       setConnections(connections);
-      setTab(connections.pi ? 'pi' : 'pi-local');
+      setTab(connections.pi ? 'pi' : connections['pi-local'] ? 'pi-local' : 'codex');
     }).catch(cause => { if (!request.signal.aborted) setError(describeError(cause)); });
     return () => request.abort();
-  }, []);
+  }, [endpoint]);
   function saved(next: AgentConnections) { setConnections(next); onChanged(); }
   return <dialog className="agent-settings-dialog" ref={dialog} aria-labelledby="agent-settings-title"
     onCancel={event => { event.preventDefault(); close(); }}>
-    <header className="agent-settings-title"><h2 id="agent-settings-title">模型设置</h2>
+    <header className="agent-settings-title"><div className="agent-settings-heading">
+      <h2 id="agent-settings-title">模型设置</h2>
+      {scope && <small className="agent-settings-scope">
+        <Icon name="hosts" />
+        <span title={scope.destination}>执行主机 · {scope.name}{scope.name !== scope.destination && ` · ${scope.destination}`}</span>
+      </small>}
+    </div>
       <button type="button" className="plain-icon" aria-label="关闭设置" onClick={close}><Icon name="close" /></button></header>
     {connections && tab ? <div className="agent-settings-content">
       <nav aria-label="模型设置类型">{(['pi', 'pi-local', 'codex'] as const).filter(runner => runner === 'codex' || connections[runner])
         .map(runner => <button key={runner} type="button" aria-current={tab === runner ? 'page' : undefined}
           onClick={() => setTab(runner)}>{labels[runner]}</button>)}
-        {(Object.keys(mediaTabs) as MediaTab[]).map(item => <button type="button" key={item}
+        {!scope && (Object.keys(mediaTabs) as MediaTab[]).map(item => <button type="button" key={item}
           aria-current={tab === item ? 'page' : undefined} onClick={() => setTab(item)}>{mediaTabs[item]}</button>)}
       </nav>
       <div className="agent-settings-panel">
         {tab === 'semantic' ? <SemanticConnection onChanged={onChanged} />
           : tab === 'vision' || tab === 'image' ? <MediaConnection key={tab} kind={tab} onChanged={onChanged} />
-          : tab === 'codex' ? <CodexLogin onChanged={onChanged} /> : connections[tab] &&
-          <ConnectionEditor key={tab} runner={tab} connection={connections[tab]} onSaved={saved} />}
+          : tab === 'codex' ? <CodexLogin endpoint={endpoint} onChanged={onChanged} /> : connections[tab] &&
+          <ConnectionEditor key={tab} runner={tab} connection={connections[tab]} endpoint={endpoint} onSaved={saved} />}
       </div>
     </div> : <p className={error ? 'error' : 'muted'} role={error ? 'alert' : 'status'}>{error || '正在读取接入设置…'}</p>}
   </dialog>;
@@ -54,7 +68,7 @@ interface MediaSettings {
 }
 
 function MediaConnection({ kind, onChanged }: { kind: 'vision' | 'image'; onChanged(): void }) {
-  const path = endpoint + '/media-models';
+  const path = settingsEndpoint + '/media-models';
   const [view, setView] = useState<MediaSettings>();
   const [url, setUrl] = useState('');
   const [model, setModel] = useState('');
@@ -102,7 +116,7 @@ function MediaConnection({ kind, onChanged }: { kind: 'vision' | 'image'; onChan
 }
 
 function SemanticConnection({ onChanged }: { onChanged(): void }) {
-  const path = endpoint + '/semantic';
+  const path = settingsEndpoint + '/semantic';
   const empty = { url: '', model: 'gamesparker-qwen3-vl-embedding', audioUrl: '' };
   type Connection = Omit<typeof empty, 'audioUrl'> & { audioUrl?: string };
   const [values, setValues] = useState(empty);
@@ -152,8 +166,8 @@ function SemanticConnection({ onChanged }: { onChanged(): void }) {
   </form>;
 }
 
-function ConnectionEditor({ runner, connection, onSaved }: {
-  runner: BuiltinRunner; connection: AgentConnection; onSaved(value: AgentConnections): void;
+function ConnectionEditor({ runner, connection, endpoint, onSaved }: {
+  runner: BuiltinRunner; connection: AgentConnection; endpoint: string; onSaved(value: AgentConnections): void;
 }) {
   const [draft, setDraft] = useState<AgentConnectionInput>(connection);
   const [models, setModels] = useState<string[]>();
@@ -226,7 +240,7 @@ function ConnectionEditor({ runner, connection, onSaved }: {
   </form>;
 }
 
-function CodexLogin({ onChanged }: { onChanged(): void }) {
+function CodexLogin({ endpoint, onChanged }: { endpoint: string; onChanged(): void }) {
   const path = endpoint + '/codex-login';
   const [binding, setBinding] = useState<CodexBinding>();
   const [busy, setBusy] = useState(false);
@@ -245,7 +259,7 @@ function CodexLogin({ onChanged }: { onChanged(): void }) {
     void refresh();
     const interval = pending ? setInterval(() => void refresh(), 2000) : undefined;
     return () => { request.abort(); clearInterval(interval); };
-  }, [pending, onChanged]);
+  }, [pending, onChanged, path]);
 
   async function act(method: 'POST' | 'DELETE' | 'GET') {
     setBusy(true); setError('');

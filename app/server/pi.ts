@@ -40,7 +40,7 @@ export function forkPiTranscript(transcript: string, leaf: string, cwd: string) 
     .map(entry => JSON.stringify(entry)).join('\n') + '\n';
 }
 
-export async function runPi(config: ModelConfig, stage: AgentStage, prompt: string, signal: AbortSignal, sink: TurnSink,
+export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'directory' | 'images' | 'validation' | 'candidate'>, prompt: string, signal: AbortSignal, sink: TurnSink,
   tools: ReturnType<typeof workspaceTools>, instructions: string, transcript: string | null, charge?: ChargeModel) {
   const journal = join(stage.directory, 'pi-session.jsonl');
   const singleImage = config.maxReferences === 1;

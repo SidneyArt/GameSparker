@@ -103,6 +103,10 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: 12px; }
 .agent-settings-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px;
   border-bottom: 1px solid var(--line); background: var(--base); }
 .agent-settings-title button { min-width: 32px; }
+.agent-settings-heading { min-width: 0; }
+.agent-settings-scope { display: flex; align-items: center; gap: 5px; margin-top: 3px; }
+.agent-settings-scope .icon { width: 14px; height: 14px; flex: none; }
+.agent-settings-scope span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-settings-content { display: grid; grid-template-columns: 156px minmax(0, 1fr); }
 .agent-settings-content nav { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 12px 10px;
   border-right: 1px solid var(--line); background: #20242c; }

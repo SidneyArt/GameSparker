@@ -36,6 +36,7 @@ const envSchema = z.object({
   GAMESPARKER_EMBEDDING_MODEL: z.string().trim().min(1).max(240).default('gamesparker-qwen3-vl-embedding'),
   GAMESPARKER_AUDIO_EMBEDDING_URL: localUrl.optional(),
   GAMESPARKER_CODEX_BIN: z.string().default('codex'),
+  GAMESPARKER_NATIVE_AGENT_HOSTS: z.string().default(''),
   GAMESPARKER_GODOT_BIN: z.string().optional(),
   GAMESPARKER_TRIAL_SECRET: z.string().min(32).optional(),
   GAMESPARKER_TRIAL_MINUTES: z.coerce.number().int().min(1).max(1440).default(1440),
@@ -101,6 +102,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
       audioUrl: options.GAMESPARKER_AUDIO_EMBEDDING_URL?.replace(/\/+$/, ''),
     } : null,
     codexBin: options.GAMESPARKER_CODEX_BIN,
+    nativeAgentHosts: options.GAMESPARKER_NATIVE_AGENT_HOSTS.split(',').map(alias => alias.trim()).filter(Boolean),
     godotBin: options.GAMESPARKER_GODOT_BIN,
   };
 }

@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+type Frame = { id?: string | number; requestId?: string | number; event?: string; value?: unknown; result?: unknown;
+  error?: { status: number; message: string }; call?: string; callId?: string; name?: string };
+
+test('the SSH worker executes Pi and Codex turns using host settings and relays scoped tools', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gamesparker-remote-agent-wire-'));
+  const codexDirectory = join(directory, 'remote-agent-sessions');
+  await mkdir(codexDirectory);
+  await writeFile(join(codexDirectory, 'app-server'), `
+    const { createInterface } = require('node:readline');
+    const { writeFileSync } = require('node:fs');
+    const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
+    createInterface({ input: process.stdin }).on('line', line => {
+      const { id, method, params } = JSON.parse(line);
+      if (!id) return;
+      let result = {};
+      if (method === 'account/read') result = { account: { type: 'chatgpt' } };
+      if (method === 'model/list') result = { data: [{ id: 'fixture-codex', isDefault: true }] };
+      if (method === 'thread/start') {
+        writeFileSync('thread.json', JSON.stringify(params));
+        result = { thread: { id: 'fixture-thread' }, sandbox: { type: 'readOnly' } };
+      }
+      if (method === 'turn/start') result = { turn: { id: 'fixture-turn' } };
+      send({ id, result });
+      if (method === 'turn/start') {
+        const reply = { threadId: 'fixture-thread', turnId: 'fixture-turn' };
+        send({ method: 'item/agentMessage/delta', params: { ...reply, delta: '远程 Codex 已回复。' } });
+        send({ method: 'turn/completed', params: { ...reply, turn: { id: 'fixture-turn', status: 'completed' } } });
+      }
+    });
+  `);
+
+  const requests: { authorization?: string; body: { model: string; messages: { role: string; content: unknown }[] } }[] = [];
+  const model = createServer(async (request, response) => {
+    if (request.url?.endsWith('/models')) { response.end(JSON.stringify({ data: [{ id: 'fixture-pi' }] })); return; }
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    const body = JSON.parse(Buffer.concat(chunks).toString()) as typeof requests[number]['body'];
+    requests.push({ authorization: request.headers.authorization, body });
+    const tool = !body.messages.some(item => item.role === 'tool');
+    const delta = tool ? { role: 'assistant', tool_calls: [{ index: 0, id: 'fixture-call', type: 'function',
+      function: { name: 'find_assets', arguments: '{"query":"sprite"}' } }] } : { role: 'assistant', content: '远程 Pi 已回复。' };
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    for (const [content, finishReason] of [[delta, null], [{}, tool ? 'tool_calls' : 'stop']]) {
+      response.write(`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture-pi',
+        choices: [{ index: 0, delta: content, finish_reason: finishReason }] })}\n\n`);
+    }
+    response.end('data: [DONE]\n\n');
+  }).listen(0, '127.0.0.1');
+  await once(model, 'listening');
+  const address = model.address();
+  assert(address && typeof address === 'object');
+  const url = `http://127.0.0.1:${address.port}/v1`;
+  const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GAMESPARKER_')));
+  const env: NodeJS.ProcessEnv = { ...cleanEnv, DATABASE_URL: 'postgres://unused.invalid/unused', GAMESPARKER_DATA_DIR: directory,
+    GAMESPARKER_PI_URL: url, GAMESPARKER_PI_MODEL: 'fixture-pi', GAMESPARKER_CODEX_BIN: process.execPath, GAMESPARKER_LOCAL_ONLY: 'false' };
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../server/remote-agent-worker.ts', import.meta.url))], {
+    env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+  });
+  const exited = once(child, 'exit');
+  t.after(async () => {
+    child.stdin.end();
+    const stop = setTimeout(() => child.kill(), 2000);
+    await exited;
+    clearTimeout(stop);
+    model.closeAllConnections(); model.close();
+    await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+  child.stdin.on('error', () => {});
+  let stderr = '';
+  child.stderr.on('data', chunk => { stderr += String(chunk); });
+  const frames: Frame[] = [];
+  const responses = new Map<string | number, ReturnType<typeof Promise.withResolvers<Frame>>>();
+  const send = (frame: object) => child.stdin.write(JSON.stringify(frame) + '\n');
+  createInterface({ input: child.stdout }).on('line', line => {
+    const frame = JSON.parse(line) as Frame;
+    frames.push(frame);
+    if (frame.callId) send({ callId: frame.callId, result: frame.call === 'tool' ? { value: { matched: true } } : null });
+    if (frame.id !== undefined) responses.get(frame.id)?.resolve(frame);
+  });
+  async function ask<T>(id: string | number, method: string, params: object): Promise<T> {
+    const reply = Promise.withResolvers<Frame>();
+    responses.set(id, reply);
+    const deadline = setTimeout(() => reply.reject(new Error('No remote worker reply for ' + method + '. ' + stderr)), 12_000);
+    try {
+      send({ id, method, params });
+      const frame = await reply.promise;
+      assert(!frame.error, JSON.stringify(frame.error));
+      return frame.result as T;
+    } finally { clearTimeout(deadline); responses.delete(id); }
+  }
+
+  const key = 'fixture-only-key';
+  const settings = await ask<{ pi: { model: string; hasKey: boolean } }>(1, 'settings', { verb: 'PUT', path: '/pi',
+    body: { url, model: 'fixture-pi', context: 8192, protocol: 'default', effort: 'off', key } });
+  assert.deepEqual([settings.pi.model, settings.pi.hasKey], ['fixture-pi', true]);
+  assert(!JSON.stringify(settings).includes(key));
+  assert.equal(JSON.parse(await readFile(join(directory, 'agent-connections.json'), 'utf8')).pi.key, key);
+  const status = await ask<{ pi: { available: boolean; revision: string }; codex: { available: boolean } }>('describe', 'describe', {});
+  assert.equal(status.pi.available, true);
+  assert.equal(status.codex.available, true);
+
+  const conversationId = randomUUID();
+  const turn = { conversationId, instructions: '仅检查项目素材。', text: '查询这个 sprite。', resumeText: '继续项目。', images: [],
+    tools: [{ name: 'find_assets', label: '搜索项目', description: 'Inspect named assets.',
+      schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } }] };
+  const pi = await ask<{ model: string; transcript: string }>('pi-turn', 'turn', { ...turn, runner: 'pi', requestedConnection: status.pi.revision });
+  assert.equal(pi.model, 'fixture-pi');
+  assert.match(pi.transcript, /远程 Pi 已回复/);
+  assert.equal(requests[0].authorization, 'Bearer ' + key);
+  assert.equal(requests[0].body.model, 'fixture-pi');
+  assert.deepEqual(frames.filter(frame => frame.requestId === 'pi-turn' && frame.call).map(frame => frame.call), ['tool', 'validation', 'candidate']);
+  assert(frames.some(frame => frame.requestId === 'pi-turn' && frame.name === 'find_assets' && (frame.value as { query: string }).query === 'sprite'));
+  assert(frames.some(frame => frame.requestId === 'pi-turn' && frame.event === 'text' && String(frame.value).includes('远程 Pi 已回复')));
+
+  const codex = await ask<{ model: string; checkpoint: object }>(4, 'turn', { ...turn, runner: 'codex', requestedModel: 'fixture-codex' });
+  assert.equal(codex.model, 'fixture-codex');
+  assert.deepEqual(codex.checkpoint, { runtime: 'codex', threadId: 'fixture-thread', turnId: 'fixture-turn' });
+  assert(frames.some(frame => frame.requestId === 4 && frame.event === 'thread' && frame.value === 'fixture-thread'));
+  assert(frames.some(frame => frame.requestId === 4 && frame.event === 'text' && frame.value === '远程 Codex 已回复。'));
+  const thread = JSON.parse(await readFile(join(codexDirectory, 'thread.json'), 'utf8'));
+  assert.equal(thread.cwd, join(codexDirectory, conversationId));
+  assert.equal(thread.sandbox, 'read-only');
+
+  const savedPath = join(directory, 'agent-connections.json');
+  const saved = JSON.parse(await readFile(savedPath, 'utf8'));
+  saved.pi.model = 'updated-directly-on-host';
+  await writeFile(savedPath, JSON.stringify(saved));
+  assert.equal((await ask<typeof settings>(5, 'settings', { verb: 'GET', path: '' })).pi.model, 'updated-directly-on-host');
+  await rm(savedPath);
+  assert.deepEqual(await ask<typeof settings>(6, 'settings', { verb: 'GET', path: '' }).then(result => [result.pi.model, result.pi.hasKey]),
+    ['fixture-pi', false]);
+});
