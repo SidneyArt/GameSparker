@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const versionFolder = (action, ...args) => ipcRenderer.invoke('desktop:version-folder:' + action, ...args);
 const projectDirectory = (action, ...args) => ipcRenderer.invoke('desktop:project-directory:' + action, ...args);
+const browser = (action, ...args) => ipcRenderer.invoke('desktop:browser:' + action, ...args);
 const shortcutAction = (action, ...args) => navigator.userActivation.isActive
   ? ipcRenderer.invoke('desktop:file-shortcut:' + action, ...args) : Promise.reject(new Error('请点击快捷入口操作。'));
 const chooseProjectDirectory = (action, ...args) => navigator.userActivation.isActive
@@ -8,7 +9,25 @@ const chooseProjectDirectory = (action, ...args) => navigator.userActivation.isA
 
 const workspacePage = window === window.top && ['http:', 'https:'].includes(window.location.protocol)
   && ['/', '/index.html'].includes(window.location.pathname);
+const browserListeners = new Set();
+if (workspacePage) ipcRenderer.on('desktop:browser-event', (_event, data) => {
+  for (const listener of browserListeners) listener(data);
+});
 if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
+  browser: {
+    navigate: (id, target) => browser('navigate', id, target),
+    surface: (id, surface) => browser('surface', id, surface),
+    close: id => browser('close', id),
+    action: (id, action) => browser('action', id, action),
+    capture: id => browser('capture', id),
+    pick: id => browser('pick', id),
+    export: (id, action, data) => navigator.userActivation.isActive
+      ? browser('export', id, action, data) : Promise.reject(new Error('请点击截图操作。')),
+    subscribe: callback => {
+      browserListeners.add(callback);
+      return () => { browserListeners.delete(callback); };
+    },
+  },
   notifications: {
     permission: () => ipcRenderer.invoke('desktop:notification-permission'),
     allow: enabled => navigator.userActivation.isActive

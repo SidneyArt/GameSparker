@@ -3,6 +3,29 @@ import type { ProjectHost, ProjectLocation } from '../shared/contracts.ts';
 export type Theme = 'light' | 'dark';
 export type ThemePreference = Theme | 'system';
 
+export interface BrowserDocument { filename: string; previewUrl: string }
+export type BrowserTarget = { kind: 'url'; url: string } | { kind: 'document'; document: BrowserDocument };
+export interface BrowserState { target?: BrowserTarget; title: string; loading: boolean; back: boolean; forward: boolean; error?: string }
+export interface BrowserSize { width: number; height: number }
+export interface BrowserCapture extends BrowserSize {
+  png: string;
+  url: string;
+  title: string;
+  element?: { selector: string; text: string; viewportWidth: number; viewportHeight: number };
+}
+export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'cancel-pick' | 'devtools' | 'external';
+type BrowserEvent = { id: string } & ({ type: 'state'; state: BrowserState } | { type: 'open'; url: string } | { type: 'focus' });
+export interface DesktopBrowser {
+  navigate(id: string, target: BrowserTarget): Promise<void>;
+  surface(id: string, surface: { bounds: BrowserSize & { x: number; y: number }; device?: BrowserSize } | null): Promise<void>;
+  close(id: string): Promise<void>;
+  action(id: string, action: BrowserAction): Promise<void>;
+  capture(id: string): Promise<BrowserCapture>;
+  pick(id: string): Promise<BrowserCapture | null>;
+  export(id: string, action: 'copy' | 'save', png: string): Promise<boolean>;
+  subscribe(callback: (event: BrowserEvent) => void): () => void;
+}
+
 export interface ExplorerRequest {
   projectId: string;
   folder: string;
@@ -51,6 +74,7 @@ export interface ProjectDirectoryBridge {
 declare global {
   interface Window {
     gameSparkerDesktop?: {
+      browser?: DesktopBrowser;
       notifications?: {
         permission(): Promise<NotificationPermission | 'unsupported'>;
         allow(enabled: boolean): Promise<NotificationPermission | 'unsupported'>;

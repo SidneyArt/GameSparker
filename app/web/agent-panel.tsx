@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { acpRunners, iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectUsesVersions, runnerNames } from '../shared/contracts.ts';
 import type { AgentProgress, AgentRun, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
@@ -27,6 +27,7 @@ const AgentMarkdown = lazy(() => import('./agent-markdown.tsx'));
 export interface ComposerReference extends Reference { name: string; version: Version; count: number }
 export interface ComposerReferenceLimits { total: number; images: number; imagesOnly?: boolean }
 export interface ComposerSuggestion { id: string; text?: string; templateMode?: ImageTask['mode'] }
+export interface ComposerAttachments { add(files: File[]): boolean }
 
 interface Props {
   project: Project;
@@ -45,6 +46,7 @@ interface Props {
   onWorkspaceAction(action: WorkspaceAction): void;
   folder: string;
   suggestion?: ComposerSuggestion;
+  attachmentRef?: Ref<ComposerAttachments>;
   onDropReferences(refs: Reference[], limits: ComposerReferenceLimits): void;
   history: boolean;
   setHistory(open: boolean): void;
@@ -110,7 +112,7 @@ function updateSource(run: AgentRun, versioned: boolean) {
   return versioned || source?.version.mime === 'image/png' ? source : undefined;
 }
 
-export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onPreviewGame, saveFile, onWorkspaceAction, folder, suggestion, onDropReferences,
+export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onPreviewGame, saveFile, onWorkspaceAction, folder, suggestion, attachmentRef, onDropReferences,
   history, setHistory, hidden, resizer, readOnly, trial, showCodexQuota }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation>();
@@ -511,8 +513,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     return true;
   }
 
-  function addAttachments(files: File[]) {
-    if (!canAttach) return;
+  useImperativeHandle(attachmentRef, () => ({ add: files => addAttachments(files, true) }));
+
+  function addAttachments(files: File[], allOrNothing = false) {
+    if (!canAttach) return false;
     const added: DraftAttachment[] = [];
     const failures: string[] = [];
     let bytes = attachments.reduce((total, item) => total + item.file.size, 0);
@@ -529,10 +533,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       added.push({ id: operationId(), file });
     }
     setError([...new Set(failures)].join(' '));
+    if (allOrNothing && added.length !== files.length) return false;
     if (added.length) {
       setAttachments(previous => [...previous, ...added]);
       composerInput.current?.focus({ preventScroll: true });
     }
+    return added.length > 0;
   }
 
   async function save(run: AgentRun, replace: boolean) {

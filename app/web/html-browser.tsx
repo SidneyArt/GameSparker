@@ -1,37 +1,317 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Asset } from '../shared/contracts.ts';
-import { Icon } from './workspace-chrome.tsx';
+import { describeError } from './api.ts';
+import { desktop } from './desktop.ts';
+import type { BrowserAction, BrowserCapture, BrowserDocument, BrowserSize, BrowserState, BrowserTarget } from './desktop.ts';
+import { Icon, ToolPopover } from './workspace-chrome.tsx';
 import './html-browser.css';
 
-export interface BrowserDocument { filename: string; previewUrl: string }
-export interface BrowserTab { id: string; document?: BrowserDocument }
+export type { BrowserDocument } from './desktop.ts';
+export interface BrowserTab { id: string; initial?: BrowserTarget; target?: BrowserTarget; title?: string }
+
+const bridge = desktop?.browser;
+const blank: BrowserState = { title: '', loading: false, back: false, forward: false };
+const presets = [
+  ['iPhone SE', 375, 667], ['iPhone 14', 390, 844], ['iPhone 14 Pro Max', 430, 932], ['Pixel 7', 412, 915], ['Galaxy S20', 360, 800],
+  ['iPad Mini', 768, 1024], ['iPad Air', 820, 1180], ['iPad Pro 11″', 834, 1194], ['iPad Pro 12.9″', 1024, 1366],
+  ['Surface Pro', 912, 1368], ['笔记本', 1366, 768], ['桌面 1080p', 1920, 1080], ['桌面 1440p', 2560, 1440],
+] as const;
 
 export function browserDocument(asset: Asset): BrowserDocument {
   return { filename: asset.latest.filename, previewUrl: asset.latest.fileUrl.replace(/\/file$/, '/html-preview') };
 }
 
-export function HtmlBrowser({ tab, assets, visible, onChoose }: {
-  tab: BrowserTab; assets: Asset[]; visible: boolean; onChoose(page: BrowserDocument): void;
+export function browserTabLabel(tab: BrowserTab) {
+  const target = tab.target ?? tab.initial;
+  return tab.title || (target?.kind === 'document' ? target.document.filename : target ? URL.parse(target.url)?.hostname : undefined) || '新浏览器页';
+}
+
+function parseAddress(value: string) {
+  const text = value.trim();
+  if (!text || text.length > 8192 || /[\u0000-\u0020\u007f]/.test(text) || /^(?:javascript|file|data|blob|about|chrome|ftp):/i.test(text)) return;
+  const explicit = /^[a-z][\w+.-]*:\/\//i.test(text);
+  const local = /^(?:localhost|\[[\da-f:.]+\]|(?:\d+\.){3}\d+)(?:[:/?#]|$)/i.test(text) || /^[\w-]+:\d+(?:[/?#]|$)/.test(text);
+  const url = URL.parse(explicit ? text : (local ? 'http://' : 'https://') + text);
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) return;
+  return url.href;
+}
+
+const browserError = (cause: unknown) => describeError(cause).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+
+const afterLayout = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+const overlays = 'dialog[open], [popover]:popover-open, .modal-backdrop, .workspace-backdrop[data-visible="true"]';
+
+function browserSurface(element: HTMLDivElement | null, device?: BrowserSize) {
+  const rect = element?.getBoundingClientRect();
+  if (!rect || rect.width < 1 || rect.height < 1) return null;
+  for (const overlay of document.querySelectorAll(overlays)) {
+    if (overlay.matches('dialog[open]')) return null;
+    const above = overlay.getBoundingClientRect();
+    if (above.width && above.height && above.left < rect.right && above.right > rect.left && above.top < rect.bottom && above.bottom > rect.top) return null;
+  }
+  return { bounds: { x: rect.left, y: rect.top, width: rect.width, height: rect.height }, device };
+}
+
+function useBrowserSurface(id: string, visible: boolean, native: boolean, device?: BrowserSize) {
+  const container = useRef<HTMLDivElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(1);
+  useLayoutEffect(() => {
+    const box = container.current;
+    if (!box || !visible) return;
+    function measure() {
+      if (!box || !device) { setFit(1); return; }
+      setFit(Math.max(0, Math.min(1, (box.clientWidth - 20) / device.width, (box.clientHeight - 20) / device.height)));
+    }
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [device, visible]);
+  useLayoutEffect(() => {
+    const element = surface.current;
+    if (!bridge || !visible || !native || !element) return;
+    let frame = 0, previous = '';
+    function update() {
+      frame = 0;
+      const next = browserSurface(element, device);
+      const key = JSON.stringify(next);
+      if (key === previous) return;
+      previous = key;
+      void bridge!.surface(id, next).catch(() => {});
+    }
+    function schedule() { if (!frame) frame = requestAnimationFrame(update); }
+    const size = new ResizeObserver(schedule);
+    size.observe(element);
+    const tree = new MutationObserver(schedule);
+    tree.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'data-visible'] });
+    document.addEventListener('toggle', schedule, true);
+    window.addEventListener('resize', schedule);
+    window.addEventListener('scroll', schedule, true);
+    update();
+    return () => {
+      cancelAnimationFrame(frame); size.disconnect(); tree.disconnect();
+      document.removeEventListener('toggle', schedule, true);
+      window.removeEventListener('resize', schedule);
+      window.removeEventListener('scroll', schedule, true);
+      void bridge!.surface(id, null).catch(() => {});
+    };
+  }, [id, visible, native, device]);
+  async function show() {
+    const layout = browserSurface(surface.current, device);
+    if (!bridge || !visible || !native || !layout) throw new Error('请在当前网页操作。');
+    await bridge.surface(id, layout);
+  }
+  return { container, surface, fit, show };
+}
+
+export function HtmlBrowser({ tab, assets, visible, onChange, onOpen, onAttach }: {
+  tab: BrowserTab; assets: Asset[]; visible: boolean;
+  onChange(id: string, state: BrowserState): void;
+  onOpen(url: string): void;
+  onAttach?(files: File[]): boolean;
 }) {
+  const id = tab.id;
+  const address = useRef<HTMLInputElement>(null);
+  const initial = useRef(tab.target ?? tab.initial);
+  const initialUrl = initial.current?.kind === 'url' ? initial.current.url : '';
+  const [input, setInput] = useState(initialUrl);
+  const [state, setState] = useState<BrowserState>(() => ({ ...blank, target: initial.current }));
+  const [native, setNative] = useState(false);
+  const [history, setHistory] = useState({ items: tab.initial ? [tab.initial] : [] as BrowserTarget[], index: tab.initial ? 0 : -1 });
   const [reload, setReload] = useState(0);
+  const [preset, setPreset] = useState<(typeof presets)[number]>();
+  const device = useRef<BrowserSize | undefined>(undefined);
+  const [capture, setCapture] = useState<BrowserCapture>();
+  const [annotation, setAnnotation] = useState(false);
+  const [picking, setPicking] = useState<'element' | 'screenshot'>();
+  const [comment, setComment] = useState('');
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const pickVersion = useRef(0);
   const files = assets.filter(item => item.latest.mime === 'text/html');
-  const current = tab.document;
-  return <section className="html-browser" aria-label={current?.filename || '浏览器页'} hidden={!visible}>
+  const target = bridge ? state.target : history.items[history.index];
+  const viewport = useBrowserSurface(id, visible, native && Boolean(target) && !state.error, device.current);
+  const html = target?.kind === 'document' ? target.document : undefined;
+  const url = target?.kind === 'url' ? target.url : undefined;
+  const paneLabel = html?.filename ?? state.title ?? url;
+
+  function changeDevice(next?: (typeof presets)[number]) {
+    device.current = next && { width: next[1], height: next[2] };
+    setPreset(next);
+  }
+
+  useEffect(() => {
+    if (!bridge) return;
+    const remove = bridge.subscribe(event => {
+      if (event.id !== id) return;
+      if (event.type === 'focus') { address.current?.focus(); address.current?.select(); return; }
+      if (event.type === 'open') { onOpen(event.url); return; }
+      setState(event.state);
+      onChange(id, event.state);
+      if (document.activeElement !== address.current) setInput(event.state.target?.kind === 'url' ? event.state.target.url : '');
+    });
+    if (initial.current) void bridge.navigate(id, initial.current).then(() => setNative(true)).catch(cause => setError(browserError(cause)));
+    return () => { remove(); void bridge.close(id).catch(() => {}); };
+  }, [id, onChange, onOpen]);
+
+  useEffect(() => {
+    if (bridge) return;
+    onChange(id, { ...blank, target, back: history.index > 0, forward: history.index < history.items.length - 1 });
+  }, [history, target, id, onChange]);
+  useEffect(() => {
+    if (visible && !target) address.current?.focus();
+    if (!visible) { pickVersion.current++; setPicking(undefined); }
+  }, [visible, target]);
+
+  function navigate(next: BrowserTarget) {
+    setInput(next.kind === 'url' ? next.url : '');
+    pickVersion.current++; setPicking(undefined); setCapture(undefined); setError(''); setNotice('');
+    if (bridge) {
+      void bridge.navigate(id, next).then(() => setNative(true)).catch(cause => setError(browserError(cause)));
+    } else {
+      setHistory(previous => ({ items: [...previous.items.slice(0, previous.index + 1), next], index: previous.index + 1 }));
+    }
+  }
+
+  const action = useCallback((command: BrowserAction) => {
+    setError('');
+    if (bridge) { void bridge.action(id, command).catch(cause => setError(browserError(cause))); return; }
+    if (command === 'reload') setReload(value => value + 1);
+    if (command === 'back' || command === 'forward') {
+      const index = history.index + (command === 'back' ? -1 : 1), next = history.items[index];
+      if (!next) return;
+      setHistory({ ...history, index });
+      setInput(next.kind === 'url' ? next.url : '');
+    }
+  }, [history, id]);
+
+  useEffect(() => {
+    if (!visible) return;
+    function shortcut(event: KeyboardEvent) {
+      if (event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === 'l') {
+        event.preventDefault(); address.current?.focus(); address.current?.select();
+      }
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [visible]);
+
+  async function take(mode: 'element' | 'screenshot' | 'viewport') {
+    if (!bridge) return;
+    if (picking) {
+      pickVersion.current++;
+      action('cancel-pick'); setPicking(undefined);
+      return;
+    }
+    const run = ++pickVersion.current;
+    setError(''); setNotice(''); setCapture(undefined);
+    if (mode !== 'viewport') setPicking(mode);
+    try {
+      await afterLayout();
+      await viewport.show();
+      const result = await (mode === 'viewport' ? bridge.capture(id) : bridge.pick(id));
+      if (!result || pickVersion.current !== run) return;
+      setAnnotation(mode === 'element'); setComment(''); setCapture(result);
+    } catch (cause) { if (pickVersion.current === run) setError(browserError(cause)); }
+    finally { if (pickVersion.current === run) setPicking(undefined); }
+  }
+
+  async function exportImage(mode: 'copy' | 'save') {
+    if (!bridge || !capture) return;
+    try {
+      if (await bridge.export(id, mode, capture.png)) setNotice(mode === 'copy' ? '已复制截图' : '已保存截图');
+    } catch (cause) { setError(browserError(cause)); }
+  }
+
+  async function attach() {
+    if (!capture || !onAttach) return;
+    try {
+      const image = new File([await (await fetch(capture.png)).blob()], capture.element ? '网页元素.png' : '网页截图.png', { type: 'image/png' });
+      const element = capture.element;
+      const text = ['网页：' + capture.url, '标题：' + capture.title,
+        element && '元素：' + element.selector, element?.text && '文字：' + element.text,
+        element && `视口：${element.viewportWidth} × ${element.viewportHeight}`, comment.trim() && '批注：' + comment.trim()].filter(Boolean).join('\n');
+      if (!onAttach([image, ...(annotation ? [new File([text], '网页元素与批注.txt', { type: 'text/plain' })] : [])])) {
+        throw new Error('当前会话无法接收此截图，请检查附件数量或大小。');
+      }
+      setCapture(undefined); setNotice('已添加到会话');
+    } catch (cause) { setError(browserError(cause)); }
+  }
+
+  const canUsePage = Boolean(bridge && native && target && !state.loading && !state.error);
+  const back = bridge ? state.back : history.index > 0, forward = bridge ? state.forward : history.index < history.items.length - 1;
+  return <section className="html-browser" aria-label={paneLabel || '浏览器页'} hidden={!visible}>
     <header className="html-browser-toolbar">
-      <Icon name="globe" />
-      <select aria-label="选择要预览的 HTML 资源" value={current?.previewUrl ?? ''} onChange={event => {
-        const file = files.find(item => browserDocument(item).previewUrl === event.target.value);
-        if (file) onChoose(browserDocument(file));
+      <div className="browser-navigation" role="group" aria-label="网页导航">
+        <button type="button" className="plain-icon browser-back" aria-label="后退" title="后退" disabled={!back} onClick={() => action('back')}><Icon name="arrow" /></button>
+        <button type="button" className="plain-icon" aria-label="前进" title="前进" disabled={!forward} onClick={() => action('forward')}><Icon name="arrow" /></button>
+        <button type="button" className="plain-icon" aria-label={state.loading ? '停止加载' : '重新加载网页'} title={state.loading ? '停止加载' : '重新加载网页'}
+          disabled={!target} onClick={() => action(state.loading ? 'stop' : 'reload')}><Icon name={state.loading ? 'close' : 'reload'} /></button>
+      </div>
+      <form className="browser-address" onSubmit={event => {
+        event.preventDefault();
+        const next = parseAddress(input);
+        if (next) { address.current?.blur(); navigate({ kind: 'url', url: next }); }
+        else setError('请输入有效的 HTTP 或 HTTPS 网址。');
       }}>
-        {!current && <option value="">选择 HTML 资源</option>}
-        {current && !files.some(item => browserDocument(item).previewUrl === current.previewUrl) && <option value={current.previewUrl}>{current.filename}</option>}
-        {files.map(item => <option key={item.id} value={browserDocument(item).previewUrl}>{[item.folder, item.latest.filename].filter(Boolean).join('/')}</option>)}
-      </select>
-      <button className="plain-icon" title="重新加载预览" aria-label="重新加载预览" disabled={!current} onClick={() => setReload(value => value + 1)}><Icon name="refresh" /></button>
+        <Icon name={html ? 'code' : 'globe'} />
+        <input ref={address} type="text" aria-label="网址" placeholder={html ? html.filename : '输入网址'} value={input}
+          autoComplete="off" autoCapitalize="none" spellCheck={false} inputMode="url" onChange={event => setInput(event.currentTarget.value)}
+          onKeyDown={event => { if (event.key === 'Escape') { setInput(url ?? ''); setError(''); address.current?.blur(); } }} />
+        <button type="submit" className="plain-icon" aria-label="访问网址" title="访问网址" disabled={!input.trim()}><Icon name="arrow" /></button>
+      </form>
+      <div className="html-browser-tools" role="group" aria-label="网页工具">
+        <ToolPopover label="" title="选择 HTML 资源" icon="folder">{close => files.length ? files.map(file => <button type="button" key={file.id}
+          onClick={() => { close(); navigate({ kind: 'document', document: browserDocument(file) }); }}><Icon name="code" /><span className="truncate">{[file.folder, file.latest.filename].filter(Boolean).join('/')}</span></button>)
+          : <small className="browser-menu-empty">当前项目还没有 HTML 资源</small>}</ToolPopover>
+        <ToolPopover label="" title={preset ? '视口尺寸 · ' + preset[0] : '视口尺寸'} icon="fullscreen" selected={Boolean(preset)}>{close => <>
+          <button type="button" aria-pressed={!preset} onClick={() => { close(); changeDevice(); }}><Icon name="fullscreen" />自适应</button>
+          {presets.map(item => <button type="button" key={item[0]} aria-pressed={preset === item} onClick={() => { close(); changeDevice(item); }}>
+            <Icon name={item[1] < 600 ? 'phone' : item[1] < 1100 ? 'tablet' : 'monitor'} />{item[0]}<small>{item[1]}×{item[2]}</small></button>)}
+        </>}</ToolPopover>
+        {bridge && <>
+          <button type="button" className="plain-icon" aria-label="开发者工具" title="开发者工具" disabled={!canUsePage} onClick={() => action('devtools')}><Icon name="wrench" /></button>
+          <button type="button" className="plain-icon" aria-label="选择网页元素" title="选择网页元素并批注" disabled={!canUsePage}
+            aria-pressed={picking === 'element'} onClick={() => void take('element')}><Icon name="pointer" /></button>
+          {canUsePage && <ToolPopover label="" title="网页截图" icon="camera" selected={picking === 'screenshot'}>{close => <>
+            <button type="button" onClick={() => { close(); void take('viewport'); }}><Icon name="camera" />截取当前视口</button>
+            <button type="button" onClick={() => { close(); void take('screenshot'); }}><Icon name="pointer" />截取网页元素</button>
+          </>}</ToolPopover>}
+        </>}
+        {url && (bridge ? <button type="button" className="plain-icon" aria-label="在系统浏览器打开" title="在系统浏览器打开" onClick={() => action('external')}><Icon name="openExternal" /></button>
+          : <a href={url} className="browser-external-link" aria-label="在系统浏览器打开" title="在系统浏览器打开" target="_blank" rel="noopener noreferrer"><Icon name="openExternal" /></a>)}
+      </div>
     </header>
-    {current ? <iframe key={current.previewUrl + ':' + reload} title={'试玩与预览 · ' + current.filename} src={current.previewUrl}
-      sandbox="allow-scripts" referrerPolicy="no-referrer" /> :
-      <div className="html-browser-empty"><Icon name="code" /><strong>{files.length ? '选择 HTML 资源开始预览' : '当前项目还没有 HTML 资源'}</strong>
-        {!files.length && <p>可以导入 HTML 文件，或让 Agent 制作一个小游戏。</p>}</div>}
+    {preset && <div className="browser-device-size"><span>{preset[0]}</span><span>{preset[1]} × {preset[2]}</span><button type="button" onClick={() => changeDevice()}>自适应</button></div>}
+    {error && <p className="browser-feedback error" role="alert">{error}</p>}
+    {notice && <p className="browser-feedback" role="status">{notice}</p>}
+    {picking && <div className="browser-feedback browser-picking" role="status"><span>点击网页中的元素</span>
+      <button type="button" onClick={() => void take(picking)}>取消选择</button></div>}
+    {capture && <section className="browser-capture" aria-label={annotation ? '网页元素批注' : '网页截图预览'}>
+      <img src={capture.png} alt="网页截图" />
+      <div className="browser-capture-fields">
+        <strong className="truncate" title={capture.element?.selector ?? capture.title}>{capture.element?.selector ?? (capture.title || '网页截图')}</strong>
+        {annotation && <textarea aria-label="网页批注" placeholder="添加批注…" value={comment} maxLength={2000} onChange={event => setComment(event.currentTarget.value)} />}
+        <div className="row">
+          <button type="button" onClick={() => void exportImage('copy')}><Icon name="copy" />复制图片</button>
+          <button type="button" onClick={() => void exportImage('save')}><Icon name="download" />保存 PNG</button>
+          {onAttach && <button type="button" className="primary" onClick={() => void attach()}><Icon name="chat" />添加到会话</button>}
+        </div>
+      </div>
+      <button type="button" className="plain-icon" title="关闭截图预览" aria-label="关闭截图预览" onClick={() => setCapture(undefined)}><Icon name="close" /></button>
+    </section>}
+    <div className="browser-viewport" ref={viewport.container} data-device={Boolean(preset) || undefined}>
+      {(bridge && target && !state.error) || (!bridge && html) ? <div ref={viewport.surface} className="browser-surface" style={preset ?
+        { width: preset[1] * viewport.fit, height: preset[2] * viewport.fit } : undefined}>
+        {!bridge && html && <iframe key={html.previewUrl + ':' + reload} title={'试玩与预览 · ' + html.filename} src={html.previewUrl}
+          sandbox="allow-scripts" referrerPolicy="no-referrer" style={preset ? { width: preset[1], height: preset[2], transform: `scale(${viewport.fit})` } : undefined} />}
+      </div> : <div className="html-browser-empty">
+        <Icon name="globe" />
+        {state.error ? <><strong>网页加载失败</strong><p>{state.error}</p><button type="button" onClick={() => action('reload')}>重试</button></>
+          : url ? <><strong>{url}</strong><p>网页内嵌浏览需要新版 Windows 客户端。</p><a href={url} className="button" target="_blank" rel="noopener noreferrer">在系统浏览器打开</a></>
+          : <span>输入网址，或选择 HTML 资源。</span>}
+      </div>}
+    </div>
   </section>;
 }

@@ -1,0 +1,284 @@
+const { randomUUID } = require('node:crypto');
+const { writeFile } = require('node:fs/promises');
+const { pickElement } = require('./browser-picker.cjs');
+
+const previewScheme = 'gamesparker-preview';
+const idPattern = '[\\da-f]{8}(?:-[\\da-f]{4}){3}-[\\da-f]{12}';
+const tabId = new RegExp('^' + idPattern + '$', 'i');
+const previewRoute = new RegExp(`^/api/projects/${idPattern}/(?:assets/${idPattern}/versions/${idPattern}/html-preview|conversations/${idPattern}/runs/${idPattern}/html-game)$`, 'i');
+const maxPngLength = 8 * 1024 * 1024;
+
+function browserUrl(value) {
+  if (typeof value !== 'string' || value.length > 8192) return undefined;
+  const url = URL.parse(value);
+  if (url && ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
+}
+
+function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset }) {
+  const { BrowserWindow, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, session, shell } = electron;
+  const appContents = window.webContents;
+  const browserSession = session.fromPartition('persist:gamesparker-browser-' + workspaceKey);
+  const pages = new Map();
+  const previews = new Map();
+  let active;
+  const pickerWorld = 1004;
+  const send = (id, event) => {
+    if (!appContents.isDestroyed()) appContents.send('desktop:browser-event', { id, ...event });
+  };
+
+  browserSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  browserSession.setPermissionCheckHandler(() => false);
+  browserSession.protocol.handle(previewScheme, async request => {
+    const document = previews.get(request.url);
+    if (!document || request.method !== 'GET') return new Response(null, { status: 404 });
+    try {
+      const response = await fetchAsset(new URL(document.previewUrl, workspace.origin).href);
+      const policy = response.headers.get('content-security-policy');
+      if (!response.ok || !policy?.startsWith('sandbox allow-scripts;') || !response.headers.get('content-type')?.startsWith('text/html')) {
+        return new Response(null, { status: response.ok ? 403 : response.status });
+      }
+      return new Response(response.body, { headers: {
+        'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': policy, 'Cache-Control': 'no-store',
+      } });
+    } catch { return new Response(null, { status: 502 }); }
+  });
+
+  function update(page) {
+    const { contents } = page;
+    if (contents.isDestroyed()) return;
+    const current = page.pending ?? contents.getURL();
+    const document = previews.get(current);
+    const target = document ? { kind: 'document', document } : browserUrl(current) ? { kind: 'url', url: current } : page.target;
+    send(page.id, { type: 'state', state: { target, title: document?.filename || contents.getTitle().slice(0, 240),
+      loading: contents.isLoadingMainFrame(), back: contents.navigationHistory.canGoBack(), forward: contents.navigationHistory.canGoForward(), error: page.error } });
+  }
+
+  function cancelPick(page) {
+    if (!page?.picking || page.contents.isDestroyed()) return;
+    void page.contents.executeJavaScriptInIsolatedWorld(pickerWorld, [{ code: 'globalThis.gameSparkerCancelPick?.()' }]).catch(() => {});
+  }
+
+  function createPage(id) {
+    const view = new WebContentsView({ webPreferences: { session: browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
+      webviewTag: false, disableDialogs: true } });
+    const contents = view.webContents;
+    view.setVisible(false);
+    window.contentView.addChildView(view);
+    const page = { id, view, contents, previewByPath: new Map(), picker: 0 };
+    pages.set(id, page);
+    const allowPage = url => Boolean(browserUrl(url) || [...page.previewByPath.values()].includes(url));
+    const limit = event => { if (event.isMainFrame !== false && !allowPage(event.url)) event.preventDefault(); };
+    contents.on('will-navigate', limit);
+    contents.on('will-redirect', limit);
+    contents.setWindowOpenHandler(({ url }) => {
+      const target = browserUrl(url);
+      if (target && active === page) send(page.id, { type: 'open', url: target });
+      return { action: 'deny' };
+    });
+    contents.on('did-start-navigation', details => {
+      if (!details.isMainFrame) return;
+      page.picker++;
+      page.picking = false;
+      page.error = undefined;
+      const next = browserUrl(details.url), document = previews.get(details.url);
+      page.pending = details.url;
+      if (document) page.target = { kind: 'document', document };
+      else if (next) page.target = { kind: 'url', url: next };
+      update(page);
+    });
+    contents.on('did-fail-load', (_event, code, detail, _url, mainFrame) => {
+      if (!mainFrame || code === -3) return;
+      page.error = detail || '网页加载失败。';
+      update(page);
+    });
+    contents.on('render-process-gone', () => { page.error = '网页已停止响应，请重新加载。'; update(page); });
+    for (const event of ['did-navigate', 'did-navigate-in-page']) contents.on(event, () => { page.pending = undefined; update(page); });
+    for (const event of ['did-stop-loading', 'page-title-updated']) contents.on(event, () => update(page));
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || active !== page) return;
+      const key = input.key.toLowerCase();
+      if (input.control && !input.shift && key === 'l') {
+        event.preventDefault(); appContents.focus(); send(id, { type: 'focus' });
+      } else if (input.control && key === 'r') {
+        event.preventDefault(); (input.shift ? contents.reloadIgnoringCache() : contents.reload());
+      } else if (input.alt && ['arrowleft', 'arrowright'].includes(key)) {
+        event.preventDefault(); move(page, key === 'arrowleft' ? 'back' : 'forward');
+      }
+    });
+    return page;
+  }
+
+  function move(page, action) {
+    const history = page.contents.navigationHistory;
+    if (action === 'back' && history.canGoBack()) history.goBack();
+    if (action === 'forward' && history.canGoForward()) history.goForward();
+  }
+
+  function close(id) {
+    const page = pages.get(id);
+    if (!page) return;
+    if (active === page) active = undefined;
+    pages.delete(id);
+    for (const url of page.previewByPath.values()) previews.delete(url);
+    if (page.devtools && !page.devtools.isDestroyed()) page.devtools.destroy();
+    if (!window.isDestroyed()) window.contentView.removeChildView(page.view);
+    if (!page.contents.isDestroyed()) page.contents.close();
+  }
+
+  function toggleDevTools(page) {
+    if (page.devtools && !page.devtools.isDestroyed()) { page.devtools.close(); return; }
+    const tools = new BrowserWindow({ parent: window, width: 990, height: 680, show: false, title: 'GameSparker · 开发者工具',
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    page.devtools = tools;
+    tools.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    tools.webContents.on('will-navigate', event => event.preventDefault());
+    tools.once('closed', () => { if (page.devtools === tools) page.devtools = undefined; });
+    page.contents.once('devtools-closed', () => { if (!tools.isDestroyed()) tools.destroy(); });
+    page.contents.setDevToolsWebContents(tools.webContents);
+    page.contents.openDevTools({ mode: 'detach', activate: false });
+    if (!app.commandLine.hasSwitch('headless')) tools.show();
+  }
+
+  function present(page, surface) {
+    if (!surface) {
+      if (active === page) { cancelPick(page); page.view.setVisible(false); active = undefined; }
+      return;
+    }
+    const { x, y, width, height } = surface.bounds ?? {};
+    if (![x, y, width, height].every(Number.isFinite)) return;
+    const [w, h] = window.getContentSize();
+    const zoom = appContents.getZoomFactor();
+    const left = Math.min(w, Math.max(0, Math.round(x * zoom)));
+    const top = Math.min(h, Math.max(0, Math.round(y * zoom)));
+    const bounds = { x: left, y: top, width: Math.min(w - left, Math.round(width * zoom)), height: Math.min(h - top, Math.round(height * zoom)) };
+    if (bounds.width < 1 || bounds.height < 1) { present(page, null); return; }
+    if (active && active !== page) present(active, null);
+    const device = surface.device;
+    const size = device && [device.width, device.height].every(value => Number.isInteger(value) && value >= 200 && value <= 5120) ? device : undefined;
+    const next = JSON.stringify([bounds, size]);
+    if (next !== page.layout) {
+      page.view.setBounds(bounds);
+      if (size) page.contents.enableDeviceEmulation({ screenPosition: 'desktop', viewSize: size,
+        scale: Math.min(bounds.width / size.width, bounds.height / size.height), deviceScaleFactor: 1 });
+      else if (page.device) page.contents.disableDeviceEmulation();
+      page.device = size;
+      page.layout = next;
+    }
+    active = page;
+    page.view.setVisible(true);
+  }
+
+  async function capture(page, element) {
+    if (active !== page) throw new Error('请在当前浏览器页截图。');
+    const url = page.contents.getURL();
+    let image = await page.contents.capturePage();
+    if (active !== page || url !== page.contents.getURL() || image.isEmpty()) throw new Error('当前网页没有可截取的画面。');
+    if (element) {
+      const size = image.getSize();
+      const scaleX = size.width / element.viewportWidth, scaleY = size.height / element.viewportHeight;
+      const x = Math.max(0, Math.floor(element.x * scaleX)), y = Math.max(0, Math.floor(element.y * scaleY));
+      const right = Math.min(size.width, Math.ceil((element.x + element.width) * scaleX));
+      const bottom = Math.min(size.height, Math.ceil((element.y + element.height) * scaleY));
+      if (!(right > x && bottom > y)) throw new Error('该元素不在当前可见区域。');
+      image = image.crop({ x, y, width: right - x, height: bottom - y });
+    }
+    const maximum = Math.max(image.getSize().width, image.getSize().height);
+    if (maximum > 3000) image = image.resize({ width: Math.round(image.getSize().width * 3000 / maximum) });
+    let png = image.toPNG();
+    while (png.length > maxPngLength - 4096 && image.getSize().width > 1) {
+      image = image.resize({ width: Math.max(1, Math.floor(image.getSize().width * .75)) });
+      png = image.toPNG();
+    }
+    const document = previews.get(url);
+    return { png: 'data:image/png;base64,' + png.toString('base64'), url: document?.filename ?? browserUrl(url) ?? '',
+      title: document?.filename || page.contents.getTitle().slice(0, 240), width: image.getSize().width, height: image.getSize().height,
+      element: element && { selector: element.selector, text: element.text, viewportWidth: element.viewportWidth, viewportHeight: element.viewportHeight } };
+  }
+
+  const handlers = {
+    navigate: async (id, target) => {
+      let url;
+      if (target?.kind === 'url') url = browserUrl(target.url);
+      else if (target?.kind !== 'document' || typeof target.document?.previewUrl !== 'string' ||
+        !previewRoute.test(target.document.previewUrl) || typeof target.document.filename !== 'string') throw new Error('网页地址或 HTML 资源无效。');
+      if (!url && target.kind !== 'document') throw new Error('请输入 HTTP 或 HTTPS 网址。');
+      const page = pages.get(id) ?? createPage(id);
+      cancelPick(page);
+      page.error = undefined;
+      page.target = target;
+      if (target.kind === 'document') {
+        const document = { previewUrl: target.document.previewUrl, filename: target.document.filename.slice(0, 255) };
+        url = page.previewByPath.get(document.previewUrl);
+        if (!url) {
+          url = previewScheme + '://document/' + randomUUID();
+          page.previewByPath.set(document.previewUrl, url);
+          previews.set(url, document);
+        }
+      }
+      page.pending = url;
+      const pending = page.contents.loadURL(url);
+      update(page);
+      void pending.catch(() => {});
+    },
+    surface: (id, surface) => { const page = pages.get(id); if (page) present(page, surface); },
+    close,
+    action: (id, action) => {
+      const page = pages.get(id);
+      if (!page) return;
+      const contents = page.contents;
+      if (action === 'back' || action === 'forward') move(page, action);
+      else if (action === 'reload') { page.error = undefined; contents.reload(); }
+      else if (action === 'stop') contents.stop();
+      else if (action === 'devtools' && active === page) toggleDevTools(page);
+      else if (action === 'external') {
+        const url = browserUrl(contents.getURL());
+        if (url) return shell.openExternal(url);
+      } else if (action === 'cancel-pick') cancelPick(page);
+    },
+    capture: (id) => {
+      const page = pages.get(id);
+      if (!page) throw new Error('网页尚未打开。');
+      return capture(page);
+    },
+    pick: async (id) => {
+      const page = pages.get(id);
+      if (!page || active !== page) return null;
+      const epoch = ++page.picker;
+      page.picking = true;
+      try {
+        page.contents.focus();
+        const selected = await page.contents.executeJavaScriptInIsolatedWorld(pickerWorld, [{ code: '(' + pickElement.toString() + ')()' }]);
+        if (!selected || active !== page || page.picker !== epoch) return null;
+        return await capture(page, selected);
+      } finally { if (page.picker === epoch) page.picking = false; }
+    },
+    export: async (_id, action, data) => {
+      if (!['copy', 'save'].includes(action) || typeof data !== 'string' || data.length > Math.ceil(maxPngLength * 4 / 3) + 64 ||
+          !data.startsWith('data:image/png;base64,')) throw new Error('截图格式无效。');
+      const image = nativeImage.createFromDataURL(data);
+      if (image.isEmpty()) throw new Error('截图为空。');
+      if (action === 'copy') { clipboard.writeImage(image); return true; }
+      const output = await dialog.showSaveDialog(window, { title: '保存网页截图', defaultPath: app.getPath('downloads') + '/网页截图.png',
+        filters: [{ name: 'PNG 图片', extensions: ['png'] }] });
+      if (output.canceled || !output.filePath) return false;
+      await writeFile(output.filePath, image.toPNG());
+      return true;
+    },
+  };
+  for (const [key, handler] of Object.entries(handlers)) {
+    ipcMain.handle('desktop:browser:' + key, (event, id, ...args) => {
+      if (!fromWorkspace(event) || typeof id !== 'string' || !tabId.test(id)) throw new Error('浏览器页不可用。');
+      return handler(id, ...args);
+    });
+  }
+  const clear = () => { for (const id of pages.keys()) close(id); };
+  appContents.on('did-start-navigation', event => { if (event.isMainFrame && !event.isSameDocument) clear(); });
+  appContents.on('render-process-gone', clear);
+  window.once('closed', () => {
+    clear();
+    browserSession.protocol.unhandle(previewScheme);
+    for (const key of Object.keys(handlers)) ipcMain.removeHandler('desktop:browser:' + key);
+  });
+}
+
+module.exports = { registerBrowserTabs, browserUrl, previewScheme, previewRoute };
