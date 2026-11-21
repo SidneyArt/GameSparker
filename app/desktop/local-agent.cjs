@@ -1,11 +1,13 @@
-const { spawn } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 const { createHash, randomUUID } = require('node:crypto');
 const { once } = require('node:events');
+const { stat } = require('node:fs/promises');
 const { hostname } = require('node:os');
-const { join } = require('node:path');
+const { isAbsolute, join } = require('node:path');
 const { createInterface } = require('node:readline');
 const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
+const { promisify } = require('node:util');
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const maxFrame = 64 * 1024 ** 2;
@@ -17,6 +19,25 @@ const settingsPaths = new Map([
 const runners = new Set(['pi', 'pi-local', 'codex', 'claude', 'opencode', 'deepseek-harness']);
 const modes = new Set(['default', 'auto-review', 'full-access']);
 
+async function desktopCodexBin() {
+  const override = process.env.GAMESPARKER_CODEX_BIN;
+  if (override || process.platform !== 'win32') return override;
+  const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const command = `
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+Get-AppxPackage -Name 'OpenAI.Codex' | Where-Object PackageFamilyName -eq 'OpenAI.Codex_2p2nqsd0c76g0' |
+  Sort-Object Version -Descending | Select-Object -First 1 -ExpandProperty InstallLocation
+`;
+  try {
+    const { stdout } = await promisify(execFile)(powershell, ['-NoProfile', '-NonInteractive', '-Command', command],
+      { encoding: 'utf8', windowsHide: true, timeout: 4000 });
+    const location = stdout.trim();
+    if (!isAbsolute(location)) return undefined;
+    const executable = join(location, 'app', 'resources', 'codex.exe');
+    if ((await stat(executable)).isFile()) return executable;
+  } catch { /* Fall back to the CLI on PATH when the desktop package is unavailable. */ }
+}
+
 function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, request, directoryFor, writeAsset }) {
   const root = app.isPackaged ? join(process.resourcesPath, 'agent-runtime') : join(__dirname, '..');
   const modules = Object.fromEntries(['remote-agent-transport', 'agent-host', 'config'].map(name =>
@@ -24,20 +45,24 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
   const dataDir = join(app.getPath('userData'), 'local-agent');
   const jobs = new Map();
   let connection;
+  let codexBin;
+  const resolveCodexBin = () => codexBin ??= desktopCodexBin();
 
-  function launch() {
+  function launch(executable) {
     return spawn(process.execPath, [join(root, 'server', 'remote-agent-worker.ts')], {
       windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], cwd: root,
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', GAMESPARKER_DESKTOP_AGENT: 'true', GAMESPARKER_TRIAL_SECRET: undefined,
-        GAMESPARKER_DATA_DIR: dataDir, DATABASE_URL: 'postgres://unused.invalid/desktop_agent' },
+        GAMESPARKER_DATA_DIR: dataDir, GAMESPARKER_CODEX_BIN: executable, DATABASE_URL: 'postgres://unused.invalid/desktop_agent' },
     });
   }
 
   async function local() {
     if (connection && !connection.closed) return connection;
-    const [{ connectAgentProcess }, { AppError }] = await Promise.all([import(modules['remote-agent-transport']), import(modules.config)]);
+    const [{ connectAgentProcess }, { AppError }, executable] = await Promise.all([
+      import(modules['remote-agent-transport']), import(modules.config), resolveCodexBin(),
+    ]);
     if (connection && !connection.closed) return connection;
-    connection = connectAgentProcess(launch(), () => { connection = undefined; },
+    connection = connectAgentProcess(launch(executable), () => { connection = undefined; },
       () => new AppError(503, '本机 Agent 未响应。请检查桌面客户端和本机智能体的安装。'), '无法启动本机 Agent。');
     return connection;
   }
@@ -131,10 +156,11 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
     const url = new URL('/api/projects/' + projectId + '/desktop-agent/' + runId, workspace.origin).href;
     const opening = setTimeout(() => controller.abort(), 15_000);
     try {
+      const executable = await resolveCodexBin();
       const response = await request(url, { headers, signal });
       if (!response.ok || !response.body) throw new Error((await response.json().catch(() => null))?.error || '工作区无法连接本机 Agent。');
       clearTimeout(opening);
-      const worker = launch();
+      const worker = launch(executable);
       worker.stderr.resume();
       worker.on('error', () => controller.abort());
       worker.stdin.on('error', () => controller.abort());
