@@ -26,7 +26,8 @@ export const maxMarkdownBytes = 2 * 1024 ** 2;
 export const maxHtmlBytes = 4 * 1024 ** 2;
 export const maxMarkdownQuoteChars = 6_000;
 export const maxSearchImageBytes = 4 * 1024 ** 2;
-export const hasMinimumClipDuration = (start: number, end: number) => end - start + 1e-7 >= .05;
+export const minimumClipSeconds = .05;
+export const hasMinimumClipDuration = (start: number, end: number) => end - start + 1e-7 >= minimumClipSeconds;
 export type SemanticKind = 'all' | MediaKind;
 export interface SemanticResult {
   hits: { assetId: string; versionId: string; score: number }[];
