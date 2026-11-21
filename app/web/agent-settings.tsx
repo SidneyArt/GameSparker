@@ -94,7 +94,7 @@ export function HostModelSettings({ hostId, section, onChanged }: {
         {key === 'semantic' ? <SemanticConnection endpoint={endpoint} onChanged={changed} />
           : key === 'vision' || key === 'image' ? <MediaConnection endpoint={endpoint} kind={key} onChanged={changed} />
           : key === 'codex' ? <CodexLogin endpoint={endpoint} onChanged={changed} /> : catalog &&
-          <BuiltinModelCatalog catalog={catalog} endpoint={endpoint} effortNames={effortNames} onSaved={next => {
+          <BuiltinModelCatalog catalog={catalog} endpoint={endpoint} onSaved={next => {
             setCatalog(next); changed();
           }} />}
       </div>}

@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import type { BuiltinEffort, ReasoningProtocol } from '../shared/contracts.ts';
+import type { ReasoningLevel } from '../shared/contracts.ts';
+import type { LevelMapping, ProviderApi, ProviderRetry } from '../shared/builtin-models.ts';
 
 const url = z.url({ protocol: /^https?$/ });
 const modelName = z.string().trim().min(1).max(240).optional();
@@ -49,7 +50,8 @@ const envSchema = z.object({
 export interface ModelConfig {
   url: string; model: string; key?: string; context: number; maxReferences?: number;
   maxTokens?: number; input?: ('text' | 'image')[];
-  protocol?: ReasoningProtocol; effort?: BuiltinEffort;
+  api?: ProviderApi; retry?: ProviderRetry; levels?: LevelMapping[];
+  defaultLevel?: ReasoningLevel;
 }
 
 export function readConfig(env: NodeJS.ProcessEnv) {

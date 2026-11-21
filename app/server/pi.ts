@@ -2,7 +2,11 @@ import { join } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, defineTool, parseSessionEntries } from '@earendil-works/pi-coding-agent';
-import type { WorkspaceAction } from '../shared/contracts.ts';
+import type { ReasoningLevel, WorkspaceAction } from '../shared/contracts.ts';
+import { defaultApi, modelDefaultLevel, modelLevels } from '../shared/builtin-models.ts';
+import { AppError } from './config.ts';
+import { providerBaseUrl } from './model.ts';
+import { retryProviderStream } from './provider-retry.ts';
 import { TurnMeasurements } from './agent-metrics.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
 import type { AgentStage } from './agent-stage.ts';
@@ -41,25 +45,35 @@ export function forkPiTranscript(transcript: string, leaf: string, cwd: string) 
 }
 
 export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'directory' | 'images' | 'validation' | 'candidate'>, prompt: string, signal: AbortSignal, sink: TurnSink,
-  tools: ReturnType<typeof workspaceTools>, instructions: string, transcript: string | null, charge?: ChargeModel) {
+  tools: ReturnType<typeof workspaceTools>, instructions: string, transcript: string | null, charge?: ChargeModel, selected?: ReasoningLevel | null) {
   const journal = join(stage.directory, 'pi-session.jsonl');
   const singleImage = config.maxReferences === 1;
-  const protocol = config.protocol ?? 'default';
-  const effort = config.effort ?? 'off';
+  const api = config.api ?? defaultApi;
+  const levels = modelLevels(config);
+  const mapping = levels.find(row => row.level === (selected ?? modelDefaultLevel(config)));
+  if (selected && !mapping) throw new AppError(400, '所选模型不支持该推理档位。');
+  const effort = mapping?.level ?? 'off';
+  const maxTokensField = new URL(config.url).hostname === 'api.openai.com' ? 'max_completion_tokens' : 'max_tokens';
+  const thinkingLevelMap = Object.fromEntries(levels.map(row => [row.level, row.value]));
+  // Pi treats null as an unavailable level. A configured off must still be selectable.
+  if (mapping?.level === 'off' && mapping.value === null) delete thinkingLevelMap.off;
   if (transcript) await writeFile(journal, singleImage ? withoutImageHistory(transcript) : transcript, { mode: 0o600 });
   const agentDir = join(stage.directory, '.pi');
-  const provider = 'gamesparker-qwen';
+  const provider = 'gamesparker';
   // Pi provider config values support interpolation. Credentials from settings are literal.
   const providerKey = (config.key || 'local-inference').replaceAll('$', () => '$$').replace(/^!/, () => '$!');
   const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, 'auth.json'), modelsPath: null,
     modelsStorePath: join(agentDir, 'models-cache.json'), refreshOnCreate: false });
   modelRuntime.registerProvider(provider, {
-    baseUrl: config.url, api: 'openai-completions', apiKey: providerKey,
+    baseUrl: providerBaseUrl(config), api, apiKey: providerKey,
     models: [{
-      id: config.model, name: config.model, input: config.input ?? ['text', 'image'], reasoning: protocol !== 'default',
+      id: config.model, name: config.model, input: config.input ?? ['text', 'image'], reasoning: Boolean(mapping),
+      thinkingLevelMap,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, maxTokens: config.maxTokens ?? Math.min(4096, Math.floor(config.context / 4)),
-      contextWindow: config.context, compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false,
-        thinkingFormat: 'openai', maxTokensField: 'max_tokens' },
+      contextWindow: config.context,
+      ...(api === defaultApi ? { compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: true,
+        thinkingFormat: 'openai' as const, maxTokensField } }
+        : api === 'anthropic-messages' && mapping ? { compat: { forceAdaptiveThinking: true } } : {}),
     }],
   });
   const model = modelRuntime.getModel(provider, config.model);
@@ -67,7 +81,7 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
   const settings = SettingsManager.inMemory({
     compaction: { enabled: !charge, reserveTokens: Math.min(4096, Math.floor(config.context / 4)),
       keepRecentTokens: Math.floor(config.context / 3) },
-    ...(charge ? { retry: { enabled: false } } : {}),
+    retry: { enabled: false },
   });
   const resourceLoader = new DefaultResourceLoader({
     cwd: stage.directory, agentDir, settingsManager: settings,
@@ -77,7 +91,7 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
   });
   await resourceLoader.reload();
   const { session } = await createAgentSession({
-    cwd: stage.directory, agentDir, modelRuntime, model, thinkingLevel: protocol === 'default' ? 'off' : effort,
+    cwd: stage.directory, agentDir, modelRuntime, model, thinkingLevel: effort,
     sessionManager: SessionManager.open(journal, stage.directory, stage.directory), settingsManager: settings,
     resourceLoader, noTools: 'builtin', customTools: tools.map(tool => defineTool({
       name: tool.name, label: tool.label, description: tool.description, parameters: tool.schema,
@@ -89,30 +103,29 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
     })),
   });
   let limitError: unknown;
-  if (charge || singleImage || config.maxTokens || protocol !== 'default') {
-    const stream = session.agent.streamFunction;
-    session.agent.streamFunction = async (model, context, options) => {
-      signal.throwIfAborted();
-      try { await charge?.('pi'); }
-      catch (error) { limitError = error; throw error; }
-      return stream(model, context, {
-        ...options,
-        ...(charge ? { maxRetries: 0 } : {}),
-        async onPayload(payload, activeModel) {
-          const request = await options?.onPayload?.(payload, activeModel) ?? payload;
-          const body = { ...(request as Record<string, unknown>) };
-          // The local vLLM server also limits output to the room in its context window.
-          if (singleImage || config.maxTokens) body.max_tokens = Math.min(options?.maxTokens ?? activeModel.maxTokens, activeModel.maxTokens);
-          if (protocol === 'openai') body.reasoning_effort = effort === 'off' ? 'none' : effort;
-          if (protocol === 'vllm') {
-            body.chat_template_kwargs = { enable_thinking: effort !== 'off' };
-            if (effort !== 'off') body.thinking_token_budget = { low: 256, medium: 768, high: 1536 }[effort];
-          }
-          return body;
-        },
-      });
-    };
-  }
+  const stream = session.agent.streamFunction;
+  session.agent.streamFunction = async (model, context, options) => {
+    signal.throwIfAborted();
+    try { await charge?.('pi'); }
+    catch (error) { limitError = error; throw error; }
+    const start = () => stream(model, context, {
+      ...options, maxRetries: 0,
+      async onPayload(payload, activeModel) {
+        const request = await options?.onPayload?.(payload, activeModel) ?? payload;
+        const body = { ...(request as Record<string, unknown>) };
+        if (api === defaultApi && (singleImage || config.maxTokens)) {
+          body[maxTokensField] = Math.min(options?.maxTokens ?? activeModel.maxTokens, activeModel.maxTokens);
+        }
+        if (api === 'openai-responses' && effort === 'off' && mapping?.value === null) delete body.reasoning;
+        if (api === 'google-generative-ai') {
+          const params = body.config as Record<string, unknown> | undefined;
+          body.config = { ...params, httpOptions: { ...(params?.httpOptions as object), retryOptions: { attempts: 1 } } };
+        }
+        return body;
+      },
+    });
+    return charge ? start() : retryProviderStream(start, model, config.retry, signal);
+  };
   const abort = () => { void session.abort().catch(() => {}); };
   signal.addEventListener('abort', abort, { once: true });
   const measurements = new TurnMeasurements();
@@ -154,7 +167,7 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
       signal.throwIfAborted();
     }
     const last = session.messages.at(-1);
-    if (last?.role === 'assistant' && last.stopReason === 'error') throw new Error(last.errorMessage ?? 'Qwen did not complete the request.');
+    if (last?.role === 'assistant' && last.stopReason === 'error') throw new Error(last.errorMessage ?? '模型未能完成请求。');
     const candidate = await stage.candidate();
     if (candidate) sink.text('\n\n' + candidate.checks.join(' · ') + '。可以保存候选图。');
     const updated = await readFile(journal, 'utf8');

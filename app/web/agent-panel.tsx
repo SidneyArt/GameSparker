@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { iconTemplate, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectUsesVersions } from '../shared/contracts.ts';
-import type { AgentProgress, AgentRun, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, ImageTask, MarkdownQuote, Project, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
+import type { AgentProgress, AgentRun, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
 import { AttachmentChip, encodeAttachment, isAttachmentImage } from './agent-attachment.tsx';
 import type { DraftAttachment } from './agent-attachment.tsx';
@@ -113,6 +113,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const [conversation, setConversation] = useState<Conversation>();
   const [runner, setRunner] = useState(defaultRunner);
   const [builtinModel, setBuiltinModel] = useState<string | null>(null);
+  const [builtinLevel, setBuiltinLevel] = useState<ReasoningLevel | null>(null);
   const [codexModel, setCodexModel] = useState<string | null>(null);
   const [codexPreferences, setCodexPreferences] = useState<CodexPreferences | null>(null);
   const [draft, setDraft] = useState('');
@@ -319,6 +320,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       const first = list.find(item => !item.archived);
       if (first) {
         setConversation(first); setRunner(first.runner); setBuiltinModel(first.builtinModel ?? null); setCodexModel(first.codexModel ?? null);
+        setBuiltinLevel(first.builtinLevel ?? null);
         setCodexPreferences(first.codexPreferences ?? null); setDraft(first.draft);
       }
     }).catch(cause => { if (live) setError(describeError(cause)); })
@@ -379,6 +381,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       cancelRunJump(); runHighlight.current?.cancel();
       atLatest.current = true; setJumpVisible(false);
       setRunner(item.runner); setBuiltinModel(item.builtinModel ?? null); setCodexModel(item.codexModel ?? null); setCodexPreferences(item.codexPreferences ?? null);
+      setBuiltinLevel(item.builtinLevel ?? null);
       setRuns([]);
       setEditing(undefined);
       if (!keepDraft) { setDraft(item.draft); setImageTask(null); setCandidateDraft(undefined); setAttachments([]); setQuotes([]); }
@@ -398,7 +401,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     finally { setArchiving(undefined); }
   }
   async function create(keepDraft = false) {
-    const item = await api<Conversation>(endpoint + '/conversations', json('POST', { runner, codexModel, codexPreferences, builtinModel: selectedBuiltinId ?? null }));
+    const item = await api<Conversation>(endpoint + '/conversations', json('POST', { runner, codexModel, codexPreferences, builtinModel: selectedBuiltinId ?? null, builtinLevel }));
     setConversations(rows => [item, ...rows]); select(item, keepDraft); return item;
   }
   async function createNew() {
@@ -420,15 +423,17 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
-  async function switchRunner(next: Runner, model = codexModel, preferences = codexPreferences, builtin = selectedBuiltinId ?? null) {
-    if (!conversation) { setRunner(next); setBuiltinModel(builtin); setCodexModel(model); setCodexPreferences(preferences); return; }
+  async function switchRunner(next: Runner, model = codexModel, preferences = codexPreferences, builtin = selectedBuiltinId ?? null,
+    level = builtin === selectedBuiltinId ? builtinLevel : null) {
+    if (!conversation) { setRunner(next); setBuiltinModel(builtin); setBuiltinLevel(level); setCodexModel(model); setCodexPreferences(preferences); return; }
     setBusy(true); setError('');
     try {
-      const updated = await api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', { runner: next, builtinModel: builtin, codexModel: model, codexPreferences: preferences }));
+      const updated = await api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', { runner: next, builtinModel: builtin, builtinLevel: level, codexModel: model, codexPreferences: preferences }));
       setConversation(updated);
       setConversations(items => items.map(item => item.id === updated.id ? updated : item));
       setRunner(next);
       setBuiltinModel(updated.builtinModel ?? null);
+      setBuiltinLevel(updated.builtinLevel ?? null);
       setCodexModel(updated.codexModel ?? null);
       setCodexPreferences(updated.codexPreferences ?? null);
     } catch (cause) { setError(describeError(cause)); }
@@ -844,11 +849,18 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
                 ...(speed && speed !== 'default' && !codexTiers.some(tier => tier.id === speed) ? [{ value: speed, label: speedNames[speed] ?? speed, detail: '当前不可用', disabled: true }] : []),
                 ...codexTiers.map(tier => ({ value: tier.id, label: speedNames[tier.id] ?? tier.name })),
               ]} onPick={option => void switchRunner('codex', codexModel, { effort: effort || null, serviceTier: option || null })} />
-            </> : <ComposerMenu label="模型" icon="chip" emphasis value={selectedBuiltinId} disabled={selectionDisabled || !caps}
+            </> : <><ComposerMenu label="模型" icon="chip" emphasis value={selectedBuiltinId} disabled={selectionDisabled || !caps}
               items={[
                 ...(selectedBuiltinId && !selectedBuiltin ? [{ value: selectedBuiltinId, label: '模型不可用', disabled: true }] : []),
                 ...models.map(model => ({ value: model.id, label: model.name, detail: model.providerName, disabled: !model.available })),
-              ]} onPick={id => void switchRunner(id === 'pi-local' ? 'pi-local' : 'pi', codexModel, codexPreferences, id)} />}
+              ]} onPick={id => void switchRunner(id === 'pi-local' ? 'pi-local' : 'pi', codexModel, codexPreferences, id)} />
+              {(Boolean(selectedBuiltin?.levels?.length) || Boolean(builtinLevel)) && <ComposerMenu label="推理等级" icon="layers" compact
+                value={builtinLevel ?? ''} disabled={selectionDisabled || !selectedBuiltin} items={[
+                  { value: '', label: '默认', detail: selectedBuiltin?.defaultLevel ? effortNames[selectedBuiltin.defaultLevel] : '跟随模型服务' },
+                  ...(builtinLevel && !selectedBuiltin?.levels?.includes(builtinLevel) ? [{ value: builtinLevel, label: effortNames[builtinLevel], detail: '当前不可用', disabled: true }] : []),
+                  ...(selectedBuiltin?.levels ?? []).map(level => ({ value: level, label: effortNames[level], detail: level })),
+                ]} onPick={value => void switchRunner(runner, codexModel, codexPreferences, selectedBuiltinId, value as ReasoningLevel || null)} />}
+            </>}
           </>}
         </div>
           {activeId ? <button className="agent-send agent-stop" aria-label="停止" title="停止任务" onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeId}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}><Icon name="square" /></button>

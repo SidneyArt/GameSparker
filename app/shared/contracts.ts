@@ -1,16 +1,18 @@
+import type { LevelMapping, ProviderApi, ProviderRetry } from './builtin-models.ts';
+
 export type Runner = 'pi' | 'pi-local' | 'codex';
 export type BuiltinRunner = Exclude<Runner, 'codex'>;
-export const reasoningProtocols = ['default', 'openai', 'vllm'] as const;
-export const builtinEfforts = ['off', 'low', 'medium', 'high'] as const;
-export type ReasoningProtocol = typeof reasoningProtocols[number];
-export type BuiltinEffort = typeof builtinEfforts[number];
+export const reasoningLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type ReasoningLevel = typeof reasoningLevels[number];
 
 export interface AgentConnectionInput {
   url: string;
   model: string;
   context: number;
-  protocol: ReasoningProtocol;
-  effort: BuiltinEffort;
+  api?: ProviderApi;
+  retry?: ProviderRetry;
+  levels?: LevelMapping[];
+  defaultLevel?: ReasoningLevel;
   key?: string | null;
 }
 export interface AgentConnection extends Omit<AgentConnectionInput, 'key'> { hasKey: boolean; custom: boolean }
@@ -72,6 +74,8 @@ export interface BuiltinModelChoice {
   available: boolean;
   maxReferences?: number;
   input?: ('text' | 'image')[];
+  levels?: ReasoningLevel[];
+  defaultLevel?: ReasoningLevel;
 }
 
 export interface Capabilities {
@@ -271,6 +275,7 @@ export interface Conversation {
   title: string;
   runner: Runner;
   builtinModel?: string | null;
+  builtinLevel?: ReasoningLevel | null;
   codexModel?: string | null;
   codexPreferences?: CodexPreferences | null;
   draft: string;
@@ -322,6 +327,7 @@ export interface AgentRun {
   conversationId: string;
   runner: Runner;
   builtinModel?: string | null;
+  builtinLevel?: ReasoningLevel | null;
   status: JobStatus;
   prompt: string;
   references: ReferenceSnapshot[];

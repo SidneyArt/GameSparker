@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
-import type { AgentModel, BuiltinModelChoice, BuiltinRunner, Capabilities, ProjectLocation, Runner } from '../shared/contracts.ts';
+import { reasoningLevels } from '../shared/contracts.ts';
+import type { AgentModel, BuiltinModelChoice, BuiltinRunner, Capabilities, ProjectLocation, ReasoningLevel, Runner } from '../shared/contracts.ts';
+import { defaultApi, modelDefaultLevel, modelLevels } from '../shared/builtin-models.ts';
 import { AppError } from './config.ts';
 import type { Config } from './config.ts';
 import { connectionRevision, type AgentSettings } from './agent-settings.ts';
-import { listModels } from './model.ts';
+import { listModels, ModelListingUnsupported } from './model.ts';
 
 export interface RemoteModel {
   id?: string;
@@ -12,6 +14,8 @@ export interface RemoteModel {
   available: boolean;
   maxReferences?: number;
   input?: ('text' | 'image')[];
+  levels?: ReasoningLevel[];
+  defaultLevel?: ReasoningLevel;
 }
 
 export interface RemoteAgentDescription {
@@ -44,16 +48,18 @@ export function remoteAgentDestination(config: Config, location: ProjectLocation
 export async function describeBuiltinModels(settings: AgentSettings) {
   const primary = settings.builtinDefault('pi');
   const local = settings.builtinDefault('pi-local');
-  const endpoints = new Map<string, Promise<Set<string>>>();
+  const endpoints = new Map<string, Promise<Set<string> | null>>();
   const builtinModels = await Promise.all(settings.builtinModels().map(async ({ id, name, providerName, config }) => {
-    const endpoint = JSON.stringify([config.url, config.key]);
+    const endpoint = JSON.stringify([config.url, config.key, config.api ?? defaultApi]);
     let probe = endpoints.get(endpoint);
     if (!probe) {
-      probe = listModels(config).then(ids => new Set(ids), () => new Set<string>());
+      probe = listModels(config).then(ids => new Set(ids), cause => cause instanceof ModelListingUnsupported ? null : new Set<string>());
       endpoints.set(endpoint, probe);
     }
-    return { id, name, providerName, model: config.model, revision: connectionRevision(config),
-      maxReferences: config.maxReferences, input: config.input, available: (await probe).has(config.model) };
+    const levels = reasoningLevels.filter(level => modelLevels(config).some(row => row.level === level));
+    const defaultLevel = modelDefaultLevel(config);
+    return { id, name, providerName, model: config.model, revision: connectionRevision(config), levels, defaultLevel,
+      maxReferences: config.maxReferences, input: config.input, available: (await probe)?.has(config.model) ?? true };
   }));
   return { builtinModels, pi: builtinModels.find(model => model.id === primary) ?? null,
     'pi-local': builtinModels.find(model => model.id === local) ?? null };
