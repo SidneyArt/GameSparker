@@ -80,6 +80,12 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: 12px; }
 .connection-status i[data-ready='false'] { background: #efad87; }
 .connection-status small { display: block; }
 .splash { min-height: 100dvh; display: grid; align-content: center; justify-items: center; gap: 14px; }
+.sample-setup-notice {
+  position: fixed; right: 12px; bottom: 38px; z-index: 8; display: flex; align-items: center; gap: 10px;
+  max-width: min(420px, calc(100% - 24px)); padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); box-shadow: 0 3px 12px #0003;
+}
+.sample-setup-notice small { display: block; overflow-wrap: anywhere; }
 .trial-entry { background: #202124; padding: 22px; }
 .trial-card {
   display: grid; justify-items: start; width: min(100%, 445px); gap: 11px; padding: clamp(20px, 5vw, 38px);

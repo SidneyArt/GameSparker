@@ -96,6 +96,19 @@ async function responseBytes(response, limit = maximum) {
   return Buffer.concat(chunks);
 }
 
+async function writeLocalAsset(target, bytes, previousHash) {
+  const temp = target + '.gamesparker-' + randomUUID();
+  try {
+    await writeFile(temp, bytes, { flag: 'wx' });
+    if (previousHash) {
+      if (hash(await readRegular(target)) !== previousHash) throw new Error('本机文件在同步过程中有修改。');
+      await rename(temp, target);
+    } else {
+      await copyFile(temp, target, constants.COPYFILE_EXCL);
+    }
+  } finally { await unlink(temp).catch(() => {}); }
+}
+
 class VersionFolders {
   constructor(databaseFile, remoteOperation = sshOperation) {
     this.file = databaseFile;
@@ -149,6 +162,16 @@ class VersionFolders {
     });
   }
 
+  bindSample(projectId, location, baseline, recoveringId) {
+    return this.change(links => {
+      const previous = [...links.values()].find(item => item.projectId === projectId && item.host);
+      if (previous && previous.id !== recoveringId) return previous;
+      const link = { id: 'sample-' + projectId, projectId, name: '示例工程目录', remote: '', ...location, baseline };
+      links.set(link.id, link);
+      return link;
+    });
+  }
+
   async withManagedLink(projectId, operation) {
     const link = this.managedLink(projectId);
     if (!link) throw new Error('请先连接此工程目录。');
@@ -197,7 +220,7 @@ class VersionFolders {
     for (const item of this.links.values()) {
       const coversFolder = !item.remote || item.remote === folder || folder.startsWith(item.remote + '/');
       if (item.host?.kind !== 'ssh' && item.projectId === projectId && coversFolder
-        && (!link || item.remote.length > link.remote.length)) link = item;
+        && (!link || item.remote.length > link.remote.length || (item.remote === link.remote && item.host && !link.host))) link = item;
     }
     if (!link) return { status: 'unlinked' };
     const parts = (link.remote ? folder.slice(link.remote.length + 1) : folder).split('/').filter(Boolean);
@@ -269,16 +292,7 @@ class VersionFolders {
       directory: link.directory, relative, sha256, previousSha256: prior?.sha256, bytes,
     });
     const target = await localPath(link.directory, relative, true);
-    const temp = target + '.gamesparker-' + randomUUID();
-    try {
-      await writeFile(temp, bytes, { flag: 'wx' });
-      if (prior?.sha256) {
-        if (hash(await readRegular(target)) !== prior.sha256) throw new Error('本机文件在同步过程中有修改。');
-        await rename(temp, target);
-      } else {
-        await copyFile(temp, target, constants.COPYFILE_EXCL);
-      }
-    } finally { await unlink(temp).catch(() => {}); }
+    await writeLocalAsset(target, bytes, prior?.sha256);
   }
 
   async finish(id, baseline) {
@@ -299,4 +313,4 @@ class VersionFolders {
   }
 }
 
-module.exports = { VersionFolders, invalidPathPart, localDirectory, responseBytes, within };
+module.exports = { VersionFolders, checkRelative, invalidPathPart, localDirectory, localPath, responseBytes, within, writeLocalAsset };

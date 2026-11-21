@@ -768,7 +768,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           </div>}
         </ToolPopover>
         {settings && <button className="plain-icon" aria-label="模型设置" title="模型设置" aria-haspopup="dialog" onClick={settings}><Icon name="settings" /></button>}
-        {manageHosts && <button className="plain-icon" aria-label="主机管理" title="主机管理" aria-haspopup="dialog" onClick={manageHosts}><Icon name="monitor" /></button>}
+        {manageHosts && <button className="plain-icon" aria-label="主机管理" title="主机管理" aria-haspopup="dialog" onClick={manageHosts}><Icon name="hosts" /></button>}
         <button className="account-avatar" aria-label="项目与成员" title="项目与成员" onClick={() => newDialog('projects')}>{project.role === 'reviewer' ? '评' : trial ? '访' : '管'}</button>
       </div>
     </aside>
@@ -1020,7 +1020,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     <button className="workspace-backdrop" aria-label="关闭浮动面板" data-visible={showBackdrop} inert={!showBackdrop}
       onClick={() => { setAgentDrawer(false); setDirectoryDrawer(false); setDetailsDrawer(false); }} />
     <footer className="statusbar">{trial ? <TrialFooter trial={trial} projectId={project.id} /> : <>
-      <span>私有工作区</span><span className="edge">{fileSize(gallery.quota.used)} / {fileSize(gallery.quota.limit)}</span>
+      <span title={`工作区服务 ${location.origin}`}>私有工作区</span>
+      {project.role === 'owner' && <span className="truncate" title={project.location?.directory}>
+        {project.location?.host.kind === 'ssh' ? `SSH · ${project.location.host.destination}` : project.location ? '本机目录' : '未绑定目录'}
+      </span>}
+      <span className="edge">{fileSize(gallery.quota.used)} / {fileSize(gallery.quota.limit)}</span>
       <button onClick={help}>首次设置与帮助</button>
     </>}</footer>
     {isLibrary && assetMenu && <AssetContextMenu request={assetMenu} items={assetMenuItems(assetMenu.target)}
