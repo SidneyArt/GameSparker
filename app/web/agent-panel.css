@@ -1,5 +1,5 @@
 .agent-session-heading { border-bottom: 1px solid var(--line); }
-.agent-conversation { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
+.agent-conversation { --message-rail-width: 49px; position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
 .agent-welcome {
   position: absolute;
   inset: 0;
@@ -15,9 +15,10 @@
 .agent-welcome .brand strong { font-size: clamp(22px, 9cqi, 30px); font-weight: 650; line-height: 1.15; }
 @media (prefers-reduced-motion: reduce) { .agent-welcome { transition: none; } }
 .agent-conversation .messages { padding: 16px clamp(12px, 4.2cqi, 22px) 20px; overscroll-behavior: contain; }
-.agent-conversation[data-message-rail] .messages { padding-inline-start: calc(clamp(12px, 4.2cqi, 22px) + 16px); }
+.agent-conversation[data-message-rail] .messages { padding-inline-start: calc(var(--message-rail-width) + 6px); }
 .agent-message-rail {
-  position: absolute; inset: 0 auto 0 0; z-index: 1; display: flex; align-items: center; width: 27px; pointer-events: none;
+  position: absolute; inset: 0 auto 0 0; z-index: 1; display: flex; align-items: center;
+  width: var(--message-rail-width); pointer-events: none;
 }
 .agent-message-ticks {
   display: flex; flex-direction: column; align-items: stretch; width: 100%; max-height: 100%; padding-block: 11px;
@@ -28,17 +29,18 @@
   border: 0; border-radius: 0; background: transparent; color: var(--muted);
 }
 .agent-message-ticks button span {
-  flex: none; width: 20px; height: 2px; border-radius: 99px; background: currentColor; opacity: var(--tick-opacity, .4);
-  transform: scaleX(var(--tick-scale, .45)); transform-origin: left;
+  flex: none; width: 39px; height: 2px; border-radius: 99px; background: currentColor; opacity: var(--tick-opacity, .4);
+  transform: scaleX(var(--tick-scale, calc(9 / 39))); transform-origin: left;
   transition: transform 140ms ease-out, opacity 140ms ease-out;
 }
+.workspace .agent-message-ticks button[data-preview] { color: var(--text); }
 .agent-message-ticks button[aria-current] span {
-  height: 3px; background: var(--blue); opacity: 1; transform: scaleX(var(--tick-scale, .75));
+  height: 3px; background: var(--blue); opacity: 1; transform: scaleX(var(--tick-scale, calc(15 / 39)));
 }
 .agent-message-ticks button:focus-visible { outline-offset: -1px; }
 .agent-message-tick-preview {
-  position: absolute; left: 29px; translate: 0 -50%; pointer-events: none;
-  width: max-content; max-width: min(250px, calc(var(--agent-panel) - 58px), calc(100vw - 88px)); padding: 5px 8px;
+  position: absolute; left: calc(var(--message-rail-width) + 5px); translate: 0 -50%; pointer-events: none;
+  width: max-content; max-width: min(250px, calc(var(--agent-panel) - 80px), calc(100vw - 110px)); padding: 5px 8px;
   border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); box-shadow: 0 3px 10px #0003;
   font-size: 12px; line-height: 1.35;
 }
