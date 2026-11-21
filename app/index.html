@@ -7,51 +7,51 @@
     <title>GameSparker</title>
     <style>
       #startup {
-        --startup-write-time: 590ms;
-        --startup-drop-time: 225ms;
-        --startup-contact-time: calc(var(--startup-write-time) + var(--startup-drop-time));
+        --drop-start: 440ms;
+        --drop-duration: 215ms;
+        --contact: calc(var(--drop-start) + var(--drop-duration));
         position: fixed;
         inset: 0;
         z-index: 30;
         display: grid;
         place-content: center;
         justify-items: center;
-        gap: 13px;
-        background: radial-gradient(ellipse 200px 160px at 50% 46%, #7aa7ed15, transparent), var(--base, #191c21);
+        gap: 12px;
+        background: #202124;
         color: var(--text, #e6ebf2);
         font-family: 'Segoe UI', sans-serif;
       }
-      #startup svg { width: 88px; height: 88px; overflow: visible; }
+      :root[data-theme='light'] #startup { background: var(--base, #fff); }
+      #startup svg { width: 104px; height: auto; overflow: visible; display: block; }
       #startup h1 {
         margin: 0;
-        font-size: clamp(28px, 6vw, 38px);
+        overflow: clip;
+        font-size: clamp(28px, 5vw, 36px);
         font-weight: 650;
         line-height: 1.15;
         letter-spacing: -.035em;
       }
-      #startup-spark { transform-box: fill-box; transform-origin: center; }
-      #startup-impact {
-        opacity: 0;
-        filter: drop-shadow(0 0 2px #619efcc4);
-        transform-box: fill-box;
-        transform-origin: center;
-      }
+      #startup h1 span { display: inline-block; }
+      #startup-facet { opacity: 0; }
       @media (prefers-reduced-motion: no-preference) {
         #startup-ink { stroke-dashoffset: 1; opacity: 0; }
-        #startup-spark, #startup h1 { opacity: 0; }
+        #startup-spark, #startup h1 span { opacity: 0; }
         #startup[data-playing] #startup-ink {
-          animation: startup-write var(--startup-write-time) cubic-bezier(.38,.09,.27,1) both;
+          animation: startup-write 540ms cubic-bezier(.35,.05,.25,1) both;
         }
         #startup[data-playing] #startup-spark {
-          animation: startup-drop var(--startup-drop-time) var(--startup-write-time) cubic-bezier(.56,.03,.83,.48) both,
-            startup-latch 210ms var(--startup-contact-time) ease-out both;
+          animation: startup-drop var(--drop-duration) var(--drop-start) cubic-bezier(.52,.04,.82,.52) both;
         }
-        #startup[data-playing] #startup-impact {
-          animation: startup-impact 350ms var(--startup-contact-time) cubic-bezier(.15,.64,.35,1) both;
+        #startup[data-playing] #startup-symbol {
+          animation: startup-seat 130ms var(--contact) ease-out both;
         }
-        #startup[data-playing] h1 {
-          animation: startup-title 440ms var(--startup-contact-time) cubic-bezier(.22,.68,.3,1) both;
+        #startup[data-playing] #startup-facet {
+          animation: startup-glint 175ms var(--contact) ease-out both;
         }
+        #startup[data-playing] h1 span {
+          animation: startup-title 310ms var(--contact) cubic-bezier(.17,.78,.24,1) both;
+        }
+        #startup[data-playing] h1 span + span { animation-delay: calc(var(--contact) + 60ms); }
       }
       @keyframes startup-write {
         from { stroke-dashoffset: 1; opacity: 0; }
@@ -59,46 +59,40 @@
         to { stroke-dashoffset: 0; opacity: 1; }
       }
       @keyframes startup-drop {
-        from { opacity: 0; translate: 0 -25px; }
-        25% { opacity: 1; }
-        to { opacity: 1; translate: 0 0; }
+        from { opacity: 0; transform: translateY(-12px); }
+        32% { opacity: 1; }
+        to { opacity: 1; transform: translateY(0); }
       }
-      @keyframes startup-latch {
-        from, to { scale: 1; }
-        25% { scale: 1.16 .85; filter: drop-shadow(0 0 2px #7aa7edaa); }
-        58% { scale: .97 1.05; }
+      @keyframes startup-seat {
+        from, to { transform: translateY(0); }
+        25% { transform: translateY(.85px); }
       }
-      @keyframes startup-impact {
-        from { opacity: 0; scale: 1; }
-        16% { opacity: .92; }
-        55% { opacity: .45; }
-        to { opacity: 0; scale: 4.2; }
+      @keyframes startup-glint {
+        from, to { opacity: 0; }
+        14% { opacity: .45; }
       }
       @keyframes startup-title {
-        from { opacity: 0; transform: translateY(9px) scale(.96); clip-path: inset(-10% 100% -15% -10%); }
-        75% { opacity: 1; clip-path: inset(-10% -10% -15% -10%); }
-        to { opacity: 1; transform: translateY(0) scale(1); clip-path: inset(-10% -10% -15% -10%); }
+        from { opacity: 0; transform: translateY(80%); }
+        to { opacity: 1; transform: translateY(0); }
       }
     </style>
   </head>
   <body>
     <main id="startup" role="status" aria-label="正在打开工作区">
-      <svg viewBox="0 0 40 40" width="88" height="88" aria-hidden="true">
+      <svg viewBox="0 0 44 36" width="104" height="85" aria-hidden="true">
         <mask id="startup-write-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="40" height="40">
           <path id="startup-ink" d="M21 21.5H30.5V24L24 30.5H16L9.5 24V16L16 9.5H25"
             pathLength="1" fill="none" stroke="white" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1" />
         </mask>
-        <radialGradient id="startup-impact-glow">
-          <stop stop-color="#7ab7ff" stop-opacity=".28" />
-          <stop offset="70%" stop-color="#66a5ff" stop-opacity=".1" />
-          <stop offset="100%" stop-color="#66a5ff" stop-opacity="0" />
-        </radialGradient>
-        <circle id="startup-impact" cx="30" cy="10" r="7.5" fill="url(#startup-impact-glow)"
-          stroke="#83baff" stroke-width="0.8" />
-        <path id="startup-mark" mask="url(#startup-write-mask)" fill="var(--brand-mark, #d9dde3)" d="M25 7H15L7 15v10l8 8h10l8-8v-6H21v5h6l-4 4h-6l-5-5v-6l5-5h7z" />
-        <path id="startup-spark" fill="#7aa7ed" d="m30 3 7 7-7 7-3.5-3.5L30 10l-3.5-3.5z" />
+        <g id="startup-symbol">
+          <path id="startup-mark" mask="url(#startup-write-mask)" fill="var(--brand-mark, #d9dde3)" d="M25 7H15L7 15v10l8 8h10l8-8v-6H21v5h6l-4 4h-6l-5-5v-6l5-5h7z" />
+          <g id="startup-spark">
+            <path fill="#7aa7ed" d="m30 3 7 7-7 7-3.5-3.5L30 10l-3.5-3.5z" />
+            <path id="startup-facet" fill="#fff" d="m30 3 7 7h-7l-3.5-3.5z" />
+          </g>
+        </g>
       </svg>
-      <h1>GameSparker</h1>
+      <h1 aria-label="GameSparker"><span>Game</span><span>Sparker</span></h1>
       <audio preload="auto" src="/web/startup-snap.wav" aria-hidden="true"></audio>
     </main>
     <div id="root" inert></div>
