@@ -65,6 +65,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, close
   const search = query.trim().toLocaleLowerCase();
   const rows = hosts.filter(item => item.host && [item.name, item.host.kind === 'ssh' ? item.host.destination : '本机']
     .some(value => value.toLocaleLowerCase().includes(search)));
+  const workspaceProjects = hosts.find(item => item.host === null);
   useEffect(() => { dialog.current?.showModal(); }, []);
 
   function edit(entry?: ProjectHostEntry) {
@@ -99,7 +100,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, close
       if (!saving) { if (editor) setEditor(undefined); else close(); }
     }}>
     <header className="agent-settings-title">
-      <h2 id={titleId}><Icon name="monitor" />主机管理</h2>
+      <h2 id={titleId}><Icon name="hosts" />主机管理</h2>
       <button type="button" className="plain-icon" aria-label="关闭主机管理" disabled={saving} onClick={close}><Icon name="close" /></button>
     </header>
     {editor ? <form className="host-manager-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
@@ -128,6 +129,15 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, close
         </button>
       </footer>
     </form> : <div className="host-manager-content">
+      <section className="host-manager-service" aria-label="工作区服务">
+        <span className="host-manager-icon"><Icon name="database" /></span>
+        <div className="host-manager-info">
+          <strong>工作区服务</strong>
+          <code className="truncate" title={location.origin}>{location.origin}</code>
+          <small>提供项目列表、素材库和会话</small>
+        </div>
+      </section>
+      <h3 className="host-manager-section-title">工程目录主机</h3>
       <div className="host-manager-tools">
         <input type="search" aria-label="搜索主机" placeholder="搜索主机…" value={query} onChange={event => setQuery(event.target.value)} />
         <button type="button" className="primary" disabled={!canConnect} onClick={() => edit()}><Icon name="plus" />添加主机</button>
@@ -141,7 +151,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, close
           const label = host.kind === 'local' ? (canConnect ? '本机可用' : '需 Windows 客户端')
             : status ? checkLabels[status.state] : '未检测';
           return <section className="host-manager-row" key={entry.id} aria-label={entry.name}>
-            <span className="host-manager-icon"><Icon name={host.kind === 'local' ? 'monitor' : 'link'} /></span>
+            <span className="host-manager-icon"><Icon name={host.kind === 'local' ? 'monitor' : 'hosts'} /></span>
             <div className="host-manager-info">
               <strong className="truncate" title={entry.name}>{entry.name}</strong>
               {host.kind === 'ssh' && <code className="truncate" title={host.destination}>{host.destination}</code>}
@@ -162,6 +172,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, close
         })}
         {!rows.length && <p className="host-manager-empty" role="status">没有匹配的主机。</p>}
       </div>
+      {!!workspaceProjects?.projectCount && <small>工作区工程 · {workspaceProjects.projectCount} 个项目未显示目录</small>}
     </div>}
   </dialog>;
 }

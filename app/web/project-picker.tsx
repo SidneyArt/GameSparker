@@ -36,8 +36,9 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
   const known = new Map(hosts.map(item => [item.id, item]));
   const selected = Boolean(preferences.hostIds.length || preferences.projectIds.length);
   const hostOf = (project: Project) => known.get(projectHostId(project.location?.host));
+  const directoryLabel = (project: Project) => !project.location && project.role === 'owner' ? '未绑定目录' : hostOf(project)?.name;
   const matches = visibleProjects(projects, preferences).filter(project => !query || [
-    project.name, project.location?.directory ?? '', hostOf(project)?.name ?? '',
+    project.name, project.location?.directory ?? '', hostOf(project)?.name ?? '', directoryLabel(project) ?? '',
     project.location?.host.kind === 'ssh' ? project.location.host.destination : '',
   ].some(value => matchesText(value, query)));
   const groups = Map.groupBy(matches, project => projectHostId(project.location?.host));
@@ -46,14 +47,14 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
 
   function openRow(item: Project) {
     const current = item.id === currentId;
-    const host = hostOf(item);
+    const directory = directoryLabel(item);
     return <li key={item.id}>
       <button className="project-picker-row" type="button" aria-current={current ? 'page' : undefined}
         onClick={() => choose(item.id)} title={item.location?.directory || item.name}>
         <Icon name="folder" />
         <span className="project-picker-name">
           <strong className="truncate">{item.name}</strong>
-          {!preferences.groupByHost && host && <small className="truncate">{host.name}</small>}
+          {!preferences.groupByHost && directory && <small className="truncate">{directory}</small>}
         </span>
         {current && <Icon name="check" className="project-picker-current" />}
       </button>
@@ -95,12 +96,12 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
             所有项目{!preferences.projectIds.length && <Icon name="check" />}
           </button>
           {scopedProjectChoices.map(item => {
-            const host = hostOf(item);
+            const directory = directoryLabel(item);
             return <label className="project-picker-choice" key={item.id}>
               <input type="checkbox" checked={preferences.projectIds.includes(item.id)} aria-label={item.name}
                 onChange={() => onPreferences({ ...preferences, projectIds: toggleId(preferences.projectIds, item.id) })} />
               <span className="truncate" title={item.name}>{item.name}</span>
-              {host && <small className="truncate" title={host.name}>{host.name}</small>}
+              {directory && <small className="truncate" title={directory}>{directory}</small>}
             </label>;
           })}
           {!scopedProjectChoices.length && <small className="project-picker-filter-empty">所选主机没有项目</small>}
@@ -164,7 +165,7 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
       <header className="project-picker-heading">
         <h2>项目</h2>
         {manageHosts && <button className="plain" type="button" onClick={() => { close(); manageHosts(); }}>
-          <Icon name="monitor" />主机管理
+          <Icon name="hosts" />主机管理
         </button>}
         <button className="plain-icon" type="button" aria-label="关闭项目列表" title="关闭项目列表" onClick={close}><Icon name="close" /></button>
       </header>

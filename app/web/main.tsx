@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { exampleProjectName } from '../shared/contracts.ts';
-import type { Project, ProjectHost, Setup, TrialStatus } from '../shared/contracts.ts';
+import type { Project, ProjectHost, ProjectLocation, Setup, TrialStatus } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
 import { Brand } from './brand.tsx';
 import { FirstRun } from './setup.tsx';
@@ -19,6 +19,9 @@ import './workspace.css';
 import './light-theme.css';
 
 interface Bootstrap { setup: Setup; projects: Project[]; canCreate: boolean; trial?: TrialStatus }
+type SampleSetup = { id: string; state: 'preparing' }
+  | { id: string; state: 'ready'; location: ProjectLocation }
+  | { id: string; state: 'failed'; error: string };
 
 const root = document.getElementById('root')!;
 const startup = document.getElementById('startup');
@@ -33,6 +36,7 @@ function App() {
   const theme = themePreference === 'system' ? systemTheme : themePreference;
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [projectId, setProjectId] = useState(localStorage.getItem('gamesparker-project') ?? '');
+  const [sample, setSample] = useState<SampleSetup>();
   const [error, setError] = useState('');
   const waitingForBootstrap = !bootstrap && !error;
   const [creating, setCreating] = useState<{ host?: ProjectHost }>();
@@ -45,8 +49,24 @@ function App() {
   const refreshCapabilities = useCallback(() => setCapabilitiesRevision(value => value + 1), []);
   const [invite, setInvite] = useState(() => new URLSearchParams(location.hash.slice(1)).get('review'));
   const admission = useRef(0);
-  const project = bootstrap?.projects.find(item => item.id === projectId) ?? bootstrap?.projects[0];
-  const projects = bootstrap?.projects;
+  const catalog = bootstrap?.projects;
+  const sampleId = bootstrap && !bootstrap.trial
+    ? catalog?.find(item => item.tutorial && item.role === 'owner' && !item.location)?.id : undefined;
+  const prepareSample = useCallback((id: string) => {
+    const bridge = desktop?.projectDirectories;
+    if (!bridge?.localSample) return;
+    setSample({ id, state: 'preparing' });
+    void bridge.localSample(id).then(location => {
+      setSample(current => current?.id === id ? { id, state: 'ready', location } : current);
+    }).catch(cause => {
+      setSample(current => current?.id === id ? { id, state: 'failed', error: describeError(cause) } : current);
+    });
+  }, []);
+  useEffect(() => { if (sampleId) prepareSample(sampleId); }, [sampleId, prepareSample]);
+  const projects = useMemo(() => sample?.state === 'ready' && sample.id === sampleId
+    ? catalog?.map(item => item.id === sampleId ? { ...item, location: sample.location } : item)
+    : catalog, [catalog, sample, sampleId]);
+  const project = projects?.find(item => item.id === projectId) ?? projects?.[0];
   const hosts = useMemo(() => projectHostEntries(projects ?? [], hostRegistrations), [projects, hostRegistrations]);
   const { checks: hostChecks, check: checkHost, verified: hostVerified } = useHostChecks();
   useEffect(() => { storeProjectHosts(hostRegistrations); }, [hostRegistrations]);
@@ -166,7 +186,7 @@ function App() {
     {hostManager}
   </>;
   return <>
-    {project ? <Workspace key={project.id} project={project} projects={bootstrap.projects} runner={bootstrap.setup.runner} choose={choose}
+    {project && projects ? <Workspace key={project.id} project={project} projects={projects} runner={bootstrap.setup.runner} choose={choose}
       hosts={hosts} hostChecks={hostChecks} projectPreferences={projectPreferences} onProjectPreferences={setProjectPreferences} manageHosts={manageHosts}
       create={create} help={setup} settings={bootstrap.canCreate && !bootstrap.trial ? () => setSettingsOpen(true) : undefined}
       canCreate={bootstrap.canCreate} startProjectDirectory={directoryProject === project.id} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
@@ -177,6 +197,13 @@ function App() {
         {bootstrap.canCreate && !bootstrap.trial && <button onClick={() => setSettingsOpen(true)}>模型设置</button>}
         <button onClick={setup}>首次设置</button>
       </div></main>}
+    {sampleId && project?.id === sampleId && sample?.id === sampleId && sample.state !== 'ready' &&
+      <div className="sample-setup-notice" role={sample.state === 'failed' ? 'alert' : 'status'}>
+        {sample.state === 'failed' ? <>
+          <span>本机示例准备失败。<small>{sample.error}</small></span>
+          <button type="button" onClick={() => prepareSample(sampleId)}>重试</button>
+        </> : <span>正在将示例素材保存到本机…</span>}
+      </div>}
     {settingsOpen && <AgentSettingsDialog close={() => setSettingsOpen(false)} onChanged={refreshCapabilities} />}
     {hostManager}
     {creating && <ProjectCreateDialog hosts={hosts} hostVerified={hostVerified} startingHost={creating.host} close={() => setCreating(undefined)}

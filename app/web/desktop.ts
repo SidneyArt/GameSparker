@@ -37,6 +37,7 @@ export interface ProjectDirectoryBridge {
   prepare(input: ProjectLocation & { choiceId?: string }): Promise<{ id: string; location: ProjectLocation }>;
   bind(projectId: string, preparationId: string): Promise<void>;
   link(projectId: string): Promise<ProjectDirectoryLink | null>;
+  localSample?(projectId: string): Promise<ProjectLocation>;
   svn(projectId: string, action: SvnAction, argument?: string): Promise<{ output: string }>;
 }
 

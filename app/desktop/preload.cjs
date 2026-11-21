@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('gameSparkerDesktop', {
       ? projectDirectory('prepare', input) : chooseProjectDirectory('prepare', input),
     bind: (projectId, preparationId) => projectDirectory('bind', projectId, preparationId),
     link: projectId => projectDirectory('link', projectId),
+    localSample: projectId => projectDirectory('localSample', projectId),
     svn: (projectId, action, argument) => chooseProjectDirectory('svn', projectId, action, argument),
   },
   onAssetSaved: callback => {

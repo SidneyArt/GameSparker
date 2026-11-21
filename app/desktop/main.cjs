@@ -6,6 +6,7 @@ const path = require('node:path');
 const { assetDownloadUrl, isAssetDownload, matchesLocalAsset, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset } = require('./local-save.cjs');
 const { findPhotoshop, openPhotoshop } = require('./photoshop.cjs');
 const { ProjectDirectories } = require('./project-directories.cjs');
+const { createLocalSample } = require('./project-sample.cjs');
 const { VersionFolders, responseBytes } = require('./version-folders.cjs');
 
 const icon = path.join(__dirname, 'gamesparker.ico');
@@ -45,6 +46,7 @@ async function openWorkspace(workspace) {
       preload: path.join(__dirname, 'preload.cjs') } });
   const workspaceContents = window.webContents;
   const fetchAsset = url => browserSession.fetch(url, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(60_000) });
+  const localSample = createLocalSample(versionFolders, { userData, workspaceKey, origin: workspace.origin, load: fetchAsset });
   const projectDirectories = new ProjectDirectories(versionFolders, async projectId => {
     const url = new URL('/api/projects/' + projectId + '/location', workspace.origin);
     try { return JSON.parse(await responseBytes(await fetchAsset(url.href), 16 * 1024)); }
@@ -115,6 +117,7 @@ async function openWorkspace(workspace) {
     prepare: request => projectDirectories.prepare(request),
     bind: (projectId, preparationId) => projectDirectories.bind(projectId, preparationId),
     link: projectId => projectDirectories.link(projectId),
+    localSample,
     svn: (projectId, action, argument) => projectDirectories.svn(projectId, action, argument),
   };
   for (const [action, handler] of Object.entries(projectDirectoryActions)) {
