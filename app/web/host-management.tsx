@@ -47,12 +47,13 @@ interface HostEditor {
   destination: string;
 }
 
-export function HostManagementDialog({ hosts, checks, check, save, remove, close }: {
+export function HostManagementDialog({ hosts, checks, check, save, remove, configureAgent, close }: {
   hosts: readonly ProjectHostEntry[];
   checks: Readonly<Record<string, HostCheck>>;
   check(host: ProjectHost): Promise<HostCheck>;
   save(destination: string, name: string, replacingId?: string): void;
   remove(id: string): void;
+  configureAgent?(hostId: string): void;
   close(): void;
 }) {
   const titleId = useId();
@@ -165,6 +166,8 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, close
             {host.kind === 'ssh' && <div className="host-row-actions">
               <button type="button" className="plain-icon" title="检测连接" aria-label={'检测 ' + entry.name + ' 的连接'}
                 disabled={!canConnect || status?.state === 'checking'} onClick={() => void check(host)}><Icon name="refresh" /></button>
+              {configureAgent && entry.projectCount > 0 && <button type="button" className="plain-icon"
+                title="模型设置" aria-label={entry.name + ' 的模型设置'} onClick={() => configureAgent(entry.id)}><Icon name="chip" /></button>}
               <button type="button" className="plain-icon" title="主机设置" aria-label={entry.name + ' 的主机设置'}
                 onClick={() => edit(entry)}><Icon name="settings" /></button>
             </div>}

@@ -113,6 +113,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const [quotes, setQuotes] = useState<DraftConversationQuote[]>([]);
   const [imageTask, setImageTask] = useState<ImageTask | null>(null);
   const [caps, setCaps] = useState<Capabilities>();
+  const [capabilitiesError, setCapabilitiesError] = useState('');
+  const [capabilitiesAttempt, setCapabilitiesAttempt] = useState(0);
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -137,10 +139,18 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const applied = useRef<{ runId: string; count: number } | undefined>(undefined);
   workspaceAction.current = onWorkspaceAction;
   const endpoint = `/projects/${project.id}`;
+  const executionHost = !trial && project.location?.host.kind === 'ssh' ? project.location.host.destination : undefined;
+  const runtimePrefix = executionHost ? endpoint : '';
   const activeId = runs.find(active)?.id;
   const latestRun = runs.at(-1);
   const templateOpen = imageTask !== null;
   const imageCapability = imageTask?.backend === 'local' ? caps?.localImage : caps?.codexImage;
+  const selectedRuntime = imageTask ? imageCapability : caps?.[runner];
+  const editingRuntime = latestRun?.imageTask
+    ? latestRun.imageTask.backend === 'local' ? caps?.localImage : caps?.codexImage
+    : latestRun && caps?.[latestRun.runner];
+  const remoteSendBlocked = Boolean(executionHost && selectedRuntime?.available !== true);
+  const remoteEditBlocked = Boolean(executionHost && editingRuntime?.available !== true);
   const imageReferences = references.filter(ref => imageMimes.includes(ref.version.mime));
   const referencesForEditing = imageTask?.mode === 'edit';
   const outgoingRefs = imageTask?.mode === 'generate' ? [] : referencesForEditing ? imageReferences : references;
@@ -262,10 +272,16 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   useEffect(() => {
     if (readOnly || project.role !== 'owner') return;
     const controller = new AbortController();
-    void api<Capabilities>('/capabilities', { signal: controller.signal }).then(setCaps)
-      .catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); });
+    if (executionHost) { setCaps(undefined); setCapabilitiesError(''); }
+    void api<Capabilities>(runtimePrefix + '/capabilities', { signal: controller.signal }).then(result => {
+      if (!controller.signal.aborted) setCaps(result);
+    }).catch(cause => {
+      if (controller.signal.aborted) return;
+      if (executionHost) setCapabilitiesError(describeError(cause));
+      else setError(describeError(cause));
+    });
     return () => controller.abort();
-  }, [endpoint, project.role, readOnly, capabilitiesRevision]);
+  }, [executionHost, runtimePrefix, project.role, readOnly, capabilitiesRevision, capabilitiesAttempt]);
   useEffect(() => {
     if (templateOpen && !disabled) composerInput.current?.focus();
   }, [templateOpen, disabled]);
@@ -399,7 +415,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }
   async function send() {
     const prompt = draft.trim();
-    if (!prompt || editing || disabled || activeId || missingReference || tooManyReferences || (imageTask && imageCapability?.available === false)) return;
+    if (!prompt || editing || disabled || activeId || missingReference || tooManyReferences || remoteSendBlocked
+      || (imageTask && imageCapability?.available === false)) return;
     setBusy(true); setError('');
     try {
       const files = await Promise.all(outgoingAttachments.map(encodeAttachment));
@@ -499,7 +516,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }
 
   async function resendEdit() {
-    if (!editing || !conversation || disabled || activeId || latestRun?.id !== editing.runId || latestRun.conversationId !== conversation.id) return;
+    if (!editing || !conversation || disabled || activeId || remoteEditBlocked
+      || latestRun?.id !== editing.runId || latestRun.conversationId !== conversation.id) return;
     const prompt = editing.prompt.trim();
     if (!prompt) return;
     const { runId } = editing;
@@ -582,6 +600,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           onClick={() => void createNew()}><Icon name="plus" /></button>
       </div>
     </header>
+    {executionHost && <div className="agent-execution-host" title={executionHost}>
+      <Icon name="hosts" /><span className="truncate">执行主机 · {executionHost}</span>
+    </div>}
     {history ? <div className="conversation-list" aria-label="会话记录">
       <label className="agent-history-search"><Icon name="search" />
         <input type="search" aria-label="搜索会话" placeholder="搜索会话" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} />
@@ -611,10 +632,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
                 if (event.key === 'Escape') { event.preventDefault(); cancelEdit(); }
                 if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void resendEdit(); }
               }} />
-            {editing.error && <p className="error" role="alert">{editing.error}</p>}
+            {(editing.error || remoteEditBlocked) && <p className="error" role="alert">
+              {editing.error || capabilitiesError || editingRuntime?.detail || '正在检测该主机的 Agent…'}
+            </p>}
             <div className="row agent-edit-actions">
               <button type="button" disabled={busy} onClick={cancelEdit}>取消</button>
-              <button type="submit" className="primary" disabled={disabled || !editing.prompt.trim()}>重新发送</button>
+              <button type="submit" className="primary" disabled={disabled || remoteEditBlocked || !editing.prompt.trim()}>重新发送</button>
             </div>
           </form> : <p data-quote-role="user">{run.prompt}</p>}
           {run.references.some(ref => !ref.candidateRunId) && <div className="agent-sent-assets">{run.references.filter(ref => !ref.candidateRunId).map(ref =>
@@ -705,6 +728,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div>
       </>}
       {error && <p role="alert" className="error">{error}</p>}
+      {remoteSendBlocked && writable && <div className="agent-execution-status">
+        {capabilitiesError || selectedRuntime ? <>
+          <small role="alert" className="error">{capabilitiesError || selectedRuntime?.detail || '该主机的运行时未就绪。'}</small>
+          <button type="button" className="plain" onClick={() => setCapabilitiesAttempt(value => value + 1)}>重新检测</button>
+        </> : <small role="status">正在检测该主机的 Agent…</small>}
+      </div>}
       {tooManyReferences && <p role="alert" className="error">{referenceCount > referenceLimit
         ? `当前每轮最多添加 ${referenceLimit} 个引用或附件。` : `当前每轮最多引用 ${imageLimit} 张图片。`}</p>}
       <div className="composer-surface">
@@ -802,12 +831,14 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div>
           {activeId ? <button className="agent-send agent-stop" aria-label="停止" title="停止任务" onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeId}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}><Icon name="square" /></button>
             : <button className={imageTask ? 'agent-send agent-create' : 'agent-send'} aria-label={imageTask ? '开始创作' : '发送 Agent 需求'} title="发送 · Enter"
-              disabled={disabled || Boolean(editing) || !draft.trim() || missingReference || tooManyReferences || Boolean(imageTask && imageCapability?.available === false)} onClick={() => void send()}>
+              disabled={disabled || Boolean(editing) || !draft.trim() || missingReference || tooManyReferences || remoteSendBlocked
+                || Boolean(imageTask && imageCapability?.available === false)} onClick={() => void send()}>
               <Icon name={imageTask ? 'spark' : 'up'} />{imageTask && '开始创作'}
             </button>}
       </div>
       </div>
-      <AgentMetrics runs={runs} codexRevision={showCodexQuota ? capabilitiesRevision : undefined} />
+      <AgentMetrics runs={runs} codexRevision={showCodexQuota ? capabilitiesRevision : undefined}
+        codexUsagePath={runtimePrefix + '/agent-settings/codex-usage'} />
     </div>}
     </div>
     {imagePreview && <CandidatePreviewDialog preview={imagePreview} close={() => setImagePreview(undefined)}

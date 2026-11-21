@@ -47,11 +47,16 @@ export class AgentSettings {
 
   constructor(config: Config) { this.config = config; this.path = join(config.dataDir, 'agent-connections.json'); }
 
-  async load() {
-    let raw: string;
-    try { raw = await readFile(this.path, 'utf8'); }
-    catch (cause) { if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return; throw cause; }
-    this.saved = savedSchema.parse(JSON.parse(raw));
+  load() {
+    const work = this.updating.then(async () => {
+      const raw = await readFile(this.path, 'utf8').catch(cause => {
+        if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+        throw cause;
+      });
+      this.saved = raw === undefined ? {} : savedSchema.parse(JSON.parse(raw));
+    });
+    this.updating = work.then(() => {}, () => {});
+    return work;
   }
 
   private builtIn(runner: Runner): BuiltinRunner | null {

@@ -75,6 +75,12 @@ llama-server -m Qwen3-VL-Embedding-8B.Q4_K_M.gguf \
 
 图像工作进程使用固定版本的 Stable Diffusion v1.5。在有兼容 CUDA 运行时的机器上，向 `GAMESPARKER_IMAGE_BASE` 提供带 Python 与 PyTorch 的容器镜像，再运行 `bash app/deploy/image-worker.sh`。默认发布在回环端口 7871，可用 `GAMESPARKER_IMAGE_PORT` 覆盖。首次启动下载权重，`/health` 在模型加载后返回就绪。可选的 `GAMESPARKER_IMAGE_TORCH_CU130=true` 仅用于与锁定依赖相匹配的 ARM64 CUDA 13.0 环境。 [Stable Diffusion v1.5 模型卡](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5) · [图像依赖锁](image-worker/cuda-arm64.lock)
 
+### SSH 工程的 Agent
+
+从 SSH 工程的「模型设置」或「主机管理」打开该主机的设置。内置 Agent、Codex 登录、额度和对话运行使用该主机的配置。项目会话与素材记录由工作区服务保存。
+
+工作区服务所在的主机可以在生产环境文件中用 `GAMESPARKER_NATIVE_AGENT_HOSTS` 声明指向自身、使用同一运行账号的 SSH 地址，多个地址用逗号分隔。其余 SSH 主机将本仓库的 `app` 目录放到 `~/.local/share/gamesparker/app`，用 Node.js 24 和 `npm ci` 安装依赖。工作区服务账号通过 OpenSSH 配置、密钥和已确认的主机指纹连接该地址。远程运行时读取目标账号的 `~/.config/gamesparker/production.env`，并使用目标账号上的 Codex，目标主机只需启动模型服务。
+
 ## Windows 客户端试用
 
 Windows 客户端在独立窗口打开同一个 GameSparker 网页，使用同一套登录、项目和版本。选中素材与版本，在「资源操作」中选择「选择本机保存目录」，再点「下载原图」或「用 Photoshop 打开」。后者会把原图保存到目录，再交给本机安装的 Photoshop。首次操作时也可以直接选目录。同名文件会按顺序另存为 `素材 (2).png` 等副本。保存目录在一次运行中有效，重启后可重新选择。网页和客户端均可从左下角切换浅色和深色，客户端的右上角窗口按钮也会切换颜色。

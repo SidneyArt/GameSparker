@@ -3,10 +3,10 @@ import type { CSSProperties, RefObject } from 'react';
 import type { AgentRun } from '../shared/contracts.ts';
 
 const tickProfile = [
-  { width: 39, opacity: 1 },
-  { width: 30, opacity: .75 },
-  { width: 21, opacity: .62 },
-  { width: 15, opacity: .5 },
+  { width: 30, opacity: 1 },
+  { width: 23, opacity: .75 },
+  { width: 17, opacity: .62 },
+  { width: 12, opacity: .5 },
 ];
 
 function summary(prompt: string) {

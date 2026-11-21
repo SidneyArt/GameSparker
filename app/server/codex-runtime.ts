@@ -179,7 +179,7 @@ export class CodexRuntime {
     } finally { this.probes--; this.scheduleIdle(); }
   }
 
-  async run(options: { directory: string; stage: AgentStage; threadId?: string | null; model: string | null; preferences?: CodexPreferences | null;
+  async run(options: { directory: string; stage: Pick<AgentStage, 'images'>; threadId?: string | null; model: string | null; preferences?: CodexPreferences | null;
     fork?: CodexCheckpoint;
     text: string; resumeText: string; instructions: string; tools: Tools; signal: AbortSignal; sink: TurnSink;
     rememberThread(id: string): Promise<void> }) {
