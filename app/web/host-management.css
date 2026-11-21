@@ -48,7 +48,24 @@
 .host-facts > div { display: flex; justify-content: space-between; gap: 18px; padding: 12px; align-items: baseline; }
 .host-facts dt { color: var(--muted); flex: none; }
 .host-facts dd { margin: 0; overflow-wrap: anywhere; text-align: right; }
-.host-facts + .host-manager-actions { margin-top: 12px; }
+.host-check-feedback + .host-manager-actions { margin-top: 12px; }
+.host-check-feedback:empty { height: 0; margin: 0; }
+.host-check-feedback[data-state] { --check-color: var(--blue); display: flex; gap: 9px; align-items: flex-start;
+  margin-top: 10px; padding: 10px 12px; border-radius: 7px; color: var(--check-color);
+  background: color-mix(in srgb, var(--check-color) 10%, var(--base)); }
+.host-check-feedback[data-state="available"] { --check-color: var(--green); }
+.host-check-feedback[data-state="unreachable"] { --check-color: #f3a099; }
+:root[data-theme='light'] .host-check-feedback[data-state="unreachable"] { --check-color: #a23129; }
+.host-check-feedback .check-symbol { display: grid; place-items: center; flex: none; width: 21px; height: 21px;
+  border-radius: 50%; background: color-mix(in srgb, var(--check-color) 16%, transparent); }
+.host-check-feedback > div { min-width: 0; }
+.host-check-feedback small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+.host-check-feedback .host-check-detail { color: var(--text); margin-top: 4px; }
+.host-manager-info .host-check-feedback[data-state] { margin-top: 3px; padding: 6px 8px; }
+@media (prefers-reduced-motion: no-preference) {
+  .host-check-feedback[data-state="checking"] .icon { animation: host-probe-spin 1s linear infinite; }
+  @keyframes host-probe-spin { to { transform: rotate(360deg); } }
+}
 .host-model-summary { display: flex; width: 100%; min-height: 44px; gap: 8px; align-items: center; text-align: left; padding: 8px 12px; background: transparent; border: 0; border-radius: 0; }
 .host-model-summary:hover { background: var(--raised); }
 .host-model-summary > .icon, .host-configuration nav .icon { width: 15px; height: 15px; flex: none; }

@@ -12,6 +12,9 @@ import './host-management.css';
 export interface HostCheck {
   state: 'checking' | 'available' | 'unreachable';
   detail?: string;
+  startedAt?: number;
+  finishedAt?: number;
+  durationMs?: number;
 }
 
 export function useHostChecks() {
@@ -26,14 +29,18 @@ export function useHostChecks() {
     const id = projectHostId(host);
     const active = pending.current.get(id);
     if (active) return active;
-    setChecks(previous => ({ ...previous, [id]: { state: 'checking' } }));
+    const startedAt = Date.now();
+    const start = performance.now();
+    setChecks(previous => ({ ...previous, [id]: { state: 'checking', startedAt } }));
     const probe = api('/hosts/check', { ...json('POST', { destination: host.destination }), signal: AbortSignal.timeout(18_000) })
       .then<HostCheck>(() => ({ state: 'available' })).catch((cause: unknown): HostCheck => ({
-      state: 'unreachable', detail: describeError(cause),
+      state: 'unreachable', detail: cause instanceof DOMException && cause.name === 'TimeoutError'
+        ? '18 秒内未收到主机响应。' : describeError(cause),
     })).then(result => {
-      setChecks(previous => ({ ...previous, [id]: result }));
+      const measured = { ...result, startedAt, finishedAt: Date.now(), durationMs: Math.round(performance.now() - start) };
+      setChecks(previous => ({ ...previous, [id]: measured }));
       pending.current.delete(id);
-      return result;
+      return measured;
     });
     pending.current.set(id, probe);
     return probe;
@@ -42,6 +49,23 @@ export function useHostChecks() {
 }
 
 const checkLabels = { checking: '检测中…', available: '上次检测可用', unreachable: '上次检测失败' };
+
+function CheckFeedback({ result }: { result?: HostCheck }) {
+  const state = result?.startedAt !== undefined ? result.state : undefined;
+  const finished = result?.finishedAt ? new Date(result.finishedAt) : undefined;
+  const ms = result?.durationMs;
+  return <div role="status" aria-atomic="true" className="host-check-feedback" data-state={state}>
+    {state && <>
+      <span className="check-symbol" aria-hidden="true"><Icon name={state === 'checking' ? 'refresh' : state === 'available' ? 'check' : 'close'} /></span>
+      <div><strong>{state === 'checking' ? '正在检测 SSH 连接…' : state === 'available' ? 'SSH 连接成功' : 'SSH 连接失败'}</strong>
+        {finished && ms !== undefined && <small><time dateTime={finished.toISOString()}>{finished.toLocaleString('zh-CN', {
+          month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+        })}</time> · 耗时 {ms < 1000 ? ms + ' 毫秒' : (ms / 1000).toFixed(1) + ' 秒'}</small>}
+        {result?.detail && <small className="host-check-detail">{result.detail}</small>}
+      </div>
+    </>}
+  </div>;
+}
 
 interface HostEditor {
   entry?: ProjectHostEntry;
@@ -155,11 +179,11 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
             <div><dt>模型执行主机</dt><dd>{runtime}</dd></div>
             <div><dt>工程</dt><dd>{selected.projectCount}</dd></div>
           </dl>
-          {selected.host?.kind === 'ssh' && <div className="host-manager-actions">
-            {checks[selected.id] && <small role="status">{checks[selected.id].detail ?? checkLabels[checks[selected.id].state]}</small>}
-            <button disabled={checks[selected.id]?.state === 'checking'} onClick={() => selected.host && void check(selected.host)}>检测连接</button>
+          {selected.host?.kind === 'ssh' && <><CheckFeedback result={checks[selected.id]} /><div className="host-manager-actions">
+            <button disabled={checks[selected.id]?.state === 'checking'} onClick={() => selected.host && void check(selected.host)}>
+              {checks[selected.id]?.state === 'checking' ? '正在检测…' : checks[selected.id]?.state === 'unreachable' ? '重新检测' : '检测连接'}</button>
             <button type="button" onClick={() => edit(selected)}><Icon name="edit" />编辑主机</button>
-          </div>}
+          </div></>}
         </> : <>
           <small className="host-settings-runtime"><Icon name="hosts" />执行主机 · {runtime}</small>
           <HostModelSettings key={runtimeId + ':' + page.section} hostId={runtimeId} section={page.section} onChanged={onChanged} />
@@ -185,11 +209,12 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
               <strong className="truncate" title={entry.name}>{entry.name}</strong>
               {host?.kind === 'ssh' && host.destination !== entry.name && <code className="truncate" title={host.destination}>{host.destination}</code>}
               <small className="host-manager-status" aria-live="polite">
-                <i data-state={state} aria-hidden="true" />
-                <span>{label}</span><span aria-hidden="true">·</span><span>{entry.projectCount} 个工程</span>
+                {status?.startedAt === undefined && <><i data-state={state} aria-hidden="true" />
+                  <span>{label}</span><span aria-hidden="true">·</span></>}<span>{entry.projectCount} 个工程</span>
                 {host?.kind === 'ssh' && !entry.saved && entry.projectCount > 0 && !entry.aliasIds?.includes('service') && <><span aria-hidden="true">·</span><span>来自工程</span></>}
               </small>
-              {status?.detail && <small className="error host-check-detail">{status.detail}</small>}
+              <CheckFeedback result={status} />
+              {status?.startedAt === undefined && status?.detail && <small className="error host-check-detail">{status.detail}</small>}
             </div>
             <div className="host-row-actions">
               {host?.kind === 'ssh' && <button type="button" className="plain-icon" title="检测连接" aria-label={'检测 ' + entry.name + ' 的连接'}
