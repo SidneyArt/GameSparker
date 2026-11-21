@@ -415,6 +415,7 @@
 .workspace .composer-menu[data-agent-picker] .composer-menu-item {
   min-height: 34px; padding-inline: 8px; gap: 9px; border-radius: 5px;
 }
+.composer-menu[data-agent-picker] .agent-provider-logo .brand svg { translate: -1px 1px; scale: 1.3; }
 .workspace .composer-menu[data-agent-picker] .composer-menu-item[aria-checked='true'] { background: var(--active); color: var(--text); }
 .workspace .composer-menu[data-agent-picker] .composer-menu-item:hover:not(:disabled) { background: var(--raised); color: var(--text); }
 .composer-menu[data-agent-picker] .composer-menu-check { color: var(--blue); width: 14px; height: 14px; }
