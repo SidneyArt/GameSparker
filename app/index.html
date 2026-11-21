@@ -8,7 +8,8 @@
     <style>
       #startup {
         --startup-write-time: 590ms;
-        --startup-drop-time: 205ms;
+        --startup-drop-time: 225ms;
+        --startup-contact-time: calc(var(--startup-write-time) + var(--startup-drop-time));
         position: fixed;
         inset: 0;
         z-index: 30;
@@ -21,17 +22,31 @@
         font-family: 'Segoe UI', sans-serif;
       }
       #startup svg { width: 88px; height: 88px; overflow: visible; }
-      #startup h1 { margin: 0; font-size: clamp(25px, 6vw, 34px); font-weight: 650; letter-spacing: -.035em; }
+      #startup h1 {
+        margin: 0;
+        font-size: clamp(28px, 6vw, 38px);
+        font-weight: 650;
+        line-height: 1.15;
+        letter-spacing: -.035em;
+      }
       #startup-spark { transform-box: fill-box; transform-origin: center; }
+      #startup-impact { opacity: 0; transform-box: fill-box; transform-origin: center; }
       @media (prefers-reduced-motion: no-preference) {
         #startup-ink { stroke-dashoffset: 1; opacity: 0; }
-        #startup-spark { opacity: 0; }
-        #startup[data-playing] #startup-ink { animation: startup-write var(--startup-write-time) linear both; }
-        #startup[data-playing] #startup-spark {
-          animation: startup-drop var(--startup-drop-time) var(--startup-write-time) cubic-bezier(.55,.05,.85,.58) both,
-            startup-latch 145ms calc(var(--startup-write-time) + var(--startup-drop-time)) ease-out both;
+        #startup-spark, #startup h1 { opacity: 0; }
+        #startup[data-playing] #startup-ink {
+          animation: startup-write var(--startup-write-time) cubic-bezier(.38,.09,.27,1) both;
         }
-        #startup h1 { animation: startup-title 420ms 110ms ease-out both; }
+        #startup[data-playing] #startup-spark {
+          animation: startup-drop var(--startup-drop-time) var(--startup-write-time) cubic-bezier(.56,.03,.83,.48) both,
+            startup-latch 210ms var(--startup-contact-time) ease-out both;
+        }
+        #startup[data-playing] #startup-impact {
+          animation: startup-impact 350ms var(--startup-contact-time) cubic-bezier(.15,.64,.35,1) both;
+        }
+        #startup[data-playing] h1 {
+          animation: startup-title 440ms var(--startup-contact-time) cubic-bezier(.22,.68,.3,1) both;
+        }
       }
       @keyframes startup-write {
         from { stroke-dashoffset: 1; opacity: 0; }
@@ -39,17 +54,24 @@
         to { stroke-dashoffset: 0; opacity: 1; }
       }
       @keyframes startup-drop {
-        from { opacity: 0; translate: 0 -19px; }
-        30% { opacity: 1; translate: 0 -16px; }
+        from { opacity: 0; translate: 0 -25px; }
+        25% { opacity: 1; }
         to { opacity: 1; translate: 0 0; }
       }
       @keyframes startup-latch {
         from, to { scale: 1; }
-        27% { scale: 1.08 .9; filter: drop-shadow(0 0 2px #7aa7ed87); }
+        25% { scale: 1.16 .85; filter: drop-shadow(0 0 2px #7aa7edaa); }
+        58% { scale: .97 1.05; }
+      }
+      @keyframes startup-impact {
+        from { opacity: 0; scale: 1; }
+        16% { opacity: .65; }
+        to { opacity: 0; scale: 2.5; }
       }
       @keyframes startup-title {
-        from { opacity: .35; transform: translateY(5px); }
-        to { opacity: 1; transform: translateY(0); }
+        from { opacity: 0; transform: translateY(9px) scale(.96); clip-path: inset(-10% 100% -15% -10%); }
+        75% { opacity: 1; clip-path: inset(-10% -10% -15% -10%); }
+        to { opacity: 1; transform: translateY(0) scale(1); clip-path: inset(-10% -10% -15% -10%); }
       }
     </style>
   </head>
@@ -60,6 +82,7 @@
           <path id="startup-ink" d="M21 21.5H30.5V24L24 30.5H16L9.5 24V16L16 9.5H25"
             pathLength="1" fill="none" stroke="white" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1" />
         </mask>
+        <circle id="startup-impact" cx="30" cy="10" r="7" fill="none" stroke="#7aa7ed" stroke-width="0.75" />
         <path id="startup-mark" mask="url(#startup-write-mask)" fill="var(--brand-mark, #d9dde3)" d="M25 7H15L7 15v10l8 8h10l8-8v-6H21v5h6l-4 4h-6l-5-5v-6l5-5h7z" />
         <path id="startup-spark" fill="#7aa7ed" d="m30 3 7 7-7 7-3.5-3.5L30 10l-3.5-3.5z" />
       </svg>
