@@ -110,7 +110,12 @@ function App() {
       root.inert = false;
     };
     if (error || !startupFinished) { dismiss(); return; }
-    void startupFinished.then(dismiss);
+    void startupFinished.then(() => {
+      if (!startup.isConnected) return;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) { dismiss(); return; }
+      const fade = startup.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: 'ease-out', fill: 'forwards' });
+      void fade.finished.then(dismiss, dismiss);
+    });
   }, [waitingForBootstrap, error]);
   useEffect(() => {
     const preference = matchMedia('(prefers-color-scheme: dark)');
