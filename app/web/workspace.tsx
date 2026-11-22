@@ -211,6 +211,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const versionInput = useRef<HTMLInputElement>(null);
   const commentRow = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const focusSearchOnOpen = useRef(false);
   const directoryToggle = useRef<HTMLButtonElement>(null);
   const assetScroll = useRef<HTMLDivElement>(null);
   const previousScroll = useRef(0);
@@ -221,7 +222,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const split = panes.left.ids.length > 0 && panes.right.ids.length > 0;
   const compact = split && viewportWidth <= 820;
   const singlePane = compact || !split;
-  const searchSide = singlePane ? panes.focus : 'right';
   const visibleTab = (id: string) => {
     const side = sideOf(panes, id);
     return panes[side].active === id && (!compact || panes.focus === side);
@@ -240,14 +240,21 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const detailCompact = assetWidth < 650;
   const wide = viewportWidth >= 1750;
   const isLibrary = online && assetVisible && !large;
+  useLayoutEffect(() => {
+    if (!isLibrary || !ready || !focusSearchOnOpen.current) return;
+    focusSearchOnOpen.current = false;
+    searchInput.current?.focus({ preventScroll: true });
+  }, [isLibrary, ready]);
   const hasInspector = assetVisible;
   const detailsDocked = online && hasInspector && !detailCompact && !collapseDetail;
   const detailsVisible = online && hasInspector && (detailCompact ? detailsDrawer : detailsDocked);
   const directoryVisible = isLibrary && !directoryCollapsed;
   const panelBudget = assetWidth - (assetWidth <= 720 ? 140 : 270);
+  const minLibraryWidth = assetWidth <= 460 ? 220 : 155;
+  const directoryBudget = Math.min(panelBudget, assetWidth - minLibraryWidth);
   const preferredDetail = fitWidth(detailWidth || (wide ? 340 : 320), detailMinimum, 520);
-  const directoryMinimum = assetWidth <= 550 ? Math.min(140, Math.max(44, assetWidth - 155)) : 180;
-  const maxDirectory = fitWidth(panelBudget - (detailsDocked ? preferredDetail : 0), directoryMinimum, 360);
+  const directoryMinimum = assetWidth <= 550 ? Math.min(140, Math.max(44, directoryBudget)) : 180;
+  const maxDirectory = fitWidth(directoryBudget - (detailsDocked ? preferredDetail : 0), directoryMinimum, 360);
   const directorySize = fitWidth(directoryWidth || (wide ? 200 : viewportWidth < 1440 ? 180 : 188), directoryMinimum, maxDirectory);
   const maxDetail = fitWidth(panelBudget - (directoryVisible ? directorySize : isLibrary ? directoryRailWidth : 0), detailMinimum, 520);
   const detailSize = fitWidth(preferredDetail, detailMinimum, maxDetail);
@@ -869,12 +876,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setAssetLocation(undefined);
   }
   function showSearchResults() {
-    if (!isLibrary) {
-      navigate('assets');
-      if (compact && panes.focus !== assetSide && document.activeElement === searchInput.current) {
-        requestAnimationFrame(() => searchInput.current?.focus({ preventScroll: true }));
-      }
-    }
+    if (!isLibrary) navigate('assets');
     previousScroll.current = 0;
     assetScroll.current?.scrollTo(0, 0);
   }
@@ -927,8 +929,15 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   useEffect(() => {
     function shortcuts(event: KeyboardEvent) {
       if (event.target instanceof Element && event.target.closest('.terminal-pane')) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault(); searchInput.current?.focus();
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && online && !event.defaultPrevented
+        && !document.querySelector(':popover-open, dialog[open]')) {
+        event.preventDefault();
+        if (detailCompact) setDetailsDrawer(false);
+        if (isLibrary && searchInput.current) searchInput.current.focus({ preventScroll: true });
+        else {
+          focusSearchOnOpen.current = true;
+          navigate('assets');
+        }
       }
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector(':popover-open, dialog[open]')) return;
       if (detailCompact && detailsDrawer) setDetailsDrawer(false);
@@ -1196,14 +1205,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       focus={focusSide} select={activate} move={moveWorkspaceTab} split={split ? undefined : splitWorkspaceTab}
       dragging={draggingTab} onDragTab={() => setDraggingTab(true)}
       create={dest => addBrowser(undefined, dest)} close={closeWorkspaceTab}
-      createTerminal={terminalBridge && editable && !trial && project.location ? createTerminal : undefined}
-      search={online && side === searchSide && <SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
-          onAccuracy={accuracy => {
-            setSemanticAccuracy(accuracy);
-            localStorage.setItem(semanticAccuracyKey, String(accuracy));
-          }}
-          onToggle={toggleSearchMode} onImage={changeSearchImage} onValue={changeSearchText}
-          onClear={clearSearchText} />} />)}
+      createTerminal={terminalBridge && editable && !trial && project.location ? createTerminal : undefined} />)}
     {!singlePane && <PanelResize side="panes" size={leftWidth} min={240} max={maxLeft}
       commit={width => setPanes(current => ({ ...current, width }))} />}
     <aside id="agent-panel" className="pane-content assistant-panel" data-side={agentSide} hidden={!agentVisible} aria-label="Agent 对话">
@@ -1364,6 +1366,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         searchPulseKey={semanticSearch.active && semanticPulseKey !== completedSearchPulse ? semanticPulseKey : undefined}
         onSearchPulseComplete={setCompletedSearchPulse}
         failures={paletteFailures} tags={gallery.tags} onTagAdd={editable ? () => newDialog('tags') : undefined} query={keywordSearch}
+        searchControls={<SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
+          onAccuracy={accuracy => {
+            setSemanticAccuracy(accuracy);
+            localStorage.setItem(semanticAccuracyKey, String(accuracy));
+          }}
+          onToggle={toggleSearchMode} onImage={changeSearchImage} onValue={changeSearchText} onClear={clearSearchText} />}
         searchCriteria={semanticSearch.active && semanticInput ? <SemanticSearchCriteria text={semanticInput.text} image={semanticInput.image}
           onClearText={clearSearchText} onClearImage={() => changeSearchImage(undefined)} /> : undefined}
         searchFeedback={semanticSearch.active && <SemanticSearchFeedback search={semanticSearch} count={visible.length} matchingColor={palettePending}

@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import { browserTabLabel } from './html-browser.tsx';
 import { useTabStripDrag } from './tab-strip-drag.ts';
 import { Icon, ToolPopover, type IconName } from './workspace-chrome.tsx';
@@ -8,8 +7,8 @@ import { otherSide, type Side, type WorkspaceLayout } from './workspace-layout.t
 const labels: Record<string, string> = { agent: 'Agent', assets: '资产', versions: '版本管理' };
 const icons: Record<string, IconName> = { agent: 'agent', assets: 'image', versions: 'branch' };
 const dragType = 'application/x-gamesparker-workspace-tab';
-export function WorkspaceTabs({ layout, side, compact, online, focus, select, move, split, dragging, onDragTab, create, createTerminal, close, search }: {
-  layout: WorkspaceLayout; side: Side; compact: boolean; online: boolean; search?: ReactNode;
+export function WorkspaceTabs({ layout, side, compact, online, focus, select, move, split, dragging, onDragTab, create, createTerminal, close }: {
+  layout: WorkspaceLayout; side: Side; compact: boolean; online: boolean;
   focus(side: Side): void; select(id: string): void; move(id: string, side: Side, before?: string): void;
   split?(id: string, side: Side): void; dragging: boolean; onDragTab(): void;
   create(side: Side): void; createTerminal?(side: Side): void; close(id: string): void;
@@ -88,7 +87,6 @@ export function WorkspaceTabs({ layout, side, compact, online, focus, select, mo
         {insertion !== undefined && <i className="workspace-tab-insertion" aria-hidden="true" style={{ left: insertion }} />}
       </div>
       {showSplitTargets && <TabSplitTarget side="right" onDrop={split} />}
-      {search}
     </nav>
   </header>;
 }

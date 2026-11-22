@@ -136,10 +136,14 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
       dragDepth.current = Math.max(0, dragDepth.current - 1);
       if (!dragDepth.current) setDragging(false);
     }} onDragOver={event => {
-      if (semantic && event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }
+      if (!semantic || !event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = 'copy';
     }} onDrop={event => {
       if (!semantic || !event.dataTransfer.files.length) return;
       event.preventDefault();
+      event.stopPropagation();
       dragDepth.current = 0;
       setDragging(false);
       select(event.dataTransfer.files[0]);
