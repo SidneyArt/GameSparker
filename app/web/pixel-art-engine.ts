@@ -1,7 +1,24 @@
+import { samplePixelArt } from './pixel-art-sampling.ts';
+
+export const pixelArtAlgorithms = [
+  { id: 'average', label: '分块平均', note: '按覆盖率平均色彩，保留柔和层次' },
+  { id: 'outline', label: '轮廓扩张', note: '先强化明暗边缘，再进行对比采样' },
+  { id: 'contrast', label: '对比采样', note: '优先保留块内的亮线和暗线' },
+  { id: 'center', label: '中心亮度', note: '取块中心亮度和块内中位色彩' },
+  { id: 'k-centroid', label: '主色聚类', note: '从每格的两组颜色中选取代表色' },
+  { id: 'nearest', label: '最近邻', note: '取每格起点的像素，保留硬边' },
+  { id: 'nearest-exact', label: '居中最近邻', note: '取最靠近每格中心的原像素' },
+  { id: 'bilinear', label: '双线性', note: '用四个相邻像素平滑过渡' },
+  { id: 'bicubic', label: '双三次', note: '用三次插值保留更细的明暗过渡' },
+  { id: 'lanczos', label: 'Lanczos', note: '缩小时抑制锯齿，保留高对比细节' },
+  { id: 'area', label: '区域采样', note: '按格内面积平均 sRGB 颜色' },
+] as const;
+
+export type PixelArtAlgorithm = (typeof pixelArtAlgorithms)[number]['id'];
 export type PixelArtPalette = 'original' | 4 | 8 | 16 | 32 | 64;
 export type PixelArtColor = [red: number, green: number, blue: number];
 export type PixelArtSource = { width: number; height: number; data: Uint8ClampedArray };
-export type PixelArtOptions = { pixelSize: number; palette: PixelArtPalette; dither: boolean };
+export type PixelArtOptions = { pixelSize: number; palette: PixelArtPalette; dither: boolean; algorithm?: PixelArtAlgorithm };
 export type PixelArtResult = {
   width: number;
   height: number;
@@ -11,46 +28,6 @@ export type PixelArtResult = {
 export type PixelArtWorkerRequest = { type: 'source'; source: PixelArtSource }
   | { type: 'convert'; id: number; options: PixelArtOptions };
 export type PixelArtWorkerReply = { id: number; result: PixelArtResult } | { id: number; error: string };
-
-const linear = Float64Array.from({ length: 256 }, (_, value) => {
-  const srgb = value / 255;
-  return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-});
-
-function toSrgb(value: number) {
-  return 255 * (value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055);
-}
-
-function sampleBlocks(source: PixelArtSource, pixelSize: number, width: number, height: number) {
-  const data = new Uint8ClampedArray(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    const top = y * pixelSize;
-    const bottom = Math.min(top + pixelSize, source.height);
-    for (let x = 0; x < width; x++) {
-      const left = x * pixelSize;
-      const right = Math.min(left + pixelSize, source.width);
-      let red = 0, green = 0, blue = 0, alpha = 0;
-      for (let row = top; row < bottom; row++) {
-        for (let index = (row * source.width + left) * 4; index < (row * source.width + right) * 4; index += 4) {
-          const coverage = source.data[index + 3];
-          if (!coverage) continue;
-          red += linear[source.data[index]] * coverage;
-          green += linear[source.data[index + 1]] * coverage;
-          blue += linear[source.data[index + 2]] * coverage;
-          alpha += coverage;
-        }
-      }
-      const offset = (y * width + x) * 4;
-      data[offset + 3] = alpha / ((right - left) * (bottom - top));
-      if (data[offset + 3]) {
-        data[offset] = toSrgb(red / alpha);
-        data[offset + 1] = toSrgb(green / alpha);
-        data[offset + 2] = toSrgb(blue / alpha);
-      }
-    }
-  }
-  return data;
-}
 
 type Sample = { color: PixelArtColor; weight: number };
 
@@ -195,14 +172,14 @@ function applyPalette(data: Uint8ClampedArray, width: number, height: number, pa
   }
 }
 
-export function convertPixelArt(source: PixelArtSource, { pixelSize, palette, dither }: PixelArtOptions): PixelArtResult {
+export function convertPixelArt(source: PixelArtSource, { pixelSize, palette, dither, algorithm = 'average' }: PixelArtOptions): PixelArtResult {
   if (!Number.isSafeInteger(source.width) || source.width < 1 || !Number.isSafeInteger(source.height) || source.height < 1
     || source.data.length !== source.width * source.height * 4 || !Number.isSafeInteger(pixelSize) || pixelSize < 1) {
     throw new RangeError('Image dimensions or pixel size are invalid.');
   }
   const width = Math.ceil(source.width / pixelSize);
   const height = Math.ceil(source.height / pixelSize);
-  const data = pixelSize === 1 ? source.data.slice() : sampleBlocks(source, pixelSize, width, height);
+  const data = pixelSize === 1 ? source.data.slice() : samplePixelArt(source, pixelSize, width, height, algorithm);
   for (let offset = 0; offset < data.length; offset += 4) {
     if (!data[offset + 3]) data[offset] = data[offset + 1] = data[offset + 2] = 0;
   }
