@@ -39,9 +39,16 @@ try {
       return [...ctx.getImageData(Math.floor(img.width*x), Math.floor(img.height*y),1,1).data].slice(0,3);
     }, [x,y]);
   }
+  async function checkFullPane() {
+    const dialog = await editor.boundingBox();
+    const pane = await page.locator('#host').boundingBox();
+    assert.deepEqual(dialog, pane, 'annotation editor stays inside and fills the asset pane');
+  }
   await show('image');
-  await button('视图设置').click(); await button('放大').click(); await button('视图设置').click();
+  await button('放大').click();
+  assert.equal(await page.locator('.image-view-toolbar').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
   await button('画面批注').click();
+  await checkFullPane();
   for (const tool of ['矩形', '箭头', '画笔']) {
     await button(tool, editor).click();
     const rect = await editor.locator('.visual-note-frame').boundingBox();
@@ -88,9 +95,7 @@ try {
   // The narrow viewport stacks the two independent previews vertically.
   assert.deepEqual(await rgb(.5,.25), [255,0,0]); assert.deepEqual(await rgb(.5,.75), [0,0,255]);
   async function compareMode(mode) {
-    await button('视图设置').click();
     await page.getByLabel('对比方式', { exact: true }).selectOption(mode);
-    await button('视图设置').click();
   }
   await compareMode('overlay');
   await button('画面批注').click(); assert.match(await save(), /V1 ↔ V2 · 叠加 50%/);
@@ -112,7 +117,9 @@ try {
   const dot = page.locator('.model-measure-lines circle').first();
   const point = await dot.evaluate(el => [el.cx.baseVal.value/el.ownerSVGElement.clientWidth, el.cy.baseVal.value/el.ownerSVGElement.clientHeight]);
   assert.equal(await page.locator('.model-measure-lines circle').count(), 2);
-  await button('画面批注').click(); assert.match(await save(), /camp_lantern.glb/);
+  await button('画面批注').click();
+  await checkFullPane();
+  assert.match(await save(), /camp_lantern.glb/);
   const color = await rgb(...point); assert(color[2] > color[0] + 50 && color[1] > color[0] + 30, 'measurement is visible in the frozen GLB view');
   await show('video');
   await page.locator('video').evaluate(async video => { await video.play(); video.pause(); video.currentTime = .3; });
