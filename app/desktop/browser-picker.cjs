@@ -34,9 +34,14 @@ function pickElement(label, cancelLabel) {
       control.abort();
       cancelAnimationFrame(frame);
       root.remove();
-      clearTimeout(timer);
-      delete globalThis.gameSparkerCancelPick;
-      resolve(result);
+      function complete() {
+        clearTimeout(timer);
+        delete globalThis.gameSparkerCancelPick;
+        resolve(result);
+      }
+      if (!result) { complete(); return; }
+      // Let Chromium paint a frame without the picker before the native screenshot reads the surface.
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(complete); });
     }
     const timer = setTimeout(() => finish(null), 120_000);
     globalThis.gameSparkerCancelPick = () => finish(null);

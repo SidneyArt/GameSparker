@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const test = require('node:test');
+const { runInNewContext } = require('node:vm');
+const { pickElement } = require('../browser-picker.cjs');
 const { browserUrl, previewRoute, registerBrowserTabs } = require('../browser-tabs.cjs');
 
 test('browser navigation allows HTTP and HTTPS, including local development pages', () => {
@@ -59,6 +61,53 @@ test('browser screenshot export waits for the native PNG clipboard write', async
   assert.equal(completed, false);
   written.resolve();
   assert.equal(await result, true);
+});
+
+test('element selection resolves after the picker has been removed and a clean frame painted', async () => {
+  let attached = false, painted = false, sequence = 0;
+  const frames = new Map();
+  const window = new EventTarget();
+  const element = { id: 'counter', localName: 'button', innerText: 'Start',
+    getBoundingClientRect: () => ({ left: 1, top: 2, width: 80, height: 40 }) };
+  const world = {
+    AbortController, CSS: { escape: value => value }, window, innerWidth: 440, innerHeight: 956,
+    setTimeout() {}, clearTimeout() {},
+    document: {
+      createElement: () => ({ style: {}, append() {}, setAttribute() {}, attachShadow() { return this; }, remove() { attached = false; } }),
+      documentElement: { append() { attached = true; } },
+      elementFromPoint: () => element, querySelectorAll: () => [element],
+    },
+    requestAnimationFrame(callback) { frames.set(++sequence, callback); return sequence; },
+    cancelAnimationFrame(id) { frames.delete(id); },
+  };
+  function paint() {
+    for (const [id, callback] of [...frames]) { frames.delete(id); callback(); }
+    painted = attached;
+  }
+  function select() {
+    const pending = runInNewContext('(' + pickElement.toString() + ')("Pick element", "Esc")', world);
+    paint();
+    const click = new Event('click');
+    Object.defineProperty(click, 'isTrusted', { value: true });
+    window.dispatchEvent(click);
+    return pending;
+  }
+
+  let captured;
+  const selection = select().then(result => { captured = { result, painted }; });
+  assert.equal(attached, false);
+  await Promise.resolve();
+  assert.equal(captured, undefined);
+  paint();
+  paint();
+  await selection;
+  assert.equal(captured.result.selector, '#counter');
+  assert.equal(captured.painted, false);
+
+  const cancelled = select();
+  world.gameSparkerCancelPick();
+  assert.equal(await cancelled, null);
+  assert.equal(frames.size, 0);
 });
 
 test('native fullscreen restores the original emulation, screen corners and cutout on Escape', async () => {
