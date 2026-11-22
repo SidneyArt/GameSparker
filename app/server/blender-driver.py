@@ -192,6 +192,9 @@ def run(recipe, output):
             raise ValueError("无法将贴图打包到 Blender 源文件：" + image.name)
     if bpy.data.libraries:
         bpy.ops.file.pack_libraries()
+    if recipe.get("exportFbx"):
+        bpy.ops.export_scene.fbx(filepath=str(output / "result.fbx"), path_mode="COPY", embed_textures=True, add_leaf_bones=False)
+        return
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=str(output / "result.blend"), compress=False)
     bpy.ops.export_scene.gltf(filepath=str(output / "result.glb"), export_format="GLB", export_yup=True, export_apply=True)

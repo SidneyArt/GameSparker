@@ -9,7 +9,7 @@ function assetPath(asset: Asset) {
   return [asset.folder, asset.latest.filename].filter(Boolean).join('/');
 }
 
-export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBridge, 'localCatalog' | 'readLocal' | 'saveLocal' | 'saveLocalModel' | 'createLocalFolder'>) {
+export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBridge, 'localCatalog' | 'readLocal' | 'saveLocal' | 'saveLocalModel' | 'saveLocalModelFile' | 'createLocalFolder'>) {
   const prefix = '/projects/' + id;
   const load = () => api<Gallery>(prefix + '/gallery', { cache: 'no-store' });
   const modelKey = 'gamesparker-pending-blender:' + id;
@@ -21,9 +21,11 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
     queue = result.then(() => {}, () => {});
     return result;
   }
+  const modelWriter = (intent: BlenderSaveIntent) => intent.format ? bridge?.saveLocalModelFile : bridge?.saveLocalModel;
   async function confirmModel(intent: BlenderSaveIntent, recover: boolean) {
-    if (!bridge?.saveLocalModel) throw new Error('请更新桌面客户端后再保存 Blender 模型。');
-    const result = await bridge.saveLocalModel(id, intent, recover);
+    const save = modelWriter(intent);
+    if (!save) throw new Error('请更新桌面客户端后再保存 Blender 模型。');
+    const result = await save(id, intent, recover);
     localStorage.removeItem(modelKey);
     if ('rejected' in result) throw new Error(result.rejected);
     return result.saved;
@@ -133,12 +135,13 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
   }
   function saveModel(intent: BlenderSaveIntent) {
     return enqueue(async () => {
-      if (!bridge?.saveLocalModel) throw new Error('请更新桌面客户端后再保存 Blender 模型。');
+      if (!modelWriter(intent)) throw new Error('请更新桌面客户端后再保存 Blender 模型。');
       const pending = localStorage.getItem(modelKey);
       if (pending) {
         const previous: BlenderSaveIntent = JSON.parse(pending);
         const result = await confirmModel(previous, true);
-        if (previous.runId === intent.runId) {
+        const sameFormat = previous.format === intent.format || (!previous.format && intent.format !== 'fbx');
+        if (previous.runId === intent.runId && sameFormat) {
           if (previous.folder !== intent.folder || previous.basename !== intent.basename) throw new Error('此候选已保存为 ' + previous.basename + '。');
           return result;
         }

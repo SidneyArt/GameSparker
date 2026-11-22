@@ -1028,7 +1028,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           ? { ...tab, references: tab.references.filter(item => item.versionId !== id) } : tab)}
         onRemoveMarkdownQuote={quote => setMarkdownQuote(current => current?.quote === quote ? undefined : current)}
         onInspect={ref => open(ref, true, 'comments')}
-        theme={theme} saveModelPair={(intent, mutate) => localLibrary ? localLibrary.saveModel(intent) : mutate()}
+        theme={theme} saveModel={(intent, mutate) => localLibrary ? localLibrary.saveModel(intent) : mutate()}
         saveFile={saveFile} onPreviewGame={openBrowser} onBrowserRun={agentBrowserEnabled ? browserAgent.start : undefined} onSaved={(ref, gameFilename) => {
           void refresh().then(() => {
             if (gameFilename) openBrowser({ filename: gameFilename, previewUrl: `/api${prefix}/assets/${ref.assetId}/versions/${ref.versionId}/html-preview` });

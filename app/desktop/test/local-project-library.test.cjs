@@ -101,3 +101,57 @@ test('local Blender save rejects unindexed collisions and commits only after bot
   assert.match((await library.saveModel(id,{ ...intent, basename: 'Rejected' },false)).rejected, /空间不足/);
   for (const ext of ['glb','blend']) await assert.rejects(lstat(path.join(directory, 'Rejected.' + ext)), { code: 'ENOENT' });
 });
+
+test('local Blender saves only the selected file and recovers FBX from the acknowledged export', async t => {
+  const temp = await realpath(await mkdtemp(path.join(tmpdir(), 'gamesparker-model-format-')));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const directory = path.join(temp, 'source');
+  await mkdir(directory);
+  const id = randomUUID(), runId = randomUUID(), origin = 'https://workspace.example';
+  const location = { host: { kind: 'local' }, directory, svnUrl: null };
+  const directories = new ProjectDirectories(new VersionFolders(path.join(temp, 'folders.json')), async () => location);
+  const chosen = await directories.choose(directory);
+  const prepared = await directories.prepare({ ...location, choiceId: chosen.id });
+  await directories.bind(id, prepared.id);
+  const files = { blend: Buffer.from('original scene'), fbx: Buffer.from('exported model') };
+  const intent = { runId, folder: '', basename: 'Tower', sha256: hash(Buffer.from('GLB')), blendSha256: hash(files.blend) };
+  const saved = {}, writes = [];
+  let ready = false, exports = 0, loseAck = true;
+  const library = localProjectLibrary(directories, origin, async (url, init) => {
+    const action = url.split('/').at(-1);
+    if (action === 'prepare-fbx') {
+      const { data } = JSON.parse(init.body);
+      if (data) {
+        assert.equal(data, files.fbx.toString('base64'));
+        ready = true;
+      }
+      return Response.json({ fbx: ready ? { sha256: hash(files.fbx), bytes: files.fbx.length } : null });
+    }
+    if (action === 'save') {
+      const { format, basename, localWritten } = JSON.parse(init.body);
+      assert(localWritten);
+      assert.deepEqual(await readFile(path.join(directory, basename + '.' + format)), files[format]);
+      writes.push(format);
+      saved[format] ??= { assetId: randomUUID(), versionId: randomUUID() };
+      if (format === 'fbx' && loseAck) { loseAck = false; throw new Error('连接中断'); }
+      return Response.json(saved);
+    }
+    assert(action in files, action);
+    return new Response(files[action]);
+  }, async bytes => {
+    assert.deepEqual(bytes, files.blend);
+    exports++;
+    return files.fbx.toString('base64');
+  });
+  const source = await library.saveModel(id, { ...intent, format: 'blend' }, false, true);
+  assert.deepEqual(Object.keys(source.saved), ['blend']);
+  await assert.rejects(lstat(path.join(directory, 'Tower.glb')), { code: 'ENOENT' });
+  await assert.rejects(lstat(path.join(directory, 'Tower.fbx')), { code: 'ENOENT' });
+  const fbxIntent = { ...intent, basename: 'Tower export', format: 'fbx' };
+  await assert.rejects(library.saveModel(id, fbxIntent, false, true), /连接中断/);
+  assert.deepEqual(await library.saveModel(id, fbxIntent, true, true), { saved });
+  assert.deepEqual(writes, ['blend', 'fbx', 'fbx']);
+  assert.equal(exports, 1);
+  assert.deepEqual(await readFile(path.join(directory, 'Tower.blend')), files.blend);
+  await assert.rejects(lstat(path.join(directory, 'Tower export.blend')), { code: 'ENOENT' });
+});

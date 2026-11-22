@@ -1,4 +1,4 @@
-import { listBlenderInputs } from './blender.ts';
+import { blenderFileData, blenderFileLimit, listBlenderInputs } from './blender.ts';
 import { projectExecutionPath } from './agent-permissions.ts';
 import { createReadStream } from 'node:fs';
 import { candidateKind, candidateNotes, createVisualNote, noteBodyLimit, visualImage } from './visual-annotations.ts';
@@ -46,7 +46,7 @@ import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { agentPermissionModes, exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
+import { agentPermissionModes, blenderFileFormats, exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
 import type { AgentProgress, AgentRun, Capabilities, Capability, Project, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 
@@ -846,16 +846,23 @@ app.get(runPath + '/candidate', async (request, reply) => {
 });
 app.get(runPath + '/blender-model/:format', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
-  const { format } = z.object({ format: z.enum(['glb', 'blend']) }).parse(request.params);
-  return reply.type(format === 'glb' ? 'model/gltf-binary' : 'application/x-blender')
+  const { format } = z.object({ format: z.enum(blenderFileFormats) }).parse(request.params);
+  const mime = { glb: 'model/gltf-binary', fbx: 'model/fbx', blend: 'application/x-blender' }[format];
+  return reply.type(mime)
     .header('Cache-Control', 'private, no-store').send(await agents.readBlender(run, format));
 });
+app.post(runPath + '/blender-model/prepare-fbx', { bodyLimit: Math.ceil(blenderFileLimit / 3) * 4 + 1024 }, async request => {
+  const workspace = await project(request, 'owner');
+  const run = await getRun(db, workspace.id, request.login, idParam(request, 'runId'));
+  const { data } = z.strictObject({ data: blenderFileData.optional() }).parse(request.body);
+  return { fbx: await agents.prepareBlenderFbx(run, workspace, data) };
+});
 app.post(runPath + '/blender-model/save', async request => {
-  const { id } = await project(request, 'owner');
-  const run = await getRun(db, id, request.login, idParam(request, 'runId'));
-  const { folder, basename, localWritten } = z.object({ folder: folderPath, basename: z.string().min(1).max(120).optional(),
-    localWritten: z.boolean().optional() }).parse(request.body);
-  return agents.saveBlender(run, id, request.login, folder, basename, localWritten);
+  const workspace = await project(request, 'owner');
+  const run = await getRun(db, workspace.id, request.login, idParam(request, 'runId'));
+  const { folder, basename, localWritten, format } = z.object({ folder: folderPath, basename: z.string().min(1).max(120).optional(),
+    localWritten: z.boolean().optional(), format: z.enum(blenderFileFormats).optional() }).parse(request.body);
+  return agents.saveBlender(run, workspace, request.login, folder, basename, localWritten, format);
 });
 app.get(runPath + '/html-game', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));

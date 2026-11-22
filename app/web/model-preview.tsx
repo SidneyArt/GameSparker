@@ -556,12 +556,12 @@ function AnimationControls({ scene }: { scene: ModelScene }) {
   </div>;
 }
 
-export default function ModelPreview({ version, versioned = true, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, onPictures, save, annotationActions, candidateMode }: {
+export default function ModelPreview({ version, versioned = true, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, onPictures, save, annotationActions, candidateMode, annotationRequest }: {
   version: Version; versioned?: boolean; theme: Theme; comparing: Version | null; versions: Version[]; onCompare(version: Version): void; onExit(): void;
   inspector: HTMLElement | null; toolsVisible: boolean; showTools(): void;
   onPictures?(version: Version, views: string[]): void;
   save?(data: Blob, filename: string): Promise<void>;
-  annotationActions?: AnnotationActions; candidateMode?: 'inline' | 'pane';
+  annotationActions?: AnnotationActions; candidateMode?: 'inline' | 'pane'; annotationRequest?(): void;
 }) {
   const inlineCandidate = candidateMode === 'inline';
   const [main, setMain] = useState<ModelScene>();
@@ -620,11 +620,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
     });
   }, []);
   useEffect(() => { for (const stage of targets) stage.setTheme(theme); }, [targets, theme]);
-  useEffect(() => {
-    // Leave the wheel to the chat while the preview is embedded in a message.
-    if (main) main.controls.enableZoom = !inlineCandidate;
-    if (inlineCandidate) setSettingsOpen(false);
-  }, [main, inlineCandidate]);
+  useEffect(() => { if (inlineCandidate) setSettingsOpen(false); }, [inlineCandidate]);
   useEffect(() => {
     for (const stage of targets) stage.setNavigation(navigation);
     localStorage.setItem(modelNavigationKey, JSON.stringify(navigation));
@@ -886,7 +882,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
         <button ref={settingsButton} className="plain-icon" disabled={!main} aria-label="视图设置" title="视图设置"
           aria-expanded={settingsOpen} onClick={() => setSettingsOpen(open => !open)}><Icon name="settings" /></button>
         <button className="plain-icon" disabled={!main} aria-label="截图" title="截图" onClick={() => void snapshot()}><Icon name="camera" /></button>
-        <AnnotationButton actions={annotationActions} disabled={!main || Boolean(comparing && !other)} capture={captureAnnotation} />
+        <AnnotationButton actions={annotationActions} disabled={!main || Boolean(comparing && !other)} capture={captureAnnotation} openRequest={annotationRequest} />
         <button className="plain-icon" disabled={!main} aria-label="多通道效果预览" title="多通道效果预览" aria-pressed={isBreakdown}
           onClick={() => setBreakdown(active => !active)}><Icon name="channelStrips" /></button>
         <button className="plain-icon" disabled={!main} aria-label="两点测量" title="两点测量" aria-pressed={measuring}
@@ -983,8 +979,8 @@ export default function ModelPreview({ version, versioned = true, theme, compari
   </div>;
 }
 
-export function AgentModelPreview({ version, theme, active, expanded, expand, close, annotationActions, notes }: {
-  version: Version; theme: Theme; active: boolean; expanded: boolean; expand(): void; close(): void;
+export function AgentModelPreview({ version, theme, active, expanded, expand, close, canAnnotate, annotationActions, notes }: {
+  version: Version; theme: Theme; active: boolean; expanded: boolean; expand(): void; close(): void; canAnnotate: boolean;
   annotationActions?: AnnotationActions; notes?: VisualNote[];
 }) {
   const card = useRef<HTMLDivElement>(null);
@@ -992,6 +988,8 @@ export function AgentModelPreview({ version, theme, active, expanded, expand, cl
   const expandButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [inView, setInView] = useState(false);
+  const [annotate, setAnnotate] = useState(false);
+  const clearAnnotationRequest = useCallback(() => setAnnotate(false), []);
   const inPane = active && expanded;
   useEffect(() => {
     const element = card.current;
@@ -1000,19 +998,28 @@ export function AgentModelPreview({ version, theme, active, expanded, expand, cl
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  useEffect(() => {
+    const viewer = surface.current;
+    if (!active || inPane || !viewer) return;
+    // OrbitControls zooms on the canvas. The rest of the preview also keeps wheel input inside the card.
+    const keepWheel = (event: WheelEvent) => event.preventDefault();
+    viewer.addEventListener('wheel', keepWheel, { passive: false });
+    return () => viewer.removeEventListener('wheel', keepWheel);
+  }, [active, inPane]);
   useLayoutEffect(() => {
     const viewer = surface.current;
-    const pane = card.current?.closest<HTMLElement>('.pane-content');
-    if (!inPane || !viewer || !pane) return;
+    const session = card.current?.closest<HTMLElement>('.agent-session');
+    const pane = session?.closest('.pane-content');
+    if (!inPane || !viewer || !session || !pane) return;
     const position = () => {
-      const bounds = pane.getBoundingClientRect();
+      const bounds = session.getBoundingClientRect();
       for (const key of ['top', 'left', 'width', 'height'] as const) viewer.style.setProperty(`--agent-model-${key}`, `${bounds[key]}px`);
     };
     position();
     viewer.showPopover();
     closeButton.current?.focus({ preventScroll: true });
     const size = new ResizeObserver(position);
-    size.observe(pane);
+    size.observe(session);
     const placement = new MutationObserver(position);
     placement.observe(pane, { attributes: true, attributeFilter: ['data-side'] });
     window.addEventListener('resize', position);
@@ -1024,6 +1031,7 @@ export function AgentModelPreview({ version, theme, active, expanded, expand, cl
   }, [inPane]);
 
   function collapse() {
+    clearAnnotationRequest();
     close();
     requestAnimationFrame(() => expandButton.current?.focus({ preventScroll: true }));
   }
@@ -1037,9 +1045,13 @@ export function AgentModelPreview({ version, theme, active, expanded, expand, cl
       }}>
       {active && (inView || inPane) && <ModelPreview version={version} versioned={false} theme={theme} comparing={null} versions={[version]}
         onCompare={() => {}} onExit={() => {}} inspector={null} toolsVisible={false} showTools={() => {}}
-        candidateMode={inPane ? 'pane' : 'inline'} annotationActions={annotationActions} />}
-      {inPane ? <button ref={closeButton} type="button" className="plain-icon agent-model-close" aria-label="取消预览" title="取消预览 · Esc"
-        onClick={collapse}><Icon name="close" /></button> : <div className="model-viewport-actions agent-model-expand">
+        candidateMode={inPane ? 'pane' : 'inline'} annotationActions={annotationActions}
+        annotationRequest={inPane && annotate ? clearAnnotationRequest : undefined} />}
+      {inPane ? <button ref={closeButton} type="button" className="plain agent-model-close" title="取消预览 · Esc" onClick={collapse}>取消预览</button>
+        : <div className="model-viewport-actions agent-model-expand">
+        {canAnnotate && <button type="button" className="plain-icon" aria-label="画面批注" title="画面批注" onClick={() => {
+          setAnnotate(true); expand();
+        }}><Icon name="edit" /></button>}
         <button ref={expandButton} type="button" className="plain-icon" aria-label="全屏预览" title="全屏预览" onClick={expand}><Icon name="fullscreen" /></button>
       </div>}
       {inPane && <VisualNoteList actions={annotationActions} notes={notes} />}

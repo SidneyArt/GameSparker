@@ -308,12 +308,17 @@ export interface BlenderSettings {
   detail: string;
 }
 
+export const blenderFileFormats = ['glb', 'fbx', 'blend'] as const;
+export type BlenderFileFormat = typeof blenderFileFormats[number];
+export type BlenderSavedFiles = Partial<Record<BlenderFileFormat, Reference>>;
+
 export interface BlenderSaveIntent {
   runId: string;
   folder: string;
   basename: string;
   sha256: string;
   blendSha256: string;
+  format?: BlenderFileFormat;
 }
 
 export interface BlenderModel {
@@ -322,7 +327,8 @@ export interface BlenderModel {
   bytes: number;
   blendSha256: string;
   blendBytes: number;
-  saved?: { glb: Reference; blend: Reference };
+  fbx?: { sha256: string; bytes: number };
+  saved?: BlenderSavedFiles;
 }
 
 export interface HtmlGame {

@@ -103,6 +103,7 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     localCatalog: projectId => projectDirectory('localCatalog', projectId),
     readLocal: (projectId, relative, digest) => projectDirectory('readLocal', projectId, relative, digest),
     saveLocalModel: (projectId, intent, recover) => projectDirectory('saveLocalModel', projectId, intent, recover),
+    saveLocalModelFile: (projectId, intent, recover) => projectDirectory('saveLocalModelFile', projectId, intent, recover),
     saveLocal: (projectId, changes) => projectDirectory('saveLocal', projectId, changes),
     createLocalFolder: (projectId, relative) => projectDirectory('createLocalFolder', projectId, relative),
     localSample: projectId => projectDirectory('localSample', projectId),

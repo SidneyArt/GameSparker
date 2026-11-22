@@ -63,7 +63,7 @@ async function openWorkspace(workspace) {
     catch { throw new Error('无法从工作区验证工程目录，请检查连接和项目权限。'); }
   });
 
-  const localLibrary = localProjectLibrary(projectDirectories, workspace.origin, fetchAsset);
+  const localLibrary = localProjectLibrary(projectDirectories, workspace.origin, fetchAsset, bytes => localAgent.exportBlenderFbx(bytes));
   const shortcuts = fileShortcuts(path.join(userData, 'file-shortcuts-' + workspaceKey + '.json'));
 
   async function saveAssetCopy(url, target, options) {
@@ -99,7 +99,7 @@ async function openWorkspace(workspace) {
       && frame && URL.canParse(frame.url) && new URL(frame.url).origin === workspace.origin;
   }
   registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset });
-  registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, directoryFor: id => projectDirectories.probeLocal(id),
+  const localAgent = registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, directoryFor: id => projectDirectories.probeLocal(id),
     writeAsset: localLibrary.writeExisting,
     request: (url, options) => browserSession.fetch(url, { ...options, credentials: 'include', redirect: 'error' }) });
   const terminals = registerProjectTerminals({ ipcMain, window, fromWorkspace, locationFor: async projectId => {
@@ -186,6 +186,7 @@ async function openWorkspace(workspace) {
     readLocal: localLibrary.read,
     saveLocal: localLibrary.save,
     saveLocalModel: localLibrary.saveModel,
+    saveLocalModelFile: (id, intent, recover) => localLibrary.saveModel(id, intent, recover, true),
     createLocalFolder: localLibrary.mkdir,
     localSample,
     svn: (projectId, action, argument) => projectDirectories.svn(projectId, action, argument),

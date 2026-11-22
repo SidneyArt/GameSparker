@@ -1,5 +1,5 @@
 import { PaneDialog } from './pane-dialog.tsx';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, RefObject } from 'react';
 import type { VisualMark, VisualNote, VisualNoteInput } from '../shared/visual-annotations.ts';
 import { maxAgentAttachmentBytes } from '../shared/contracts.ts';
@@ -189,15 +189,23 @@ export function VisualNoteList({ actions, notes = actions?.notes }: { actions?: 
   </div>;
 }
 
-export function AnnotationButton({ capture, actions, submitFile, disabled, initialText, importSource }: {
+export function AnnotationButton({ capture, actions, submitFile, disabled, initialText, importSource, openRequest }: {
   capture(): Promise<FrozenView> | FrozenView; actions?: AnnotationActions;
-  submitFile?(input: VisualNoteInput): Promise<void>; disabled?: boolean; initialText?: string; importSource?: string;
+  submitFile?(input: VisualNoteInput): Promise<void>; disabled?: boolean; initialText?: string; importSource?: string; openRequest?(): void;
 }) {
   const [editing, setEditing] = useState<{ view: FrozenView; actions?: AnnotationActions; submitFile?: typeof submitFile; initialText?: string }>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  if (!actions && !submitFile) return null;
+  const available = Boolean(actions || submitFile);
+  const openRequested = useEffectEvent((complete: () => void) => { complete(); void open(); });
+  useEffect(() => {
+    if (!openRequest || disabled || !available) return;
+    // Capture after the expanded canvas has received its first resize.
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => openRequested(openRequest)); });
+    return () => cancelAnimationFrame(frame);
+  }, [openRequest, disabled, available]);
+  if (!available) return null;
   async function open() {
     setError(''); setLoading(true);
     try { setEditing({ view: await capture(), actions, submitFile, initialText }); } catch (cause) { setError(describeError(cause)); }

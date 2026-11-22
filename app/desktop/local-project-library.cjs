@@ -15,7 +15,7 @@ async function fileBytes(file) {
   return readFile(file);
 }
 
-function localProjectLibrary(directories, origin, load) {
+function localProjectLibrary(directories, origin, load, exportFbx) {
   const catalogs = new Map();
   async function root(id) {
     const link = directories.link(id);
@@ -98,26 +98,50 @@ function localProjectLibrary(directories, origin, load) {
       }
     });
   }
-  async function saveModel(id, intent, recover = false) {
-    const { runId, folder, basename, sha256, blendSha256 } = intent ?? {};
+  async function saveModel(id, intent, recover = false, single = false) {
+    const { runId, folder, basename, sha256, blendSha256, format } = intent ?? {};
     const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
     if (!uuid.test(id) || !uuid.test(runId) || typeof folder !== 'string' || typeof basename !== 'string'
-      || !basename || basename.includes('/') || !digest.test(sha256) || !digest.test(blendSha256)) {
+      || invalidPathPart(basename) || basename.length > 120 || !digest.test(sha256) || !digest.test(blendSha256)
+      || (single ? !['glb', 'blend', 'fbx'].includes(format) : format !== undefined)) {
       return { rejected: '模型保存请求无效。' };
     }
     return directories.folders.withManagedLink(id, async () => {
       const directory = await root(id);
       const url = origin + '/api/projects/' + id + '/runs/' + runId + '/blender-model/';
       const staged = [], created = [];
+      const post = (action, body) => load(url + action, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify(body) });
+      async function prepareFbx() {
+        async function prepare(body) {
+          const response = await post('prepare-fbx', body);
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(result.error || '无法准备 FBX 文件。');
+          return result.fbx;
+        }
+        let prepared = await prepare({});
+        if (!prepared) {
+          if (!exportFbx) throw new Error('此客户端无法导出 FBX。');
+          const original = await responseBytes(await load(url + 'blend'));
+          if (hash(original) !== blendSha256) throw new Error('Blender 原工程内容校验失败。');
+          const data = await exportFbx(original);
+          if (typeof data !== 'string' || !data.length || data.length > Math.ceil(maxBytes / 3) * 4) throw new Error('Blender 未返回有效的 FBX 文件。');
+          prepared = await prepare({ data });
+        }
+        if (!digest.test(prepared?.sha256)) throw new Error('FBX 内容校验信息无效。');
+        return prepared.sha256;
+      }
       async function rollback() {
         for (const file of created.reverse()) {
           const target = await localPath(directory, file.relative);
           if (hash(await fileBytes(target)) === file.sha256) await unlink(target);
         }
       }
-      // Inspect both actual paths, including entries ignored by the catalog, before downloading or committing.
+      // Inspect actual paths, including entries ignored by the catalog, before writing.
       try {
-        for (const [extension, checksum] of [['glb',sha256],['blend',blendSha256]]) {
+        const checksums = { glb: sha256, blend: blendSha256 };
+        if (format === 'fbx') checksums.fbx = await prepareFbx();
+        for (const extension of format ? [format] : ['glb', 'blend']) {
+          const checksum = checksums[extension];
           const relative = [folder, basename + '.' + extension].filter(Boolean).join('/');
           const target = await localPath(directory, relative, true);
           const entry = await lstat(target).catch(cause => { if (cause.code !== 'ENOENT') throw cause; });
@@ -140,9 +164,8 @@ function localProjectLibrary(directories, origin, load) {
         await rollback();
         return { rejected: cause.code === 'EEXIST' ? '目标目录已有同名文件，请更换模型名称。' : cause.message };
       }
-      // A lost HTTP acknowledgement is recoverable from the verified disk pair and the run-scoped save intent.
-      const reply = await load(url + 'save', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin },
-        body: JSON.stringify({ folder, basename, localWritten: true }) });
+      // A lost acknowledgement is recoverable from the verified disk files and the save intent.
+      const reply = await post('save', { folder, basename, localWritten: true, format });
       if (!reply.ok) {
         const failure = await reply.json().catch(() => ({}));
         if (reply.status >= 400 && reply.status < 500) {
