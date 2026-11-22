@@ -20,6 +20,7 @@ import { useProjectConnection } from './use-project-connection.ts';
 import { onAgentNotificationOpen } from './notifications.ts';
 import { TrialEntry } from './trial.tsx';
 import { desktop } from './desktop.ts';
+import { setLanguage, useLanguage, uiText } from './language.ts';
 import type { Theme, ThemePreference } from './desktop.ts';
 import './styles.css';
 import './workspace.css';
@@ -35,6 +36,7 @@ const startup = document.getElementById('startup');
 const startupFinished = playStartup(startup);
 
 function App() {
+  const language = useLanguage();
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => {
     const saved = localStorage.getItem('gamesparker-theme');
     return saved === 'light' || saved === 'system' ? saved : 'dark';
@@ -249,10 +251,11 @@ function App() {
   }
 
   if (waitingForBootstrap && startup?.isConnected) return null;
-  if (!bootstrap) return <main className="splash"><Brand name />{error ? <><p role="status">正在重新连接项目服务…</p><small>{error}</small><button onClick={() => retryBootstrap(value => value + 1)}>立即重试</button></> : <p role="status">正在打开工作区</p>}</main>;
-  if (bootstrap.trial && !project) return <TrialEntry trial={bootstrap.trial} error={error} enter={enterTrial} />;
+  if (!bootstrap) return <main className="splash"><Brand name />{error ? <><p role="status">{uiText("正在重新连接项目服务…")}</p><small>{uiText(error)}</small><button onClick={() => retryBootstrap(value => value + 1)}>{uiText("立即重试")}</button></> : <p role="status">{uiText("正在打开工作区")}</p>}</main>;
   const manageHosts = bootstrap.canCreate && !bootstrap.trial ? () => setHostManagerPage({}) : undefined;
-  const hostManager = hostManagerPage && <HostManagementDialog hosts={hosts} canManage={Boolean(manageHosts)}
+  const appSettings = () => setHostManagerPage({ initialSection: 'appearance', initialPage: {
+    hostId: currentHostId ?? 'service', section: 'overview' } });
+  const hostManager = hostManagerPage && <HostManagementDialog hosts={hosts} canManage={Boolean(manageHosts)} language={language} onLanguage={setLanguage}
     theme={themePreference} onTheme={setThemePreference} initialSection={hostManagerPage.initialSection}
     checks={{ ...hostChecks, ...checks }} check={async host => {
     const result = await checkHost(host);
@@ -261,33 +264,37 @@ function App() {
   }} save={saveHost}
     remove={id => setHostRegistrations(current => removeProjectHost(current, id))} initialPage={hostManagerPage.initialPage}
     onChanged={refreshCapabilities} close={() => setHostManagerPage(undefined)} />;
+  if (bootstrap.trial && !project) return <>
+    <TrialEntry trial={bootstrap.trial} error={error} enter={enterTrial} appSettings={appSettings} />
+    {hostManager}
+  </>;
   if (bootstrap.setup.status === 'pending') return <>
     <FirstRun setup={bootstrap.setup} save={saveSetup} finish={finish} canCreate={bootstrap.canCreate} hosts={hosts}
-      hostVerified={hostVerified} manageHosts={manageHosts} />
+      hostVerified={hostVerified} manageHosts={manageHosts} appSettings={appSettings} />
     {hostManager}
   </>;
   return <>
     {project && projects ? <Workspace key={project.id} project={project} projects={projects} runner={bootstrap.setup.runner} choose={choose}
       agentNotification={agentNotification?.projectId === project.id ? agentNotification : undefined} onAgentNotificationHandled={clearAgentNotification}
       hosts={hosts} hostChecks={hostChecks} projectPreferences={projectPreferences} onProjectPreferences={setProjectPreferences} manageHosts={manageHosts}
-      create={create} help={setup} appSettings={() => setHostManagerPage({ initialSection: 'appearance', initialPage: {
-        hostId: currentHostId ?? 'service', section: 'overview' } })} settings={manageHosts ? () => openModelSettings(project) : undefined}
+      create={create} help={setup} appSettings={appSettings} settings={manageHosts ? () => openModelSettings(project) : undefined}
       configureProject={bootstrap.canCreate && !bootstrap.trial ? (project, connectSvn) => setProjectSettings({ project, connectSvn }) : undefined}
       changeProjectIcon={bootstrap.canCreate && !bootstrap.trial ? setProjectIcon : undefined}
       deleteProject={!bootstrap.trial ? setProjectToDelete : undefined}
       canCreate={bootstrap.canCreate} connection={connection} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
       theme={theme} themePreference={themePreference} onTheme={setThemePreference} /> :
-      <main className="splash"><Brand name /><p>暂无可打开的项目。</p><div className="row">
-        {bootstrap.canCreate && <button className="primary" onClick={() => create()}>新建工程</button>}
-        {manageHosts && <button onClick={manageHosts}>主机管理</button>}
-        <button onClick={setup}>首次设置</button>
+      <main className="splash"><Brand name /><p>{uiText("暂无可打开的项目。")}</p><div className="row">
+        {bootstrap.canCreate && <button className="primary" onClick={() => create()}>{uiText("新建工程")}</button>}
+        {manageHosts && <button onClick={manageHosts}>{uiText("主机管理")}</button>}
+        <button onClick={appSettings}>{uiText("应用设置")}</button>
+        <button onClick={setup}>{uiText("首次设置")}</button>
       </div></main>}
     {sampleId && project?.id === sampleId && sample?.id === sampleId && sample.state !== 'ready' &&
       <div className="sample-setup-notice" role={sample.state === 'failed' ? 'alert' : 'status'}>
         {sample.state === 'failed' ? <>
-          <span>本机示例准备失败。<small>{sample.error}</small></span>
-          <button type="button" onClick={() => prepareSample(sampleId)}>重试</button>
-        </> : <span>正在将示例素材保存到本机…</span>}
+          <span>{uiText("本机示例准备失败。")}<small>{sample.error}</small></span>
+          <button type="button" onClick={() => prepareSample(sampleId)}>{uiText("重试")}</button>
+        </> : <span>{uiText("正在将示例素材保存到本机…")}</span>}
       </div>}
     {hostManager}
     {projectIcon && <ProjectIconDialog project={projectIcon} close={() => setProjectIcon(undefined)} saved={updateProject} />}
@@ -301,7 +308,7 @@ function App() {
       }} />}
     {creating && <ProjectCreateDialog hosts={hosts} hostVerified={hostVerified} startingHost={creating.host} close={() => setCreating(undefined)}
       created={item => { openProject(item); setCreating(undefined); }} />}
-    {notificationError && <p className="main-alert notification-error error" role="alert">{notificationError} <button aria-label="关闭提示" onClick={() => setNotificationError('')}>×</button></p>}
+    {notificationError && <p className="main-alert notification-error error" role="alert">{notificationError} <button aria-label={uiText("关闭提示")} onClick={() => setNotificationError('')}>×</button></p>}
   </>;
 }
 

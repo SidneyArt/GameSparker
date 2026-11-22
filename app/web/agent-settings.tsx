@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { acpRunners, isAcpRunner, runnerNames } from '../shared/contracts.ts';
 import type { AcpCapability, AcpRunner, Capabilities, CodexBinding, Runner } from '../shared/contracts.ts';
@@ -75,9 +76,9 @@ export function HostModelSettings({ hostId, section, onChanged }: {
   const providers = providerRows.filter(key => key === 'pi' || key in enabled);
   const isProvider = (key: ProviderRow | MediaTab): key is ProviderRow => (providerRows as readonly string[]).includes(key);
   const rows = section === 'providers' ? providers : mediaRows[section];
-  if (error) return <div role="alert" className="host-model-error"><p>{error}</p>
-    <button onClick={() => setRevision(value => value + 1)}>重新连接</button></div>;
-  if (section === 'providers' ? !catalog : !services) return <small role="status">正在读取主机配置…</small>;
+  if (error) return <div role="alert" className="host-model-error"><p>{uiText(error)}</p>
+    <button onClick={() => setRevision(value => value + 1)}>{uiText("重新连接")}</button></div>;
+  if (section === 'providers' ? !catalog : !services) return <small role="status">{uiText("正在读取主机配置…")}</small>;
   return <div className="host-model-list">{rows.map(key => {
     const provider = isProvider(key);
     const external = provider && isAcpRunner(key) ? key : undefined;
@@ -118,7 +119,7 @@ export function HostModelSettings({ hostId, section, onChanged }: {
         }} /> : key === 'semantic' ? <SemanticConnection endpoint={endpoint} onChanged={changed} />
           : key === 'vision' || key === 'image' ? <MediaConnection endpoint={endpoint} kind={key} onChanged={changed} />
           : generator ? services?.generation ? <GenerationSettings group={key} hostId={hostId} endpoint={endpoint} catalog={services.generation}
-            onSaved={next => setServices(value => value && { ...value, generation: next })} /> : <small>请更新该主机的 GameSparker 服务以配置生成模型。</small>
+            onSaved={next => setServices(value => value && { ...value, generation: next })} /> : <small>{uiText("请更新该主机的 GameSparker 服务以配置生成模型。")}</small>
           : key === 'codex' ? <CodexLogin endpoint={endpoint} onChanged={changed} /> : catalog &&
           <BuiltinModelCatalog catalog={catalog} endpoint={endpoint} onSaved={next => {
             setCatalog(next); changed();
@@ -174,24 +175,24 @@ function AcpConnection({ runner, endpoint, state, onChecked }: {
     finally { setBusy(undefined); }
   }
   return <div className="settings-acp">
-    <p>{inheritsDesktop ? '使用 Windows 上 DeepSeek Harness 已登录的账号和模型设置。' : acpHelp[runner].text}</p>
+    <p>{inheritsDesktop ? uiText("使用 Windows 上 DeepSeek Harness 已登录的账号和模型设置。") : acpHelp[runner].text}</p>
     {canSetKey && <form className="connection-form" onSubmit={event => { event.preventDefault(); void changeKey(); }}>
       <label className="field">DeepSeek API Key<input type="password" autoComplete="new-password" required maxLength={4096}
-        placeholder={hasKey ? '已保存密钥' : '输入 DeepSeek API Key'} value={key} disabled={Boolean(busy)}
+        placeholder={hasKey ? uiText("已保存密钥") : uiText("输入 DeepSeek API Key")} value={key} disabled={Boolean(busy)}
         onChange={event => setKey(event.target.value)} /></label>
       <div className="row">
-        <button type="submit" disabled={Boolean(busy) || !key.trim()}>{busy === 'save' ? '正在保存…' : '保存密钥'}</button>
-        {hasKey && <button type="button" disabled={Boolean(busy)} onClick={() => void changeKey(true)}>移除密钥</button>}
+        <button type="submit" disabled={Boolean(busy) || !key.trim()}>{busy === 'save' ? uiText("正在保存…") : uiText("保存密钥")}</button>
+        {hasKey && <button type="button" disabled={Boolean(busy)} onClick={() => void changeKey(true)}>{uiText("移除密钥")}</button>}
       </div>
     </form>}
     <div className="settings-acp-actions">
       {!inheritsDesktop && <code>{acpHelp[runner].command}</code>}
-      <button disabled={Boolean(busy)} onClick={() => void check()}><Icon name="refresh" />{busy === 'check' ? '正在检测…' : '检测连接'}</button>
+      <button disabled={Boolean(busy)} onClick={() => void check()}><Icon name="refresh" />{busy === 'check' ? uiText("正在检测…") : uiText("检测连接")}</button>
     </div>
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && <p className="error" role="alert">{uiText(error)}</p>}
     {(busy === 'check' || notice || displayed?.detail) && <p role="status" className={'settings-acp-output ' +
       (!busy && !notice && displayed?.available === false ? 'error' : !busy && (notice || result?.available) ? 'success' : '')}>
-      {busy === 'check' ? (harness ? '正在验证模型回复…' : '正在读取 CLI 和模型列表…') : notice || displayed?.detail}
+      {busy === 'check' ? (harness ? uiText("正在验证模型回复…") : uiText("正在读取 CLI 和模型列表…")) : notice || displayed?.detail}
     </p>}
   </div>;
 }
@@ -234,19 +235,19 @@ function MediaConnection({ endpoint, kind, onChanged }: { endpoint: string; kind
   }
   return <form className="connection-form" onSubmit={event => { event.preventDefault(); void save(); }}>
 
-    <label className="field">{kind === 'vision' ? '视觉 API 地址' : '主机图像服务'}<input type="url" value={url} disabled={busy} required={kind === 'vision'}
+    <label className="field">{kind === 'vision' ? uiText("视觉 API 地址") : uiText("主机图像服务")}<input type="url" value={url} disabled={busy} required={kind === 'vision'}
       placeholder={kind === 'vision' ? 'http://127.0.0.1:8000/v1' : 'http://127.0.0.1:7871'} onChange={event => setUrl(event.target.value)} /></label>
     {kind === 'vision' ? <>
-      <label className="field">模型 ID<input required value={model} disabled={busy} onChange={event => setModel(event.target.value)} /></label>
+      <label className="field">{uiText("模型 ID")}<input required value={model} disabled={busy} onChange={event => setModel(event.target.value)} /></label>
       <label className="field">API Key<input type="password" autoComplete="new-password" value={key} disabled={busy}
-        placeholder={view?.vision.hasKey && url === view.vision.url ? '已保存，留空继续使用' : '按服务要求填写'} onChange={event => setKey(event.target.value)} /></label>
+        placeholder={view?.vision.hasKey && url === view.vision.url ? uiText("已保存，留空继续使用") : uiText("按服务要求填写")} onChange={event => setKey(event.target.value)} /></label>
     </> : <label className="agent-setting-check"><input type="checkbox" checked={codex} disabled={busy}
-      onChange={event => setCodex(event.target.checked)} />允许使用 Codex Image</label>}
+      onChange={event => setCodex(event.target.checked)} />{uiText("允许使用 Codex Image")}</label>}
     <div className="row">
-      <button className="primary" disabled={busy}>保存</button>
-      <button type="button" disabled={busy} onClick={() => void save(true)}>恢复主机默认</button>
+      <button className="primary" disabled={busy}>{uiText("保存")}</button>
+      <button type="button" disabled={busy} onClick={() => void save(true)}>{uiText("恢复主机默认")}</button>
     </div>
-    {notice && <p className="success" role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
+    {notice && <p className="success" role="status">{uiText(notice)}</p>}{error && <p className="error" role="alert">{uiText(error)}</p>}
   </form>;
 }
 
@@ -286,18 +287,18 @@ function SemanticConnection({ endpoint, onChanged }: { endpoint: string; onChang
 
   return <form className="connection-form" onSubmit={event => { event.preventDefault(); void action('save'); }}>
 
-    <label className="field">主机 API 地址<input type="url" required placeholder="http://127.0.0.1:8782/v1" value={values.url}
+    <label className="field">{uiText("主机 API 地址")}<input type="url" required placeholder="http://127.0.0.1:8782/v1" value={values.url}
       disabled={busy} onChange={event => setValues({ ...values, url: event.target.value })} /></label>
-    <label className="field">模型 ID<input required value={values.model} disabled={busy} onChange={event => setValues({ ...values, model: event.target.value })} /></label>
-    <label className="field">CLAP 音频服务<input type="url" placeholder="http://127.0.0.1:8783" value={values.audioUrl}
+    <label className="field">{uiText("模型 ID")}<input required value={values.model} disabled={busy} onChange={event => setValues({ ...values, model: event.target.value })} /></label>
+    <label className="field">{uiText("CLAP 音频服务")}<input type="url" placeholder="http://127.0.0.1:8783" value={values.audioUrl}
       disabled={busy} onChange={event => setValues({ ...values, audioUrl: event.target.value })} /></label>
     <div className="row">
-      <button className="primary" disabled={busy}>保存</button>
+      <button className="primary" disabled={busy}>{uiText("保存")}</button>
       <button type="button" disabled={busy || saved?.url !== values.url || saved?.model !== values.model || (saved?.audioUrl ?? '') !== values.audioUrl}
-        onClick={() => void action('test')}>测试连接</button>
-      <button type="button" disabled={busy} onClick={() => void action('reset')}>恢复主机默认</button>
+        onClick={() => void action('test')}>{uiText("测试连接")}</button>
+      <button type="button" disabled={busy} onClick={() => void action('reset')}>{uiText("恢复主机默认")}</button>
     </div>
-    {notice && <p role="status" className="success">{notice}</p>}{error && <p role="alert" className="error">{error}</p>}
+    {notice && <p role="status" className="success">{uiText(notice)}</p>}{error && <p role="alert" className="error">{uiText(error)}</p>}
   </form>;
 }
 
@@ -330,19 +331,19 @@ function CodexLogin({ endpoint, onChanged }: { endpoint: string; onChanged(): vo
   }
   const account = binding?.account;
   return <section className="connection-form">
-    <h3>Codex 账号绑定</h3>
-    <p role="status" className={account ? 'success' : 'muted'}>{account ? `已绑定${account.email ? ' · ' + account.email : account.type === 'apiKey' ? ' · API Key' : ''}`
-      : binding ? '尚未绑定 Codex' : '正在检查 Codex 连接…'}</p>
+    <h3>{uiText("Codex 账号绑定")}</h3>
+    <p role="status" className={account ? 'success' : 'muted'}>{account ? uiText("已绑定{0}", account.email ? ' · ' + account.email : account.type === 'apiKey' ? ' · API Key' : '')
+      : binding ? uiText("尚未绑定 Codex") : uiText("正在检查 Codex 连接…")}</p>
     {binding?.device && <div className="agent-device">
-      <p>在 OpenAI 验证页登录并输入设备代码。</p>
+      <p>{uiText("在 OpenAI 验证页登录并输入设备代码。")}</p>
       <div className="row"><code>{binding.device.userCode}</code><a className="button" href={binding.device.verificationUrl} target="_blank"
-        rel="noreferrer">打开验证页 <span aria-hidden="true">↗</span></a></div>
+        rel="noreferrer">{uiText("打开验证页") + " "}<span aria-hidden="true">↗</span></a></div>
     </div>}
     {(error || binding?.error) && <p role="alert" className="error">{error || binding?.error}</p>}
     <footer className="row agent-settings-actions">
-      {pending ? <button type="button" disabled={busy} onClick={() => void act('DELETE')}>取消绑定</button> :
-        <button type="button" className="primary" disabled={busy || !binding?.available} onClick={() => void act('POST')}>{account ? '重新绑定' : '绑定 Codex'}</button>}
-      <button type="button" disabled={busy || pending} onClick={() => void act('GET')}>重新检测</button>
+      {pending ? <button type="button" disabled={busy} onClick={() => void act('DELETE')}>{uiText("取消绑定")}</button> :
+        <button type="button" className="primary" disabled={busy || !binding?.available} onClick={() => void act('POST')}>{account ? uiText("重新绑定") : uiText("绑定 Codex")}</button>}
+      <button type="button" disabled={busy || pending} onClick={() => void act('GET')}>{uiText("重新检测")}</button>
     </footer>
   </section>;
 }

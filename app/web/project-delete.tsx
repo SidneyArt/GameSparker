@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Project } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
@@ -61,29 +62,28 @@ export function ProjectDeleteDialog({ project, close, removed }: {
   return <dialog className="agent-settings-dialog project-create-dialog project-delete-dialog" ref={dialog}
     aria-labelledby={title} onCancel={event => { event.preventDefault(); if (!deleting.current) close(); }}>
     <header className="agent-settings-title">
-      <h2 id={title}><Icon name="trash" />删除工程</h2>
-      <button type="button" className="plain-icon" aria-label="关闭删除确认" disabled={busy} onClick={close}><Icon name="close" /></button>
+      <h2 id={title}><Icon name="trash" />{uiText("删除工程")}</h2>
+      <button type="button" className="plain-icon" aria-label={uiText("关闭删除确认")} disabled={busy} onClick={close}><Icon name="close" /></button>
     </header>
     <form className="project-create-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
-      <p>将从工作区删除工程「<strong>{project.name}</strong>」及其资源记录、白板和会话。删除后无法恢复。</p>
+      <p>{uiText("将从工作区删除工程「")}<strong>{project.name}</strong>{uiText("」及其资源记录、白板和会话。删除后无法恢复。")}</p>
       <div className="project-delete-code">
-        {challenge ? <><output aria-label="删除验证码">{challenge.code}</output>
-          <button type="button" disabled={busy} onClick={nextCode}>换一个</button></>
-          : error ? <button type="button" onClick={nextCode}>重新获取验证码</button>
-            : <span role="status">正在生成验证码…</span>}
+        {challenge ? <><output aria-label={uiText("删除验证码")}>{challenge.code}</output>
+          <button type="button" disabled={busy} onClick={nextCode}>{uiText("换一个")}</button></>
+          : error ? <button type="button" onClick={nextCode}>{uiText("重新获取验证码")}</button>
+            : <span role="status">{uiText("正在生成验证码…")}</span>}
       </div>
-      <label className="field">输入上方验证码
-        <input ref={field} autoComplete="off" spellCheck={false} autoCapitalize="characters" disabled={busy || !challenge}
+      <label className="field">{uiText("输入上方验证码")}<input ref={field} autoComplete="off" spellCheck={false} autoCapitalize="characters" disabled={busy || !challenge}
           maxLength={6} value={code} onChange={event => {
             setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));
             if (error) setError('');
           }} />
       </label>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className="error" role="alert">{uiText(error)}</p>}
       <footer className="project-create-actions">
-        <button type="button" disabled={busy} onClick={close}>取消</button>
+        <button type="button" disabled={busy} onClick={close}>{uiText("取消")}</button>
         <button type="submit" className="project-delete-submit" disabled={busy || !challenge || code !== challenge.code}>
-          {busy ? '正在删除…' : '删除工程'}
+          {busy ? uiText("正在删除…") : uiText("删除工程")}
         </button>
       </footer>
     </form>

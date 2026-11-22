@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { defaultWhiteboardStrokeWidth, whiteboardStrokeWidths } from '../shared/whiteboard.ts';
 import type { WhiteboardDrawingNode, WhiteboardShape } from '../shared/whiteboard.ts';
 import { ToolPopover } from './workspace-chrome.tsx';
@@ -39,17 +40,17 @@ export function DrawingStrokeControls({ title, color, strokeWidth, onChange }: {
   }}>
     <ToolPopover label="" title={title} tooltip={title} icon="colorWheel" menuWidth={236}>
       {() => <div className="wb-stroke-options">
-        <div className="wb-stroke-option-label">线条颜色</div>
-        <div className="wb-stroke-colors" role="group" aria-label="线条颜色">
-          <button type="button" className="wb-stroke-auto" title="自动颜色" aria-label="自动颜色" aria-pressed={color === undefined}
+        <div className="wb-stroke-option-label">{uiText("线条颜色")}</div>
+        <div className="wb-stroke-colors" role="group" aria-label={uiText("线条颜色")}>
+          <button type="button" className="wb-stroke-auto" title={uiText("自动颜色")} aria-label={uiText("自动颜色")} aria-pressed={color === undefined}
             onClick={() => onChange({ color: undefined })} />
           {palette.map(([key, hex, name]) => <button type="button" key={key} title={name} aria-label={name}
             aria-pressed={ink?.toLowerCase() === hex} style={{ backgroundColor: hex }} onClick={() => onChange({ color: key })} />)}
-          <input type="color" title="自定义笔迹颜色" aria-label="自定义笔迹颜色" value={ink ?? '#70808f'}
+          <input type="color" title={uiText("自定义笔迹颜色")} aria-label={uiText("自定义笔迹颜色")} value={ink ?? '#70808f'}
             onChange={event => onChange({ color: event.currentTarget.value }, 'ink')} />
         </div>
-        <div className="wb-stroke-option-label">线宽</div>
-        <div className="wb-stroke-widths" role="group" aria-label="线宽">
+        <div className="wb-stroke-option-label">{uiText("线宽")}</div>
+        <div className="wb-stroke-widths" role="group" aria-label={uiText("线宽")}>
           {whiteboardStrokeWidths.map(width => {
             const label = '线宽 ' + width + ' 像素';
             return <button type="button" key={width} title={label} aria-label={label}

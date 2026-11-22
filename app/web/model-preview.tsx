@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { AnnotationButton, VisualNoteList, captureLayers, viewCanvas, type AnnotationActions } from './visual-annotation.tsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -58,7 +59,7 @@ function loadNavigation(): ModelNavigation {
 function Slider({ label, name = label, value, min = 0, max = 1, step = .01, change }: {
   label: string; name?: string; value: number; min?: number; max?: number; step?: number; change(value: number): void;
 }) {
-  return <label className="model-slider"><span>{label}</span><output>{Number(value.toFixed(2))}</output>
+  return <label className="model-slider"><span>{uiText(label)}</span><output>{Number(value.toFixed(2))}</output>
     <input type="range" aria-label={name} min={min} max={max} step={step} value={value} onChange={event => change(+event.target.value)} />
   </label>;
 }
@@ -86,7 +87,7 @@ function ModelCanvas({ version, versioned = true, theme, ready, pick, center, me
     return () => { request.abort(); scene?.dispose(); ready(); };
   }, [version.id, version.fileUrl, version.mime, ready]);
   return <div className="model-canvas-area">
-    <canvas ref={canvas} aria-label={versioned ? `V${version.ordinal} 3D 模型` : version.filename + ' 3D 模型'} data-measuring={measuring || undefined}
+    <canvas ref={canvas} aria-label={versioned ? uiText("V{0} 3D 模型", version.ordinal) : version.filename + uiText(" 3D 模型")} data-measuring={measuring || undefined}
       tabIndex={focusable ? 0 : undefined}
       onDoubleClick={event => center?.(event.clientX, event.clientY)}
       onPointerDown={event => { press.current = event.button === 0 && event.isPrimary ? { x: event.clientX, y: event.clientY } : null; }}
@@ -95,7 +96,7 @@ function ModelCanvas({ version, versioned = true, theme, ready, pick, center, me
         press.current = null;
         if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5) pick?.(event.clientX, event.clientY);
       }} />
-    {status !== 'ready' && <p className={status ? 'error model-status' : 'model-status'} role={status ? 'alert' : 'status'}>{status || '正在读取 3D 模型…'}</p>}
+    {status !== 'ready' && <p className={status ? 'error model-status' : 'model-status'} role={status ? 'alert' : 'status'}>{status || uiText("正在读取 3D 模型…")}</p>}
     {visiblePasses.length > 1 && <ChannelStrips active={visiblePasses} />}
     {children}
   </div>;
@@ -166,14 +167,14 @@ function UvPreview({ mesh, texture, active }: { mesh: ModelMesh; texture?: Textu
     return () => cancelAnimationFrame(frame);
   }, [active, mesh, channel, showTexture, texture, textureMatches]);
   return <div className="model-uv">
-    {channels.length ? <><div className="model-setting-heading"><strong>UV 展开</strong>
-      <select aria-label="UV 通道" value={channel} onChange={event => setChannel(event.target.value)}>
+    {channels.length ? <><div className="model-setting-heading"><strong>{uiText("UV 展开")}</strong>
+      <select aria-label={uiText("UV 通道")} value={channel} onChange={event => setChannel(event.target.value)}>
         {channels.map(name => <option key={name} value={name}>UV {name === 'uv' ? 1 : +name.slice(2) + 1}</option>)}
       </select></div>
-      <canvas ref={canvas} width="360" height="360" aria-label="UV 展开图" />
+      <canvas ref={canvas} width="360" height="360" aria-label={uiText("UV 展开图")} />
       {texture && <label className="model-check"><input type="checkbox" checked={showTexture && textureMatches} disabled={!textureMatches}
-        onChange={event => setShowTexture(event.target.checked)} />叠加基础颜色贴图</label>}
-    </> : <p className="muted">此网格没有 UV 通道。</p>}
+        onChange={event => setShowTexture(event.target.checked)} />{uiText("叠加基础颜色贴图")}</label>}
+    </> : <p className="muted">{uiText("此网格没有 UV 通道。")}</p>}
   </div>;
 }
 
@@ -192,7 +193,7 @@ function MeshControls({ scene, active, index, select, highlight, setHighlight, s
   useEffect(() => {
     if (active) document.querySelector('.model-object [aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [active, index]);
-  if (!selected) return <p className="empty-note">没有可查看的网格。</p>;
+  if (!selected) return <p className="empty-note">{uiText("没有可查看的网格。")}</p>;
   const label = (mesh: ModelMesh, row: number) => mesh.name || `网格 ${row + 1}`;
   const vertices = selected.geometry.getAttribute('position').count;
   const triangles = Math.floor((selected.geometry.getIndex()?.count ?? vertices) / 3);
@@ -201,36 +202,36 @@ function MeshControls({ scene, active, index, select, highlight, setHighlight, s
   const material = materials[0];
   const visibleRows = scene.meshes.map((mesh, row) => ({ mesh, row })).filter(({ mesh, row }) => label(mesh, row).toLowerCase().includes(query.trim().toLowerCase()));
   return <>
-    <div className="model-setting-heading"><strong>对象列表</strong><small>{scene.meshes.length} 个网格</small></div>
-    <label className="model-lookup"><Icon name="search" /><input type="search" aria-label="查找网格" placeholder="查找网格" value={query} onChange={event => setQuery(event.target.value)} /></label>
+    <div className="model-setting-heading"><strong>{uiText("对象列表")}</strong><small>{scene.meshes.length}{" " + uiText("个网格")}</small></div>
+    <label className="model-lookup"><Icon name="search" /><input type="search" aria-label={uiText("查找网格")} placeholder={uiText("查找网格")} value={query} onChange={event => setQuery(event.target.value)} /></label>
     <div className="model-objects">{visibleRows.map(({ mesh, row }) => <div key={mesh.uuid} className="model-object">
       <button className="plain" aria-pressed={row === index} title={label(mesh, row)} onClick={() => select(row)}><Icon name="box" /><span className="truncate">{label(mesh, row)}</span></button>
-      <label className="model-visibility" title={hidden.has(row) ? '显示网格' : '隐藏网格'}><input type="checkbox" aria-label={'显示 ' + label(mesh, row)}
+      <label className="model-visibility" title={hidden.has(row) ? uiText("显示网格") : uiText("隐藏网格")}><input type="checkbox" aria-label={uiText("显示 ") + label(mesh, row)}
         checked={isolated ? row === index : !hidden.has(row)} disabled={isolated} onChange={event => {
           const next = new Set(hidden);
           if (event.target.checked) next.delete(row); else next.add(row);
           setHidden(next);
         }} /><Icon name="eye" /></label>
-    </div>)}{!visibleRows.length && <small className="model-no-matches">没有匹配的网格</small>}</div>
+    </div>)}{!visibleRows.length && <small className="model-no-matches">{uiText("没有匹配的网格")}</small>}</div>
     <div className="model-inline-actions">
-      <button className="plain" aria-pressed={isolated} onClick={() => setIsolated(!isolated)}><Icon name="eye" />{isolated ? '退出隔离' : '隔离所选'}</button>
-      <button className="plain" onClick={() => scene.focusMesh(selected)}><Icon name="square" />聚焦</button>
+      <button className="plain" aria-pressed={isolated} onClick={() => setIsolated(!isolated)}><Icon name="eye" />{isolated ? uiText("退出隔离") : uiText("隔离所选")}</button>
+      <button className="plain" onClick={() => scene.focusMesh(selected)}><Icon name="square" />{uiText("聚焦")}</button>
     </div>
-    <label className="model-check"><input type="checkbox" checked={highlight} onChange={event => setHighlight(event.target.checked)} />高亮选中网格</label>
+    <label className="model-check"><input type="checkbox" checked={highlight} onChange={event => setHighlight(event.target.checked)} />{uiText("高亮选中网格")}</label>
     <details className="disclosure model-maps">
-      <summary>模型朝向</summary>
+      <summary>{uiText("模型朝向")}</summary>
       <div className="model-inline-actions">
         {(['x', 'y', 'z'] as const).map(axis => <button className="plain" type="button" key={axis}
-          aria-label={`绕 ${axis.toUpperCase()} 轴旋转 90 度`} onClick={() => rotateModel(axis)}>{axis.toUpperCase()} +90°</button>)}
-        <button type="button" className="plain" onClick={() => rotateModel()}>复位</button>
+          aria-label={uiText("绕 {0} 轴旋转 90 度", axis.toUpperCase())} onClick={() => rotateModel(axis)}>{axis.toUpperCase()} +90°</button>)}
+        <button type="button" className="plain" onClick={() => rotateModel()}>{uiText("复位")}</button>
       </div>
     </details>
-    <dl className="model-mesh-stats"><div><dt>顶点</dt><dd>{vertices.toLocaleString()}</dd></div><div><dt>三角面</dt><dd>{triangles.toLocaleString()}</dd></div></dl>
+    <dl className="model-mesh-stats"><div><dt>{uiText("顶点")}</dt><dd>{vertices.toLocaleString()}</dd></div><div><dt>{uiText("三角面")}</dt><dd>{triangles.toLocaleString()}</dd></div></dl>
     {materials.length > 0 && <div className="model-mesh-materials">
       {materials.map(item => {
         const surface = scene.surfaces.indexOf(item as Surface);
-        return <button className="plain" key={item.uuid} type="button" onClick={() => showMaterial(surface)} title="查看网格材质">
-          <Icon name="layers" /><span className="truncate">{item.name || `材质 ${surface + 1}`}</span>
+        return <button className="plain" key={item.uuid} type="button" onClick={() => showMaterial(surface)} title={uiText("查看网格材质")}>
+          <Icon name="layers" /><span className="truncate">{item.name || uiText("材质 {0}", surface + 1)}</span>
         </button>;
       })}
     </div>}
@@ -288,7 +289,7 @@ function MaterialControls({ scene, theme, index, select, active, edited }: {
     const frame = requestAnimationFrame(() => { if (sample.current) scene.drawMaterial(surface, sample.current); });
     return () => cancelAnimationFrame(frame);
   }, [scene, surface, active, revision, theme]);
-  if (!surface) return <p className="empty-note">模型没有材质。</p>;
+  if (!surface) return <p className="empty-note">{uiText("模型没有材质。")}</p>;
   function change(update: (surface: Surface) => void) {
     update(surface);
     scene.invalidate(surface);
@@ -309,78 +310,78 @@ function MaterialControls({ scene, theme, index, select, active, edited }: {
   }
   const detailStrength = scene.detailNormalStrength(surface);
   return <>
-    <div className="model-setting-heading"><strong>材质属性</strong><small>{scene.surfaces.length} 个材质</small></div>
+    <div className="model-setting-heading"><strong>{uiText("材质属性")}</strong><small>{scene.surfaces.length}{" " + uiText("个材质")}</small></div>
     <div className="model-material-picker">
-      <canvas className="model-material-sample" ref={sample} width="144" height="144" aria-label="材质球预览" />
+      <canvas className="model-material-sample" ref={sample} width="144" height="144" aria-label={uiText("材质球预览")} />
       <div>
-        <label className="field">材质<select value={index} onChange={event => select(+event.target.value)}>
-          {scene.surfaces.map((item, row) => <option key={item.uuid} value={row}>{item.name || `材质 ${row + 1}`}</option>)}
+        <label className="field">{uiText("材质")}<select value={index} onChange={event => select(+event.target.value)}>
+          {scene.surfaces.map((item, row) => <option key={item.uuid} value={row}>{item.name || uiText("材质 {0}", row + 1)}</option>)}
         </select></label>
-        {surface.isMeshPhysicalMaterial && <label className="field">预设<select aria-label="材质预设" value="" onChange={event => {
+        {surface.isMeshPhysicalMaterial && <label className="field">{uiText("预设")}<select aria-label={uiText("材质预设")} value="" onChange={event => {
           const preset = materialPresets[+event.target.value];
           change(material => { Object.assign(material, preset[1]); });
-        }}><option value="" disabled>选择预设</option>{materialPresets.map(([name], row) => <option key={name} value={row}>{name}</option>)}</select></label>}
+        }}><option value="" disabled>{uiText("选择预设")}</option>{materialPresets.map(([name], row) => <option key={name} value={row}>{name}</option>)}</select></label>}
       </div>
     </div>
-    <label className="model-check"><input type="checkbox" checked={highlight} onChange={event => setHighlight(event.target.checked)} />高亮选中材质</label>
-    {surface.color && <label className="model-color">基础颜色<input type="color" value={'#' + surface.color.getHexString()} onChange={event => change(material => { material.color.set(event.target.value); })} /></label>}
-    {surface.emissive && <><label className="model-color">自发光颜色<input type="color" value={'#' + surface.emissive.getHexString()}
+    <label className="model-check"><input type="checkbox" checked={highlight} onChange={event => setHighlight(event.target.checked)} />{uiText("高亮选中材质")}</label>
+    {surface.color && <label className="model-color">{uiText("基础颜色")}<input type="color" value={'#' + surface.color.getHexString()} onChange={event => change(material => { material.color.set(event.target.value); })} /></label>}
+    {surface.emissive && <><label className="model-color">{uiText("自发光颜色")}<input type="color" value={'#' + surface.emissive.getHexString()}
       onChange={event => change(material => { material.emissive.set(event.target.value); })} /></label>
-      <Slider label="自发光强度" value={surface.emissiveIntensity} max={Math.max(5, surface.emissiveIntensity)} change={value => change(material => { material.emissiveIntensity = value; })} /></>}
+      <Slider label={uiText("自发光强度")} value={surface.emissiveIntensity} max={Math.max(5, surface.emissiveIntensity)} change={value => change(material => { material.emissiveIntensity = value; })} /></>}
     {surface.normalScale && <>
-      <Slider label="法线强度" value={Math.abs(surface.normalScale.x)} max={Math.max(3, Math.abs(surface.normalScale.x))}
+      <Slider label={uiText("法线强度")} value={Math.abs(surface.normalScale.x)} max={Math.max(3, Math.abs(surface.normalScale.x))}
         change={value => change(material => { material.normalScale.set(material.normalScale.x < 0 ? -value : value, material.normalScale.y < 0 ? -value : value); })} />
       {surface.normalMap && <label className="model-check"><input type="checkbox" checked={surface.normalScale.y < 0}
-        onChange={event => change(material => { material.normalScale.y = Math.abs(material.normalScale.y) * (event.target.checked ? -1 : 1); })} />翻转法线 Y</label>}
+        onChange={event => change(material => { material.normalScale.y = Math.abs(material.normalScale.y) * (event.target.checked ? -1 : 1); })} />{uiText("翻转法线 Y")}</label>}
     </>}
-    {surface.isMeshStandardMaterial && <><Slider label="粗糙度" value={surface.roughness} change={value => change(material => { material.roughness = value; })} />
-      <Slider label="金属度" value={surface.metalness} change={value => change(material => { material.metalness = value; })} />
-      {surface.aoMap && <Slider label="环境遮蔽强度" value={surface.aoMapIntensity} max={2} change={value => change(material => { material.aoMapIntensity = value; })} />}
+    {surface.isMeshStandardMaterial && <><Slider label={uiText("粗糙度")} value={surface.roughness} change={value => change(material => { material.roughness = value; })} />
+      <Slider label={uiText("金属度")} value={surface.metalness} change={value => change(material => { material.metalness = value; })} />
+      {surface.aoMap && <Slider label={uiText("环境遮蔽强度")} value={surface.aoMapIntensity} max={2} change={value => change(material => { material.aoMapIntensity = value; })} />}
     </>}
-    <Slider label="不透明度" value={surface.opacity} change={value => change(material => {
+    <Slider label={uiText("不透明度")} value={surface.opacity} change={value => change(material => {
       material.opacity = value; material.transparent ||= value < 1; material.needsUpdate = true;
     })} />
-    <label className="field">透明模式<select value={surface.transparent ? 'blend' : surface.alphaTest ? 'mask' : 'opaque'} onChange={event => {
+    <label className="field">{uiText("透明模式")}<select value={surface.transparent ? 'blend' : surface.alphaTest ? 'mask' : 'opaque'} onChange={event => {
       const mode = event.target.value;
       change(material => { material.transparent = mode === 'blend'; material.alphaTest = mode === 'mask' ? .5 : 0; material.needsUpdate = true; });
-    }}><option value="opaque">不透明</option><option value="mask">裁切</option><option value="blend">混合</option></select></label>
-    {!surface.transparent && surface.alphaTest > 0 && <Slider label="透明裁切阈值" min={.01} value={surface.alphaTest}
+    }}><option value="opaque">{uiText("不透明")}</option><option value="mask">{uiText("裁切")}</option><option value="blend">{uiText("混合")}</option></select></label>
+    {!surface.transparent && surface.alphaTest > 0 && <Slider label={uiText("透明裁切阈值")} min={.01} value={surface.alphaTest}
       change={value => change(material => { material.alphaTest = value; })} />}
     {surface.isMeshPhysicalMaterial && <details className="disclosure model-maps">
-      <summary>高级材质</summary>
+      <summary>{uiText("高级材质")}</summary>
       {physicalSliders.map(([label, key, min, max]) => <Slider key={key} label={label} min={min} max={Math.max(max, surface[key])}
         value={surface[key]} change={value => change(material => { material[key] = value; })} />)}
-      <label className="model-color">镜面反射颜色<input type="color" value={'#' + surface.specularColor.getHexString()}
+      <label className="model-color">{uiText("镜面反射颜色")}<input type="color" value={'#' + surface.specularColor.getHexString()}
         onChange={event => change(material => { material.specularColor.set(event.target.value); })} /></label>
-      <label className="model-color">织物光泽颜色<input type="color" value={'#' + surface.sheenColor.getHexString()}
+      <label className="model-color">{uiText("织物光泽颜色")}<input type="color" value={'#' + surface.sheenColor.getHexString()}
         onChange={event => change(material => { material.sheenColor.set(event.target.value); })} /></label>
     </details>}
     {surface.isMeshStandardMaterial && <details className="disclosure model-maps">
-      <summary>材质贴图 <small>{mapSlots.filter(([slot]) => surface[slot]).length} / {mapSlots.length}</small></summary>
+      <summary>{uiText("材质贴图") + " "}<small>{mapSlots.filter(([slot]) => surface[slot]).length} / {mapSlots.length}</small></summary>
       {mapSlots.map(([slot, label]) => {
         const texture = surface[slot];
         const image = texture?.image as { width?: number; height?: number } | undefined;
         return <div className="model-map" key={slot}>
         <TextureBadge texture={texture} />
-        <span>{label}<small>{image?.width ? `${image.width} × ${image.height}` : '无贴图'}</small></span>
-        <label className="button model-upload">替换<input type="file" aria-label={`替换${label}贴图`} accept="image/png,image/jpeg,image/webp"
+        <span>{uiText(label)}<small>{image?.width ? `${image.width} × ${image.height}` : uiText("无贴图")}</small></span>
+        <label className="button model-upload">{uiText("替换")}<input type="file" aria-label={uiText("替换{0}贴图", label)} accept="image/png,image/jpeg,image/webp"
           disabled={pending} onChange={event => { const file = event.target.files?.[0]; if (file) void replace(slot, file); event.target.value = ''; }} /></label>
-        <button className="plain-icon" title="移除贴图" aria-label={`移除${label}贴图`} disabled={pending || !surface[slot]} onClick={() => void replace(slot)}><Icon name="close" /></button>
+        <button className="plain-icon" title={uiText("移除贴图")} aria-label={uiText("移除{0}贴图", label)} disabled={pending || !surface[slot]} onClick={() => void replace(slot)}><Icon name="close" /></button>
       </div>;
       })}
-      <div className="model-map"><span>细节法线</span>
-        <label className="button model-upload">替换<input type="file" aria-label="替换细节法线贴图" accept="image/png,image/jpeg,image/webp"
+      <div className="model-map"><span>{uiText("细节法线")}</span>
+        <label className="button model-upload">{uiText("替换")}<input type="file" aria-label={uiText("替换细节法线贴图")} accept="image/png,image/jpeg,image/webp"
           disabled={pending} onChange={event => { const file = event.target.files?.[0]; if (file) void loadDetail(file); event.target.value = ''; }} /></label>
-        <button className="plain-icon" aria-label="移除细节法线贴图" disabled={pending || detailStrength === undefined}
+        <button className="plain-icon" aria-label={uiText("移除细节法线贴图")} disabled={pending || detailStrength === undefined}
           onClick={() => { scene.clearDetailNormal(surface); redraw(value => value + 1); edited(); }}><Icon name="close" /></button>
       </div>
-      {detailStrength !== undefined && <Slider label="细节法线强度" value={detailStrength} max={2} change={value => {
+      {detailStrength !== undefined && <Slider label={uiText("细节法线强度")} value={detailStrength} max={2} change={value => {
         try { scene.blendDetailNormal(surface, value); setError(''); redraw(previous => previous + 1); edited(); }
         catch (cause) { setError(describeError(cause)); }
       }} />}
     </details>}
-    {error && <p className="error" role="alert">{error}</p>}
-    <button type="button" disabled={pending} onClick={() => { scene.resetMaterial(surface); redraw(value => value + 1); edited(); }}><Icon name="refresh" />重置选中材质</button>
+    {error && <p className="error" role="alert">{uiText(error)}</p>}
+    <button type="button" disabled={pending} onClick={() => { scene.resetMaterial(surface); redraw(value => value + 1); edited(); }}><Icon name="refresh" />{uiText("重置选中材质")}</button>
   </>;
 }
 
@@ -426,49 +427,49 @@ function LightControls({ targets }: { targets: ModelScene[] }) {
     setHdr(file);
   }
   return <>
-    <div className="model-setting-heading"><strong>场景灯光</strong></div>
-    <label className="field">底色<select value={canvasColor} onChange={event => update({ canvasColor: event.target.value })}>
-      {backgrounds.map(([color, label]) => <option key={color} value={color}>{label}</option>)}
+    <div className="model-setting-heading"><strong>{uiText("场景灯光")}</strong></div>
+    <label className="field">{uiText("底色")}<select value={canvasColor} onChange={event => update({ canvasColor: event.target.value })}>
+      {backgrounds.map(([color, label]) => <option key={color} value={color}>{uiText(label)}</option>)}
     </select></label>
     <section className="model-setting-group">
-      <div className="model-setting-heading"><strong>方向光</strong></div>
-      <label className="model-color">颜色<input type="color" aria-label="方向光颜色" value={keyColor} onChange={event => update({ keyColor: event.target.value })} /></label>
-      <Slider label="强度" name="方向光强度" value={intensity} max={8} change={value => update({ intensity: value })} />
-      <Slider label="水平角度" name="方向光水平角度" value={angle} max={360} step={1} change={value => update({ angle: value })} />
-      <Slider label="高度角度" name="方向光高度角度" value={elevation} min={-85} max={85} step={1} change={value => update({ elevation: value })} />
-      <label className="model-check"><input type="checkbox" checked={shadows} onChange={event => update({ shadows: event.target.checked })} />实时阴影</label>
+      <div className="model-setting-heading"><strong>{uiText("方向光")}</strong></div>
+      <label className="model-color">{uiText("颜色")}<input type="color" aria-label={uiText("方向光颜色")} value={keyColor} onChange={event => update({ keyColor: event.target.value })} /></label>
+      <Slider label={uiText("强度")} name="方向光强度" value={intensity} max={8} change={value => update({ intensity: value })} />
+      <Slider label={uiText("水平角度")} name="方向光水平角度" value={angle} max={360} step={1} change={value => update({ angle: value })} />
+      <Slider label={uiText("高度角度")} name="方向光高度角度" value={elevation} min={-85} max={85} step={1} change={value => update({ elevation: value })} />
+      <label className="model-check"><input type="checkbox" checked={shadows} onChange={event => update({ shadows: event.target.checked })} />{uiText("实时阴影")}</label>
     </section>
     <section className="model-setting-group">
-      <div className="model-setting-heading"><strong>半球光</strong></div>
-      <Slider label="强度" name="半球光强度" value={ambient} max={5} change={value => update({ ambient: value })} />
-      <label className="model-color">天空颜色<input type="color" value={sky} onChange={event => update({ sky: event.target.value })} /></label>
-      <label className="model-color">地面颜色<input type="color" value={ground} onChange={event => update({ ground: event.target.value })} /></label>
+      <div className="model-setting-heading"><strong>{uiText("半球光")}</strong></div>
+      <Slider label={uiText("强度")} name="半球光强度" value={ambient} max={5} change={value => update({ ambient: value })} />
+      <label className="model-color">{uiText("天空颜色")}<input type="color" value={sky} onChange={event => update({ sky: event.target.value })} /></label>
+      <label className="model-color">{uiText("地面颜色")}<input type="color" value={ground} onChange={event => update({ ground: event.target.value })} /></label>
     </section>
     <section className="model-setting-group">
-      <div className="model-setting-heading"><strong>环境光</strong></div>
-      <Slider label="强度" name="环境光强度" value={environment} max={5} change={value => update({ environment: value })} />
-      <Slider label="贴图旋转" name="环境贴图旋转" value={rotation} max={360} step={1} change={value => update({ rotation: value })} />
+      <div className="model-setting-heading"><strong>{uiText("环境光")}</strong></div>
+      <Slider label={uiText("强度")} name="环境光强度" value={environment} max={5} change={value => update({ environment: value })} />
+      <Slider label={uiText("贴图旋转")} name="环境贴图旋转" value={rotation} max={360} step={1} change={value => update({ rotation: value })} />
       <label className="model-check"><input type="checkbox" checked={background && !!hdr} onChange={event => {
         update({ background: event.target.checked });
         if (event.target.checked && !hdr) setHdr(hdriPresets[0][0]);
-      }} />显示 HDRI 背景</label>
-      <label className="field">HDRI 环境<select value={hdr instanceof File ? 'custom' : hdr ?? ''} onChange={event => {
+      }} />{uiText("显示 HDRI 背景")}</label>
+      <label className="field">{uiText("HDRI 环境")}<select value={hdr instanceof File ? 'custom' : hdr ?? ''} onChange={event => {
         setError(''); setHdr(event.target.value || undefined);
       }}>
-        <option value="">默认环境光</option>
-        {hdriPresets.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        <option value="">{uiText("默认环境光")}</option>
+        {hdriPresets.map(([id, label]) => <option key={id} value={id}>{uiText(label)}</option>)}
         {hdr instanceof File && <option value="custom">{hdr.name}</option>}
       </select></label>
       <div className="model-tool-actions">
-        <label className="button model-upload"><Icon name="import" />选择 HDRI<input type="file" accept=".hdr" aria-label="选择 HDRI" onChange={event => {
+        <label className="button model-upload"><Icon name="import" />{uiText("选择 HDRI")}<input type="file" accept=".hdr" aria-label={uiText("选择 HDRI")} onChange={event => {
           const file = event.target.files?.[0];
           if (file) void load(file);
           event.target.value = '';
         }} /></label>
-        <button type="button" onClick={() => { setLighting(defaultLighting); setHdr(undefined); setError(''); }}><Icon name="refresh" />重置灯光</button>
+        <button type="button" onClick={() => { setLighting(defaultLighting); setHdr(undefined); setError(''); }}><Icon name="refresh" />{uiText("重置灯光")}</button>
       </div>
     </section>
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && <p className="error" role="alert">{uiText(error)}</p>}
   </>;
 }
 
@@ -508,9 +509,9 @@ function TopologyStats({ scene, selected }: { scene: ModelScene; selected: numbe
   }, [scene]);
   const mesh = scene.meshes[selected];
   const counts = mesh ? topology(mesh) : [];
-  return <table className="model-topology" aria-label="网格统计" title="按导入后的三角网格统计，UV 为第一套纹理坐标">
-    <thead><tr><th scope="col">网格统计</th><th scope="col">总计</th><th scope="col">选中</th></tr></thead>
-    <tbody>{topologyLabels.map((label, index) => <tr key={label}><th scope="row">{label}</th>
+  return <table className="model-topology" aria-label={uiText("网格统计")} title={uiText("按导入后的三角网格统计，UV 为第一套纹理坐标")}>
+    <thead><tr><th scope="col">{uiText("网格统计")}</th><th scope="col">{uiText("总计")}</th><th scope="col">{uiText("选中")}</th></tr></thead>
+    <tbody>{topologyLabels.map((label, index) => <tr key={label}><th scope="row">{uiText(label)}</th>
       <td>{total[index].toLocaleString()}</td><td>{(counts[index] ?? 0).toLocaleString()}</td></tr>)}</tbody>
   </table>;
 }
@@ -532,23 +533,23 @@ function AnimationControls({ scene }: { scene: ModelScene }) {
   }
   return <div className="model-animation">
     <div className="model-animation-transport">
-      <select aria-label="动画片段" value={clip} onChange={event => setClip(+event.target.value)}>
-        {scene.clips.map((item, index) => <option key={item.uuid} value={index}>{item.name || `动画 ${index + 1}`}</option>)}</select>
-      <button className="plain-icon" aria-label={playing ? '暂停动画' : '播放动画'} onClick={toggle}><Icon name={playing ? 'pause' : 'play'} /></button>
-      <input type="range" aria-label="动画进度" min={0} max={frames ? Math.ceil(duration * fps) : duration} step={frames ? 1 : '.01'}
+      <select aria-label={uiText("动画片段")} value={clip} onChange={event => setClip(+event.target.value)}>
+        {scene.clips.map((item, index) => <option key={item.uuid} value={index}>{item.name || uiText("动画 {0}", index + 1)}</option>)}</select>
+      <button className="plain-icon" aria-label={playing ? uiText("暂停动画") : uiText("播放动画")} onClick={toggle}><Icon name={playing ? 'pause' : 'play'} /></button>
+      <input type="range" aria-label={uiText("动画进度")} min={0} max={frames ? Math.ceil(duration * fps) : duration} step={frames ? 1 : '.01'}
         value={frames ? Math.round(time * fps) : time} onChange={event => scene.seek(+event.target.value / (frames ? fps : 1))} />
       <output>{time.toFixed(2)} s</output>
-      <select aria-label="播放速度" value={speed} onChange={event => setSpeed(+event.target.value)}>
+      <select aria-label={uiText("播放速度")} value={speed} onChange={event => setSpeed(+event.target.value)}>
         {[.25, .5, 1, 1.5, 2].map(value => <option key={value} value={value}>{value}×</option>)}
       </select>
     </div>
     <div className="model-animation-frames">
-      <label className="model-check"><input type="checkbox" checked={frames} onChange={event => setFrames(event.target.checked)} />逐帧预览</label>
+      <label className="model-check"><input type="checkbox" checked={frames} onChange={event => setFrames(event.target.checked)} />{uiText("逐帧预览")}</label>
       {frames && <>
-        <button className="plain-icon" aria-label="上一帧" title="上一帧" disabled={time <= 0} onClick={() => step(-1)}><Icon name="arrow" className="back-arrow" /></button>
-        <output>帧 {Math.round(time * fps) + 1}</output>
-        <button className="plain-icon" aria-label="下一帧" title="下一帧" disabled={time >= duration} onClick={() => step(1)}><Icon name="arrow" /></button>
-        <select aria-label="逐帧采样率" value={fps} onChange={event => setFps(+event.target.value)}>
+        <button className="plain-icon" aria-label={uiText("上一帧")} title={uiText("上一帧")} disabled={time <= 0} onClick={() => step(-1)}><Icon name="arrow" className="back-arrow" /></button>
+        <output>{uiText("帧") + " "}{Math.round(time * fps) + 1}</output>
+        <button className="plain-icon" aria-label={uiText("下一帧")} title={uiText("下一帧")} disabled={time >= duration} onClick={() => step(1)}><Icon name="arrow" /></button>
+        <select aria-label={uiText("逐帧采样率")} value={fps} onChange={event => setFps(+event.target.value)}>
           {[24, 30, 60].map(value => <option key={value} value={value}>{value} fps</option>)}
         </select>
       </>}
@@ -852,7 +853,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
   }
 
   return <div className="model-preview">
-    {error && <p className="error model-inline-error" role="alert">{error}</p>}
+    {error && <p className="error model-inline-error" role="alert">{uiText(error)}</p>}
     <div className="model-body" data-annotation-viewport="scene" ref={viewport} style={{ '--model-viewport-background': modelBackgrounds[theme] } as CSSProperties}>
       <div className={comparing ? 'model-views model-compare' : 'model-views'} data-compare={comparing ? comparisonMode : undefined}
         style={{ '--compare-level': comparisonLevel + '%' } as CSSProperties}>
@@ -880,93 +881,92 @@ export default function ModelPreview({ version, versioned = true, theme, compari
           event.currentTarget.setPointerCapture(event.pointerId); moveWipe(event);
         }} onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) moveWipe(event); }}><Icon name="split" /></div>}
       </div>
-      {!inlineCandidate && <><div className="model-viewport-actions" role="group" aria-label="视口工具">
-        <button ref={settingsButton} className="plain-icon" disabled={!main} aria-label="视图设置" title="视图设置"
+      {!inlineCandidate && <><div className="model-viewport-actions" role="group" aria-label={uiText("视口工具")}>
+        <button ref={settingsButton} className="plain-icon" disabled={!main} aria-label={uiText("视图设置")} title={uiText("视图设置")}
           aria-expanded={settingsOpen} onClick={() => setSettingsOpen(open => !open)}><Icon name="settings" /></button>
-        <button className="plain-icon" disabled={!main} aria-label="截图" title="截图" onClick={() => void snapshot()}><Icon name="camera" /></button>
+        <button className="plain-icon" disabled={!main} aria-label={uiText("截图")} title={uiText("截图")} onClick={() => void snapshot()}><Icon name="camera" /></button>
         <AnnotationButton actions={annotationActions} disabled={!main || Boolean(comparing && !other)} capture={captureAnnotation} openRequest={annotationRequest} />
-        <button className="plain-icon" disabled={!main} aria-label="多通道效果预览" title="多通道效果预览" aria-pressed={isBreakdown}
+        <button className="plain-icon" disabled={!main} aria-label={uiText("多通道效果预览")} title={uiText("多通道效果预览")} aria-pressed={isBreakdown}
           onClick={() => setBreakdown(active => !active)}><Icon name="channelStrips" /></button>
-        <button className="plain-icon" disabled={!main} aria-label="两点测量" title="两点测量" aria-pressed={measuring}
+        <button className="plain-icon" disabled={!main} aria-label={uiText("两点测量")} title={uiText("两点测量")} aria-pressed={measuring}
           onClick={() => setMeasuring(active => !active)}><Icon name="ruler" /></button>
-        <button type="button" className="plain-icon" disabled={!main} aria-label="地面网格" title={grid ? '隐藏地面网格' : '显示地面网格'}
+        <button type="button" className="plain-icon" disabled={!main} aria-label={uiText("地面网格")} title={grid ? uiText("隐藏地面网格") : uiText("显示地面网格")}
           aria-pressed={grid} onClick={() => setGrid(visible => !visible)}><Icon name="grid" /></button>
       </div>
       {main && <ModelOrientation scene={main} stopRotation={() => setRotating(false)} resetCamera={() => camera('perspective')} />}
-        {settingsOpen && <div ref={settingsPanel} className="model-settings model-viewport-settings" role="region" aria-label="视图设置">
-          <div className="model-setting-heading"><strong>视图设置</strong></div>
-          <label className="field">相机投影<select value={projection} onChange={event => setProjection(event.target.value as ModelProjection)}>
-            <option value="perspective">透视</option><option value="orthographic">正交</option>
+        {settingsOpen && <div ref={settingsPanel} className="model-settings model-viewport-settings" role="region" aria-label={uiText("视图设置")}>
+          <div className="model-setting-heading"><strong>{uiText("视图设置")}</strong></div>
+          <label className="field">{uiText("相机投影")}<select value={projection} onChange={event => setProjection(event.target.value as ModelProjection)}>
+            <option value="perspective">{uiText("透视")}</option><option value="orthographic">{uiText("正交")}</option>
           </select></label>
-          {projection === 'perspective' && <Slider label="相机 FOV（°）" min={15} max={100} step={1} value={fov} change={setFov} />}
-          <label className="field">相机视角<select defaultValue="" onChange={event => {
+          {projection === 'perspective' && <Slider label={uiText("相机 FOV（°）")} min={15} max={100} step={1} value={fov} change={setFov} />}
+          <label className="field">{uiText("相机视角")}<select defaultValue="" onChange={event => {
             camera(event.target.value as keyof typeof views); event.target.value = '';
-          }}><option value="" disabled>切换视角</option>{Object.entries(views).map(([key, [label]]) =>
-            <option key={key} value={key}>{label}</option>)}</select></label>
-          {main && main.cameras.length > 0 && <label className="field">模型内置相机<select value="" onChange={event => chooseCamera(+event.target.value)}>
-            <option value="" disabled>选择相机</option>
-            {main.cameras.map((item, index) => <option key={item.uuid} value={index}>{item.name || `相机 ${index + 1}`}</option>)}
+          }}><option value="" disabled>{uiText("切换视角")}</option>{Object.entries(views).map(([key, [label]]) =>
+            <option key={key} value={key}>{uiText(label)}</option>)}</select></label>
+          {main && main.cameras.length > 0 && <label className="field">{uiText("模型内置相机")}<select value="" onChange={event => chooseCamera(+event.target.value)}>
+            <option value="" disabled>{uiText("选择相机")}</option>
+            {main.cameras.map((item, index) => <option key={item.uuid} value={index}>{item.name || uiText("相机 {0}", index + 1)}</option>)}
           </select></label>}
-          <label className="model-check"><input type="checkbox" checked={rotating} onChange={event => setRotating(event.target.checked)} />自动旋转</label>
-          <label className="model-check"><input type="checkbox" checked={showStats} onChange={event => setShowStats(event.target.checked)} />显示网格统计</label>
+          <label className="model-check"><input type="checkbox" checked={rotating} onChange={event => setRotating(event.target.checked)} />{uiText("自动旋转")}</label>
+          <label className="model-check"><input type="checkbox" checked={showStats} onChange={event => setShowStats(event.target.checked)} />{uiText("显示网格统计")}</label>
           {!candidateMode && <button type="button" className="plain" onClick={() => void toggleFullscreen()}>
-            <Icon name="square" />{fullscreen ? '退出全屏' : '全屏预览'}
+            <Icon name="square" />{fullscreen ? uiText("退出全屏") : uiText("全屏预览")}
           </button>}
           <details className="disclosure model-camera-settings">
-            <summary>相机操作</summary>
-            <Slider label="平移灵敏度" value={navigation.pan} min={.1} max={3} step={.05} change={pan => setNavigation(current => ({ ...current, pan }))} />
-            <Slider label="旋转灵敏度" value={navigation.rotate} min={.1} max={3} step={.05} change={rotate => setNavigation(current => ({ ...current, rotate }))} />
-            <Slider label="缩放灵敏度" value={navigation.zoom} min={.1} max={3} step={.05} change={zoom => setNavigation(current => ({ ...current, zoom }))} />
-            <label className="field">鼠标平移按键<select value={navigation.panButton} onChange={event => {
+            <summary>{uiText("相机操作")}</summary>
+            <Slider label={uiText("平移灵敏度")} value={navigation.pan} min={.1} max={3} step={.05} change={pan => setNavigation(current => ({ ...current, pan }))} />
+            <Slider label={uiText("旋转灵敏度")} value={navigation.rotate} min={.1} max={3} step={.05} change={rotate => setNavigation(current => ({ ...current, rotate }))} />
+            <Slider label={uiText("缩放灵敏度")} value={navigation.zoom} min={.1} max={3} step={.05} change={zoom => setNavigation(current => ({ ...current, zoom }))} />
+            <label className="field">{uiText("鼠标平移按键")}<select value={navigation.panButton} onChange={event => {
               const panButton = event.target.value === 'middle' ? 'middle' : 'right';
               setNavigation(current => ({ ...current, panButton }));
-            }}><option value="right">右键</option><option value="middle">中键</option></select></label>
+            }}><option value="right">{uiText("右键")}</option><option value="middle">{uiText("中键")}</option></select></label>
             <label className="model-check"><input type="checkbox" checked={navigation.rightButton}
-              onChange={event => setNavigation(current => ({ ...current, rightButton: event.target.checked }))} />启用右键操作</label>
+              onChange={event => setNavigation(current => ({ ...current, rightButton: event.target.checked }))} />{uiText("启用右键操作")}</label>
             <label className="model-check"><input type="checkbox" checked={navigation.doubleClick}
-              onChange={event => setNavigation(current => ({ ...current, doubleClick: event.target.checked }))} />双击将点击位置移到中心</label>
-            <button type="button" className="plain" onClick={() => setNavigation(defaultModelNavigation)}>恢复默认相机操作</button>
+              onChange={event => setNavigation(current => ({ ...current, doubleClick: event.target.checked }))} />{uiText("双击将点击位置移到中心")}</label>
+            <button type="button" className="plain" onClick={() => setNavigation(defaultModelNavigation)}>{uiText("恢复默认相机操作")}</button>
           </details>
-          <label className="field">显示通道<select aria-label="显示通道" value={pass} onChange={event => setPass(event.target.value as ModelPass)}>
+          <label className="field">{uiText("显示通道")}<select aria-label={uiText("显示通道")} value={pass} onChange={event => setPass(event.target.value as ModelPass)}>
             {passKeys.map(key => <option key={key} value={key}>{passes[key]}</option>)}</select></label>
-          <div className="model-setting-heading"><strong>多通道效果预览</strong></div>
+          <div className="model-setting-heading"><strong>{uiText("多通道效果预览")}</strong></div>
           <ModelPassPicker options={passOptions} selected={breakdownPasses} change={setPassOptions} />
-          <div className="model-setting-heading"><strong>渲染特性</strong></div>
-          <label className="model-check"><input type="checkbox" checked={doubleSided} onChange={event => setDoubleSided(event.target.checked)} />双面显示</label>
+          <div className="model-setting-heading"><strong>{uiText("渲染特性")}</strong></div>
+          <label className="model-check"><input type="checkbox" checked={doubleSided} onChange={event => setDoubleSided(event.target.checked)} />{uiText("双面显示")}</label>
           <label className="model-check"><input type="checkbox" checked={pass === 'wireframe'} disabled={isBreakdown}
-            onChange={event => setPass(event.target.checked ? 'wireframe' : 'shaded')} />显示线框</label>
+            onChange={event => setPass(event.target.checked ? 'wireframe' : 'shaded')} />{uiText("显示线框")}</label>
           <label className="model-check"><input type="checkbox" checked={pass === 'uv'} disabled={isBreakdown}
-            onChange={event => setPass(event.target.checked ? 'uv' : 'shaded')} />UV 棋盘检查</label>
+            onChange={event => setPass(event.target.checked ? 'uv' : 'shaded')} />{uiText("UV 棋盘检查")}</label>
           <label className="model-check"><input type="checkbox" checked={reflections && projection === 'perspective'}
             disabled={isBreakdown || pass !== 'shaded' || projection === 'orthographic'}
-            onChange={event => setReflections(event.target.checked)} />屏幕空间反射</label>
+            onChange={event => setReflections(event.target.checked)} />{uiText("屏幕空间反射")}</label>
           {versioned && versions.length > 1 && <div className="model-compare-controls">
-            <label className="field">版本对比
-              <select aria-label="对比版本" value={comparing?.id ?? ''} onChange={event => {
+            <label className="field">{uiText("版本对比")}<select aria-label={uiText("对比版本")} value={comparing?.id ?? ''} onChange={event => {
                 const next = versions.find(item => item.id === event.target.value);
                 if (next) onCompare(next); else onExit();
-              }}><option value="">关闭对比</option>{versions.filter(item => item.id !== version.id).map(item =>
+              }}><option value="">{uiText("关闭对比")}</option>{versions.filter(item => item.id !== version.id).map(item =>
                   <option key={item.id} value={item.id}>V{item.ordinal}</option>)}</select>
             </label>
             {comparing && <>
-              <select aria-label="版本对比方式" value={comparisonMode} onChange={event => {
+              <select aria-label={uiText("版本对比方式")} value={comparisonMode} onChange={event => {
                 const mode = event.target.value as typeof comparisonMode;
                 setComparisonMode(mode);
                 if (mode !== 'split') setSynchronized(true);
-              }}><option value="split">并排</option><option value="overlay">叠加</option><option value="wipe">擦拭</option></select>
+              }}><option value="split">{uiText("并排")}</option><option value="overlay">{uiText("叠加")}</option><option value="wipe">{uiText("擦拭")}</option></select>
               <button className="plain" disabled={comparisonMode !== 'split'} aria-pressed={synchronized}
-                onClick={() => setSynchronized(!synchronized)}>同步视角</button>
-              {comparisonMode !== 'split' && <Slider label={comparisonMode === 'overlay' ? '叠加透明度' : '擦拭分界线'}
+                onClick={() => setSynchronized(!synchronized)}>{uiText("同步视角")}</button>
+              {comparisonMode !== 'split' && <Slider label={comparisonMode === 'overlay' ? uiText("叠加透明度") : uiText("擦拭分界线")}
                 min={0} max={100} step={1} value={comparisonLevel} change={setComparisonLevel} />}
             </>}
           </div>}
-          {!candidateMode && !fullscreen && <button className="plain" onClick={() => { setSettingsOpen(false); setSection('tools'); showTools(); }}><Icon name="ruler" />预览工具</button>}
+          {!candidateMode && !fullscreen && <button className="plain" onClick={() => { setSettingsOpen(false); setSection('tools'); showTools(); }}><Icon name="ruler" />{uiText("预览工具")}</button>}
         </div>}
       </>}
     </div>
-    {main && inspector && createPortal(<div className="model-controls" aria-label="3D 查看器设置">
-        <div className="model-tabs" aria-label="3D 查看器面板">{sections.map(([key, label, icon]) => <button className="plain" key={key}
-          aria-pressed={section === key} onClick={() => setSection(key)}><Icon name={icon} />{label}</button>)}</div>
+    {main && inspector && createPortal(<div className="model-controls" aria-label={uiText("3D 查看器设置")}>
+        <div className="model-tabs" aria-label={uiText("3D 查看器面板")}>{sections.map(([key, label, icon]) => <button className="plain" key={key}
+          aria-pressed={section === key} onClick={() => setSection(key)}><Icon name={icon} />{uiText(label)}</button>)}</div>
         <div className="model-settings" hidden={section !== 'meshes'}><MeshControls key={version.id} scene={main} index={meshIndex} select={selectMesh}
           showMaterial={index => { setMaterialIndex(index); setSection('materials'); }}
           rotateModel={axis => { main.rotateModel(axis); setMeasurement(emptyMeasurement()); }}
@@ -974,7 +974,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
           active={section === 'meshes' && toolsVisible} /></div>
         <div className="model-settings" hidden={section !== 'materials'}><MaterialControls key={version.id} scene={main} theme={theme} index={materialIndex} select={setMaterialIndex}
           active={section === 'materials' && toolsVisible} edited={() => setEdited(true)} />
-          {save && edited && <button className="primary" disabled={saving} onClick={() => void saveMaterialVersion()}>{versioned ? '保存材质为新版本' : '保存文件'}</button>}
+          {save && edited && <button className="primary" disabled={saving} onClick={() => void saveMaterialVersion()}>{versioned ? uiText("保存材质为新版本") : uiText("保存文件")}</button>}
         </div>
         <div className="model-settings" hidden={section !== 'lighting'}><LightControls key={version.id} targets={targets} /></div>
         <div className="model-settings" hidden={section !== 'tools'}><ModelInspectionTools key={version.id} scene={main} version={version} snapshot={snapshot} /></div>
@@ -1032,7 +1032,7 @@ export function AgentModelPreview({ version, theme, active, expanded, expand, cl
 
   return <div className="agent-model-preview" ref={card}>{createPortal(
     <div className="agent-model-view" ref={surface} style={{ '--model-viewport-background': modelBackgrounds[theme] } as CSSProperties}
-      role={inPane ? 'dialog' : undefined} aria-label={inPane ? '模型候选预览' : undefined}
+      role={inPane ? 'dialog' : undefined} aria-label={inPane ? uiText("模型候选预览") : undefined}
       onKeyDown={event => {
         if (!inPane || event.defaultPrevented || event.key !== 'Escape') return;
         event.preventDefault(); event.stopPropagation(); collapse();
@@ -1041,12 +1041,12 @@ export function AgentModelPreview({ version, theme, active, expanded, expand, cl
         onCompare={() => {}} onExit={() => {}} inspector={null} toolsVisible={false} showTools={() => {}}
         candidateMode={inPane ? 'pane' : 'inline'} annotationActions={annotationActions}
         annotationRequest={inPane && annotate ? clearAnnotationRequest : undefined} />}
-      {inPane ? <button ref={closeButton} type="button" className="plain agent-model-close" title="取消预览 · Esc" onClick={collapse}>取消预览</button>
+      {inPane ? <button ref={closeButton} type="button" className="plain agent-model-close" title={uiText("取消预览 · Esc")} onClick={collapse}>{uiText("取消预览")}</button>
         : <div className="model-viewport-actions agent-model-expand">
-        {canAnnotate && <button type="button" className="plain-icon" aria-label="画面批注" title="画面批注" onClick={() => {
+        {canAnnotate && <button type="button" className="plain-icon" aria-label={uiText("画面批注")} title={uiText("画面批注")} onClick={() => {
           setAnnotate(true); expand();
         }}><Icon name="edit" /></button>}
-        <button ref={expandButton} type="button" className="plain-icon" aria-label="全屏预览" title="全屏预览" onClick={expand}><Icon name="fullscreen" /></button>
+        <button ref={expandButton} type="button" className="plain-icon" aria-label={uiText("全屏预览")} title={uiText("全屏预览")} onClick={expand}><Icon name="fullscreen" /></button>
       </div>}
       {inPane && <VisualNoteList actions={annotationActions} notes={notes} />}
     </div>, mount)}

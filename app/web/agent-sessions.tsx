@@ -1,3 +1,4 @@
+import { getLanguage, uiText } from './language.ts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Conversation } from '../shared/contracts.ts';
 import type { AgentSelection, ComposerReference, ComposerSuggestion } from './agent-panel.tsx';
@@ -16,7 +17,7 @@ interface OpenSessions { tabs: SessionTab[]; active: string }
 
 const newTab = (conversationId?: string): SessionTab => ({ id: operationId(), conversationId, references: [] });
 const storageKey = (projectId: string) => 'gamesparker-agent-tabs:' + projectId;
-const titleOf = (conversation?: Conversation) => conversation?.title || '新会话';
+const titleOf = (conversation?: Conversation) => !conversation?.title || conversation.title === '新会话' ? uiText('新会话') : conversation.title;
 
 function restore(projectId: string, conversations: Conversation[]): OpenSessions {
   let saved: { open?: unknown[]; active?: number } | null = null;
@@ -150,7 +151,7 @@ export function AgentSessionTabs({ sessions, visible, onNew, onClose }: {
 
   return <><header className="agent-session-heading">
     <div className="agent-session-tab-area" {...drag.target}>
-    <div className="tabstrip agent-session-tabs" role="tablist" aria-label="Agent 会话" ref={strip}>
+    <div className="tabstrip agent-session-tabs" role="tablist" aria-label={uiText("Agent 会话")} ref={strip}>
       {tabs.map((tab, index) => {
         const conversation = sessions.conversations.find(item => item.id === tab.conversationId);
         const title = titleOf(conversation);
@@ -179,12 +180,12 @@ export function AgentSessionTabs({ sessions, visible, onNew, onClose }: {
             }}>{conversation ? <AgentProviderLogo runner={conversation.runner} /> : <Icon name="chat" />}
             <span className="truncate">{title}</span>
           </button>
-          <button type="button" draggable={false} className="tab-close agent-session-close" aria-label={'关闭会话：' + title}
-            title="关闭会话标签" onClick={() => onClose(tab.id)}><Icon name="close" /></button>
+          <button type="button" draggable={false} className="tab-close agent-session-close" aria-label={uiText("关闭会话：") + title}
+            title={uiText("关闭会话标签")} onClick={() => onClose(tab.id)}><Icon name="close" /></button>
         </div>;
       })}
     </div>
-    {onNew && <button type="button" className="plain-icon agent-session-new" aria-label="新建会话" title="新建会话"
+    {onNew && <button type="button" className="plain-icon agent-session-new" aria-label={uiText("新建会话")} title={uiText("新建会话")}
       disabled={sessions.loading || creating} aria-busy={creating} onClick={async () => {
         setCreating(true); setCreateError('');
         try { await onNew(); }
@@ -193,8 +194,8 @@ export function AgentSessionTabs({ sessions, visible, onNew, onClose }: {
       }}><Icon name="plus" /></button>}
     {insertion !== undefined && <i className="workspace-tab-insertion" aria-hidden="true" style={{ left: insertion }} />}
     </div>
-    <button type="button" className="plain-icon agent-history-toggle" aria-label={history ? '返回会话' : '会话历史'}
-      title={history ? '返回会话' : '会话历史'} aria-expanded={history} aria-controls={history ? 'agent-history' : undefined}
+    <button type="button" className="plain-icon agent-history-toggle" aria-label={history ? uiText("返回会话") : uiText("会话历史")}
+      title={history ? uiText("返回会话") : uiText("会话历史")} aria-expanded={history} aria-controls={history ? 'agent-history' : undefined}
       onClick={() => { sessions.setHistory(!history); if (!history) void sessions.refresh(); }}>
       <Icon name={history ? 'arrow' : 'history'} className={history ? 'back-arrow' : ''} />
     </button>
@@ -212,11 +213,11 @@ export function AgentHistory({ sessions, writable }: { sessions: Sessions; writa
   const active = sessions.tabs.find(tab => tab.id === sessions.active)?.conversationId;
 
   function row(item: Conversation) {
-    const action = item.archived ? '恢复会话' : '归档会话';
+    const action = item.archived ? uiText('恢复会话') : uiText('归档会话');
     return <div key={item.id} className="conversation-row" data-active={active === item.id}>
       <button type="button" className="conversation-select" aria-current={active === item.id || undefined}
         title={item.title} onClick={() => sessions.openTab(item.id)}>
-        <span className="truncate">{item.title}</span><small>{new Date(item.updatedAt).toLocaleDateString('zh-CN')}</small>
+        <span className="truncate">{item.title}</span><small>{new Date(item.updatedAt).toLocaleDateString(getLanguage())}</small>
       </button>
       {writable && <button type="button" className="plain-icon archive-session" aria-label={action + '：' + item.title}
         title={action} aria-disabled={Boolean(archiving)} aria-busy={archiving === item.id} onClick={async event => {
@@ -233,16 +234,16 @@ export function AgentHistory({ sessions, writable }: { sessions: Sessions; writa
     </div>;
   }
 
-  return <div className="conversation-list" id="agent-history" aria-label="会话记录">
+  return <div className="conversation-list" id="agent-history" aria-label={uiText("会话记录")}>
     <label className="agent-history-search"><Icon name="search" />
-      <input type="search" aria-label="搜索会话" placeholder="搜索会话" value={query}
+      <input type="search" aria-label={uiText("搜索会话")} placeholder={uiText("搜索会话")} value={query}
         onChange={event => setQuery(event.target.value)} autoFocus />
     </label>
-    {!current.length && <p className="muted">{query ? '没有匹配的会话。' : '暂无会话记录。'}</p>}
+    {!current.length && <p className="muted">{query ? uiText("没有匹配的会话。") : uiText("暂无会话记录。")}</p>}
     {current.map(row)}
     <details className="conversation-archives">
-      <summary ref={archiveSummary}><Icon name="archive" /><span>已归档</span><Icon name="down" className="chevron edge" /></summary>
-      <div className="conversation-archived-rows">{archived.length ? archived.map(row) : <p className="muted">暂无归档会话。</p>}</div>
+      <summary ref={archiveSummary}><Icon name="archive" /><span>{uiText("已归档")}</span><Icon name="down" className="chevron edge" /></summary>
+      <div className="conversation-archived-rows">{archived.length ? archived.map(row) : <p className="muted">{uiText("暂无归档会话。")}</p>}</div>
     </details>
     {(error || sessions.error) && <p role="alert" className="error">{error || sessions.error}</p>}
   </div>;

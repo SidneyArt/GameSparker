@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useEffect, useRef, useState } from 'react';
 import { apiNames, defaultApi, levelIssue, modelDefaultLevel, providerApis } from '../shared/builtin-models.ts';
 import type { BuiltinCatalog, BuiltinCatalogInput, BuiltinModel, BuiltinProvider, BuiltinProviderInput, ProviderApi } from '../shared/builtin-models.ts';
@@ -61,8 +62,8 @@ export function BuiltinModelCatalog({ catalog, endpoint, onSaved }: CatalogProps
   }
   const isNew = editing && !editing.original.providers.some(item => item.id === editing.initial.id);
   return <div className="builtin-catalog">
-    <div className="builtin-catalog-title"><strong>模型供应商</strong><small>{catalog.providers.length}</small></div>
-    {readOnly && <small>更新这台主机上的 GameSparker 后即可编辑模型配置。</small>}
+    <div className="builtin-catalog-title"><strong>{uiText("模型供应商")}</strong><small>{catalog.providers.length}</small></div>
+    {readOnly && <small>{uiText("更新这台主机上的 GameSparker 后即可编辑模型配置。")}</small>}
     {catalog.providers.map(provider => {
       const open = editing?.initial.id === provider.id;
       const remove = deleting === provider.id;
@@ -70,26 +71,26 @@ export function BuiltinModelCatalog({ catalog, endpoint, onSaved }: CatalogProps
         <div className="builtin-provider-heading">
           <span className="builtin-provider-symbol"><Icon name="chip" /></span>
           <div className="builtin-provider-name"><strong title={provider.name}>{provider.name}</strong>
-            <small>{provider.enabled ? provider.models.length + ' 个模型' : '已停用'}</small></div>
-          <button type="button" className="builtin-icon" aria-label={'编辑供应商 ' + provider.name} title="编辑供应商"
+            <small>{provider.enabled ? provider.models.length + uiText(" 个模型") : uiText("已停用")}</small></div>
+          <button type="button" className="builtin-icon" aria-label={uiText("编辑供应商 ") + provider.name} title={uiText("编辑供应商")}
             aria-expanded={open} disabled={readOnly || busy || (Boolean(editing) && !open)} onClick={() => open ? cancel() : edit(provider)}><Icon name="edit" /></button>
-          <button type="button" className="builtin-icon" aria-label={'删除供应商 ' + provider.name} title="删除供应商" disabled={readOnly || busy || Boolean(editing)}
+          <button type="button" className="builtin-icon" aria-label={uiText("删除供应商 ") + provider.name} title={uiText("删除供应商")} disabled={readOnly || busy || Boolean(editing)}
             onClick={() => { setDeleting(remove ? undefined : provider.id); setError(''); setConflict(false); }}><Icon name="trash" /></button>
         </div>
         {open ? form() : remove ? <div className="builtin-delete">
-          <span>删除「{provider.name}」{provider.models.length > 0 && '及其 ' + provider.models.length + ' 个模型'}？</span>
-          <button type="button" disabled={busy} onClick={cancel}>取消</button>
+          <span>{uiText("删除「")}{provider.name}」{provider.models.length > 0 && uiText("及其 ") + provider.models.length + uiText(" 个模型")}？</span>
+          <button type="button" disabled={busy} onClick={cancel}>{uiText("取消")}</button>
           <button type="button" className="builtin-delete-action" disabled={busy || conflict}
-            onClick={() => void apply(catalog, catalog.providers.filter(item => item.id !== provider.id))}>确认删除</button>
-        </div> : provider.models.length > 0 && <ul className="builtin-model-tags" aria-label={provider.name + ' 的模型'}>
+            onClick={() => void apply(catalog, catalog.providers.filter(item => item.id !== provider.id))}>{uiText("确认删除")}</button>
+        </div> : provider.models.length > 0 && <ul className="builtin-model-tags" aria-label={provider.name + uiText(" 的模型")}>
           {provider.models.map(model => <li key={model.id} title={model.model}>{model.name || model.model}</li>)}</ul>}
       </section>;
     })}
     {isNew && <section className="builtin-provider">{form()}</section>}
-    {error && <div className="row"><small role="alert" className="error">{error}</small>{conflict &&
-      <button type="button" disabled={busy} onClick={() => void reload()}>重新载入配置</button>}</div>}
+    {error && <div className="row"><small role="alert" className="error">{uiText(error)}</small>{conflict &&
+      <button type="button" disabled={busy} onClick={() => void reload()}>{uiText("重新载入配置")}</button>}</div>}
     {!editing && !readOnly && <button type="button" className="builtin-add-provider" disabled={busy} onClick={() => edit(newProvider())}>
-      <Icon name="plus" />添加模型供应商</button>}
+      <Icon name="plus" />{uiText("添加模型供应商")}</button>}
   </div>;
 }
 
@@ -160,68 +161,68 @@ function ProviderEditor({ initial, previous, endpoint, localOnly, saving, stale,
   }
   return <form className="builtin-editor" onSubmit={event => { event.preventDefault(); if (!busy) persist(); }}>
     <fieldset disabled={busy}>
-      <div className="builtin-editor-head"><strong>{previous ? '供应商设置' : '新供应商'}</strong>
+      <div className="builtin-editor-head"><strong>{previous ? uiText("供应商设置") : uiText("新供应商")}</strong>
         <label className="agent-setting-check"><input type="checkbox" checked={draft.enabled}
-          onChange={event => update({ enabled: event.target.checked })} />启用供应商</label></div>
-      <label className="field">API 密钥<input type="password" autoComplete="new-password" maxLength={4096} value={draft.key ?? ''}
+          onChange={event => update({ enabled: event.target.checked })} />{uiText("启用供应商")}</label></div>
+      <label className="field">{uiText("API 密钥")}<input type="password" autoComplete="new-password" maxLength={4096} value={draft.key ?? ''}
         required={protocol === 'google-generative-ai' && !(keepKey && draft.key !== null)}
-        placeholder={keepKey && draft.key !== null ? '已保存，留空继续使用' : '按服务要求填写'}
+        placeholder={keepKey && draft.key !== null ? uiText("已保存，留空继续使用") : uiText("按服务要求填写")}
         onChange={event => { update({ key: event.target.value || undefined }); setChoices(undefined); }} /></label>
       {keepKey && <label className="agent-setting-check"><input type="checkbox" checked={draft.key === null}
-        onChange={event => { update({ key: event.target.checked ? null : undefined }); setChoices(undefined); }} />清除已保存的密钥</label>}
-      <details className="builtin-custom-settings" open><summary>自定义设置</summary><div className="builtin-custom-fields">
+        onChange={event => { update({ key: event.target.checked ? null : undefined }); setChoices(undefined); }} />{uiText("清除已保存的密钥")}</label>}
+      <details className="builtin-custom-settings" open><summary>{uiText("自定义设置")}</summary><div className="builtin-custom-fields">
         <div className="builtin-parameters">
-          <label className="field">显示名称<input ref={nameField} required maxLength={240} value={draft.name}
-            placeholder="例如 DGX Spark" onChange={event => update({ name: event.target.value })} /></label>
-          <label className="field">供应商 ID<input required readOnly={Boolean(previous)} maxLength={80} value={draft.id}
-            pattern={previous ? undefined : '[a-z0-9]+(-[a-z0-9]+)*'} title="小写字母、数字和连字符，创建后固定"
+          <label className="field">{uiText("显示名称")}<input ref={nameField} required maxLength={240} value={draft.name}
+            placeholder={uiText("例如 DGX Spark")} onChange={event => update({ name: event.target.value })} /></label>
+          <label className="field">{uiText("供应商 ID")}<input required readOnly={Boolean(previous)} maxLength={80} value={draft.id}
+            pattern={previous ? undefined : '[a-z0-9]+(-[a-z0-9]+)*'} title={uiText("小写字母、数字和连字符，创建后固定")}
             onChange={event => update({ id: event.target.value })} /></label>
         </div>
-        <label className="field">API 地址<input type="url" required maxLength={1000} value={draft.url}
+        <label className="field">{uiText("API 地址")}<input type="url" required maxLength={1000} value={draft.url}
           placeholder={localOnly ? 'http://127.0.0.1:8000/v1' : protocol === 'google-generative-ai' ? 'https://generativelanguage.googleapis.com/v1beta' : 'https://api.example.com/v1'}
           onChange={event => { update({ url: event.target.value }); setChoices(undefined); }} /></label>
-        {localOnly && <small>此主机支持 127.0.0.1 和 [::1] 地址。</small>}
-        <div className="builtin-provider-options"><label className="field">API 协议<select aria-label="API 协议" value={protocol}
+        {localOnly && <small>{uiText("此主机支持 127.0.0.1 和 [::1] 地址。")}</small>}
+        <div className="builtin-provider-options"><label className="field">{uiText("API 协议")}<select aria-label={uiText("API 协议")} value={protocol}
           onChange={event => changeApi(event.target.value as ProviderApi)}>{providerApis.map(api => <option value={api} key={api}>{apiNames[api]}</option>)}</select></label>
           <RetryOptions value={draft.retry} onChange={retry => update({ retry })} /></div>
       </div>
       <div className="builtin-model-directory">
-        <div className="builtin-editor-head"><strong>模型目录</strong><div className="builtin-directory-actions">
+        <div className="builtin-editor-head"><strong>{uiText("模型目录")}</strong><div className="builtin-directory-actions">
           {previous?.defaultModels && sameUrl && protocol === defaultApi && <button type="button" onClick={() => {
             update({ models: previous.defaultModels ?? [] }); setChoices(undefined); setExpanded(undefined);
-          }}>恢复默认模型</button>}
+          }}>{uiText("恢复默认模型")}</button>}
           <button type="button" disabled={!draft.url.trim() || busy || protocol === 'google-generative-ai' && !draft.key && !(keepKey && draft.key !== null)}
-            onClick={() => void probe()}><Icon name="refresh" />{probeBusy ? '正在获取…' : '获取可用模型'}</button></div></div>
+            onClick={() => void probe()}><Icon name="refresh" />{probeBusy ? uiText("正在获取…") : uiText("获取可用模型")}</button></div></div>
         {choices && (choices.length ? <DiscoveryPicker choices={choices} models={draft.models} onCancel={() => setChoices(undefined)}
-          onApply={models => { update({ models }); setChoices(undefined); }} /> : <small role="status">该地址尚未返回模型。</small>)}
+          onApply={models => { update({ models }); setChoices(undefined); }} /> : <small role="status">{uiText("该地址尚未返回模型。")}</small>)}
         {draft.models.map((model, index) => <div className="builtin-model-item" key={model.id}
           onDragOver={event => { if (dragging.current) event.preventDefault(); }}
           onDrop={event => { if (dragging.current) { event.preventDefault(); reorder(dragging.current, index); dragging.current = null; } }}>
           <div className="builtin-model-fields">
-            <button type="button" className="builtin-icon builtin-drag" draggable title="拖动排序，也可使用上下方向键" aria-label={'调整模型顺序 ' + (model.name || model.model)}
+            <button type="button" className="builtin-icon builtin-drag" draggable title={uiText("拖动排序，也可使用上下方向键")} aria-label={uiText("调整模型顺序 ") + (model.name || model.model)}
               onDragStart={event => { dragging.current = model.id; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', model.id); }}
               onDragEnd={() => { dragging.current = null; }} onKeyDown={event => {
                 if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); reorder(model.id, index + (event.key === 'ArrowUp' ? -1 : 1)); }
               }}><span aria-hidden="true">≡</span></button>
-            <label className="field">模型 ID<input required maxLength={240} value={model.model} placeholder="服务端模型 ID"
+            <label className="field">{uiText("模型 ID")}<input required maxLength={240} value={model.model} placeholder={uiText("服务端模型 ID")}
               onChange={event => changeModel(model.id, { model: event.target.value })} /></label>
-            <label className="field">模型名称<input maxLength={240} value={model.name} placeholder={model.model || '同模型 ID'}
+            <label className="field">{uiText("模型名称")}<input maxLength={240} value={model.name} placeholder={model.model || uiText("同模型 ID")}
               onChange={event => changeModel(model.id, { name: event.target.value })} /></label>
             <button type="button" className="builtin-icon builtin-expand" aria-expanded={expanded === model.id}
-              title="模型参数" aria-label={'模型参数 ' + (model.name || model.model || index + 1)} onClick={() => setExpanded(expanded === model.id ? undefined : model.id)}>
+              title={uiText("模型参数")} aria-label={uiText("模型参数 ") + (model.name || model.model || index + 1)} onClick={() => setExpanded(expanded === model.id ? undefined : model.id)}>
               <Icon name="down" /></button>
-            <button type="button" className="builtin-icon" title="移除模型" aria-label={'移除模型 ' + (model.name || model.model || index + 1)}
+            <button type="button" className="builtin-icon" title={uiText("移除模型")} aria-label={uiText("移除模型 ") + (model.name || model.model || index + 1)}
               onClick={() => update({ models: draft.models.filter(item => item.id !== model.id) })}><Icon name="trash" /></button>
           </div>
           {expanded === model.id && <ModelOptions model={model} api={protocol} onChange={changes => changeModel(model.id, changes)} />}
         </div>)}
-        <button type="button" className="builtin-add-model" onClick={() => addModel()}><Icon name="plus" />添加模型</button>
+        <button type="button" className="builtin-add-model" onClick={() => addModel()}><Icon name="plus" />{uiText("添加模型")}</button>
       </div>
       </details>
     </fieldset>
-    {error && <small role="alert" className="error">{error}</small>}
-    <footer className="builtin-form-actions"><button type="button" disabled={saving} onClick={cancel}>取消</button>
-      <button type="submit" className="primary" disabled={busy}>保存</button></footer>
+    {error && <small role="alert" className="error">{uiText(error)}</small>}
+    <footer className="builtin-form-actions"><button type="button" disabled={saving} onClick={cancel}>{uiText("取消")}</button>
+      <button type="submit" className="primary" disabled={busy}>{uiText("保存")}</button></footer>
   </form>;
 }
 
@@ -237,11 +238,11 @@ function DiscoveryPicker({ choices, models, onApply, onCancel }: {
     onApply([...models.filter(model => !listed.has(model.model) || selected.has(model.model)),
       ...choices.filter(id => selected.has(id) && !existing.has(id)).map(id => newModel(id))]);
   }
-  return <div className="builtin-discovery"><input aria-label="筛选可用模型" placeholder="搜索模型" value={query} onChange={event => setQuery(event.target.value)} />
+  return <div className="builtin-discovery"><input aria-label={uiText("筛选可用模型")} placeholder={uiText("搜索模型")} value={query} onChange={event => setQuery(event.target.value)} />
     <div className="builtin-discovery-list">{shown.map(id => <label className="agent-setting-check" key={id}>
       <input type="checkbox" checked={selected.has(id)} onChange={event => {
         const next = new Set(selected); if (event.target.checked) next.add(id); else next.delete(id); setSelected(next);
-      }} />{id}</label>)}{!shown.length && <small>没有匹配的模型</small>}</div>
-    <div className="builtin-directory-actions"><button type="button" onClick={onCancel}>取消选择</button><button type="button" onClick={apply}>更新列表</button></div>
+      }} />{id}</label>)}{!shown.length && <small>{uiText("没有匹配的模型")}</small>}</div>
+    <div className="builtin-directory-actions"><button type="button" onClick={onCancel}>{uiText("取消选择")}</button><button type="button" onClick={apply}>{uiText("更新列表")}</button></div>
   </div>;
 }

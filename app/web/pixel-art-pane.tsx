@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
@@ -64,13 +65,13 @@ function PixelAlgorithmOptions({ algorithm, select }: { algorithm: PixelArtAlgor
     return () => window.removeEventListener('storage', sync);
   }, []);
 
-  return <div className="pixel-art-algorithm-options" role="group" aria-label="像素化算法列表">
+  return <div className="pixel-art-algorithm-options" role="group" aria-label={uiText("像素化算法列表")}>
     {ordered.map(({ id, label, note }) => {
       const favorite = favorites.includes(id), active = algorithm === id;
-      const starLabel = (favorite ? '取消收藏 ' : '收藏 ') + label;
+      const starLabel = (favorite ? uiText('取消收藏 ') : uiText('收藏 ')) + uiText(label);
       return <div key={id} className="pixel-art-algorithm-row" data-selected={active}>
-        <button type="button" className="pixel-art-algorithm-choice" aria-label={label} aria-pressed={active} onClick={() => select(id)}>
-          <span><span>{label}</span><small>{note}</small></span>
+        <button type="button" className="pixel-art-algorithm-choice" aria-label={uiText(label)} aria-pressed={active} onClick={() => select(id)}>
+          <span><span>{uiText(label)}</span><small>{note && uiText(note)}</small></span>
           {active && <Icon name="check" />}
         </button>
         <button type="button" className="pixel-art-algorithm-favorite" aria-label={starLabel} title={starLabel} aria-pressed={favorite} onClick={event => {
@@ -108,7 +109,7 @@ function PixelPreview({ result }: { result?: PixelArtResult }) {
     canvas.current.height = height;
     canvas.current.getContext('2d')?.putImageData(new ImageData(data, width, height), 0, 0);
   }, [result]);
-  return result ? <canvas ref={canvas} role="img" aria-label="转换结果预览" /> : null;
+  return result ? <canvas ref={canvas} role="img" aria-label={uiText("转换结果预览")} /> : null;
 }
 
 async function encodeImage(result: PixelArtResult, filename: string, mime: string) {
@@ -274,29 +275,28 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
   const dimensions = preview ? `${preview.width} × ${preview.height}` : '';
   const sizeDisabled = Boolean(saving || (image && image.minBlock === image.maxBlock));
   const processing = !result && !renderError;
-  const progress = processing && <span className="pixel-art-processing" role="status">正在转换…</span>;
-  return <section className="pixel-art-pane" aria-label="像素风格处理工具">
+  const progress = processing && <span className="pixel-art-processing" role="status">{uiText("正在转换…")}</span>;
+  return <section className="pixel-art-pane" aria-label={uiText("像素风格处理工具")}>
     <header className="pixel-art-header">
       <button type="button" className="outline-control" onClick={close}>
-        <Icon name="arrow" className="back-arrow" />返回原图预览
-      </button>
-      <h2>像素风格处理工具</h2>
+        <Icon name="arrow" className="back-arrow" />{uiText("返回原图预览")}</button>
+      <h2>{uiText("像素风格处理工具")}</h2>
     </header>
     {image ? <>
       <div className="pixel-art-controls">
         <fieldset className="pixel-art-algorithm" disabled={Boolean(saving)}>
-          <span>算法</span>
-          <ToolPopover label={pixelArtAlgorithms.find(option => option.id === algorithm)?.label ?? pixelArtAlgorithms[0].label}
-            title="像素化算法" tooltip="选择像素化算法" menuWidth={286}>
+          <span>{uiText("算法")}</span>
+          <ToolPopover label={uiText(pixelArtAlgorithms.find(option => option.id === algorithm)?.label ?? pixelArtAlgorithms[0].label)}
+            title={uiText("像素化算法")} tooltip={uiText("选择像素化算法")} menuWidth={286}>
             {(closeMenu, open) => open && <PixelAlgorithmOptions algorithm={algorithm} select={next => { closeMenu(); changeAlgorithm(next); }} />}
           </ToolPopover>
         </fieldset>
         <div className="pixel-art-block">
-          <span>像素块大小</span>
-          <input type="range" aria-label="像素块大小" min={image.minBlock} max={image.maxBlock} value={pixelSize} disabled={sizeDisabled}
+          <span>{uiText("像素块大小")}</span>
+          <input type="range" aria-label={uiText("像素块大小")} min={image.minBlock} max={image.maxBlock} value={pixelSize} disabled={sizeDisabled}
             onChange={event => { setPixelSizeDraft(undefined); setPixelSize(event.currentTarget.valueAsNumber); }} />
           <span className="pixel-art-block-value">
-            <input type="number" inputMode="numeric" aria-label="像素块大小（像素）" min={image.minBlock} max={image.maxBlock} step={1}
+            <input type="number" inputMode="numeric" aria-label={uiText("像素块大小（像素）")} min={image.minBlock} max={image.maxBlock} step={1}
               value={pixelSizeDraft ?? pixelSize} disabled={sizeDisabled} onChange={event => {
                 const input = event.currentTarget;
                 setPixelSizeDraft(input.value);
@@ -310,27 +310,27 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
           </span>
         </div>
         <div className="pixel-art-color-options">
-          <label className="pixel-art-palette">色板<select aria-label="色板" value={palette} disabled={Boolean(saving)} onChange={event =>
+          <label className="pixel-art-palette">{uiText("色板")}<select aria-label={uiText("色板")} value={palette} disabled={Boolean(saving)} onChange={event =>
             setPalette(event.target.value === 'original' ? 'original' : Number(event.target.value) as PixelArtPalette)}>
-            {paletteSizes.map(count => <option key={count} value={count}>自动 · {count} 色</option>)}
-            <option value="original">保留颜色</option>
+            {paletteSizes.map(count => <option key={count} value={count}>{uiText("自动 ·") + " "}{count}{" " + uiText("色")}</option>)}
+            <option value="original">{uiText("保留颜色")}</option>
           </select></label>
           <label className="pixel-art-dither"><input type="checkbox" checked={dither} disabled={Boolean(saving) || palette === 'original'}
-            onChange={event => setDither(event.target.checked)} />抖动</label>
+            onChange={event => setDither(event.target.checked)} />{uiText("抖动")}</label>
         </div>
-        <div className="pixel-art-modes" role="group" aria-label="对比模式">
-          <button type="button" aria-pressed={compareMode === 'split'} onClick={() => setCompareMode('split')}>并排</button>
-          <button type="button" aria-pressed={compareMode === 'wipe'} onClick={() => setCompareMode('wipe')}>滑动对比</button>
+        <div className="pixel-art-modes" role="group" aria-label={uiText("对比模式")}>
+          <button type="button" aria-pressed={compareMode === 'split'} onClick={() => setCompareMode('split')}>{uiText("并排")}</button>
+          <button type="button" aria-pressed={compareMode === 'wipe'} onClick={() => setCompareMode('wipe')}>{uiText("滑动对比")}</button>
         </div>
       </div>
       <div className="pixel-art-comparison" data-mode={compareMode}>
         {compareMode === 'split' ? <>
           <figure>
-            <figcaption><strong>原图</strong><small>{image.width} × {image.height}</small></figcaption>
-            <div className="pixel-art-view checker"><img src={image.preview} alt="原图预览" draggable={false} /></div>
+            <figcaption><strong>{uiText("原图")}</strong><small>{image.width} × {image.height}</small></figcaption>
+            <div className="pixel-art-view checker"><img src={image.preview} alt={uiText("原图预览")} draggable={false} /></div>
           </figure>
           <figure>
-            <figcaption><strong>转换结果</strong><small>{dimensions}</small></figcaption>
+            <figcaption><strong>{uiText("转换结果")}</strong><small>{dimensions}</small></figcaption>
             <div className="pixel-art-view checker" aria-busy={processing}>
               <PixelPreview result={preview} />
               {progress}
@@ -338,15 +338,15 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
           </figure>
         </> : <figure>
           <figcaption className="pixel-art-wipe-caption">
-            <span><strong>原图</strong><small>{image.width} × {image.height}</small></span>
-            <span><strong>转换结果</strong><small>{dimensions}</small></span>
+            <span><strong>{uiText("原图")}</strong><small>{image.width} × {image.height}</small></span>
+            <span><strong>{uiText("转换结果")}</strong><small>{dimensions}</small></span>
           </figcaption>
           <div className="pixel-art-view checker pixel-art-wipe-stage" aria-busy={processing}>
             <div className="pixel-art-wipe-frame" style={{ '--pixel-art-aspect': image.width / image.height, '--pixel-art-split': `${divider}%` } as CSSProperties}>
-              <div className="pixel-art-wipe-source"><img src={image.preview} alt="原图预览" draggable={false} /></div>
+              <div className="pixel-art-wipe-source"><img src={image.preview} alt={uiText("原图预览")} draggable={false} /></div>
               <div className="pixel-art-wipe-result"><PixelPreview result={preview} /></div>
-              <input type="range" className="pixel-art-divider-range" aria-label="对比分割线" min="0" max="100" value={divider}
-                aria-valuetext={`原图 ${divider}%，转换结果 ${100 - divider}%`} onChange={event => setDivider(event.currentTarget.valueAsNumber)} />
+              <input type="range" className="pixel-art-divider-range" aria-label={uiText("对比分割线")} min="0" max="100" value={divider}
+                aria-valuetext={uiText("原图 {0}%，转换结果 {1}%", divider, 100 - divider)} onChange={event => setDivider(event.currentTarget.valueAsNumber)} />
               <div className="pixel-art-divider" aria-hidden="true"><Icon name="split" /></div>
             </div>
             {progress}
@@ -354,30 +354,30 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
         </figure>}
       </div>
       {canSave && <footer className="pixel-art-footer">
-        <label>新图片文件名 <input aria-label="新图片文件名" value={filename} maxLength={226} disabled={Boolean(saving)} onChange={event => setFilename(event.target.value)} /><span>.png</span></label>
-        <span className="pixel-art-folder" title={folder || '项目根目录'}>
-          <Icon name="folder" /><span className="truncate">{folder.split('/').at(-1) || '项目根目录'}</span>
+        <label>{uiText("新图片文件名") + " "}<input aria-label={uiText("新图片文件名")} value={filename} maxLength={226} disabled={Boolean(saving)} onChange={event => setFilename(event.target.value)} /><span>.png</span></label>
+        <span className="pixel-art-folder" title={folder || uiText("项目根目录")}>
+          <Icon name="folder" /><span className="truncate">{folder.split('/').at(-1) || uiText("项目根目录")}</span>
         </span>
         <div className="pixel-art-save-actions">
-          <button type="button" disabled={!canOverwrite} title={!overwrite ? '请打开最新版本后再覆盖图片。' : undefined}
-            onClick={() => confirm.current?.showModal()}>保存图片</button>
-          <button type="button" className="primary" disabled={!canSaveAs} onClick={() => void saveImage('new')}>保存为新图片</button>
+          <button type="button" disabled={!canOverwrite} title={!overwrite ? uiText("请打开最新版本后再覆盖图片。") : undefined}
+            onClick={() => confirm.current?.showModal()}>{uiText("保存图片")}</button>
+          <button type="button" className="primary" disabled={!canSaveAs} onClick={() => void saveImage('new')}>{uiText("保存为新图片")}</button>
         </div>
       </footer>}
       {canSave && <dialog className="modal pixel-art-save-confirm" ref={confirm} aria-labelledby={confirmTitle} aria-describedby={confirmDescription}>
-        <h3 id={confirmTitle}>确认覆盖图片</h3>
-        <p id={confirmDescription}>转换结果将替换「<strong>{sourceFilename}</strong>」的当前内容，保留文件名和格式。</p>
+        <h3 id={confirmTitle}>{uiText("确认覆盖图片")}</h3>
+        <p id={confirmDescription}>{uiText("转换结果将替换「")}<strong>{sourceFilename}</strong>{uiText("」的当前内容，保留文件名和格式。")}</p>
         <footer className="row">
-          <button type="button" onClick={() => confirm.current?.close()}>取消</button>
+          <button type="button" onClick={() => confirm.current?.close()}>{uiText("取消")}</button>
           <button type="button" className="primary" disabled={!canOverwrite} onClick={() => {
             confirm.current?.close(); void saveImage('overwrite');
-          }}>确认覆盖</button>
+          }}>{uiText("确认覆盖")}</button>
         </footer>
       </dialog>}
-      {canSave && !validName && filename.trim() && <p className="error" role="alert">请输入有效的 PNG 文件名。</p>}
-      {saving ? <p role="status">{saving === 'overwrite' ? '正在保存图片…' : '正在保存为新图片…'}</p>
-        : savedNew && <p role="status" className="success">已保存「{savedNew.filename}」。</p>}
-    </> : !loadingError && <p className="empty-note" role="status">正在打开图片…</p>}
+      {canSave && !validName && filename.trim() && <p className="error" role="alert">{uiText("请输入有效的 PNG 文件名。")}</p>}
+      {saving ? <p role="status">{saving === 'overwrite' ? uiText("正在保存图片…") : uiText("正在保存为新图片…")}</p>
+        : savedNew && <p role="status" className="success">{uiText("已保存「")}{savedNew.filename}」。</p>}
+    </> : !loadingError && <p className="empty-note" role="status">{uiText("正在打开图片…")}</p>}
     {problem && <p className="error" role="alert">{problem}</p>}
   </section>;
 }

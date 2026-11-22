@@ -1,3 +1,4 @@
+import { uiText, useLanguage } from './language.ts';
 import { isValidElement, memo, useDeferredValue, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import Markdown from 'react-markdown';
@@ -11,7 +12,7 @@ const components: Components = {
     const raw = typeof code?.children === 'string' ? code.children : undefined;
     const language = code?.className?.replace(/^language-/, '');
     return <div className="agent-code-block">
-      <div className="agent-code-toolbar"><span>{language || '代码'}</span>{raw && <AgentCopy text={raw} label="复制代码" />}</div>
+      <div className="agent-code-toolbar"><span>{language || uiText("代码")}</span>{raw && <AgentCopy text={raw} label={uiText("复制代码")} />}</div>
       <pre>{children}</pre>
     </div>;
   },
@@ -20,6 +21,7 @@ const components: Components = {
 };
 
 export default memo(function AgentMarkdown({ answer }: { answer: string }) {
+  const language = useLanguage();
   const content = useDeferredValue(answer);
-  return useMemo(() => <Markdown skipHtml remarkPlugins={[remarkGfm]} components={components}>{content}</Markdown>, [content]);
+  return useMemo(() => <Markdown skipHtml remarkPlugins={[remarkGfm]} components={components}>{content}</Markdown>, [content, language]);
 });

@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, Ref } from 'react';
 import { formatForFilename, imageMimes, maxSearchImageBytes } from '../shared/media.ts';
@@ -179,16 +180,16 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
       setDragging(false);
       select(event.dataTransfer.files[0]);
     }}>
-      <button type="button" className="semantic-toggle" title={semantic ? '关闭 AI 模式' : '开启 AI 模式'} aria-label="AI 模式" aria-pressed={semantic}
+      <button type="button" className="semantic-toggle" title={semantic ? uiText("关闭 AI 模式") : uiText("开启 AI 模式")} aria-label={uiText("AI 模式")} aria-pressed={semantic}
         onClick={() => { request.current++; onToggle(); }}>
-        <Icon name="semantic" /><span className="semantic-toggle-label">AI 模式</span>
+        <Icon name="semantic" /><span className="semantic-toggle-label">{uiText("AI 模式")}</span>
         <span className="semantic-toggle-glow" ref={toggleGlow} style={toggleGlowStyle} aria-hidden="true" />
       </button>
-      {image && semantic && <button type="button" title={image.name} aria-label="移除搜索图片" className="search-image-clear" onClick={() => {
+      {image && semantic && <button type="button" title={image.name} aria-label={uiText("移除搜索图片")} className="search-image-clear" onClick={() => {
         request.current++; setError(''); onImage();
       }}><img src={image.dataUrl} alt="" /><Icon name="close" /></button>}
-      <input ref={inputRef} type="search" aria-label="搜索资源"
-        placeholder={semantic ? image ? '添加文字描述…' : '描述或粘贴图片…' : '搜索资产、标签…'} value={composition ?? value} maxLength={1500}
+      <input ref={inputRef} type="search" aria-label={uiText("搜索资源")}
+        placeholder={semantic ? image ? uiText("添加文字描述…") : uiText("描述或粘贴图片…") : uiText("搜索资产、标签…")} value={composition ?? value} maxLength={1500}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={event => {
           composing.current = false;
@@ -204,23 +205,23 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
           const file = [...event.clipboardData.files].find(item => item.type.startsWith('image/'));
           if (file) { event.preventDefault(); select(file); }
         }} />
-      {(composition ?? value).length > 0 && <button type="button" className="search-text-clear" title="清除搜索文字" aria-label="清除搜索文字" onClick={onClear}>
+      {(composition ?? value).length > 0 && <button type="button" className="search-text-clear" title={uiText("清除搜索文字")} aria-label={uiText("清除搜索文字")} onClick={onClear}>
         <Icon name="close" />
       </button>}
       {semantic && <div className="semantic-search-settings">
-        <ToolPopover label="" title="语义搜索设置" icon="settings">
+        <ToolPopover label="" title={uiText("语义搜索设置")} icon="settings">
           {() => <label className="semantic-accuracy">
-            <span>匹配准确度</span><small aria-hidden="true">{accuracy}%</small>
-            <input type="range" min="0" max="100" value={accuracy} aria-label="匹配准确度"
-              aria-valuetext={accuracy === 0 ? '0%，显示全部' : `${accuracy}%`} onChange={event => onAccuracy(event.currentTarget.valueAsNumber)} />
-            <small>0% 显示全部</small><small>100% 最严格</small>
+            <span>{uiText("匹配准确度")}</span><small aria-hidden="true">{accuracy}%</small>
+            <input type="range" min="0" max="100" value={accuracy} aria-label={uiText("匹配准确度")}
+              aria-valuetext={accuracy === 0 ? uiText("0%，显示全部") : `${accuracy}%`} onChange={event => onAccuracy(event.currentTarget.valueAsNumber)} />
+            <small>{uiText("0% 显示全部")}</small><small>{uiText("100% 最严格")}</small>
           </label>}
         </ToolPopover>
       </div>}
       {semantic && <SearchEdgePulse className="search-edge-pulse search-edge-activation" />}
     </div>
-    {dragging && <span className="search-drop-hint" aria-hidden="true">松开图片以搜索相似资源</span>}
-    {error && <p className="search-attachment-error error" role="alert">{error}</p>}
+    {dragging && <span className="search-drop-hint" aria-hidden="true">{uiText("松开图片以搜索相似资源")}</span>}
+    {error && <p className="search-attachment-error error" role="alert">{uiText(error)}</p>}
   </div>;
 }
 
@@ -229,21 +230,21 @@ function SearchImageCriterion({ image, clear }: { image: SearchImage; clear(): v
   const title = image.name + ' · ' + fileSize(image.bytes);
   return <>
     <span className="semantic-criterion semantic-image-criterion">
-      <button type="button" className="semantic-image-open" aria-label={`预览参考图 ${image.name}`} aria-haspopup="dialog"
+      <button type="button" className="semantic-image-open" aria-label={uiText("预览参考图 {0}", image.name)} aria-haspopup="dialog"
         title={title} onClick={() => preview.current?.showModal()}>
         <Icon name="semantic" className="semantic-criterion-icon" /><img src={image.dataUrl} alt="" /><span className="truncate">{image.name}</span>
       </button>
-      <button type="button" className="semantic-image-remove" aria-label="清除参考图" title="清除参考图" onClick={clear}>
+      <button type="button" className="semantic-image-remove" aria-label={uiText("清除参考图")} title={uiText("清除参考图")} onClick={clear}>
         <Icon name="close" />
       </button>
     </span>
-    <dialog ref={preview} className="agent-image-dialog" aria-label="参考图预览" onClick={event => {
+    <dialog ref={preview} className="agent-image-dialog" aria-label={uiText("参考图预览")} onClick={event => {
       if (event.target === event.currentTarget) event.currentTarget.close();
     }}>
       <div className="agent-image-content">
         <header>
           <span className="truncate" title={title}>{title}</span>
-          <button type="button" className="plain-icon" aria-label="关闭图片预览" title="关闭图片预览" onClick={() => preview.current?.close()}>
+          <button type="button" className="plain-icon" aria-label={uiText("关闭图片预览")} title={uiText("关闭图片预览")} onClick={() => preview.current?.close()}>
             <Icon name="close" />
           </button>
         </header>
@@ -260,7 +261,7 @@ export function SemanticSearchCriteria({ text, image, onClearText, onClearImage 
 }) {
   const description = text.trim();
   return <>
-    {description && <button type="button" className="semantic-criterion" aria-label="清除搜索描述" title={description} onClick={onClearText}>
+    {description && <button type="button" className="semantic-criterion" aria-label={uiText("清除搜索描述")} title={description} onClick={onClearText}>
       <Icon name="semantic" className="semantic-criterion-icon" /><span className="truncate">{description}</span><Icon name="close" />
     </button>}
     {image && <SearchImageCriterion image={image} clear={onClearImage} />}
@@ -281,14 +282,14 @@ export function SemanticSearchFeedback({ search, count, matchingColor, belowAccu
   if (!search.active || !(message || error || result?.failed || result?.modelsWithoutPreview || result?.audioMetadataOnly)) return null;
   return <div className="semantic-search-feedback">
     {message && <span role="status">{message}</span>}
-    {error && <div className="semantic-feedback" role="alert"><span>{error}</span>
-      <button type="button" className="plain" onClick={onRetry}>重试</button>
-      {onSettings && <button type="button" className="plain" onClick={onSettings}>模型设置</button>}
+    {error && <div className="semantic-feedback" role="alert"><span>{uiText(error)}</span>
+      <button type="button" className="plain" onClick={onRetry}>{uiText("重试")}</button>
+      {onSettings && <button type="button" className="plain" onClick={onSettings}>{uiText("模型设置")}</button>}
     </div>}
-    {!pending && Boolean(result?.failed) && <div className="semantic-feedback" role="status"><span>{result?.failed} 项索引失败。</span>
-      <button type="button" className="plain" onClick={onRetry}>重建失败项</button>
+    {!pending && Boolean(result?.failed) && <div className="semantic-feedback" role="status"><span>{result?.failed}{" " + uiText("项索引失败。")}</span>
+      <button type="button" className="plain" onClick={onRetry}>{uiText("重建失败项")}</button>
     </div>}
-    {Boolean(result?.modelsWithoutPreview) && <small className="semantic-feedback">{result?.modelsWithoutPreview} 个模型暂无缩略图。打开模型生成缩略图后可用图片检索。</small>}
-    {result?.audioMetadataOnly && <small className="semantic-feedback">音频向量服务当前不可用，音频结果基于文件名和描述。</small>}
+    {Boolean(result?.modelsWithoutPreview) && <small className="semantic-feedback">{result?.modelsWithoutPreview}{" " + uiText("个模型暂无缩略图。打开模型生成缩略图后可用图片检索。")}</small>}
+    {result?.audioMetadataOnly && <small className="semantic-feedback">{uiText("音频向量服务当前不可用，音频结果基于文件名和描述。")}</small>}
   </div>;
 }

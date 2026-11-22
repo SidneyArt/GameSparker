@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { captureHtmlFrame } from './html-frame-capture.ts';
 import type { VisualNote, VisualNoteInput } from '../shared/visual-annotations.ts';
 import { annotationPrompt } from '../shared/visual-annotations.ts';
@@ -22,7 +23,7 @@ const blank: BrowserState = { title: '', loading: false, back: false, forward: f
 export function browserTabLabel(tab: BrowserTab) {
   const target = tab.target ?? tab.initial;
   return tab.title || (target?.kind === 'document' ? target.document.filename : target ? URL.parse(target.url)?.hostname : undefined) ||
-    (tab.agent ? 'Agent 浏览器页' : '新浏览器页');
+    (tab.agent ? uiText('Agent 浏览器页') : uiText('新浏览器页'));
 }
 
 function parseAddress(value: string) {
@@ -398,11 +399,11 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   }
   const back = bridge ? state.back : history.index > 0, forward = bridge ? state.forward : history.index < history.items.length - 1;
   const reloadLabel = checkingVersion ? '正在检查最新版本' : state.loading ? '停止加载' : '重新加载网页';
-  return <section className="html-browser" aria-label={paneLabel || '浏览器页'} hidden={!visible}>
+  return <section className="html-browser" aria-label={paneLabel || uiText("浏览器页")} hidden={!visible}>
     <header className="html-browser-toolbar">
-      <div className="browser-navigation" role="group" aria-label="网页导航">
-        <button type="button" className="plain-icon browser-back" aria-label="后退" title="后退" disabled={!back} onClick={() => action('back')}><Icon name="arrow" /></button>
-        <button type="button" className="plain-icon" aria-label="前进" title="前进" disabled={!forward} onClick={() => action('forward')}><Icon name="arrow" /></button>
+      <div className="browser-navigation" role="group" aria-label={uiText("网页导航")}>
+        <button type="button" className="plain-icon browser-back" aria-label={uiText("后退")} title={uiText("后退")} disabled={!back} onClick={() => action('back')}><Icon name="arrow" /></button>
+        <button type="button" className="plain-icon" aria-label={uiText("前进")} title={uiText("前进")} disabled={!forward} onClick={() => action('forward')}><Icon name="arrow" /></button>
         <button type="button" className="plain-icon" aria-label={reloadLabel} title={reloadLabel}
           disabled={!target || checkingVersion} onClick={() => state.loading ? action('stop') : void reloadPage()}><Icon name={state.loading ? 'close' : 'reload'} /></button>
       </div>
@@ -413,60 +414,60 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
         else setError('请输入有效的 HTTP 或 HTTPS 网址。');
       }}>
         <Icon name={html ? 'code' : 'globe'} />
-        <input ref={address} type="text" aria-label="网址" placeholder={html ? html.filename : '输入网址'} value={input}
+        <input ref={address} type="text" aria-label={uiText("网址")} placeholder={html ? html.filename : uiText("输入网址")} value={input}
           autoComplete="off" autoCapitalize="none" spellCheck={false} inputMode="url" onChange={event => setInput(event.currentTarget.value)}
           onKeyDown={event => { if (event.key === 'Escape') { setInput(url ?? ''); setError(''); address.current?.blur(); } }} />
-        <button type="submit" className="plain-icon" aria-label="访问网址" title="访问网址" disabled={!input.trim()}><Icon name="arrow" /></button>
+        <button type="submit" className="plain-icon" aria-label={uiText("访问网址")} title={uiText("访问网址")} disabled={!input.trim()}><Icon name="arrow" /></button>
       </form>
-      <div className="html-browser-tools" role="group" aria-label="网页工具">
-        {tab.agent && <span className="browser-agent-status" data-active={Boolean(work)} title={work ? 'Agent 正在操作此页' : '此页可由你和 Agent 共同使用'}>
+      <div className="html-browser-tools" role="group" aria-label={uiText("网页工具")}>
+        {tab.agent && <span className="browser-agent-status" data-active={Boolean(work)} title={work ? uiText("Agent 正在操作此页") : uiText("此页可由你和 Agent 共同使用")}>
           <Icon name="semantic" /><span>Agent</span></span>}
         <BrowserViewportMenu current={preset} onChange={selectViewport} showPhoneFrame={showPhoneFrame} onPhoneFrameChange={onPhoneFrameChange} />
         {bridge && <>
-          <button type="button" className="plain-icon" aria-label="开发者工具" title="开发者工具" disabled={!canUsePage} onClick={() => action('devtools')}><Icon name="wrench" /></button>
-          <button type="button" className="plain-icon" aria-label="选择网页元素" title="选择网页元素并批注" disabled={!canUsePage}
+          <button type="button" className="plain-icon" aria-label={uiText("开发者工具")} title={uiText("开发者工具")} disabled={!canUsePage} onClick={() => action('devtools')}><Icon name="wrench" /></button>
+          <button type="button" className="plain-icon" aria-label={uiText("选择网页元素")} title={uiText("选择网页元素并批注")} disabled={!canUsePage}
             aria-pressed={picking === 'element'} onClick={() => void take('element')}><Icon name="pointer" /></button>
-          {canUsePage && <ToolPopover label="" title="网页截图" icon="camera" selected={picking === 'screenshot'}>{close => <>
-            <button type="button" onClick={() => { close(); void take('viewport'); }}><Icon name="camera" />截取当前视口</button>
-            <button type="button" onClick={() => { close(); void take('screenshot'); }}><Icon name="pointer" />截取网页元素</button>
+          {canUsePage && <ToolPopover label="" title={uiText("网页截图")} icon="camera" selected={picking === 'screenshot'}>{close => <>
+            <button type="button" onClick={() => { close(); void take('viewport'); }}><Icon name="camera" />{uiText("截取当前视口")}</button>
+            <button type="button" onClick={() => { close(); void take('screenshot'); }}><Icon name="pointer" />{uiText("截取网页元素")}</button>
           </>}</ToolPopover>}
         </>}
         {!bridge && html && <AnnotationButton actions={annotationActions} importSource={html.filename} submitFile={annotationActions ? undefined : sendMarked}
           capture={() => captureHtmlFrame(viewport.surface.current!, html.filename)} />}
-        {url && (bridge ? <button type="button" className="plain-icon" aria-label="在系统浏览器打开" title="在系统浏览器打开" onClick={() => action('external')}><Icon name="openExternal" /></button>
-          : <a href={url} className="browser-external-link" aria-label="在系统浏览器打开" title="在系统浏览器打开" target="_blank" rel="noopener noreferrer"><Icon name="openExternal" /></a>)}
-        <button type="button" className="plain-icon" aria-label="显示器全屏" disabled={!canFullscreen}
-          title={bridge && !bridge.fullscreen ? '请更新 Windows 客户端以使用全屏' : '显示器全屏 · 按 Esc 退出'}
+        {url && (bridge ? <button type="button" className="plain-icon" aria-label={uiText("在系统浏览器打开")} title={uiText("在系统浏览器打开")} onClick={() => action('external')}><Icon name="openExternal" /></button>
+          : <a href={url} className="browser-external-link" aria-label={uiText("在系统浏览器打开")} title={uiText("在系统浏览器打开")} target="_blank" rel="noopener noreferrer"><Icon name="openExternal" /></a>)}
+        <button type="button" className="plain-icon" aria-label={uiText("显示器全屏")} disabled={!canFullscreen}
+          title={bridge && !bridge.fullscreen ? uiText("请更新 Windows 客户端以使用全屏") : uiText("显示器全屏 · 按 Esc 退出")}
           onClick={() => void enterFullscreen()}><Icon name="fullscreen" /></button>
       </div>
     </header>
     {Boolean(notes?.length) && <details className="browser-visual-notes">
-      <summary>画面批注（{notes?.length}）</summary>
+      <summary>{uiText("画面批注（")}{notes?.length}）</summary>
       <VisualNoteList notes={notes} actions={annotationActions} />
     </details>}
     {preset && <div className="browser-device-size">
-      <span>{preset.name}</span><span>视口 {viewportLabel(preset)} CSS px</span>
-      {preset.screen && <span>屏幕 {preset.screen.width}×{preset.screen.height} px</span>}
+      <span>{preset.name}</span><span>{uiText("视口") + " "}{viewportLabel(preset)} CSS px</span>
+      {preset.screen && <span>{uiText("屏幕") + " "}{preset.screen.width}×{preset.screen.height} px</span>}
       <button type="button" className="browser-rotate-viewport" aria-label={rotateLabel} title={rotateLabel}
         disabled={preset.size.width === preset.size.height} onClick={() => selectViewport(rotatedViewport(preset))}><Icon name="rotateViewport" /></button>
-      <button type="button" onClick={() => selectViewport()}>自适应</button>
+      <button type="button" onClick={() => selectViewport()}>{uiText("自适应")}</button>
     </div>}
     {(error || notice || capture) && <div className="browser-floats">
-      {error && <div className="browser-feedback error" role="alert"><span>{error}</span>
-        <button type="button" className="plain-icon" title="关闭提示" aria-label="关闭提示" onClick={() => setError('')}><Icon name="close" /></button>
+      {error && <div className="browser-feedback error" role="alert"><span>{uiText(error)}</span>
+        <button type="button" className="plain-icon" title={uiText("关闭提示")} aria-label={uiText("关闭提示")} onClick={() => setError('')}><Icon name="close" /></button>
       </div>}
-      {notice && <p className="browser-feedback" role="status">{notice}</p>}
-      {capture && <section className="browser-capture" aria-label={annotation ? '网页元素批注' : '网页截图预览'}>
-        <img src={capture.png} alt="网页截图" />
+      {notice && <p className="browser-feedback" role="status">{uiText(notice)}</p>}
+      {capture && <section className="browser-capture" aria-label={annotation ? uiText("网页元素批注") : uiText("网页截图预览")}>
+        <img src={capture.png} alt={uiText("网页截图")} />
         <div className="browser-capture-fields">
-          <strong className="truncate" title={capture.element?.selector ?? capture.title}>{capture.element?.selector ?? (capture.title || '网页截图')}</strong>
-          {annotation && <textarea aria-label="网页批注" placeholder="添加批注…" value={comment} maxLength={2000} onChange={event => setComment(event.currentTarget.value)} />}
+          <strong className="truncate" title={capture.element?.selector ?? capture.title}>{capture.element?.selector ?? (capture.title || uiText("网页截图"))}</strong>
+          {annotation && <textarea aria-label={uiText("网页批注")} placeholder={uiText("添加批注…")} value={comment} maxLength={2000} onChange={event => setComment(event.currentTarget.value)} />}
           <div className="row">
             <div className="browser-copy-action">
-              <button type="button" onClick={() => void exportImage('copy')}><Icon name="copy" />复制图片</button>
-              {copyConfirmation?.capture === capture && <span className="browser-copy-confirmation" role="status">已复制</span>}
+              <button type="button" onClick={() => void exportImage('copy')}><Icon name="copy" />{uiText("复制图片")}</button>
+              {copyConfirmation?.capture === capture && <span className="browser-copy-confirmation" role="status">{uiText("已复制")}</span>}
             </div>
-            <button type="button" onClick={() => void exportImage('save')}><Icon name="download" />保存 PNG</button>
+            <button type="button" onClick={() => void exportImage('save')}><Icon name="download" />{uiText("保存 PNG")}</button>
             <AnnotationButton actions={annotationActions} initialText={comment} capture={async () => {
               const img = new Image();
               img.src = capture.png; await img.decode();
@@ -474,24 +475,24 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
               canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
               return frozen(canvas, [capture.title, capture.url, capture.element?.selector].filter(Boolean).join(' · '));
             }} submitFile={annotationActions ? undefined : sendMarked} />
-            {onAttach && <button type="button" className="primary" onClick={() => void attach()}><Icon name="chat" />添加到会话</button>}
+            {onAttach && <button type="button" className="primary" onClick={() => void attach()}><Icon name="chat" />{uiText("添加到会话")}</button>}
           </div>
         </div>
-        <button type="button" className="plain-icon" title="关闭截图预览" aria-label="关闭截图预览" onClick={() => setCapture(undefined)}><Icon name="close" /></button>
+        <button type="button" className="plain-icon" title={uiText("关闭截图预览")} aria-label={uiText("关闭截图预览")} onClick={() => setCapture(undefined)}><Icon name="close" /></button>
       </section>}
     </div>}
     <div className="browser-viewport" ref={viewport.container} data-device={Boolean(device) || undefined}>
       {(bridge && target && !state.error) || (!bridge && html) ? <div className="browser-preview-frame" data-phone-frame={phoneFrame?.orientation}
         style={phoneFrame ? { '--phone-bezel': `${phoneFrame.bezel * fit}px`, '--phone-head': `${phoneFrame.head * fit}px` } as CSSProperties : undefined}>
         <div ref={viewport.surface} className="browser-surface" style={device ? { width: device.width * fit, height: device.height * fit } : undefined}>
-          {!bridge && html && <iframe key={html.previewUrl + ':' + reload} title={'试玩与预览 · ' + html.filename} src={html.previewUrl}
+          {!bridge && html && <iframe key={html.previewUrl + ':' + reload} title={uiText('试玩与预览 · ') + html.filename} src={html.previewUrl}
             sandbox="allow-scripts" referrerPolicy="no-referrer" style={device ? { width: device.width, height: device.height, transform: `scale(${fit})` } : undefined} />}
         </div>
       </div> : <div className="html-browser-empty">
         <Icon name="globe" />
-        {state.error ? <><strong>网页加载失败</strong><p>{state.error}</p><button type="button" onClick={() => action('reload')}>重试</button></>
-          : url ? <><strong>{url}</strong><p>网页内嵌浏览需要新版 Windows 客户端。</p><a href={url} className="button" target="_blank" rel="noopener noreferrer">在系统浏览器打开</a></>
-          : <span>输入网址，或从资产库打开 HTML 文件。</span>}
+        {state.error ? <><strong>{uiText("网页加载失败")}</strong><p>{state.error}</p><button type="button" onClick={() => action('reload')}>{uiText("重试")}</button></>
+          : url ? <><strong>{url}</strong><p>{uiText("网页内嵌浏览需要新版 Windows 客户端。")}</p><a href={url} className="button" target="_blank" rel="noopener noreferrer">{uiText("在系统浏览器打开")}</a></>
+          : <span>{uiText("输入网址，或从资产库打开 HTML 文件。")}</span>}
       </div>}
     </div>
   </section>;

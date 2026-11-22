@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { BlenderFileFormat, BlenderSaveIntent, Gallery } from '../shared/contracts.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
@@ -119,13 +120,13 @@ export function BlenderSaveDialog({ filename, initialFolder, initialFormat, form
     <dialog ref={dialog} className="modal blender-save-dialog" aria-labelledby={titleId}
       onCancel={event => { event.preventDefault(); cancel(); }}>
       <header><h2 id={titleId}>{title}</h2>
-        <button type="button" className="plain-icon" aria-label="关闭保存对话框" disabled={busy} onClick={cancel}><Icon name="close" /></button>
+        <button type="button" className="plain-icon" aria-label={uiText("关闭保存对话框")} disabled={busy} onClick={cancel}><Icon name="close" /></button>
       </header>
       <div className="row blender-save-location">
-        <button type="button" disabled={busy || !folder} onClick={() => navigate(parentFolder(folder))}><Icon name="up" />上一级</button>
-        <span className="truncate" title={folder || '工程根目录'}><Icon name="folder" />{folder || '工程根目录'}</span>
+        <button type="button" disabled={busy || !folder} onClick={() => navigate(parentFolder(folder))}><Icon name="up" />{uiText("上一级")}</button>
+        <span className="truncate" title={folder || uiText("工程根目录")}><Icon name="folder" />{folder || uiText("工程根目录")}</span>
       </div>
-      <section className="blender-save-entries" aria-label="工程目录与文件">
+      <section className="blender-save-entries" aria-label={uiText("工程目录与文件")}>
         {directories.map(path => <button type="button" key={path} disabled={busy} title={path} onClick={() => navigate(path)}>
           <Icon name="folder" /><span className="truncate">{directoryName(path)}</span><Icon name="down" className="blender-save-dir-arrow" />
         </button>)}
@@ -139,35 +140,35 @@ export function BlenderSaveDialog({ filename, initialFolder, initialFormat, form
           }}>
           <Icon name={initialFormat === 'blend' ? 'document' : 'box'} /><span className="truncate">{latest.filename}</span>
         </button>)}
-        {!directories.length && !files.length && <small>此目录没有可选文件</small>}
+        {!directories.length && !files.length && <small>{uiText("此目录没有可选文件")}</small>}
       </section>
       <form className="agent-model-save" onSubmit={event => { event.preventDefault(); submit(); }}>
         <div className="blender-save-fields">
-          <label className="field">文件名<input autoFocus maxLength={120} value={name} disabled={busy}
+          <label className="field">{uiText("文件名")}<input autoFocus maxLength={120} value={name} disabled={busy}
             onChange={event => { setName(event.target.value); setSelectedFile(undefined); setError(''); }} /></label>
-          {initialFormat !== 'blend' && <label className="field">模型格式<select aria-label="模型格式" value={format} disabled={busy}
+          {initialFormat !== 'blend' && <label className="field">{uiText("模型格式")}<select aria-label={uiText("模型格式")} value={format} disabled={busy}
             onChange={event => { setFormat(event.target.value as BlenderFileFormat); setSelectedFile(undefined); setError(''); }}>
             {formats.map(item => <option value={item} key={item}>{item.toUpperCase()}</option>)}
           </select></label>}
         </div>
         <small className="blender-save-path">{basename && targetPath}</small>
-        {(error || basename && !valid) && <p className="error" role="alert">{error || '请输入有效的文件名。'}</p>}
+        {(error || basename && !valid) && <p className="error" role="alert">{error || uiText("请输入有效的文件名。")}</p>}
         <footer className="row">
-          <button type="button" disabled={busy} onClick={cancel}>取消</button>
-          <button type="submit" className="primary" disabled={busy || !valid}>{busy ? '正在处理…' : '保存'}</button>
+          <button type="button" disabled={busy} onClick={cancel}>{uiText("取消")}</button>
+          <button type="submit" className="primary" disabled={busy || !valid}>{busy ? uiText("正在处理…") : uiText("保存")}</button>
         </footer>
       </form>
     </dialog>
     {confirmation && <dialog ref={confirmDialog} className="modal blender-overwrite-dialog" aria-labelledby={confirmId} aria-describedby={descriptionId}
       onCancel={event => { event.preventDefault(); closeConfirmation(); }}>
-      <h2 id={confirmId}>确认覆盖文件</h2>
-      <p id={descriptionId}>「{[confirmation.folder, confirmation.overwrite?.filename].filter(Boolean).join('/')}」已存在。要用这次生成的文件覆盖它吗？</p>
+      <h2 id={confirmId}>{uiText("确认覆盖文件")}</h2>
+      <p id={descriptionId}>「{[confirmation.folder, confirmation.overwrite?.filename].filter(Boolean).join('/')}{uiText("」已存在。要用这次生成的文件覆盖它吗？")}</p>
       <footer className="row">
-        <button type="button" autoFocus onClick={closeConfirmation}>取消</button>
+        <button type="button" autoFocus onClick={closeConfirmation}>{uiText("取消")}</button>
         <button type="button" className="primary" onClick={() => {
           closeConfirmation();
           void perform(() => save(confirmation));
-        }}>确认覆盖</button>
+        }}>{uiText("确认覆盖")}</button>
       </footer>
     </dialog>}
   </>;

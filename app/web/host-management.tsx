@@ -1,3 +1,4 @@
+import { getLanguage, uiText } from './language.ts';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ProjectHost } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
@@ -5,6 +6,7 @@ import { HostModelSettings } from './agent-settings.tsx';
 import type { ModelSection } from './agent-settings.tsx';
 import { desktop } from './desktop.ts';
 import type { ThemePreference } from './desktop.ts';
+import type { Language } from './language.ts';
 import { NotificationSettings } from './notification-settings.tsx';
 import { BlenderSettings } from './blender-settings.tsx';
 import { findProjectHost, normalizeProjectHostDestination, projectHostId } from './project-hosts.ts';
@@ -60,11 +62,11 @@ function CheckFeedback({ result, destination }: { result?: HostCheck; destinatio
   return <div role="status" aria-atomic="true" className="host-check-feedback" data-state={state}>
     {state && <>
       <span className="check-symbol" aria-hidden="true"><Icon name={state === 'checking' ? 'refresh' : state === 'available' ? 'check' : 'close'} /></span>
-      <div><div className="host-check-heading"><strong>{state === 'checking' ? '正在检测 SSH 连接…' : state === 'available' ? 'SSH 连接成功' : 'SSH 连接失败'}</strong>
+      <div><div className="host-check-heading"><strong>{state === 'checking' ? uiText("正在检测 SSH 连接…") : state === 'available' ? uiText("SSH 连接成功") : uiText("SSH 连接失败")}</strong>
         {destination && <code>{destination}</code>}</div>
-        {finished && ms !== undefined && <small><time dateTime={finished.toISOString()}>{finished.toLocaleString('zh-CN', {
+        {finished && ms !== undefined && <small><time dateTime={finished.toISOString()}>{finished.toLocaleString(getLanguage(), {
           month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-        })}</time> · 耗时 {ms < 1000 ? ms + ' 毫秒' : (ms / 1000).toFixed(1) + ' 秒'}</small>}
+        })}</time>{" " + uiText("· 耗时") + " "}{ms < 1000 ? ms + uiText(" 毫秒") : (ms / 1000).toFixed(1) + uiText(" 秒")}</small>}
         {result?.detail && <small className="host-check-detail">{result.detail}</small>}
       </div>
     </>}
@@ -87,7 +89,7 @@ const hostSettingsPages = [
   ['generation', 'spark', '资源生成模型'],
 ] as const;
 
-export function HostManagementDialog({ hosts, checks, check, save, remove, initialPage, initialSection, canManage, theme, onTheme, onChanged, close }: {
+export function HostManagementDialog({ hosts, checks, check, save, remove, initialPage, initialSection, canManage, theme, onTheme, language, onLanguage, onChanged, close }: {
   hosts: readonly ProjectHostEntry[];
   checks: Readonly<Record<string, HostCheck>>;
   check(host: ProjectHost): Promise<HostCheck>;
@@ -98,6 +100,8 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
   canManage: boolean;
   theme: ThemePreference;
   onTheme(value: ThemePreference): void;
+  language: Language;
+  onLanguage(value: Language): void;
   onChanged(): void;
   close(): void;
 }) {
@@ -153,9 +157,9 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
   }
 
   const pageTitle = page?.section !== 'overview' && hostSettingsPages.find(([id]) => id === page?.section)?.[2];
-  const title = editor ? editor.entry ? '编辑主机' : '添加 SSH 主机'
-    : section === 'hosts' ? '主机管理' : section === 'appearance' ? '外观' : section === 'notifications' ? '通知'
-    : pageTitle || selected?.name || '主机概览';
+  const title = editor ? uiText(editor.entry ? '编辑主机' : '添加 SSH 主机')
+    : section === 'hosts' ? uiText('主机管理') : section === 'appearance' ? uiText('外观') : section === 'notifications' ? uiText('通知')
+    : pageTitle ? uiText(pageTitle) : selected?.name || uiText('主机概览');
   const modelPage = !section && !editor && page && page.section !== 'overview';
   return <dialog ref={dialog} className="agent-settings-dialog host-management-dialog settings-screen" aria-labelledby={titleId}
     onCancel={event => {
@@ -163,28 +167,28 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       if (!saving) { if (editor) setEditor(undefined); else close(); }
     }}>
     <header className="settings-bar">
-      <div className="settings-back"><button type="button" disabled={saving} onClick={close}><Icon name="arrow" />返回工作区</button></div>
-      <span className="settings-bar-title">设置</span>
+      <div className="settings-back"><button type="button" disabled={saving} onClick={close}><Icon name="arrow" />{uiText("返回工作区")}</button></div>
+      <span className="settings-bar-title">{uiText("设置")}</span>
     </header>
     <aside className="settings-sidebar">
-      <nav aria-label="设置导航">
-        <div className="settings-nav-group" role="group" aria-label="应用">
-          <h3>应用</h3>
+      <nav aria-label={uiText("设置导航")}>
+        <div className="settings-nav-group" role="group" aria-label={uiText("应用")}>
+          <h3>{uiText("应用")}</h3>
           {([['appearance', 'sun', '外观'], ['notifications', 'bell', '通知']] as const).map(([id, icon, label]) =>
-            <button key={id} disabled={saving} aria-current={section === id ? 'page' : undefined} onClick={() => go(id)}><Icon name={icon} />{label}</button>)}
+            <button key={id} disabled={saving} aria-current={section === id ? 'page' : undefined} onClick={() => go(id)}><Icon name={icon} />{uiText(label)}</button>)}
           {canManage && <button disabled={saving} aria-current={section === 'hosts' ? 'page' : undefined}
-            onClick={() => go('hosts')}><Icon name="hosts" />主机管理</button>
+            onClick={() => go('hosts')}><Icon name="hosts" />{uiText("主机管理")}</button>
           }
         </div>
-        {canManage && selected && <div className="settings-nav-group settings-host-nav" role="group" aria-label="主机配置">
-          <h3>主机配置</h3>
+        {canManage && selected && <div className="settings-nav-group settings-host-nav" role="group" aria-label={uiText("主机配置")}>
+          <h3>{uiText("主机配置")}</h3>
           <label className="settings-host-picker"><Icon name={selected.host?.kind === 'local' ? 'monitor' : 'hosts'} />
-            <select aria-label="配置主机" value={selected.id} disabled={saving}
+            <select aria-label={uiText("配置主机")} value={selected.id} disabled={saving}
               onChange={event => go({ hostId: event.target.value, section: page?.section ?? 'overview' })}>
               {hosts.map(host => <option key={host.id} value={host.id}>{host.name}</option>)}</select></label>
           {hostSettingsPages.map(([tab, icon, label]) =>
             <button key={tab} disabled={saving} aria-current={!section && !editor && page?.section === tab ? 'page' : undefined}
-              onClick={() => go({ hostId: selected.id, section: tab })}><Icon name={icon} />{label}</button>)}
+              onClick={() => go({ hostId: selected.id, section: tab })}><Icon name={icon} />{uiText(label)}</button>)}
         </div>}
       </nav>
     </aside>
@@ -192,49 +196,52 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       <div className="settings-content">
       <header className="settings-page-heading">
         <h2 id={titleId}>{title}</h2>
-        {modelPage && <div className="host-settings-runtime"><Icon name={localAgent ? 'monitor' : 'hosts'} /><span>执行主机</span>
+        {modelPage && <div className="host-settings-runtime"><Icon name={localAgent ? 'monitor' : 'hosts'} /><span>{uiText("执行主机")}</span>
           <strong className="truncate" title={runtime}>{runtime}</strong></div>}
       </header>
     {section === 'notifications' ? <NotificationSettings /> : section === 'appearance' ? <div className="settings-group">
-      <div className="settings-row"><label htmlFor="settings-theme">颜色主题</label><select id="settings-theme" value={theme} onChange={event => onTheme(event.target.value as ThemePreference)}>
-        <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></div>
+      <div className="settings-row"><label htmlFor="settings-theme">{uiText("颜色主题")}</label><select id="settings-theme" value={theme} onChange={event => onTheme(event.target.value as ThemePreference)}>
+        <option value="system">{uiText("跟随系统")}</option><option value="light">{uiText("浅色")}</option><option value="dark">{uiText("深色")}</option></select></div>
+      <div className="settings-row"><label htmlFor="settings-language">{uiText("语言")}</label>
+        <select id="settings-language" value={language} onChange={event => onLanguage(event.target.value === 'en' ? 'en' : 'zh-CN')}>
+          <option value="zh-CN" lang="zh-CN">中文</option><option value="en" lang="en">English</option>
+        </select>
+      </div>
     </div> : editor ? <form className="host-manager-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
-      <label className="field">主机名称
-        <input autoFocus value={editor.name} placeholder="例如 渲染工作站" maxLength={80} disabled={saving}
+      <label className="field">{uiText("主机名称")}<input autoFocus value={editor.name} placeholder={uiText("例如 渲染工作站")} maxLength={80} disabled={saving}
           onChange={event => setEditor({ ...editor, name: event.target.value })} />
       </label>
-      <label className="field">SSH 地址
-        <input value={editor.destination} required placeholder="dgx3 或 ssh://user@host:22" maxLength={512} disabled={saving}
+      <label className="field">{uiText("SSH 地址")}<input value={editor.destination} required placeholder={uiText("dgx3 或 ssh://user@host:22")} maxLength={512} disabled={saving}
           readOnly={Boolean(editor.entry?.projectCount)}
           spellCheck={false} autoComplete="off" autoCapitalize="none" onChange={event => setEditor({ ...editor, destination: event.target.value })} />
       </label>
       {editor.entry?.projectCount
-        ? <p className="settings-note">已有 {editor.entry.projectCount} 个工程绑定到此地址。</p>
-        : <p className="settings-note">使用 {findProjectHost(hosts, 'service')?.name ?? location.host} 上的 OpenSSH 配置和密钥。</p>}
-      {error && <p className="error host-check-detail" role="alert">{error}</p>}
+        ? <p className="settings-note">{uiText("已有") + " "}{editor.entry.projectCount}{" " + uiText("个工程绑定到此地址。")}</p>
+        : <p className="settings-note">{uiText("使用") + " "}{findProjectHost(hosts, 'service')?.name ?? location.host}{" " + uiText("上的 OpenSSH 配置和密钥。")}</p>}
+      {error && <p className="error host-check-detail" role="alert">{uiText(error)}</p>}
       <footer className="host-manager-actions">
         {editor.entry?.saved && <button type="button" className="host-forget" disabled={saving} onClick={() => {
           remove(editor.entry!.id);
           setPage(undefined); go('hosts');
-        }}>移出已保存</button>}
-        <button type="button" disabled={saving} onClick={() => setEditor(undefined)}>取消</button>
+        }}>{uiText("移出已保存")}</button>}
+        <button type="button" disabled={saving} onClick={() => setEditor(undefined)}>{uiText("取消")}</button>
         <button className="primary" disabled={saving || !editor.destination.trim()}>
-          {saving ? '正在保存…' : editor.entry ? '保存设置' : '连接并保存'}
+          {saving ? uiText("正在保存…") : editor.entry ? uiText("保存设置") : uiText("连接并保存")}
         </button>
       </footer>
     </form> : section !== 'hosts' && selected && page ? <section className="host-configuration-page">
         {page.section === 'overview' ? <>
-          <h3 className="settings-section-title">连接信息</h3>
+          <h3 className="settings-section-title">{uiText("连接信息")}</h3>
           <dl className="host-facts">
-            <div><dt>连接方式</dt><dd>{selected.host?.kind === 'ssh' ? 'SSH' : selected.host ? '本机目录' : '工作区连接'}</dd></div>
-            <div><dt>{selected.host?.kind === 'local' ? '文件位置' : '地址'}</dt><dd>{address}</dd></div>
-            <div><dt>Agent 执行主机</dt><dd>{runtime}</dd></div>
-            <div><dt>工程</dt><dd>{selected.projectCount}</dd></div>
+            <div><dt>{uiText("连接方式")}</dt><dd>{selected.host?.kind === 'ssh' ? 'SSH' : selected.host ? uiText("本机目录") : uiText("工作区连接")}</dd></div>
+            <div><dt>{selected.host?.kind === 'local' ? uiText("文件位置") : uiText("地址")}</dt><dd>{selected.host?.kind === 'local' ? uiText(address) : address}</dd></div>
+            <div><dt>{uiText("Agent 执行主机")}</dt><dd>{runtime}</dd></div>
+            <div><dt>{uiText("工程")}</dt><dd>{selected.projectCount}</dd></div>
           </dl>
           {selected.host?.kind === 'ssh' && <><CheckFeedback result={checks[selected.id]} destination={selected.host.destination} /><div className="host-manager-actions">
             <button disabled={checks[selected.id]?.state === 'checking'} onClick={() => selected.host && void check(selected.host)}>
-              {checks[selected.id]?.state === 'checking' ? '正在检测…' : checks[selected.id]?.state === 'unreachable' ? '重新检测' : '检测连接'}</button>
-            <button type="button" onClick={() => edit(selected)}><Icon name="edit" />编辑主机</button>
+              {checks[selected.id]?.state === 'checking' ? uiText("正在检测…") : checks[selected.id]?.state === 'unreachable' ? uiText("重新检测") : uiText("检测连接")}</button>
+            <button type="button" onClick={() => edit(selected)}><Icon name="edit" />{uiText("编辑主机")}</button>
           </div></>}
           {(selected.host?.kind !== 'local' || localAvailable) && <BlenderSettings key={runtimeId} hostId={runtimeId} changed={onChanged} />}
         </> : <HostModelSettings key={runtimeId + ':' + page.section} hostId={runtimeId} section={page.section} onChanged={onChanged} />}
@@ -242,12 +249,12 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
      : <div className="host-manager-content">
       <div className="host-manager-tools">
         <label className="host-manager-search"><Icon name="search" />
-          <input type="search" aria-label="搜索主机" placeholder="搜索主机…" value={query} onChange={event => setQuery(event.target.value)} />
+          <input type="search" aria-label={uiText("搜索主机")} placeholder={uiText("搜索主机…")} value={query} onChange={event => setQuery(event.target.value)} />
         </label>
-        <button type="button" onClick={() => edit()}><Icon name="plus" />添加主机</button>
+        <button type="button" onClick={() => edit()}><Icon name="plus" />{uiText("添加主机")}</button>
       </div>
       <div className="host-manager-list">
-        <div className="host-manager-columns" aria-hidden="true"><span>主机</span><span>状态</span><span>工程</span></div>
+        <div className="host-manager-columns" aria-hidden="true"><span>{uiText("主机")}</span><span>{uiText("状态")}</span><span>{uiText("工程")}</span></div>
         {rows.map(entry => {
           const host = entry.host;
           const status = checks[entry.id];
@@ -264,19 +271,19 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
                 {host?.kind === 'ssh' && host.destination !== entry.name && <code className="truncate" title={host.destination}>{host.destination}</code>}
               </div>
             </div>
-            <small className="host-manager-status"><i data-state={state} aria-hidden="true" />{label}</small>
-            <small className="host-manager-count">{entry.projectCount} 个工程</small>
+            <small className="host-manager-status"><i data-state={state} aria-hidden="true" />{uiText(label)}</small>
+            <small className="host-manager-count">{entry.projectCount}{" " + uiText("个工程")}</small>
             <div className="host-row-actions">
-              {host?.kind === 'ssh' && <button type="button" className="plain-icon" title="检测连接" aria-label={'检测 ' + entry.name + ' 的连接'}
+              {host?.kind === 'ssh' && <button type="button" className="plain-icon" title={uiText("检测连接")} aria-label={uiText("检测 ") + entry.name + uiText(" 的连接")}
                 disabled={status?.state === 'checking'} onClick={() => void check(host)}><Icon name="refresh" /></button>}
-              <button type="button" className="plain-icon" title="主机设置" aria-label={entry.name + ' 的主机设置'}
+              <button type="button" className="plain-icon" title={uiText("主机设置")} aria-label={entry.name + uiText(" 的主机设置")}
                 onClick={() => go({ hostId: entry.id, section: 'overview' })}><Icon name="settings" /></button>
             </div>
             <CheckFeedback result={status} destination={host?.kind === 'ssh' ? host.destination : undefined} />
             {status?.startedAt === undefined && status?.detail && <small className="error host-check-detail">{status.detail}</small>}
           </section>;
         })}
-        {!rows.length && <p className="host-manager-empty" role="status">没有匹配的主机。</p>}
+        {!rows.length && <p className="host-manager-empty" role="status">{uiText("没有匹配的主机。")}</p>}
       </div>
     </div>}</div></section>
   </dialog>;

@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { PaneDialog } from './pane-dialog.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
@@ -12,15 +13,15 @@ export function SequenceControls({ frames, counts, fps, frame, playing, setPlayi
 }) {
   return <div className="sequence-controls">
     <button className="outline-control" type="button" onClick={() => setPlaying(!playing)}>
-      <Icon name={playing ? 'pause' : 'play'} />{playing ? '暂停' : '播放'}
+      <Icon name={playing ? 'pause' : 'play'} />{playing ? uiText("暂停") : uiText("播放")}
     </button>
-    <label>帧数<select aria-label="帧数" value={frames} onChange={event => setFrames(+event.target.value)}>
+    <label>{uiText("帧数")}<select aria-label={uiText("帧数")} value={frames} onChange={event => setFrames(+event.target.value)}>
       {counts.map(count => <option key={count} value={count}>{count}</option>)}
     </select></label>
-    <label>帧率<select aria-label="帧率" value={fps} onChange={event => setFps(+event.target.value)}>
+    <label>{uiText("帧率")}<select aria-label={uiText("帧率")} value={fps} onChange={event => setFps(+event.target.value)}>
       {[4, 6, 8, 10, 12, 16, 24, 30].map(value => <option key={value} value={value}>{value} FPS</option>)}
     </select></label>
-    <input aria-label="当前帧" type="range" min="1" max={frames} value={frame + 1}
+    <input aria-label={uiText("当前帧")} type="range" min="1" max={frames} value={frame + 1}
       onChange={event => seek(+event.target.value - 1)} />
     <span className="sequence-position">{frame + 1} / {frames}</span>
   </div>;
@@ -45,23 +46,23 @@ export function AsepritePreview({ version, backdrop, close, annotationActions }:
     const timer = setTimeout(() => setFrame((frame + 1) % durations.length), Math.max(16, durations[frame]));
     return () => clearTimeout(timer);
   }, [playing, loaded, frame, durations, error]);
-  return <PaneDialog className="sequence-dialog" dialogRef={dialog} aria-label="Aseprite 序列帧预览" onClose={event => { if (event.target === event.currentTarget) close(); }}>
-    <header><strong>Aseprite 序列帧</strong>
-      <button className="plain-icon" type="button" aria-label="关闭序列帧预览" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
+  return <PaneDialog className="sequence-dialog" dialogRef={dialog} aria-label={uiText("Aseprite 序列帧预览")} onClose={event => { if (event.target === event.currentTarget) close(); }}>
+    <header><strong>{uiText("Aseprite 序列帧")}</strong>
+      <button className="plain-icon" type="button" aria-label={uiText("关闭序列帧预览")} onClick={() => dialog.current?.close()}><Icon name="close" /></button>
     </header>
     <div className={`preview-canvas sequence-stage ${backdrop}`} data-annotation-viewport="image">
       <div className="model-viewport-actions"><AnnotationButton actions={annotationActions} disabled={loaded !== frame || !durations.length || !!error} capture={() => captureWholeImage(
         displayed.current!.src, version.filename + ' · V' + version.ordinal + ' · 第 ' + (frame + 1) + '/' + durations.length + ' 帧')} /></div>
-      {error ? <p className="error" role="alert">{error}</p> : <div className="sequence-frame" style={{
+      {error ? <p className="error" role="alert">{uiText(error)}</p> : <div className="sequence-frame" style={{
         '--frame-aspect': version.width / version.height, '--frame-count': 1, '--frame-index': 0,
       } as CSSProperties}><img ref={displayed} src={version.fileUrl.replace(/\/file$/, '/sprite-frames/' + frame)} alt={version.filename} draggable={false}
         onLoad={() => setLoaded(frame)} onError={() => setError('无法读取 Aseprite 帧。')} /></div>}
     </div>
     <div className="sequence-controls">
       <button className="outline-control" type="button" disabled={durations.length < 2 || Boolean(error)} onClick={() => setPlaying(!playing)}>
-        <Icon name={playing ? 'pause' : 'play'} />{playing ? '暂停' : '播放'}
+        <Icon name={playing ? 'pause' : 'play'} />{playing ? uiText("暂停") : uiText("播放")}
       </button>
-      <input aria-label="当前帧" type="range" min="1" max={Math.max(1, durations.length)} value={frame + 1}
+      <input aria-label={uiText("当前帧")} type="range" min="1" max={Math.max(1, durations.length)} value={frame + 1}
         disabled={durations.length < 2 || Boolean(error)} onChange={event => { setPlaying(false); setFrame(+event.target.value - 1); }} />
       <span className="sequence-position">{frame + 1} / {durations.length || '…'}</span>
     </div>

@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useState } from 'react';
 import type { CSSProperties, PointerEvent } from 'react';
 
@@ -61,7 +62,7 @@ export function ColorFilter({ initialColor, initialAccuracy, apply }: {
     event.preventDefault();
     if (hex) apply(hex, accuracy);
   }}>
-    <div className="color-plane" tabIndex={0} role="group" aria-label="饱和度和明度" title="方向键调整饱和度和明度"
+    <div className="color-plane" tabIndex={0} role="group" aria-label={uiText("饱和度和明度")} title={uiText("方向键调整饱和度和明度")}
       onPointerDown={event => {
         if (event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -78,11 +79,9 @@ export function ColorFilter({ initialColor, initialAccuracy, apply }: {
       }}>
       <span aria-hidden="true" style={{ left: `${color.saturation * 100}%`, top: `${(1 - color.brightness) * 100}%` }} />
     </div>
-    <input className="color-hue" type="range" aria-label="色相" min="0" max="360" value={Math.round(color.hue)}
+    <input className="color-hue" type="range" aria-label={uiText("色相")} min="0" max="360" value={Math.round(color.hue)}
       onChange={event => pick({ ...color, hue: +event.target.value })} />
-    <label className="color-value">
-      相近颜色
-      <span className="filter-swatch" aria-hidden="true" style={{ background: toHex(color) }} />
+    <label className="color-value">{uiText("相近颜色")}<span className="filter-swatch" aria-hidden="true" style={{ background: toHex(color) }} />
       <input value={text} aria-invalid={!hex} autoComplete="off" spellCheck={false} placeholder="#RRGGBB"
         onChange={event => {
           const next = event.target.value;
@@ -92,10 +91,10 @@ export function ColorFilter({ initialColor, initialAccuracy, apply }: {
         }} onBlur={() => { if (hex) setText(hex); }} />
     </label>
     <label className="color-accuracy">
-      <span>匹配准确度</span><small>{accuracy}%</small>
-      <input type="range" aria-label="匹配准确度" aria-valuetext={accuracy + '%'} min="0" max="100" value={accuracy}
+      <span>{uiText("匹配准确度")}</span><small>{accuracy}%</small>
+      <input type="range" aria-label={uiText("匹配准确度")} aria-valuetext={accuracy + '%'} min="0" max="100" value={accuracy}
         onChange={event => setAccuracy(+event.target.value)} />
     </label>
-    <button type="submit" className="primary" disabled={!hex}>应用</button>
+    <button type="submit" className="primary" disabled={!hex}>{uiText("应用")}</button>
   </form>;
 }

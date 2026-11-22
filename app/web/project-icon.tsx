@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Project } from '../shared/contracts.ts';
 import { api, describeError } from './api.ts';
@@ -41,8 +42,8 @@ export function ProjectIconDialog({ project, close, saved }: { project: Project;
 
   return <dialog className="agent-settings-dialog project-create-dialog project-icon-dialog" ref={dialog} aria-labelledby={id}
     onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
-    <header className="agent-settings-title"><h2 id={id}>更换图标</h2>
-      <button type="button" className="plain-icon" aria-label="关闭" disabled={busy} onClick={close}><Icon name="close" /></button>
+    <header className="agent-settings-title"><h2 id={id}>{uiText("更换图标")}</h2>
+      <button type="button" className="plain-icon" aria-label={uiText("关闭")} disabled={busy} onClick={close}><Icon name="close" /></button>
     </header>
     <div className="project-create-content">
       <div className="project-icon-identity"><ProjectIcon project={project} /><strong className="truncate">{project.name}</strong></div>
@@ -51,10 +52,10 @@ export function ProjectIconDialog({ project, close, saved }: { project: Project;
         event.currentTarget.value = '';
         if (file) void change(file);
       }} />
-      {error && <p role="alert" className="error">{error}</p>}
+      {error && <p role="alert" className="error">{uiText(error)}</p>}
       <div className="project-create-actions">
-        {project.iconRevision && <button type="button" disabled={busy} onClick={() => void change()}>恢复默认</button>}
-        <button type="button" className="primary" disabled={busy} onClick={() => input.current?.click()}>选择图片</button>
+        {project.iconRevision && <button type="button" disabled={busy} onClick={() => void change()}>{uiText("恢复默认")}</button>}
+        <button type="button" className="primary" disabled={busy} onClick={() => input.current?.click()}>{uiText("选择图片")}</button>
       </div>
     </div>
   </dialog>;

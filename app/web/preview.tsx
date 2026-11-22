@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import type { Asset, Comment, Region, Version } from '../shared/contracts.ts';
@@ -42,7 +43,7 @@ function VersionComparison({ left, right, versions, exit, restore, busy, annotat
   const [boundary, setBoundary] = useState(50);
   const names = { split: '并排', overlay: '叠加', wipe: '擦除' };
   const options = (exclude: string) => versions.map(item =>
-    <option key={item.id} value={item.id} disabled={item.id === exclude}>V{item.ordinal} · {item.state === 'draft' ? '草稿' : '已入库'}</option>);
+    <option key={item.id} value={item.id} disabled={item.id === exclude}>V{item.ordinal} · {item.state === 'draft' ? uiText("草稿") : uiText("已入库")}</option>);
   function select(id: string, side: 'left' | 'right') {
     const selected = versions.find(item => item.id === id);
     if (!selected) return;
@@ -72,23 +73,23 @@ function VersionComparison({ left, right, versions, exit, restore, busy, annotat
   }
   return <>
     <div className="image-view-stage" data-annotation-viewport="image">
-      <div className="image-view-toolbar" role="group" aria-label="图像对比设置">
+      <div className="image-view-toolbar" role="group" aria-label={uiText("图像对比设置")}>
         <div className="preview-view-tools">
-          <select aria-label="左侧版本" value={leftVersion.id} onChange={event => select(event.target.value, 'left')}>{options(rightVersion.id)}</select>
-          <button className="plain-icon" aria-label="交换版本" title="交换版本" onClick={() => setPair(([first, second]) => [second, first])}>⇄</button>
-          <select aria-label="右侧版本" value={rightVersion.id} onChange={event => select(event.target.value, 'right')}>{options(leftVersion.id)}</select>
-          <select aria-label="对比方式" value={mode} onChange={event => setMode(event.target.value as typeof mode)}>
+          <select aria-label={uiText("左侧版本")} value={leftVersion.id} onChange={event => select(event.target.value, 'left')}>{options(rightVersion.id)}</select>
+          <button className="plain-icon" aria-label={uiText("交换版本")} title={uiText("交换版本")} onClick={() => setPair(([first, second]) => [second, first])}>⇄</button>
+          <select aria-label={uiText("右侧版本")} value={rightVersion.id} onChange={event => select(event.target.value, 'right')}>{options(leftVersion.id)}</select>
+          <select aria-label={uiText("对比方式")} value={mode} onChange={event => setMode(event.target.value as typeof mode)}>
             {(['split', 'overlay', 'wipe'] as const).map(key => <option key={key} value={key}>{names[key]}</option>)}
           </select>
-          {mode !== 'split' && <label>{mode === 'overlay' ? '右侧透明度' : '擦除分界线'}<input type="range" min="0" max="100"
+          {mode !== 'split' && <label>{mode === 'overlay' ? uiText("右侧透明度") : uiText("擦除分界线")}<input type="range" min="0" max="100"
             value={mode === 'overlay' ? opacity : boundary} onChange={event => (mode === 'overlay' ? setOpacity : setBoundary)(+event.target.value)} /></label>}
-          {restore && <button className="outline-control" disabled={busy} onClick={() => restore(leftVersion.id)}>基于左侧恢复</button>}
+          {restore && <button className="outline-control" disabled={busy} onClick={() => restore(leftVersion.id)}>{uiText("基于左侧恢复")}</button>}
         </div>
         <div className="image-view-actions"><AnnotationButton actions={annotationActions} capture={captureComparison} /></div>
       </div>
       <div ref={compareStage} className={'comparison' + (mode === 'split' ? '' : ' overlay')} data-mode={mode}
         style={{ '--compare-level': boundary + '%' } as CSSProperties}>
-        {[leftVersion, rightVersion].map((item, index) => <figure key={item.id} aria-label={index === 0 ? '左侧版本画面' : '右侧版本画面'}>
+        {[leftVersion, rightVersion].map((item, index) => <figure key={item.id} aria-label={index === 0 ? uiText("左侧版本画面") : uiText("右侧版本画面")}>
           <img src={item.thumbnailUrl ?? item.fileUrl} draggable={false} alt={'V' + item.ordinal} style={mode === 'overlay' && index ? { opacity: opacity / 100 } : undefined} />
         </figure>)}
         {mode === 'wipe' && <div className="model-wipe" aria-hidden="true" onPointerDown={event => {
@@ -99,9 +100,9 @@ function VersionComparison({ left, right, versions, exit, restore, busy, annotat
       </div>
     </div>
     <footer className="preview-foot image-compare-foot">
-      <span>左 V{leftVersion.ordinal} · {leftVersion.width} × {leftVersion.height}</span>
-      <span>右 V{rightVersion.ordinal} · {rightVersion.width} × {rightVersion.height}</span>
-      <button className="plain" onClick={() => exit(leftVersion.id)}>返回预览</button>
+      <span>{uiText("左 V")}{leftVersion.ordinal} · {leftVersion.width} × {leftVersion.height}</span>
+      <span>{uiText("右 V")}{rightVersion.ordinal} · {rightVersion.width} × {rightVersion.height}</span>
+      <button className="plain" onClick={() => exit(leftVersion.id)}>{uiText("返回预览")}</button>
     </footer>
   </>;
 }
@@ -231,7 +232,7 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
     exit={onExitCompare} restore={onRestoreVersion} busy={busy} annotationActions={annotationActions} />;
   if (pixelArt && canPixelate && tool?.id === 'pixel-art' && tool.versionId === version.id) {
     return <div className="image-view-stage">
-      <Suspense fallback={<p className="empty-note" role="status">正在打开像素风格处理工具…</p>}>
+      <Suspense fallback={<p className="empty-note" role="status">{uiText("正在打开像素风格处理工具…")}</p>}>
         <PixelArtPane key={version.id} source={pixelSource} canSave={pixelArt.canSave} save={pixelArt.save}
           overwrite={pixelArt.overwrite} close={closeTool} />
       </Suspense>
@@ -240,39 +241,38 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
 
   return <>
     <div className="image-view-stage" data-annotation-viewport="image">
-      <div className="image-view-toolbar" role="group" aria-label="视图设置">
+      <div className="image-view-toolbar" role="group" aria-label={uiText("视图设置")}>
         <div className="preview-view-tools">
-        <button className="plain" onClick={() => setView(fittedView)}>适应窗口</button>
+        <button className="plain" onClick={() => setView(fittedView)}>{uiText("适应窗口")}</button>
         <div className="preview-zoom">
-          <button className="plain-icon" aria-label="缩小" onClick={() => changeZoom(-10)}>−</button>
-          <output aria-label="缩放比例">{zoom}%</output>
-          <button className="plain-icon" aria-label="放大" onClick={() => changeZoom(10)}>＋</button>
+          <button className="plain-icon" aria-label={uiText("缩小")} onClick={() => changeZoom(-10)}>−</button>
+          <output aria-label={uiText("缩放比例")}>{zoom}%</output>
+          <button className="plain-icon" aria-label={uiText("放大")} onClick={() => changeZoom(10)}>＋</button>
         </div>
-        <label>背景 <select aria-label="预览背景" value={backdrop} onChange={event => setBackdrop(event.target.value)}>
-          <option value="checker">棋盘</option>
-          <option value="dark">深色</option>
-          <option value="light">浅色</option>
-          <option value="black">纯黑</option>
-          <option value="white">纯白</option>
+        <label>{uiText("背景") + " "}<select aria-label={uiText("预览背景")} value={backdrop} onChange={event => setBackdrop(event.target.value)}>
+          <option value="checker">{uiText("棋盘")}</option>
+          <option value="dark">{uiText("深色")}</option>
+          <option value="light">{uiText("浅色")}</option>
+          <option value="black">{uiText("纯黑")}</option>
+          <option value="white">{uiText("纯白")}</option>
         </select></label>
-        <div className="channel-buttons" role="group" aria-label="图像通道">{['RGBA', 'R', 'G', 'B', 'A'].map(item =>
+        <div className="channel-buttons" role="group" aria-label={uiText("图像通道")}>{['RGBA', 'R', 'G', 'B', 'A'].map(item =>
           <button key={item} aria-label={item} data-channel={item} aria-pressed={channel === item} onClick={() => setChannel(item)}>
             {item === 'RGBA' ? <><span className="red">R</span><span className="green">G</span><span className="blue">B</span>A</> : item}</button>)}</div>
         {canPixelate && <div className="preview-toolbox" ref={toolbox}>
-          <ToolPopover label="" title="小工具" tooltip="小工具" icon="wrench" menuWidth={176}>{close =>
+          <ToolPopover label="" title={uiText("小工具")} tooltip={uiText("小工具")} icon="wrench" menuWidth={176}>{close =>
             <button type="button" onClick={() => { close(); setTool({ id: 'pixel-art', versionId: version.id }); }}>
-              <Icon name="grid" />像素风格处理工具
-            </button>
+              <Icon name="grid" />{uiText("像素风格处理工具")}</button>
           }</ToolPopover>
         </div>}
         {(aseprite || frameCounts.length > 0) && <button className="outline-control" disabled={drawing || !!region || !!selectedComment} onClick={() => {
           if (aseprite) setAsepriteOpen(true);
           else { setSequenceMode(!showSequence); setView(fittedView); }
-        }}><Icon name={showSequence ? 'image' : 'play'} />{showSequence ? '原图预览' : '序列帧预览'}</button>}
+        }}><Icon name={showSequence ? 'image' : 'play'} />{showSequence ? uiText("原图预览") : uiText("序列帧预览")}</button>}
         </div>
         <div className="image-view-actions">
           {annotationActions && !readOnly && <AnnotationButton actions={annotationActions} capture={captureImageNote} />}
-          {!readOnly && !annotationActions && <button className="plain-icon" aria-label="框选批注" title="框选批注" aria-pressed={drawing} onClick={() => {
+          {!readOnly && !annotationActions && <button className="plain-icon" aria-label={uiText("框选批注")} title={uiText("框选批注")} aria-pressed={drawing} onClick={() => {
             if (!drawing && showSequence) { setSequenceMode(false); setView(fittedView); }
             setDrawing(!drawing); highlight(null);
           }}><Icon name="square" /></button>}
@@ -294,7 +294,7 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
         {showSequence ? <span className="sequence-clip"><img className="sequence-strip" src={src} alt={version.filename} draggable={false} /></span>
           : <img src={src} alt={version.filename} draggable={false} />}
         {!showSequence && comments.map(comment => comment.region && <button key={comment.id} className="annotation" type="button" data-comment-id={comment.id} style={regionStyle(comment.region)}
-          data-highlighted={highlighted === comment.id} data-resolved={comment.resolved} aria-label={`查看区域 ${comment.number} 的批注`} onClick={() => locate(comment.id)}
+          data-highlighted={highlighted === comment.id} data-resolved={comment.resolved} aria-label={uiText("查看区域 {0} 的批注", comment.number)} onClick={() => locate(comment.id)}
           onPointerEnter={() => !drawing && highlight(comment.id)} onPointerLeave={() => highlight(null)} onFocus={() => highlight(comment.id)} onBlur={() => highlight(null)}>
           <span>{comment.number}</span>
         </button>)}
@@ -306,7 +306,7 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
     {showSequence ? <SequenceControls frames={frames} counts={frameCounts} fps={fps} playing={playing} frame={frameIndex}
       setPlaying={setPlaying} setFrames={count => { setFrameIndex(0); setFrameCount(count); }} setFps={setFps}
       seek={index => { setPlaying(false); setFrameIndex(index); }} />
-      : <footer className="preview-foot">{version.width} × {version.height} <span>滚轮缩放 · 拖动平移</span></footer>}
+      : <footer className="preview-foot">{version.width} × {version.height} <span>{uiText("滚轮缩放 · 拖动平移")}</span></footer>}
     {asepriteOpen && <AsepritePreview version={version} backdrop={backdrop} annotationActions={readOnly ? undefined : annotationActions} close={() => setAsepriteOpen(false)} />}
   </>;
 }

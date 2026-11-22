@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import type { VisualNote, VisualNoteInput } from '../shared/visual-annotations.ts';
@@ -49,6 +50,6 @@ export function AnnotatedHtmlBrowser({ projectId, attachNote, ...props }: Compon
     : path.endsWith('/html-game') ? path.replace(/\/html-game$/, '/game/visual-notes')
       + outputQuery(params.get('output') ?? undefined, revision ? { revision } : undefined) : undefined;
   const actions = useCandidateAnnotations(notes,attachNote,setError);
-  return <>{props.visible && error && <small role="alert" className="error">{error}</small>}
+  return <>{props.visible && error && <small role="alert" className="error">{uiText(error)}</small>}
     <HtmlBrowser {...props} notes={actions?.notes} annotationActions={props.onAttach ? actions : undefined} /></>;
 }

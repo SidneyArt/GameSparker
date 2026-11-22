@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { PaneDialog } from './pane-dialog.tsx';
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, RefObject } from 'react';
@@ -286,11 +287,11 @@ function MarkBadges({ marks, width, height, change, advance, end, disabled, focu
       style={{ '--badge-x': badge.x / width * 100 + '%', '--badge-y': badge.y / height * 100 + '%',
         '--badge-diameter': badge.radius * 200 / width + 'cqw', '--badge-fill': markInk(mark),
         '--badge-text': markBadgeTextColor(mark), '--badge-card-room': Math.max(0, (placeAbove ? above : below) - 24) / space.scale + 'px' } as CSSProperties}>
-      <button type="button" className="visual-note-mark-badge" aria-label={'编号批注 ' + badge.number}
+      <button type="button" className="visual-note-mark-badge" aria-label={uiText("编号批注 ") + badge.number}
         aria-controls={change ? cardId : undefined} aria-describedby={!change && mark.comment ? cardId : undefined} disabled={disabled}
-        title={advance ? '点击增加编号，最后一位回到 1' : undefined} onClick={advance ? () => advance(index) : undefined}>{badge.number}</button>
+        title={advance ? uiText("点击增加编号，最后一位回到 1") : undefined} onClick={advance ? () => advance(index) : undefined}>{badge.number}</button>
       {change ? <div id={cardId} className="visual-note-mark-card"><textarea ref={index === focusIndex ? focusInput : undefined} rows={2} maxLength={maxMarkComment}
-        aria-label={'批注 ' + badge.number + ' 内容'} placeholder="添加批注…" value={mark.comment ?? ''} disabled={disabled}
+        aria-label={uiText("批注 ") + badge.number + uiText(" 内容")} placeholder={uiText("添加批注…")} value={mark.comment ?? ''} disabled={disabled}
         onChange={event => change(index, event.target.value)} onBlur={end} onKeyDown={event => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === 'Escape' || event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
@@ -316,7 +317,7 @@ function NoteViewerImage({ note, onDoubleClick }: { note: VisualNote; onDoubleCl
 function EnlargedNote({ note, close }: { note: VisualNote; close(): void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (!ref.current?.open) ref.current?.showModal(); }, []);
-  return <dialog ref={ref} className="visual-note-dialog visual-note-viewer visual-note-enlarged" aria-label="画面批注大图" onClose={close}
+  return <dialog ref={ref} className="visual-note-dialog visual-note-viewer visual-note-enlarged" aria-label={uiText("画面批注大图")} onClose={close}
     onKeyDown={event => {
       if (event.key !== 'Escape') return;
       event.preventDefault(); event.stopPropagation();
@@ -325,8 +326,8 @@ function EnlargedNote({ note, close }: { note: VisualNote; close(): void }) {
     onClick={event => {
       if (event.target === event.currentTarget) event.currentTarget.close();
     }}>
-    <header><strong>画面批注</strong><button type="button" className="plain visual-note-enlarged-close" title="关闭大图 · Esc"
-      onClick={() => ref.current?.close()}><Icon name="close" />关闭大图</button></header>
+    <header><strong>{uiText("画面批注")}</strong><button type="button" className="plain visual-note-enlarged-close" title={uiText("关闭大图 · Esc")}
+      onClick={() => ref.current?.close()}><Icon name="close" />{uiText("关闭大图")}</button></header>
     <NoteViewerImage note={note} onDoubleClick={() => ref.current?.close()} />
   </dialog>;
 }
@@ -334,10 +335,10 @@ function EnlargedNote({ note, close }: { note: VisualNote; close(): void }) {
 export function VisualNoteViewer({ note, close }: { note: VisualNote; close(): void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [enlarged, setEnlarged] = useState(false);
-  return <><PaneDialog dialogRef={ref} withinPreview className="visual-note-dialog visual-note-viewer" onClose={close} aria-label="查看画面批注">
-    <header><strong>画面批注</strong><div className="visual-note-toolbar">
-      <button type="button" className="plain-icon" aria-label="放大批注图片" onClick={() => setEnlarged(true)}><Icon name="fullscreen" /></button>
-      <button type="button" className="plain-icon" aria-label="关闭批注" onClick={() => ref.current?.close()}><Icon name="close" /></button>
+  return <><PaneDialog dialogRef={ref} withinPreview className="visual-note-dialog visual-note-viewer" onClose={close} aria-label={uiText("查看画面批注")}>
+    <header><strong>{uiText("画面批注")}</strong><div className="visual-note-toolbar">
+      <button type="button" className="plain-icon" aria-label={uiText("放大批注图片")} onClick={() => setEnlarged(true)}><Icon name="fullscreen" /></button>
+      <button type="button" className="plain-icon" aria-label={uiText("关闭批注")} onClick={() => ref.current?.close()}><Icon name="close" /></button>
     </div></header>
     <NoteViewerImage note={note} onDoubleClick={() => setEnlarged(true)} />
     <footer><small>{note.source}</small>{note.text && <p>{note.text}</p>}</footer>
@@ -350,12 +351,12 @@ export function VisualNoteList({ actions, notes = actions?.notes }: { actions?: 
   if (!notes?.length) return null;
   return <div className="visual-note-list">
     {notes.map((note, index) => <div key={note.id}>
-      <button type="button" onClick={() => setSelected(note)} title={note.source}>{'批注 ' + (index + 1)}{note.text ? ' · ' + note.text : ''}</button>
-      {actions?.attach && <button type="button" title="引用到会话" aria-label={'引用批注 ' + (index + 1)} onClick={async () => {
+      <button type="button" onClick={() => setSelected(note)} title={note.source}>{uiText("批注 ") + (index + 1)}{note.text ? ' · ' + note.text : ''}</button>
+      {actions?.attach && <button type="button" title={uiText("引用到会话")} aria-label={uiText("引用批注 ") + (index + 1)} onClick={async () => {
         try { setError(''); await actions.attach?.(note); } catch (cause) { setError(describeError(cause)); }
       }}><Icon name="link" /></button>}
     </div>)}
-    {error && <p role="alert" className="error">{error}</p>}
+    {error && <p role="alert" className="error">{uiText(error)}</p>}
     {selected && <VisualNoteViewer note={selected} close={() => setSelected(undefined)} />}
   </div>;
 }
@@ -396,12 +397,12 @@ export function AnnotationButton({ capture, actions, submitFile, disabled, initi
     } catch (cause) { setError(describeError(cause)); }
     finally { setLoading(false); }
   }
-  return <><button type="button" className="plain-icon visual-note-trigger" title="画面批注" aria-label="画面批注" disabled={disabled || loading} onClick={() => void open()}><Icon name="edit" /></button>
-    {importSource && <><button type="button" className="plain-icon" title="导入截图批注" aria-label="导入截图批注" disabled={loading} onClick={() => fileInput.current?.click()}><Icon name="upload" /></button>
-      <input ref={fileInput} hidden type="file" aria-label="选择批注截图" accept="image/png,image/jpeg,image/webp" onChange={event => {
+  return <><button type="button" className="plain-icon visual-note-trigger" title={uiText("画面批注")} aria-label={uiText("画面批注")} disabled={disabled || loading} onClick={() => void open()}><Icon name="edit" /></button>
+    {importSource && <><button type="button" className="plain-icon" title={uiText("导入截图批注")} aria-label={uiText("导入截图批注")} disabled={loading} onClick={() => fileInput.current?.click()}><Icon name="upload" /></button>
+      <input ref={fileInput} hidden type="file" aria-label={uiText("选择批注截图")} accept="image/png,image/jpeg,image/webp" onChange={event => {
         const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void importImage(file);
       }} /></>}
-    {error && <span className="visual-note-error" role="alert">{error}<button aria-label="关闭提示" onClick={() => setError('')}>×</button></span>}
+    {error && <span className="visual-note-error" role="alert">{uiText(error)}<button aria-label={uiText("关闭提示")} onClick={() => setError('')}>×</button></span>}
     {editing && <NoteEditor {...editing} close={() => setEditing(undefined)} />}</>;
 }
 
@@ -744,32 +745,30 @@ function NoteEditor({ view: { viewportInset, imageViewport, ...view }, actions, 
     '--aspect': aspect,
   } as CSSProperties : { aspectRatio: aspect, '--aspect': aspect } as CSSProperties;
   return <PaneDialog dialogRef={ref} withinPreview className="visual-note-dialog visual-note-editor" data-image-viewport={imageViewport ? '' : undefined}
-    aria-label="画面批注" onCancel={e => { if (busy) e.preventDefault(); }} onClose={close}
+    aria-label={uiText("画面批注")} onCancel={e => { if (busy) e.preventDefault(); }} onClose={close}
     onKeyDown={historyShortcut} onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
-    <header><div className="visual-note-toolbar" role="toolbar" aria-label="批注工具">
+    <header><div className="visual-note-toolbar" role="toolbar" aria-label={uiText("批注工具")}>
       {([['move', '选择并移动', 'pointer'], ['rect', '矩形', 'square'], ['arrow', '箭头', 'arrow'], ['pen', '画笔', 'edit']] as const).map(([id, label, icon]) =>
-        <button key={id} type="button" className="plain-icon" title={label} aria-label={label} aria-pressed={tool === id} disabled={busy}
+        <button key={id} type="button" className="plain-icon" title={uiText(label)} aria-label={uiText(label)} aria-pressed={tool === id} disabled={busy}
           onClick={() => { setTool(id); setSelected(undefined); }}><Icon name={icon} /></button>)}
-      <button type="button" className="plain-icon" title="文字" aria-label="文字" aria-pressed={tool === 'text'}
+      <button type="button" className="plain-icon" title={uiText("文字")} aria-label={uiText("文字")} aria-pressed={tool === 'text'}
         disabled={busy} onClick={() => { setTool('text'); setSelected(undefined); }}><span className="visual-note-type-icon" aria-hidden="true">T</span></button>
-      <input type="color" className="visual-note-color" title="批注颜色" aria-label="批注颜色" disabled={busy} value={currentInk}
+      <input type="color" className="visual-note-color" title={uiText("批注颜色")} aria-label={uiText("批注颜色")} disabled={busy} value={currentInk}
         onChange={event => {
           const color = event.target.value;
           if (!selectedMark) setInk(color);
           else if (color !== currentInk) recordMark({ index: selected, mark: { ...selectedMark, color } });
         }} />
-      <button type="button" className="plain-icon" title="撤销 (Ctrl+Z)" aria-label="撤销" aria-keyshortcuts="Control+Z Meta+Z"
+      <button type="button" className="plain-icon" title={uiText("撤销 (Ctrl+Z)")} aria-label={uiText("撤销")} aria-keyshortcuts="Control+Z Meta+Z"
         disabled={busy || history.index === 0 && !confirmedLabel} onClick={() => stepHistory(-1, true)}><Icon name="undo" /></button>
-      <button type="button" className="plain-icon" title="重做 (Ctrl+Shift+Z / Ctrl+Y)" aria-label="重做"
+      <button type="button" className="plain-icon" title={uiText("重做 (Ctrl+Shift+Z / Ctrl+Y)")} aria-label={uiText("重做")}
         aria-keyshortcuts="Control+Shift+Z Control+Y Meta+Shift+Z Meta+Y" disabled={busy || history.index === history.drafts.length - 1 || Boolean(confirmedLabel)}
         onClick={() => stepHistory(1, true)}><Icon name="redo" /></button>
     </div><div className="visual-note-toolbar">
-      <button type="button" className="plain" disabled={!valid} onClick={clearMarks}>清除批注</button>
+      <button type="button" className="plain" disabled={!valid} onClick={clearMarks}>{uiText("清除批注")}</button>
       <label className="visual-note-append">
-        <input type="checkbox" checked={addComments} disabled={busy} onChange={event => setAddComments(event.target.checked)} />
-        追加批注
-      </label>
-      <button type="button" className="plain-icon" aria-label="关闭批注" disabled={busy} onClick={() => ref.current?.close()}><Icon name="close" /></button>
+        <input type="checkbox" checked={addComments} disabled={busy} onChange={event => setAddComments(event.target.checked)} />{uiText("追加批注")}</label>
+      <button type="button" className="plain-icon" aria-label={uiText("关闭批注")} disabled={busy} onClick={() => ref.current?.close()}><Icon name="close" /></button>
     </div></header>
     <div className={imageViewport ? `visual-note-stage preview-canvas ${imageViewport.backdrop}` : 'visual-note-stage'}
       style={viewportInset ? { position: 'absolute', inset: viewportInset } : undefined}>
@@ -789,15 +788,15 @@ function NoteEditor({ view: { viewportInset, imageViewport, ...view }, actions, 
           }
         }}
         onPointerCancel={cancelGesture} onLostPointerCapture={cancelGesture}>
-      <img src={view.image} alt="已冻结的预览画面" /><MarkLayer canvasRef={canvas} width={view.width} height={view.height}
+      <img src={view.image} alt={uiText("已冻结的预览画面")} /><MarkLayer canvasRef={canvas} width={view.width} height={view.height}
         marks={preview ? replaceMark(marks, preview) : marks} selection={label ? undefined : selected} />
       {!label && controlMark && controlIndex !== undefined && <VisualMarkControls mark={controlMark} index={controlIndex}
         bounds={controlBounds(controlMark)} remove={() => removeMark(controlIndex)} showDelete={!movingMark && hovered?.index === controlIndex} disabled={busy} />}
       <MarkBadges marks={movingMark ? replaceMark(marks, movingMark) : marks} {...size}
         change={editComment} advance={advanceNumber} end={() => { commentEditing.current = undefined; }} disabled={busy}
         focusIndex={focusComment} finishFocus={finishCommentFocus} />
-      {label && caption && <input ref={labelInput} autoFocus className="visual-note-text-entry" aria-label="画面上的文字"
-        placeholder={label.mark.type === 'rect' ? '输入框选标注' : '输入文字'} maxLength={maxMarkText} disabled={busy} value={label.text}
+      {label && caption && <input ref={labelInput} autoFocus className="visual-note-text-entry" aria-label={uiText("画面上的文字")}
+        placeholder={label.mark.type === 'rect' ? uiText("输入框选标注") : uiText("输入文字")} maxLength={maxMarkText} disabled={busy} value={label.text}
         style={{ '--label-x': caption.x / size.width * 100 + '%', '--label-y': caption.y / size.height * 100 + '%',
           '--label-font': caption.size / size.width, '--label-color': markInk(label.mark) } as CSSProperties}
         onChange={event => setLabel({ ...label, text: event.target.value.replace(/[\p{Cc}\uFFFE\uFFFF]/gu, '') })}
@@ -811,9 +810,9 @@ function NoteEditor({ view: { viewportInset, imageViewport, ...view }, actions, 
         }} />}
     </div></div>
     <footer>
-      {error && <p role="alert" className="error">{error}</p>}
-      <div className="visual-note-buttons">{actions && <button type="button" disabled={!valid} onClick={() => void finish(false)}>保存批注</button>}
-        {(actions?.attach || submitFile) && <button type="button" className="primary" disabled={!valid} onClick={() => void finish(true)}>引用到会话</button>}</div>
+      {error && <p role="alert" className="error">{uiText(error)}</p>}
+      <div className="visual-note-buttons">{actions && <button type="button" disabled={!valid} onClick={() => void finish(false)}>{uiText("保存批注")}</button>}
+        {(actions?.attach || submitFile) && <button type="button" className="primary" disabled={!valid} onClick={() => void finish(true)}>{uiText("引用到会话")}</button>}</div>
     </footer>
   </PaneDialog>;
 }

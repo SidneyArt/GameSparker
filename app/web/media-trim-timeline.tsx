@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { Version } from '../shared/contracts.ts';
@@ -98,7 +99,7 @@ export function MediaTrimTimeline({ version, video, duration, elapsed, start: le
     {video ? <VideoFilmstrip version={version} duration={duration} /> : <div className="media-trim-wave" aria-hidden="true">{children}</div>}
     <div className="media-trim-shade" aria-hidden="true" />
     <div className="media-trim-range" aria-hidden="true" />
-    <input type="range" className="media-trim-scrub" aria-label="播放进度" aria-valuetext={`${trimSeconds(playhead)} / ${trimSeconds(duration)}`}
+    <input type="range" className="media-trim-scrub" aria-label={uiText("播放进度")} aria-valuetext={`${trimSeconds(playhead)} / ${trimSeconds(duration)}`}
       aria-valuemin={left} aria-valuemax={right} min="0" max={duration || 1} step=".001" value={playhead} disabled={disabled}
       onChange={event => seek(clamp(event.currentTarget.valueAsNumber, left, right))} />
     <div className="media-trim-playhead" aria-hidden="true" />

@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { captureHtmlFrame } from './html-frame-capture.ts';
 import { AnnotationButton, frozen, viewCanvas, type AnnotationActions } from './visual-annotation.tsx';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
@@ -28,13 +29,13 @@ function PlaybackButtons({ paused, seekable, unplayable, seekBy, toggle }: {
   paused: boolean; seekable: boolean; unplayable: boolean; seekBy(seconds: number): void; toggle(): void;
 }) {
   const playLabel = paused ? '播放' : '暂停';
-  return <div className="media-playback-main" role="group" aria-label="播放控制">
-    <button type="button" className="media-button" aria-label="后退 5 秒" title="后退 5 秒" disabled={!seekable} onClick={() => seekBy(-5)}>
+  return <div className="media-playback-main" role="group" aria-label={uiText("播放控制")}>
+    <button type="button" className="media-button" aria-label={uiText("后退 5 秒")} title={uiText("后退 5 秒")} disabled={!seekable} onClick={() => seekBy(-5)}>
       <Icon name="rewindFive" />
     </button>
     <button type="button" className="media-button media-play" data-paused={paused} aria-label={playLabel} title={playLabel}
       disabled={unplayable} onClick={toggle}><Icon name={paused ? 'play' : 'pause'} /></button>
-    <button type="button" className="media-button" aria-label="前进 5 秒" title="前进 5 秒" disabled={!seekable} onClick={() => seekBy(5)}>
+    <button type="button" className="media-button" aria-label={uiText("前进 5 秒")} title={uiText("前进 5 秒")} disabled={!seekable} onClick={() => seekBy(5)}>
       <Icon name="forwardFive" />
     </button>
   </div>;
@@ -48,7 +49,7 @@ function PlaybackTimeline({ elapsed, duration, ready, seek }: {
   return <div className="media-timeline">
     <span className="media-time-elapsed" aria-hidden="true">{current}</span>
     <input className="media-slider" type="range" min="0" max={duration || 1} step=".01" value={elapsed} disabled={!ready}
-      aria-label="播放进度" aria-valuetext={`${current} / ${total}`}
+      aria-label={uiText("播放进度")} aria-valuetext={`${current} / ${total}`}
       style={{ '--media-fill': `${fill}%` } as CSSProperties} onChange={event => seek(event.currentTarget.valueAsNumber)} />
     <span className="media-time-duration" aria-hidden="true">{total}</span>
   </div>;
@@ -107,8 +108,8 @@ export function InlineMediaPreview({ version, title, open }: { version: Version;
     },
   };
 
-  return <section className="detail-media" aria-label={video ? '详情视频预览' : '详情音频预览'}>
-    <button className="detail-preview detail-media-cover" type="button" aria-label="打开素材预览" onClick={open}>
+  return <section className="detail-media" aria-label={video ? uiText("详情视频预览") : uiText("详情音频预览")}>
+    <button className="detail-preview detail-media-cover" type="button" aria-label={uiText("打开素材预览")} onClick={open}>
       {video && <video {...mediaProps} playsInline hidden={!started || unplayable} />}
       {(!video || !started || unplayable) && <MediaThumbnail version={version} alt={title} />}
     </button>
@@ -118,7 +119,7 @@ export function InlineMediaPreview({ version, title, open }: { version: Version;
       <PlaybackButtons paused={paused} seekable={ready} unplayable={unplayable} toggle={togglePlayback}
         seekBy={seconds => seek((element.current?.currentTime ?? elapsed) + seconds)} />
     </div>
-    {error && <small className="muted" role="status">{error}</small>}
+    {error && <small className="muted" role="status">{uiText(error)}</small>}
   </section>;
 }
 
@@ -344,7 +345,7 @@ function TimedMediaPreview({ version, versioned, video, saveTrim, annotationActi
   };
   const fullScreenLabel = expanded ? '退出全窗口' : fullScreen ? '退出全屏' : desktop || !document.fullscreenEnabled ? '全窗口' : '全屏';
 
-  return <section className="time-media-preview" data-video={video} data-expanded={expanded || undefined} ref={section} aria-label={video ? '视频预览' : '音频预览'}>
+  return <section className="time-media-preview" data-video={video} data-expanded={expanded || undefined} ref={section} aria-label={video ? uiText("视频预览") : uiText("音频预览")}>
     <div className="media-stage">
       {annotationActions && <div className="model-viewport-actions"><AnnotationButton actions={annotationActions} disabled={!ready} capture={() => {
         const media = element.current!;
@@ -387,8 +388,8 @@ function TimedMediaPreview({ version, versioned, video, saveTrim, annotationActi
         </div>}
     </div>
     <div className="media-transport">
-      {error && <p className="media-playback-error error" role="alert">{error} {unplayable && <a href={version.fileUrl + (version.fileUrl.includes('?') ? '&' : '?') + 'download=1'}>下载原文件</a>}</p>}
-      {trimOpen ? <section className="media-trim-controls" aria-label="快速剪辑">
+      {error && <p className="media-playback-error error" role="alert">{uiText(error)} {unplayable && <a href={version.fileUrl + (version.fileUrl.includes('?') ? '&' : '?') + 'download=1'}>{uiText("下载原文件")}</a>}</p>}
+      {trimOpen ? <section className="media-trim-controls" aria-label={uiText("快速剪辑")}>
         <div className="media-trim-times">
           <span>{mediaTime(elapsed)}</span><span>{mediaTime(duration)}</span>
         </div>
@@ -399,57 +400,57 @@ function TimedMediaPreview({ version, versioned, video, saveTrim, annotationActi
         <div className="media-trim-toolbar">
           <div className="media-trim-boundaries">
             <div className="media-trim-boundary">
-              <label>入点<input type="number" aria-label="入点（秒）" title="入点（秒）" min="0" max={duration} step=".001"
+              <label>{uiText("入点")}<input type="number" aria-label={uiText("入点（秒）")} title={uiText("入点（秒）")} min="0" max={duration} step=".001"
                 value={startInput} disabled={!ready || trimming} onChange={event => changeBoundary('start', event.currentTarget.value)} /></label>
-              <button type="button" className="media-button" disabled={!ready || trimming} aria-label="设为入点" title="将播放位置设为入点"
+              <button type="button" className="media-button" disabled={!ready || trimming} aria-label={uiText("设为入点")} title={uiText("将播放位置设为入点")}
                 onClick={() => changeBoundary('start', elapsed.toFixed(3))}><Icon name="locate" /></button>
             </div>
             <div className="media-trim-boundary">
-              <label>出点<input type="number" aria-label="出点（秒）" title="出点（秒）" min="0" max={duration} step=".001"
+              <label>{uiText("出点")}<input type="number" aria-label={uiText("出点（秒）")} title={uiText("出点（秒）")} min="0" max={duration} step=".001"
                 value={endInput ?? (ready ? duration.toFixed(3) : '')} disabled={!ready || trimming}
                 onChange={event => changeBoundary('end', event.currentTarget.value)} /></label>
-              <button type="button" className="media-button" disabled={!ready || trimming} aria-label="设为出点" title="将播放位置设为出点"
+              <button type="button" className="media-button" disabled={!ready || trimming} aria-label={uiText("设为出点")} title={uiText("将播放位置设为出点")}
                 onClick={() => changeBoundary('end', elapsed.toFixed(3))}><Icon name="locate" /></button>
             </div>
-            <button type="button" className="media-button" disabled={!ready || trimming} aria-label="重置" title="重置选区"
+            <button type="button" className="media-button" disabled={!ready || trimming} aria-label={uiText("重置")} title={uiText("重置选区")}
               onClick={() => resetClip()}><Icon name="refresh" /></button>
-            {validClip && <small className="media-trim-length">片段 {(clipEnd - clipStart).toFixed(3)} 秒</small>}
+            {validClip && <small className="media-trim-length">{uiText("片段") + " "}{(clipEnd - clipStart).toFixed(3)}{" " + uiText("秒")}</small>}
           </div>
           <div className="media-trim-actions">
             <button type="button" disabled={!validClip || trimming} onClick={() => audition ? element.current?.pause() : playClip(rangeStart)}>
-              <Icon name={audition ? 'pause' : 'play'} />{audition ? '停止片段预览' : '预览片段'}
+              <Icon name={audition ? 'pause' : 'play'} />{audition ? uiText("停止片段预览") : uiText("预览片段")}
             </button>
-            <button type="button" className="plain" disabled={trimming} onClick={() => resetClip(true)}>取消</button>
+            <button type="button" className="plain" disabled={trimming} onClick={() => resetClip(true)}>{uiText("取消")}</button>
             <button type="button" className="primary" disabled={!saveTrim || !shorter || trimming} onClick={() => void persistTrim()}>
-              {trimming ? '正在剪辑…' : versioned ? '保存为新版本' : '保存文件'}
+              {trimming ? uiText("正在剪辑…") : versioned ? uiText("保存为新版本") : uiText("保存文件")}
             </button>
           </div>
         </div>
-        {ready && !validClip && <small role="status">请选择原片范围内至少 {minimumClipSeconds} 秒的片段。</small>}
+        {ready && !validClip && <small role="status">{uiText("请选择原片范围内至少") + " "}{minimumClipSeconds}{" " + uiText("秒的片段。")}</small>}
         {trimError && <p role="alert" className="error">{trimError}</p>}
       </section> : <PlaybackTimeline elapsed={elapsed} duration={duration} ready={ready} seek={seek} />}
       <div className="media-playback-actions">
         <div className="media-playback-volume">
-          <button type="button" className="media-button" aria-label="静音" title={silent ? '取消静音' : '静音'} aria-pressed={silent}
+          <button type="button" className="media-button" aria-label={uiText("静音")} title={silent ? uiText("取消静音") : uiText("静音")} aria-pressed={silent}
             onClick={() => volume === 0 ? changeVolume(1) : setMuted(value => !value)}><Icon name={silent ? 'volumeOff' : 'volume'} /></button>
-          <input className="media-slider media-volume" type="range" min="0" max="1" step=".01" aria-label="音量"
+          <input className="media-slider media-volume" type="range" min="0" max="1" step=".01" aria-label={uiText("音量")}
             aria-valuetext={`${Math.round(volume * 100)}%${silent ? ' · 静音' : ''}`} value={volume} data-muted={silent || undefined}
             style={{ '--media-fill': `${volume * 100}%` } as CSSProperties} onChange={event => changeVolume(event.currentTarget.valueAsNumber)} />
         </div>
         <PlaybackButtons paused={paused} seekable={ready} unplayable={unplayable} toggle={togglePlayback}
           seekBy={seconds => seek((element.current?.currentTime ?? elapsed) + seconds)} />
         <div className="media-playback-tools">
-          <button type="button" className="media-button" aria-label="循环" title={repeat ? '关闭循环' : '循环'}
+          <button type="button" className="media-button" aria-label={uiText("循环")} title={repeat ? uiText("关闭循环") : uiText("循环")}
             aria-pressed={repeat} onClick={() => setRepeat(value => !value)}><Icon name="repeat" /></button>
-          <div className="media-rate" title="播放速度">
-            <select aria-label="播放速度" value={rate} onChange={event => {
+          <div className="media-rate" title={uiText("播放速度")}>
+            <select aria-label={uiText("播放速度")} value={rate} onChange={event => {
               const value = +event.currentTarget.value;
               if (element.current) element.current.playbackRate = value;
               setRate(value);
             }}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map(speed => <option value={speed} key={speed}>{speed}×</option>)}</select>
             <Icon name="down" />
           </div>
-          {saveTrim && <button type="button" className="media-button" aria-label="快速剪辑" title={trimOpen ? '关闭快速剪辑' : '快速剪辑'}
+          {saveTrim && <button type="button" className="media-button" aria-label={uiText("快速剪辑")} title={trimOpen ? uiText("关闭快速剪辑") : uiText("快速剪辑")}
             aria-pressed={trimOpen} disabled={unplayable || trimming} onClick={() => {
               if (trimOpen) resetClip(true);
               else { element.current?.pause(); setTrimOpen(true); }
@@ -485,14 +486,14 @@ export function MediaPreview({ version, versioned = true, theme, comparing, vers
   const kind = mediaKind(version.mime);
   const controls = { inspector, toolsVisible, showTools, versioned };
   if (version.mime === 'application/x-blender') return <section className="host-empty">
-    <strong>{version.filename}</strong><p>可编辑的 Blender 场景。打开同名 GLB 可查看模型和添加画面批注。</p>
-    <a className="button" href={version.fileUrl} download={version.filename}>下载 .blend 源文件</a>
+    <strong>{version.filename}</strong><p>{uiText("可编辑的 Blender 场景。打开同名 GLB 可查看模型和添加画面批注。")}</p>
+    <a className="button" href={version.fileUrl} download={version.filename}>{uiText("下载 .blend 源文件")}</a>
   </section>;
-  if (kind === 'model') return <Suspense fallback={<p className="empty-note" role="status">正在加载 3D 查看器…</p>}>
+  if (kind === 'model') return <Suspense fallback={<p className="empty-note" role="status">{uiText("正在加载 3D 查看器…")}</p>}>
     <ModelPreview {...controls} version={version} theme={theme} comparing={versioned ? comparing : null} versions={versions} onCompare={onCompare} onExit={onExit} save={saveModel} onPictures={onModelPictures} annotationActions={annotationActions} />
   </Suspense>;
   if (kind === 'html') return <HtmlAssetPreview version={version} annotationActions={annotationActions} />;
-  if (kind === 'markdown') return <Suspense fallback={<p className="empty-note" role="status">正在加载 Markdown…</p>}>
+  if (kind === 'markdown') return <Suspense fallback={<p className="empty-note" role="status">{uiText("正在加载 Markdown…")}</p>}>
     <MarkdownPreview {...controls} key={version.id} version={version} save={saveMarkdown} drafts={markdownDrafts} onSelection={onMarkdownSelection} />
   </Suspense>;
   return <TimedMediaPreview key={version.id} version={version} versioned={versioned} video={kind === 'video'} saveTrim={saveTrim} annotationActions={annotationActions} />;

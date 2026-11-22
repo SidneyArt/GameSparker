@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useEffect, useRef, useState } from 'react';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -87,10 +88,10 @@ export function TerminalPane({ id, bridge, startup, focused, theme }: {
     if (!event.currentTarget.contains(event.relatedTarget)) void bridge.focus(id, false).catch(() => {});
   }}>
     <header><Icon name="terminal" />
-      {location ? <><strong>{location.label}</strong><span className="truncate" title={location.directory}>{location.directory}</span></> : '终端'}
-      <output aria-live="polite">{exit !== undefined ? `已退出 (${exit})` : !location && !error ? '正在启动…' : ''}</output>
+      {location ? <><strong>{location.label}</strong><span className="truncate" title={location.directory}>{location.directory}</span></> : uiText("终端")}
+      <output aria-live="polite">{exit !== undefined ? uiText("已退出 ({0})", exit) : !location && !error ? uiText("正在启动…") : ''}</output>
     </header>
-    {error && <p role="alert" className="error">{error}</p>}
+    {error && <p role="alert" className="error">{uiText(error)}</p>}
     <div className="terminal-surface" ref={surface} />
   </div>;
 }

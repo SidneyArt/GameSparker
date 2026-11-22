@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes } from 'react';
 import type { Project, ProjectHost } from '../shared/contracts.ts';
@@ -60,9 +61,9 @@ function useProjectContextMenu({ configureProject, changeProjectIcon, deleteProj
     };
   }
   const items: AssetMenuItem[] = [];
-  if (request && changeProjectIcon) items.push({ label: '更换图标', icon: 'image', run: () => changeProjectIcon(request.project) });
-  if (request && configureProject) items.push({ label: '工程设置', icon: 'settings', run: () => configureProject(request.project) });
-  if (request && deleteProject) items.push({ label: '删除工程', icon: 'trash', separator: true, destructive: true, run: () => deleteProject(request.project) });
+  if (request && changeProjectIcon) items.push({ label: uiText("更换图标"), icon: 'image', run: () => changeProjectIcon(request.project) });
+  if (request && configureProject) items.push({ label: uiText("工程设置"), icon: 'settings', run: () => configureProject(request.project) });
+  if (request && deleteProject) items.push({ label: uiText("删除工程"), icon: 'trash', separator: true, destructive: true, run: () => deleteProject(request.project) });
   const projectMenu = request && items.length > 0 && <ContextMenu name={request.project.name} className="project-context-menu"
     request={request} onClose={() => setRequest(current => current === request ? undefined : current)} items={items} />;
   return { projectMenu, projectMenuTrigger };
@@ -83,7 +84,7 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
     setDragId(undefined); setDrop(undefined);
   }
   return <>
-    <nav className="project-rail" aria-label="项目" onDragLeave={event => {
+    <nav className="project-rail" aria-label={uiText("项目")} onDragLeave={event => {
       if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDrop(undefined);
     }}>
       {visible.map((item, index) => {
@@ -91,7 +92,7 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
         const outside = !matches.has(item.id);
         const menu = projectMenuTrigger(item);
         return <button key={item.id} type="button" className="project-tile" {...menu} aria-label={item.name}
-          title={outside ? item.name + ' · 当前项目（筛选之外）' : item.name} data-outside-filter={outside || undefined}
+          title={outside ? item.name + uiText(" · 当前项目（筛选之外）") : item.name} data-outside-filter={outside || undefined}
           aria-current={current ? 'page' : undefined} onClick={() => choose(item.id)} draggable={visible.length > 1}
           aria-keyshortcuts={visible.length > 1 ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           data-dragging={dragId === item.id || undefined} data-drop={drop?.id === item.id ? drop.after ? 'after' : 'before' : undefined}
@@ -161,15 +162,14 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
   return <div className="project-picker-content">
     <label className="project-picker-search">
       <Icon name="search" />
-      <input type="search" aria-label="搜索项目" placeholder="搜索项目" value={search}
+      <input type="search" aria-label={uiText("搜索项目")} placeholder={uiText("搜索项目")} value={search}
         onChange={event => setSearch(event.target.value)} />
     </label>
     <details className="project-picker-filter">
-        <summary>主机{preferences.hostIds.length > 0 && <span>{preferences.hostIds.length}</span>}<Icon name="down" /></summary>
-        <div className="project-picker-choices" role="group" aria-label="按主机筛选">
+        <summary>{uiText("主机")}{preferences.hostIds.length > 0 && <span>{preferences.hostIds.length}</span>}<Icon name="down" /></summary>
+        <div className="project-picker-choices" role="group" aria-label={uiText("按主机筛选")}>
           <button className="project-picker-all" type="button" aria-pressed={!preferences.hostIds.length}
-            onClick={() => onPreferences({ ...preferences, hostIds: [] })}>
-            所有主机{!preferences.hostIds.length && <Icon name="check" />}
+            onClick={() => onPreferences({ ...preferences, hostIds: [] })}>{uiText("所有主机")}{!preferences.hostIds.length && <Icon name="check" />}
           </button>
           {hosts.map(item => {
             const check = hostChecks?.[item.id];
@@ -188,11 +188,11 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
       {(selected || query) && <button type="button" className="plain" onClick={() => {
         setSearch('');
         onPreferences({ ...preferences, hostIds: [] });
-      }}>清除筛选</button>}
-      <small role="status">{matches.length} 个项目</small>
+      }}>{uiText("清除筛选")}</button>}
+      <small role="status">{matches.length}{" " + uiText("个项目")}</small>
     </div>
     <div className="project-picker-results">
-      {!matches.length ? <p className="project-picker-empty">没有匹配的项目</p> : [...groups].map(([id, items]) => {
+      {!matches.length ? <p className="project-picker-empty">{uiText("没有匹配的项目")}</p> : [...groups].map(([id, items]) => {
         const hostName = known.get(id)?.name ?? '服务主机';
         return <section className="project-picker-group" key={id} aria-label={hostName}>
           <h4 className="truncate" title={hostName}>{hostName}</h4>
@@ -217,8 +217,8 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
   }, [open]);
   function close() { panel.current?.hidePopover(); }
   return <>
-    <button type="button" className="plain-icon project-picker-trigger" aria-label="筛选与切换项目"
-      aria-expanded={open} aria-controls={id} aria-haspopup="dialog" title="筛选与切换项目" data-filtered={filtered}
+    <button type="button" className="plain-icon project-picker-trigger" aria-label={uiText("筛选与切换项目")}
+      aria-expanded={open} aria-controls={id} aria-haspopup="dialog" title={uiText("筛选与切换项目")} data-filtered={filtered}
       popoverTarget={id} onClick={event => {
         const anchor = event.currentTarget.getBoundingClientRect();
         panel.current?.style.setProperty('--project-picker-top', Math.max(8, anchor.top) + 'px');
@@ -226,16 +226,15 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
       }}>
       <Icon name="projectFilter" />
     </button>
-    <div className="project-picker-popover" id={id} ref={panel} popover="auto" role="dialog" aria-label="筛选与切换项目"
+    <div className="project-picker-popover" id={id} ref={panel} popover="auto" role="dialog" aria-label={uiText("筛选与切换项目")}
       onToggle={event => {
         if (event.target === event.currentTarget) setOpen(event.newState === 'open');
       }}>
       <header className="project-picker-heading">
-        <h2>项目</h2>
+        <h2>{uiText("项目")}</h2>
         {manageHosts && <button className="plain" type="button" onClick={() => { close(); manageHosts(); }}>
-          <Icon name="hosts" />主机管理
-        </button>}
-        <button className="plain-icon" type="button" aria-label="关闭项目列表" title="关闭项目列表" onClick={close}><Icon name="close" /></button>
+          <Icon name="hosts" />{uiText("主机管理")}</button>}
+        <button className="plain-icon" type="button" aria-label={uiText("关闭项目列表")} title={uiText("关闭项目列表")} onClick={close}><Icon name="close" /></button>
       </header>
       {open && <ProjectPicker {...props} choose={id => { close(); props.choose(id); }}
         configureProject={props.configureProject ? item => { close(); props.configureProject?.(item); } : undefined}
@@ -243,8 +242,7 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
         deleteProject={props.deleteProject ? item => { close(); props.deleteProject?.(item); } : undefined} />}
       {create && <footer className="project-picker-footer">
         <button type="button" className="plain" onClick={() => { close(); create(projectHostForCreation(props.hosts, props.preferences)); }}>
-          <Icon name="plus" />新建工程
-        </button>
+          <Icon name="plus" />{uiText("新建工程")}</button>
       </footer>}
     </div>
   </>;

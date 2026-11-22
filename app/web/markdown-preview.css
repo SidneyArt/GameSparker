@@ -113,8 +113,8 @@
 .md-fold-all .icon { grid-area: 1 / 1; width: 12px; height: 12px; }
 .md-fold-all .icon:first-child { translate: 0 -4px; }
 .md-fold-all .icon:last-child { translate: 0 4px; rotate: 180deg; }
-.md-fold-all[aria-label='全部展开'] .icon { rotate: 180deg; }
-.md-fold-all[aria-label='全部展开'] .icon:last-child { rotate: 0deg; }
+.md-fold-all[data-collapsed='true'] .icon { rotate: 180deg; }
+.md-fold-all[data-collapsed='true'] .icon:last-child { rotate: 0deg; }
 .md-outline-search {
   display: flex; flex: none; align-items: center; gap: 6px; min-width: 0; min-height: 30px; padding: 0 5px 0 8px;
   border: 1px solid var(--line); border-radius: 7px; background: var(--base); color: var(--muted);
