@@ -254,9 +254,17 @@ function NoteViewerImage({ note, onDoubleClick }: { note: VisualNote; onDoubleCl
 function EnlargedNote({ note, close }: { note: VisualNote; close(): void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (!ref.current?.open) ref.current?.showModal(); }, []);
-  return <dialog ref={ref} className="visual-note-dialog visual-note-viewer visual-note-enlarged" aria-label="画面批注大图" onClose={close}>
-    <header><strong>画面批注</strong><button type="button" className="plain-icon" aria-label="关闭大图"
-      onClick={() => ref.current?.close()}><Icon name="close" /></button></header>
+  return <dialog ref={ref} className="visual-note-dialog visual-note-viewer visual-note-enlarged" aria-label="画面批注大图" onClose={close}
+    onKeyDown={event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault(); event.stopPropagation();
+      event.currentTarget.close();
+    }}
+    onClick={event => {
+      if (event.target === event.currentTarget) event.currentTarget.close();
+    }}>
+    <header><strong>画面批注</strong><button type="button" className="plain visual-note-enlarged-close" title="关闭大图 · Esc"
+      onClick={() => ref.current?.close()}><Icon name="close" />关闭大图</button></header>
     <NoteViewerImage note={note} onDoubleClick={() => ref.current?.close()} />
   </dialog>;
 }

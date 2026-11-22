@@ -77,8 +77,19 @@
 }
 .visual-mark-delete .icon { width: 14px; height: 14px; }
 .visual-note-viewer .visual-note-frame { cursor: zoom-in; }
-.visual-note-enlarged { width: min(1440px, calc(100vw - 24px)); }
-.visual-note-enlarged .visual-note-stage { height: max(100px, calc(100dvh - 76px)); }
+.visual-note-enlarged {
+  --annotation-caption-end: 0px;
+  position: fixed; inset: calc(var(--annotation-caption-end) + 12px) 0 12px;
+  width: min(1440px, calc(100vw - 24px)); height: auto; max-height: none; margin: 0 auto;
+  box-sizing: border-box; overflow: hidden; app-region: no-drag;
+}
+:root[data-desktop] .visual-note-enlarged {
+  --annotation-caption-end: max(var(--topbar-height, 46px), calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px)));
+}
+.visual-note-enlarged[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.visual-note-enlarged .visual-note-stage { height: auto; min-height: 0; }
+.visual-note-enlarged-close { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.visual-note-enlarged-close .icon { width: 14px; height: 14px; }
 .visual-note-enlarged .visual-note-frame { cursor: zoom-out; }
 .visual-note-mark-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .visual-note-mark {
