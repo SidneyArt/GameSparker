@@ -29,7 +29,30 @@
 .workspace .browser-address button { height: 27px; min-height: 27px; margin-inline-end: 2px; }
 .html-browser-tools .tool-menu { width: min(232px, calc(100vw - 16px)); }
 .html-browser-tools .tool-menu small { margin-inline-start: auto; flex: none; }
-.html-browser-tools .tool-menu button[aria-pressed='true'] { color: var(--blue); background: var(--active); }
+.html-browser-tools .tool-menu > button[aria-pressed='true'] { color: var(--blue); background: var(--active); }
+.browser-device-presets {
+  border-top: 1px solid var(--line); padding-top: 4px; margin-top: 4px;
+}
+.browser-device-row { display: grid; grid-template-columns: minmax(0, 1fr) 28px; border-radius: 5px; }
+.browser-device-row[data-selected='true'] { background: var(--active); }
+.browser-device-row:hover { background: var(--raised); }
+.html-browser-tools .browser-device-row > button {
+  display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 4px 7px;
+  background: transparent; border: 0; color: var(--text); text-align: start;
+}
+.html-browser-tools .browser-device-option[aria-pressed='true'] { color: var(--blue); }
+.browser-device-row .icon { width: 14px; height: 14px; flex: none; }
+.html-browser-tools .browser-device-row .browser-device-favorite { justify-content: center; padding: 0; color: var(--muted); }
+.html-browser-tools .browser-device-favorite:hover,
+.html-browser-tools .browser-device-favorite[aria-pressed='true'] { color: var(--blue); }
+.browser-device-favorite[aria-pressed='true'] .icon { fill: currentColor; }
+.browser-device-chevron { width: 12px; height: 12px; flex: none; }
+button[aria-expanded='true'] > .browser-device-chevron { transform: rotate(180deg); }
+.browser-custom-size { display: grid; gap: 6px; padding: 5px 7px 7px; }
+.browser-custom-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: 6px; align-items: end; }
+.browser-custom-fields label { display: grid; gap: 3px; font-size: 11px; color: var(--muted); }
+.workspace .browser-custom-fields input, .workspace .browser-custom-fields button { min-width: 0; height: 29px; min-height: 29px; padding-inline: 6px; }
+.browser-custom-size small[role='alert'] { justify-self: start; color: var(--danger, var(--text)); }
 .browser-menu-empty { display: block; padding: 6px; }
 .browser-external-link { display: grid; place-items: center; width: 28px; height: 30px; color: inherit; border-radius: 6px; }
 .browser-external-link:hover { background: var(--raised); }

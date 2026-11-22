@@ -25,7 +25,12 @@ const views = {
 const sections = [['meshes', '网格', 'box'],
   ['materials', '材质', 'layers'], ['lighting', '灯光', 'sun'], ['tools', '工具', 'ruler']] as const;
 const defaultBreakdown: ModelPass[] = ['base', 'normal', 'metalness', 'roughness', 'wireframe'];
-type Measurement = { points: ReadonlyMap<number, Vector3>; segments: (readonly [number, number])[]; nextId: number };
+type Measurement = {
+  points: ReadonlyMap<number, Vector3>;
+  segments: (readonly [number, number])[];
+  nextId: number;
+  tail?: number;
+};
 const emptyMeasurement = (): Measurement => ({ points: new Map(), segments: [], nextId: 0 });
 const backgrounds = [['theme', '跟随主题'], ['#313641', '蓝灰'], ['#6a6c74', '中灰'], ['#f1f0ed', '浅灰'], ['#191b1e', '炭黑']] as const;
 const hdriPresets = [
@@ -603,6 +608,16 @@ export default function ModelPreview({ version, versioned = true, theme, compari
     setFullscreen(false);
     return true;
   }, []);
+  const finishMeasurement = useCallback(() => {
+    setMeasurement(previous => {
+      const { tail } = previous;
+      if (tail === undefined) return previous;
+      if (previous.segments.some(segment => segment.includes(tail))) return { ...previous, tail: undefined };
+      const points = new Map(previous.points);
+      points.delete(tail);
+      return { ...previous, points, tail: undefined };
+    });
+  }, []);
   useEffect(() => { for (const stage of targets) stage.setTheme(theme); }, [targets, theme]);
   useEffect(() => {
     for (const stage of targets) stage.setNavigation(navigation);
@@ -615,13 +630,23 @@ export default function ModelPreview({ version, versioned = true, theme, compari
   }, []);
   useEffect(() => {
     function escape(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || settingsOpen || document.querySelector('.visual-note-dialog[open]') || !exitWindowFullscreen()) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || settingsOpen || document.querySelector('.visual-note-dialog[open]')) return;
+      const element = viewport.current;
+      if (measuring && measurement.tail !== undefined && element?.getClientRects().length) {
+        const target = event.target;
+        if (target instanceof Element && !element.contains(target)) {
+          const pane = target.closest('.pane-content');
+          if ((pane && pane !== element.closest('.pane-content')) || target.closest('input, textarea, [contenteditable]')) return;
+        }
+        if ([...document.querySelectorAll('dialog[open], :popover-open')].some(overlay => !overlay.contains(element))) return;
+        finishMeasurement();
+      } else if (!exitWindowFullscreen()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
     }
     window.addEventListener('keydown', escape, true);
     return () => window.removeEventListener('keydown', escape, true);
-  }, [settingsOpen, exitWindowFullscreen]);
+  }, [settingsOpen, measuring, measurement.tail, finishMeasurement, exitWindowFullscreen]);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -711,10 +736,10 @@ export default function ModelPreview({ version, versioned = true, theme, compari
     if (measuring) {
       const point = main.measurePoint(x, y, measurementSnap);
       if (point) setMeasurement(previous => {
-        const from = previous.segments.at(-1)?.[1] ?? previous.points.keys().next().value;
+        const from = previous.tail;
         if (from !== undefined && previous.points.get(from)?.equals(point)) return previous;
         const id = previous.nextId;
-        return { points: new Map(previous.points).set(id, point), nextId: id + 1,
+        return { points: new Map(previous.points).set(id, point), nextId: id + 1, tail: id,
           segments: from === undefined ? previous.segments : [...previous.segments, [from, id]] };
       });
       return;
@@ -729,11 +754,15 @@ export default function ModelPreview({ version, versioned = true, theme, compari
   }
   function removeMeasurement(id: number) {
     setMeasurement(previous => {
+      const removed = previous.segments.find(([, end]) => end === id);
+      if (!removed) return previous;
       const segments = previous.segments.filter(([, end]) => end !== id);
-      if (segments.length === previous.segments.length) return previous;
       const kept = new Set(segments.flat());
+      let tail = previous.tail;
+      if (tail === id) tail = kept.has(removed[0]) ? removed[0] : undefined;
+      else if (tail !== undefined) kept.add(tail);
       const points = new Map([...previous.points].filter(([key]) => kept.has(key)));
-      return { ...previous, segments, points };
+      return { ...previous, segments, points, tail };
     });
   }
   function moveWipe(event: PointerEvent<HTMLDivElement>) {
@@ -829,7 +858,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
             {comparing && <span className="model-version">V{version.ordinal}</span>}
             {main && showStats && <TopologyStats scene={main} selected={meshIndex} />}
             {main && measuring && <ModelMeasurements scene={main} points={measurement.points} segments={measurement.segments}
-              move={moveMeasurement} remove={removeMeasurement} clear={() => setMeasurement(emptyMeasurement())}
+              move={moveMeasurement} remove={removeMeasurement} tail={measurement.tail} clear={finishMeasurement}
               snap={measurementSnap} onSnapChange={setMeasurementSnap} beginMove={() => { setRotating(false); main.pauseOrbit(); }}
               units={version.mime.includes('gltf') ? 'm' : '模型单位'} />}
           </ModelCanvas>

@@ -143,8 +143,44 @@ export async function checkMeasurement(page) {
   assert(await startAnnotation() === baseImage, 'the frozen annotation base excludes all measurement graphics');
   await overlay.waitFor({ state: 'hidden' });
   assert(await labels.first().isHidden(), 'the distance is hidden in annotation mode');
-  await closeAnnotation();
+  await page.keyboard.press('Escape');
   await overlay.waitFor();
   assert.deepEqual(await segmentPoints(), [remaining], 'existing measurements return after closing annotation');
   await labels.first().waitFor();
+
+  const freshGroupPrompt = page.getByText('点击选取测量点', { exact: true });
+  assert(await freshGroupPrompt.isHidden(), 'closing annotation with Escape leaves the measurement group active');
+  await page.keyboard.press('Escape');
+  await freshGroupPrompt.waitFor();
+  assert.deepEqual(await segmentPoints(), [remaining], 'ending a group keeps the finished segments');
+  const measurementPoints = overlay.locator('circle[data-point]');
+  const previousPointCount = await measurementPoints.count();
+  await snap.selectOption('face');
+  const groupPicks = await canvas.evaluate(el => {
+    const bounds = el.getBoundingClientRect();
+    const points = [];
+    for (const y of [.55, .58, .62, .65]) {
+      for (const x of [.29, .38, .49, .58, .68]) {
+        const xy = [Math.round(bounds.x + x * bounds.width), Math.round(bounds.y + y * bounds.height)];
+        if (document.elementFromPoint(...xy) !== el || !window.testModelScene.measurePoint(...xy, 'face')) continue;
+        if (points.every(point => Math.hypot(xy[0] - point[0], xy[1] - point[1]) > 34)) points.push(xy);
+        if (points.length === 2) return points;
+      }
+    }
+    return points;
+  });
+  assert.equal(groupPicks.length, 2, 'two new model hits avoid the previous measurement controls');
+  await page.mouse.click(...groupPicks[0]);
+  assert.deepEqual(await segmentPoints(), [remaining], 'the first click does not join the previous group');
+  assert.equal(await measurementPoints.count(), previousPointCount + 1);
+  await page.keyboard.press('Escape');
+  assert.equal(await measurementPoints.count(), previousPointCount, 'the unfinished point is discarded');
+  assert.deepEqual(await segmentPoints(), [remaining], 'ending an unfinished group preserves earlier segments');
+
+  for (const xy of groupPicks) await page.mouse.click(...xy);
+  const grouped = await segmentPoints();
+  assert.equal(grouped.length, 2);
+  assert.deepEqual(grouped[0], remaining);
+  assert(grouped[1].every((point, i) => point.every((value, j) => Math.abs(value - groupPicks[i][j]) < 2)),
+    'the new segment connects the two new points');
 }

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { Asset } from '../shared/contracts.ts';
 import { describeError } from './api.ts';
 import type { BrowserWork } from './agent-browser.ts';
+import { BrowserViewportMenu, type BrowserViewport } from './browser-viewport-menu.tsx';
 import { desktop } from './desktop.ts';
 import type { BrowserAction, BrowserCapture, BrowserDocument, BrowserSize, BrowserState, BrowserTarget } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
@@ -16,11 +17,6 @@ export interface BrowserTab { id: string; initial?: BrowserTarget; target?: Brow
 
 const bridge = desktop?.browser;
 const blank: BrowserState = { title: '', loading: false, back: false, forward: false };
-const presets = [
-  ['iPhone SE', 375, 667], ['iPhone 14', 390, 844], ['iPhone 14 Pro Max', 430, 932], ['Pixel 7', 412, 915], ['Galaxy S20', 360, 800],
-  ['iPad Mini', 768, 1024], ['iPad Air', 820, 1180], ['iPad Pro 11″', 834, 1194], ['iPad Pro 12.9″', 1024, 1366],
-  ['Surface Pro', 912, 1368], ['笔记本', 1366, 768], ['桌面 1080p', 1920, 1080], ['桌面 1440p', 2560, 1440],
-] as const;
 
 export function browserDocument(asset: Asset): BrowserDocument {
   return { filename: asset.latest.filename, previewUrl: asset.latest.fileUrl.replace(/\/file$/, '/html-preview') };
@@ -147,8 +143,8 @@ export function HtmlBrowser({ tab, assets, visible, focused, work, onChange, onO
   const [native, setNative] = useState(false);
   const [history, setHistory] = useState({ items: tab.initial ? [tab.initial] : [] as BrowserTarget[], index: tab.initial ? 0 : -1 });
   const [reload, setReload] = useState(0);
-  const [preset, setPreset] = useState<(typeof presets)[number]>();
-  const device = useRef<BrowserSize | undefined>(undefined);
+  const [preset, setPreset] = useState<BrowserViewport>();
+  const device = preset?.size;
   const [capture, setCapture] = useState<BrowserCapture>();
   const [annotation, setAnnotation] = useState(false);
   const [picking, setPicking] = useState<'element' | 'screenshot'>();
@@ -159,15 +155,10 @@ export function HtmlBrowser({ tab, assets, visible, focused, work, onChange, onO
   const lastWork = useRef<string>(undefined);
   const files = assets.filter(item => item.latest.mime === 'text/html');
   const target = bridge ? state.target : history.items[history.index];
-  const viewport = useBrowserSurface(id, visible, native && Boolean(target) && !state.error, device.current);
+  const viewport = useBrowserSurface(id, visible, native && Boolean(target) && !state.error, device);
   const html = target?.kind === 'document' ? target.document : undefined;
   const url = target?.kind === 'url' ? target.url : undefined;
   const paneLabel = html?.filename ?? state.title ?? url;
-
-  function changeDevice(next?: (typeof presets)[number]) {
-    device.current = next && { width: next[1], height: next[2] };
-    setPreset(next);
-  }
 
   useEffect(() => {
     if (!bridge) return;
@@ -324,11 +315,7 @@ export function HtmlBrowser({ tab, assets, visible, focused, work, onChange, onO
         <ToolPopover label="" title="选择 HTML 资源" icon="folder">{close => files.length ? files.map(file => <button type="button" key={file.id}
           onClick={() => { close(); navigate({ kind: 'document', document: browserDocument(file) }); }}><Icon name="code" /><span className="truncate">{[file.folder, file.latest.filename].filter(Boolean).join('/')}</span></button>)
           : <small className="browser-menu-empty">当前项目还没有 HTML 资源</small>}</ToolPopover>
-        <ToolPopover label="" title={preset ? '视口尺寸 · ' + preset[0] : '视口尺寸'} icon="fullscreen" selected={Boolean(preset)}>{close => <>
-          <button type="button" aria-pressed={!preset} onClick={() => { close(); changeDevice(); }}><Icon name="fullscreen" />自适应</button>
-          {presets.map(item => <button type="button" key={item[0]} aria-pressed={preset === item} onClick={() => { close(); changeDevice(item); }}>
-            <Icon name={item[1] < 600 ? 'phone' : item[1] < 1100 ? 'tablet' : 'monitor'} />{item[0]}<small>{item[1]}×{item[2]}</small></button>)}
-        </>}</ToolPopover>
+        <BrowserViewportMenu current={preset} onChange={setPreset} />
         {bridge && <>
           <button type="button" className="plain-icon" aria-label="开发者工具" title="开发者工具" disabled={!canUsePage} onClick={() => action('devtools')}><Icon name="wrench" /></button>
           <button type="button" className="plain-icon" aria-label="选择网页元素" title="选择网页元素并批注" disabled={!canUsePage}
@@ -348,7 +335,7 @@ export function HtmlBrowser({ tab, assets, visible, focused, work, onChange, onO
       <summary>画面批注（{notes?.length}）</summary>
       <VisualNoteList notes={notes} actions={annotationActions} />
     </details>}
-    {preset && <div className="browser-device-size"><span>{preset[0]}</span><span>{preset[1]} × {preset[2]}</span><button type="button" onClick={() => changeDevice()}>自适应</button></div>}
+    {preset && <div className="browser-device-size"><span>{preset.name}</span><span>{preset.size.width} × {preset.size.height}</span><button type="button" onClick={() => setPreset(undefined)}>自适应</button></div>}
     {error && <p className="browser-feedback error" role="alert">{error}</p>}
     {notice && <p className="browser-feedback" role="status">{notice}</p>}
     {picking && <div className="browser-feedback browser-picking" role="status"><span>点击网页中的元素</span>
@@ -373,11 +360,11 @@ export function HtmlBrowser({ tab, assets, visible, focused, work, onChange, onO
       </div>
       <button type="button" className="plain-icon" title="关闭截图预览" aria-label="关闭截图预览" onClick={() => setCapture(undefined)}><Icon name="close" /></button>
     </section>}
-    <div className="browser-viewport" ref={viewport.container} data-device={Boolean(preset) || undefined}>
-      {(bridge && target && !state.error) || (!bridge && html) ? <div ref={viewport.surface} className="browser-surface" style={preset ?
-        { width: preset[1] * viewport.fit, height: preset[2] * viewport.fit } : undefined}>
+    <div className="browser-viewport" ref={viewport.container} data-device={Boolean(device) || undefined}>
+      {(bridge && target && !state.error) || (!bridge && html) ? <div ref={viewport.surface} className="browser-surface" style={device ?
+        { width: device.width * viewport.fit, height: device.height * viewport.fit } : undefined}>
         {!bridge && html && <iframe key={html.previewUrl + ':' + reload} title={'试玩与预览 · ' + html.filename} src={html.previewUrl}
-          sandbox="allow-scripts" referrerPolicy="no-referrer" style={preset ? { width: preset[1], height: preset[2], transform: `scale(${viewport.fit})` } : undefined} />}
+          sandbox="allow-scripts" referrerPolicy="no-referrer" style={device ? { width: device.width, height: device.height, transform: `scale(${viewport.fit})` } : undefined} />}
       </div> : <div className="html-browser-empty">
         <Icon name="globe" />
         {state.error ? <><strong>网页加载失败</strong><p>{state.error}</p><button type="button" onClick={() => action('reload')}>重试</button></>
