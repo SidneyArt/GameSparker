@@ -79,6 +79,9 @@ const searchTrail = [
   { color: '#d69cdd', opacity: .11 },
 ];
 
+const toggleGlowRadius = 96;
+const toggleGlowStyle = { '--search-toggle-radius': `${toggleGlowRadius}px` } as CSSProperties;
+
 export function SearchEdgePulse({ className, searching }: { className: string; searching?: boolean }) {
   const samples = searchTrail.map(({ color, opacity }, index) =>
     <span className="search-edge-light" key={color} style={{ '--search-light-index': index, '--search-light-color': color, opacity } as CSSProperties} />);
@@ -121,7 +124,7 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
       const x = clientX - left;
       const y = clientY - top;
       const distance = Math.hypot(Math.max(-x, x - width, 0), Math.max(-y, y - height, 0));
-      if (!width || !height || distance >= 24) { hideGlow(); return; }
+      if (!width || !height || distance >= toggleGlowRadius) { hideGlow(); return; }
       glow.style.setProperty('--search-toggle-pointer', `${x}px ${y}px`);
       glow.setAttribute('data-near', '');
     };
@@ -179,7 +182,7 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
       <button type="button" className="semantic-toggle" title={semantic ? '关闭 AI 模式' : '开启 AI 模式'} aria-label="AI 模式" aria-pressed={semantic}
         onClick={() => { request.current++; onToggle(); }}>
         <Icon name="semantic" /><span className="semantic-toggle-label">AI 模式</span>
-        <span className="semantic-toggle-glow" ref={toggleGlow} aria-hidden="true" />
+        <span className="semantic-toggle-glow" ref={toggleGlow} style={toggleGlowStyle} aria-hidden="true" />
       </button>
       {image && semantic && <button type="button" title={image.name} aria-label="移除搜索图片" className="search-image-clear" onClick={() => {
         request.current++; setError(''); onImage();
@@ -215,7 +218,6 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
         </ToolPopover>
       </div>}
       {semantic && <SearchEdgePulse className="search-edge-pulse search-edge-activation" />}
-      <SearchEdgePulse className="search-edge-pulse search-edge-progress" />
     </div>
     {dragging && <span className="search-drop-hint" aria-hidden="true">松开图片以搜索相似资源</span>}
     {error && <p className="search-attachment-error error" role="alert">{error}</p>}
