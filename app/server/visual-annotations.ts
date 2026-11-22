@@ -25,7 +25,7 @@ export const noteInput = z.object({
   width: z.number().int().positive().max(4096), height: z.number().int().positive().max(4096),
   image: z.string().max(Math.ceil(8 * 1024 ** 2 / 3) * 4 + 40).regex(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
 }).refine(value => value.width * value.height <= 12_582_912 && Boolean(value.text || value.marks.length));
-export const candidateKind = z.enum(['image','model','game']);
+export const candidateKind = z.enum(['image','model','game','file']);
 export const noteBodyLimit = 12 * 1024 ** 2;
 
 // Metadata is safe to include in gallery responses and immutable turn snapshots.
@@ -35,7 +35,11 @@ const savedVersions = (kind: CandidateKind) => ({
   image: "candidate#>>'{saved,versionId}'",
   model: "blender_model#>>'{saved,glb,versionId}', blender_model#>>'{saved,fbx,versionId}'",
   game: "html_game#>>'{saved,versionId}'",
+  file: 'NULL::text',
 })[kind];
+const outputVersions = (kind: CandidateKind) => kind === 'model'
+  ? "data#>>'{model,saved,glb,versionId}', data#>>'{model,saved,fbx,versionId}'"
+  : `data#>>'{${kind},saved,versionId}'`;
 
 async function linkNote(db: Executor, versionId: string, noteId: string) {
   await db.query('SELECT id FROM asset_versions WHERE id=$1 FOR UPDATE', [versionId]);
@@ -44,19 +48,21 @@ async function linkNote(db: Executor, versionId: string, noteId: string) {
     FROM visual_notes WHERE id=$2 ON CONFLICT(version_id,visual_note_id) DO NOTHING`, [versionId, noteId, randomUUID()]);
 }
 
-export async function copyCandidateNotes(db: Executor, runId: string, versionId: string, kind: CandidateKind = 'model') {
+export async function copyCandidateNotes(db: Executor, runId: string, versionId: string, kind: CandidateKind = 'model', outputId?: string) {
   await db.query('SELECT id FROM agent_runs WHERE id=$1 FOR UPDATE', [runId]);
-  const notes = await db.query<{ id: string }>('SELECT id FROM visual_notes WHERE run_id=$1 AND kind=$2 ORDER BY created_at,id', [runId,kind]);
+  const notes = await db.query<{ id: string }>(`SELECT id FROM visual_notes WHERE run_id=$1 AND kind=$2
+    AND output_id IS NOT DISTINCT FROM $3::uuid ORDER BY created_at,id`, [runId,kind,outputId]);
   for (const note of notes.rows) await linkNote(db, versionId, note.id);
 }
 
-export async function candidateNotes(db: Executor, runId: string, kind: CandidateKind) {
+export async function candidateNotes(db: Executor, runId: string, kind: CandidateKind, outputId?: string) {
   return (await db.query<{ note: VisualNote }>(`SELECT ${noteJson} AS note FROM visual_notes n
-    WHERE run_id=$1 AND kind=$2 ORDER BY created_at,id`, [runId,kind])).rows.map(row => row.note);
+    WHERE run_id=$1 AND kind=$2 AND output_id IS NOT DISTINCT FROM $3::uuid ORDER BY created_at,id`,
+  [runId,kind,outputId])).rows.map(row => row.note);
 }
 
 export async function createVisualNote(pool: pg.Pool, projectId: string, login: string, raw: unknown,
-  source: { versionId: string } | { runId: string; kind: CandidateKind }) {
+  source: { versionId: string } | { runId: string; kind: CandidateKind; outputId?: string }) {
   const input = noteInput.parse(raw);
   const bytes = Buffer.from(input.image.slice(input.image.indexOf(',') + 1), 'base64');
   let png: Buffer;
@@ -76,12 +82,15 @@ export async function createVisualNote(pool: pg.Pool, projectId: string, login: 
     if (!quota?.fits) throw new AppError(409, '工程剩余空间不足以保存批注截图。');
     let versionIds: string[];
     if ('runId' in source) {
-      versionIds = (await db.query<{ saved: string[] }>(`SELECT array_remove(ARRAY[${savedVersions(source.kind)}],NULL) AS saved FROM agent_runs WHERE id=$1 FOR UPDATE`, [source.runId])).rows[0]?.saved ?? [];
+      const legacy = (await db.query<{ saved: string[] }>(`SELECT array_remove(ARRAY[${savedVersions(source.kind)}],NULL) AS saved
+        FROM agent_runs WHERE id=$1 FOR UPDATE`, [source.runId])).rows[0]?.saved ?? [];
+      versionIds = source.outputId ? (await db.query<{ saved: string[] }>(`SELECT array_remove(ARRAY[${outputVersions(source.kind)}],NULL) AS saved
+        FROM agent_outputs WHERE run_id=$1 AND id=$2`, [source.runId,source.outputId])).rows[0]?.saved ?? [] : legacy;
     } else versionIds = [source.versionId];
     const note = (await db.query<{ note: VisualNote }>(`INSERT INTO visual_notes AS n
-      (id,project_id,author,run_id,kind,text,source,marks,width,height,image) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+      (id,project_id,author,run_id,kind,text,source,marks,width,height,image,output_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
       RETURNING ${noteJson} AS note`, [id,projectId,login,'runId' in source ? source.runId : null,'kind' in source ? source.kind : null,
-      input.text,input.source,JSON.stringify(input.marks),input.width,input.height,png])).rows[0].note;
+      input.text,input.source,JSON.stringify(input.marks),input.width,input.height,png,'outputId' in source ? source.outputId : null])).rows[0].note;
     for (const versionId of versionIds) await linkNote(db, versionId, id);
     return note;
   });

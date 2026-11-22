@@ -4,10 +4,12 @@ import { AnnotationButton, VisualNoteList, captureLayers, type AnnotationActions
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent } from 'react';
 import type { Candidate, CandidateReference, Region, TemporaryAnnotation } from '../shared/contracts.ts';
+import { mimeNames } from '../shared/media.ts';
 import { Icon } from './workspace-chrome.tsx';
 
 export interface CandidatePreview extends CandidateReference {
-  image: Pick<Candidate, 'fileUrl' | 'width' | 'height'>;
+  kind?: 'image' | 'file';
+  image: Pick<Candidate, 'fileUrl' | 'width' | 'height' | 'filename'> & { mime?: string };
 }
 
 type Point = { x: number; y: number };
@@ -86,7 +88,7 @@ export function CandidatePreviewDialog({ preview, close, attach, annotationActio
           <AnnotationButton actions={annotationActions} disabled={imageFailed} capture={() => {
             const img = displayed.current!;
             const rect = img.getBoundingClientRect();
-            return captureLayers(rect, [{ image: img, bounds: rect }], '会话候选图片 · ' + image.width + ' × ' + image.height, 'checker', true);
+            return captureLayers(rect, [{ image: img, bounds: rect }], (image.filename ?? '会话候选图片') + ' · ' + image.width + ' × ' + image.height, 'checker', true);
           }} />
           {attach && !annotationActions && <button className="plain-icon" aria-pressed={marking} disabled={imageFailed || Boolean(pending) || annotations.length >= maxAnnotations}
             aria-label="框选批注" title="框选批注" onClick={() => setMarking(!marking)}><Icon name="square" /></button>}
@@ -104,7 +106,7 @@ export function CandidatePreviewDialog({ preview, close, attach, annotationActio
             {activeRegion && <div className="annotation pending" style={regionStyle(activeRegion)} aria-hidden="true" />}
           </div>}
       </div>
-      </div><p className="candidate-view-caption">{image.width} × {image.height} · PNG</p>
+      </div><p className="candidate-view-caption">{image.filename && image.filename + ' · '}{image.width} × {image.height} · {mimeNames[image.mime ?? 'image/png']}</p>
       <VisualNoteList actions={annotationActions} notes={notes} />
       {(annotations.length > 0 || pending || marking || (attach && !annotationActions)) && <div className="candidate-annotations">
         {marking && <p className="muted" role="status">拖动鼠标或手指框选图片区域。</p>}

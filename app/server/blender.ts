@@ -39,6 +39,7 @@ export const blenderToolSchema = Type.Object({
   projectPath: Type.Optional(Type.String({ minLength: 1, maxLength: 1024 })),
   previous: Type.Optional(Type.Boolean()),
   previousRunId: Type.Optional(identifier),
+  previousOutputId: Type.Optional(identifier),
   operations: Type.Array(op, { maxItems: 300 }),
 }, { additionalProperties: false });
 export type BlenderToolInput = Static<typeof blenderToolSchema>;

@@ -16,6 +16,7 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { protect, requireProject } from './access.ts';
 import { AgentWorker, createConversation, editLatestRun, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
+import { selectOutput } from './agent-outputs.ts';
 import { agentAttachmentsSchema, readRunAttachment } from './agent-attachments.ts';
 import { browserReply } from './agent-browser.ts';
 import { desktopAgentUnavailable } from './desktop-agent.ts';
@@ -741,7 +742,8 @@ async function submitAgentRun(request: FastifyRequest, selected: Project,
 const agentRunBodyLimit = Math.ceil(maxAgentAttachmentBytes / 3) * 4 + maxAgentReferences * maxAgentAttachmentAnnotationChars * 6 + 512 * 1024;
 app.post(conversations + '/:conversationId/runs', { bodyLimit: agentRunBodyLimit }, async (request, reply) => {
   const selected = await project(request, 'owner');
-  const candidateReference = z.object({ runId: identifier, annotations: z.array(z.object({ text: text(1000), region: regionSchema })).min(1).max(12) });
+  const candidateReference = z.object({ runId: identifier, outputId: identifier.optional(),
+    annotations: z.array(z.object({ text: text(1000), region: regionSchema })).min(1).max(12) });
   const input = z.object({
     id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional(),
     candidateReference: candidateReference.optional(), markdownSelection: markdownSelection.optional(), attachments: agentAttachmentsSchema.optional(),
@@ -782,25 +784,31 @@ app.post(desktopRunPath, { bodyLimit: 256 * 1024 }, async (request, reply) => {
   return reply.code(204).send();
 });
 const runPath = '/api/projects/:projectId/runs/:runId';
-async function noteCandidate(request: FastifyRequest) {
-  const { id: projectId } = await project(request);
+const outputQuerySchema = z.object({ output: identifier.optional() });
+const gameQuery = outputQuerySchema.extend({ revision: z.string().regex(/^[a-f0-9]{64}$/).optional() });
+async function noteCandidate(request: FastifyRequest, write = false) {
+  const { id: projectId } = await project(request, write ? 'owner' : undefined);
   const runId = idParam(request, 'runId');
   const run = await getRun(db,projectId,request.login,runId);
   const kind = candidateKind.parse((request.params as { kind: string }).kind);
-  if (kind === 'game' && run.status === 'running') {
-    const { revision } = z.object({ revision: z.string().regex(/^[a-f0-9]{64}$/) }).parse(request.query);
-    await agents.readGame(run, revision);
-  } else if (!(kind === 'image' ? run.candidate : kind === 'model' ? run.blenderModel : run.htmlGame)) {
+  const { output: id, revision } = gameQuery.parse(request.query);
+  if (kind === 'game') {
+    await agents.readGame(run, revision, id);
+    return { projectId, runId, kind, outputId: agents.gameOutputId(run, id) };
+  }
+  const output = selectOutput(run, kind, id);
+  const legacy = kind === 'image' ? run.candidate : kind === 'model' ? run.blenderModel : undefined;
+  if (!output && !(run.status === 'succeeded' && legacy)) {
     throw new AppError(404, '此任务没有对应的候选文件。');
   }
-  return { projectId, runId, kind };
+  return { projectId, runId, kind, outputId: output?.id };
 }
 app.get(runPath + '/:kind/visual-notes', async request => {
-  const { runId, kind } = await noteCandidate(request);
-  return candidateNotes(db,runId,kind);
+  const { runId, kind, outputId } = await noteCandidate(request);
+  return candidateNotes(db,runId,kind,outputId);
 });
 app.post(runPath + '/:kind/visual-notes', { bodyLimit: noteBodyLimit }, async request => {
-  const source = await noteCandidate(request);
+  const source = await noteCandidate(request, true);
   return createVisualNote(db,source.projectId,request.login,request.body,source);
 });
 app.get(runPath, async request => getRun(db, (await project(request)).id, request.login, idParam(request, 'runId')));
@@ -892,20 +900,23 @@ app.post(runPath + '/cancel', async request => {
 });
 app.get(runPath + '/candidate', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
-  return reply.type('image/png').header('Cache-Control', 'private, no-store').send(await agents.readCandidate(run));
+  const { output } = outputQuerySchema.parse(request.query);
+  return reply.type('image/png').header('Cache-Control', 'private, no-store').send(await agents.readCandidate(run, output));
 });
 app.get(runPath + '/blender-model/:format', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
   const { format } = z.object({ format: z.enum(blenderFileFormats) }).parse(request.params);
   const mime = { glb: 'model/gltf-binary', fbx: 'model/fbx', blend: 'application/x-blender' }[format];
+  const { output } = outputQuerySchema.parse(request.query);
   return reply.type(mime)
-    .header('Cache-Control', 'private, no-store').send(await agents.readBlender(run, format));
+    .header('Cache-Control', 'private, no-store').send(await agents.readBlender(run, format, output));
 });
 app.post(runPath + '/blender-model/prepare-fbx', { bodyLimit: Math.ceil(blenderFileLimit / 3) * 4 + 1024 }, async request => {
   const workspace = await project(request, 'owner');
   const run = await getRun(db, workspace.id, request.login, idParam(request, 'runId'));
   const { data } = z.strictObject({ data: blenderFileData.optional() }).parse(request.body);
-  return { fbx: await agents.prepareBlenderFbx(run, workspace, data) };
+  const { output } = outputQuerySchema.parse(request.query);
+  return { fbx: await agents.prepareBlenderFbx(run, workspace, data, output) };
 });
 app.post(runPath + '/blender-model/save', async request => {
   const workspace = await project(request, 'owner');
@@ -914,30 +925,59 @@ app.post(runPath + '/blender-model/save', async request => {
     localWritten: z.boolean().optional(), format: z.enum(blenderFileFormats).optional(),
     overwrite: reference.extend({ filename: z.string().min(1).max(230), sha256: z.string().regex(/^[a-f0-9]{64}$/) }).optional(),
   }).parse(request.body);
-  return agents.saveBlender(run, workspace, request.login, folder, basename, localWritten, format, overwrite);
+  const { output } = outputQuerySchema.parse(request.query);
+  return agents.saveBlender(run, workspace, request.login, folder, basename, localWritten, format, overwrite, output);
 });
 app.get(runPath + '/html-game', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
-  const { revision } = z.object({ revision: z.string().regex(/^[a-f0-9]{64}$/).optional() }).parse(request.query);
-  return sendHtmlPreview(reply, await agents.readGame(run, revision));
+  const { revision, output } = gameQuery.parse(request.query);
+  return sendHtmlPreview(reply, await agents.readGame(run, revision, output));
 });
 app.post(runPath + '/html-game/save', async request => {
   const { id } = await project(request, 'owner');
   const run = await getRun(db, id, request.login, idParam(request, 'runId'));
-  const { folder, base } = z.object({ folder: folderPath, base: reference.optional() }).parse(request.body);
-  return agents.saveGame(run, id, request.login, folder, base);
+  const { folder, base, filename } = z.object({ folder: folderPath, base: reference.optional(), filename: text(230).optional() }).parse(request.body);
+  const { output } = outputQuerySchema.parse(request.query);
+  return agents.saveGame(run, id, request.login, folder, base, output, filename);
 });
 app.get(runPath + '/original', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
-  const { attempt } = z.object({ attempt: z.coerce.number().int().min(1).max(maxImageAttempts).optional() }).parse(request.query);
-  const { bytes, mime } = await agents.readOriginal(run, attempt);
+  const { attempt, output } = outputQuerySchema.extend({ attempt: z.coerce.number().int().min(1).max(maxImageAttempts).optional() }).parse(request.query);
+  const { bytes, mime } = await agents.readOriginal(run, attempt, output);
   return reply.type(mime).header('Cache-Control', 'private, no-store').send(bytes);
 });
 app.post(runPath + '/save', async request => {
   const { id } = await project(request, 'owner');
   const run = await getRun(db, id, request.login, idParam(request, 'runId'));
   const { folder, filename, base } = z.object({ folder: folderPath, filename: text(230), base: reference.optional() }).parse(request.body);
-  return agents.saveCandidate(run, id, request.login, folder, filename, base);
+  const { output } = outputQuerySchema.parse(request.query);
+  return agents.saveCandidate(run, id, request.login, folder, filename, base, output);
+});
+app.get(runPath + '/output-file', async (request, reply) => {
+  const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
+  const { output, download, preview } = z.object({ output: identifier, download: z.literal('1').optional(), preview: z.literal('1').optional() }).parse(request.query);
+  const { file, bytes } = await agents.readResource(run, output);
+  const kind = mediaKind(file.mime);
+  reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff');
+  if (preview && file.mime === asepriteMime) return reply.type('image/png').send(await asepriteImage(bytes));
+  if (download || kind === 'html') reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
+  reply.type(kind === 'markdown' ? file.mime + '; charset=utf-8' : file.mime).header('ETag', `"${file.sha256}"`);
+  if (kind === 'audio' || kind === 'video') {
+    reply.header('Accept-Ranges', 'bytes');
+    if (request.headers.range && (!request.headers['if-range'] || request.headers['if-range'] === `"${file.sha256}"`)) {
+      const range = readByteRange(request.headers.range, bytes.length);
+      if (!range) return reply.code(416).header('Content-Range', `bytes */${bytes.length}`).send();
+      return reply.code(206).header('Content-Range', `bytes ${range.start}-${range.end}/${bytes.length}`).send(bytes.subarray(range.start, range.end + 1));
+    }
+  }
+  return reply.send(bytes);
+});
+app.post(runPath + '/output-file/save', async request => {
+  const { id } = await project(request, 'owner');
+  const run = await getRun(db, id, request.login, idParam(request, 'runId'));
+  const { folder, filename } = z.object({ folder: folderPath, filename: text(230).optional() }).parse(request.body);
+  const { output } = z.object({ output: identifier }).parse(request.query);
+  return agents.saveResource(run, id, request.login, folder, output, filename);
 });
 
 if (config.trial) trialRoutes(app, db, files, config);

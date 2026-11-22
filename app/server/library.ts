@@ -17,6 +17,7 @@ import type { Executor } from './database.ts';
 import { inspectImage, sha256 } from './files.ts';
 import type { FileObject, FileObjects, ImageObject } from './files.ts';
 import { copyCandidateNotes, noteJson } from './visual-annotations.ts';
+import { updateOutputField } from './agent-outputs.ts';
 import { inspectMedia } from './media.ts';
 import type { ProjectSettingsUpdate } from './project-location.ts';
 import { requireTrialVersions, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
@@ -355,7 +356,7 @@ export async function saveBlenderAssets(pool: pg.Pool, files: FileObjects, proje
 }
 
 export async function saveBlenderFiles(pool: pg.Pool, files: FileObjects, projectId: string, actor: string, runId: string,
-  folder: string, stem: string, outputs: readonly (readonly [BlenderFileFormat, Buffer])[], localWritten = false, overwrite?: BlenderOverwriteTarget) {
+  folder: string, stem: string, outputs: readonly (readonly [BlenderFileFormat, Buffer])[], localWritten = false, overwrite?: BlenderOverwriteTarget, outputId?: string) {
   if (overwrite && (outputs.length !== 1 || (stem + '.' + outputs[0][0]).toLowerCase() !== overwrite.filename.toLowerCase())) {
     throw new AppError(400, '请选择要覆盖的同名同格式模型文件。');
   }
@@ -370,8 +371,13 @@ export async function saveBlenderFiles(pool: pg.Pool, files: FileObjects, projec
   return transaction(pool, async db => {
     const project = await requireProject(db, projectId, actor, 'owner');
     await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
-    const saved = (await db.query<{ saved: BlenderSavedFiles | null }>(
-      "SELECT blender_model->'saved' AS saved FROM agent_runs WHERE id=$1 FOR UPDATE", [runId])).rows[0]?.saved ?? {};
+    const legacy = (await db.query<{ saved: BlenderSavedFiles | null }>(
+      "SELECT blender_model->'saved' AS saved FROM agent_runs WHERE id=$1 FOR UPDATE", [runId])).rows[0]?.saved;
+    const model = outputId ? (await db.query<{ saved: BlenderSavedFiles | null }>(
+      "SELECT data#>'{model,saved}' AS saved FROM agent_outputs WHERE run_id=$1 AND id=$2 AND data->>'kind'='model'", [runId, outputId])).rows[0]
+      : { saved: legacy };
+    if (!model) throw new AppError(404, '找不到此建模候选。');
+    const saved = model.saved ?? {};
     const pending: typeof inputs = [];
     for (const input of inputs) {
       const previous = saved[input.extension];
@@ -418,15 +424,16 @@ export async function saveBlenderFiles(pool: pg.Pool, files: FileObjects, projec
         await checkQuota(db, projectId, object);
         if (!location) await files.write(object, bytes);
         await recordObject(db, object, !location);
-        const provenance = { runId, ...(location && { hostFile: relative }) };
+        const provenance = { runId, ...(outputId && { outputId }), ...(location && { hostFile: relative }) };
         const ref = target ? await insertRevision(db, target, target.ordinal + 1, filename, object, actor, provenance)
           : await insertInitial(db, projectId, actor, stem, folder, filename, object, false, false, provenance);
         if (location) await db.query('UPDATE assets SET host_path=$2 WHERE id=$1', [ref.assetId, relative]);
         result[extension] = ref;
       }
-      if (extension !== 'blend') await copyCandidateNotes(db, runId, result[extension].versionId);
+      if (extension !== 'blend') await copyCandidateNotes(db, runId, result[extension].versionId, 'model', outputId);
     }
-    await db.query("UPDATE agent_runs SET blender_model=jsonb_set(blender_model,'{saved}',$2::jsonb) WHERE id=$1", [runId, JSON.stringify(result)]);
+    if (outputId) await updateOutputField(db, runId, outputId, 'model', 'saved', result);
+    else await db.query("UPDATE agent_runs SET blender_model=jsonb_set(blender_model,'{saved}',$2::jsonb) WHERE id=$1", [runId, JSON.stringify(result)]);
     if (location && overwrite) {
       const { relative, bytes, object } = pending[0];
       if (adoptedOverwrite) await hostDirectoryOperation(location, 'verify', { relative, sha256: object.sha256 });

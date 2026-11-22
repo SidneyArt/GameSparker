@@ -346,12 +346,35 @@ function TimedMediaPreview({ version, versioned, video, saveTrim, annotationActi
 
   return <section className="time-media-preview" data-video={video} data-expanded={expanded || undefined} ref={section} aria-label={video ? '视频预览' : '音频预览'}>
     <div className="media-stage">
-      {video && <div className="model-viewport-actions"><AnnotationButton actions={annotationActions} disabled={!ready} capture={() => {
-        const media = element.current as HTMLVideoElement;
-        if (media.seeking || media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !media.videoWidth) throw new Error('请等待当前视频帧加载完成。');
+      {annotationActions && <div className="model-viewport-actions"><AnnotationButton actions={annotationActions} disabled={!ready} capture={() => {
+        const media = element.current!;
         media.pause();
-        const canvas = viewCanvas(media.videoWidth, media.videoHeight);
-        canvas.getContext('2d')!.drawImage(media, 0, 0, canvas.width, canvas.height);
+        let canvas: HTMLCanvasElement;
+        if (media instanceof HTMLVideoElement) {
+          if (media.seeking || media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !media.videoWidth) throw new Error('请等待当前视频帧加载完成。');
+          canvas = viewCanvas(media.videoWidth, media.videoHeight);
+          canvas.getContext('2d')!.drawImage(media, 0, 0, canvas.width, canvas.height);
+        } else {
+          canvas = viewCanvas(900, 400);
+          const ctx = canvas.getContext('2d')!;
+          ctx.fillStyle = '#25282d';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.font = '24px "Segoe UI", sans-serif';
+          ctx.fillStyle = '#e6ebf2';
+          ctx.fillText(version.filename, 36, 67, 828);
+          ctx.font = '18px "Segoe UI", sans-serif';
+          ctx.fillText(mediaTime(media.currentTime) + ' / ' + mediaTime(duration), 36, 345);
+          const x = 36, width = 828, middle = 205;
+          ctx.fillStyle = '#687894';
+          ctx.fillRect(x, middle, width, 1);
+          const step = width / peaks.length;
+          for (const [index, peak] of peaks.entries()) {
+            ctx.fillStyle = index / peaks.length < complete ? '#91b5ee' : '#687894';
+            ctx.fillRect(x + index * step, middle - 80 * peak, Math.max(1, step * .55), peak * 160);
+          }
+          ctx.fillStyle = '#e6ebf2';
+          ctx.fillRect(x + complete * width, middle - 97, 1, 194);
+        }
         return frozen(canvas, version.filename + ' · V' + version.ordinal + ' · ' + media.currentTime.toFixed(3) + ' 秒');
       }} /></div>}
       {video ? <video {...mediaProps} poster={version.thumbnailUrl} playsInline aria-label={version.filename} />
@@ -364,7 +387,7 @@ function TimedMediaPreview({ version, versioned, video, saveTrim, annotationActi
         </div>}
     </div>
     <div className="media-transport">
-      {error && <p className="media-playback-error error" role="alert">{error} {unplayable && <a href={version.fileUrl + '?download=1'}>下载原文件</a>}</p>}
+      {error && <p className="media-playback-error error" role="alert">{error} {unplayable && <a href={version.fileUrl + (version.fileUrl.includes('?') ? '&' : '?') + 'download=1'}>下载原文件</a>}</p>}
       {trimOpen ? <section className="media-trim-controls" aria-label="快速剪辑">
         <div className="media-trim-times">
           <span>{mediaTime(elapsed)}</span><span>{mediaTime(duration)}</span>

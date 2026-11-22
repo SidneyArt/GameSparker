@@ -18,7 +18,7 @@ import type { ReferenceSnapshot } from '../shared/contracts.ts';
 
 const image = () => sharp({ create: { width: 12, height: 8, channels: 3, background: '#c69e4d' } }).png().toBuffer();
 
-test('the game tool stages playable UTF-8 HTML and keeps the resource in its turn directory', async t => {
+test('the game tool keeps each playable UTF-8 HTML candidate in its own directory', async t => {
   const root = await mkdtemp(join(tmpdir(), 'gamesparker-html-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const stage = new AgentStage(root, []);
@@ -26,13 +26,19 @@ test('the game tool stages playable UTF-8 HTML and keeps the resource in its tur
   const tools = workspaceTools(owner, new FileObjects(root), randomUUID(), 'tester', stage, AbortSignal.timeout(5000), false, false, async () => ({ found: false }));
   const create = tools.find(tool => tool.name === 'create_html_game')!;
   const html = '<!doctype html><html lang="zh"><title>计数游戏</title><button onclick="this.textContent=Number(this.textContent)+1">0</button></html>';
-  await create.execute({ filename: '点击.html', html });
-  const bytes = await readFile(join(root, 'game.html'));
+  const first = (await create.execute({ filename: '点击.html', html })).value as { outputId: string; sha256: string };
+  const other = '<html><title>第二个游戏</title></html>';
+  const second = (await create.execute({ filename: '第二个游戏.html', html: other })).value as typeof first;
+  assert.notEqual(first.outputId, second.outputId);
+  assert.deepEqual(stage.outputs.map(output => output.id), [first.outputId, second.outputId]);
+  const bytes = await stage.readHtmlGame(first.sha256, first.outputId);
   const object = await inspectMedia(bytes, '点击.HTML');
   assert.equal(bytes.toString(), html);
   assert.equal(object.mime, 'text/html');
   assert.equal(formatForFilename('点击.htm')?.[0], 'html');
-  assert.deepEqual(stage.htmlGame, { filename: '点击.html', sha256: object.sha256, bytes: bytes.length });
+  assert.equal(first.sha256, object.sha256);
+  assert.equal((await stage.readHtmlGame(second.sha256, second.outputId)).toString(), other);
+  await assert.rejects(stage.readHtmlGame(second.sha256, first.outputId), /找不到/);
   await assert.rejects(create.execute({ filename: '../outside.html', html }), /文件名/);
   await assert.rejects(create.execute({ filename: 'broken.html', html: 'plain text' }), /HTML 文档/);
   await assert.rejects(inspectMedia(Buffer.from([0xff]), 'broken.html'), /检查格式/);
@@ -66,8 +72,9 @@ test('Agent tools read and embed a project asset without attaching it or opening
   assert.deepEqual(await stage.images(), []);
   await assert.rejects(call('open_asset', { assetId: randomUUID(), versionId }), /找不到/);
   await assert.rejects(call('read_attachment', { versionId: randomUUID() }), /找不到/);
-  await call('create_html_game', { filename: 'game.html', html: '<html><img src="{{asset:' + versionId + '}}"></html>' });
-  assert.match(await readFile(join(root, 'game.html'), 'utf8'), /src="data:image\/png;base64,/);
+  const embedded = (await call('create_html_game', { filename: 'game.html', html: '<html><img src="{{asset:' + versionId + '}}"></html>' }))
+    .value as { outputId: string; sha256: string };
+  assert.match((await stage.readHtmlGame(embedded.sha256, embedded.outputId)).toString(), /src="data:image\/png;base64,/);
   await stage.releaseLibraryAssets();
   await assert.rejects(readFile(join(root, 'source-' + versionId)), { code: 'ENOENT' });
 });
@@ -198,11 +205,12 @@ test('an agent sees the pinned object and must revalidate a changed candidate', 
     const stage = await AgentStage.prepare(join(root, 'job'), [reference], files);
     assert.throws(() => stage.lookup(randomUUID()), /未授权/);
     await assert.rejects(stage.requestImage({ brief: '重绘道具', versionId: randomUUID() }), /未授权/);
-    assert.equal(await stage.imageRequest(), null);
+    assert.deepEqual(await stage.imageRequests(), []);
     const redraw = { brief: '重绘道具', versionId };
     await stage.requestImage(redraw);
-    await assert.rejects(stage.requestImage({ brief: '覆盖本轮需求' }), /已有图像任务/);
-    assert.deepEqual(await (await AgentStage.load(stage.directory)).imageRequest(), redraw);
+    const second = { brief: '另一张道具', filename: 'alternate.png' };
+    await stage.requestImage(second);
+    assert.deepEqual(await (await AgentStage.load(stage.directory)).imageRequests(), [redraw, second]);
     await stage.resize(versionId, 32, 32, 4);
     const mismatch = await stage.validate(64, 64, true);
     assert.equal(mismatch.matched, false);

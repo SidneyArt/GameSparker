@@ -49,7 +49,16 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
         send({ id: 'approve', method: 'item/commandExecution/requestApproval', params: {
           threadId: 'fixture-thread', turnId: 'fixture-turn', itemId: 'read', command: 'pwd', cwd: params.cwd, availableDecisions: ['accept', 'decline'],
         } });
-      } else if (method === 'turn/start') finish('远程 Codex 已回复。');
+      } else if (method === 'turn/start') {
+        if (params.input[0].text === '生成三张候选图') {
+          for (const index of [1, 2, 2, 3]) {
+            send({ method: 'item/completed', params: { threadId: 'fixture-thread', turnId: 'fixture-turn', item: {
+              id: 'image-' + index, type: 'imageGeneration', status: 'completed', result: Buffer.from('image ' + index).toString('base64'),
+            } } });
+          }
+        }
+        finish('远程 Codex 已回复。');
+      }
     });
   `);
   await writeFile(dsh, `
@@ -185,6 +194,16 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   const thread = JSON.parse(await readFile(join(codexDirectory, 'thread.json'), 'utf8'));
   assert.equal(thread.cwd, join(codexDirectory, conversationId));
   assert.equal(thread.sandbox, 'read-only');
+
+  const multiImage = { ...turn, text: '生成三张候选图', runner: 'codex', requestedModel: 'fixture-codex' };
+  const streamedImages = await ask<{ image?: object }>('codex-images', 'turn', { ...multiImage, streamImages: true });
+  assert.equal(streamedImages.image, undefined);
+  const images = frames.filter(frame => frame.requestId === 'codex-images' && frame.call === 'image')
+    .map(frame => frame.value as { providerRef: string; bytes: string });
+  assert.deepEqual(images.map(image => image.providerRef), ['image-1', 'image-2', 'image-3']);
+  assert.deepEqual(images.map(image => Buffer.from(image.bytes, 'base64').toString()), ['image 1', 'image 2', 'image 3']);
+  const legacyImage = await ask<{ image: { providerRef: string } }>('codex-image-legacy', 'turn', multiImage);
+  assert.equal(legacyImage.image.providerRef, 'image-3');
 
   const projectDirectory = await realpath(directory);
   await ask('codex-approval', 'turn', { ...turn, runner: 'codex', requestedModel: 'fixture-codex', permissionMode: 'default', projectDirectory });

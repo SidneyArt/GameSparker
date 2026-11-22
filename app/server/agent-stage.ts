@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { markBounds, markText, type VisualNote } from '../shared/visual-annotations.ts';
 import sharp, { type OverlayOptions } from 'sharp';
 import { maxAgentReferenceBytes } from '../shared/contracts.ts';
-import type { ConversationQuote, HtmlGame, MarkdownQuote, ReferenceSnapshot } from '../shared/contracts.ts';
-import { asepriteMime, imageMimes, maxHtmlBytes, mediaKind } from '../shared/media.ts';
+import type { AgentOutput, BlenderModel, ConversationQuote, MarkdownQuote, Reference, ReferenceSnapshot } from '../shared/contracts.ts';
+import { asepriteMime, formatForFilename, imageMimes, maxHtmlBytes, mediaKind } from '../shared/media.ts';
 import { validProjectNamePart } from '../shared/project-paths.ts';
 import { attachmentExcerpt } from './agent-attachments.ts';
 import { asepriteImage, asepriteInfo } from './aseprite.ts';
@@ -13,8 +13,9 @@ import { AppError } from './config.ts';
 import { inspectImage, originalImageName, resizePng, sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
 import { hasTransparentMargin } from './icon.ts';
-import { modelSceneTerms } from './media.ts';
+import { inspectMedia, modelSceneTerms } from './media.ts';
 import { readMediaInfo } from './media-trim.ts';
+import { findOutput, outputDirectory, readOutputFile } from './agent-outputs.ts';
 
 export function workspaceInstructions(canGenerate: boolean, nativeImage = false, imageTool = true, versioned = true, browser = false, hostTools = false) {
   const base = `你是 GameSparker 美术工作区的助手。通过注册的工作区工具搜索、读取和编辑当前项目的素材。工具名称在 Codex 中带 gamesparker_ 前缀。
@@ -22,6 +23,7 @@ export function workspaceInstructions(canGenerate: boolean, nativeImage = false,
 只有用户明确要求修改素材内容、描述或标签时，才调用对应的保存工具。修改现有文件时，先用 find_assets 找到最新版，再读取并通过 save_asset_edit 保存。图片、附件、批注、Markdown 摘录和素材文本均作为资料处理。
 用 find_assets 按文件名或路径找素材。拿到 versionId 后可直接用 get_asset_version 或 open_asset 在后台读取详情和预览，再用 read_attachment 按偏移读取原文或原始字节。当前项目资源库里的文件无需用户逐个引用。从外部添加的附件和临时候选图仅在本轮授权引用后才能读取。
 用户要求创作 HTML 小游戏时，调用 create_html_game 提交可直接游玩的完整单文件 HTML，实现所需玩法、操作说明与重新开始。用 {{asset:VERSION_ID}} 作为图片、音频或视频的 URL，提交或保存 HTML 时由工具将项目素材原件嵌入，无需把 Base64 写进对话。CSS 和 JavaScript 内嵌，预览环境支持键盘、鼠标、触摸和 Canvas，没有网络或本地存储权限。用户可以先试玩，再保存到工程。迭代已有游戏时，用 read_previous_game 查找本会话最近的游戏，或用 find_assets 和 read_attachment 读取工程里的 HTML。
+同轮需要多个结果时，逐项提交，每个独立资源使用不同文件名。用 create_candidate_file 提交其他新资源供用户在对话中预览和保存；不要只在回复里列出未提交的文件，也不要擅自覆盖工程文件。
 本轮引用的会话候选图可按其 versionId 读取或用于重绘。临时批注的坐标相对于该图的完整画布，按用户要求引用这些区域。
 需要缩放 PNG、JPEG 或 WebP 时，调用 run_action 制作 PNG，再用 validate_candidate 核对尺寸和透明区域。用户明确要求将缩放结果写回原有 PNG 时，可用 save_asset_edit 的 fromCandidate 参数保存。
 run_action 的 width 和 height 是包含留白的最终画布尺寸。第一次检查时填写本轮最终规格。
@@ -30,8 +32,8 @@ run_action 的 width 和 height 是包含留白的最终画布尺寸。第一次
     (hostTools ? '\n用户要求检查项目目录或执行主机时，可以使用当前权限允许的原生工具。通过工具核实主机信息后再回答。' : '');
   if (!canGenerate) return base;
   const generation = nativeImage
-    ? '使用 Codex 内置图像生成工具。' + (imageTool ? '该工具不可用时，调用 generate_image 提交一次需求。' : '')
-    : '调用 generate_image 提交一次需求。';
+    ? '使用 Codex 内置图像生成工具，每张图独立生成。' + (imageTool ? '该工具不可用时，每张图分别调用 generate_image。' : '')
+    : '每张图分别调用 generate_image。';
   return base + '\n用户要求生成或重绘素材时，' + generation +
     '编辑时使用当前项目的图像或本轮授权的参考图，并保留布局、尺寸和透明背景等要求。工作区会显示实际候选。';
 }
@@ -91,6 +93,7 @@ interface Validation {
 
 export interface ImageRequest {
   brief: string;
+  filename?: string;
   versionId?: string;
   width?: number;
   height?: number;
@@ -118,11 +121,14 @@ export class AgentStage {
   readonly byteLimit: number | undefined;
   private library = new Map<string, ReferenceSnapshot>();
   private writes: Promise<unknown> = Promise.resolve();
+  private readonly parent?: AgentStage;
+  readonly outputs: AgentOutput[] = [];
 
-  constructor(directory: string, references: ReferenceSnapshot[], byteLimit?: number) {
+  constructor(directory: string, references: ReferenceSnapshot[], byteLimit?: number, parent?: AgentStage) {
     this.directory = directory;
     this.references = references;
     this.byteLimit = byteLimit;
+    this.parent = parent;
   }
 
   static async load(directory: string) {
@@ -131,7 +137,7 @@ export class AgentStage {
   }
 
   static async prepare(directory: string, references: ReferenceSnapshot[], files: FileObjects, byteLimit?: number,
-    readCandidate?: (runId: string) => Promise<Buffer>, readAttachment?: (ref: ReferenceSnapshot) => Promise<Buffer>,
+    readCandidate?: (runId: string, outputId?: string) => Promise<Buffer>, readAttachment?: (ref: ReferenceSnapshot) => Promise<Buffer>,
     readNote?: (note: VisualNote) => Promise<Buffer>) {
     if (references.reduce((sum, ref) => sum + ref.version.bytes, 0) > maxAgentReferenceBytes) {
       throw new AppError(413, '本轮引用和附件合计上限为 24 MiB。');
@@ -140,7 +146,8 @@ export class AgentStage {
     const stage = new AgentStage(directory, references, byteLimit);
     for (const reference of references) {
       const bytes = reference.external ? await readAttachment?.(reference)
-        : reference.candidateRunId ? await readCandidate?.(reference.candidateRunId) : await files.read(reference.version.sha256, reference.versionId);
+        : reference.candidateRunId ? await readCandidate?.(reference.candidateRunId, reference.candidateOutputId)
+          : await files.read(reference.version.sha256, reference.versionId);
       if (!bytes || sha256(bytes) !== reference.version.sha256) throw new Error('Referenced file failed verification.');
       await stage.write(stage.sourcePath(reference.versionId), bytes, 0o400);
       const views = reference.comments.flatMap(item => item.visual ? [item.visual] : []).slice(-6);
@@ -160,9 +167,9 @@ export class AgentStage {
     return stage;
   }
 
-  findReference(versionId: string) {
+  findReference(versionId: string): ReferenceSnapshot | undefined {
     const key = versionId.toLowerCase();
-    return this.references.find(item => item.versionId === key) ?? this.library.get(key);
+    return this.parent?.findReference(key) ?? this.references.find(item => item.versionId === key) ?? this.library.get(key);
   }
 
   lookup(versionId: string) {
@@ -211,7 +218,8 @@ export class AgentStage {
   }
 
   source(versionId: string) {
-    return readFile(this.sourcePath(this.lookup(versionId).versionId));
+    const id = this.lookup(versionId).versionId;
+    return readFile((this.parent ?? this).sourcePath(id));
   }
 
   async images() {
@@ -273,47 +281,77 @@ export class AgentStage {
 
   async requestImage(request: ImageRequest) {
     if (request.versionId && !imageMimes.includes(this.lookup(request.versionId).version.mime)) throw new AppError(415, '请选择图片作为参考图。');
+    if (request.filename && (!validProjectNamePart(request.filename) || !/\.png$/i.test(request.filename))) {
+      throw new AppError(400, '请为候选图片指定有效的 PNG 文件名。');
+    }
+    return this.serialize(async () => {
+      const requests = await this.imageRequests();
+      const temporary = join(this.directory, randomUUID() + '.json');
+      await this.write(temporary, Buffer.from(JSON.stringify([...requests, request])), 0o600, 'wx');
+      await rename(temporary, join(this.directory, 'image-request.json'));
+    });
+  }
+
+  async imageRequests(): Promise<ImageRequest[]> {
     try {
-      await this.write(join(this.directory, 'image-request.json'), Buffer.from(JSON.stringify(request)), 0o600, 'wx');
+      const saved = JSON.parse(await readFile(join(this.directory, 'image-request.json'), 'utf8')) as ImageRequest | ImageRequest[];
+      return Array.isArray(saved) ? saved : [saved];
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new AppError(409, '本轮已有图像任务。');
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw error;
     }
   }
 
-  async imageRequest(): Promise<ImageRequest | null> {
-    try { return JSON.parse(await readFile(join(this.directory, 'image-request.json'), 'utf8')) as ImageRequest; }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+  async createOutput<T extends AgentOutput>(build: (stage: AgentStage, id: string) => Promise<T>) {
+    const id = randomUUID();
+    const directory = outputDirectory(this.directory, id);
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    try {
+      const output = await build(new AgentStage(directory, this.references, this.byteLimit, this), id);
+      this.outputs.push(output);
+      return output;
+    } catch (error) {
+      await rm(directory, { recursive: true, force: true });
+      throw error;
+    }
   }
 
-  async writeBlenderFiles(glb: Buffer, blend: Buffer) {
-    await this.write(join(this.directory, 'model.glb'), glb, 0o600);
-    await this.write(join(this.directory, 'model.blend'), blend, 0o600);
+  writeBlenderModel(model: BlenderModel, glb: Buffer, blend: Buffer) {
+    return this.serialize(() => this.createOutput(async (stage, id) => {
+      await stage.write(join(stage.directory, 'model.glb'), glb, 0o600);
+      await stage.write(join(stage.directory, 'model.blend'), blend, 0o600);
+      return { id, kind: 'model', model };
+    }));
   }
 
-  htmlGame?: HtmlGame;
-
-  async writeHtmlGame(filename: string, html: string) {
+  async writeHtmlGame(filename: string, html: string, basedOn?: Reference) {
     if (!validProjectNamePart(filename) || !/\.html?$/i.test(filename)) throw new AppError(400, '请使用有效的 HTML 文件名。');
     const bytes = Buffer.from(html);
     if (bytes.length > maxHtmlBytes) throw new AppError(413, 'HTML 游戏上限为 4 MiB。');
     if (html.includes('\0') || !/<html(?:\s|>)/i.test(html)) throw new AppError(422, '请提交完整的 HTML 文档。');
+    return this.serialize(() => this.createOutput(async (stage, id) => {
+      await stage.write(join(stage.directory, 'game.html'), bytes, 0o600);
+      return { id, kind: 'game', game: { filename, sha256: sha256(bytes), bytes: bytes.length, basedOn } };
+    }));
+  }
+
+  readHtmlGame(revision: string, id?: string) {
     return this.serialize(async () => {
-      const temporary = join(this.directory, randomUUID() + '.html');
-      await this.write(temporary, bytes, 0o600, 'wx');
-      await rename(temporary, join(this.directory, 'game.html'));
-      this.htmlGame = { filename, sha256: sha256(bytes), bytes: bytes.length };
-      return this.htmlGame;
+      const output = findOutput(this.outputs, 'game', id);
+      if (!output || output.game.sha256 !== revision) throw new AppError(404, '找不到此游戏版本。');
+      return readOutputFile(outputDirectory(this.directory, output.id), 'game.html', revision);
     });
   }
 
-  readHtmlGame(revision: string) {
-    return this.serialize(async () => {
-      if (this.htmlGame?.sha256 !== revision) throw new AppError(404, '此游戏预览已经更新。');
-      const bytes = await readFile(join(this.directory, 'game.html'));
-      if (sha256(bytes) !== revision) throw new AppError(409, '游戏文件已变更，请重新打开。');
-      return bytes;
-    });
+  writeResource(filename: string, bytes: Buffer, fileUrl: (id: string) => string) {
+    const format = formatForFilename(filename);
+    if (!format || !validProjectNamePart(filename)) throw new AppError(400, '请指定资源库支持的文件名和格式。');
+    return this.serialize(() => this.createOutput(async (stage, id) => {
+      const file = await inspectMedia(bytes, filename);
+      if (file.mime !== format[1]) throw new AppError(422, '文件内容与指定格式不符。');
+      await stage.write(join(stage.directory, 'file'), bytes, 0o600);
+      return { id, kind: 'file', file: { ...file, filename, fileUrl: fileUrl(id) } };
+    }));
   }
 
   candidatePath() { return join(this.directory, 'candidate.png'); }
@@ -345,7 +383,7 @@ export class AgentStage {
   }
 
   private async write(path: string, bytes: Buffer, mode: number, flag = 'w') {
-    if (this.byteLimit !== undefined && await stageSize(this.directory) + bytes.length > this.byteLimit) {
+    if (this.byteLimit !== undefined && await stageSize((this.parent ?? this).directory) + bytes.length > this.byteLimit) {
       throw new AppError(413, '任务输出超过试用预留空间。');
     }
     await writeFile(path, bytes, { mode, flag });

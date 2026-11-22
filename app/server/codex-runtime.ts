@@ -17,6 +17,7 @@ type DeviceLogin = NonNullable<CodexBinding['device']> & { loginId: string; rpc:
 type Thread = { thread: { id: string }; model?: string; sandbox?: { type?: string }; activePermissionProfile?: { id?: string }; approvalsReviewer?: string };
 type Turn = { id: string; status: string; error?: { message?: string } };
 export type CodexCheckpoint = { threadId: string; turnId: string };
+export type CodexTurnImage = { bytes: Buffer; providerRef?: string; model: string };
 type TokenCounts = { totalTokens: number; inputTokens: number; cachedInputTokens: number; outputTokens: number };
 type TokenUsage = { total: TokenCounts; last: TokenCounts; modelContextWindow: number | null };
 type Event = { threadId?: string; turnId?: string; turn?: Turn; delta?: string;
@@ -212,6 +213,7 @@ export class CodexRuntime {
     fork?: CodexCheckpoint;
     text: string; resumeText: string; instructions: string; tools: Tools; signal: AbortSignal; sink: TurnSink;
     userText?: string; context?: string; resumeContext?: string;
+    publishImage?(image: CodexTurnImage): Promise<void>;
     rememberThread(id: string): Promise<void> }) {
     const { directory, text, resumeText, instructions, model, tools, signal, sink, permissionMode } = options;
     if (this.device || this.starting) throw new AppError(409, '请先完成或取消 Codex 绑定。');
@@ -282,7 +284,8 @@ export class CodexRuntime {
       const finished = Promise.withResolvers<Turn>();
       const ready = Promise.withResolvers<void>();
       let turnId: string | undefined;
-      let output: CodexImageItem | undefined, imageFailure = false, streamed = false;
+      const images = new Map<string | number, CodexImageItem>();
+      let imageFailure = false, streamed = false;
       const calls = new Map<string, Promise<unknown>>();
       const fileChanges = new Map<string, string[]>();
       const measurements = new TurnMeasurements();
@@ -327,8 +330,11 @@ export class CodexRuntime {
         }
         if (method === 'item/completed' && event.item?.type === 'imageGeneration') {
           measurements.endTool('image:' + event.item.id);
-          if (event.item.status === 'completed' && !event.item.failure) output = event.item;
-          else imageFailure = true;
+          if (event.item.status === 'completed' && !event.item.failure) images.set(event.item.id ?? images.size, event.item);
+          else {
+            imageFailure = true;
+            sink.tool({ name: 'Codex Image', phase: 'finished', detail: '这张图未能生成。' });
+          }
         }
         if (!streamed && method === 'item/completed' && event.item?.type === 'agentMessage' && event.item.text) sink.text(event.item.text);
         if (method === 'turn/completed' && event.turn) finished.resolve(event.turn);
@@ -384,11 +390,32 @@ export class CodexRuntime {
           const turn = await Promise.race([finished.promise, rpc.exited, abort.promise]);
           if (turn.status !== 'completed') throw new AppError(502, 'Codex 未完成本轮请求。');
         } finally { signal.removeEventListener('abort', stop); }
-        if (imageFailure && !output) throw new AppError(502, 'Codex 图像生成未完成。');
+        if (imageFailure && !images.size) throw new AppError(502, 'Codex 图像生成未完成。');
         if (!lastTotals) measurements.endStep();
-        return { model: model ?? opened.model ?? null, checkpoint: { threadId, turnId }, metrics: measurements.snapshot(context),
-          image: output && this.config.codexImage ? { bytes: await imageFromThread(output, threadId, rpc.environment),
-            providerRef: output.id ?? turnId } : undefined };
+        const selectedModel = model ?? opened.model ?? null;
+        let image: CodexTurnImage | undefined;
+        if (this.config.codexImage && images.size) {
+          const ordered = [...images.values()];
+          const outputs = options.publishImage ? ordered : ordered.slice(-1);
+          let published = 0;
+          let failure: unknown;
+          for (const item of outputs) {
+            signal.throwIfAborted();
+            try {
+              const result = { bytes: await imageFromThread(item, threadId, rpc.environment), providerRef: item.id ?? turnId,
+                model: selectedModel ?? 'Codex Image' };
+              if (options.publishImage) await options.publishImage(result);
+              else image = result;
+              published++;
+            } catch (error) {
+              signal.throwIfAborted();
+              failure = error;
+              sink.tool({ name: 'Codex Image', phase: 'finished', detail: error instanceof AppError ? error.message : '无法读取或保存这张候选图。' });
+            }
+          }
+          if (!published) throw failure;
+        }
+        return { model: selectedModel, checkpoint: { threadId, turnId }, metrics: measurements.snapshot(context), image };
       } catch (error) {
         if (signal.aborted && turnId && !rpc.closed) {
           await rpc.request('turn/interrupt', { threadId, turnId }, AbortSignal.timeout(2000)).catch(() => {});
