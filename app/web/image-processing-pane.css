@@ -65,9 +65,9 @@
 .pixel-art-color-options select { min-height: 30px; padding: 3px 6px; }
 .image-outline-color { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
 .workspace .image-outline-color input[type='color'] { width: 36px; height: 30px; padding: 3px 5px; cursor: pointer; }
-.pixel-art-dither { min-height: 30px; cursor: pointer; }
-.pixel-art-dither:has(input:disabled) { opacity: .55; cursor: default; }
-.pixel-art-dither input { margin: 0; }
+.pixel-art-toggle { min-height: 30px; cursor: pointer; }
+.pixel-art-toggle:has(input:disabled) { opacity: .55; cursor: default; }
+.pixel-art-toggle input { margin: 0; }
 .pixel-art-modes { display: flex; justify-self: end; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--base); }
 .workspace .pixel-art-modes button { padding: 3px 8px; min-height: 24px; border-color: transparent; background: transparent; color: var(--muted); white-space: nowrap; }
 .workspace .pixel-art-modes button:is(:hover, [aria-pressed='true']) { background: var(--active); color: var(--text); }
