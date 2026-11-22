@@ -81,6 +81,7 @@ const paths = {
   volume: 'M10 5 6 9H3v6h3l4 4V5z M14 9a4 4 0 0 1 0 6 M17 6a8 8 0 0 1 0 12',
   volumeOff: 'M10 5 6 9H3v6h3l4 4V5z M15 9l6 6m0-6-6 6',
   repeat: 'M18 3l3 3-3 3 M21 6H7a3 3 0 0 0-3 3v1 M6 21l-3-3 3-3 M3 18h14a3 3 0 0 0 3-3v-1',
+  rotateViewport: 'M4 3h7v12H4z M14 6h3a4 4 0 0 1 4 4v2m-3-2 3 3 3-3 M9 18h12v4H9z',
   scissors: 'M9 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M9 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M8 9l12 11 M8 15 20 4',
   fullscreen: 'M9 4H4v5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
   exitFullscreen: 'M4 9h5V4 M20 9h-5V4 M15 20v-5h5 M9 20v-5H4',
@@ -109,9 +110,10 @@ function watchViewport(notify: () => void) {
 }
 export function useViewportWidth() { return useSyncExternalStore(watchViewport, () => window.innerWidth); }
 
-export function ToolPopover({ label, title, icon, chevron = Boolean(label), selected, placement = 'below', menuWidth, children }: {
+export function ToolPopover({ label, title, tooltip, icon, chevron = Boolean(label), selected, placement = 'below', menuWidth, children }: {
   label: string;
   title?: string;
+  tooltip?: string;
   icon?: IconName;
   chevron?: boolean;
   selected?: boolean;
@@ -129,7 +131,7 @@ export function ToolPopover({ label, title, icon, chevron = Boolean(label), sele
     panel.style.top = Math.max(8, Math.min(top, innerHeight - panel.offsetHeight - 8)) + 'px';
   }, [open, placement]);
   return <div className="tool-popover">
-    <button type="button" className="tool-trigger" aria-label={title} aria-expanded={open} aria-controls={id}
+    <button type="button" className="tool-trigger" aria-label={title} title={tooltip} aria-expanded={open} aria-controls={id}
       data-active={selected || undefined} popoverTarget={id} onClick={event => {
         const anchor = event.currentTarget.getBoundingClientRect();
         const panel = popup.current!;

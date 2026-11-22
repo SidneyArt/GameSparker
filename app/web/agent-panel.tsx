@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { Ref } from 'react';
-import { acpRunners, iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
+import { iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
 import type { AgentApproval, AgentPermissionMode, AgentProgress, AgentRun, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
 import { AttachmentChip, encodeAttachment, isAttachmentImage } from './agent-attachment.tsx';
@@ -9,6 +9,7 @@ import { api, describeError, json, operationId } from './api.ts';
 import { AgentCopy } from './agent-copy.tsx';
 import { AgentMessageRail } from './agent-message-rail.tsx';
 import { AgentMetrics } from './agent-metrics.tsx';
+import { AgentModelMenu, englishLabel } from './agent-model-menu.tsx';
 import { notifyRun, stopBackgroundCheck, watchBackgroundRun } from './notifications.ts';
 import { Brand } from './brand.tsx';
 import { CandidatePreviewDialog } from './candidate-preview.tsx';
@@ -99,9 +100,6 @@ const permissions = {
 const reasoningNames: Readonly<Record<string, string>> = {
   off: 'Off', none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra',
 };
-function englishLabel(name?: string | null, id?: string | null, fallback = 'Default model') {
-  return [name, id].find(text => text && /^[\x20-\x7e]+$/.test(text)) ?? fallback;
-}
 function reasoningName(id: string, name?: string) {
   return Object.hasOwn(reasoningNames, id) ? reasoningNames[id] : englishLabel(name, id, 'Default');
 }
@@ -936,28 +934,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         }} />
         <div className="composer-providers" aria-label="Agent 配置">
           {!imageTask && <>
-            {!trial && <ComposerMenu label="Agent" icon="agent" agentPicker value={isBuiltinRunner(runner) ? 'pi' : runner} disabled={selectionDisabled} items={[
-              { value: 'pi', label: runnerNames.pi, logo: <AgentProviderLogo runner="pi" />,
-                detail: caps && !caps.pi.available && !caps['pi-local'].available ? '主机模型未就绪' : undefined,
-                disabled: Boolean(caps && !caps.pi.available && !caps['pi-local'].available) },
-              { value: 'codex', label: runnerNames.codex, logo: <AgentProviderLogo runner="codex" />,
-                detail: caps?.codex.available === false ? caps.codex.detail : undefined, disabled: caps?.codex.available === false },
-              ...acpRunners.map(id => {
-                const status = caps?.acp?.[id];
-                return { value: id, label: runnerNames[id], logo: <AgentProviderLogo runner={id} />, disabled: !status?.available,
-                  detail: status?.disabledByHost ? '在主机设置中启用' : status?.available ? undefined
-                    : status?.detail ?? (caps ? '当前主机未提供此智能体' : undefined) };
-              }),
-            ]} onPick={provider => {
-              if (provider === 'pi') void switchRunner(selectedBuiltinId === 'pi-local' ? 'pi-local' : 'pi');
-              else if (provider === 'codex' || acpRunners.some(id => id === provider)) void switchRunner(provider as Runner);
-            }} />}
+            <AgentModelMenu caps={caps} models={models} selected={selection} disabled={selectionDisabled} trial={trial}
+              onPick={(provider, model) => void switchRunner(provider, model)} />
             {runner === 'codex' ? <>
-              <ComposerMenu label="模型" icon="chip" emphasis value={codexModel ?? ''} disabled={selectionDisabled || !caps?.codex.available} items={[
-                { value: '', label: englishLabel(codexModels.find(model => model.id === caps?.codex.model)?.name, caps?.codex.model), detail: 'Codex default' },
-                ...(codexModel && !codexModels.some(model => model.id === codexModel) ? [{ value: codexModel, label: englishLabel(codexModel, null, 'Unavailable'), detail: 'Unavailable', disabled: true }] : []),
-                ...codexModels.map(model => ({ value: model.id, label: englishLabel(model.name, model.id) })),
-              ]} onPick={model => void switchRunner('codex', { codexModel: model || null, codexPreferences: null })} />
               <ComposerMenu label="推理强度" icon="layers" compact value={effort} disabled={selectionDisabled || !codexEfforts.length} items={[
                 { value: '', label: 'Default', detail: 'Model default' },
                 ...(effort && !codexEfforts.includes(effort) ? [{ value: effort, label: reasoningName(effort), detail: 'Unavailable', disabled: true }] : []),
@@ -968,31 +947,18 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
                 ...(speed && speed !== 'default' && !codexTiers.some(tier => tier.id === speed) ? [{ value: speed, label: speedNames[speed] ?? speed, detail: '当前不可用', disabled: true }] : []),
                 ...codexTiers.map(tier => ({ value: tier.id, label: speedNames[tier.id] ?? tier.name })),
               ]} onPick={option => void switchRunner('codex', { codexPreferences: { effort: effort || null, serviceTier: option || null } })} />
-            </> : isAcpRunner(runner) ? <>
-              <ComposerMenu label="模型" icon="chip" emphasis value={acpModel ?? ''} disabled={selectionDisabled || !external?.available} items={[
-                { value: '', label: englishLabel(external?.models?.find(item => item.id === external?.model)?.name, external?.model), detail: 'Host default' },
-                ...(acpModel && !external?.models?.some(model => model.id === acpModel) ? [{ value: acpModel, label: 'Unavailable', disabled: true }] : []),
-                ...(external?.models ?? []).map(model => ({ value: model.id, label: englishLabel(model.name, model.id) })),
-              ]} onPick={model => void switchRunner(runner, { acpModel: model || null, acpEffort: null })} />
-              {(Boolean(external?.reasoning?.options.length) || Boolean(acpEffort)) && <ComposerMenu label="推理强度" icon="layers" compact
+            </> : isAcpRunner(runner) ? (Boolean(external?.reasoning?.options.length) || Boolean(acpEffort)) && <ComposerMenu label="推理强度" icon="layers" compact
                 value={acpEffort ?? ''} disabled={selectionDisabled || !external?.available} items={[
                   { value: '', label: 'Default' },
                   ...(acpEffort && !external?.reasoning?.options.some(item => item.id === acpEffort) ? [{ value: acpEffort, label: 'Unavailable', disabled: true }] : []),
                   ...(external?.reasoning?.options ?? []).map(item => ({ value: item.id, label: reasoningName(item.id, item.name) })),
-                ]} onPick={value => void switchRunner(runner, { acpEffort: value || null })} />}
-            </> : <><ComposerMenu label="模型" icon="chip" emphasis value={selectedBuiltinId} disabled={selectionDisabled || !caps}
-              items={[
-                ...(selectedBuiltinId && !selectedBuiltin ? [{ value: selectedBuiltinId, label: 'Unavailable', disabled: true }] : []),
-                ...models.map(model => ({ value: model.id, label: englishLabel(model.name, model.model),
-                  detail: englishLabel(model.providerName, null, ''), disabled: !model.available })),
-              ]} onPick={id => void switchRunner(id === 'pi-local' ? 'pi-local' : 'pi', { builtinModel: id, builtinLevel: null })} />
-              {(Boolean(selectedBuiltin?.levels?.length) || Boolean(builtinLevel)) && <ComposerMenu label="推理强度" icon="layers" compact
+                ]} onPick={value => void switchRunner(runner, { acpEffort: value || null })} />
+            : (Boolean(selectedBuiltin?.levels?.length) || Boolean(builtinLevel)) && <ComposerMenu label="推理强度" icon="layers" compact
                 value={builtinLevel ?? ''} disabled={selectionDisabled || !selectedBuiltin} items={[
                   { value: '', label: 'Default', detail: selectedBuiltin?.defaultLevel ? reasoningName(selectedBuiltin.defaultLevel) : 'Model default' },
                   ...(builtinLevel && !selectedBuiltin?.levels?.includes(builtinLevel) ? [{ value: builtinLevel, label: reasoningName(builtinLevel), detail: 'Unavailable', disabled: true }] : []),
                   ...(selectedBuiltin?.levels ?? []).map(level => ({ value: level, label: reasoningName(level) })),
                 ]} onPick={value => void switchRunner(runner, { builtinLevel: value as ReasoningLevel || null })} />}
-            </>}
             {permissionOptions.length > 1 && <ComposerMenu label="权限" icon={permissions[permissionMode].icon} compact
               value={permissionMode} disabled={selectionDisabled} items={permissionOptions.map(mode => ({ value: mode, ...permissions[mode] }))}
               onPick={value => void switchRunner(runner, { permissionMode: value as AgentPermissionMode })} />}
