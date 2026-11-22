@@ -96,10 +96,10 @@
 .visual-note-mark-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .visual-note-mark {
   --badge-size: clamp(20px, var(--badge-diameter), 36px);
-  --card-width: min(236px, calc(100% - 10px));
+  --card-width: min(236px, calc(var(--card-viewport-right, 100%) - var(--card-viewport-left, 0%) - 10px));
   position: absolute; inset: 0; pointer-events: none;
 }
-.visual-note-mark:is(:hover, :focus-within) { z-index: 2; }
+.visual-note-mark:is(:hover, :focus-within, [data-show-comment]) { z-index: 2; }
 .visual-note-frame .visual-note-mark-badge {
   position: absolute; left: var(--badge-x); top: var(--badge-y); translate: -50% -50%;
   display: grid; place-items: center; width: var(--badge-size); height: var(--badge-size); min-height: 0; min-width: 0;
@@ -112,21 +112,22 @@
 }
 .visual-note-mark-card {
   position: absolute; box-sizing: border-box; width: var(--card-width);
-  left: clamp(calc(var(--card-width) / 2 + 5px), var(--badge-x), calc(100% - var(--card-width) / 2 - 5px));
-  top: calc(var(--badge-y) + var(--badge-size) / 2 + 3px); translate: -50% 0;
+  left: clamp(calc(var(--card-viewport-left, 0%) + var(--card-width) / 2 + 5px), var(--badge-x),
+    calc(var(--card-viewport-right, 100%) - var(--card-width) / 2 - 5px));
+  top: max(calc(var(--badge-y) + var(--badge-size) / 2 + 3px), var(--card-viewport-top, 0%)); translate: -50% 0;
   margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 8px;
   background: var(--panel); color: var(--text); box-shadow: 0 6px 16px #0005; cursor: auto;
   pointer-events: none; visibility: hidden; opacity: 0;
   transition: opacity .12s ease-out, visibility 0s linear .12s;
 }
 .visual-note-mark[data-above='true'] > .visual-note-mark-card {
-  top: auto; bottom: calc(100% - var(--badge-y) + var(--badge-size) / 2 + 3px);
+  top: auto; bottom: max(calc(100% - var(--badge-y) + var(--badge-size) / 2 + 3px), var(--card-viewport-bottom, 0%));
 }
 .visual-note-mark-card:has(textarea)::before {
   content: ''; position: absolute; inset: -4px 0 auto; height: 4px;
 }
 .visual-note-mark[data-above='true'] .visual-note-mark-card:has(textarea)::before { inset: auto 0 -4px; }
-.visual-note-mark:is(:hover, :focus-within) > .visual-note-mark-card {
+.visual-note-mark:is(:hover, :focus-within, [data-show-comment]) > .visual-note-mark-card {
   pointer-events: auto; visibility: visible; opacity: 1; transition-delay: 0s;
 }
 .visual-note-mark-card textarea {

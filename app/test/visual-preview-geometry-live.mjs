@@ -22,6 +22,7 @@ try {
   const noteStage = editor.locator('.visual-note-stage');
   const noteFrame = editor.locator('.visual-note-frame');
   const annotate = page.getByRole('button', { name: '画面批注', exact: true });
+  const comment = number => editor.getByLabel('批注 ' + number + ' 内容');
   await preview.getByRole('img').evaluate(img => img.decode());
 
   async function checkView() {
@@ -56,11 +57,34 @@ try {
   await page.setViewportSize({ width: 770, height: 620 });
   await checkView();
   const frame = await noteFrame.boundingBox();
-  const start = { x: frame.x + frame.width * .35, y: frame.y + frame.height * .35 };
-  await page.mouse.move(start.x, start.y);
-  await page.mouse.down();
-  await page.mouse.move(start.x + frame.width * .2, start.y + frame.height * .2, { steps: 5 });
-  await page.mouse.up();
+  const at = (x, y) => ({ x: frame.x + frame.width * x, y: frame.y + frame.height * y });
+  async function draw(start, end) {
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 6 });
+    await page.mouse.up();
+  }
+  const hasFocus = input => input.evaluate(node => document.activeElement === node);
+  await draw(at(.35, .35), at(.55, .55));
+  assert.equal(await hasFocus(comment(1)), true, 'the first numbered comment receives the caret');
+  await page.keyboard.insertText('标记一');
+  await draw(at(.62, .58), at(.79, .73));
+  assert.equal(await hasFocus(comment(2)), true, 'a second draw transfers focus to the new mark');
+  await page.keyboard.insertText('标记二');
+  await editor.getByRole('button', { name: '矩形', exact: true }).focus();
+  await page.mouse.move(2, 10);
+  await comment(1).waitFor({ state: 'hidden' });
+  const interior = at(.45, .45);
+  await page.mouse.move(interior.x, interior.y);
+  await comment(1).waitFor();
+  const card = await comment(1).boundingBox();
+  await page.mouse.move(card.x + card.width / 2, card.y + card.height / 2, { steps: 9 });
+  await page.waitForTimeout(320);
+  assert.equal(await comment(1).isVisible(), true, 'the comment stays open while moving from rectangle interior to its card');
+  assert.equal(await hasFocus(comment(1)), false, 'hover reveals the comment without moving focus');
+  await editor.getByRole('checkbox', { name: '追加批注' }).uncheck();
+  await draw(at(.24, .55), at(.32, .64));
+  assert.equal(await comment(3).count(), 0, 'drawing with append off creates no numbered comment');
   const beforeClose = await image.boundingBox();
   await editor.getByRole('button', { name: '保存批注' }).click();
   await editor.waitFor({ state: 'hidden' });
@@ -70,6 +94,9 @@ try {
   assert.deepEqual([saved.width, saved.height], [32, 32]);
   assert.ok(saved.image.startsWith('data:image/png;'));
   assert.equal(saved.marks[0].type, 'rect');
+  assert.equal(saved.marks[0].comment, '标记一');
+  assert.equal(saved.marks[1].comment, '标记二');
+  assert.equal(saved.marks[2].number, undefined);
   for (const [point, expected] of saved.marks[0].points.map((point, index) => [point, index ? .55 : .35])) {
     assert.ok(Math.abs(point.x - expected) < .003 && Math.abs(point.y - expected) < .003);
   }
@@ -90,7 +117,62 @@ try {
     return canvas.toDataURL('image/png');
   });
   assert.equal(await noteFrame.locator('img').getAttribute('src'), lastFrame);
-  console.log('Annotation preserved the frame at fit, zoom and pan, including after resize, and captured the selected sprite frame.');
+  await editor.getByRole('button', { name: '关闭批注' }).click();
+  await editor.waitFor({ state: 'hidden' });
+
+  await page.evaluate(() => {
+    document.querySelector('#host').style.cssText = 'width: 450px; margin-left: 130px;';
+    window.selectPreview('image');
+  });
+  await page.getByRole('button', { name: '适应窗口', exact: true }).click();
+  for (let count = 0; count < 20; count++) await page.getByRole('button', { name: '放大', exact: true }).click();
+  await annotate.click();
+  await editor.waitFor();
+  const clipped = await noteStage.boundingBox();
+  await draw({ x: clipped.x + 70, y: clipped.y + clipped.height / 2 }, {
+    x: clipped.x - 35, y: clipped.y + clipped.height / 2 + 35,
+  });
+  assert.equal(await hasFocus(comment(1)), true);
+  const clippedCard = await comment(1).boundingBox();
+  assert.ok(clippedCard.x >= clipped.x && clippedCard.x + clippedCard.width <= clipped.x + clipped.width,
+    'autofocus keeps the comment inside the viewport even if its badge was drawn offscreen');
+  await editor.getByRole('button', { name: '关闭批注' }).click();
+  await editor.waitFor({ state: 'hidden' });
+
+  await page.evaluate(() => { document.querySelector('#host').style.cssText = ''; });
+  await page.getByRole('button', { name: '适应窗口', exact: true }).click();
+  await annotate.click();
+  await editor.waitFor();
+  const toolFrame = await noteFrame.boundingBox();
+  const toolPoint = (x, y) => ({ x: toolFrame.x + toolFrame.width * x, y: toolFrame.y + toolFrame.height * y });
+  await editor.getByRole('button', { name: '箭头', exact: true }).click();
+  await draw(toolPoint(.26, .4), toolPoint(.52, .4));
+  assert.equal(await hasFocus(comment(1)), true);
+  await page.keyboard.insertText('箭头说明');
+  await editor.getByRole('button', { name: '画笔', exact: true }).click();
+  await draw(toolPoint(.58, .65), toolPoint(.77, .65));
+  assert.equal(await hasFocus(comment(2)), true);
+  await page.keyboard.insertText('画笔说明');
+  await editor.getByRole('button', { name: '文字', exact: true }).click();
+  const labelPoint = toolPoint(.62, .85);
+  await page.mouse.click(labelPoint.x, labelPoint.y);
+  const label = editor.getByLabel('画面上的文字');
+  assert.equal(await hasFocus(label), true);
+  await page.keyboard.insertText('图片文字');
+  await label.press('Enter');
+  assert.equal(await comment(3).count(), 0, 'the text tool keeps its own label editor');
+  await editor.getByRole('button', { name: '保存批注' }).click();
+  await editor.waitFor({ state: 'hidden' });
+  await page.evaluate(() => window.openSavedNote());
+  const viewer = page.getByRole('dialog', { name: '查看画面批注' });
+  const savedImage = await viewer.locator('.visual-note-frame').boundingBox();
+  for (const [x, y, text] of [[.45, .4, '箭头说明'], [.68, .65, '画笔说明']]) {
+    const savedComment = viewer.getByText(text, { exact: true });
+    await savedComment.waitFor({ state: 'hidden' });
+    await page.mouse.move(savedImage.x + savedImage.width * x, savedImage.y + savedImage.height * y);
+    await savedComment.waitFor();
+  }
+  console.log('Annotation preserved the frame, captured the selected sprite frame, and opened and focused comments at the correct marks.');
 } finally {
   await browser?.close();
   await vite.close();
