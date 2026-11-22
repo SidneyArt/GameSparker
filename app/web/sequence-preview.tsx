@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Version } from '../shared/contracts.ts';
 import { api, describeError } from './api.ts';
+import { ImageBackgroundSelect, type ImageBackground } from './image-background.tsx';
 import { AnnotationButton, captureWholeImage, type AnnotationActions } from './visual-annotation.tsx';
 import { Icon } from './workspace-chrome.tsx';
 
@@ -27,7 +28,9 @@ export function SequenceControls({ frames, counts, fps, frame, playing, setPlayi
   </div>;
 }
 
-export function AsepritePreview({ version, backdrop, close, annotationActions }: { version: Version; backdrop: string; close(): void; annotationActions?: AnnotationActions }) {
+export function AsepritePreview({ version, backdrop, onBackdrop, close, annotationActions }: {
+  version: Version; backdrop: ImageBackground; onBackdrop(next: ImageBackground): void; close(): void; annotationActions?: AnnotationActions;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const displayed = useRef<HTMLImageElement>(null);
   const [durations, setDurations] = useState<number[]>([]);
@@ -65,6 +68,7 @@ export function AsepritePreview({ version, backdrop, close, annotationActions }:
       <input aria-label={uiText("当前帧")} type="range" min="1" max={Math.max(1, durations.length)} value={frame + 1}
         disabled={durations.length < 2 || Boolean(error)} onChange={event => { setPlaying(false); setFrame(+event.target.value - 1); }} />
       <span className="sequence-position">{frame + 1} / {durations.length || '…'}</span>
+      <ImageBackgroundSelect value={backdrop} onChange={onBackdrop} />
     </div>
   </PaneDialog>;
 }

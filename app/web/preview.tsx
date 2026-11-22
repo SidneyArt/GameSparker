@@ -3,12 +3,14 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import type { Asset, Comment, Region, Version } from '../shared/contracts.ts';
 import { asepriteMime, imageMimes } from '../shared/media.ts';
+import { ImageBackgroundSelect, type ImageBackground } from './image-background.tsx';
+import { imageToolNames, type ImageTool } from './image-processing.ts';
 import { AsepritePreview, SequenceControls } from './sequence-preview.tsx';
 import { automaticFrameCount, defaultSequenceFps, initialFrameCount, sequenceFrameCounts } from './sprite-sheet.ts';
 import { AnnotationButton, captureLayers, captureWholeImage, type AnnotationActions } from './visual-annotation.tsx';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 
-const PixelArtPane = lazy(() => import('./pixel-art-pane.tsx').then(module => ({ default: module.PixelArtPane })));
+const ImageProcessingPane = lazy(() => import('./image-processing-pane.tsx').then(module => ({ default: module.ImageProcessingPane })));
 
 interface Props {
   asset: Pick<Asset, 'name' | 'folder'>;
@@ -26,15 +28,16 @@ interface Props {
   busy: boolean;
   readOnly?: boolean;
   annotationActions?: AnnotationActions;
-  pixelArt?: {
+  imageTools?: {
     canSave: boolean;
     save(file: File, folder: string, operation: string): Promise<void>;
     overwrite?(file: File, operation: string): Promise<void>;
   };
 }
 
-function VersionComparison({ left, right, versions, exit, restore, busy, annotationActions }: {
+function VersionComparison({ left, right, versions, exit, restore, busy, annotationActions, backdrop, onBackdrop }: {
   left: Version; right: Version; versions: Version[]; exit(id: string): void; restore?(id: string): void; busy: boolean; annotationActions?: AnnotationActions;
+  backdrop: ImageBackground; onBackdrop(next: ImageBackground): void;
 }) {
   const [[leftVersion, rightVersion], setPair] = useState<[Version, Version]>([left, right]);
   const compareStage = useRef<HTMLDivElement>(null);
@@ -69,7 +72,7 @@ function VersionComparison({ left, right, versions, exit, restore, busy, annotat
     }));
     const setting = mode === 'split' ? '' : ' ' + (mode === 'overlay' ? opacity : boundary) + '%';
     return captureLayers(bounds, layers, leftVersion.filename + ' · V' + leftVersion.ordinal + ' ↔ V' + rightVersion.ordinal +
-      ' · ' + names[mode] + setting, getComputedStyle(stage).backgroundColor, true);
+      ' · ' + names[mode] + setting, backdrop === 'checker' ? 'checker' : getComputedStyle(stage).backgroundColor, true);
   }
   return <>
     <div className="image-view-stage" data-annotation-viewport="image">
@@ -79,15 +82,16 @@ function VersionComparison({ left, right, versions, exit, restore, busy, annotat
           <button className="plain-icon" aria-label={uiText("交换版本")} title={uiText("交换版本")} onClick={() => setPair(([first, second]) => [second, first])}>⇄</button>
           <select aria-label={uiText("右侧版本")} value={rightVersion.id} onChange={event => select(event.target.value, 'right')}>{options(leftVersion.id)}</select>
           <select aria-label={uiText("对比方式")} value={mode} onChange={event => setMode(event.target.value as typeof mode)}>
-            {(['split', 'overlay', 'wipe'] as const).map(key => <option key={key} value={key}>{names[key]}</option>)}
+            {(['split', 'overlay', 'wipe'] as const).map(key => <option key={key} value={key}>{uiText(names[key])}</option>)}
           </select>
+          <ImageBackgroundSelect value={backdrop} onChange={onBackdrop} />
           {mode !== 'split' && <label>{mode === 'overlay' ? uiText("右侧透明度") : uiText("擦除分界线")}<input type="range" min="0" max="100"
             value={mode === 'overlay' ? opacity : boundary} onChange={event => (mode === 'overlay' ? setOpacity : setBoundary)(+event.target.value)} /></label>}
           {restore && <button className="outline-control" disabled={busy} onClick={() => restore(leftVersion.id)}>{uiText("基于左侧恢复")}</button>}
         </div>
         <div className="image-view-actions"><AnnotationButton actions={annotationActions} capture={captureComparison} /></div>
       </div>
-      <div ref={compareStage} className={'comparison' + (mode === 'split' ? '' : ' overlay')} data-mode={mode}
+      <div ref={compareStage} className={`comparison image-preview-background ${backdrop}${mode === 'split' ? '' : ' overlay'}`} data-mode={mode}
         style={{ '--compare-level': boundary + '%' } as CSSProperties}>
         {[leftVersion, rightVersion].map((item, index) => <figure key={item.id} aria-label={index === 0 ? uiText("左侧版本画面") : uiText("右侧版本画面")}>
           <img src={item.thumbnailUrl ?? item.fileUrl} draggable={false} alt={'V' + item.ordinal} style={mode === 'overlay' && index ? { opacity: opacity / 100 } : undefined} />
@@ -110,15 +114,15 @@ function VersionComparison({ left, right, versions, exit, restore, busy, annotat
 const fittedView = { zoom: 100, pan: { x: 0, y: 0 } };
 
 export function Preview({ asset, version, comments, highlighted, highlight, locate, region, onRegion, comparing, versions,
-  onExitCompare, onRestoreVersion, busy, readOnly, annotationActions, pixelArt }: Props) {
+  onExitCompare, onRestoreVersion, busy, readOnly, annotationActions, imageTools }: Props) {
   const [{ zoom, pan }, setView] = useState(fittedView);
   const [marking, setDrawing] = useState(false);
   const drawing = marking && !readOnly;
   const [draft, setDraft] = useState<Region | null>(null);
   const [channel, setChannel] = useState('RGBA');
-  const [backdrop, setBackdrop] = useState('checker');
+  const [backdrop, setBackdrop] = useState<ImageBackground>('checker');
   const [asepriteOpen, setAsepriteOpen] = useState(false);
-  const [tool, setTool] = useState<{ id: 'pixel-art'; versionId: string }>();
+  const [tool, setTool] = useState<{ id: ImageTool; versionId: string }>();
   const toolbox = useRef<HTMLDivElement>(null);
   const [sequenceMode, setSequenceMode] = useState<boolean>();
   const [frameCount, setFrameCount] = useState<number>();
@@ -210,9 +214,9 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
   }
   const aseprite = version.mime === asepriteMime;
   const aspect = version.width / (version.height * (showSequence ? frames : 1));
-  const pixelSource = useMemo(() => ({ url: version.fileUrl, filename: version.filename, mime: version.mime, folder: asset.folder }),
+  const source = useMemo(() => ({ url: version.fileUrl, filename: version.filename, mime: version.mime, folder: asset.folder }),
     [version.fileUrl, version.filename, version.mime, asset.folder]);
-  const canPixelate = Boolean(pixelArt && imageMimes.includes(version.mime));
+  const canProcess = imageTools && imageMimes.includes(version.mime);
 
   async function captureImageNote() {
     const imageViewport = { aspect, zoom, pan, backdrop };
@@ -229,12 +233,12 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
   }
 
   if (comparing) return <VersionComparison key={version.id + comparing.id} left={version} right={comparing} versions={versions}
-    exit={onExitCompare} restore={onRestoreVersion} busy={busy} annotationActions={annotationActions} />;
-  if (pixelArt && canPixelate && tool?.id === 'pixel-art' && tool.versionId === version.id) {
+    exit={onExitCompare} restore={onRestoreVersion} busy={busy} annotationActions={annotationActions} backdrop={backdrop} onBackdrop={setBackdrop} />;
+  if (imageTools && canProcess && tool?.versionId === version.id) {
     return <div className="image-view-stage">
-      <Suspense fallback={<p className="empty-note" role="status">{uiText("正在打开像素风格处理工具…")}</p>}>
-        <PixelArtPane key={version.id} source={pixelSource} canSave={pixelArt.canSave} save={pixelArt.save}
-          overwrite={pixelArt.overwrite} close={closeTool} />
+      <Suspense fallback={<p className="empty-note" role="status">{uiText('正在打开图片处理工具…')}</p>}>
+        <ImageProcessingPane key={version.id + tool.id} tool={tool.id} source={source} background={backdrop} onBackground={setBackdrop}
+          {...imageTools} close={closeTool} />
       </Suspense>
     </div>;
   }
@@ -249,21 +253,17 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
           <output aria-label={uiText("缩放比例")}>{zoom}%</output>
           <button className="plain-icon" aria-label={uiText("放大")} onClick={() => changeZoom(10)}>＋</button>
         </div>
-        <label>{uiText("背景") + " "}<select aria-label={uiText("预览背景")} value={backdrop} onChange={event => setBackdrop(event.target.value)}>
-          <option value="checker">{uiText("棋盘")}</option>
-          <option value="dark">{uiText("深色")}</option>
-          <option value="light">{uiText("浅色")}</option>
-          <option value="black">{uiText("纯黑")}</option>
-          <option value="white">{uiText("纯白")}</option>
-        </select></label>
+        <ImageBackgroundSelect value={backdrop} onChange={setBackdrop} />
         <div className="channel-buttons" role="group" aria-label={uiText("图像通道")}>{['RGBA', 'R', 'G', 'B', 'A'].map(item =>
           <button key={item} aria-label={item} data-channel={item} aria-pressed={channel === item} onClick={() => setChannel(item)}>
             {item === 'RGBA' ? <><span className="red">R</span><span className="green">G</span><span className="blue">B</span>A</> : item}</button>)}</div>
-        {canPixelate && <div className="preview-toolbox" ref={toolbox}>
-          <ToolPopover label="" title={uiText("小工具")} tooltip={uiText("小工具")} icon="wrench" menuWidth={176}>{close =>
+        {canProcess && <div className="preview-toolbox" ref={toolbox}>
+          <ToolPopover label="" title={uiText("小工具")} tooltip={uiText("小工具")} icon="wrench" menuWidth={176}>{close => <>
             <button type="button" onClick={() => { close(); setTool({ id: 'pixel-art', versionId: version.id }); }}>
-              <Icon name="grid" />{uiText("像素风格处理工具")}</button>
-          }</ToolPopover>
+              <Icon name="grid" />{uiText(imageToolNames['pixel-art'])}</button>
+            <button type="button" onClick={() => { close(); setTool({ id: 'outline', versionId: version.id }); }}>
+              <Icon name="square" />{uiText(imageToolNames.outline)}</button>
+          </>}</ToolPopover>
         </div>}
         {(aseprite || frameCounts.length > 0) && <button className="outline-control" disabled={drawing || !!region || !!selectedComment} onClick={() => {
           if (aseprite) setAsepriteOpen(true);
@@ -307,6 +307,7 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
       setPlaying={setPlaying} setFrames={count => { setFrameIndex(0); setFrameCount(count); }} setFps={setFps}
       seek={index => { setPlaying(false); setFrameIndex(index); }} />
       : <footer className="preview-foot">{version.width} × {version.height} <span>{uiText("滚轮缩放 · 拖动平移")}</span></footer>}
-    {asepriteOpen && <AsepritePreview version={version} backdrop={backdrop} annotationActions={readOnly ? undefined : annotationActions} close={() => setAsepriteOpen(false)} />}
+    {asepriteOpen && <AsepritePreview version={version} backdrop={backdrop} onBackdrop={setBackdrop}
+      annotationActions={readOnly ? undefined : annotationActions} close={() => setAsepriteOpen(false)} />}
   </>;
 }

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Icon } from './workspace-chrome.tsx';
 import type { IconName } from './workspace-chrome.tsx';
+import { stepOption, useWheelSelect } from './wheel-select.ts';
 
 export interface ComposerMenuItem {
   value: string;
@@ -37,8 +38,14 @@ export function ComposerMenu({ label, icon, logo, items = [], groups, value, dis
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const selected = (groups ? groups.flatMap(group => group.items) : items).find(item => item.value === value);
+  const rows = groups ? groups.flatMap(group => group.items) : items;
+  const selected = rows.find(item => item.value === value);
   const title = selected ? `${label}：${selected.label}` : label;
+  useWheelSelect(trigger, popup, value !== undefined ? direction => {
+    const enabled = rows.filter(item => !item.disabled).map(item => item.value);
+    const next = stepOption(enabled, value, direction);
+    if (next !== undefined) onPick(next);
+  } : undefined);
 
   useEffect(() => {
     if (disabled && popup.current?.matches(':popover-open')) popup.current.hidePopover();

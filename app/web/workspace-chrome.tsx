@@ -2,6 +2,7 @@ import { uiText } from './language.ts';
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
+import { useWheelSelect, type WheelDirection } from './wheel-select.ts';
 
 // Shared with the icon language in prototype/src/artwork.js.
 const paths = {
@@ -122,7 +123,7 @@ function watchViewport(notify: () => void) {
 }
 export function useViewportWidth() { return useSyncExternalStore(watchViewport, () => window.innerWidth); }
 
-export function ToolPopover({ label, title, tooltip, icon, chevron = Boolean(label), selected, placement = 'below', menuWidth, children }: {
+export function ToolPopover({ label, title, tooltip, icon, chevron = Boolean(label), selected, placement = 'below', menuWidth, cycle, children }: {
   label: string;
   title?: string;
   tooltip?: string;
@@ -131,11 +132,14 @@ export function ToolPopover({ label, title, tooltip, icon, chevron = Boolean(lab
   selected?: boolean;
   placement?: 'above' | 'below';
   menuWidth?: number;
+  cycle?(direction: WheelDirection): void;
   children(close: () => void, open: boolean): ReactNode;
 }) {
   const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  useWheelSelect(trigger, popup, cycle);
   useLayoutEffect(() => {
     const panel = popup.current;
     if (!open || !panel || placement === 'above') return;
@@ -143,7 +147,7 @@ export function ToolPopover({ label, title, tooltip, icon, chevron = Boolean(lab
     panel.style.top = Math.max(8, Math.min(top, innerHeight - panel.offsetHeight - 8)) + 'px';
   }, [open, placement]);
   return <div className="tool-popover">
-    <button type="button" className="tool-trigger" aria-label={title} title={tooltip} aria-expanded={open} aria-controls={id}
+    <button ref={trigger} type="button" className="tool-trigger" aria-label={title} title={tooltip} aria-expanded={open} aria-controls={id}
       data-active={selected || undefined} popoverTarget={id} onClick={event => {
         const anchor = event.currentTarget.getBoundingClientRect();
         const panel = popup.current!;

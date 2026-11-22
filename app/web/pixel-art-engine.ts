@@ -1,4 +1,5 @@
 import { samplePixelArt } from './pixel-art-sampling.ts';
+import type { ImagePixels, ProcessedImage } from './image-processing.ts';
 
 export const pixelArtAlgorithms = [
   { id: 'average', label: '分块平均', note: '按覆盖率平均色彩，保留柔和层次' },
@@ -17,17 +18,9 @@ export const pixelArtAlgorithms = [
 export type PixelArtAlgorithm = (typeof pixelArtAlgorithms)[number]['id'];
 export type PixelArtPalette = 'original' | 4 | 8 | 16 | 32 | 64;
 export type PixelArtColor = [red: number, green: number, blue: number];
-export type PixelArtSource = { width: number; height: number; data: Uint8ClampedArray };
+export type PixelArtSource = ImagePixels;
 export type PixelArtOptions = { pixelSize: number; palette: PixelArtPalette; dither: boolean; algorithm?: PixelArtAlgorithm };
-export type PixelArtResult = {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray<ArrayBuffer>;
-  colors: PixelArtColor[];
-};
-export type PixelArtWorkerRequest = { type: 'source'; source: PixelArtSource }
-  | { type: 'convert'; id: number; options: PixelArtOptions };
-export type PixelArtWorkerReply = { id: number; result: PixelArtResult } | { id: number; error: string };
+export type PixelArtResult = ProcessedImage & { colors: PixelArtColor[] };
 
 type Sample = { color: PixelArtColor; weight: number };
 
