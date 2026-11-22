@@ -1,6 +1,5 @@
-import { PaneDialog } from './pane-dialog.tsx';
 import { AnnotationButton, VisualNoteList, captureLayers, viewCanvas, type AnnotationActions } from './visual-annotation.tsx';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import { Vector3 } from 'three';
@@ -64,9 +63,9 @@ function Slider({ label, name = label, value, min = 0, max = 1, step = .01, chan
   </label>;
 }
 
-function ModelCanvas({ version, versioned = true, theme, ready, pick, center, measuring, children }: {
+function ModelCanvas({ version, versioned = true, theme, ready, pick, center, measuring, focusable, children }: {
   version: Version; versioned?: boolean; theme: Theme; ready(scene?: ModelScene): void; pick?(x: number, y: number): void;
-  center?(x: number, y: number): void; measuring?: boolean; children?: ReactNode;
+  center?(x: number, y: number): void; measuring?: boolean; focusable?: boolean; children?: ReactNode;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const currentTheme = useRef(theme);
@@ -88,6 +87,7 @@ function ModelCanvas({ version, versioned = true, theme, ready, pick, center, me
   }, [version.id, version.fileUrl, version.mime, ready]);
   return <div className="model-canvas-area">
     <canvas ref={canvas} aria-label={versioned ? `V${version.ordinal} 3D 模型` : version.filename + ' 3D 模型'} data-measuring={measuring || undefined}
+      tabIndex={focusable ? 0 : undefined}
       onDoubleClick={event => center?.(event.clientX, event.clientY)}
       onPointerDown={event => { press.current = event.button === 0 && event.isPrimary ? { x: event.clientX, y: event.clientY } : null; }}
       onPointerCancel={() => { press.current = null; }} onPointerUp={event => {
@@ -556,13 +556,14 @@ function AnimationControls({ scene }: { scene: ModelScene }) {
   </div>;
 }
 
-export default function ModelPreview({ version, versioned = true, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, onPictures, save, annotationActions }: {
+export default function ModelPreview({ version, versioned = true, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, onPictures, save, annotationActions, candidateMode }: {
   version: Version; versioned?: boolean; theme: Theme; comparing: Version | null; versions: Version[]; onCompare(version: Version): void; onExit(): void;
   inspector: HTMLElement | null; toolsVisible: boolean; showTools(): void;
   onPictures?(version: Version, views: string[]): void;
   save?(data: Blob, filename: string): Promise<void>;
-  annotationActions?: AnnotationActions;
+  annotationActions?: AnnotationActions; candidateMode?: 'inline' | 'pane';
 }) {
+  const inlineCandidate = candidateMode === 'inline';
   const [main, setMain] = useState<ModelScene>();
   const [other, setOther] = useState<ModelScene>();
   const [section, setSection] = useState<(typeof sections)[number][0]>('meshes');
@@ -620,6 +621,11 @@ export default function ModelPreview({ version, versioned = true, theme, compari
   }, []);
   useEffect(() => { for (const stage of targets) stage.setTheme(theme); }, [targets, theme]);
   useEffect(() => {
+    // Leave the wheel to the chat while the preview is embedded in a message.
+    if (main) main.controls.enableZoom = !inlineCandidate;
+    if (inlineCandidate) setSettingsOpen(false);
+  }, [main, inlineCandidate]);
+  useEffect(() => {
     for (const stage of targets) stage.setNavigation(navigation);
     localStorage.setItem(modelNavigationKey, JSON.stringify(navigation));
   }, [targets, navigation]);
@@ -632,7 +638,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
     function escape(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented || settingsOpen || document.querySelector('.visual-note-dialog[open]')) return;
       const element = viewport.current;
-      if (measuring && measurement.tail !== undefined && element?.getClientRects().length) {
+      if (!inlineCandidate && measuring && measurement.tail !== undefined && element?.getClientRects().length) {
         const target = event.target;
         if (target instanceof Element && !element.contains(target)) {
           const pane = target.closest('.pane-content');
@@ -646,7 +652,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
     }
     window.addEventListener('keydown', escape, true);
     return () => window.removeEventListener('keydown', escape, true);
-  }, [settingsOpen, measuring, measurement.tail, finishMeasurement, exitWindowFullscreen]);
+  }, [settingsOpen, inlineCandidate, measuring, measurement.tail, finishMeasurement, exitWindowFullscreen]);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -853,16 +859,17 @@ export default function ModelPreview({ version, versioned = true, theme, compari
       <div className={comparing ? 'model-views model-compare' : 'model-views'} data-compare={comparing ? comparisonMode : undefined}
         style={{ '--compare-level': comparisonLevel + '%' } as CSSProperties}>
         <div className="model-pane">
-          <ModelCanvas key={version.id} version={version} versioned={versioned} theme={theme} ready={readyMain} pick={pick} measuring={measuring}
-            center={navigation.doubleClick && !measuring ? (x, y) => main?.centerOnPoint(x, y) : undefined}>
+          <ModelCanvas key={version.id} version={version} versioned={versioned} theme={theme} ready={readyMain}
+            pick={inlineCandidate ? undefined : pick} measuring={!inlineCandidate && measuring} focusable={candidateMode === 'pane'}
+            center={navigation.doubleClick && (inlineCandidate || !measuring) ? (x, y) => main?.centerOnPoint(x, y) : undefined}>
             {comparing && <span className="model-version">V{version.ordinal}</span>}
-            {main && showStats && <TopologyStats scene={main} selected={meshIndex} />}
-            {main && measuring && <ModelMeasurements scene={main} points={measurement.points} segments={measurement.segments}
+            {main && !inlineCandidate && showStats && <TopologyStats scene={main} selected={meshIndex} />}
+            {main && !inlineCandidate && measuring && <ModelMeasurements scene={main} points={measurement.points} segments={measurement.segments}
               move={moveMeasurement} remove={removeMeasurement} tail={measurement.tail} clear={finishMeasurement}
               snap={measurementSnap} onSnapChange={setMeasurementSnap} beginMove={() => { setRotating(false); main.pauseOrbit(); }}
               units={version.mime.includes('gltf') ? 'm' : '模型单位'} />}
           </ModelCanvas>
-          {main && main.clips.length > 0 && <AnimationControls key={'animation-' + version.id} scene={main} />}
+          {main && !inlineCandidate && main.clips.length > 0 && <AnimationControls key={'animation-' + version.id} scene={main} />}
         </div>
         {comparing && <div className="model-pane">
           <ModelCanvas key={comparing.id} version={comparing} theme={theme} ready={readyOther}
@@ -875,7 +882,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
           event.currentTarget.setPointerCapture(event.pointerId); moveWipe(event);
         }} onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) moveWipe(event); }}><Icon name="split" /></div>}
       </div>
-      <div className="model-viewport-actions" role="group" aria-label="视口工具">
+      {!inlineCandidate && <><div className="model-viewport-actions" role="group" aria-label="视口工具">
         <button ref={settingsButton} className="plain-icon" disabled={!main} aria-label="视图设置" title="视图设置"
           aria-expanded={settingsOpen} onClick={() => setSettingsOpen(open => !open)}><Icon name="settings" /></button>
         <button className="plain-icon" disabled={!main} aria-label="截图" title="截图" onClick={() => void snapshot()}><Icon name="camera" /></button>
@@ -903,9 +910,9 @@ export default function ModelPreview({ version, versioned = true, theme, compari
           <label className="model-check"><input type="checkbox" checked={grid} onChange={event => setGrid(event.target.checked)} />地面网格</label>
           <label className="model-check"><input type="checkbox" checked={rotating} onChange={event => setRotating(event.target.checked)} />自动旋转</label>
           <label className="model-check"><input type="checkbox" checked={showStats} onChange={event => setShowStats(event.target.checked)} />显示网格统计</label>
-          <button type="button" className="plain" onClick={() => void toggleFullscreen()}>
+          {!candidateMode && <button type="button" className="plain" onClick={() => void toggleFullscreen()}>
             <Icon name="square" />{fullscreen ? '退出全屏' : '全屏预览'}
-          </button>
+          </button>}
           <details className="disclosure model-camera-settings">
             <summary>相机操作</summary>
             <Slider label="平移灵敏度" value={navigation.pan} min={.1} max={3} step={.05} change={pan => setNavigation(current => ({ ...current, pan }))} />
@@ -954,8 +961,9 @@ export default function ModelPreview({ version, versioned = true, theme, compari
                 min={0} max={100} step={1} value={comparisonLevel} change={setComparisonLevel} />}
             </>}
           </div>}
-          {!fullscreen && <button className="plain" onClick={() => { setSettingsOpen(false); setSection('tools'); showTools(); }}><Icon name="ruler" />预览工具</button>}
+          {!candidateMode && !fullscreen && <button className="plain" onClick={() => { setSettingsOpen(false); setSection('tools'); showTools(); }}><Icon name="ruler" />预览工具</button>}
         </div>}
+      </>}
     </div>
     {main && inspector && createPortal(<div className="model-controls" aria-label="3D 查看器设置">
         <div className="model-tabs" aria-label="3D 查看器面板">{sections.map(([key, label, icon]) => <button className="plain" key={key}
@@ -975,16 +983,66 @@ export default function ModelPreview({ version, versioned = true, theme, compari
   </div>;
 }
 
-export function ModelCandidatePreviewDialog({ version, theme, close, annotationActions, notes }: {
-  version: Version; theme: Theme; close(): void; annotationActions?: AnnotationActions; notes?: VisualNote[];
+export function AgentModelPreview({ version, theme, active, expanded, expand, close, annotationActions, notes }: {
+  version: Version; theme: Theme; active: boolean; expanded: boolean; expand(): void; close(): void;
+  annotationActions?: AnnotationActions; notes?: VisualNote[];
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  return <PaneDialog dialogRef={dialog} className="model-candidate-dialog" aria-label="模型候选预览" onClose={event => {
-    if (event.target === event.currentTarget) close();
-  }}>
-    <header><strong>{version.filename}</strong><button type="button" className="plain-icon" aria-label="关闭模型预览" onClick={() => dialog.current?.close()}><Icon name="close" /></button></header>
-    <ModelPreview key={version.id} version={version} versioned={false} theme={theme} comparing={null} versions={[version]}
-      onCompare={() => {}} onExit={() => {}} inspector={null} toolsVisible={false} showTools={() => {}} annotationActions={annotationActions} />
-    <VisualNoteList actions={annotationActions} notes={notes} />
-  </PaneDialog>;
+  const card = useRef<HTMLDivElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const expandButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const [inView, setInView] = useState(false);
+  const inPane = active && expanded;
+  useEffect(() => {
+    const element = card.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const viewer = surface.current;
+    const pane = card.current?.closest<HTMLElement>('.pane-content');
+    if (!inPane || !viewer || !pane) return;
+    const position = () => {
+      const bounds = pane.getBoundingClientRect();
+      for (const key of ['top', 'left', 'width', 'height'] as const) viewer.style.setProperty(`--agent-model-${key}`, `${bounds[key]}px`);
+    };
+    position();
+    viewer.showPopover();
+    closeButton.current?.focus({ preventScroll: true });
+    const size = new ResizeObserver(position);
+    size.observe(pane);
+    const placement = new MutationObserver(position);
+    placement.observe(pane, { attributes: true, attributeFilter: ['data-side'] });
+    window.addEventListener('resize', position);
+    return () => {
+      if (viewer.matches(':popover-open')) viewer.hidePopover();
+      size.disconnect(); placement.disconnect();
+      window.removeEventListener('resize', position);
+    };
+  }, [inPane]);
+
+  function collapse() {
+    close();
+    requestAnimationFrame(() => expandButton.current?.focus({ preventScroll: true }));
+  }
+
+  return <div className="agent-model-preview" ref={card}>
+    <div className="agent-model-view" ref={surface} style={{ '--model-viewport-background': modelBackgrounds[theme] } as CSSProperties}
+      popover={inPane ? 'manual' : undefined} role={inPane ? 'dialog' : undefined} aria-label={inPane ? '模型候选预览' : undefined}
+      onKeyDown={event => {
+        if (!inPane || event.defaultPrevented || event.key !== 'Escape') return;
+        event.preventDefault(); event.stopPropagation(); collapse();
+      }}>
+      {active && (inView || inPane) && <ModelPreview version={version} versioned={false} theme={theme} comparing={null} versions={[version]}
+        onCompare={() => {}} onExit={() => {}} inspector={null} toolsVisible={false} showTools={() => {}}
+        candidateMode={inPane ? 'pane' : 'inline'} annotationActions={annotationActions} />}
+      {inPane ? <button ref={closeButton} type="button" className="plain-icon agent-model-close" aria-label="取消预览" title="取消预览 · Esc"
+        onClick={collapse}><Icon name="close" /></button> : <div className="model-viewport-actions agent-model-expand">
+        <button ref={expandButton} type="button" className="plain-icon" aria-label="全屏预览" title="全屏预览" onClick={expand}><Icon name="fullscreen" /></button>
+      </div>}
+      {inPane && <VisualNoteList actions={annotationActions} notes={notes} />}
+    </div>
+  </div>;
 }

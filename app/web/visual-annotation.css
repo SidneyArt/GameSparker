@@ -60,10 +60,6 @@
 .candidate-overlay-close { position: absolute; top: 12px; right: 12px; z-index: 3; }
 .candidate-view-stage { position: relative; }
 .candidate-view-caption { margin: 8px 14px 0; color: var(--muted); }
-.model-candidate-dialog { width: min(950px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); overflow: auto; padding: 0; border: 1px solid var(--line); border-radius: 10px; color: var(--text); background: var(--panel); }
-.model-candidate-dialog::backdrop { background: #101318ab; }
-.model-candidate-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; }
-.model-candidate-dialog > .model-preview { height: min(72dvh, 760px); }
 .video-note-actions { position: absolute; inset: 12px auto auto 12px; z-index: 2; }
 .time-media-preview .media-stage { position: relative; }
 .visual-pane-layer { position: absolute; z-index: 8; inset: 0; min-width: 0; min-height: 0; display: grid; place-items: center;
@@ -102,7 +98,6 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .visual-pane-layer[data-preview='scene'] .visual-note-dialog textarea { min-height: 50px; resize: none; }
-.visual-pane-layer .model-candidate-dialog > .model-preview { height: min(70cqh, 720px); }
 .visual-note-list { padding: 4px 10px; display: grid; gap: 3px; max-height: 120px; overflow: auto; }
 .visual-note-list > div { display: flex; gap: 4px; align-items: center; min-width: 0; }
 .visual-note-list button:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }

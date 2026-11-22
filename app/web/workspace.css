@@ -1404,21 +1404,19 @@
   position: relative; grid-area: 1 / 2 / 3 / 3; justify-self: end; margin-right: -4px; z-index: 12;
   background: linear-gradient(to right, transparent 3px, var(--line) 3px 4px, transparent 4px);
 }
-.workspace-tab-drop {
-  grid-row: 2; position: relative; z-index: 18; min-width: 0; display: grid; place-items: center;
-  border: 1px solid var(--line); background: color-mix(in srgb, var(--blue) 7%, transparent);
-}
-.workspace-tab-drop[data-split='true'] { width: min(18%, 136px); }
-.workspace-tab-drop[data-split='true'][data-side='right'] { justify-self: end; }
-.workspace-tab-drop[data-over='true'] { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 18%, transparent); }
-.workspace-tab-drop > span {
-  display: none; align-items: center; gap: 4px; padding: 5px; border-radius: 5px;
-  background: var(--panel); color: var(--text); font-size: 12px; white-space: nowrap; pointer-events: none;
-}
-.workspace-tab-drop[data-over='true'] > span { display: flex; }
 .pane-version { container-type: inline-size; }
 .pane-tabbar { align-items: center; }
 .pane-tabbar .workspace-tab-area { align-self: stretch; position: relative; }
+.split-workspace[data-tab-dragging] .workspace-tab-area, .workspace-tab-split { app-region: no-drag; }
+/* Embedded frames should not claim a workspace tab drag. */
+.split-workspace[data-tab-dragging] .pane-content iframe { pointer-events: none; }
+.workspace-tab-split {
+  display: flex; flex: none; align-items: center; gap: 4px; height: 28px; padding-inline: 6px;
+  border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); font-size: 12px; white-space: nowrap;
+}
+.workspace-tab-split[data-side='left'] { margin-inline-start: 6px; }
+.workspace-tab-split[data-over='true'] { border-color: var(--blue); background: var(--active); color: var(--text); }
+.workspace-tab-split > * { pointer-events: none; }
 .pane-tabbar .tabstrip { padding-inline-end: 3px; }
 .pane-tabbar .workspace-tab { position: relative; app-region: no-drag; }
 .workspace-tab-insertion {
@@ -1429,6 +1427,7 @@
 .split-workspace.single-pane { grid-template-columns: var(--rail-width) minmax(0, 1fr); }
 .split-workspace.single-pane > [data-side] { grid-column: 2; }
 @container (max-width: 580px) {
+  .workspace-tab-split span { display: none; }
   .pane-tabbar .workspace-tabs .search-tools { flex-basis: min(180px, 38cqi); }
   .pane-tabbar .workspace-tabs { padding-right: 3px; }
   .pane-tabbar .workspace-tab button:first-child { max-width: 105px; }

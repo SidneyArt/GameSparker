@@ -26,8 +26,9 @@ export function PaneDialog({ dialogRef, withinPreview, children, ...props }: Com
       }
     };
   }, [host, dialogRef]);
+  // Keep pointerup available to document listeners that end a drag inside the pane.
   return <><span hidden ref={anchor} />{host && createPortal(<div className="visual-pane-layer" data-preview={withinPreview ? host.dataset.annotationViewport : undefined}
-    onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+    onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
     <dialog {...props} ref={dialogRef} onKeyDown={event => {
       props.onKeyDown?.(event);
       if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(document.activeElement)) return;

@@ -12,8 +12,8 @@ import type { BrowserDocument } from './html-browser.tsx';
 import { AnnotatedHtmlBrowser, annotationFile, annotationPrompt } from './annotation-bindings.tsx';
 import { VisualNoteViewer, type AnnotationActions } from './visual-annotation.tsx';
 import type { VisualNote } from '../shared/visual-annotations.ts';
-import { WorkspaceTabDrop, WorkspaceTabs } from './workspace-tabs.tsx';
-import { addBrowserTab, addTerminalTab, closeBrowserTab, closeTerminalTab, layoutKey, moveTab, otherSide, readLayout, selectTab, sideOf, sides, splitTab, type Side } from './workspace-layout.ts';
+import { WorkspaceTabs } from './workspace-tabs.tsx';
+import { addBrowserTab, addTerminalTab, closeBrowserTab, closeTerminalTab, layoutKey, moveTab, readLayout, selectTab, sideOf, sides, splitTab, type Side } from './workspace-layout.ts';
 import type { ComposerAttachments, ComposerReference, ComposerReferenceLimits, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { InlineMediaPreview, MediaPreview } from './media-preview.tsx';
@@ -96,9 +96,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const gallery = ready ? loaded.gallery : empty;
   const [libraryError, setLibraryError] = useState('');
   const [panes, setPanes] = useState(() => readLayout(project.id));
-  const [draggedTab, setDraggedTab] = useState<string>();
+  const [draggingTab, setDraggingTab] = useState(false);
   useEffect(() => {
-    const endDrag = () => setDraggedTab(undefined);
+    const endDrag = () => setDraggingTab(false);
     document.addEventListener('dragend', endDrag);
     return () => document.removeEventListener('dragend', endDrag);
   }, []);
@@ -954,16 +954,14 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     if (side === 'left' || side === 'right') focusSide(side);
   }
   function moveWorkspaceTab(id: string, side: Side, before?: string) {
-    setDraggedTab(undefined);
+    setDraggingTab(false);
     setPanes(current => moveTab(current, id, side, before));
   }
   function splitWorkspaceTab(id: string, side: Side) {
-    setDraggedTab(undefined);
+    setDraggingTab(false);
     setPanes(current => splitTab(current, id, side));
   }
-  const dropSides = !draggedTab || compact ? [] : split ? [otherSide(sideOf(panes, draggedTab))]
-    : panes[panes.focus].ids.length > 1 ? sides : [];
-  return <div className={shellClasses} onFocusCapture={event => focusContent(event.target)}
+  return <div className={shellClasses} data-tab-dragging={draggingTab || undefined} onFocusCapture={event => focusContent(event.target)}
     onPointerDownCapture={event => focusContent(event.target)} style={{
     '--left-pane': leftWidth + 'px', '--directory-width': directorySize + 'px', '--detail-panel': detailSize + 'px',
     '--directory-rail-width': directoryRailWidth + 'px',
@@ -991,7 +989,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       </div>
     </aside>
     {sides.map(side => panes[side].ids.length > 0 && <WorkspaceTabs key={side} layout={panes} side={side} compact={compact} online={online}
-      focus={focusSide} select={activate} move={moveWorkspaceTab} split={split ? undefined : splitWorkspaceTab} onDragTab={setDraggedTab}
+      focus={focusSide} select={activate} move={moveWorkspaceTab} split={split ? undefined : splitWorkspaceTab}
+      dragging={draggingTab} onDragTab={() => setDraggingTab(true)}
       create={dest => addBrowser(undefined, dest)} close={closeWorkspaceTab}
       createTerminal={terminalBridge && editable && !trial && project.location ? createTerminal : undefined}
       search={online && side === searchSide && <SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
@@ -1001,8 +1000,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           }}
           onToggle={toggleSearchMode} onImage={changeSearchImage} onValue={changeSearchText}
           onClear={clearSearchText} />} />)}
-    {draggedTab && dropSides.map(side => <WorkspaceTabDrop key={side} side={side} split={!split} id={draggedTab}
-      onDrop={() => (split ? moveWorkspaceTab : splitWorkspaceTab)(draggedTab, side)} />)}
     {!singlePane && <PanelResize side="panes" size={leftWidth} min={240} max={maxLeft}
       commit={width => setPanes(current => ({ ...current, width }))} />}
     <aside id="agent-panel" className="pane-content assistant-panel" data-side={agentSide} hidden={!agentVisible} aria-label="Agent 对话">

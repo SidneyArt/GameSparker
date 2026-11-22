@@ -9,7 +9,7 @@ import { api, describeError, json, operationId } from './api.ts';
 import { AgentCopy } from './agent-copy.tsx';
 import { AgentMessageRail } from './agent-message-rail.tsx';
 import { AgentMetrics } from './agent-metrics.tsx';
-import { AgentModelMenu, englishLabel } from './agent-model-menu.tsx';
+import { AgentModelMenu, englishLabel, selectedExternalModel } from './agent-model-menu.tsx';
 import { notifyRun, stopBackgroundCheck, watchBackgroundRun } from './notifications.ts';
 import { Brand } from './brand.tsx';
 import { CandidatePreviewDialog } from './candidate-preview.tsx';
@@ -28,7 +28,7 @@ import { AgentProviderLogo } from './agent-provider-logo.tsx';
 import './agent-panel.css';
 
 const AgentMarkdown = lazy(() => import('./agent-markdown.tsx'));
-const ModelCandidateDialog = lazy(() => import('./model-preview.tsx').then(module => ({ default: module.ModelCandidatePreviewDialog })));
+const AgentModelPreview = lazy(() => import('./model-preview.tsx').then(module => ({ default: module.AgentModelPreview })));
 type ModelPair = { glb: Reference; blend: Reference };
 
 export interface ComposerReference extends Reference { name: string; version: Version; count: number }
@@ -238,7 +238,6 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   workspaceAction.current = onWorkspaceAction;
   const endpoint = `/projects/${project.id}`;
   const modelRun = runs.find(item => item.id === modelRunId);
-  const model = modelRun?.blenderModel;
   const noteTarget = imagePreview ? { id: imagePreview.runId, kind: 'image' } : modelRun ? { id: modelRun.id, kind: 'model' } : undefined;
   const candidateNotes = useCandidateAnnotations(noteTarget && `${endpoint}/runs/${noteTarget.id}/${noteTarget.kind}/visual-notes`,
     note => attachNote(note),setError);
@@ -298,20 +297,23 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const disabled = loading || busy || !writable || Boolean(conversation?.archived);
   const canAttach = !disabled && imageTask?.mode !== 'generate';
   const selectionDisabled = disabled || Boolean(activeId);
+  const selectedCodexId = selectedExternalModel(caps?.codex, codexModel);
   const codexModels = caps?.codex.models ?? [];
-  const codexChoice = codexModels.find(model => model.id === (codexModel ?? caps?.codex.model));
+  const codexChoice = codexModels.find(model => model.id === selectedCodexId);
   const codexEfforts = (codexChoice?.efforts ?? []).filter(concreteEffort);
   const codexTiers = [{ id: 'default', name: '标准' }, ...(codexChoice?.serviceTiers ?? []).filter(tier => tier.id !== 'default')];
   const effort = (concreteEffort(codexPreferences?.effort) ? codexPreferences?.effort : null) ?? preferredEffort(codexEfforts, codexChoice?.defaultEffort);
   const speed = codexPreferences?.serviceTier || codexTiers.find(tier => tier.id === codexChoice?.defaultServiceTier)?.id || 'default';
   const external = isAcpRunner(runner) ? caps?.acp?.[runner] : undefined;
+  const selectedAcpId = selectedExternalModel(external, acpModel);
   const acpEfforts = (external?.reasoning?.options ?? []).filter(item => concreteEffort(item.id));
   const externalEffort = (concreteEffort(acpEffort) ? acpEffort : null) ?? preferredEffort(acpEfforts.map(item => item.id), external?.reasoning?.current);
   const builtinEfforts = selectedBuiltin?.levels ?? [];
   const builtinEffort = builtinLevel ?? preferredEffort(builtinEfforts, selectedBuiltin?.defaultLevel ?? 'off');
   const permissionOptions = caps?.agentPermissions ? runnerPermissionModes(runner) : [];
-  const selection: AgentSelection = { runner, codexModel, codexPreferences, builtinModel: selectedBuiltinId ?? null, builtinLevel,
-    acpModel, acpEffort, permissionMode: caps?.agentPermissions ? permissionMode : undefined,
+  const selection: AgentSelection = { runner, codexModel: runner === 'codex' ? selectedCodexId : codexModel,
+    codexPreferences, builtinModel: selectedBuiltinId ?? null, builtinLevel,
+    acpModel: isAcpRunner(runner) ? selectedAcpId : acpModel, acpEffort, permissionMode: caps?.agentPermissions ? permissionMode : undefined,
     ...(runner === 'codex' && codexChoice && { codexPreferences: { effort, serviceTier: speed } }),
     ...(isAcpRunner(runner) && externalEffort && { acpEffort: externalEffort }),
     ...(isBuiltinRunner(runner) && builtinEffort && { builtinLevel: builtinEffort }),
@@ -516,9 +518,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     if (!conversation) return createConversation(selection);
     if (imageTask) return conversation;
     const changes: Partial<AgentSelection> = {};
+    if (runner === 'codex' && selectedCodexId !== codexModel && caps?.codex.available) changes.codexModel = selectedCodexId;
     if (runner === 'codex' && codexChoice && (effort !== (codexPreferences?.effort ?? null) || speed !== codexPreferences?.serviceTier)) {
       changes.codexPreferences = selection.codexPreferences;
     }
+    if (external?.available && selectedAcpId !== acpModel) changes.acpModel = selectedAcpId;
     if (isAcpRunner(runner) && externalEffort && externalEffort !== acpEffort) changes.acpEffort = externalEffort;
     if (isBuiltinRunner(runner) && builtinEffort && builtinEffort !== builtinLevel) changes.builtinLevel = builtinEffort;
     if (!Object.keys(changes).length) return conversation;
@@ -827,9 +831,18 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           </section>}
           {run.blenderModel && <section className="agent-game-card" aria-label="Blender 模型候选">
             <strong><Icon name="box" />{run.blenderModel.filename}</strong>
-            <div className="row"><button type="button" onClick={() => setModelRunId(run.id)}>预览与批注</button>
+            <Suspense fallback={<div className="agent-model-preview agent-model-pending" role="status">正在读取 3D 模型…</div>}>
+              <AgentModelPreview active={!hidden} expanded={run === modelRun} theme={theme}
+                expand={() => setModelRunId(run.id)} close={() => setModelRunId(undefined)}
+                notes={run === modelRun ? candidateNotes?.notes : undefined}
+                annotationActions={run === modelRun && writable && !conversation?.archived ? candidateNotes : undefined}
+                version={{ id: run.id, ordinal: 1, baseId: null, state: 'draft', filename: run.blenderModel.filename, mime: 'model/gltf-binary',
+                  width: 0, height: 0, alpha: false, bytes: run.blenderModel.bytes, sha256: run.blenderModel.sha256,
+                  author: 'Blender', note: '', createdAt: run.createdAt, fileUrl: `/api${endpoint}/runs/${run.id}/blender-model/glb` }} />
+            </Suspense>
+            {(run.blenderModel.saved || writable) && <div className="row">
               {run.blenderModel.saved ? <button type="button" onClick={() => onInspect(run.blenderModel!.saved!.glb)}>查看已保存模型</button>
-                : writable && <button type="button" onClick={() => setSaveModelName({ id: run.id,name: run.blenderModel!.filename.replace(/\.glb$/i,'') })}>保存到工程</button>}</div>
+                : <button type="button" onClick={() => setSaveModelName({ id: run.id, name: run.blenderModel!.filename.replace(/\.glb$/i, '') })}>保存到工程</button>}</div>}
             {saveModelName?.id === run.id && <form onSubmit={event => { event.preventDefault(); void saveBlender(run,saveModelName.name); }}>
               <label className="field">模型文件名<input autoFocus value={saveModelName.name} maxLength={96}
                 onChange={event => setSaveModelName({ id: run.id,name: event.target.value })} /></label>
@@ -1005,11 +1018,6 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       setDraft(current => [current,'Blender 工程文件：' + JSON.stringify(path)].filter(Boolean).join('\n'));
       setPickingModel(false); requestAnimationFrame(() => composerInput.current?.focus());
     }} />}
-    {!hidden && model && modelRun && <Suspense fallback={<small role="status">正在打开 3D 预览…</small>}><ModelCandidateDialog theme={theme}
-      close={() => setModelRunId(undefined)} notes={candidateNotes?.notes} annotationActions={writable && !conversation?.archived ? candidateNotes : undefined}
-      version={{ id: modelRun.id, ordinal: 1,baseId: null,state: 'draft',filename: model.filename,mime: 'model/gltf-binary',
-        width: 0,height: 0,alpha: false,bytes: model.bytes,sha256: model.sha256,author: 'Blender',note: '',createdAt: modelRun.createdAt,
-        fileUrl: `/api${endpoint}/runs/${modelRun.id}/blender-model/glb` }} /></Suspense>}
     {!hidden && imagePreview && <CandidatePreviewDialog preview={imagePreview} close={() => setImagePreview(undefined)}
       notes={candidateNotes?.notes} annotationActions={writable && !conversation?.archived ? candidateNotes : undefined}
       attach={writable && !conversation?.archived ? annotations => {
