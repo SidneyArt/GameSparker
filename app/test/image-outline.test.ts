@@ -42,3 +42,21 @@ test('ignores hidden RGB values in fully transparent pixels', () => {
   const result = expandImageOutline({ width: 1, height: 1, data: new Uint8ClampedArray([200, 100, 50, 0]) }, { color: '#ffffff', width: 1 });
   assert.deepEqual(result.data, new Uint8ClampedArray(3 * 3 * 4));
 });
+
+test('shifted outlines paint on both sides and pad by the remaining outward width', () => {
+  const original = [52, 90, 167, 255], ink = [245, 192, 32, 255];
+  const source = { width: 5, height: 5, data: new Uint8ClampedArray(Array.from({ length: 25 }, () => original).flat()) };
+  const result = expandImageOutline(source, { color: '#f5c020', width: 2, inwardOffset: 1, solidColor: true });
+  assert.deepEqual([result.width, result.height], [7, 7]);
+  const row = 3 * result.width * 4;
+  assert.deepEqual(Array.from(result.data.subarray(row, row + result.width * 4)), [ink, ink, original, original, original, ink, ink].flat());
+});
+
+test('an offset greater than the outline width positions the stroke fully inside the canvas', () => {
+  const original = [52, 90, 167, 255], ink = [245, 192, 32, 255];
+  const source = { width: 5, height: 5, data: new Uint8ClampedArray(Array.from({ length: 25 }, () => original).flat()) };
+  const result = expandImageOutline(source, { color: '#f5c020', width: 1, inwardOffset: 2 });
+  assert.deepEqual([result.width, result.height], [5, 5]);
+  const row = 2 * result.width * 4;
+  assert.deepEqual(Array.from(result.data.subarray(row, row + result.width * 4)), [original, ink, original, ink, original].flat());
+});

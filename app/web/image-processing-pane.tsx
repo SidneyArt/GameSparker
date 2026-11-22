@@ -181,6 +181,7 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
   const [sizeDraft, setSizeDraft] = useState<string>();
   const [outlineColor, setOutlineColor] = useState('#ffffff');
   const [solidOutlineColor, setSolidOutlineColor] = useState(false);
+  const [inwardOffsetInput, setInwardOffsetInput] = useState('0');
   const [compareMode, setCompareMode] = useState<'split' | 'wipe'>('split');
   const [divider, setDivider] = useState(50);
   const [algorithm, setAlgorithm] = useState(lastAlgorithm);
@@ -192,10 +193,11 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
   const [saved, setSaved] = useState<Partial<Record<SaveAction, SaveAttempt>>>({});
   const [saveError, setSaveError] = useState<{ action: SaveAction; attempt: SaveAttempt; message: string }>();
   const image = loaded?.url === url ? loaded : undefined;
+  const inwardOffset = Math.max(0, Math.min(maxOutlineWidth, Math.round(Number(inwardOffsetInput))));
   const conversion = useMemo<ImageConversion>(() => outline
-    ? { tool: 'outline', options: { width: size, color: outlineColor, solidColor: solidOutlineColor } }
+    ? { tool: 'outline', options: { width: size, color: outlineColor, solidColor: solidOutlineColor, inwardOffset } }
     : { tool: 'pixel-art', options: { pixelSize: size, palette, dither, algorithm } },
-  [outline, size, outlineColor, solidOutlineColor, algorithm, palette, dither]);
+  [outline, size, outlineColor, solidOutlineColor, inwardOffset, algorithm, palette, dither]);
   const settings = JSON.stringify(conversion);
   const preview = converted?.image === image ? converted?.result : undefined;
   const result = converted?.settings === settings ? preview : undefined;
@@ -362,10 +364,24 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
           </span>
         </div>
         <div className="pixel-art-color-options">
-          {outline ? <label className="pixel-art-toggle" title={uiText('描边范围内的半透明边缘也会填成所选颜色。')}>
-            <input type="checkbox" checked={solidOutlineColor} disabled={Boolean(saving)} onChange={event => setSolidOutlineColor(event.currentTarget.checked)} />
-            {uiText('纯色描边')}
-          </label> : <><label className="pixel-art-palette">{uiText("色板")}<select aria-label={uiText("色板")} value={palette} disabled={Boolean(saving)} onChange={event =>
+          {outline ? <>
+            <label title={uiText('将整条描边向图像内移动。')}>{uiText('向内偏移')}
+              <span className="pixel-art-block-value">
+                <input type="number" inputMode="numeric" aria-label={uiText('向内偏移（像素）')} min={0} max={maxOutlineWidth} step={1}
+                  value={inwardOffsetInput} disabled={Boolean(saving)} onChange={event => setInwardOffsetInput(event.currentTarget.value)}
+                  onBlur={() => setInwardOffsetInput(String(inwardOffset))} onKeyDown={event => {
+                    if (event.key !== 'Enter') return;
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  }} />
+                <span aria-hidden="true">px</span>
+              </span>
+            </label>
+            <label className="pixel-art-toggle" title={uiText('描边范围内的半透明边缘也会填成所选颜色。')}>
+              <input type="checkbox" checked={solidOutlineColor} disabled={Boolean(saving)} onChange={event => setSolidOutlineColor(event.currentTarget.checked)} />
+              {uiText('纯色描边')}
+            </label>
+          </> : <><label className="pixel-art-palette">{uiText("色板")}<select aria-label={uiText("色板")} value={palette} disabled={Boolean(saving)} onChange={event =>
             setPalette(event.target.value === 'original' ? 'original' : Number(event.target.value) as PixelArtPalette)}>
             {paletteSizes.map(count => <option key={count} value={count}>{uiText("自动 ·") + " "}{count}{" " + uiText("色")}</option>)}
             <option value="original">{uiText("保留颜色")}</option>

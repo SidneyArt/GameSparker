@@ -2,11 +2,15 @@ import type { ImageOutlineOptions, ImagePixels, ProcessedImage } from './image-p
 
 export const maxOutlineWidth = 128;
 
-export function expandImageOutline(source: ImagePixels, { width: radius, color, solidColor = false }: ImageOutlineOptions): ProcessedImage {
-  if (!Number.isSafeInteger(radius) || radius < 1 || radius > maxOutlineWidth || !/^#[\da-f]{6}$/i.test(color)) {
+export function expandImageOutline(source: ImagePixels, {
+  width: strokeWidth, color, solidColor = false, inwardOffset = 0,
+}: ImageOutlineOptions): ProcessedImage {
+  if (!Number.isSafeInteger(strokeWidth) || strokeWidth < 1 || strokeWidth > maxOutlineWidth ||
+      !Number.isSafeInteger(inwardOffset) || inwardOffset < 0 || inwardOffset > maxOutlineWidth || !/^#[\da-f]{6}$/i.test(color)) {
     throw new RangeError('Invalid outline settings');
   }
-  const width = source.width + radius * 2, height = source.height + radius * 2;
+  const padding = Math.max(0, strokeWidth - inwardOffset);
+  const width = source.width + padding * 2, height = source.height + padding * 2;
   const pixels = source.data;
   const data = new Uint8ClampedArray(width * height * 4);
   let peakAlpha = 0;
@@ -15,7 +19,7 @@ export function expandImageOutline(source: ImagePixels, { width: radius, color, 
       const original = (row * source.width + x) * 4;
       const alpha = pixels[original + 3];
       if (alpha === 0) continue;
-      const offset = ((row + radius) * width + x + radius) * 4;
+      const offset = ((row + padding) * width + x + padding) * 4;
       data[offset] = pixels[original];
       data[offset + 1] = pixels[original + 1];
       data[offset + 2] = pixels[original + 2];
@@ -27,38 +31,66 @@ export function expandImageOutline(source: ImagePixels, { width: radius, color, 
   // Ignore near-transparent background noise while allowing translucent artwork to define a contour.
   const silhouetteAlpha = Math.max(8, Math.ceil(peakAlpha / 2));
   const rgb = [1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16));
-  const nearest = new Int32Array(width * source.height);
+  const covered = (x: number, y: number) => x >= 0 && x < source.width && y >= 0 && y < source.height &&
+    pixels[(y * source.width + x) * 4 + 3] >= silhouetteAlpha;
 
-  // Find the closest covered pixel in each source row. Ignore candidates outside the stroke radius.
-  for (let row = 0; row < source.height; row++) {
+  if (padding > 0) {
+    visitStroke(width, height, 0, padding, (x, y) => covered(x - padding, y - padding), (x, y) => {
+      const offset = (y * width + x) * 4;
+      const alpha = solidColor ? 0 : data[offset + 3] / 255;
+      data[offset] = rgb[0] + (data[offset] - rgb[0]) * alpha;
+      data[offset + 1] = rgb[1] + (data[offset + 1] - rgb[1]) * alpha;
+      data[offset + 2] = rgb[2] + (data[offset + 2] - rgb[2]) * alpha;
+      data[offset + 3] = 255;
+    });
+  }
+  if (inwardOffset > 0) {
+    const innerStart = Math.max(0, inwardOffset - strokeWidth);
+    // A transparent border makes edge pixels reachable even if the source fills the canvas.
+    visitStroke(source.width + 2, source.height + 2, innerStart, inwardOffset, (x, y) => !covered(x - 1, y - 1), (x, y) => {
+      const offset = ((y - 1 + padding) * width + x - 1 + padding) * 4;
+      data.set(rgb, offset);
+      if (solidColor) data[offset + 3] = 255;
+    });
+  }
+  return { width, height, data };
+}
+
+function visitStroke(width: number, height: number, start: number, radius: number,
+  isSeed: (x: number, y: number) => boolean, paint: (x: number, y: number) => void) {
+  // Store horizontal distances in pixels, capped one pixel beyond the supported radius.
+  const nearest = new Uint8Array(width * height);
+  const outside = radius + 1;
+  for (let row = 0; row < height; row++) {
     const rowStart = row * width;
-    let column = -Infinity;
+    let distance = outside;
     for (let x = 0; x < width; x++) {
-      const sourceX = x - radius;
-      if (sourceX >= 0 && sourceX < source.width && pixels[(row * source.width + sourceX) * 4 + 3] >= silhouetteAlpha) column = x;
-      nearest[rowStart + x] = x - column <= radius ? column : -1;
+      if (isSeed(x, row)) distance = 0;
+      else if (distance < outside) distance++;
+      nearest[rowStart + x] = distance;
     }
-    column = Infinity;
+    distance = outside;
     for (let x = width - 1; x >= 0; x--) {
-      if (nearest[rowStart + x] === x) column = x;
-      const left = nearest[rowStart + x];
-      if (column - x <= radius && (left < 0 || column - x < x - left)) nearest[rowStart + x] = column;
+      if (nearest[rowStart + x] === 0) distance = 0;
+      else if (distance < outside) distance++;
+      if (distance < nearest[rowStart + x]) nearest[rowStart + x] = distance;
     }
   }
 
   // On each column, each row contributes a squared-distance parabola. Keep the rows on the lower envelope.
-  const rows = new Int32Array(source.height);
-  const boundaries = new Float64Array(source.height);
+  const rows = new Int32Array(height);
+  const boundaries = new Float64Array(height);
+  const minSquared = start ** 2, maxSquared = radius ** 2;
   for (let x = 0; x < width; x++) {
     let count = 0;
-    for (let row = 0; row < source.height; row++) {
-      const column = nearest[row * width + x];
-      if (column < 0) continue;
+    for (let row = 0; row < height; row++) {
+      const horizontal = nearest[row * width + x];
+      if (horizontal > radius) continue;
       let boundary = -Infinity;
       while (count > 0) {
         const previous = rows[count - 1];
-        const previousColumn = nearest[previous * width + x];
-        boundary = (row ** 2 + (x - column) ** 2 - previous ** 2 - (x - previousColumn) ** 2) / (2 * (row - previous));
+        const previousHorizontal = nearest[previous * width + x];
+        boundary = (row ** 2 + horizontal ** 2 - previous ** 2 - previousHorizontal ** 2) / (2 * (row - previous));
         if (boundary > boundaries[count - 1]) break;
         count--;
       }
@@ -69,20 +101,10 @@ export function expandImageOutline(source: ImagePixels, { width: radius, color, 
     if (!count) continue;
     let closest = 0;
     for (let y = 0; y < height; y++) {
-      const sourceY = y - radius;
-      while (closest + 1 < count && boundaries[closest + 1] <= sourceY) closest++;
+      while (closest + 1 < count && boundaries[closest + 1] <= y) closest++;
       const row = rows[closest];
-      const column = nearest[row * width + x];
-      const distance = (sourceY - row) ** 2 + (x - column) ** 2;
-      if (distance === 0 || distance > radius ** 2) continue;
-      const offset = (y * width + x) * 4;
-      // In solid color mode, ignore source alpha within the stroke so each pixel uses the exact selected color.
-      const alpha = solidColor ? 0 : data[offset + 3] / 255;
-      data[offset] = rgb[0] + (data[offset] - rgb[0]) * alpha;
-      data[offset + 1] = rgb[1] + (data[offset + 1] - rgb[1]) * alpha;
-      data[offset + 2] = rgb[2] + (data[offset + 2] - rgb[2]) * alpha;
-      data[offset + 3] = 255;
+      const distance = (y - row) ** 2 + nearest[row * width + x] ** 2;
+      if (distance > minSquared && distance <= maxSquared) paint(x, y);
     }
   }
-  return { width, height, data };
 }
