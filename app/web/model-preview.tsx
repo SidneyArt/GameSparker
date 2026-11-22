@@ -13,7 +13,7 @@ import { ModelPassPicker } from './model-pass-picker.tsx';
 import { ModelOrientation } from './model-orientation.tsx';
 import { downloadModelFile, ModelInspectionTools, ModelMeasurements } from './model-inspection-tools.tsx';
 import { breakdownTilt, channelBoundary, defaultModelFov, defaultModelNavigation, loadModel, modelBackgrounds, ModelScene, passes } from './model-scene.ts';
-import type { MaterialSlot, ModelMesh, ModelNavigation, ModelPass, ModelProjection, Surface } from './model-scene.ts';
+import type { MaterialSlot, MeasurementSnap, ModelMesh, ModelNavigation, ModelPass, ModelProjection, Surface } from './model-scene.ts';
 import { desktop } from './desktop.ts';
 import type { Theme } from './desktop.ts';
 
@@ -25,6 +25,8 @@ const views = {
 const sections = [['meshes', '网格', 'box'],
   ['materials', '材质', 'layers'], ['lighting', '灯光', 'sun'], ['tools', '工具', 'ruler']] as const;
 const defaultBreakdown: ModelPass[] = ['base', 'normal', 'metalness', 'roughness', 'wireframe'];
+type Measurement = { points: ReadonlyMap<number, Vector3>; segments: (readonly [number, number])[]; nextId: number };
+const emptyMeasurement = (): Measurement => ({ points: new Map(), segments: [], nextId: 0 });
 const backgrounds = [['theme', '跟随主题'], ['#313641', '蓝灰'], ['#6a6c74', '中灰'], ['#f1f0ed', '浅灰'], ['#191b1e', '炭黑']] as const;
 const hdriPresets = [
   ['studio_small_03', '摄影棚'],
@@ -580,7 +582,8 @@ export default function ModelPreview({ version, versioned = true, theme, compari
   const [rotating, setRotating] = useState(false);
   const [doubleSided, setDoubleSided] = useState(false);
   const [measuring, setMeasuring] = useState(false);
-  const [measurement, setMeasurement] = useState<Vector3[]>([]);
+  const [measurement, setMeasurement] = useState(emptyMeasurement);
+  const [measurementSnap, setMeasurementSnap] = useState<MeasurementSnap>('face');
   const [reflections, setReflections] = useState(false);
   const [synchronized, setSynchronized] = useState(true);
   const [comparisonMode, setComparisonMode] = useState<'split' | 'overlay' | 'wipe'>('split');
@@ -588,7 +591,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
   const [error, setError] = useState('');
   const [edited, setEdited] = useState(false);
   const [saving, setSaving] = useState(false);
-  const readyMain = useCallback((scene?: ModelScene) => setMain(scene), []);
+  const readyMain = useCallback((scene?: ModelScene) => { setMain(scene); setMeasurement(emptyMeasurement()); }, []);
   const readyOther = useCallback((scene?: ModelScene) => setOther(scene), []);
   const sentPictures = useRef(new Set<string>());
   const targets = useMemo(() => [main, other].filter((scene): scene is ModelScene => Boolean(scene)), [main, other]);
@@ -706,13 +709,32 @@ export default function ModelPreview({ version, versioned = true, theme, compari
   function pick(x: number, y: number) {
     if (!main) return;
     if (measuring) {
-      const point = main.measurePoint(x, y);
-      if (point) setMeasurement(previous => previous.length === 1 ? [previous[0], point] : [point]);
+      const point = main.measurePoint(x, y, measurementSnap);
+      if (point) setMeasurement(previous => {
+        const from = previous.segments.at(-1)?.[1] ?? previous.points.keys().next().value;
+        if (from !== undefined && previous.points.get(from)?.equals(point)) return previous;
+        const id = previous.nextId;
+        return { points: new Map(previous.points).set(id, point), nextId: id + 1,
+          segments: from === undefined ? previous.segments : [...previous.segments, [from, id]] };
+      });
       return;
     }
     if (!toolsVisible || section !== 'meshes') return;
     const mesh = main.pick(x, y);
     if (mesh) selectMesh(main.meshes.findIndex(item => item === mesh));
+  }
+  function moveMeasurement(id: number, point: Vector3) {
+    setMeasurement(previous => previous.points.has(id)
+      ? { ...previous, points: new Map(previous.points).set(id, point) } : previous);
+  }
+  function removeMeasurement(id: number) {
+    setMeasurement(previous => {
+      const segments = previous.segments.filter(([, end]) => end !== id);
+      if (segments.length === previous.segments.length) return previous;
+      const kept = new Set(segments.flat());
+      const points = new Map([...previous.points].filter(([key]) => kept.has(key)));
+      return { ...previous, segments, points };
+    });
   }
   function moveWipe(event: PointerEvent<HTMLDivElement>) {
     const bounds = event.currentTarget.parentElement!.getBoundingClientRect();
@@ -739,24 +761,8 @@ export default function ModelPreview({ version, versioned = true, theme, compari
       const pane = visible.parentElement!;
       ctx.save();
       ctx.scale(image.width / bounds.width, image.height / bounds.height);
-      const measure = pane.querySelector<SVGSVGElement>('.model-measure-lines');
-      if (measure && measure.getAttribute('visibility') !== 'hidden') {
-        const line = measure.querySelector('line')!;
-        const coord = (node: Element, name: string) => Number(node.getAttribute(name));
-        if (line.getAttribute('visibility') !== 'hidden') {
-          const style = getComputedStyle(line);
-          ctx.strokeStyle = style.stroke; ctx.lineWidth = parseFloat(style.strokeWidth);
-          ctx.beginPath(); ctx.moveTo(coord(line, 'x1'), coord(line, 'y1')); ctx.lineTo(coord(line, 'x2'), coord(line, 'y2')); ctx.stroke();
-        }
-        for (const dot of measure.querySelectorAll('circle')) {
-          const style = getComputedStyle(dot);
-          ctx.beginPath(); ctx.arc(coord(dot, 'cx'), coord(dot, 'cy'), coord(dot, 'r'), 0, Math.PI * 2);
-          ctx.fillStyle = style.fill; ctx.fill();
-          ctx.strokeStyle = style.stroke; ctx.lineWidth = parseFloat(style.strokeWidth); ctx.stroke();
-        }
-      }
       ctx.translate(-bounds.x, -bounds.y);
-      for (const selector of ['.model-version', '.model-measure-result', '.model-topology']) {
+      for (const selector of ['.model-version', '.model-topology']) {
         const badge = pane.querySelector<HTMLElement>(selector);
         if (!badge) continue;
         const box = badge.getBoundingClientRect(), style = getComputedStyle(badge);
@@ -822,7 +828,9 @@ export default function ModelPreview({ version, versioned = true, theme, compari
             center={navigation.doubleClick && !measuring ? (x, y) => main?.centerOnPoint(x, y) : undefined}>
             {comparing && <span className="model-version">V{version.ordinal}</span>}
             {main && showStats && <TopologyStats scene={main} selected={meshIndex} />}
-            {main && measuring && <ModelMeasurements scene={main} points={measurement} clear={() => setMeasurement([])}
+            {main && measuring && <ModelMeasurements scene={main} points={measurement.points} segments={measurement.segments}
+              move={moveMeasurement} remove={removeMeasurement} clear={() => setMeasurement(emptyMeasurement())}
+              snap={measurementSnap} onSnapChange={setMeasurementSnap} beginMove={() => { setRotating(false); main.pauseOrbit(); }}
               units={version.mime.includes('gltf') ? 'm' : '模型单位'} />}
           </ModelCanvas>
           {main && main.clips.length > 0 && <AnimationControls key={'animation-' + version.id} scene={main} />}
@@ -925,7 +933,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
           aria-pressed={section === key} onClick={() => setSection(key)}><Icon name={icon} />{label}</button>)}</div>
         <div className="model-settings" hidden={section !== 'meshes'}><MeshControls key={version.id} scene={main} index={meshIndex} select={selectMesh}
           showMaterial={index => { setMaterialIndex(index); setSection('materials'); }}
-          rotateModel={axis => { main.rotateModel(axis); setMeasurement([]); }}
+          rotateModel={axis => { main.rotateModel(axis); setMeasurement(emptyMeasurement()); }}
           highlight={highlightSelection} setHighlight={value => { setHighlightSelection(value); if (!value) main.highlightMesh(); }}
           active={section === 'meshes' && toolsVisible} /></div>
         <div className="model-settings" hidden={section !== 'materials'}><MaterialControls key={version.id} scene={main} theme={theme} index={materialIndex} select={setMaterialIndex}

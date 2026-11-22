@@ -119,36 +119,23 @@ export function ModelOrientation({ scene, stopRotation, resetCamera }: {
     return () => controls.removeEventListener('change', project);
   }, [controls]);
 
-  function pauseOrbit() {
-    controls.autoRotate = false;
-    stopRotation();
-    const damping = controls.enableDamping;
-    controls.enableDamping = false;
-    controls.update();
-    controls.enableDamping = damping;
-  }
-
   function aim(offset: Vector3) {
     scene.camera.position.copy(controls.target).add(offset);
     controls.update();
   }
 
-  function snap(direction: Vector3) {
-    pauseOrbit();
-    const distance = scene.camera.position.distanceTo(controls.target);
-    const orbit = new Spherical().setFromVector3(direction);
-    if (direction.x === 0 && direction.z === 0) orbit.theta = controls.getAzimuthalAngle();
-    orbit.radius = distance;
-    aim(new Vector3().setFromSpherical(orbit.makeSafe()));
+  function align(direction: Vector3) {
+    stopRotation();
+    scene.orientCamera(direction);
   }
 
   function targetEvents(direction: Vector3) {
     return {
-      onClick: (event: React.MouseEvent<SVGGElement>) => { if (!event.detail || !suppressClick.current) snap(direction); },
+      onClick: (event: React.MouseEvent<SVGGElement>) => { if (!event.detail || !suppressClick.current) align(direction); },
       onKeyDown: (event: React.KeyboardEvent<SVGGElement>) => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
-        snap(direction);
+        align(direction);
       },
     };
   }
@@ -162,7 +149,8 @@ export function ModelOrientation({ scene, stopRotation, resetCamera }: {
       const target = event.target as SVGElement;
       const owner = target.closest('.model-cube-target, .model-ring');
       if (!owner) return;
-      pauseOrbit();
+      stopRotation();
+      scene.pauseOrbit();
       suppressClick.current = false;
       const orbit = new Spherical().setFromVector3(scene.camera.position.clone().sub(controls.target));
       gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, orbit, ring: owner.classList.contains('model-ring'), moved: false };
