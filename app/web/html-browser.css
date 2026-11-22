@@ -33,13 +33,14 @@
 .html-browser-tools .tool-menu small { margin-inline-start: auto; flex: none; }
 .html-browser-tools .tool-menu > .browser-device-fit { margin-block-end: 2px; }
 .html-browser-tools .tool-menu > .browser-device-fit[aria-pressed='true'] { color: var(--blue); background: var(--active); }
-.browser-phone-frame-option {
+.browser-device-option-toggle {
   display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 4px 7px;
   color: var(--text); border-radius: 5px; cursor: pointer;
 }
-.browser-phone-frame-option:is(:hover, :focus-within) { background: var(--raised); }
-.browser-phone-frame-option > .icon { width: 14px; height: 14px; flex: none; }
-.workspace .browser-phone-frame-option > input { margin: 0 0 0 auto; cursor: pointer; }
+.browser-device-option-toggle:not(:has(input:disabled)):is(:hover, :focus-within) { background: var(--raised); }
+.browser-device-option-toggle:has(input:disabled) { color: var(--muted); cursor: default; }
+.browser-device-option-toggle > .icon { width: 14px; height: 14px; flex: none; }
+.workspace .browser-device-option-toggle > input { margin: 0 0 0 auto; cursor: inherit; }
 .html-browser-tools .tool-menu:popover-open:has(> .browser-device-presets) {
   display: flex; flex-direction: column; max-height: min(420px, calc(100dvh - 16px));
 }
@@ -108,56 +109,10 @@
 .browser-viewport[data-device='true'] { place-items: center; }
 .browser-preview-frame { display: grid; min-width: 0; min-height: 0; }
 .browser-preview-frame[data-phone-frame] {
-  position: relative; padding: var(--phone-head) var(--phone-bezel) var(--phone-bezel);
+  padding: var(--phone-bezel);
   border-radius: calc(2.4 * var(--phone-bezel));
   background: linear-gradient(145deg, #555d69, #22262e 38%, #171b22 68%, #4a515d);
   box-shadow: inset 0 0 0 1px #adb5c06b, inset 0 0 0 3px #11131985, 0 5px 11px #0005;
-}
-.browser-preview-frame[data-phone-frame='landscape'] {
-  padding: var(--phone-bezel) var(--phone-bezel) var(--phone-bezel) var(--phone-head);
-}
-.browser-phone-screen-edge {
-  position: absolute; top: var(--phone-bezel); left: var(--phone-bezel);
-  width: var(--phone-camera-span); height: calc(var(--phone-head) - var(--phone-bezel));
-  background: linear-gradient(180deg, #303742, #252b35); box-shadow: 0 -1px 0 #0a0c12;
-  border-radius: calc(1.15 * var(--phone-bezel)) calc(1.15 * var(--phone-bezel)) 0 0;
-  pointer-events: none;
-}
-.browser-preview-frame[data-phone-frame='landscape'] .browser-phone-screen-edge {
-  transform-origin: top left; transform: translateY(var(--phone-camera-span)) rotate(-90deg);
-}
-.browser-phone-screen-edge::before {
-  content: ''; position: absolute; top: 50%; left: var(--phone-camera-position); translate: -50% -50%;
-  border-radius: 999px; background: #080b10; box-shadow: inset 0 0 0 1px #05070a;
-}
-.browser-phone-screen-edge[data-cutout='notch']::before {
-  top: 0; translate: -50% 0; width: 38%; height: calc(2.05 * var(--phone-bezel));
-  border-radius: 0 0 calc(1.15 * var(--phone-bezel)) calc(1.15 * var(--phone-bezel));
-  background: radial-gradient(circle closest-side at 76% 48%, #34475e 10%, #182536 35%, #080b10 75%);
-}
-.browser-phone-screen-edge[data-cutout='island']::before {
-  width: min(34%, calc(11.6 * var(--phone-bezel))); height: calc(2.15 * var(--phone-bezel));
-  background: radial-gradient(circle closest-side at 85% 50%, #35465e 10%, #182333 35%, #080b10 75%);
-}
-.browser-phone-screen-edge[data-cutout='compact-island']::before {
-  width: min(27%, calc(8.3 * var(--phone-bezel))); height: calc(1.85 * var(--phone-bezel));
-  background: radial-gradient(circle closest-side at 80% 50%, #35465e 10%, #182333 35%, #080b10 75%);
-}
-.browser-phone-screen-edge[data-cutout='punch-hole']::before {
-  width: calc(1.18 * var(--phone-bezel)); aspect-ratio: 1;
-  background: radial-gradient(circle, #445b76 8%, #1f2e42 34%, #080b10 67%);
-}
-.browser-phone-screen-edge[data-cutout='triple-hole']::before {
-  --phone-lens: #445b76 8%, #1f2e42 31%, #080b10 92%, transparent 100%;
-  width: calc(6 * var(--phone-bezel)); height: calc(1.4 * var(--phone-bezel)); box-shadow: none;
-  background: radial-gradient(circle closest-side at 14% 50%, var(--phone-lens)),
-    radial-gradient(circle closest-side at center, var(--phone-lens)),
-    radial-gradient(circle closest-side at 86% 50%, var(--phone-lens));
-}
-.browser-phone-screen-edge[data-cutout='waterdrop']::before {
-  top: 0; translate: -50% 0; width: calc(2.5 * var(--phone-bezel)); height: calc(1.36 * var(--phone-bezel));
-  border-radius: 0 0 50% 50% / 0 0 100% 100%;
-  background: radial-gradient(circle closest-side at 50% 40%, #445b76 8%, #1f2e42 34%, #080b10 75%);
 }
 .browser-surface {
   position: relative; min-width: 0; min-height: 0; overflow: hidden;

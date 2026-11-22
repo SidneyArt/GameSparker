@@ -1,5 +1,5 @@
 import type { AgentNotificationTarget, AgentPermissionMode, Capabilities, LibraryEntryChange, ProjectHost, ProjectLocation, Reference, Runner } from '../shared/contracts.ts';
-import type { BrowserAnswer, BrowserCommand, BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
+import type { BrowserAnswer, BrowserCommand, BrowserDocument, BrowserSize, BrowserSurface, BrowserTarget } from '../shared/browser-control.ts';
 export type { BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
 
 export type Theme = 'light' | 'dark';
@@ -15,10 +15,11 @@ export interface BrowserCapture extends BrowserSize {
 export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'cancel-pick' | 'devtools' | 'external';
 type BrowserEvent = { id: string } & ({ type: 'state'; state: BrowserState } | { type: 'open'; url: string } | { type: 'focus' } | { type: 'activate' });
 export interface DesktopBrowser {
+  supportsDisplayCutout?: true;
   navigate(id: string, target: BrowserTarget, agent?: boolean): Promise<void>;
   reloadDocument?(id: string, currentPreviewUrl: string, document: BrowserDocument): Promise<void>;
   control?(id: string, command: BrowserCommand): Promise<BrowserAnswer>;
-  surface(id: string, surface: { bounds: BrowserSize & { x: number; y: number }; device?: BrowserSize } | null): Promise<void>;
+  surface(id: string, surface: BrowserSurface | null): Promise<void>;
   close(id: string): Promise<void>;
   action(id: string, action: BrowserAction): Promise<void>;
   fullscreen?(id: string): Promise<void>;

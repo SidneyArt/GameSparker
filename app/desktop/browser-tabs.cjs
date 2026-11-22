@@ -3,6 +3,7 @@ const { writeFile } = require('node:fs/promises');
 const { setTimeout: wait } = require('node:timers/promises');
 const { pickElement } = require('./browser-picker.cjs');
 const { controlPage } = require('./browser-control.cjs');
+const { displayCutout, paintDisplayCutout } = require('./browser-display-cutout.cjs');
 
 const previewScheme = 'gamesparker-preview';
 const idPattern = '[\\da-f]{8}(?:-[\\da-f]{4}){3}-[\\da-f]{12}';
@@ -90,6 +91,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     contents.on('focus', () => { if (page.visible) send(id, { type: 'activate' }); });
     contents.on('dom-ready', () => {
       if (page.device) emulateDevice(page, page.view.getBounds(), page.device);
+      if (page.cutout) paintDisplayCutout(contents, page.cutout);
     });
     const allowPage = url => Boolean(browserUrl(url) || page.previewUrls.has(url.split('#', 1)[0]));
     const limit = event => { if (event.isMainFrame !== false && !allowPage(event.url)) event.preventDefault(); };
@@ -205,6 +207,11 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
       else if (page.device) page.contents.disableDeviceEmulation();
       page.device = size;
       page.layout = next;
+    }
+    const cutout = size ? displayCutout(surface.cutout) : undefined;
+    if (JSON.stringify(cutout) !== JSON.stringify(page.cutout)) {
+      page.cutout = cutout;
+      paintDisplayCutout(page.contents, cutout);
     }
     page.visible = true;
     page.view.setVisible(true);

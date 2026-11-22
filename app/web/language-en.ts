@@ -1,5 +1,7 @@
 export const english: Readonly<Record<string, string>> = {
   '显示手机外框': 'Show phone frame',
+  '显示刘海、灵动岛和打孔': 'Show screen cutouts',
+  '请更新 Windows 客户端以显示屏幕开孔': 'Update the Windows app to show screen cutouts',
   " - 副本": " - A copy.",
   " · {0} 步": " · {0} steps",
   " · 当前项目（筛选之外）": " • Current projects (other than screening)",

@@ -1,7 +1,7 @@
-import type { BrowserSize } from '../shared/browser-control.ts';
+import type { BrowserDisplayCutout, BrowserSize } from '../shared/browser-control.ts';
 
 interface PhoneFrameProfile {
-  cutout: 'notch' | 'island' | 'compact-island' | 'punch-hole' | 'triple-hole' | 'waterdrop' | 'none';
+  cutout: BrowserDisplayCutout['shape'] | 'none';
   position?: number;
 }
 
@@ -25,23 +25,16 @@ const uninterruptedDisplay: PhoneFrameProfile = { cutout: 'none' };
 const cornerPunchHole: PhoneFrameProfile = { cutout: 'punch-hole', position: .95 };
 const tripleHole: PhoneFrameProfile = { cutout: 'triple-hole' };
 
-const headDepth: Record<PhoneFrameProfile['cutout'], number> = {
-  notch: 3.7, island: 4, 'compact-island': 3.6, 'punch-hole': 2.9, 'triple-hole': 3.2, waterdrop: 2.9, none: 1,
-};
-
 export function phoneFrameLayout({ size: { width, height }, phone, custom, rotated }: BrowserViewport) {
   if (!phone) return;
   // Some foldables start out wide, with their camera still on the top edge.
   const cameraOnLeft = custom ? width > height : rotated === true;
   const bezel = Math.min(16, Math.max(8, Math.min(width, height) * .026));
-  const head = bezel * headDepth[phone.cutout];
+  const cutout: BrowserDisplayCutout | undefined = phone.cutout === 'none' ? undefined : {
+    shape: phone.cutout, edge: cameraOnLeft ? 'left' : 'top', position: phone.position ?? .5,
+  };
   return {
-    bezel, head, orientation: cameraOnLeft ? 'landscape' : 'portrait',
-    cutout: phone.cutout, position: phone.position ?? .5, span: cameraOnLeft ? height : width,
-    size: {
-      width: width + bezel + (cameraOnLeft ? head : bezel),
-      height: height + bezel + (cameraOnLeft ? bezel : head),
-    },
+    bezel, cutout, size: { width: width + 2 * bezel, height: height + 2 * bezel },
   };
 }
 
