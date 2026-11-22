@@ -5,6 +5,8 @@ import sharp from 'sharp';
 import { asepriteImage, asepriteInfo } from '../server/aseprite.ts';
 import { inspectMedia, readByteRange } from '../server/media.ts';
 import { modelCover } from '../server/model-previews.ts';
+import { formatForFilename, mediaKind } from '../shared/media.ts';
+import { parseWhiteboard, whiteboardMime } from '../shared/whiteboard.ts';
 
 function chunk(kind: number, content: Buffer) {
   const header = Buffer.alloc(6);
@@ -67,6 +69,28 @@ test('range requests support suffixes, clamp end offsets, and reject unsatisfiab
   assert.deepEqual(readByteRange('bytes=70-123', 100), { start: 70, end: 99 });
   assert.deepEqual(readByteRange('bytes=4-', 100), { start: 4, end: 99 });
   for (const invalid of ['bytes=100-', 'bytes=-0', 'bytes=4-2', 'bytes=1-2,6-7']) assert.equal(readByteRange(invalid, 100), undefined);
+});
+
+test('whiteboards preserve text, arbitrary files and labelled edges and reject damaged graphs', async () => {
+  const text = { id: 'n1', type: 'text', text: '场景设计', x: -152, y: 40, width: 240, height: 112 };
+  const file = { id: 'n2', type: 'file', file: '资料/source.bin', mime: 'application/octet-stream', data: 'AAEC',
+    x: 40, y: -90.5, width: 200, height: 150 };
+  const edge = { id: 'line', fromNode: 'n1', toNode: 'n2', fromSide: 'right', toSide: 'top', label: '参考' };
+  const doc = { nodes: [text, file], edges: [edge], metadata: { revision: 1 } };
+  const src = JSON.stringify(doc);
+  assert.deepEqual(parseWhiteboard(src), doc);
+  assert.deepEqual(parseWhiteboard('\uFEFF{}'), { nodes: [], edges: [] });
+  assert.equal((await inspectMedia(Buffer.from(src), '规划.CANVAS')).mime, whiteboardMime);
+  assert.equal(mediaKind(formatForFilename('规划.canvas')![1]), 'whiteboard');
+  for (const bad of [
+    { nodes: [text, text] },
+    { nodes: [{ ...file, data: '!!!!' }] },
+    { nodes: [{ ...text, width: 0 }] },
+    { nodes: [text], edges: [edge] },
+    { nodes: [text, file], edges: [{ ...edge, fromSide: 'unknown' }] },
+  ]) {
+    await assert.rejects(inspectMedia(Buffer.from(JSON.stringify(bad)), 'broken.canvas'), /无法识别/);
+  }
 });
 
 test('model covers fit the transparent silhouette and preserve the antialiased edge color', async () => {

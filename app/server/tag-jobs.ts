@@ -54,7 +54,7 @@ export async function runTagJob(pool: pg.Pool, files: FileObjects, classify: Cla
 export async function retryTags(pool: pg.Pool, projectId: string, assetId: string) {
   const result = await pool.query(`INSERT INTO tag_jobs(version_id,tag_revision,state)
     SELECT a.latest_id,a.tag_revision,'queued' FROM assets a JOIN asset_versions v ON v.id=a.latest_id
-    JOIN file_objects f ON f.sha256=v.sha256 WHERE a.project_id=$1 AND a.id=$2 AND f.mime=ANY($3::text[])
+    JOIN file_objects f ON f.sha256=v.sha256 WHERE a.project_id=$1 AND a.id=$2 AND COALESCE(v.mime,f.mime)=ANY($3::text[])
     ON CONFLICT (version_id) DO UPDATE SET state='queued',tag_revision=EXCLUDED.tag_revision,error=NULL,updated_at=now()
     WHERE tag_jobs.state NOT IN ('queued','running')`, [projectId, assetId, imageMimes]);
   if (!result.rowCount) throw new AppError(409, '素材不存在或已在匹配队列中。');

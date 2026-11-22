@@ -5,6 +5,7 @@ import { folderPath } from './library.ts';
 export const localDirectoryListing = z.strictObject({
   files: z.array(folderPath.min(1)).max(5000),
   folders: z.array(folderPath.min(1)).max(10_000),
+  supportsWhiteboards: z.boolean().optional(),
 });
 
 export async function indexLocalPaths(db: Executor, projectId: string, listing: z.infer<typeof localDirectoryListing>) {
@@ -15,8 +16,9 @@ export async function indexLocalPaths(db: Executor, projectId: string, listing: 
     FROM assets a JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1
   ), visibility AS (
     SELECT id,(rank>1 OR NOT(relative=ANY($2::text[]))) AS missing FROM paths
+    WHERE $3::boolean OR lower(relative) NOT LIKE '%.canvas'
   ) UPDATE assets a SET host_missing=v.missing FROM visibility v WHERE a.id=v.id AND a.host_missing<>v.missing`,
-  [projectId, listing.files]);
+  [projectId, listing.files, listing.supportsWhiteboards === true]);
   await db.query('DELETE FROM folders WHERE project_id=$1 AND NOT(path=ANY($2::text[]))', [projectId,listing.folders]);
   await db.query('INSERT INTO folders(project_id,path) SELECT $1,unnest($2::text[]) ON CONFLICT DO NOTHING', [projectId,listing.folders]);
 }

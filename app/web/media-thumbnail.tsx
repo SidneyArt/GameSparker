@@ -5,7 +5,7 @@ import { mediaKind } from '../shared/media.ts';
 import { automaticFrameCount, defaultSequenceFps } from './sprite-sheet.ts';
 import { Icon } from './workspace-chrome.tsx';
 
-const icons = { image: 'image', model: 'box', audio: 'music', video: 'play', markdown: 'document', html: 'code' } as const;
+const icons = { image: 'image', model: 'box', audio: 'music', video: 'play', markdown: 'document', html: 'code', whiteboard: 'whiteboard' } as const;
 
 export function mediaIcon(mime: string) {
   const kind = mediaKind(mime);

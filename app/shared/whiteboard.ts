@@ -1,0 +1,92 @@
+export const whiteboardMime = 'application/vnd.gamesparker.canvas+json';
+export const maxWhiteboardBytes = 24 * 1024 ** 2;
+
+export type WhiteboardSide = 'top' | 'right' | 'bottom' | 'left';
+interface NodeBounds {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color?: string;
+}
+
+export interface WhiteboardTextNode extends NodeBounds {
+  type: 'text';
+  text: string;
+}
+
+export interface WhiteboardFileNode extends NodeBounds {
+  type: 'file';
+  file: string;
+  assetId?: string;
+  versionId?: string;
+  mime?: string;
+  data?: string;
+}
+
+export type WhiteboardNode = WhiteboardTextNode | WhiteboardFileNode;
+export interface WhiteboardEdge {
+  id: string;
+  fromNode: string;
+  toNode: string;
+  fromSide?: WhiteboardSide;
+  toSide?: WhiteboardSide;
+  fromEnd?: 'none' | 'arrow';
+  toEnd?: 'none' | 'arrow';
+  label?: string;
+  color?: string;
+}
+
+export interface WhiteboardDocument {
+  nodes: WhiteboardNode[];
+  edges: WhiteboardEdge[];
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function identifier(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function optionalText(value: unknown) {
+  return value === undefined || typeof value === 'string';
+}
+
+function validNode(node: unknown): node is WhiteboardNode {
+  if (!record(node) || !identifier(node.id) || !optionalText(node.color)) return false;
+  if (![node.x, node.y, node.width, node.height].every(Number.isFinite)
+    || Number(node.width) <= 0 || Number(node.height) <= 0) return false;
+  if (node.type === 'text') return typeof node.text === 'string';
+  if (node.type !== 'file' || !identifier(node.file)
+    || ![node.assetId, node.versionId].every(id => id === undefined || identifier(id))
+    || !optionalText(node.mime)) return false;
+  if (node.data === undefined) return true;
+  return typeof node.data === 'string' && node.data.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(node.data);
+}
+
+const sides = new Set<unknown>([undefined, 'top', 'right', 'bottom', 'left']);
+const ends = new Set<unknown>([undefined, 'arrow', 'none']);
+function validEdge(edge: unknown): edge is WhiteboardEdge {
+  return record(edge) && identifier(edge.id) && identifier(edge.fromNode) && identifier(edge.toNode)
+    && sides.has(edge.fromSide) && sides.has(edge.toSide) && ends.has(edge.fromEnd) && ends.has(edge.toEnd)
+    && optionalText(edge.label) && optionalText(edge.color);
+}
+
+export function parseWhiteboard(source: string): WhiteboardDocument {
+  if (source.length > maxWhiteboardBytes || new TextEncoder().encode(source).length > maxWhiteboardBytes) {
+    throw new Error('白板文件超过 24 MiB 上限。');
+  }
+  const document: unknown = JSON.parse(source.replace(/^\uFEFF/, ''));
+  if (!record(document)) throw new Error('白板文件应为 JSON 对象。');
+  const { nodes = [], edges = [] } = document;
+  if (!Array.isArray(nodes) || !nodes.every(validNode)) throw new Error('白板包含无效或尚不支持的节点。');
+  if (!Array.isArray(edges) || !edges.every(validEdge)) throw new Error('白板包含无效的连线。');
+  const nodeIds = new Set(nodes.map(node => node.id));
+  const edgeIds = new Set(edges.map(edge => edge.id));
+  if (nodeIds.size !== nodes.length || edgeIds.size !== edges.length) throw new Error('白板包含重复的节点或连线编号。');
+  if (edges.some(edge => !nodeIds.has(edge.fromNode) || !nodeIds.has(edge.toNode))) throw new Error('白板连线引用了不存在的节点。');
+  return { ...document, nodes, edges };
+}

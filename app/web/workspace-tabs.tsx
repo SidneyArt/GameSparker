@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { browserTabLabel } from './html-browser.tsx';
 import { useTabStripDrag } from './tab-strip-drag.ts';
@@ -20,6 +20,20 @@ export function WorkspaceTabs({ layout, side, compact, online, focus, select, mo
   const shown = !compact || layout.focus === side;
   const other = otherSide(side);
   const showSplitTargets = dragging && split && group.ids.length > 1;
+  const hover = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  function clearBoardHover() {
+    if (hover.current) clearTimeout(hover.current.timer);
+    hover.current = null;
+  }
+  useEffect(() => {
+    document.addEventListener('dragend', clearBoardHover);
+    document.addEventListener('drop', clearBoardHover);
+    return () => {
+      clearBoardHover();
+      document.removeEventListener('dragend', clearBoardHover);
+      document.removeEventListener('drop', clearBoardHover);
+    };
+  }, []);
   useLayoutEffect(() => {
     if (shown) strip.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [shown, group.active, group.ids]);
@@ -32,10 +46,22 @@ export function WorkspaceTabs({ layout, side, compact, online, focus, select, mo
         <div className="tabstrip" ref={strip}>{group.ids.map(id => {
           const terminal = layout.terminals.find(tab => tab.id === id);
           const browser = layout.browsers.find(tab => tab.id === id);
-          const title = terminal?.title ?? (browser ? browserTabLabel(browser) : labels[id]);
-          const closable = Boolean(terminal || browser);
-          const icon = terminal ? 'terminal' : icons[id] ?? 'globe';
+          const board = layout.whiteboards.find(tab => tab.id === id);
+          const title = board?.title ?? terminal?.title ?? (browser ? browserTabLabel(browser) : labels[id]);
+          const closable = Boolean(terminal || browser || board);
+          const icon = board ? 'whiteboard' : terminal ? 'terminal' : icons[id] ?? 'globe';
           return <div key={id} draggable className="workspace-tab tab-item" data-active={group.active === id} data-tab-id={id}
+            onDragOver={event => {
+              if (!board || group.active === id || !event.dataTransfer.types.some(type => type === 'application/x-gamesparker-ref' || type === 'Files')) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'copy';
+              if (hover.current?.id === id) return;
+              clearBoardHover();
+              hover.current = { id, timer: setTimeout(() => { clearBoardHover(); select(id); }, 350) };
+            }}
+            onDragLeave={event => {
+              if (hover.current?.id === id && (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))) clearBoardHover();
+            }}
             onDragStart={event => { drag.start(event, id); onDragTab(); }} onAuxClick={event => {
               if (closable && event.button === 1) { event.preventDefault(); close(id); }
             }}>
@@ -50,7 +76,7 @@ export function WorkspaceTabs({ layout, side, compact, online, focus, select, mo
                 }
                 else move(id, side, group.ids[index + (left ? -1 : 2)]);
               }}><Icon name={icon} /><span className="truncate">{title}</span></button>
-            {closable && <button type="button" draggable={false} className="tab-close" title={terminal ? '关闭终端' : '关闭浏览器页'}
+            {closable && <button type="button" draggable={false} className="tab-close" title={board ? '关闭白板' : terminal ? '关闭终端' : '关闭浏览器页'}
               aria-label={'关闭 ' + title} onClick={() => close(id)}><Icon name="close" /></button>}
           </div>;
         })}</div>

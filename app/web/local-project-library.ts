@@ -9,7 +9,7 @@ function assetPath(asset: Asset) {
   return [asset.folder, asset.latest.filename].filter(Boolean).join('/');
 }
 
-export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBridge, 'localCatalog' | 'readLocal' | 'saveLocal' | 'saveLocalModel' | 'saveLocalModelFile' | 'createLocalFolder'>) {
+export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBridge, 'supportsWhiteboards' | 'localCatalog' | 'readLocal' | 'saveLocal' | 'saveLocalModel' | 'saveLocalModelFile' | 'createLocalFolder'>) {
   const prefix = '/projects/' + id;
   const load = () => api<Gallery>(prefix + '/gallery', { cache: 'no-store' });
   const modelKey = 'gamesparker-pending-blender:' + id;
@@ -78,12 +78,13 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
     await finishPending();
     const [catalog, first] = await Promise.all([bridge.localCatalog(id), load()]);
     let indexed = first;
-    const paths = new Set(first.assets.map(assetPath));
+    const knownPaths = first.assets.map(assetPath).filter(path => bridge.supportsWhiteboards || !path.toLowerCase().endsWith('.canvas'));
+    const paths = new Set(knownPaths);
     const folders = new Set(first.folders);
-    if (paths.size !== first.assets.length || paths.size !== catalog.files.length || catalog.files.some(item => !paths.has(item.relative))
+    if (paths.size !== knownPaths.length || paths.size !== catalog.files.length || catalog.files.some(item => !paths.has(item.relative))
       || folders.size !== catalog.folders.length || catalog.folders.some(folder => !folders.has(folder))) {
       indexed = await api<Gallery>(prefix + '/local-directory/index', json('POST', {
-        files: catalog.files.map(file => file.relative), folders: catalog.folders,
+        files: catalog.files.map(file => file.relative), folders: catalog.folders, supportsWhiteboards: bridge.supportsWhiteboards,
       }));
     }
     const byPath = new Map(indexed.assets.map(asset => [assetPath(asset), asset]));
@@ -96,8 +97,13 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
         operationId: operationId(), preservePath: '1' });
       if (previous) params.set('baseVersionId', previous.latest.id);
       const bytes = await bridge.readLocal(id, file.relative, file.sha256);
-      await api((previous ? prefix + '/assets/' + previous.id + '/versions' : prefix + '/assets') + '?' + params,
-        { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes });
+      let endpoint = previous ? prefix + '/assets/' + previous.id + '/versions' : prefix + '/assets';
+      if (file.relative.toLowerCase().endsWith('.canvas')) {
+        endpoint = prefix + '/local-directory/whiteboards';
+        params.set('sha256', file.sha256);
+        if (previous) params.set('assetId', previous.id);
+      }
+      await api(endpoint + '?' + params, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes });
       changed = true;
     }
     return changed ? load() : indexed;

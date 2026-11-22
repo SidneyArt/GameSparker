@@ -3,6 +3,32 @@ import test from 'node:test';
 import type { ProjectDirectoryBridge } from '../web/desktop.ts';
 import { localProjectLibrary } from '../web/local-project-library.ts';
 
+test('a changed incompatible board is indexed from disk without blocking other local assets', async t => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } });
+  t.after(() => { if (original) Object.defineProperty(globalThis, 'localStorage', original); else Reflect.deleteProperty(globalThis, 'localStorage'); });
+  const incompatible = new TextEncoder().encode('{"nodes":[{"type":"group"}]}');
+  const note = { id: 'note', folder: '', latest: { filename: 'note.md', sha256: 'unchanged' } };
+  let board = { id: 'board', folder: '', latest: { filename: 'old.CANVAS', id: 'v1', sha256: 'old' } };
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    const url = new URL(input, 'http://workspace');
+    if (url.pathname.endsWith('/gallery')) return Response.json({ folders: [], assets: [note, board] });
+    assert.equal(url.pathname, '/api/projects/local/local-directory/whiteboards');
+    assert.equal(url.searchParams.get('assetId'), 'board');
+    assert.equal(url.searchParams.get('baseVersionId'), 'v1');
+    assert.equal(url.searchParams.get('sha256'), 'on-disk');
+    assert.deepEqual(init?.body, incompatible);
+    board = { ...board, latest: { ...board.latest, id: 'v2', sha256: 'on-disk' } };
+    return Response.json({ assetId: 'board', versionId: 'v2' });
+  });
+  const files = [{ relative: 'note.md', sha256: 'unchanged' }, { relative: 'old.CANVAS', sha256: 'on-disk' }];
+  const local = localProjectLibrary('local', { supportsWhiteboards: true, localCatalog: async () => ({ files, folders: [] }), readLocal: async () => incompatible });
+  assert.deepEqual((await local.gallery()).assets, [note, board]);
+  const oldClient = localProjectLibrary('local', { localCatalog: async () => ({ files: files.slice(0, 1), folders: [] }),
+    readLocal: async () => { throw new Error('legacy client cannot read whiteboards'); } });
+  assert.deepEqual((await oldClient.gallery()).assets, [note, board]);
+});
+
 test('recovers acknowledged local versions across failed gallery and file downloads and retains concurrent disk edits', async t => {
   const data = new Map<string, string>();
   const savedStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');

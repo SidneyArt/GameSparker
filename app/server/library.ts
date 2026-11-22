@@ -7,6 +7,7 @@ import type { Asset, BlenderFileFormat, BlenderSavedFiles, Comment, Gallery, Pro
 import { exampleAssetFilename, projectRunsOnDesktop, projectUsesVersions } from '../shared/contracts.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { asepriteMime, formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
+import { maxWhiteboardBytes, whiteboardMime } from '../shared/whiteboard.ts';
 import { hostDirectoryOperation, projectHostDirectory } from './host-directory.ts';
 import type { HostCatalog } from './host-directory.ts';
 import { ownedProjects, projectVersionMode, requireProject } from './access.ts';
@@ -108,7 +109,7 @@ export async function createProjectRecord(db: Executor, files: FileObjects, logi
     await files.write(sample.object, sample.bytes);
     await recordObject(db, sample.object);
     if (files.trial) await db.query('INSERT INTO trial_baseline_objects(sha256) VALUES ($1) ON CONFLICT DO NOTHING', [sample.object.sha256]);
-    const ref = await insertInitial(db, id, login, sample.label, sample.folder, sample.filename, sample.object.sha256, false, true);
+    const ref = await insertInitial(db, id, login, sample.label, sample.folder, sample.filename, sample.object, false, true);
     await db.query(`INSERT INTO asset_tags (asset_id,tag_id)
       SELECT $1,id FROM tags WHERE project_id=$2 AND name=ANY($3::text[])`, [ref.assetId, id, sample.names]);
   }
@@ -153,7 +154,7 @@ type VersionRow = Omit<Version, 'fileUrl' | 'thumbnailUrl' | 'modelThumbnailNeed
 };
 const selectVersion = `SELECT v.id,v.asset_id AS "assetId",v.ordinal,v.base_id AS "baseId",
   CASE WHEN v.published_at IS NULL THEN 'draft' ELSE 'published' END AS state,
-  v.filename,f.mime,f.sha256,f.bytes::float8,f.width,f.height,f.alpha,
+  v.filename,COALESCE(v.mime,f.mime) AS mime,f.sha256,f.bytes::float8,f.width,f.height,f.alpha,
   v.author,v.note,v.created_at AS "createdAt",
   mp.version_id IS NOT NULL AS "hasPreview", mp.cover IS NOT NULL AS "hasModelCover",
   CASE WHEN v.provenance ? 'packageSha256' THEN jsonb_build_object(
@@ -290,9 +291,9 @@ export async function refreshHostCatalog(pool: pg.Pool, projectId: string) {
       await db.query(`INSERT INTO assets(id,project_id,name,folder,host_path)
         SELECT id,$2,name,folder,relative FROM jsonb_to_recordset($1) AS x(id uuid,name text,folder text,relative text,base uuid)
         WHERE base IS NULL`, [input, projectId]);
-      await db.query(`INSERT INTO asset_versions(id,asset_id,ordinal,base_id,sha256,filename,author,provenance)
-        SELECT version,id,ordinal,base,sha256,filename,'主机',jsonb_build_object('hostFile',relative)
-        FROM jsonb_to_recordset($1) AS x(version uuid,id uuid,ordinal integer,base uuid,sha256 text,filename text,relative text)`, [input]);
+      await db.query(`INSERT INTO asset_versions(id,asset_id,ordinal,base_id,sha256,filename,mime,author,provenance)
+        SELECT version,id,ordinal,base,sha256,filename,mime,'主机',jsonb_build_object('hostFile',relative)
+        FROM jsonb_to_recordset($1) AS x(version uuid,id uuid,ordinal integer,base uuid,sha256 text,filename text,mime text,relative text)`, [input]);
       await db.query(`UPDATE assets a SET latest_id=x.version,host_path=x.relative,host_missing=false,updated_at=now()
         FROM jsonb_to_recordset($1) AS x(id uuid,version uuid,relative text) WHERE a.id=x.id`, [input]);
     }
@@ -308,12 +309,12 @@ export async function refreshHostCatalog(pool: pg.Pool, projectId: string) {
 }
 
 async function insertInitial(db: Executor, projectId: string, actor: string, name: string, folder: string, filename: string,
-  digest: string, autoTag: boolean, published: boolean, provenance: Record<string, string> = {}): Promise<Reference> {
+  object: FileObject, autoTag: boolean, published: boolean, provenance: Record<string, string> = {}): Promise<Reference> {
   const assetId = randomUUID(), versionId = randomUUID();
   await recordFolders(db, projectId, folder);
   await db.query('INSERT INTO assets (id,project_id,name,folder) VALUES ($1,$2,$3,$4)', [assetId, projectId, name, folder]);
-  await db.query(`INSERT INTO asset_versions (id,asset_id,ordinal,sha256,filename,author,published_at,provenance)
-    VALUES ($1,$2,1,$3,$4,$5,CASE WHEN $6 THEN now() END,$7)`, [versionId, assetId, digest, filename, actor, published, provenance]);
+  await db.query(`INSERT INTO asset_versions (id,asset_id,ordinal,sha256,filename,author,published_at,provenance,mime)
+    VALUES ($1,$2,1,$3,$4,$5,CASE WHEN $6 THEN now() END,$7,$8)`, [versionId, assetId, object.sha256, filename, actor, published, provenance, object.mime]);
   await db.query('UPDATE assets SET latest_id=$2::uuid,published_id=CASE WHEN $3 THEN $2::uuid END WHERE id=$1', [assetId, versionId, published]);
   if (autoTag) await db.query("INSERT INTO tag_jobs (version_id,tag_revision,state) VALUES ($1,0,'queued')", [versionId]);
   return { assetId, versionId };
@@ -328,6 +329,7 @@ export interface Upload {
   bytes: Buffer;
   autoTag?: boolean;
   preservePath?: boolean;
+  createOnly?: boolean;
   preserveFormat?: boolean;
   base?: Reference;
   note?: string;
@@ -381,7 +383,7 @@ export async function saveBlenderFiles(pool: pg.Pool, files: FileObjects, projec
         await checkQuota(db, projectId, object);
         if (!location) await files.write(object, bytes);
         await recordObject(db, object, !location);
-        const ref = await insertInitial(db, projectId, actor, stem, folder, filename, object.sha256, false, false,
+        const ref = await insertInitial(db, projectId, actor, stem, folder, filename, object, false, false,
           { runId, ...(location && { hostFile: relative }) });
         if (location) await db.query('UPDATE assets SET host_path=$2 WHERE id=$1', [ref.assetId, relative]);
         result[extension] = ref;
@@ -404,19 +406,32 @@ export async function saveAsset(pool: pg.Pool, files: FileObjects, input: Upload
   return saveFileVersion(pool, files, input, await inspectMedia(input.bytes, input.filename.trim()));
 }
 
+// Disk snapshots also preserve boards written by other tools. Only opening a board in the
+// editor requires support for every node type. User uploads and editor saves use saveAsset.
+export async function indexLocalWhiteboard(pool: pg.Pool, files: FileObjects, input: Upload, expectedDigest: string) {
+  if (formatForFilename(input.filename)?.[1] !== whiteboardMime) throw new AppError(415, '请选择 .canvas 白板。');
+  if (!input.bytes.length || input.bytes.length > maxWhiteboardBytes) throw new AppError(413, '白板大小超出可索引范围。');
+  const digest = sha256(input.bytes);
+  if (digest !== expectedDigest) throw new AppError(409, '本机白板已变更，请刷新目录。');
+  return saveFileVersion(pool, files, { ...input, preservePath: true }, {
+    sha256: digest, bytes: input.bytes.length, mime: whiteboardMime, width: 0, height: 0, alpha: false,
+  });
+}
+
 async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload, object: FileObject) {
   const filename = input.filename.normalize('NFC').trim();
   if (!filename || filename.length > 230 || /[\\/\u0000-\u001f\u007f]/.test(filename) || ['.', '..'].includes(filename)) {
     throw new AppError(400, '文件名无效。');
   }
   const autoTag = Boolean(input.autoTag) && imageMimes.includes(object.mime);
-  const fingerprint = sha256(JSON.stringify([object.sha256, filename, input.folder, input.base, input.note, input.provenance, ...(input.preservePath ? [true] : [])]));
+  const fingerprint = sha256(JSON.stringify([object.sha256, filename, input.folder, input.base, input.note, input.provenance,
+    ...(input.preservePath ? [true] : []), ...(input.createOnly ? ['createOnly'] : [])]));
   return transaction(pool, async db => {
     const project = await requireProject(db, input.projectId, input.actor, 'owner');
     await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [input.projectId]);
     const location = project.location?.host.kind === 'ssh' ? project.location : null;
     const directoryFile = Boolean(project.location) || !projectUsesVersions(project);
-    const preservePath = directoryFile || Boolean(input.preservePath);
+    const preservePath = directoryFile || input.createOnly || object.mime === whiteboardMime || Boolean(input.preservePath);
     const replay = (await db.query<{ actor: string; fingerprint: string; result: Reference & { deduplicated: boolean } }>(
       'SELECT actor,fingerprint,result FROM operations WHERE project_id=$1 AND id=$2', [input.projectId, input.operationId])).rows[0];
     if (replay) {
@@ -425,10 +440,11 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
     }
     await checkQuota(db, input.projectId, object);
     let ref: Reference | undefined;
-    if (!input.base && !input.provenance) {
+    if (!input.base && !input.provenance && !input.createOnly) {
       ref = (await db.query<Reference>(`SELECT a.id AS "assetId",v.id AS "versionId" FROM assets a
-        JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND v.sha256=$2 AND NOT a.host_missing
-          AND (NOT $3::boolean OR (a.folder=$4 AND v.filename=$5)) LIMIT 1`, [input.projectId, object.sha256, preservePath, input.folder, filename])).rows[0];
+        JOIN asset_versions v ON v.id=a.latest_id JOIN file_objects f ON f.sha256=v.sha256
+        WHERE a.project_id=$1 AND v.sha256=$2 AND NOT a.host_missing AND COALESCE(v.mime,f.mime)=$6
+          AND (NOT $3::boolean OR (a.folder=$4 AND v.filename=$5)) LIMIT 1`, [input.projectId, object.sha256, preservePath, input.folder, filename, object.mime])).rows[0];
     }
     const deduplicated = Boolean(ref);
     if (!input.base && preservePath && !ref && (await db.query(`SELECT 1 FROM assets a
@@ -448,7 +464,7 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
       let versionFilename = filename;
       let ordinal = 1;
       if (base) {
-        const current = (await db.query<{ id: string; ordinal: number; mime: string; filename: string; relative: string; sha256: string; host_missing: boolean }>(`SELECT v.id,v.ordinal,f.mime,v.filename,v.sha256,a.host_missing,
+        const current = (await db.query<{ id: string; ordinal: number; mime: string; filename: string; relative: string; sha256: string; host_missing: boolean }>(`SELECT v.id,v.ordinal,COALESCE(v.mime,f.mime) AS mime,v.filename,v.sha256,a.host_missing,
           COALESCE(a.host_path,concat_ws('/',nullif(a.folder,''),v.filename)) AS relative FROM assets a
           JOIN asset_versions v ON v.id=a.latest_id JOIN file_objects f ON f.sha256=v.sha256
           WHERE a.project_id=$1 AND a.id=$2 FOR UPDATE OF a`, [input.projectId, base.assetId])).rows[0];
@@ -472,15 +488,15 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
       const provenance = { ...input.provenance, ...(location && { hostFile: relative }) };
       if (base) {
         ref = { assetId: base.assetId, versionId: randomUUID() };
-        await db.query(`INSERT INTO asset_versions (id,asset_id,ordinal,base_id,sha256,filename,author,note,provenance)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [ref.versionId, ref.assetId, ordinal, base.versionId, object.sha256, versionFilename, input.actor, input.note ?? '', provenance]);
+        await db.query(`INSERT INTO asset_versions (id,asset_id,ordinal,base_id,sha256,filename,author,note,provenance,mime)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [ref.versionId, ref.assetId, ordinal, base.versionId, object.sha256, versionFilename, input.actor, input.note ?? '', provenance, object.mime]);
         await db.query('UPDATE assets SET latest_id=$2,updated_at=now() WHERE id=$1', [ref.assetId, ref.versionId]);
         if (autoTag) await db.query(`INSERT INTO tag_jobs(version_id,tag_revision,state)
           SELECT $2,tag_revision,'queued' FROM assets WHERE id=$1`, [ref.assetId, ref.versionId]);
       } else {
         ref = await insertInitial(db, input.projectId, input.actor, basename(filename, extname(filename)), input.folder,
-          filename, object.sha256, autoTag, false, provenance);
+          filename, object, autoTag, false, provenance);
       }
       if (location) {
         await db.query('UPDATE assets SET host_path=$2,host_missing=false WHERE id=$1', [ref.assetId, relative]);

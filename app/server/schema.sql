@@ -94,6 +94,8 @@ CREATE TABLE IF NOT EXISTS asset_versions (
   UNIQUE (asset_id, ordinal)
 );
 CREATE INDEX IF NOT EXISTS versions_by_object ON asset_versions(sha256);
+-- Identical bytes can represent different file types, e.g. a Markdown code sample and a whiteboard.
+ALTER TABLE asset_versions ADD COLUMN IF NOT EXISTS mime text;
 
 CREATE TABLE IF NOT EXISTS model_previews (
   version_id uuid PRIMARY KEY REFERENCES asset_versions(id) ON DELETE CASCADE,
