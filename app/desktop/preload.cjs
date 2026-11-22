@@ -58,6 +58,7 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     release: runId => ipcRenderer.invoke('desktop:agent:release', runId),
   },
   browser: {
+    supportsDisplayCutout: true,
     navigate: (id, target, agent) => browser('navigate', id, target, agent),
     reloadDocument: (id, currentPreviewUrl, document) => browser('reloadDocument', id, currentPreviewUrl, document),
     control: (id, command) => browser('control', id, command),

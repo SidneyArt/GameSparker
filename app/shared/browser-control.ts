@@ -1,6 +1,16 @@
 export interface BrowserDocument { filename: string; previewUrl: string }
 export type BrowserTarget = { kind: 'url'; url: string } | { kind: 'document'; document: BrowserDocument };
 export interface BrowserSize { width: number; height: number }
+export interface BrowserDisplayCutout {
+  shape: 'notch' | 'island' | 'compact-island' | 'punch-hole' | 'triple-hole' | 'waterdrop';
+  edge: 'top' | 'left';
+  position: number;
+}
+export interface BrowserSurface {
+  bounds: BrowserSize & { x: number; y: number };
+  device?: BrowserSize;
+  cutout?: BrowserDisplayCutout;
+}
 
 export type BrowserClickTarget = { ref: string } | { x: number; y: number };
 export type BrowserCommand =

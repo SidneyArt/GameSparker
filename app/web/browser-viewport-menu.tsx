@@ -46,6 +46,9 @@ interface BrowserViewportOptionsProps {
   onChange(next?: BrowserViewport): void;
   showPhoneFrame: boolean;
   onPhoneFrameChange(show: boolean): void;
+  supportsDisplayCutout: boolean;
+  showDisplayCutout: boolean;
+  onDisplayCutoutChange(show: boolean): void;
 }
 
 function orderedPresets(favorites: string[], query = '') {
@@ -63,7 +66,7 @@ function initialCustomSize(current: BrowserViewport | undefined, custom: Browser
   return (current?.custom && current.size) || custom || current?.size || { width: 390, height: 844 };
 }
 
-export function BrowserViewportMenu({ current, onChange, ...frame }: BrowserViewportOptionsProps) {
+export function BrowserViewportMenu({ current, onChange, onDisplayCutoutChange, ...frame }: BrowserViewportOptionsProps) {
   return <ToolPopover label="" title={uiText('设备尺寸')} tooltip={uiText('设备尺寸')} icon="devices" chevron selected={Boolean(current)} menuWidth={368}
     cycle={direction => {
       const { favorites, custom } = readPreferences();
@@ -72,11 +75,13 @@ export function BrowserViewportMenu({ current, onChange, ...frame }: BrowserView
       if (index === -1) onChange();
       else if (index >= 0 && index < sizes.length) onChange(sizes[index]);
     }}>
-    {(close, open) => open && <BrowserViewportOptions {...frame} current={current} onChange={next => { close(); onChange(next); }} />}
+    {(close, open) => open && <BrowserViewportOptions {...frame} current={current} onChange={next => { close(); onChange(next); }}
+      onDisplayCutoutChange={show => { close(); onDisplayCutoutChange(show); }} />}
   </ToolPopover>;
 }
 
-function BrowserViewportOptions({ current, onChange, showPhoneFrame, onPhoneFrameChange }: BrowserViewportOptionsProps) {
+function BrowserViewportOptions({ current, onChange, showPhoneFrame, onPhoneFrameChange,
+  supportsDisplayCutout, showDisplayCutout, onDisplayCutoutChange }: BrowserViewportOptionsProps) {
   const [preferences, setPreferences] = useState(readPreferences);
   const [invalid, setInvalid] = useState(false);
   const [query, setQuery] = useState('');
@@ -104,8 +109,13 @@ function BrowserViewportOptions({ current, onChange, showPhoneFrame, onPhoneFram
 
   return <>
     <button type="button" className="browser-device-fit" aria-pressed={!current} onClick={() => onChange()}><Icon name="fullscreen" />{uiText('自适应')}</button>
-    <label className="browser-phone-frame-option"><Icon name="phone" />{uiText('显示手机外框')}
+    <label className="browser-device-option-toggle"><Icon name="phone" />{uiText('显示手机外框')}
       <input type="checkbox" checked={showPhoneFrame} onChange={event => onPhoneFrameChange(event.currentTarget.checked)} />
+    </label>
+    <label className="browser-device-option-toggle" title={supportsDisplayCutout ? undefined : uiText('请更新 Windows 客户端以显示屏幕开孔')}>
+      <Icon name="circle" />{uiText('显示刘海、灵动岛和打孔')}
+      <input type="checkbox" disabled={!supportsDisplayCutout} checked={supportsDisplayCutout && showDisplayCutout}
+        onChange={event => onDisplayCutoutChange(event.currentTarget.checked)} />
     </label>
     <form className="browser-custom-size" noValidate onInput={() => setInvalid(false)} onSubmit={event => { event.preventDefault(); selectCustom(); }}>
       <button type="submit" className="browser-custom-select" aria-pressed={Boolean(current?.custom)}><Icon name="ruler" /><span className="truncate">{uiText("自定义尺寸")}</span></button>
