@@ -19,7 +19,7 @@ export function stepOption<T>(options: readonly T[], value: T, direction: WheelD
   return options[index < 0 ? (direction > 0 ? 0 : options.length - 1) : index + direction];
 }
 
-export function installWheelSelect() {
+export function installWheelControls() {
   const supportsOpen = CSS.supports('selector(select:open)');
   let lastTarget: Element | undefined;
   let lastTime = 0, distance = 0;
@@ -29,6 +29,11 @@ export function installWheelSelect() {
     lastTarget = undefined;
     distance = 0;
     appliedOption = undefined;
+  }
+
+  function notifyChange(control: HTMLSelectElement | HTMLInputElement) {
+    control.dispatchEvent(new Event('input', { bubbles: true }));
+    control.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
   function cycleNative(select: HTMLSelectElement, direction: WheelDirection) {
@@ -41,8 +46,7 @@ export function installWheelSelect() {
       if (option.matches(':disabled, [hidden], optgroup[hidden] *')) continue;
       select.selectedIndex = i;
       appliedOption = option;
-      select.dispatchEvent(new Event('input', { bubbles: true }));
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+      notifyChange(select);
       break;
     }
   }
@@ -50,12 +54,19 @@ export function installWheelSelect() {
   function wheel(event: WheelEvent) {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
       !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-    const control = event.target instanceof Element ? event.target.closest('select, button') : null;
-    if (!control || control.matches(':disabled')) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const numberField = target?.closest('[data-wheel-number]');
+    const control = numberField ?? target?.closest('select, button, input[type="number"]');
+    if (!control) return;
+    const input = control instanceof HTMLInputElement ? control : numberField?.querySelector<HTMLInputElement>('input[type="number"]');
+    if ((input ?? control).matches(':disabled')) return;
     const native = control instanceof HTMLSelectElement ? control : undefined;
     const custom = control instanceof HTMLButtonElement ? pickers.get(control) : undefined;
-    if (native ? native.multiple || native.size > 1 || (supportsOpen ? native.matches(':open') : native === document.activeElement)
-      : !custom || custom.popup.current?.matches(':popover-open')) return;
+    if (input) {
+      if (input.readOnly || input.step === 'any') return;
+    } else if (native) {
+      if (native.multiple || native.size > 1 || (supportsOpen ? native.matches(':open') : native === document.activeElement)) return;
+    } else if (!custom || custom.popup.current?.matches(':popover-open')) return;
 
     event.preventDefault();
     event.stopPropagation();
@@ -64,11 +75,16 @@ export function installWheelSelect() {
     lastTarget = control;
     lastTime = event.timeStamp;
     distance += event.deltaY;
-    // Accumulate small touchpad deltas. A line/page scroll or a wheel notch advances one option.
+    // Accumulate small touchpad deltas. A line/page scroll or a wheel notch advances one step.
     if (event.deltaMode === 0 && Math.abs(distance) < 24) return;
     const direction = distance > 0 ? 1 : -1;
     distance = 0;
-    if (native) cycleNative(native, direction);
+    if (input) {
+      const previous = input.value;
+      if (direction > 0) input.stepDown();
+      else input.stepUp();
+      if (input.value !== previous) notifyChange(input);
+    } else if (native) cycleNative(native, direction);
     else custom?.pick(direction);
   }
 

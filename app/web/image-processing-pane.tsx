@@ -18,8 +18,9 @@ import './image-processing-pane.css';
 interface ImageSource { url: string; filename: string; folder: string; mime: string }
 
 type ConversionRequest = Extract<ImageWorkerRequest, { type: 'convert' }>;
+type ReceiveConversion = (reply: ImageWorkerReply) => void;
 type LoadedImage = {
-  url: string; worker: Worker; requestConversion(request: ConversionRequest): void;
+  url: string; requestConversion(request: ConversionRequest, receive: ReceiveConversion): void;
   preview: string; width: number; height: number; minBlock: number;
 };
 type Conversion = { image: LoadedImage; settings: string; result: ProcessedImage };
@@ -119,21 +120,55 @@ function minimumBlock(width: number, height: number) {
   return size;
 }
 
-function queueConversion(worker: Worker) {
-  let pending: ConversionRequest | undefined;
-  let busy = false;
+function queueConversion(worker: Worker, signal: AbortSignal) {
+  type Job = { request: ConversionRequest; receive: ReceiveConversion };
+  let pending: Job | undefined;
+  let active: Job | undefined;
   function send() {
-    if (busy || !pending) return;
-    worker.postMessage(pending);
+    if (active || !pending) return;
+    active = pending;
     pending = undefined;
-    busy = true;
+    worker.postMessage(active.request);
   }
-  worker.addEventListener('message', () => {
-    busy = false;
+  worker.addEventListener('message', (event: MessageEvent<ImageWorkerReply>) => {
+    if (signal.aborted || active?.request.id !== event.data.id) return;
+    const completed = active;
+    active = undefined;
     send();
+    completed.receive(event.data);
   });
   // Keep at most one pending request when a large image takes longer to process.
-  return (request: ConversionRequest) => { pending = request; send(); };
+  return (request: ConversionRequest, receive: ReceiveConversion) => { pending = { request, receive }; send(); };
+}
+
+function PixelAmountControl({ label, inputLabel, title, value, min, max, sliderMax = max, disabled, onChange }: {
+  label: string; inputLabel: string; title?: string; value: number; min: number; max: number; sliderMax?: number;
+  disabled: boolean; onChange(value: number): void;
+}) {
+  const [draft, setDraft] = useState<string>();
+  function commit(next: number) {
+    if (Number.isFinite(next)) onChange(Math.max(min, Math.min(max, Math.round(next))));
+    setDraft(undefined);
+  }
+
+  return <div className="pixel-art-block" title={title}>
+    <span>{label}</span>
+    <input type="range" aria-label={label} min={min} max={sliderMax} value={Math.min(value, sliderMax)} disabled={disabled}
+      onChange={event => commit(event.currentTarget.valueAsNumber)} />
+    <span className="pixel-art-block-value" data-wheel-number="">
+      <input type="number" inputMode="numeric" aria-label={inputLabel} min={min} max={max} step={1} value={draft ?? value} disabled={disabled}
+        onChange={event => {
+          const input = event.currentTarget;
+          setDraft(input.value);
+          if (input.validity.valid && Number.isInteger(input.valueAsNumber)) onChange(input.valueAsNumber);
+        }} onBlur={event => commit(event.currentTarget.valueAsNumber)} onKeyDown={event => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          commit(event.currentTarget.valueAsNumber);
+        }} />
+      <span aria-hidden="true">px</span>
+    </span>
+  </div>;
 }
 
 function ResultPreview({ result }: { result?: ProcessedImage }) {
@@ -178,10 +213,9 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
   const [converted, setConverted] = useState<Conversion>();
   const [filename, setFilename] = useState('');
   const [size, setSize] = useState(outline ? defaultOutlineWidth : defaultPixelSize);
-  const [sizeDraft, setSizeDraft] = useState<string>();
   const [outlineColor, setOutlineColor] = useState('#ffffff');
   const [solidOutlineColor, setSolidOutlineColor] = useState(false);
-  const [inwardOffsetInput, setInwardOffsetInput] = useState('0');
+  const [inwardOffset, setInwardOffset] = useState(0);
   const [compareMode, setCompareMode] = useState<'split' | 'wipe'>('split');
   const [divider, setDivider] = useState(50);
   const [algorithm, setAlgorithm] = useState(lastAlgorithm);
@@ -193,7 +227,6 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
   const [saved, setSaved] = useState<Partial<Record<SaveAction, SaveAttempt>>>({});
   const [saveError, setSaveError] = useState<{ action: SaveAction; attempt: SaveAttempt; message: string }>();
   const image = loaded?.url === url ? loaded : undefined;
-  const inwardOffset = Math.max(0, Math.min(maxOutlineWidth, Math.round(Number(inwardOffsetInput))));
   const conversion = useMemo<ImageConversion>(() => outline
     ? { tool: 'outline', options: { width: size, color: outlineColor, solidColor: solidOutlineColor, inwardOffset } }
     : { tool: 'pixel-art', options: { pixelSize: size, palette, dither, algorithm } },
@@ -228,7 +261,6 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
     setConverted(undefined);
     setSaved({});
     setSaveError(undefined);
-    setSizeDraft(undefined);
     saveAttempts.current = {};
 
     async function load() {
@@ -255,7 +287,7 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
         worker.postMessage(message, [data.buffer]);
         previewUrl = URL.createObjectURL(blob);
         const minBlock = minimumBlock(width, height);
-        setLoaded({ url, worker, requestConversion: queueConversion(worker), preview: previewUrl, width, height, minBlock });
+        setLoaded({ url, requestConversion: queueConversion(worker, signal), preview: previewUrl, width, height, minBlock });
         setSize(outline ? defaultOutlineWidth : Math.max(minBlock, defaultPixelSize));
         setFilename((sourceFilename.replace(supportedImage, '') || '图片').slice(0, 209) + (outline ? '-outline' : '-pixel'));
       } finally { bitmap.close(); }
@@ -270,31 +302,20 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
 
   useEffect(() => {
     if (!image) return;
-    const currentImage = image, { worker } = currentImage;
     const id = ++nextConversion.current;
-    function receive(event: MessageEvent<ImageWorkerReply>) {
-      if (event.data.id !== id) return;
-      if ('error' in event.data) setRenderError(event.data.error);
-      else setConverted({ image: currentImage, settings, result: event.data.result });
-    }
-    worker.addEventListener('message', receive);
     setRenderError('');
-    // Let rapid changes settle before posting the next conversion.
-    const timer = setTimeout(() => currentImage.requestConversion({ type: 'convert', id, ...conversion }), 75);
-    return () => {
-      clearTimeout(timer);
-      worker.removeEventListener('message', receive);
-    };
+    image.requestConversion({ type: 'convert', id, ...conversion }, reply => {
+      if ('error' in reply) {
+        if (id === nextConversion.current) setRenderError(reply.error);
+        return;
+      }
+      setConverted({ image, settings, result: reply.result });
+    });
   }, [image, settings, conversion]);
 
   function changeAlgorithm(next: PixelArtAlgorithm) {
     setAlgorithm(next);
     try { localStorage.setItem(algorithmKey, next); } catch {}
-  }
-
-  function commitSize(value: number) {
-    if (Number.isFinite(value)) setSize(Math.max(minimum, Math.min(inputMax, Math.round(value))));
-    setSizeDraft(undefined);
   }
 
   async function saveImage(action: SaveAction) {
@@ -341,47 +362,19 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
       <h2>{toolName}</h2>
     </header>
     {image ? <>
-      <div className="pixel-art-controls">
+      <div className="pixel-art-controls" data-tool={tool}>
         {outline ? <label className="image-outline-color">{uiText('描边颜色')}
           <input type="color" aria-label={uiText('描边颜色')} value={outlineColor} disabled={Boolean(saving)} onChange={event => setOutlineColor(event.currentTarget.value)} />
         </label> : <PixelAlgorithmSelect algorithm={algorithm} select={changeAlgorithm} disabled={Boolean(saving)} />}
-        <div className="pixel-art-block">
-          <span>{sizeLabel}</span>
-          <input type="range" aria-label={sizeLabel} min={minimum} max={sliderMax} value={Math.min(size, sliderMax)} disabled={Boolean(saving)}
-            onChange={event => commitSize(event.currentTarget.valueAsNumber)} />
-          <span className="pixel-art-block-value">
-            <input type="number" inputMode="numeric" aria-label={sizeInputLabel} min={minimum} max={inputMax} step={1}
-              value={sizeDraft ?? size} disabled={Boolean(saving)} onChange={event => {
-                const input = event.currentTarget;
-                setSizeDraft(input.value);
-                if (input.validity.valid && Number.isInteger(input.valueAsNumber)) setSize(input.valueAsNumber);
-              }} onBlur={event => commitSize(event.currentTarget.valueAsNumber)} onKeyDown={event => {
-                if (event.key !== 'Enter') return;
-                event.preventDefault();
-                commitSize(event.currentTarget.valueAsNumber);
-              }} />
-            <span aria-hidden="true">px</span>
-          </span>
-        </div>
+        <PixelAmountControl label={sizeLabel} inputLabel={sizeInputLabel} value={size} min={minimum} max={inputMax}
+          sliderMax={sliderMax} disabled={Boolean(saving)} onChange={setSize} />
+        {outline && <PixelAmountControl label={uiText('向内偏移')} inputLabel={uiText('向内偏移（像素）')} title={uiText('将整条描边向图像内移动。')}
+          value={inwardOffset} min={0} max={maxOutlineWidth} disabled={Boolean(saving)} onChange={setInwardOffset} />}
         <div className="pixel-art-color-options">
-          {outline ? <>
-            <label title={uiText('将整条描边向图像内移动。')}>{uiText('向内偏移')}
-              <span className="pixel-art-block-value">
-                <input type="number" inputMode="numeric" aria-label={uiText('向内偏移（像素）')} min={0} max={maxOutlineWidth} step={1}
-                  value={inwardOffsetInput} disabled={Boolean(saving)} onChange={event => setInwardOffsetInput(event.currentTarget.value)}
-                  onBlur={() => setInwardOffsetInput(String(inwardOffset))} onKeyDown={event => {
-                    if (event.key !== 'Enter') return;
-                    event.preventDefault();
-                    event.currentTarget.blur();
-                  }} />
-                <span aria-hidden="true">px</span>
-              </span>
-            </label>
-            <label className="pixel-art-toggle" title={uiText('描边范围内的半透明边缘也会填成所选颜色。')}>
-              <input type="checkbox" checked={solidOutlineColor} disabled={Boolean(saving)} onChange={event => setSolidOutlineColor(event.currentTarget.checked)} />
-              {uiText('纯色描边')}
-            </label>
-          </> : <><label className="pixel-art-palette">{uiText("色板")}<select aria-label={uiText("色板")} value={palette} disabled={Boolean(saving)} onChange={event =>
+          {outline ? <label className="pixel-art-toggle" title={uiText('描边范围内的半透明边缘也会填成所选颜色。')}>
+            <input type="checkbox" checked={solidOutlineColor} disabled={Boolean(saving)} onChange={event => setSolidOutlineColor(event.currentTarget.checked)} />
+            {uiText('纯色描边')}
+          </label> : <><label className="pixel-art-palette">{uiText("色板")}<select aria-label={uiText("色板")} value={palette} disabled={Boolean(saving)} onChange={event =>
             setPalette(event.target.value === 'original' ? 'original' : Number(event.target.value) as PixelArtPalette)}>
             {paletteSizes.map(count => <option key={count} value={count}>{uiText("自动 ·") + " "}{count}{" " + uiText("色")}</option>)}
             <option value="original">{uiText("保留颜色")}</option>
