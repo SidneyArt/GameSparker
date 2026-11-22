@@ -3,7 +3,7 @@ import type { VisualNote, VisualNoteInput } from '../shared/visual-annotations.t
 import { annotationPrompt } from '../shared/visual-annotations.ts';
 import { previewScrollbarMessage } from '../shared/browser-control.ts';
 import { AnnotationButton, VisualNoteList, annotatedFile, frozen, viewCanvas, type AnnotationActions } from './visual-annotation.tsx';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { describeError } from './api.ts';
 import type { BrowserWork } from './agent-browser.ts';
 import { BrowserViewportMenu, saveCustomViewport } from './browser-viewport-menu.tsx';
@@ -51,7 +51,7 @@ function browserSurface(element: HTMLDivElement | null, device?: BrowserSize) {
   return { covered, layout: { bounds: { x: rect.left, y: rect.top, width: rect.width, height: rect.height }, device } };
 }
 
-function useBrowserSurface(id: string, visible: boolean, native: boolean, presetSize?: BrowserSize) {
+function useBrowserSurface(id: string, visible: boolean, native: boolean, device?: BrowserSize) {
   const container = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const nativeDevice = useRef<BrowserSize>(undefined);
@@ -72,13 +72,7 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, preset
     return () => observer.disconnect();
   }, [visible]);
 
-  const width = presetSize?.width;
-  const height = presetSize?.height;
-  const fit = width && height && space ? Math.min(1, space.width / width, space.height / height) : 1;
-  // Landscape uses the available height at the fitted width while keeping the page in landscape.
-  const fittedHeight = width && height && width > height && space && fit > 0
-    ? Math.max(height, Math.min(width - 1, Math.floor(space.height / fit))) : height;
-  const device = useMemo(() => width && fittedHeight ? { width, height: fittedHeight } : undefined, [width, fittedHeight]);
+  const fit = device && space ? Math.min(1, space.width / device.width, space.height / device.height) : 1;
   useLayoutEffect(() => {
     nativeDevice.current = device;
     scheduleNativeLayout.current?.();
@@ -137,7 +131,7 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, preset
     if (!bridge || !visible || !native || !next || next.covered) throw new Error('请在当前网页操作。');
     await bridge.surface(id, next.layout);
   }
-  return { container, surface, device, fit, show };
+  return { container, surface, fit, show };
 }
 
 export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onActivate, onAttach, annotationActions, notes }: {
@@ -181,8 +175,8 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   const pickVersion = useRef(0);
   const lastWork = useRef<string>(undefined);
   const target = bridge ? state.target : history.items[history.index];
-  const viewport = useBrowserSurface(id, visible, native && Boolean(target) && !state.error, preset?.size);
-  const { device } = viewport;
+  const device = preset?.size;
+  const viewport = useBrowserSurface(id, visible, native && Boolean(target) && !state.error, device);
   const html = target?.kind === 'document' ? target.document : undefined;
   const url = target?.kind === 'url' ? target.url : undefined;
   const paneLabel = html?.filename ?? state.title ?? url;
@@ -373,7 +367,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
       <VisualNoteList notes={notes} actions={annotationActions} />
     </details>}
     {preset && <div className="browser-device-size">
-      <span>{preset.name}</span><span>视口 {viewportLabel({ ...preset, size: device ?? preset.size })} CSS px</span>
+      <span>{preset.name}</span><span>视口 {viewportLabel(preset)} CSS px</span>
       {preset.screen && <span>屏幕 {preset.screen.width}×{preset.screen.height} px</span>}
       <button type="button" className="browser-rotate-viewport" aria-label={rotateLabel} title={rotateLabel}
         disabled={preset.size.width === preset.size.height} onClick={() => selectViewport(rotatedViewport(preset))}><Icon name="rotateViewport" /></button>
