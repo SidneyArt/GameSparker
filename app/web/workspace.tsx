@@ -60,6 +60,7 @@ interface Props {
   create(host?: ProjectHost): void;
   configureProject?(item: Project, connectSvn?: boolean): void;
   changeProjectIcon?(item: Project): void;
+  deleteProject?(item: Project): void;
   manageHosts?: () => void;
   help(): void;
   settings?: () => void;
@@ -94,7 +95,7 @@ function loadFavorites(key: string): string[] {
 }
 
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
-  configureProject, changeProjectIcon, manageHosts, help, settings, appSettings, canCreate, connection, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
+  configureProject, changeProjectIcon, deleteProject, manageHosts, help, settings, appSettings, canCreate, connection, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
   const versioned = projectUsesVersions(project);
   const online = connection.state === 'connected';
   const [loaded, setLoaded] = useState<{ revision: number; gallery: Gallery }>();
@@ -1126,7 +1127,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
 
   const picker = {
     projects, currentId: project.id, hosts, hostChecks, preferences: projectPreferences,
-    onPreferences: onProjectPreferences, choose, configureProject, changeProjectIcon,
+    onPreferences: onProjectPreferences, choose, configureProject, changeProjectIcon, deleteProject,
   };
   const createOnFilteredHost = () => create(projectHostForCreation(hosts, projectPreferences));
 
@@ -1552,7 +1553,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       {dialogPane === 'projects' ? <>
         <ProjectPicker {...picker} choose={id => { closeDialog(); choose(id); }}
           configureProject={configureProject ? item => { closeDialog(); configureProject(item); } : undefined}
-          changeProjectIcon={changeProjectIcon ? item => { closeDialog(); changeProjectIcon(item); } : undefined} />
+          changeProjectIcon={changeProjectIcon ? item => { closeDialog(); changeProjectIcon(item); } : undefined}
+          deleteProject={deleteProject ? item => { closeDialog(); deleteProject(item); } : undefined} />
         {canCreate && <button className="primary" onClick={() => { closeDialog(); createOnFilteredHost(); }}>新建工程</button>}
         {error && <p className="error" role="alert">{error}</p>}
       </> : <form onSubmit={event => { event.preventDefault(); void saveDialog(); }}>

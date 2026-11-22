@@ -30,3 +30,12 @@
 .project-create-dialog .project-directory-entries button:hover:not(:disabled) { background: var(--surface); }
 .project-directory-entries small { padding: 4px 6px; }
 .project-create-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.project-delete-dialog h2 { display: flex; align-items: center; gap: 8px; }
+.project-delete-dialog p { margin: 0; overflow-wrap: anywhere; }
+.project-delete-code { display: flex; min-height: 38px; align-items: center; gap: 8px; }
+.project-delete-code output {
+  padding: 5px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
+  font: 650 20px/1.4 Consolas, monospace; letter-spacing: .16em;
+}
+.project-delete-dialog .project-delete-submit { background: #a43730; color: #fff; }
+.project-delete-dialog .project-delete-submit:hover:not(:disabled) { background: #9a2722; }

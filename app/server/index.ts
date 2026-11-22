@@ -39,6 +39,7 @@ import { indexLocalPaths, localDirectoryListing } from './local-directory-index.
 import { isPngModelView, modelCover, normalizeModelView } from './model-previews.ts';
 import { checkModel, classify } from './model.ts';
 import { projectLocation, projectSettingsUpdate } from './project-location.ts';
+import { deleteProject, issueProjectDeleteChallenge } from './project-deletion.ts';
 import { validProjectNamePart } from '../shared/project-paths.ts';
 import { hostDirectoryOperation, probeHostDirectory, readHostVersion } from './host-directory.ts';
 import type { SemanticModel } from './semantic-search.ts';
@@ -275,6 +276,19 @@ app.post('/api/projects', async (request, reply) => {
   }
   const projectName = remote ? rawName : text(80).parse(rawName);
   return reply.code(201).send(await createProject(db, files, request.login, projectName, config.quota, tutorial, { id, location }));
+});
+
+app.post('/api/projects/:projectId/delete-challenge', async (request, reply) => {
+  if (config.trial) throw new AppError(403, '试用工程不支持删除。');
+  reply.header('Cache-Control', 'private, no-store');
+  return issueProjectDeleteChallenge(db, idParam(request, 'projectId'), request.login);
+});
+
+app.delete('/api/projects/:projectId', async (request, reply) => {
+  if (config.trial) throw new AppError(403, '试用工程不支持删除。');
+  const confirmation = z.object({ id: identifier, code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{6}$/) }).parse(request.body);
+  await deleteProject(db, idParam(request, 'projectId'), request.login, confirmation, id => agents.isActive(id));
+  return reply.code(204).send();
 });
 
 app.patch('/api/projects/:projectId/settings', async (request, reply) => {

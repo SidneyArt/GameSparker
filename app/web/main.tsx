@@ -6,11 +6,12 @@ import { api, describeError, json } from './api.ts';
 import { Brand } from './brand.tsx';
 import { FirstRun } from './setup.tsx';
 import { ProjectCreateDialog } from './project-create.tsx';
+import { ProjectDeleteDialog } from './project-delete.tsx';
 import { ProjectIconDialog } from './project-icon.tsx';
 import { ProjectSettingsDialog } from './project-settings.tsx';
 import { HostManagementDialog, useHostChecks } from './host-management.tsx';
 import type { AppSettingsSection } from './host-management.tsx';
-import { findProjectHost, loadProjectHosts, loadProjectListPreferences, projectHostEntries, projectHostId,
+import { findProjectHost, loadProjectHosts, loadProjectListPreferences, orderProjects, projectHostEntries, projectHostId,
   removeProjectHost, saveProjectHost, storeProjectHosts, storeProjectListPreferences } from './project-hosts.ts';
 import type { HostSettingsPage } from './host-management.tsx';
 import type { ExecutionHost } from './project-hosts.ts';
@@ -47,6 +48,7 @@ function App() {
   const [creating, setCreating] = useState<{ host?: ProjectHost }>();
   const [projectSettings, setProjectSettings] = useState<{ project: Project; connectSvn?: boolean }>();
   const [projectIcon, setProjectIcon] = useState<Project>();
+  const [projectToDelete, setProjectToDelete] = useState<Project>();
   const configuringProject = projectSettings?.project;
   const [hostManagerPage, setHostManagerPage] = useState<{ initialPage?: HostSettingsPage; initialSection?: AppSettingsSection }>();
   const [hostRegistrations, setHostRegistrations] = useState(() => loadProjectHosts());
@@ -193,6 +195,14 @@ function App() {
       ...previous, projects: previous.projects.map(project => project.id === item.id ? item : project),
     });
   }
+  function projectRemoved(id: string) {
+    if (project?.id === id || projectId === id) {
+      const remaining = (catalog ?? []).filter(item => item.id !== id);
+      choose(orderProjects(remaining, projectPreferences.order)[0]?.id ?? '');
+    }
+    setBootstrap(previous => previous && { ...previous, projects: previous.projects.filter(item => item.id !== id) });
+    setProjectToDelete(undefined);
+  }
   async function finish(setup: Setup, choice: 'sample' | 'blank' | 'skip', item?: Project) {
     if (choice === 'sample') openProject(await api<Project>('/projects', json('POST', { name: exampleProjectName, tutorial: true })));
     else if (item) openProject(item);
@@ -241,6 +251,7 @@ function App() {
         hostId: currentHostId ?? 'service', section: 'overview' } })} settings={manageHosts ? () => openModelSettings(project) : undefined}
       configureProject={bootstrap.canCreate && !bootstrap.trial ? (project, connectSvn) => setProjectSettings({ project, connectSvn }) : undefined}
       changeProjectIcon={bootstrap.canCreate && !bootstrap.trial ? setProjectIcon : undefined}
+      deleteProject={!bootstrap.trial ? setProjectToDelete : undefined}
       canCreate={bootstrap.canCreate} connection={connection} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
       theme={theme} themePreference={themePreference} onTheme={setThemePreference} /> :
       <main className="splash"><Brand name /><p>暂无可打开的项目。</p><div className="row">
@@ -257,6 +268,8 @@ function App() {
       </div>}
     {hostManager}
     {projectIcon && <ProjectIconDialog project={projectIcon} close={() => setProjectIcon(undefined)} saved={updateProject} />}
+    {projectToDelete && <ProjectDeleteDialog key={'delete-' + projectToDelete.id} project={projectToDelete}
+      close={() => setProjectToDelete(undefined)} removed={projectRemoved} />}
     {configuringProject && <ProjectSettingsDialog project={configuringProject} connectSvn={projectSettings?.connectSvn}
       hostName={findProjectHost(hosts, projectHostId(configuringProject.location?.host))?.name ?? location.host}
       close={() => setProjectSettings(undefined)} saved={updateProject}

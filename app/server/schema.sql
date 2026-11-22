@@ -27,6 +27,15 @@ CREATE TABLE IF NOT EXISTS project_members (
 );
 CREATE INDEX IF NOT EXISTS project_members_by_login ON project_members(login);
 
+CREATE TABLE IF NOT EXISTS project_delete_challenges (
+  project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  login text NOT NULL,
+  id uuid NOT NULL,
+  code text NOT NULL,
+  expires_at timestamptz NOT NULL,
+  PRIMARY KEY (project_id, login)
+);
+
 CREATE TABLE IF NOT EXISTS folders (
   project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   path text NOT NULL,
