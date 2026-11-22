@@ -84,10 +84,10 @@
   :is(.user-message, .main-alert, .tour) { background: var(--surface); }
 
   :is(.utility-rail .logo-button:hover, .workspace .plain:hover:not(:disabled), .workspace .plain-icon:hover:not(:disabled),
-    .outline-control:hover:not(:disabled), .tabstrip button:hover:not([data-active='true']),
+    .outline-control:hover:not(:disabled),
     .conversation-row:hover, .directory-row:hover, .tool-menu > :is(button, a):hover,
-    .reference-chip button:hover, .asset-table tr:is([data-active], .folder-list-row):hover) { background: var(--raised); }
-  :is(.tabstrip button[data-active='true'],
+    .reference-chip:is(:hover, :focus-within), .asset-table tr:is([data-active], .folder-list-row):hover) { background: var(--raised); }
+  :is(
     .workspace .composer-trigger:hover:not(:disabled), .workspace .composer-trigger[aria-expanded='true'],
     .workspace .composer-menu-item:hover:not(:disabled)) { background: var(--raised); color: var(--text); }
   :is(.directory-row[data-active='true']:hover, .conversation-row[data-active='true'],
@@ -108,7 +108,6 @@
   .workspace .agent-stop { background: var(--raised); color: var(--text); }
   .workspace .agent-stop:hover:not(:disabled) { background: #dddddd; }
   .workspace .asset-actions .tool-trigger:is(:hover, [aria-expanded='true']) { background: var(--action-hover); color: var(--action-text); }
-  .tabstrip button[data-active='true'] .icon { color: currentColor; }
 
   :is(.asset-card, .folder-card) { background: transparent; border-radius: 10px; }
   :is(.asset-card:hover, .asset-gallery .folder-card:hover) { background: var(--surface); }
@@ -124,12 +123,9 @@
   }
   .card-actions > button[data-marked='true'] { color: var(--blue); }
   .asset-table tr[data-active='true']:hover { background: var(--active); }
-  .detail-scroll .tag-chip { background: var(--surface); }
-  .detail-scroll .tag-chip:hover { background: var(--raised); }
-  .detail-scroll .asset-tag .tag-chip { background: #d6e7fd; border-color: #5a88c3; color: #1c457c; }
-  .detail-scroll .asset-tag .tag-chip:hover { background: #c7defc; }
-  .detail-scroll .tag-remove { background: #526683; color: #ffffff; }
-  .detail-scroll .tag-remove:hover { background: #a52d2d; }
+  .detail-scroll .tag-chip:not(:where(.asset-tag > .tag-chip)) { background: var(--surface); }
+  .detail-scroll .tag-chip:not(:where(.asset-tag > .tag-chip)):hover { background: var(--raised); }
+  .asset-tag { --tag-fill: #d6e7fd; --tag-hover: #c7defc; --tag-edge: #5a88c3; --tag-text: #1c457c; }
   .tag-picker-actions .tag-new:hover { color: var(--blue); }
   :is(.channel-buttons [data-channel='R'], .channel-buttons .red) { color: #a32835; }
   :is(.channel-buttons [data-channel='G'], .channel-buttons .green) { color: #166744; }

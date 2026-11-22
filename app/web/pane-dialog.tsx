@@ -3,13 +3,18 @@ import type { ComponentProps, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 /** Keep an inspector attached to its tab while the workspace rearranges its panes. */
-export function PaneDialog({ dialogRef, children, ...props }: ComponentProps<'dialog'> & { dialogRef: RefObject<HTMLDialogElement | null> }) {
+export function PaneDialog({ dialogRef, withinPreview, children, ...props }: ComponentProps<'dialog'> & {
+  dialogRef: RefObject<HTMLDialogElement | null>; withinPreview?: boolean;
+}) {
   const anchor = useRef<HTMLSpanElement>(null);
   const [host, setHost] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const node = anchor.current;
-    setHost(node?.closest<HTMLElement>(':fullscreen, .model-body:popover-open, .time-media-preview[data-expanded=true], .pane-content') ?? node?.closest<HTMLElement>('.workspace') ?? document.body);
-  }, []);
+    const preview = withinPreview && (node?.closest<HTMLElement>('[data-annotation-viewport]')
+      ?? node?.closest('.studio-workspace')?.querySelector<HTMLElement>('[data-annotation-viewport]'));
+    setHost(preview || (node?.closest<HTMLElement>(':fullscreen, .model-body:popover-open, .time-media-preview[data-expanded=true], .pane-content')
+      ?? node?.closest<HTMLElement>('.workspace') ?? document.body));
+  }, [withinPreview]);
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!host || !dialog) return;
@@ -21,7 +26,7 @@ export function PaneDialog({ dialogRef, children, ...props }: ComponentProps<'di
       }
     };
   }, [host, dialogRef]);
-  return <><span hidden ref={anchor} />{host && createPortal(<div className="visual-pane-layer"
+  return <><span hidden ref={anchor} />{host && createPortal(<div className="visual-pane-layer" data-preview={withinPreview ? host.dataset.annotationViewport : undefined}
     onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
     <dialog {...props} ref={dialogRef} onKeyDown={event => {
       props.onKeyDown?.(event);

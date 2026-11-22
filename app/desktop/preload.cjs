@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const versionFolder = (action, ...args) => ipcRenderer.invoke('desktop:version-folder:' + action, ...args);
 const projectDirectory = (action, ...args) => ipcRenderer.invoke('desktop:project-directory:' + action, ...args);
 const browser = (action, ...args) => ipcRenderer.invoke('desktop:browser:' + action, ...args);
+const terminal = (action, ...args) => ipcRenderer.invoke('desktop:terminal:' + action, ...args);
 const shortcutAction = (action, ...args) => navigator.userActivation.isActive
   ? ipcRenderer.invoke('desktop:file-shortcut:' + action, ...args) : Promise.reject(new Error('请点击快捷入口操作。'));
 const chooseProjectDirectory = (action, ...args) => navigator.userActivation.isActive
@@ -10,8 +11,12 @@ const chooseProjectDirectory = (action, ...args) => navigator.userActivation.isA
 const workspacePage = window === window.top && ['http:', 'https:'].includes(window.location.protocol)
   && ['/', '/index.html'].includes(window.location.pathname);
 const browserListeners = new Set();
+const terminalListeners = new Set();
 if (workspacePage) ipcRenderer.on('desktop:browser-event', (_event, data) => {
   for (const listener of browserListeners) listener(data);
+});
+if (workspacePage) ipcRenderer.on('desktop:terminal-event', (_event, data) => {
+  for (const listener of terminalListeners) listener(data);
 });
 if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
   agent: {
@@ -38,6 +43,20 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     subscribe: callback => {
       browserListeners.add(callback);
       return () => { browserListeners.delete(callback); };
+    },
+  },
+  terminal: {
+    start: (id, projectId) => navigator.userActivation.isActive
+      ? terminal('start', id, projectId) : Promise.reject(new Error('请点击新建终端。')),
+    listen: id => terminal('listen', id),
+    ack: id => terminal('ack', id),
+    input: (id, data) => terminal('input', id, data),
+    resize: (id, columns, rows) => terminal('resize', id, columns, rows),
+    focus: (id, active) => terminal('focus', id, active),
+    close: id => terminal('close', id),
+    subscribe: callback => {
+      terminalListeners.add(callback);
+      return () => { terminalListeners.delete(callback); };
     },
   },
   notifications: {

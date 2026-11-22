@@ -23,9 +23,13 @@
     },
     async attach() { window.attached = true; },
   };
-  function swatch(color) {
+  function swatch(color, markers = false) {
     const canvas = document.createElement('canvas'); canvas.width = canvas.height = 32;
     const ctx = canvas.getContext('2d'); ctx.fillStyle = color; ctx.fillRect(0, 0, 32, 32);
+    if (markers) {
+      ctx.fillStyle = '#0f0'; ctx.fillRect(0, 0, 5, 5);
+      ctx.fillStyle = '#00f'; ctx.fillRect(27, 27, 5, 5);
+    }
     return canvas.toDataURL();
   }
   const png = { id: 'v1', ordinal: 1, filename: 'leaf.png', mime: 'image/png',
@@ -34,11 +38,12 @@
     document.querySelector('#host').dataset.previewKind = ['image', 'compare', 'sequence', 'aseprite'].includes(kind) ? 'image' : kind;
     const props = { asset: { name: 'leaf', folder: '' }, version: png, versions: [png], comments: [], highlighted: null, highlight: noop,
       locate: noop, region: null, onRegion: noop, comparing: null, onExitCompare: noop, busy: false, annotationActions: annotations };
+    if (kind === 'image') props.version = { ...png, fileUrl: swatch('red', true) };
     if (kind === 'compare') {
       props.comparing = { ...png, id: 'v2', ordinal: 2, fileUrl: swatch('blue') };
       props.versions = [png, props.comparing];
     }
-    if (kind === 'sequence') props.version = { ...png, id: 'seq', width: 128, filename: 'ember_loop.png', fileUrl: '/examples/ember_loop.png' };
+    if (kind === 'sequence') props.version = { ...png, id: 'seq', width: 256, filename: 'ember_loop.png', fileUrl: '/examples/ember_loop.png' };
     if (kind === 'aseprite') props.version = { ...png, id: 'ase', mime: 'application/x-aseprite',
       filename: 'ember_loop.aseprite', fileUrl: '/api/fixture/file', thumbnailUrl: '/api/fixture/sprite-frames/0' };
     if (kind === 'model' || kind === 'video' || kind === 'html') {

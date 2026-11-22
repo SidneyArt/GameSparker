@@ -94,7 +94,7 @@ export function ShortcutSection({ shortcuts, selected, open, collapsed, expand }
         <button type="button" className="directory-favorite-row directory-scope" title={(entry.kind === 'exe' ? '启动 ' : '预览 ') + entry.name}
           onClick={() => void shortcuts.open(entry, open)}><Icon name={entry.kind === 'exe' ? 'monitor' : entry.kind === 'html' ? 'code' : 'link'} />
           <span className="truncate">{entry.name}</span></button>
-        <button type="button" className="plain-icon directory-shortcut-remove" aria-label={'移除快捷入口 ' + entry.name} title="移除快捷入口"
+        <button type="button" className="directory-shortcut-remove" aria-label={'移除快捷入口 ' + entry.name} title="移除快捷入口"
           onClick={() => void shortcuts.remove(entry)}><Icon name="close" /></button>
       </li>)}
     </ul> : <small className="directory-favorite-empty">拖入资源，或点击 + 添加</small>)}

@@ -15,6 +15,7 @@ const { VersionFolders, responseBytes } = require('./version-folders.cjs');
 const { registerNotifications } = require('./notifications.cjs');
 const { registerBrowserTabs, previewScheme } = require('./browser-tabs.cjs');
 const { registerLocalAgent } = require('./local-agent.cjs');
+const { registerProjectTerminals } = require('./project-terminals.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: previewScheme, privileges: { standard: true, secure: true } }]);
 
@@ -101,6 +102,18 @@ async function openWorkspace(workspace) {
   registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, directoryFor: id => projectDirectories.probeLocal(id),
     writeAsset: localLibrary.writeExisting,
     request: (url, options) => browserSession.fetch(url, { ...options, credentials: 'include', redirect: 'error' }) });
+  const terminals = registerProjectTerminals({ ipcMain, window, fromWorkspace, locationFor: async projectId => {
+    const url = new URL('/api/bootstrap', workspace.origin);
+    const catalog = JSON.parse(await responseBytes(await fetchAsset(url.href), 4 * 1024 * 1024));
+    const project = Array.isArray(catalog.projects) && catalog.projects.find(item => item.id === projectId && item.role === 'owner');
+    if (catalog.trial || !project) throw new Error('当前工程不允许打开终端。');
+    if (project.location?.host.kind === 'ssh') return project.location;
+    if (project.location?.host.kind === 'local' || project.tutorial && project.localSample) {
+      const directory = await projectDirectories.probeLocal(projectId);
+      if (directory && (!project.location || project.location.directory === directory)) return { host: { kind: 'local' }, directory };
+    }
+    throw new Error('请先在本机客户端连接工程目录。');
+  } });
   ipcMain.handle('desktop:open-media-result', async (event, hostId, jobId) => {
     if (!fromWorkspace(event) || typeof hostId !== 'string' || hostId.length > 520 ||
         !(hostId === 'service' || hostId === 'local' || hostId.startsWith('ssh:')) ||
@@ -255,7 +268,7 @@ async function openWorkspace(workspace) {
     updateWindowTheme();
   });
   workspaceContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || input.isAutoRepeat || !input.control || input.alt || input.meta) return;
+    if (terminals.focused() || input.type !== 'keyDown' || input.isAutoRepeat || !input.control || input.alt || input.meta) return;
     if (input.shift && input.key.toLowerCase() === 's') {
       event.preventDefault();
       void chooseDirectory();

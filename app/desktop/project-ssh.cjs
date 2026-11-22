@@ -110,4 +110,4 @@ async function sshOperation(destination, operation, payload = {}, native = false
   if (operation !== 'write') return result;
 }
 
-module.exports = { normalizeSshDestination, sshOperation };
+module.exports = { normalizeSshDestination, parseSshDestination, sshOperation };

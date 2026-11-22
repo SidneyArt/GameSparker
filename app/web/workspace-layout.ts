@@ -5,17 +5,19 @@ export const sides = ['left', 'right'] as const;
 export type Side = typeof sides[number];
 export const fixedTabs = ['agent', 'assets', 'versions'] as const;
 interface Group { ids: string[]; active: string | null }
+export interface TerminalTab { id: string; title: string }
 export interface WorkspaceLayout {
   left: Group;
   right: Group;
   focus: Side;
   width: number;
   browsers: BrowserTab[];
+  terminals: TerminalTab[];
 }
 export const layoutKey = (project: string) => 'gamesparker-workspace-tabs:' + project;
 const defaults = (): WorkspaceLayout => ({
   left: { ids: ['agent'], active: 'agent' }, right: { ids: ['assets', 'versions'], active: 'assets' },
-  focus: 'right', width: 0, browsers: [],
+  focus: 'right', width: 0, browsers: [], terminals: [],
 });
 
 function restoredTarget(target: BrowserTarget | undefined, project: string): BrowserTarget | undefined {
@@ -84,4 +86,15 @@ export function closeBrowserTab(layout: WorkspaceLayout, id: string): WorkspaceL
   const side = sideOf(layout, id);
   if (!layout.browsers.some(tab => tab.id === id)) return layout;
   return { ...layout, [side]: remove(layout[side], id), browsers: layout.browsers.filter(tab => tab.id !== id) };
+}
+
+export function addTerminalTab(layout: WorkspaceLayout, tab: TerminalTab, side: Side): WorkspaceLayout {
+  return { ...layout, terminals: [...layout.terminals, tab], focus: side,
+    [side]: { ids: [...layout[side].ids, tab.id], active: tab.id } };
+}
+
+export function closeTerminalTab(layout: WorkspaceLayout, id: string): WorkspaceLayout {
+  if (!layout.terminals.some(tab => tab.id === id)) return layout;
+  const side = sideOf(layout, id);
+  return { ...layout, [side]: remove(layout[side], id), terminals: layout.terminals.filter(tab => tab.id !== id) };
 }

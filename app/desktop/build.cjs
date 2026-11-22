@@ -19,7 +19,7 @@ async function build() {
     await promisify(execFile)(process.execPath, [npm, 'ci', '--omit=dev', '--no-audit', '--no-fund'], { cwd: runtime, windowsHide: true });
     const outputs = await packager({ dir: __dirname, out: path.join(__dirname, 'dist', version), name: 'GameSparker',
       platform: 'win32', arch: 'x64', icon: path.join(__dirname, 'gamesparker.ico'), extraResource: [runtime],
-      asar: true, overwrite: true, ignore: /^\/(?:dist|test|build\.cjs)(?:\/|$)/ });
+      asar: { unpackDir: 'node_modules/node-pty' }, overwrite: true, ignore: /^\/(?:dist|test|build\.cjs)(?:\/|$)/ });
     for (const output of outputs) {
       await writeFile(path.join(output, 'workspace-url.txt'), workspace.href + '\n');
       console.log(path.join(output, 'GameSparker.exe'));
