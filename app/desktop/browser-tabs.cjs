@@ -7,7 +7,10 @@ const { controlPage } = require('./browser-control.cjs');
 const previewScheme = 'gamesparker-preview';
 const idPattern = '[\\da-f]{8}(?:-[\\da-f]{4}){3}-[\\da-f]{12}';
 const tabId = new RegExp('^' + idPattern + '$', 'i');
-const previewRoute = new RegExp(`^/api/projects/${idPattern}/(?:assets/${idPattern}/versions/${idPattern}/html-preview|(?:conversations/${idPattern}/)?runs/${idPattern}/html-game(?:\\?revision=[a-f0-9]{64})?)$`, 'i');
+const revision = 'revision=[a-f0-9]{64}';
+const output = 'output=' + idPattern;
+const gameQuery = `(?:\\?(?:${revision}(?:&${output})?|${output}(?:&${revision})?))?`;
+const previewRoute = new RegExp(`^/api/projects/${idPattern}/(?:assets/${idPattern}/versions/${idPattern}/html-preview|(?:conversations/${idPattern}/)?runs/${idPattern}/html-game${gameQuery})$`, 'i');
 const assetPreviewRoute = new RegExp(`^(/api/projects/${idPattern}/assets/${idPattern})/versions/${idPattern}/html-preview$`, 'i');
 const maxPngLength = 8 * 1024 * 1024;
 
@@ -23,6 +26,8 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
   const browserSession = session.fromPartition('persist:gamesparker-browser-' + workspaceKey);
   const pages = new Map();
   const previews = new Map();
+  let fullscreenPage;
+  let enteredWindowFullscreen = false;
   const previewFor = url => previews.get(url.split('#', 1)[0]);
   const pickerWorld = 1004;
   const send = (id, event) => {
@@ -117,8 +122,11 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     contents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown' || !page.visible) return;
       const key = input.key.toLowerCase();
+      if (fullscreenPage === page && ['escape', 'f11'].includes(key)) {
+        event.preventDefault(); leaveFullscreen(); return;
+      }
       if (input.control && !input.shift && key === 'l') {
-        event.preventDefault(); appContents.focus(); send(id, { type: 'focus' });
+        event.preventDefault(); leaveFullscreen(); appContents.focus(); send(id, { type: 'focus' });
       } else if (input.control && key === 'r') {
         event.preventDefault(); (input.shift ? contents.reloadIgnoringCache() : contents.reload());
       } else if (input.alt && ['arrowleft', 'arrowright'].includes(key)) {
@@ -139,6 +147,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     if (!page) return;
     page.visible = false;
     pages.delete(id);
+    if (fullscreenPage === page) leaveFullscreen();
     for (const url of page.previewUrls) previews.delete(url);
     if (page.devtools && !page.devtools.isDestroyed()) page.devtools.destroy();
     if (!window.isDestroyed()) window.contentView.removeChildView(page.view);
@@ -168,19 +177,25 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
       scale: Math.min(bounds.width / size.width, bounds.height / size.height), deviceScaleFactor: 1 });
   }
 
-  function present(page, surface) {
+  function renderSurface(page) {
+    if (window.isDestroyed()) return;
+    const [w, h] = window.getContentSize();
+    const surface = !fullscreenPage ? page.surface
+      : fullscreenPage === page ? { bounds: { x: 0, y: 0, width: w, height: h } } : null;
     if (!surface) {
       if (page.visible) { cancelPick(page); page.visible = false; page.view.setVisible(false); }
       return;
     }
     const { x, y, width, height } = surface.bounds ?? {};
     if (![x, y, width, height].every(Number.isFinite)) return;
-    const [w, h] = window.getContentSize();
-    const zoom = appContents.getZoomFactor();
+    const zoom = fullscreenPage ? 1 : appContents.getZoomFactor();
     const left = Math.min(w, Math.max(0, Math.round(x * zoom)));
     const top = Math.min(h, Math.max(0, Math.round(y * zoom)));
     const bounds = { x: left, y: top, width: Math.min(w - left, Math.round(width * zoom)), height: Math.min(h - top, Math.round(height * zoom)) };
-    if (bounds.width < 1 || bounds.height < 1) { present(page, null); return; }
+    if (bounds.width < 1 || bounds.height < 1) {
+      if (page.visible) { cancelPick(page); page.visible = false; page.view.setVisible(false); }
+      return;
+    }
     const device = surface.device;
     const size = device && [device.width, device.height].every(value => Number.isInteger(value) && value >= 200 && value <= 5120) ? device : undefined;
     const next = JSON.stringify([bounds, size]);
@@ -193,6 +208,27 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     }
     page.visible = true;
     page.view.setVisible(true);
+  }
+
+  function leaveFullscreen(restoreWindow = true) {
+    if (!fullscreenPage) return;
+    fullscreenPage = undefined;
+    const restore = restoreWindow && enteredWindowFullscreen;
+    enteredWindowFullscreen = false;
+    if (window.isDestroyed()) return;
+    if (restore) window.setFullScreen(false);
+    for (const page of pages.values()) renderSurface(page);
+  }
+
+  function enterFullscreen(page) {
+    if (!page?.visible || page.error || page.contents.isDestroyed()) throw new Error('请在已打开的网页中进入全屏。');
+    if (fullscreenPage === page) return;
+    cancelPick(page);
+    fullscreenPage = page;
+    enteredWindowFullscreen = !window.isFullScreen();
+    if (enteredWindowFullscreen) window.setFullScreen(true);
+    for (const current of pages.values()) renderSurface(current);
+    page.contents.focus();
   }
 
   async function capture(page, element) {
@@ -289,7 +325,14 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
       if (!command?.action || page.error || page.contents.isWaitingForResponse()) throw new Error('网页尚未就绪。');
       return controlPage(page, command, () => page.visible);
     },
-    surface: (id, surface) => { const page = pages.get(id); if (page) present(page, surface); },
+    surface: (id, surface) => {
+      const page = pages.get(id);
+      if (!page) return;
+      page.surface = surface;
+      if (!surface && fullscreenPage === page) leaveFullscreen();
+      else renderSurface(page);
+    },
+    fullscreen: id => enterFullscreen(pages.get(id)),
     close,
     action: (id, action) => {
       const page = pages.get(id);
@@ -344,6 +387,16 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     });
   }
   const clear = () => { for (const id of pages.keys()) close(id); };
+  const resizeFullscreen = () => { if (fullscreenPage) renderSurface(fullscreenPage); };
+  window.on('resize', resizeFullscreen);
+  window.on('enter-full-screen', resizeFullscreen);
+  window.on('leave-full-screen', () => leaveFullscreen(false));
+  appContents.on('before-input-event', (event, input) => {
+    if (fullscreenPage && input.type === 'keyDown' && ['escape', 'f11'].includes(input.key.toLowerCase())) {
+      event.preventDefault();
+      leaveFullscreen();
+    }
+  });
   appContents.on('did-start-navigation', event => { if (event.isMainFrame && !event.isSameDocument) clear(); });
   appContents.on('render-process-gone', clear);
   window.once('closed', () => {
@@ -351,6 +404,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     browserSession.protocol.unhandle(previewScheme);
     for (const key of Object.keys(handlers)) ipcMain.removeHandler('desktop:browser:' + key);
   });
+  return leaveFullscreen;
 }
 
 module.exports = { registerBrowserTabs, browserUrl, previewScheme, previewRoute };

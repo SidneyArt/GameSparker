@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { exampleProjectName } from '../shared/contracts.ts';
-import type { Project, ProjectHost, ProjectLocation, Setup, TrialStatus } from '../shared/contracts.ts';
+import type { AgentNotificationTarget, Project, ProjectHost, ProjectLocation, Setup, TrialStatus } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
 import { Brand } from './brand.tsx';
 import { FirstRun } from './setup.tsx';
@@ -17,6 +17,7 @@ import type { HostSettingsPage } from './host-management.tsx';
 import type { ExecutionHost } from './project-hosts.ts';
 import { Workspace } from './workspace.tsx';
 import { useProjectConnection } from './use-project-connection.ts';
+import { onAgentNotificationOpen } from './notifications.ts';
 import { TrialEntry } from './trial.tsx';
 import { desktop } from './desktop.ts';
 import type { Theme, ThemePreference } from './desktop.ts';
@@ -42,6 +43,8 @@ function App() {
   const theme = themePreference === 'system' ? systemTheme : themePreference;
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [projectId, setProjectId] = useState(localStorage.getItem('gamesparker-project') ?? '');
+  const [agentNotification, setAgentNotification] = useState<AgentNotificationTarget>();
+  const [notificationError, setNotificationError] = useState('');
   const [sample, setSample] = useState<SampleSetup>();
   const [error, setError] = useState('');
   const waitingForBootstrap = !bootstrap && !error;
@@ -75,6 +78,7 @@ function App() {
     ? catalog?.map(item => item.id === sampleId ? { ...item, location: sample.location, usesVersions: false } : item)
     : catalog, [catalog, sample, sampleId]);
   const project = projects?.find(item => item.id === projectId) ?? projects?.[0];
+  const notificationProjectId = projects?.find(item => item.id === agentNotification?.projectId)?.id;
   const executionHost = bootstrap?.executionHost;
   const hosts = useMemo(() => projectHostEntries(projects ?? [], hostRegistrations, location.host, executionHost), [projects, hostRegistrations, executionHost]);
   const { checks, check: checkHost, verified: hostVerified } = useHostChecks();
@@ -178,10 +182,28 @@ function App() {
       if (location.hash) window.history.replaceState(null, '', location.pathname + location.search);
     } catch (cause) { setError(describeError(cause)); throw cause; }
   }
-  function choose(id: string) {
+  const choose = useCallback((id: string) => {
     setProjectId(id);
     localStorage.setItem('gamesparker-project', id);
-  }
+  }, []);
+  const clearAgentNotification = useCallback((target: AgentNotificationTarget, message?: string) => {
+    if (message) setNotificationError(message);
+    setAgentNotification(current => current === target ? undefined : current);
+  }, []);
+  useEffect(() => onAgentNotificationOpen(target => {
+    setNotificationError('');
+    setAgentNotification(target);
+  }), []);
+  const setupStatus = bootstrap?.setup.status;
+  useEffect(() => {
+    if (!agentNotification || !setupStatus || setupStatus === 'pending') return;
+    if (!notificationProjectId) {
+      clearAgentNotification(agentNotification, '找不到这条通知对应的工程。');
+      return;
+    }
+    setHostManagerPage(undefined);
+    choose(notificationProjectId);
+  }, [agentNotification, notificationProjectId, setupStatus, choose, clearAgentNotification]);
   async function saveSetup(setup: Setup) {
     const saved = await api<Setup>('/onboarding', json('PUT', setup));
     setBootstrap(previous => previous && { ...previous, setup: saved });
@@ -246,6 +268,7 @@ function App() {
   </>;
   return <>
     {project && projects ? <Workspace key={project.id} project={project} projects={projects} runner={bootstrap.setup.runner} choose={choose}
+      agentNotification={agentNotification?.projectId === project.id ? agentNotification : undefined} onAgentNotificationHandled={clearAgentNotification}
       hosts={hosts} hostChecks={hostChecks} projectPreferences={projectPreferences} onProjectPreferences={setProjectPreferences} manageHosts={manageHosts}
       create={create} help={setup} appSettings={() => setHostManagerPage({ initialSection: 'appearance', initialPage: {
         hostId: currentHostId ?? 'service', section: 'overview' } })} settings={manageHosts ? () => openModelSettings(project) : undefined}
@@ -278,6 +301,7 @@ function App() {
       }} />}
     {creating && <ProjectCreateDialog hosts={hosts} hostVerified={hostVerified} startingHost={creating.host} close={() => setCreating(undefined)}
       created={item => { openProject(item); setCreating(undefined); }} />}
+    {notificationError && <p className="main-alert notification-error error" role="alert">{notificationError} <button aria-label="关闭提示" onClick={() => setNotificationError('')}>×</button></p>}
   </>;
 }
 

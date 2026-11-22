@@ -122,7 +122,7 @@ async function openWorkspace(workspace) {
       if (!workspaceContents.isDestroyed()) workspaceContents.send('desktop:file-drag:end', token);
     }
   });
-  registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset });
+  const exitBrowserFullscreen = registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset });
   const localAgent = registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, directoryFor: id => projectDirectories.probeLocal(id),
     writeAsset: localLibrary.writeExisting,
     request: (url, options) => browserSession.fetch(url, { ...options, credentials: 'include', redirect: 'error' }) });
@@ -171,7 +171,7 @@ async function openWorkspace(workspace) {
       return handler(...args);
     });
   }
-  registerNotifications({ window, fromWorkspace, userData, workspaceKey });
+  registerNotifications({ window, fromWorkspace, userData, workspaceKey, revealWorkspace: exitBrowserFullscreen });
   const versionFolderActions = {
     list: projectId => versionFolders.list(projectId),
     choose: async () => {

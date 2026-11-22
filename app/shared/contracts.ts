@@ -274,6 +274,7 @@ export interface MarkdownQuote extends MarkdownSelection { filename: string; ord
 export const maxConversationQuotes = 6;
 export const maxConversationQuoteChars = 6_000;
 export interface ConversationQuote { runId: string; role: 'user' | 'assistant'; text: string }
+export interface AgentNotificationTarget { projectId: string; conversationId: string; runId: string }
 
 export interface Conversation {
   id: string;

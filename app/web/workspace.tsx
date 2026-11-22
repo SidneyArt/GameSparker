@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { Asset, Comment, Gallery, LibraryEntryChange, MarkdownExcerpt, MarkdownQuote, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
+import type { AgentNotificationTarget, Asset, Comment, Gallery, LibraryEntryChange, MarkdownExcerpt, MarkdownQuote, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename, maxAgentReferences, projectUsesVersions } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, matchesSemanticKind, mediaAccept, mediaKind, mimeNames, semanticAssetMetadata } from '../shared/media.ts';
 import { whiteboardMime } from '../shared/whiteboard.ts';
@@ -72,6 +72,8 @@ interface Props {
   canCreate: boolean;
   connection: ConnectionSnapshot & { retry(): void };
   trial?: TrialStatus;
+  agentNotification?: AgentNotificationTarget;
+  onAgentNotificationHandled?(target: AgentNotificationTarget, error?: string): void;
 }
 
 const empty: Gallery = { assets: [], tags: [], folders: [], quota: { limit: 1, used: 0 } };
@@ -95,7 +97,8 @@ function loadFavorites(key: string): string[] {
 }
 
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
-  configureProject, changeProjectIcon, deleteProject, manageHosts, help, settings, appSettings, canCreate, connection, trial, capabilitiesRevision, theme, themePreference, onTheme }: Props) {
+  configureProject, changeProjectIcon, deleteProject, manageHosts, help, settings, appSettings, canCreate, connection, trial, capabilitiesRevision,
+  theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled }: Props) {
   const versioned = projectUsesVersions(project);
   const online = connection.state === 'connected';
   const [loaded, setLoaded] = useState<{ revision: number; gallery: Gallery }>();
@@ -127,6 +130,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const activate = useCallback((id: string) => setPanes(current => selectTab(current, id)), []);
   const focusSide = (side: Side) => setPanes(current => current.focus === side ? current : { ...current, focus: side });
   const agent = useAgentSessions(project.id);
+  const [notificationRun, setNotificationRun] = useState<AgentNotificationTarget>();
   const activeAgentTab = useRef(agent.active);
   activeAgentTab.current = agent.active;
   const composerAttachments = useRef(new Map<string, ComposerAttachments>());
@@ -399,9 +403,23 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     return () => controller.abort();
   }, [prefix, online, selection?.assetId, selection?.versionId]);
 
-  function showAgent() {
+  const showAgent = useCallback(() => {
     activate('agent'); setDetailsDrawer(false); agent.setHistory(false);
-  }
+  }, [activate, agent.setHistory]);
+  useEffect(() => {
+    if (!agentNotification || agent.loading) return;
+    const request = new AbortController();
+    void agent.refresh(request.signal).then(conversations => {
+      if (request.signal.aborted) return;
+      if (conversations?.some(item => item.id === agentNotification.conversationId)) {
+        agent.openTab(agentNotification.conversationId);
+        setNotificationRun(agentNotification);
+        showAgent();
+        onAgentNotificationHandled?.(agentNotification);
+      } else onAgentNotificationHandled?.(agentNotification, conversations ? '找不到这条通知对应的会话。' : '暂时无法读取通知对应的会话。');
+    });
+    return () => request.abort();
+  }, [agentNotification, agent.loading, agent.refresh, agent.openTab, onAgentNotificationHandled, showAgent]);
   function updateReferenceCount(versionId: string, count: number) {
     agent.updateTabs(tab => tab.references.some(ref => ref.versionId === versionId && ref.count !== count)
       ? { ...tab, references: tab.references.map(ref => ref.versionId === versionId ? { ...ref, count } : ref) } : tab);
@@ -1218,6 +1236,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       </div>}
       {agent.tabs.map(session => <AgentPanel key={session.id} sessionId={session.id} runtime={agentRuntime}
         conversation={agent.conversations.find(item => item.id === session.conversationId)}
+        notificationRun={notificationRun?.conversationId === session.conversationId ? notificationRun : undefined}
         createConversation={selection => agent.create(selection, session.id)}
         remember={item => agent.remember(item, session.id)}
         onFork={item => { agent.remember(item); agent.openTab(item.id); }}

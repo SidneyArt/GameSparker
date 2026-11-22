@@ -53,6 +53,7 @@ export function useAgentSessions(projectId: string) {
         return [...latest.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       });
       setOpen(current => current ?? restore(projectId, rows));
+      return rows;
     } catch (cause) {
       if (!signal?.aborted) setError(describeError(cause));
     } finally {
@@ -77,7 +78,7 @@ export function useAgentSessions(projectId: string) {
     setOpen(current => current && (current.active === id ? current : { ...current, active: id }));
     setHistory(false);
   }
-  function openTab(conversationId: string) {
+  const openTab = useCallback((conversationId: string) => {
     const tab = newTab(conversationId);
     setOpen(current => {
       const tabs = current?.tabs ?? [];
@@ -85,7 +86,7 @@ export function useAgentSessions(projectId: string) {
       return existing ? { tabs, active: existing.id } : { tabs: [...tabs, tab], active: tab.id };
     });
     setHistory(false);
-  }
+  }, []);
   function closeTab(id: string) {
     const blank = newTab();
     setOpen(current => {
