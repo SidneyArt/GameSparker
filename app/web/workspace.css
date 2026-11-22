@@ -270,7 +270,7 @@
 }
 .agent-session-heading { display: flex; align-items: center; gap: 4px; min-height: 42px; padding-inline-end: 8px; flex: none; }
 .agent-session-heading .icon { color: var(--muted); }
-.agent-session { flex: 1; min-height: 0; min-width: 0; }
+.agent-session { position: relative; isolation: isolate; flex: 1; min-height: 0; min-width: 0; }
 .agent-session-tab-area { display: flex; flex: 1; align-items: center; gap: 4px; min-width: 0; position: relative; }
 .agent-session-tabs { padding-inline: 8px 3px; padding-block: 2px; }
 .agent-session-tab {

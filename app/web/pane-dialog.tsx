@@ -12,7 +12,7 @@ export function PaneDialog({ dialogRef, withinPreview, children, ...props }: Com
     const node = anchor.current;
     const preview = withinPreview && (node?.closest<HTMLElement>('[data-annotation-viewport]')
       ?? node?.closest('.studio-workspace')?.querySelector<HTMLElement>('[data-annotation-viewport]'));
-    setHost(preview || (node?.closest<HTMLElement>(':fullscreen, .agent-model-view:popover-open, .model-body:popover-open, .time-media-preview[data-expanded=true], .pane-content')
+    setHost(preview || (node?.closest<HTMLElement>(':fullscreen, .agent-model-mount[data-expanded=true] > .agent-model-view, .model-body:popover-open, .time-media-preview[data-expanded=true], .pane-content')
       ?? node?.closest<HTMLElement>('.workspace') ?? document.body));
   }, [withinPreview]);
   useLayoutEffect(() => {
