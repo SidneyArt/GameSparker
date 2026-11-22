@@ -1,7 +1,6 @@
 import { captureHtmlFrame } from './html-frame-capture.ts';
 import type { VisualNote, VisualNoteInput } from '../shared/visual-annotations.ts';
 import { annotationPrompt } from '../shared/visual-annotations.ts';
-import { previewScrollbarMessage } from '../shared/browser-control.ts';
 import { AnnotationButton, VisualNoteList, annotatedFile, frozen, viewCanvas, type AnnotationActions } from './visual-annotation.tsx';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { describeError } from './api.ts';
@@ -79,8 +78,9 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
   }, [device]);
   useLayoutEffect(() => {
     const element = surface.current;
+    const viewport = container.current;
     const browser = bridge;
-    if (!browser || !visible || !native || !element) return;
+    if (!browser || !visible || !native || !element || !viewport) return;
     let frame = 0, revision = 0, previous = '';
     const clearImage = () => element.style.removeProperty('background-image');
     const cover = async (current: number) => {
@@ -107,8 +107,13 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
     };
     function schedule() { if (!frame) frame = requestAnimationFrame(update); }
     scheduleNativeLayout.current = schedule;
-    const size = new ResizeObserver(schedule);
+    const size = new ResizeObserver(() => {
+      if (frame) cancelAnimationFrame(frame);
+      update();
+    });
     size.observe(element);
+    // A fixed-size preview can change position when its pane changes width.
+    size.observe(viewport);
     const tree = new MutationObserver(schedule);
     tree.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'data-visible', 'data-side'] });
     document.addEventListener('toggle', schedule, true);
@@ -145,7 +150,6 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
 }) {
   const id = tab.id;
   const address = useRef<HTMLInputElement>(null);
-  const iframe = useRef<HTMLIFrameElement>(null);
   const initial = useRef(tab.target ?? tab.initial);
   const initialUrl = initial.current?.kind === 'url' ? initial.current.url : '';
   const [input, setInput] = useState(initialUrl);
@@ -154,13 +158,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   const [history, setHistory] = useState({ items: tab.initial ? [tab.initial] : [] as BrowserTarget[], index: tab.initial ? 0 : -1 });
   const [reload, setReload] = useState(0);
   const [preset, setPreset] = useState<BrowserViewport>();
-  const landscape = Boolean(preset && preset.size.width > preset.size.height);
-  const rotateLabel = landscape ? '切换为竖屏' : '切换为横屏';
-  const syncPreviewScrollbars = useCallback(() => {
-    // Sandboxed preview pages have an opaque origin. This message carries only a display preference.
-    iframe.current?.contentWindow?.postMessage({ type: previewScrollbarMessage, hidden: landscape }, '*');
-  }, [landscape]);
-  useEffect(syncPreviewScrollbars, [syncPreviewScrollbars]);
+  const rotateLabel = preset && preset.size.width > preset.size.height ? '切换为竖屏' : '切换为横屏';
   function selectViewport(next?: BrowserViewport) {
     if (next?.custom) saveCustomViewport(next.size);
     setPreset(next);
@@ -405,7 +403,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
     <div className="browser-viewport" ref={viewport.container} data-device={Boolean(device) || undefined}>
       {(bridge && target && !state.error) || (!bridge && html) ? <div ref={viewport.surface} className="browser-surface" style={device ?
         { width: device.width * viewport.fit, height: device.height * viewport.fit } : undefined}>
-        {!bridge && html && <iframe key={html.previewUrl + ':' + reload} ref={iframe} title={'试玩与预览 · ' + html.filename} src={html.previewUrl} onLoad={syncPreviewScrollbars}
+        {!bridge && html && <iframe key={html.previewUrl + ':' + reload} title={'试玩与预览 · ' + html.filename} src={html.previewUrl}
           sandbox="allow-scripts" referrerPolicy="no-referrer" style={device ? { width: device.width, height: device.height, transform: `scale(${viewport.fit})` } : undefined} />}
       </div> : <div className="html-browser-empty">
         <Icon name="globe" />

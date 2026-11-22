@@ -9,7 +9,6 @@ const idPattern = '[\\da-f]{8}(?:-[\\da-f]{4}){3}-[\\da-f]{12}';
 const tabId = new RegExp('^' + idPattern + '$', 'i');
 const previewRoute = new RegExp(`^/api/projects/${idPattern}/(?:assets/${idPattern}/versions/${idPattern}/html-preview|(?:conversations/${idPattern}/)?runs/${idPattern}/html-game(?:\\?revision=[a-f0-9]{64})?)$`, 'i');
 const maxPngLength = 8 * 1024 * 1024;
-const isLandscape = device => Boolean(device && device.width > device.height);
 
 function browserUrl(value) {
   if (typeof value !== 'string' || value.length > 8192) return undefined;
@@ -70,22 +69,6 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     void page.contents.executeJavaScriptInIsolatedWorld(pickerWorld, [{ code: 'globalThis.gameSparkerCancelPick?.()' }]).catch(() => {});
   }
 
-  function syncScrollbars(page, newDocument = false) {
-    const { contents } = page;
-    page.scrollbarUpdate = (page.scrollbarUpdate ?? Promise.resolve()).then(async () => {
-      if (contents.isDestroyed()) return;
-      const hidden = isLandscape(page.device);
-      if (page.scrollbarStyle && (newDocument || !hidden)) {
-        const key = page.scrollbarStyle;
-        page.scrollbarStyle = undefined;
-        await contents.removeInsertedCSS(key).catch(() => {});
-      }
-      if (hidden && !page.scrollbarStyle && !contents.isDestroyed()) {
-        page.scrollbarStyle = await contents.insertCSS(':root, body { scrollbar-width: none !important; }', { cssOrigin: 'user' });
-      }
-    }).catch(() => {});
-  }
-
   function createPage(id, automated) {
     // The shared tab does not inherit the cookies or saved sessions of manually opened pages.
     const partition = automated ? session.fromPartition('gamesparker-agent-browser-' + randomUUID(), { cache: false }) : browserSession;
@@ -100,7 +83,6 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     contents.on('focus', () => { if (page.visible) send(id, { type: 'activate' }); });
     contents.on('dom-ready', () => {
       if (page.device) emulateDevice(page, page.view.getBounds(), page.device);
-      syncScrollbars(page, true);
     });
     const allowPage = url => Boolean(browserUrl(url) || [...page.previewByPath.values()].includes(url));
     const limit = event => { if (event.isMainFrame !== false && !allowPage(event.url)) event.preventDefault(); };
@@ -201,13 +183,11 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     const size = device && [device.width, device.height].every(value => Number.isInteger(value) && value >= 200 && value <= 5120) ? device : undefined;
     const next = JSON.stringify([bounds, size]);
     if (next !== page.layout) {
-      const orientationChanged = isLandscape(size) !== isLandscape(page.device);
       page.view.setBounds(bounds);
       if (size) emulateDevice(page, bounds, size);
       else if (page.device) page.contents.disableDeviceEmulation();
       page.device = size;
       page.layout = next;
-      if (orientationChanged) syncScrollbars(page);
     }
     page.visible = true;
     page.view.setVisible(true);
