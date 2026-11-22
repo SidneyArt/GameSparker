@@ -21,9 +21,11 @@ export type ModelPass = keyof typeof passes;
 type DrawPass = ModelPass | 'wire-fill';
 export type ModelPose = { direction: THREE.Vector3; distance: number; target: THREE.Vector3 };
 export type ModelProjection = 'perspective' | 'orthographic';
+export type MeasurementSnap = 'off' | 'vertex' | 'edge' | 'face';
 export type ModelNavigation = { pan: number; rotate: number; zoom: number; panButton: 'right' | 'middle'; rightButton: boolean; doubleClick: boolean };
 export const defaultModelNavigation: ModelNavigation = { pan: 1, rotate: 1, zoom: 1, panButton: 'right', rightButton: true, doubleClick: true };
 export const defaultModelFov = 42;
+const orbitTransitionSeconds = .32;
 export const modelBackgrounds: Record<Theme, string> = { light: '#e6e9ee', dark: '#313641' };
 export type ModelMesh = THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>;
 export type MaterialSlot = 'map' | 'normalMap' | 'roughnessMap' | 'metalnessMap' | 'emissiveMap' | 'alphaMap' | 'aoMap'
@@ -160,6 +162,7 @@ export class ModelScene {
   private observer: ResizeObserver;
   private frame?: number;
   private previous = 0;
+  private orbitTransition?: { from: THREE.Spherical; to: THREE.Spherical; elapsed: number };
   private revealProgress = 0;
   private revealTarget = 0;
   private revealFrame = 0;
@@ -199,6 +202,7 @@ export class ModelScene {
     this.renderer.shadowMap.enabled = false;
     this.controls = new OrbitControls(this.perspectiveCamera, canvas);
     this.controls.enableDamping = true;
+    this.controls.addEventListener('start', () => { this.orbitTransition = undefined; });
     this.controls.addEventListener('change', () => {
       this.requestRender();
       if (!this.syncing) this.poseChanged?.(this.pose());
@@ -382,6 +386,7 @@ export class ModelScene {
   }
 
   setPose(pose: ModelPose) {
+    this.orbitTransition = undefined;
     this.syncing = true;
     this.controls.target.copy(pose.target).multiplyScalar(this.size).add(this.center);
     const orthographic = this.camera === this.orthographicCamera;
@@ -392,6 +397,41 @@ export class ModelScene {
     this.camera.position.copy(pose.direction).multiplyScalar(this.size * (orthographic ? 4 : pose.distance * this.fitScale())).add(this.controls.target);
     this.controls.update();
     this.syncing = false;
+    this.requestRender();
+  }
+
+  pauseOrbit() {
+    this.orbitTransition = undefined;
+    const { controls, camera } = this;
+    controls.autoRotate = false;
+    if (!controls.enableDamping) return;
+
+    // Clear residual pointer inertia without applying it to the visible pose or linked pane.
+    const position = camera.position.clone(), target = controls.target.clone();
+    this.syncing = true;
+    controls.enableDamping = false;
+    controls.update();
+    camera.position.copy(position);
+    controls.target.copy(target);
+    controls.update();
+    controls.enableDamping = true;
+    this.syncing = false;
+  }
+
+  orientCamera(direction: THREE.Vector3) {
+    this.pauseOrbit();
+    const from = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
+    const to = new THREE.Spherical().setFromVector3(direction).makeSafe();
+    to.radius = from.radius;
+    const yaw = direction.x || direction.z ? to.theta - from.theta : 0;
+    to.theta = from.theta + Math.atan2(Math.sin(yaw), Math.cos(yaw));
+
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.camera.position.setFromSpherical(to).add(this.controls.target);
+      this.controls.update();
+      return;
+    }
+    this.orbitTransition = { from, to, elapsed: 0 };
     this.requestRender();
   }
 
@@ -443,9 +483,26 @@ export class ModelScene {
     } finally { if (this.doubleSided) this.restoreMaterials(); }
   }
 
-  measurePoint(x: number, y: number) {
-    const point = this.surfaceHit(x, y)?.point;
-    if (point || !this.grid.visible) return point;
+  measurePoint(x: number, y: number, snap: MeasurementSnap = 'face', useGrid = true) {
+    const hit = this.surfaceHit(x, y);
+    if (hit) {
+      const face = hit.face;
+      if (!face || snap === 'face' || snap === 'off') return hit.point;
+      const mesh = hit.object as ModelMesh;
+      const transform = mesh.matrixWorld.clone();
+      if (mesh instanceof THREE.InstancedMesh && hit.instanceId !== undefined) {
+        const instance = new THREE.Matrix4();
+        mesh.getMatrixAt(hit.instanceId, instance);
+        transform.multiply(instance);
+      }
+      const vertices = [face.a, face.b, face.c].map(index => mesh.getVertexPosition(index, new THREE.Vector3()).applyMatrix4(transform));
+      const candidates = snap === 'vertex' ? vertices : vertices.map((vertex, index) => {
+        const next = vertices[(index + 1) % vertices.length];
+        return vertex.equals(next) ? vertex : new THREE.Line3(vertex, next).closestPointToPoint(hit.point, true, new THREE.Vector3());
+      });
+      return candidates.reduce((best, point) => point.distanceToSquared(hit.point) < best.distanceToSquared(hit.point) ? point : best);
+    }
+    if (!useGrid || !this.grid.visible || snap === 'vertex' || snap === 'edge') return;
     const gridPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.grid.position.y);
     const ground = this.raycaster.ray.intersectPlane(gridPlane, new THREE.Vector3());
     if (ground && Math.abs(ground.x - this.center.x) <= this.size && Math.abs(ground.z - this.center.z) <= this.size) return ground;
@@ -920,6 +977,17 @@ export class ModelScene {
     if (this.action && !this.action.paused) {
       this.mixer.update(delta);
       if (time % 100 < Math.max(delta * 1000, 1)) this.animationChanged?.(this.action.time);
+    }
+    if (this.controls.autoRotate) this.orbitTransition = undefined;
+    const orbit = this.orbitTransition;
+    if (orbit) {
+      orbit.elapsed += delta;
+      const t = THREE.MathUtils.smoothstep(orbit.elapsed, 0, orbitTransitionSeconds);
+      const polar = THREE.MathUtils.lerp(orbit.from.phi, orbit.to.phi, t);
+      const yaw = THREE.MathUtils.lerp(orbit.from.theta, orbit.to.theta, t);
+      this.camera.position.setFromSphericalCoords(orbit.from.radius, polar, yaw).add(this.controls.target);
+      if (t === 1) this.orbitTransition = undefined;
+      else this.requestRender();
     }
     this.controls.update(delta);
     if (this.revealProgress !== this.revealTarget) {

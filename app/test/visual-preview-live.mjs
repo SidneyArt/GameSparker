@@ -95,7 +95,9 @@ try {
   const allMarks = await snapshot();
   await undo.click();
   for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z');
-  assert(await snapshot() === blank, 'repeated undo reaches the empty canvas');
+  // Canvas painting runs in an effect after the history state commits.
+  await page.waitForFunction(blank => document.querySelector('.visual-note-dialog[open] .visual-note-frame canvas')?.toDataURL() === blank,
+    blank, { timeout: 3000 });
   assert(await undo.isDisabled());
   await redo.click();
   await page.keyboard.press('Control+Shift+z');
@@ -188,7 +190,8 @@ try {
   await checkViewport('.model-body');
   assert.deepEqual(await editor.locator('.visual-note-frame').boundingBox(), bounds, 'frozen scene keeps its original position and size');
   assert.match(await save(), /camp_lantern.glb/);
-  const color = await rgb(...point); assert(color[2] > color[0] + 50 && color[1] > color[0] + 30, 'measurement is visible in the frozen GLB view');
+  const color = await rgb(...point);
+  assert(!(color[2] > color[0] + 50 && color[1] > color[0] + 30), 'measurement color is absent from the frozen GLB view');
   await show('video');
   await page.locator('video').evaluate(async video => { await video.play(); video.pause(); video.currentTime = .3; });
   await page.waitForFunction(() => { const v = document.querySelector('video'); return v && !v.seeking && v.readyState >= 2; });

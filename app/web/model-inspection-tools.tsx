@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Vector3 } from 'three';
+import type { PointerEvent } from 'react';
+import { Plane, Raycaster, Vector2, Vector3 } from 'three';
 import type { Version } from '../shared/contracts.ts';
 import { describeError } from './api.ts';
 import type { GifMessage } from './model-gif.worker.ts';
-import type { ModelScene } from './model-scene.ts';
+import type { MeasurementSnap, ModelScene } from './model-scene.ts';
 import { Icon } from './workspace-chrome.tsx';
 
 export function downloadModelFile(blob: Blob, filename: string) {
@@ -142,42 +143,233 @@ export function ModelInspectionTools({ scene, version, snapshot }: {
   </>;
 }
 
-export function ModelMeasurements({ scene, points, units, clear }: {
-  scene: ModelScene; points: Vector3[]; units: 'm' | '模型单位'; clear(): void;
+const measureAxes = ['x', 'y', 'z'] as const;
+const snapOptions: Record<MeasurementSnap, string> = { off: '关闭', vertex: '顶点', edge: '边', face: '面' };
+type MeasureAxis = typeof measureAxes[number];
+type ScreenPoint = { x: number; y: number; visible: boolean };
+type AxisGuide = { x: number; y: number; length: number; units: number };
+type MeasureGesture = { pointer: number; id: number; origin: Vector3; x: number; y: number; moved: boolean } & (
+  { axis: MeasureAxis; guide: AxisGuide } | { axis?: undefined; offsetX: number; offsetY: number; plane: Plane }
+);
+
+function projectPoint(point: Vector3, camera: ModelScene['camera'], width: number, height: number): ScreenPoint {
+  const ndc = point.clone().project(camera);
+  return { x: (ndc.x + 1) * width / 2, y: (1 - ndc.y) * height / 2, visible: ndc.z >= -1 && ndc.z <= 1 };
+}
+
+function axisGuides(point: Vector3, camera: ModelScene['camera'], width: number, height: number) {
+  const origin = projectPoint(point, camera, width, height);
+  const ndc = point.clone().project(camera);
+  const units = ndc.add(new Vector3(0, 2 / height, 0)).unproject(camera).distanceTo(point);
+  const guides = new Map<MeasureAxis, AxisGuide>();
+  for (const axis of measureAxes) {
+    const step = units * 8;
+    const shifted = point.clone();
+    shifted[axis] += step;
+    const projected = projectPoint(shifted, camera, width, height);
+    const dx = projected.x - origin.x, dy = projected.y - origin.y;
+    const length = Math.hypot(dx, dy);
+    // An end-on axis has no useful screen direction. Give it a short drag handle for depth editing.
+    const fallback = { x: [1, 0], y: [0, -1], z: [-Math.SQRT1_2, Math.SQRT1_2] }[axis];
+    const projectedAxis = length > 1 && projected.visible;
+    const [x, y] = projectedAxis ? [dx / length, dy / length] : fallback;
+    const overlapping = [...guides.values()].filter(other => x * other.x + y * other.y > .93).length;
+    guides.set(axis, { x, y, length: 43 + overlapping * 22, units: projectedAxis ? step / length : units });
+  }
+  return guides;
+}
+
+function setMeasureLine(line: Element, start: { x: number; y: number }, end: { x: number; y: number }) {
+  line.setAttribute('x1', String(start.x)); line.setAttribute('y1', String(start.y));
+  line.setAttribute('x2', String(end.x)); line.setAttribute('y2', String(end.y));
+}
+
+export function ModelMeasurements({ scene, points, segments, units, snap, onSnapChange, beginMove, move, remove, clear }: {
+  scene: ModelScene; points: ReadonlyMap<number, Vector3>; segments: readonly (readonly [number, number])[];
+  units: 'm' | '模型单位'; snap: MeasurementSnap; onSnapChange(value: MeasurementSnap): void;
+  beginMove?(): void; move(id: number, point: Vector3): void; remove(endId: number): void; clear(): void;
 }) {
   const layer = useRef<SVGSVGElement>(null);
-  const first = points[0], second = points[1];
-  const distance = first && second ? first.distanceTo(second) : null;
-  const text = distance === null ? (first ? '选择第二个测量点' : '点击选取测量点') :
-    distance.toLocaleString(undefined, { maximumSignificantDigits: 5 }) + ' ' + units;
+  const results = useRef(new Map<number, HTMLDivElement>());
+  const gesture = useRef<MeasureGesture | undefined>(undefined);
+  const [selected, setSelected] = useState<number>();
+  const active = selected === undefined ? undefined : points.get(selected);
+  const linked = new Set(segments.flat());
+  const hasPending = [...points.keys()].some(id => !linked.has(id));
+  useEffect(() => {
+    if (selected !== undefined && !points.has(selected)) setSelected(undefined);
+    if (gesture.current && !points.has(gesture.current.id)) gesture.current = undefined;
+  }, [points, selected]);
+
   useLayoutEffect(() => {
     const svg = layer.current!;
     function project() {
       const width = svg.clientWidth, height = svg.clientHeight;
-      const screen = points.map(point => point.clone().project(scene.camera));
-      svg.setAttribute('visibility', screen.some(point => point.z < -1 || point.z > 1) ? 'hidden' : 'visible');
-      const [line, ...dots] = svg.children;
-      screen.forEach((point, index) => {
-        const x = (point.x + 1) * width / 2;
-        const y = (1 - point.y) * height / 2;
-        dots[index].setAttribute('cx', String(x));
-        dots[index].setAttribute('cy', String(y));
-        line.setAttribute('x' + (index + 1), String(x));
-        line.setAttribute('y' + (index + 1), String(y));
+      if (!width || !height) return;
+      scene.camera.updateMatrixWorld();
+      const screen = new Map([...points].map(([id, point]) => [id, projectPoint(point, scene.camera, width, height)]));
+      const lines = svg.querySelectorAll<SVGLineElement>(':scope > line');
+      segments.forEach(([from, to], index) => {
+        const first = screen.get(from), second = screen.get(to);
+        const visible = Boolean(first?.visible && second?.visible);
+        const line = lines[index], result = results.current.get(to);
+        line.setAttribute('visibility', visible ? 'visible' : 'hidden');
+        if (result) result.style.visibility = visible ? 'visible' : 'hidden';
+        if (!visible || !first || !second) return;
+        setMeasureLine(line, first, second);
+        if (result) {
+          const halfWidth = result.offsetWidth / 2 + 3;
+          result.style.left = `${Math.max(halfWidth, Math.min(width - halfWidth, (first.x + second.x) / 2))}px`;
+          result.style.top = `${Math.max(result.offsetHeight + 3, Math.min(height - 3, (first.y + second.y) / 2 - 9))}px`;
+        }
       });
+      const endpoints = svg.querySelectorAll<SVGGElement>('.model-measure-endpoint');
+      endpoints.forEach(group => {
+        const point = screen.get(Number(group.dataset.endpoint))!;
+        const [hit, dot] = group.children;
+        group.setAttribute('visibility', point.visible ? 'visible' : 'hidden');
+        dot.setAttribute('visibility', point.visible ? 'visible' : 'hidden');
+        hit.setAttribute('x', String(point.x - 10)); hit.setAttribute('y', String(point.y - 10));
+        dot.setAttribute('cx', String(point.x)); dot.setAttribute('cy', String(point.y));
+      });
+      const anchor = selected === undefined ? undefined : screen.get(selected);
+      const gizmo = svg.querySelector<SVGGElement>('.model-measure-gizmo');
+      if (!gizmo || !active || !anchor) return;
+      gizmo.setAttribute('visibility', anchor.visible ? 'visible' : 'hidden');
+      if (!anchor.visible) return;
+      for (const [axis, guide] of axisGuides(active, scene.camera, width, height)) {
+        const group = gizmo.querySelector(`g[data-axis="${axis}"]`)!;
+        const [line, arrow, target, label] = group.children;
+        const end = { x: anchor.x + guide.x * guide.length, y: anchor.y + guide.y * guide.length };
+        const shoulder = { x: end.x - guide.x * 8, y: end.y - guide.y * 8 };
+        setMeasureLine(line, anchor, shoulder);
+        setMeasureLine(target, { x: end.x - guide.x * 17, y: end.y - guide.y * 17 }, end);
+        arrow.setAttribute('d', `M${end.x},${end.y}L${shoulder.x - guide.y * 4},${shoulder.y + guide.x * 4}L${shoulder.x + guide.y * 4},${shoulder.y - guide.x * 4}Z`);
+        label.setAttribute('x', String(end.x + guide.x * 10)); label.setAttribute('y', String(end.y + guide.y * 10));
+      }
     }
     project();
     scene.controls.addEventListener('change', project);
     const resize = new ResizeObserver(project);
     resize.observe(svg);
     return () => { scene.controls.removeEventListener('change', project); resize.disconnect(); };
-  }, [scene, points]);
+  }, [scene, points, segments, selected, active]);
+
+  function start(event: PointerEvent<SVGElement>, id: number, axis?: MeasureAxis) {
+    if (!event.isPrimary || event.button !== 0 || gesture.current) return;
+    event.preventDefault(); event.stopPropagation();
+    beginMove?.();
+    const bounds = layer.current!.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const { camera } = scene;
+    camera.updateMatrixWorld();
+    const origin = points.get(id)!.clone();
+    const common = { id, origin, pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+    if (axis) {
+      const guide = axisGuides(origin, camera, bounds.width, bounds.height).get(axis)!;
+      gesture.current = { ...common, axis, guide };
+    } else {
+      const screen = projectPoint(origin, camera, bounds.width, bounds.height);
+      const plane = new Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new Vector3()), origin);
+      gesture.current = { ...common, offsetX: event.clientX - bounds.left - screen.x, offsetY: event.clientY - bounds.top - screen.y, plane };
+    }
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function drag(event: PointerEvent<SVGElement>) {
+    const start = gesture.current;
+    if (!start || start.pointer !== event.pointerId || !points.has(start.id)) return;
+    event.stopPropagation();
+    const dx = event.clientX - start.x, dy = event.clientY - start.y;
+    if (!start.moved && Math.hypot(dx, dy) < 3) return;
+    start.moved = true;
+    const bounds = layer.current!.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const { camera } = scene;
+    if (start.axis) {
+      const axis = start.axis, guide = start.guide;
+      const point = start.origin.clone();
+      point[axis] += (dx * guide.x + dy * guide.y) * guide.units;
+      if (snap !== 'off') {
+        const screen = projectPoint(point, camera, bounds.width, bounds.height);
+        const hit = scene.measurePoint(bounds.left + screen.x, bounds.top + screen.y, snap, false);
+        if (hit && Math.abs(hit[axis] - point[axis]) < guide.units * 14) {
+          const snapped = point.clone();
+          snapped[axis] = hit[axis];
+          const projected = projectPoint(snapped, camera, bounds.width, bounds.height);
+          if (projected.visible && Math.hypot(projected.x - screen.x, projected.y - screen.y) < 14) point[axis] = hit[axis];
+        }
+      }
+      move(start.id, point);
+    } else {
+      const x = event.clientX - start.offsetX, y = event.clientY - start.offsetY;
+      if (snap !== 'off') {
+        const hit = scene.measurePoint(x, y, snap, false);
+        if (hit) move(start.id, hit);
+      } else {
+        const ray = new Raycaster();
+        ray.setFromCamera(new Vector2((x - bounds.left) / bounds.width * 2 - 1, 1 - (y - bounds.top) / bounds.height * 2), camera);
+        const hit = ray.ray.intersectPlane(start.plane, new Vector3());
+        if (hit) move(start.id, hit);
+      }
+    }
+  }
+
+  function finish(event: PointerEvent<SVGElement>) {
+    const start = gesture.current;
+    if (!start || start.pointer !== event.pointerId) return;
+    event.stopPropagation();
+    if (!start.axis && !start.moved) setSelected(current => current === start.id ? undefined : start.id);
+    gesture.current = undefined;
+  }
+
+  function cancel(event: PointerEvent<SVGElement>) {
+    if (gesture.current?.pointer === event.pointerId) gesture.current = undefined;
+  }
+
   return <>
-    <svg ref={layer} className="model-measure-lines" aria-hidden="true">
-      <line visibility={second ? 'visible' : 'hidden'} />
-      {points.map((_, index) => <circle key={index} r="4" />)}
+    <svg ref={layer} className="model-measure-lines" aria-label="距离测量">
+      {segments.map(([, to]) => <line key={to} data-segment={to} />)}
+      {[...points.keys()].map((id, index) => <g key={id} className="model-measure-endpoint" data-endpoint={id}
+        onPointerDown={event => start(event, id)} onPointerMove={drag} onPointerUp={finish} onPointerCancel={cancel} onLostPointerCapture={cancel}>
+        <rect className="model-measure-point-hit" width="20" height="20" />
+        <circle r="4" data-point={id} role="button" tabIndex={0} aria-label={`测量点 ${index + 1}`} aria-pressed={active !== undefined && selected === id}
+          onKeyDown={event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault(); event.stopPropagation();
+            setSelected(current => current === id ? undefined : id);
+          }} />
+      </g>)}
+      {active && selected !== undefined && <g className="model-measure-gizmo">
+        {measureAxes.map(axis => <g key={axis} className="model-measure-axis" data-axis={axis}>
+          <line className="model-measure-axis-shaft" /><path className="model-measure-axis-arrow" />
+          <line className="model-measure-axis-hit" data-axis={axis} role="button" tabIndex={0}
+            aria-label={`沿 ${axis.toUpperCase()} 轴移动测量点`} aria-keyshortcuts="ArrowUp ArrowRight ArrowDown ArrowLeft"
+            onPointerDown={event => start(event, selected, axis)} onPointerMove={drag} onPointerUp={finish} onPointerCancel={cancel} onLostPointerCapture={cancel}
+            onKeyDown={event => {
+              const direction = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[event.key];
+              if (direction === undefined) return;
+              event.preventDefault(); event.stopPropagation();
+              beginMove?.();
+              const point = active.clone();
+              point[axis] += direction * scene.size / 100;
+              move(selected, point);
+            }} />
+          <text className="model-measure-axis-letter" aria-hidden="true">{axis.toUpperCase()}</text>
+        </g>)}
+      </g>}
     </svg>
-    <div className="model-measure-result"><output>{text}</output>{first && <button className="plain-icon" type="button" onClick={clear}
-      aria-label="清除测量" title="清除测量"><Icon name="close" /></button>}</div>
+    {segments.map(([from, to]) => <div key={to} className="model-measure-result" data-distance="" data-segment={to}
+      ref={element => { if (element) results.current.set(to, element); else results.current.delete(to); }}>
+      <output>{points.get(from)!.distanceTo(points.get(to)!).toLocaleString(undefined, { maximumSignificantDigits: 5 })} {units}</output>
+      <button className="plain-icon" type="button" onClick={() => remove(to)} aria-label="删除测量线段" title="删除测量线段"><Icon name="close" /></button>
+    </div>)}
+    <div className="model-measure-toolbar">
+      {(!segments.length || hasPending) && <span>{hasPending ? '选择下一个测量点' : '点击选取测量点'}</span>}
+      {hasPending && <button className="plain-icon" type="button" onClick={clear} aria-label="清除测量" title="清除待连接的测量点"><Icon name="close" /></button>}
+      <label>吸附<select value={snap} onChange={event => onSnapChange(event.target.value as MeasurementSnap)}>
+        {Object.entries(snapOptions).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+      </select></label>
+    </div>
   </>;
 }

@@ -911,12 +911,34 @@
 }
 .model-topology :is(th, td) { padding: 1px 5px; text-align: end; }
 .model-topology th:first-child { text-align: start; }
-.model-measure-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.model-measure-lines line { stroke: #5fb6fa; stroke-width: 2; }
-.model-measure-lines circle { fill: #76c8ff; stroke: #263c55; stroke-width: 1.5; }
-.model-measure-result { display: flex; position: absolute; z-index: 2; inset: auto 12px 12px auto; align-items: center; gap: 4px;
-  border-radius: 6px; padding: 3px 7px; background: #223044eb; color: #eff7ff; font-variant-numeric: tabular-nums; }
-.workspace .model-measure-result button { width: 24px; min-height: 24px; color: inherit; }
+.model-measure-lines { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; touch-action: none; }
+.model-measure-lines > line { stroke: #5fb6fa; stroke-width: 2; }
+.model-measure-endpoint { cursor: grab; }
+.model-measure-endpoint:active { cursor: grabbing; }
+.model-measure-point-hit { fill: transparent; pointer-events: visible; }
+.model-measure-lines circle { fill: #76c8ff; stroke: #263c55; stroke-width: 1.5; pointer-events: visiblePainted; }
+.model-measure-endpoint:hover circle, .model-measure-lines circle:is([aria-pressed='true'], :focus-visible) { stroke: #fff; stroke-width: 2; outline: none; }
+.model-measure-axis { --axis-color: #ff7779; }
+.model-measure-axis[data-axis='y'] { --axis-color: #82e5a1; }
+.model-measure-axis[data-axis='z'] { --axis-color: #7cafff; }
+.model-measure-axis-shaft { stroke: var(--axis-color); stroke-width: 2.5; stroke-linecap: round; }
+.model-measure-axis-arrow { fill: var(--axis-color); }
+.model-measure-axis-letter { fill: var(--axis-color); text-anchor: middle; dominant-baseline: central;
+  font: 700 11px/1 system-ui, sans-serif; paint-order: stroke; stroke: #1a2537; stroke-width: 2.5px; }
+.model-measure-axis-hit { stroke: transparent; stroke-width: 15; stroke-linecap: round; pointer-events: visibleStroke; cursor: grab; }
+.model-measure-axis-hit:active { cursor: grabbing; }
+.model-measure-axis-hit:focus-visible { stroke: #c7dfff44; outline: none; }
+.model-measure-result, .model-measure-toolbar { display: flex; position: absolute; z-index: 2; align-items: center; gap: 4px;
+  border-radius: 6px; padding: 2px 5px; background: #223044eb; color: #eff7ff; font-size: 11px;
+  font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; }
+.model-measure-result { translate: -50% -100%; pointer-events: none; }
+.model-measure-result button { pointer-events: auto; }
+.model-measure-toolbar { inset: auto 12px 12px auto; }
+.model-measure-toolbar label { display: flex; align-items: center; gap: 4px; }
+.workspace .model-measure-toolbar select { min-height: 22px; padding: 0 4px; font-size: inherit; }
+.workspace :is(.model-measure-result, .model-measure-toolbar) button { width: 20px; min-width: 20px; height: 20px; min-height: 20px; color: inherit; pointer-events: auto; }
+.workspace :is(.model-measure-result, .model-measure-toolbar) button .icon { width: 13px; height: 13px; }
+.model-body:has(> .visual-pane-layer .visual-note-dialog[open]) :is(.model-measure-lines, .model-measure-result, .model-measure-toolbar) { display: none; }
 .model-pane:first-child .model-version { left: 54px; }
 .model-orientation { position: absolute; z-index: 3; inset: 8px 10px auto auto; width: 96px; height: 96px;
   touch-action: none; user-select: none; pointer-events: none;
