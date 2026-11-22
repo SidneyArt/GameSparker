@@ -29,7 +29,7 @@ import { transaction } from './database.ts';
 import { loadVersion, projectAssetCount, refreshHostCatalog, saveAsset, saveImage, snapshotReferences } from './library.ts';
 import { originalImageName, sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
-import { AgentStage, attachmentAnnotationContext, conversationQuoteContext, markdownQuoteContext, stageSize, turnPrompt, workspaceInstructions } from './agent-stage.ts';
+import { AgentStage, attachmentAnnotationContext, conversationQuoteContext, markdownQuoteContext, stageSize, turnContext, turnPrompt, workspaceInstructions } from './agent-stage.ts';
 import { connectionRevision } from './agent-settings.ts';
 import type { AgentSettings } from './agent-settings.ts';
 import { remoteAgentDestination, remoteAgentRevision, remoteBuiltinModel } from './agent-host.ts';
@@ -778,6 +778,13 @@ export class AgentWorker {
         const referenceContext = await stage.attachmentContext() + conversationContext;
         const promptWith = (messages: ReturnType<typeof history>) =>
           turnPrompt(item.prompt, item.references, assetCount, messages, item.markdownQuote, referenceContext, versioned);
+        const contextWith = (messages: ReturnType<typeof history>) =>
+          turnContext(item.references, assetCount, messages, item.markdownQuote, referenceContext, versioned);
+        const codexInput = item.runner === 'codex' ? {
+          userText: item.prompt,
+          context: contextWith(history(recent)),
+          resumeContext: contextWith(transfer),
+        } : undefined;
         const fork = model && item.forkRunId && !item.piSession
           ? (await this.db.query<{ checkpoint: RunCheckpoint | null; transcript: string | null; connection: string | null }>(
             `SELECT r.checkpoint,c.pi_session AS transcript,c.pi_connection AS connection
@@ -817,6 +824,7 @@ export class AgentWorker {
             requestedConnection: remoteBuiltinModel(remote.description, item.runner, item.builtinModel)?.revision,
             text: promptWith(transcript ? transfer : history(recent)),
             resumeText: promptWith(transfer),
+            ...codexInput,
           }, {
             signal,
             onEvent: async (event, value) => {
@@ -871,6 +879,7 @@ export class AgentWorker {
             threadId: codexThread, model: item.requestedModel, preferences: item.requestedCodexPreferences, signal, sink, tools, instructions,
             fork: codexSource?.checkpoint?.runtime === 'codex' ? codexSource.checkpoint : undefined,
             text: promptWith(history(recent)), resumeText: promptWith(transfer),
+            ...codexInput,
             rememberThread,
           });
           signal.throwIfAborted();
