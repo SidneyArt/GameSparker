@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import type { Asset, Comment, Region, Version } from '../shared/contracts.ts';
-import { asepriteMime } from '../shared/media.ts';
+import { asepriteMime, imageMimes } from '../shared/media.ts';
 import { AsepritePreview, SequenceControls } from './sequence-preview.tsx';
 import { automaticFrameCount, defaultSequenceFps, initialFrameCount, sequenceFrameCounts } from './sprite-sheet.ts';
 import { AnnotationButton, captureLayers, captureWholeImage, type AnnotationActions } from './visual-annotation.tsx';
-import { Icon } from './workspace-chrome.tsx';
+import { Icon, ToolPopover } from './workspace-chrome.tsx';
+
+const PixelArtPane = lazy(() => import('./pixel-art-pane.tsx').then(module => ({ default: module.PixelArtPane })));
 
 interface Props {
   asset: Pick<Asset, 'name' | 'folder'>;
@@ -23,6 +25,7 @@ interface Props {
   busy: boolean;
   readOnly?: boolean;
   annotationActions?: AnnotationActions;
+  pixelArt?: { canSave: boolean; save(file: File, folder: string, operation: string): Promise<void> };
 }
 
 function VersionComparison({ left, right, versions, exit, restore, busy, annotationActions }: {
@@ -102,7 +105,7 @@ function VersionComparison({ left, right, versions, exit, restore, busy, annotat
 const fittedView = { zoom: 100, pan: { x: 0, y: 0 } };
 
 export function Preview({ asset, version, comments, highlighted, highlight, locate, region, onRegion, comparing, versions,
-  onExitCompare, onRestoreVersion, busy, readOnly, annotationActions }: Props) {
+  onExitCompare, onRestoreVersion, busy, readOnly, annotationActions, pixelArt }: Props) {
   const [{ zoom, pan }, setView] = useState(fittedView);
   const [marking, setDrawing] = useState(false);
   const drawing = marking && !readOnly;
@@ -110,6 +113,8 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
   const [channel, setChannel] = useState('RGBA');
   const [backdrop, setBackdrop] = useState('checker');
   const [asepriteOpen, setAsepriteOpen] = useState(false);
+  const [tool, setTool] = useState<{ id: 'pixel-art'; versionId: string }>();
+  const toolbox = useRef<HTMLDivElement>(null);
   const [sequenceMode, setSequenceMode] = useState<boolean>();
   const [frameCount, setFrameCount] = useState<number>();
   const [fps, setFps] = useState(defaultSequenceFps);
@@ -199,9 +204,34 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
     });
   }
   const aseprite = version.mime === asepriteMime;
+  const aspect = version.width / (version.height * (showSequence ? frames : 1));
+  const pixelSource = useMemo(() => ({ url: version.fileUrl, filename: version.filename, folder: asset.folder }),
+    [version.fileUrl, version.filename, asset.folder]);
+  const canPixelate = Boolean(pixelArt && imageMimes.includes(version.mime));
+
+  async function captureImageNote() {
+    const imageViewport = { aspect, zoom, pan, backdrop };
+    const url = channel !== 'RGBA' ? src : aseprite ? version.fileUrl.replace(/\/file$/, '/sprite-frames/0') : version.fileUrl;
+    const description = aseprite ? '第 1 帧' : showSequence ? `第 ${frameIndex + 1}/${frames} 帧` : '原图';
+    const source = version.filename + ' · V' + version.ordinal + ' · ' + description + (channel === 'RGBA' ? '' : ' · ' + channel + ' 通道');
+    const view = await captureWholeImage(url, source, showSequence ? { index: frameIndex, count: frames } : undefined);
+    return { ...view, imageViewport };
+  }
+
+  function closeTool() {
+    setTool(undefined);
+    requestAnimationFrame(() => toolbox.current?.querySelector('button')?.focus({ preventScroll: true }));
+  }
 
   if (comparing) return <VersionComparison key={version.id + comparing.id} left={version} right={comparing} versions={versions}
     exit={onExitCompare} restore={onRestoreVersion} busy={busy} annotationActions={annotationActions} />;
+  if (pixelArt && canPixelate && tool?.id === 'pixel-art' && tool.versionId === version.id) {
+    return <div className="image-view-stage">
+      <Suspense fallback={<p className="empty-note" role="status">正在打开像素画…</p>}>
+        <PixelArtPane key={version.id} source={pixelSource} canSave={pixelArt.canSave} save={pixelArt.save} close={closeTool} />
+      </Suspense>
+    </div>;
+  }
 
   return <>
     <div className="image-view-stage" data-annotation-viewport="image">
@@ -223,15 +253,20 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
         <div className="channel-buttons" role="group" aria-label="图像通道">{['RGBA', 'R', 'G', 'B', 'A'].map(item =>
           <button key={item} aria-label={item} data-channel={item} aria-pressed={channel === item} onClick={() => setChannel(item)}>
             {item === 'RGBA' ? <><span className="red">R</span><span className="green">G</span><span className="blue">B</span>A</> : item}</button>)}</div>
+        {canPixelate && <div className="preview-toolbox" ref={toolbox}>
+          <ToolPopover label="" title="小工具" tooltip="小工具" icon="wrench" menuWidth={152}>{close =>
+            <button type="button" onClick={() => { close(); setTool({ id: 'pixel-art', versionId: version.id }); }}>
+              <Icon name="grid" />像素画
+            </button>
+          }</ToolPopover>
+        </div>}
         {(aseprite || frameCounts.length > 0) && <button className="outline-control" disabled={drawing || !!region || !!selectedComment} onClick={() => {
           if (aseprite) setAsepriteOpen(true);
           else { setSequenceMode(!showSequence); setView(fittedView); }
         }}><Icon name={showSequence ? 'image' : 'play'} />{showSequence ? '原图预览' : '序列帧预览'}</button>}
         </div>
         <div className="image-view-actions">
-          {annotationActions && !readOnly && <AnnotationButton actions={annotationActions} capture={() => captureWholeImage(
-            aseprite ? version.fileUrl.replace(/\/file$/, '/sprite-frames/0') : version.fileUrl,
-            version.filename + ' · V' + version.ordinal + (aseprite ? ' · 第 1 帧' : ' · 原图'))} />}
+          {annotationActions && !readOnly && <AnnotationButton actions={annotationActions} capture={captureImageNote} />}
           {!readOnly && !annotationActions && <button className="plain-icon" aria-label="框选批注" title="框选批注" aria-pressed={drawing} onClick={() => {
             if (!drawing && showSequence) { setSequenceMode(false); setView(fittedView); }
             setDrawing(!drawing); highlight(null);
@@ -248,7 +283,7 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
         });
       }}>
       <div className="image-frame" ref={frame} style={{
-        transform, '--preview-scale': zoom / 100, '--aspect': version.width / (version.height * (showSequence ? frames : 1)),
+        transform, '--preview-scale': zoom / 100, '--aspect': aspect,
         '--frame-count': frames, '--frame-index': frameIndex,
       } as React.CSSProperties}>
         {showSequence ? <span className="sequence-clip"><img className="sequence-strip" src={src} alt={version.filename} draggable={false} /></span>

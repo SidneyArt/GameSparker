@@ -4,7 +4,6 @@ import type { BrowserTab } from './html-browser.tsx';
 export const sides = ['left', 'right'] as const;
 export type Side = typeof sides[number];
 export const fixedTabs = ['agent', 'assets', 'versions'] as const;
-export const pixelArtTab = 'pixel-art';
 interface Group { ids: string[]; active: string | null }
 export interface TerminalTab { id: string; title: string }
 export interface WhiteboardTab { id: string; title: string }
@@ -41,7 +40,6 @@ export function readLayout(project: string, storage?: Pick<Storage, 'getItem'>):
     const result = defaults();
     if (!saved || !Array.isArray(saved.left?.ids) || !Array.isArray(saved.right?.ids)) return result;
     const known = new Set<string>(fixedTabs);
-    if (sides.some(side => saved[side].ids.includes(pixelArtTab))) known.add(pixelArtTab);
     const validId = (id: unknown): id is string => typeof id === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id) && !known.has(id);
     for (const item of Array.isArray(saved.browsers) ? saved.browsers : []) {
       if (!validId(item?.id)) continue;
@@ -101,18 +99,6 @@ function closeTab(layout: WorkspaceLayout, id: string): WorkspaceLayout {
   return { ...layout, [side]: group, focus: group.ids.length ? layout.focus : otherSide(side) };
 }
 
-export function openPixelArtTab(layout: WorkspaceLayout, side = sideOf(layout, 'assets')): WorkspaceLayout {
-  if (hasPixelArtTab(layout)) return selectTab(layout, pixelArtTab);
-  return { ...layout, focus: side, [side]: { ids: [...layout[side].ids, pixelArtTab], active: pixelArtTab } };
-}
-
-export function hasPixelArtTab(layout: WorkspaceLayout) {
-  return sides.some(side => layout[side].ids.includes(pixelArtTab));
-}
-
-export function closePixelArtTab(layout: WorkspaceLayout) {
-  return hasPixelArtTab(layout) ? closeTab(layout, pixelArtTab) : layout;
-}
 export function addBrowserTab(layout: WorkspaceLayout, browser: BrowserTab, side: Side): WorkspaceLayout {
   return { ...layout, browsers: [...layout.browsers, browser], focus: side,
     [side]: { ids: [...layout[side].ids, browser.id], active: browser.id } };

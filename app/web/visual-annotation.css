@@ -28,8 +28,10 @@
 .visual-note-color::-webkit-color-swatch-wrapper { padding: 0; }
 .visual-note-color::-webkit-color-swatch { border: 1px solid color-mix(in srgb, var(--text) 38%, transparent); border-radius: 4px; }
 .visual-note-color::-moz-color-swatch { border: 1px solid color-mix(in srgb, var(--text) 38%, transparent); border-radius: 4px; }
-.visual-note-stage { display: grid; place-items: center; container-type: size; height: clamp(100px, 58dvh, 640px); overflow: hidden; background: #222429; }
-.visual-note-frame { position: relative; width: min(100cqw, calc(100cqh * var(--aspect))); container-type: inline-size; touch-action: none; user-select: none; cursor: crosshair; }
+.visual-note-stage { display: grid; place-items: center; container-type: size; height: clamp(100px, 58dvh, 640px); overflow: hidden; }
+.visual-note-stage:not(.preview-canvas) { background: #222429; }
+.visual-note-frame { position: relative; container-type: inline-size; touch-action: none; user-select: none; cursor: crosshair; }
+.visual-note-frame:not(.image-frame) { width: min(100cqw, calc(100cqh * var(--aspect))); }
 .visual-note-frame :is(img, canvas) { display: block; width: 100%; height: 100%; pointer-events: none; }
 .visual-note-frame canvas { position: absolute; inset: 0; }
 .visual-note-frame[data-tool='text'] { cursor: text; }
@@ -184,10 +186,19 @@ p.visual-note-mark-card {
   border: 0; border-radius: 0; box-shadow: none; overflow: hidden;
 }
 .visual-pane-layer[data-preview] .visual-note-stage { height: auto; min-height: 0; }
-.visual-pane-layer[data-preview='image'] .visual-note-frame {
+.visual-pane-layer[data-preview='image'] .visual-note-frame:not(.image-frame) {
   background: conic-gradient(#2d3035 25%, #25272b 0 50%, #2d3035 0 75%, #25272b 0) 0 0 / 16px 16px;
 }
 .visual-pane-layer[data-preview='image'] .visual-note-frame > img { image-rendering: pixelated; }
+.visual-note-editor[data-image-viewport] .visual-note-stage { position: absolute; inset: 0; height: auto; }
+.visual-note-editor[data-image-viewport] > :is(header, footer) {
+  position: absolute; z-index: 1; padding: 4px; border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+}
+.visual-note-editor[data-image-viewport] > header { inset: 8px 10px auto; }
+.visual-note-editor[data-image-viewport] > footer {
+  bottom: 8px; right: 10px; width: max-content; max-width: calc(100% - 20px); max-height: 48%; overflow: auto;
+}
 .visual-pane-layer[data-preview='scene'] > .visual-note-dialog[open] {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }

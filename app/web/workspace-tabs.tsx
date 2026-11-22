@@ -3,16 +3,16 @@ import type { ReactNode } from 'react';
 import { browserTabLabel } from './html-browser.tsx';
 import { useTabStripDrag } from './tab-strip-drag.ts';
 import { Icon, ToolPopover, type IconName } from './workspace-chrome.tsx';
-import { otherSide, pixelArtTab, type Side, type WorkspaceLayout } from './workspace-layout.ts';
+import { otherSide, type Side, type WorkspaceLayout } from './workspace-layout.ts';
 
-const labels: Record<string, string> = { agent: 'Agent', assets: '资产', versions: '版本管理', [pixelArtTab]: '像素画' };
-const icons: Record<string, IconName> = { agent: 'agent', assets: 'image', versions: 'branch', [pixelArtTab]: 'grid' };
+const labels: Record<string, string> = { agent: 'Agent', assets: '资产', versions: '版本管理' };
+const icons: Record<string, IconName> = { agent: 'agent', assets: 'image', versions: 'branch' };
 const dragType = 'application/x-gamesparker-workspace-tab';
-export function WorkspaceTabs({ layout, side, compact, online, focus, select, move, split, dragging, onDragTab, create, createTerminal, openPixelArt, close, search }: {
+export function WorkspaceTabs({ layout, side, compact, online, focus, select, move, split, dragging, onDragTab, create, createTerminal, close, search }: {
   layout: WorkspaceLayout; side: Side; compact: boolean; online: boolean; search?: ReactNode;
   focus(side: Side): void; select(id: string): void; move(id: string, side: Side, before?: string): void;
   split?(id: string, side: Side): void; dragging: boolean; onDragTab(): void;
-  create(side: Side): void; createTerminal?(side: Side): void; openPixelArt(side: Side): void; close(id: string): void;
+  create(side: Side): void; createTerminal?(side: Side): void; close(id: string): void;
 }) {
   const drag = useTabStripDrag(dragType, (id, before) => move(id, side, before));
   const { strip, insertion } = drag;
@@ -48,7 +48,7 @@ export function WorkspaceTabs({ layout, side, compact, online, focus, select, mo
           const browser = layout.browsers.find(tab => tab.id === id);
           const board = layout.whiteboards.find(tab => tab.id === id);
           const title = board?.title ?? terminal?.title ?? (browser ? browserTabLabel(browser) : labels[id]);
-          const closable = Boolean(terminal || browser || board || id === pixelArtTab);
+          const closable = Boolean(terminal || browser || board);
           const icon = board ? 'whiteboard' : terminal ? 'terminal' : icons[id] ?? 'globe';
           return <div key={id} draggable className="workspace-tab tab-item" data-active={group.active === id} data-tab-id={id}
             onDragOver={event => {
@@ -76,14 +76,12 @@ export function WorkspaceTabs({ layout, side, compact, online, focus, select, mo
                 }
                 else move(id, side, group.ids[index + (left ? -1 : 2)]);
               }}><Icon name={icon} /><span className="truncate">{title}</span></button>
-            {closable && <button type="button" draggable={false} className="tab-close"
-              title={id === pixelArtTab ? '关闭像素画' : board ? '关闭白板' : terminal ? '关闭终端' : '关闭浏览器页'}
+            {closable && <button type="button" draggable={false} className="tab-close" title={board ? '关闭白板' : terminal ? '关闭终端' : '关闭浏览器页'}
               aria-label={'关闭 ' + title} onClick={() => close(id)}><Icon name="close" /></button>}
           </div>;
         })}</div>
         {online && <ToolPopover label="" title={name + '添加标签'} icon="plus">{dismiss => <>
           <button onClick={() => { dismiss(); create(side); }}><Icon name="globe" />新建浏览器页</button>
-          <button onClick={() => { dismiss(); openPixelArt(side); }}><Icon name="grid" />像素画</button>
           {createTerminal && <button onClick={() => { dismiss(); createTerminal(side); }}><Icon name="terminal" />新建终端</button>}
         </>
         }</ToolPopover>}
