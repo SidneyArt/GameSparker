@@ -32,6 +32,7 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
   },
   browser: {
     navigate: (id, target, agent) => browser('navigate', id, target, agent),
+    reloadDocument: (id, currentPreviewUrl, document) => browser('reloadDocument', id, currentPreviewUrl, document),
     control: (id, command) => browser('control', id, command),
     surface: (id, surface) => browser('surface', id, surface),
     close: id => browser('close', id),

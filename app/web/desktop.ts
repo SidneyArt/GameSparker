@@ -1,5 +1,5 @@
 import type { AgentPermissionMode, Capabilities, ProjectHost, ProjectLocation, Runner } from '../shared/contracts.ts';
-import type { BrowserAnswer, BrowserCommand, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
+import type { BrowserAnswer, BrowserCommand, BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
 export type { BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
 
 export type Theme = 'light' | 'dark';
@@ -16,6 +16,7 @@ export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'cancel-pic
 type BrowserEvent = { id: string } & ({ type: 'state'; state: BrowserState } | { type: 'open'; url: string } | { type: 'focus' } | { type: 'activate' });
 export interface DesktopBrowser {
   navigate(id: string, target: BrowserTarget, agent?: boolean): Promise<void>;
+  reloadDocument?(id: string, currentPreviewUrl: string, document: BrowserDocument): Promise<void>;
   control?(id: string, command: BrowserCommand): Promise<BrowserAnswer>;
   surface(id: string, surface: { bounds: BrowserSize & { x: number; y: number }; device?: BrowserSize } | null): Promise<void>;
   close(id: string): Promise<void>;
