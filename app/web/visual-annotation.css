@@ -34,12 +34,53 @@
 .visual-note-frame canvas { position: absolute; inset: 0; }
 .visual-note-frame[data-tool='text'] { cursor: text; }
 .visual-note-frame[data-tool='move'] { cursor: grab; }
-.visual-note-frame[data-moving='true'] { cursor: grabbing; }
+.visual-note-frame[data-mark-cursor='move'] { cursor: move; }
+.visual-note-frame[data-mark-cursor='grabbing'] { cursor: grabbing; }
+.visual-note-frame[data-mark-resize='right'] { cursor: ew-resize; }
+.visual-note-frame[data-mark-resize='bottom'] { cursor: ns-resize; }
+.visual-note-frame[data-mark-resize='corner'],
+.visual-note-frame[data-mark-resize='scale'] { cursor: nwse-resize; }
+.visual-note-frame:is([data-mark-resize='start'], [data-mark-resize='end']) { cursor: grabbing; }
+.visual-mark-controls { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.visual-mark-handle {
+  position: absolute; width: 20px; height: 20px; translate: -50% -50%;
+  color: var(--mark-control-ink); pointer-events: auto;
+}
+.visual-mark-handle::after {
+  content: ''; position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+  width: 8px; height: 8px; box-sizing: border-box; border: 1.5px solid currentColor;
+  border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px #161a2099;
+}
+.visual-mark-handle:is(:hover, :active)::after { background: currentColor; border-color: #fff; }
+.visual-mark-handle[data-visual-mark-handle='right'] { width: 16px; height: max(16px, var(--handle-edge)); cursor: ew-resize; }
+.visual-mark-handle[data-visual-mark-handle='right']::after { width: 5px; height: 13px; }
+.visual-mark-handle[data-visual-mark-handle='bottom'] { width: max(16px, var(--handle-edge)); height: 16px; cursor: ns-resize; }
+.visual-mark-handle[data-visual-mark-handle='bottom']::after { width: 13px; height: 5px; }
+.visual-mark-handle:is([data-visual-mark-handle='corner'], [data-visual-mark-handle='scale']) { cursor: nwse-resize; }
+.visual-mark-handle:is([data-visual-mark-handle='start'], [data-visual-mark-handle='end']) { z-index: 1; cursor: grab; }
+.visual-mark-handle:is([data-visual-mark-handle='start'], [data-visual-mark-handle='end'])::after { border-radius: 50%; }
+.visual-note-frame[data-mark-resize] .visual-mark-handle { cursor: inherit; }
+.visual-mark-handle[data-visual-mark-handle='scale']::after {
+  width: 10px; height: 10px; translate: -85% -85%;
+  border: 0; border-right: 2px solid #fff; border-bottom: 2px solid #fff; border-radius: 0;
+  background: transparent; box-shadow: none; filter: drop-shadow(0 0 1px #000e);
+}
+.visual-note-frame .visual-mark-delete {
+  position: absolute; left: clamp(13px, var(--mark-delete-x), calc(100% - 13px));
+  top: clamp(13px, var(--mark-delete-y), calc(100% - 13px)); translate: -50% -50%;
+  display: grid; place-items: center; width: 26px; min-width: 0; height: 26px; min-height: 0;
+  padding: 0; border: 0; border-radius: 5px; color: #fff; background: transparent;
+  filter: drop-shadow(0 1px 2px #000c); cursor: pointer; pointer-events: auto;
+}
+.visual-note-frame .visual-mark-delete:not(:disabled):is(:hover, :focus-visible) {
+  color: #ff8585; background: transparent;
+}
+.visual-mark-delete .icon { width: 14px; height: 14px; }
 .visual-note-viewer .visual-note-frame { cursor: zoom-in; }
 .visual-note-enlarged { width: min(1440px, calc(100vw - 24px)); }
 .visual-note-enlarged .visual-note-stage { height: max(100px, calc(100dvh - 76px)); }
 .visual-note-enlarged .visual-note-frame { cursor: zoom-out; }
-.visual-note-mark-layer { position: absolute; inset: 0; pointer-events: none; }
+.visual-note-mark-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .visual-note-mark {
   --badge-size: clamp(20px, var(--badge-diameter), 36px);
   --card-width: min(236px, calc(100% - 10px));
@@ -62,7 +103,7 @@
   top: calc(var(--badge-y) + var(--badge-size) / 2 + 3px); translate: -50% 0;
   margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 8px;
   background: var(--panel); color: var(--text); box-shadow: 0 6px 16px #0005; cursor: auto;
-  pointer-events: auto; visibility: hidden; opacity: 0;
+  pointer-events: none; visibility: hidden; opacity: 0;
   transition: opacity .12s ease-out, visibility 0s linear .12s;
 }
 .visual-note-mark[data-above='true'] > .visual-note-mark-card {
@@ -72,7 +113,9 @@
   content: ''; position: absolute; inset: -4px 0 auto; height: 4px;
 }
 .visual-note-mark[data-above='true'] .visual-note-mark-card:has(textarea)::before { inset: auto 0 -4px; }
-.visual-note-mark:is(:hover, :focus-within) > .visual-note-mark-card { visibility: visible; opacity: 1; transition-delay: 0s; }
+.visual-note-mark:is(:hover, :focus-within) > .visual-note-mark-card {
+  pointer-events: auto; visibility: visible; opacity: 1; transition-delay: 0s;
+}
 .visual-note-mark-card textarea {
   display: block; box-sizing: border-box; width: 100%; min-width: 0;
   max-height: clamp(34px, calc(var(--badge-card-room) - 14px), 112px); resize: vertical;
@@ -84,7 +127,7 @@ p.visual-note-mark-card {
 }
 .visual-note-type-icon { font: 600 17px Georgia, serif; }
 .visual-note-dialog .visual-note-frame .visual-note-text-entry {
-  position: absolute; z-index: 1; left: var(--label-x); top: var(--label-y); width: calc(100% - var(--label-x)); height: 1.2em;
+  position: absolute; z-index: 3; left: var(--label-x); top: var(--label-y); width: calc(100% - var(--label-x)); height: 1.2em;
   font: normal calc(100cqw * var(--label-font)) / 1.2 sans-serif;
   min-width: 0; box-sizing: border-box; border: 0; padding: 0; outline: none; background: transparent;
   color: transparent; caret-color: var(--label-color); user-select: text; touch-action: auto;

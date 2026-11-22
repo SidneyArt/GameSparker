@@ -1,11 +1,12 @@
 import { PaneDialog } from './pane-dialog.tsx';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, RefObject } from 'react';
-import type { VisualMark, VisualNote, VisualNoteInput } from '../shared/visual-annotations.ts';
+import type { VisualMark, VisualMarkHandle, VisualNote, VisualNoteInput } from '../shared/visual-annotations.ts';
 import { maxAgentAttachmentBytes } from '../shared/contracts.ts';
-import { markBadge, markBadgeTextColor, markBounds, markCaption, markColor, markInk, markPath, markStroke, maxMarkComment, maxMarkText } from '../shared/visual-annotations.ts';
+import { markBadge, markBadgeTextColor, markBounds, markCaption, markColor, markInk, markPath, markStroke, maxMarkComment, maxMarkText, resizeVisualMark } from '../shared/visual-annotations.ts';
 import { describeError } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
+import { VisualMarkControls, withinVisualMarkControls } from './visual-mark-controls.tsx';
 import './visual-annotation.css';
 
 export interface AnnotationActions {
@@ -87,6 +88,16 @@ function captionBounds(ctx: CanvasRenderingContext2D, mark: VisualMark) {
     right: Math.min(ctx.canvas.width, caption.x + ctx.measureText(caption.text).width), bottom: caption.y + caption.size * 1.2 };
 }
 
+const markPaths = new WeakMap<VisualMark, { width: number; height: number; path: Path2D }>();
+
+function drawingPath(mark: VisualMark, width: number, height: number) {
+  const cached = markPaths.get(mark);
+  if (cached?.width === width && cached.height === height) return cached.path;
+  const path = new Path2D(markPath(mark, width, height));
+  markPaths.set(mark, { width, height, path });
+  return path;
+}
+
 function drawMarks(ctx: CanvasRenderingContext2D, marks: VisualMark[], selection?: number) {
   const { width, height } = ctx.canvas;
   const stroke = markStroke(width, height);
@@ -95,7 +106,7 @@ function drawMarks(ctx: CanvasRenderingContext2D, marks: VisualMark[], selection
   for (const mark of marks) {
     const ink = markInk(mark);
     ctx.strokeStyle = ink; ctx.fillStyle = ink;
-    if (mark.type !== 'text') ctx.stroke(new Path2D(markPath(mark, width, height)));
+    if (mark.type !== 'text') ctx.stroke(drawingPath(mark, width, height));
     const caption = markCaption(mark, width, height);
     if (caption?.text) {
       ctx.font = caption.size + 'px sans-serif';
@@ -181,9 +192,9 @@ function MarkLayer({ width, height, marks, selection, canvasRef }: {
   return <canvas ref={canvas} width={size.width} height={size.height} aria-hidden="true" />;
 }
 
-function MarkBadges({ marks, width, height, change, end, disabled }: {
+function MarkBadges({ marks, width, height, change, advance, end, disabled }: {
   marks: VisualMark[]; width: number; height: number;
-  change?(index: number, value: string): void; end?(): void; disabled?: boolean;
+  change?(index: number, value: string): void; advance?(index: number): void; end?(): void; disabled?: boolean;
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -215,9 +226,7 @@ function MarkBadges({ marks, width, height, change, end, disabled }: {
         '--badge-text': markBadgeTextColor(mark), '--badge-card-room': Math.max(0, (placeAbove ? above : below) - 24) + 'px' } as CSSProperties}>
       <button type="button" className="visual-note-mark-badge" aria-label={'编号批注 ' + badge.number}
         aria-controls={change ? cardId : undefined} aria-describedby={!change && mark.comment ? cardId : undefined} disabled={disabled}
-        onClick={event => {
-          if (change) event.currentTarget.parentElement?.querySelector('textarea')?.focus({ preventScroll: true });
-        }}>{badge.number}</button>
+        title={advance ? '与下一条批注交换编号' : undefined} onClick={advance ? () => advance(index) : undefined}>{badge.number}</button>
       {change ? <div id={cardId} className="visual-note-mark-card"><textarea rows={2} maxLength={maxMarkComment}
         aria-label={'批注 ' + badge.number + ' 内容'} placeholder="添加批注…" value={mark.comment ?? ''} disabled={disabled}
         onChange={event => change(index, event.target.value)} onBlur={end} onKeyDown={event => {
@@ -330,8 +339,12 @@ type TextMark = Extract<VisualMark, { type: 'text' }>;
 type ShapeMark = Exclude<VisualMark, TextMark>;
 type LabelEdit = { mark: TextMark | Extract<VisualMark, { type: 'rect' }>; text: string; index?: number };
 type MarkChange = { mark: VisualMark; index?: number };
+type Draft = { marks: VisualMark[]; text: string };
+type MarkHover = { index: number; onMark: boolean };
 type Gesture = { id: number; origin: Point } & (
-  { kind: 'draw'; mark: ShapeMark } | { kind: 'move'; mark: VisualMark; index: number; bounds: ReturnType<typeof markBounds> }
+  { kind: 'draw'; mark: ShapeMark }
+  | { kind: 'move'; mark: VisualMark; index: number; bounds: ReturnType<typeof markBounds> }
+  | { kind: 'resize'; mark: VisualMark; index: number; handle: VisualMarkHandle }
 );
 
 function replaceMark(marks: VisualMark[], { mark, index }: MarkChange) {
@@ -353,7 +366,7 @@ function onComment(target: EventTarget | null) {
   return target instanceof Element && Boolean(target.closest('[data-comment-control]'));
 }
 
-function hitMark(ctx: CanvasRenderingContext2D, marks: VisualMark[], point: Point, displayWidth: number) {
+function hitMark(ctx: CanvasRenderingContext2D, marks: VisualMark[], point: Point, displayWidth: number, rectInterior: boolean) {
   const { width, height } = ctx.canvas;
   const x = point.x * width, y = point.y * height;
   const tolerance = 6 * width / displayWidth;
@@ -365,15 +378,23 @@ function hitMark(ctx: CanvasRenderingContext2D, marks: VisualMark[], point: Poin
     if (caption && x >= caption.left - tolerance && x <= caption.right + tolerance &&
       y >= caption.top - tolerance && y <= caption.bottom + tolerance) return true;
     if (mark.type === 'text') return false;
-    if (mark.type === 'rect') {
+    if (mark.type === 'rect' && rectInterior) {
       const { left, right, top, bottom } = markBounds(mark);
       return x >= left * width - tolerance && x <= right * width + tolerance &&
         y >= top * height - tolerance && y <= bottom * height + tolerance;
     }
-    return ctx.isPointInStroke(new Path2D(markPath(mark, width, height)), x, y);
+    return ctx.isPointInStroke(drawingPath(mark, width, height), x, y);
   });
   ctx.restore();
   return index;
+}
+
+function markControls(target: EventTarget | null) {
+  return target instanceof Element ? target.closest<HTMLElement>('[data-visual-mark-controls]') : null;
+}
+
+function markHandle(target: EventTarget | null) {
+  return target instanceof Element ? target.closest<HTMLElement>('[data-visual-mark-handle]')?.dataset.visualMarkHandle as VisualMarkHandle | undefined : undefined;
 }
 
 function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, close, initialText = '' }: {
@@ -382,12 +403,14 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
   const ref = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [history, setHistory] = useState<{ drafts: VisualMark[][]; index: number }>({ drafts: [[]], index: 0 });
-  const marks = history.drafts[history.index];
+  const [history, setHistory] = useState<{ drafts: Draft[]; index: number }>(() => ({ drafts: [{ marks: [], text: initialText }], index: 0 }));
+  const draft = history.drafts[history.index];
+  const { marks } = draft;
   const [tool, setTool] = useState<VisualMark['type'] | 'move'>('rect');
   const [addComments, setAddComments] = useState(true);
   const [ink, setInk] = useState(markColor);
   const [selected, setSelected] = useState<number>();
+  const [hovered, setHovered] = useState<MarkHover>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<MarkChange>();
@@ -396,11 +419,11 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
   const cancelLabel = useRef(false);
   const active = useRef<Gesture | null>(null);
   const commentEditing = useRef<number | undefined>(undefined);
-  const saved = useRef<{ marks: VisualMark[]; label?: LabelEdit; note: VisualNote }>(undefined);
+  const saved = useRef<{ draft: Draft; label?: LabelEdit; note: VisualNote }>(undefined);
   const confirmedLabel = label && confirmLabel(label);
   const selectedMark = selected === undefined ? undefined : marks[selected];
 
-  function record(update: (previous: VisualMark[]) => VisualMark[], merge = false) {
+  function record(update: (previous: Draft) => Draft, merge = false) {
     setHistory(current => {
       const previous = current.drafts[current.index];
       const next = update(previous);
@@ -409,9 +432,50 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
       return { drafts: [...current.drafts.slice(0, index), next], index };
     });
   }
+  function recordMarks(update: (previous: VisualMark[]) => VisualMark[], merge = false) {
+    record(previous => {
+      const marks = update(previous.marks);
+      return marks === previous.marks ? previous : { ...previous, marks };
+    }, merge);
+  }
   function recordMark(change: MarkChange) {
     commentEditing.current = undefined;
-    record(previous => replaceMark(previous, change));
+    recordMarks(previous => replaceMark(previous, change));
+  }
+  function removeMark(index: number) {
+    if (busy || active.current) return;
+    commentEditing.current = undefined;
+    setSelected(undefined); setHovered(undefined);
+    frame.current?.focus({ preventScroll: true });
+    recordMarks(previous => {
+      const removed = previous[index];
+      if (!removed) return previous;
+      const number = removed.type !== 'text' ? removed.number : undefined;
+      return previous.filter((_, i) => i !== index).map(mark =>
+        number !== undefined && mark.type !== 'text' && mark.number !== undefined && mark.number > number
+          ? { ...mark, number: mark.number - 1 } : mark);
+    });
+  }
+  function clearMarks() {
+    if (busy || active.current) return;
+    commentEditing.current = undefined;
+    cancelLabel.current = true;
+    setLabel(undefined); setSelected(undefined); setHovered(undefined); setError('');
+    frame.current?.focus({ preventScroll: true });
+    cancelLabel.current = false;
+    record(previous => previous.marks.length || previous.text ? { marks: [], text: '' } : previous);
+  }
+  function advanceNumber(index: number) {
+    if (busy || active.current) return;
+    commentEditing.current = undefined;
+    recordMarks(previous => {
+      const moved = previous[index];
+      const number = moved?.type !== 'text' ? moved?.number : undefined;
+      if (number === undefined) return previous;
+      const next = previous.findIndex(mark => mark.type !== 'text' && mark.number === number + 1);
+      return next < 0 ? previous : previous.map((mark, i) =>
+        i === index ? { ...mark, number: number + 1 } : i === next ? { ...mark, number } : mark);
+    });
   }
   function editComment(index: number, text: string) {
     const comment = text.replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\uFFFE\uFFFF]/g, '');
@@ -419,7 +483,7 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
     if (!mark || mark.type === 'text' || (mark.comment ?? '') === comment) return;
     const merge = commentEditing.current === index;
     commentEditing.current = index;
-    record(previous => {
+    recordMarks(previous => {
       const mark = previous[index];
       return !mark || mark.type === 'text' || (mark.comment ?? '') === comment ? previous
         : replaceMark(previous, { index, mark: { ...mark, comment } });
@@ -429,6 +493,7 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
     if (busy || active.current) return;
     if (focusCanvas) frame.current?.focus({ preventScroll: true });
     commentEditing.current = undefined;
+    setSelected(undefined); setHovered(undefined);
     setError('');
     setHistory(current => {
       const index = current.index + step;
@@ -453,37 +518,56 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
     setLabel(undefined);
   }
   const pointsAvailable = Math.min(4096, 20000 - marks.reduce((count, mark) => count + mark.points.length, 0));
-  function point(event: MouseEvent<HTMLDivElement>): Point {
-    const rect = event.currentTarget.getBoundingClientRect();
+  function point(event: MouseEvent<HTMLDivElement>, rect = event.currentTarget.getBoundingClientRect()): Point {
     return { x: Math.min(1, Math.max(0, (event.clientX - rect.x) / rect.width)), y: Math.min(1, Math.max(0, (event.clientY - rect.y) / rect.height)) };
   }
   function pick(event: MouseEvent<HTMLDivElement>, at: Point) {
     const context = canvas.current?.getContext('2d');
-    return context ? hitMark(context, marks, at, event.currentTarget.getBoundingClientRect().width) : -1;
+    return context ? hitMark(context, marks, at, event.currentTarget.getBoundingClientRect().width, tool === 'move') : -1;
+  }
+  function controlBounds(mark: VisualMark) {
+    const bounds = markBounds(mark);
+    const context = mark.type === 'text' && canvas.current?.getContext('2d');
+    const caption = context ? captionBounds(context, mark) : undefined;
+    if (context && caption) {
+      bounds.right = Math.max(bounds.right, caption.right / context.canvas.width);
+      bounds.bottom = Math.max(bounds.bottom, caption.bottom / context.canvas.height);
+    }
+    return bounds;
+  }
+  function hoverMark(event: PointerEvent<HTMLDivElement>) {
+    if (busy || label || event.pointerType === 'touch') return;
+    if (onComment(event.target)) { setHovered(undefined); return; }
+    const controls = markControls(event.target);
+    const dimensions = event.currentTarget.getBoundingClientRect();
+    const pointAt = point(event, dimensions);
+    const index = controls ? Number(controls.dataset.markIndex) : pick(event, pointAt);
+    setHovered(previous => {
+      const kept = previous && marks[previous.index];
+      const next = index >= 0 ? { index, onMark: !controls }
+        : previous && kept && withinVisualMarkControls(kept, pointAt, dimensions, controlBounds(kept))
+          ? { index: previous.index, onMark: false } : undefined;
+      return previous?.index === next?.index && previous?.onMark === next?.onMark ? previous : next;
+    });
   }
   function start(event: PointerEvent<HTMLDivElement>) {
     if (busy || event.button !== 0 || !event.isPrimary || active.current || event.target === labelInput.current || onComment(event.target)) return;
     const origin = point(event);
     const id = event.pointerId;
-    if (tool === 'move') {
+    const handle = markHandle(event.target);
+    const controls = handle && markControls(event.target);
+    const index = controls ? Number(controls.dataset.markIndex) : pick(event, origin);
+    const mark = marks[index];
+    if (mark) {
       frame.current?.focus({ preventScroll: true });
       if (label) return;
-      const index = pick(event, origin);
-      setSelected(index < 0 ? undefined : index);
-      const mark = marks[index];
-      if (!mark) return;
-      const bounds = markBounds(mark);
-      // Keep a standalone label inside the image as it moves.
-      if (mark.type === 'text') {
-        const context = canvas.current?.getContext('2d');
-        const caption = context && captionBounds(context, mark);
-        if (caption) {
-          bounds.right = Math.max(bounds.right, caption.right / context.canvas.width);
-          bounds.bottom = Math.max(bounds.bottom, caption.bottom / context.canvas.height);
-        }
-      }
-      active.current = { id, origin, kind: 'move', index, mark, bounds };
+      setSelected(index);
+      active.current = handle ? { id, origin, kind: 'resize', index, mark, handle }
+        : { id, origin, kind: 'move', index, mark, bounds: controlBounds(mark) };
+      setPending({ index, mark });
     } else {
+      setSelected(undefined);
+      if (tool === 'move') { frame.current?.focus({ preventScroll: true }); return; }
       const newLabel = confirmedLabel?.index === undefined ? confirmedLabel : undefined;
       if (marks.length + Number(Boolean(newLabel)) >= 100 || pointsAvailable - (newLabel?.mark.points.length ?? 0) < (tool === 'text' ? 1 : 2)) {
         setError('这张截图的标记数量已满，请保存批注或撤销部分标记。'); return;
@@ -502,21 +586,32 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
   }
   function change(event: PointerEvent<HTMLDivElement>, done: boolean) {
     const gesture = active.current;
-    if (!gesture || gesture.id !== event.pointerId) return;
-    const end = point(event);
+    if (!gesture) { if (!done) hoverMark(event); return; }
+    if (gesture.id !== event.pointerId) return;
+    const dimensions = event.currentTarget.getBoundingClientRect();
+    const end = point(event, dimensions);
     if (done) { active.current = null; setPending(undefined); }
-    if (gesture.kind === 'move') {
-      const { left, top, right, bottom } = gesture.bounds;
-      const dx = Math.max(-left, Math.min(1 - right, end.x - gesture.origin.x));
-      const dy = Math.max(-top, Math.min(1 - bottom, end.y - gesture.origin.y));
-      const points = gesture.mark.points.map(p => ({
-        x: Math.min(1, Math.max(0, p.x + dx)),
-        y: Math.min(1, Math.max(0, p.y + dy)),
-      }));
-      const mark = { ...gesture.mark, points };
+    if (gesture.kind !== 'draw') {
+      const delta = { x: end.x - gesture.origin.x, y: end.y - gesture.origin.y };
+      let mark = gesture.mark;
+      if (gesture.kind === 'resize') {
+        mark = resizeVisualMark(mark, gesture.handle, delta, dimensions);
+      } else {
+        const { left, right, top, bottom } = gesture.bounds;
+        const dx = Math.max(-left, Math.min(1 - right, delta.x)), dy = Math.max(-top, Math.min(1 - bottom, delta.y));
+        if (Math.hypot(dx, dy) > .001) mark = { ...mark, points: mark.points.map(p => ({
+          x: Math.min(1, Math.max(0, p.x + dx)), y: Math.min(1, Math.max(0, p.y + dy)),
+        })) };
+      }
       const update = { index: gesture.index, mark };
       if (!done) setPending(update);
-      else if (Math.hypot(dx, dy) > .001) recordMark(update);
+      else {
+        const inside = event.clientX >= dimensions.left && event.clientX <= dimensions.right
+          && event.clientY >= dimensions.top && event.clientY <= dimensions.bottom;
+        setHovered(event.pointerType !== 'touch' && inside && withinVisualMarkControls(mark, end, dimensions, controlBounds(mark))
+          ? { index: gesture.index, onMark: true } : undefined);
+        if (mark !== gesture.mark) recordMark(update);
+      }
       return;
     }
     const previous = gesture.mark.points;
@@ -527,6 +622,7 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
     gesture.mark = mark;
     if (!done) { setPending({ mark }); return; }
     if (!points.some(p => Math.hypot(p.x - points[0].x, p.y - points[0].y) > .002)) return;
+    setHovered(event.pointerType === 'touch' ? undefined : { index: marks.length, onMark: true });
     if (!addComments) recordMark({ mark });
     else {
       const number = marks.reduce((highest, item) => item.type === 'text' ? highest : Math.max(highest, item.number ?? 0), 0) + 1;
@@ -537,28 +633,32 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
     if (active.current?.id !== event.pointerId) return;
     active.current = null;
     setPending(undefined);
+    setHovered(undefined);
   }
   async function finish(attach: boolean) {
     setBusy(true); setError('');
     try {
       const submitted = confirmedLabel ? replaceMark(marks, confirmedLabel) : marks;
-      const input = { ...view, text: initialText.trim(),
+      const input = { ...view, text: draft.text.trim(),
         marks: submitted.map(mark => mark.type === 'text' || mark.comment === undefined ? mark : { ...mark, comment: mark.comment.trim() || undefined }) };
       if (actions) {
         const previous = saved.current;
-        const note = previous?.marks === marks && previous.label === label ? previous.note : await actions.save(input);
-        saved.current = { marks, label, note };
+        const note = previous?.draft === draft && previous.label === label ? previous.note : await actions.save(input);
+        saved.current = { draft, label, note };
         if (attach) await actions.attach?.(note);
       } else await submitFile!(input);
       ref.current?.close();
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
-  const valid = !busy && (marks.length > 0 || Boolean(confirmedLabel || initialText.trim()));
+  const valid = !busy && (marks.length > 0 || Boolean(confirmedLabel || draft.text.trim()));
   const size = markSize(view.width, view.height);
   const preview = label ? { mark: { ...label.mark, text: label.text.trim() }, index: label.index } : pending;
   const caption = label && preview && markCaption(preview.mark, size.width, size.height);
   const currentInk = selectedMark ? markInk(selectedMark) : ink;
+  const movingMark = pending?.index === undefined ? undefined : pending;
+  const controlIndex = movingMark?.index ?? hovered?.index ?? selected;
+  const controlMark = movingMark?.mark ?? (controlIndex !== undefined ? marks[controlIndex] : undefined);
   return <PaneDialog dialogRef={ref} withinPreview className="visual-note-dialog visual-note-editor" aria-label="画面批注" onCancel={e => { if (busy) e.preventDefault(); }} onClose={close}
     onKeyDown={historyShortcut} onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
     <header><div className="visual-note-toolbar" role="toolbar" aria-label="批注工具">
@@ -579,6 +679,7 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
         aria-keyshortcuts="Control+Shift+Z Control+Y Meta+Shift+Z Meta+Y" disabled={busy || history.index === history.drafts.length - 1 || Boolean(confirmedLabel)}
         onClick={() => stepHistory(1, true)}><Icon name="redo" /></button>
     </div><div className="visual-note-toolbar">
+      <button type="button" className="plain" disabled={!valid} onClick={clearMarks}>清除批注</button>
       <label className="visual-note-append">
         <input type="checkbox" checked={addComments} disabled={busy} onChange={event => setAddComments(event.target.checked)} />
         追加批注
@@ -586,9 +687,12 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
       <button type="button" className="plain-icon" aria-label="关闭批注" disabled={busy} onClick={() => ref.current?.close()}><Icon name="close" /></button>
     </div></header>
     <div className="visual-note-stage" style={viewportInset ? { position: 'absolute', inset: viewportInset } : undefined}>
-      <div ref={frame} tabIndex={-1} className="visual-note-frame" data-tool={tool} data-moving={tool === 'move' && !!pending}
+      <div ref={frame} tabIndex={-1} className="visual-note-frame" data-tool={tool}
+        data-mark-cursor={movingMark && active.current?.kind === 'move' ? 'grabbing' : hovered?.onMark ? 'move' : undefined}
+        data-mark-resize={movingMark && active.current?.kind === 'resize' ? active.current.handle : undefined}
         style={{ aspectRatio: view.width / view.height, '--aspect': view.width / view.height } as CSSProperties}
         onPointerDown={start} onPointerMove={event => change(event, false)} onPointerUp={event => change(event, true)}
+        onPointerLeave={() => setHovered(undefined)}
         onDoubleClick={event => {
           if (tool !== 'move' || busy || event.target === labelInput.current || onComment(event.target)) return;
           const index = pick(event, point(event));
@@ -601,8 +705,10 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
         onPointerCancel={cancelGesture} onLostPointerCapture={cancelGesture}>
       <img src={view.image} alt="已冻结的预览画面" /><MarkLayer canvasRef={canvas} width={view.width} height={view.height}
         marks={preview ? replaceMark(marks, preview) : marks} selection={label ? undefined : selected} />
-      <MarkBadges marks={pending?.index === undefined ? marks : replaceMark(marks, pending)} {...size}
-        change={editComment} end={() => { commentEditing.current = undefined; }} disabled={busy} />
+      {!label && controlMark && controlIndex !== undefined && <VisualMarkControls mark={controlMark} index={controlIndex}
+        bounds={controlBounds(controlMark)} remove={() => removeMark(controlIndex)} showDelete={!movingMark && hovered?.index === controlIndex} disabled={busy} />}
+      <MarkBadges marks={movingMark ? replaceMark(marks, movingMark) : marks} {...size}
+        change={editComment} advance={advanceNumber} end={() => { commentEditing.current = undefined; }} disabled={busy} />
       {label && caption && <input ref={labelInput} autoFocus className="visual-note-text-entry" aria-label="画面上的文字"
         placeholder={label.mark.type === 'rect' ? '输入框选标注' : '输入文字'} maxLength={maxMarkText} disabled={busy} value={label.text}
         style={{ '--label-x': caption.x / size.width * 100 + '%', '--label-y': caption.y / size.height * 100 + '%',
