@@ -38,6 +38,7 @@ import { indexLocalPaths, localDirectoryListing } from './local-directory-index.
 import { isPngModelView, modelCover, normalizeModelView } from './model-previews.ts';
 import { checkModel, classify } from './model.ts';
 import { projectLocation, projectSettingsUpdate } from './project-location.ts';
+import { validProjectNamePart } from '../shared/project-paths.ts';
 import { hostDirectoryOperation, probeHostDirectory, readHostVersion } from './host-directory.ts';
 import type { SemanticModel } from './semantic-search.ts';
 import { remoteEmbeddings } from './host-model-runtime.ts';
@@ -261,14 +262,16 @@ app.post('/api/projects/:projectId/directory/svn', async request => {
 
 app.post('/api/projects', async (request, reply) => {
   if (config.trial || request.login !== config.owner) throw new AppError(403, '当前账号无法新建项目。');
-  const { name, tutorial, id, location } = z.object({ name: text(80).default(exampleProjectName), tutorial: z.boolean().default(false),
+  const { name: rawName, tutorial, id, location } = z.object({ name: z.string().default(exampleProjectName), tutorial: z.boolean().default(false),
     id: identifier.optional(), location: projectLocation.optional() }).parse(request.body);
   if (!tutorial && !location) throw new AppError(400, '请选择工程主机和目录。');
   if (tutorial && location) throw new AppError(400, '示例工程使用内置素材。');
-  const prepared = location?.host.kind === 'ssh' ? await hostDirectoryOperation<{ directory: string; svnUrl: string | null }>(
-    location, 'prepare', { svnUrl: location.svnUrl }) : undefined;
-  return reply.code(201).send(await createProject(db, files, request.login, name, config.quota, tutorial,
-    { id, location: location && prepared ? { ...location, ...prepared } : location }));
+  const remote = location?.host.kind === 'ssh';
+  if (remote && (rawName !== rawName.trim() || rawName.length > 80 || !validProjectNamePart(rawName))) {
+    throw new AppError(400, '项目名称必须符合文件夹命名规则。');
+  }
+  const name = remote ? rawName : text(80).parse(rawName);
+  return reply.code(201).send(await createProject(db, files, request.login, name, config.quota, tutorial, { id, location }));
 });
 
 app.patch('/api/projects/:projectId/settings', async (request, reply) => {

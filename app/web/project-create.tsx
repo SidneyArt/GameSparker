@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Project, ProjectHost, ProjectLocation } from '../shared/contracts.ts';
+import { validProjectNamePart } from '../shared/project-paths.ts';
 import { api, describeError, json, operationId } from './api.ts';
 import { desktop } from './desktop.ts';
 import type { ProjectDirectoryChoice, ProjectDirectoryListing } from './desktop.ts';
@@ -40,7 +41,13 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
   const selectedHost = sshHosts.find(item => item.id === hostId)?.host;
   const host: ProjectHost = kind === 'local' ? { kind } : selectedHost ?? { kind, destination: destination.trim() };
   const directory = kind === 'local' ? choice?.directory ?? '' : remoteDirectory;
-  const ready = Boolean(name.trim() && directory.trim() && (host.kind === 'local' || host.destination) && (!useSvn || svnUrl.trim()));
+  const projectName = kind === 'ssh' ? name : name.trim();
+  const nameError = kind === 'ssh' && name && (name !== name.trim() || !validProjectNamePart(name))
+    ? '请输入有效的文件夹名称。请检查特殊字符、系统保留名称，以及名称首尾的空白或圆点。' : '';
+  const parentDirectory = remoteDirectory.trim();
+  const remoteRoot = parentDirectory.startsWith('/') && projectName && !nameError
+    ? `${parentDirectory.replace(/\/+$/, '')}/${projectName}` : '';
+  const ready = Boolean(projectName && !nameError && directory.trim() && (host.kind === 'local' || host.destination) && (!useSvn || svnUrl.trim()));
 
   useLayoutEffect(() => {
     dialog.current?.showModal();
@@ -91,9 +98,9 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
         const location = { host, directory: directory.trim(), svnUrl: useSvn ? svnUrl.trim() : null };
         if (kind === 'local') {
           const prepared = await bridge!.prepare({ ...location, choiceId: choice?.id });
-          pending = { request: { id, name: name.trim(), location: prepared.location }, preparationId: prepared.id };
+          pending = { request: { id, name: projectName, location: prepared.location }, preparationId: prepared.id };
         } else {
-          pending = { request: { id, name: name.trim(), location }, bound: true };
+          pending = { request: { id, name: projectName, location }, bound: true };
         }
         setAttempt(pending);
       }
@@ -125,7 +132,13 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
     </header>
     <form className="project-create-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
       <fieldset disabled={busy || Boolean(attempt)}>
-        <label className="field">项目名称<input ref={nameInput} value={name} onChange={event => setName(event.target.value)} required maxLength={80} /></label>
+        <div className="field">
+          <label htmlFor={id + '-name'}>项目名称</label>
+          <input id={id + '-name'} ref={nameInput} value={name} required maxLength={80}
+            aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? id + '-name-error' : undefined}
+            onChange={event => { setName(event.target.value); setError(''); }} />
+          {nameError && <small id={id + '-name-error'} className="error">{nameError}</small>}
+        </div>
         <div className="field">
           <span id={id + '-host'}>工程位置</span>
           <div className="project-host-options" role="group" aria-labelledby={id + '-host'}>
@@ -157,15 +170,18 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
           </label>}
           <small>使用项目服务所在主机的 SSH 配置和密钥。</small>
           <div className="field">
-            <label htmlFor={id + '-directory'}>远程目录</label>
+            <label htmlFor={id + '-directory'}>远程父目录</label>
             <div className="project-directory-picker">
-              <input id={id + '-directory'} value={remoteDirectory} placeholder="/home/user/project" required
+              <input id={id + '-directory'} value={remoteDirectory} placeholder="/home/user/projects" required
                 spellCheck={false} autoCapitalize="none" maxLength={2048}
                 onChange={event => { setRemoteDirectory(event.target.value); setListing(undefined); }} />
               <button type="button" disabled={host.kind !== 'ssh' || !host.destination} onClick={() => void browse(directory || undefined)}>
                 <Icon name="folder" />{activity === 'browse' ? '正在读取…' : '浏览目录'}
               </button>
             </div>
+            <small className="project-root-preview">
+              {remoteRoot ? <>工程根目录 <code>{remoteRoot}</code></> : '将在所选目录下创建与项目同名的文件夹。'}
+            </small>
           </div>
           {listing && <div className="project-directory-listing" aria-label="远程目录浏览">
             <div className="project-directory-picker">
@@ -192,7 +208,7 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
             <input value={svnUrl} required placeholder="https://svn.example.com/project" spellCheck={false} maxLength={2048}
               onChange={event => setSvnUrl(event.target.value)} />
           </label>
-          <small>选择空目录检出，或选择该仓库已有的工作副本。</small>
+          <small>{kind === 'ssh' ? '将在新建的工程根目录检出此仓库。' : '选择空目录检出，或选择该仓库已有的工作副本。'}</small>
         </>}
       </fieldset>
       {error && <p className="error" role="alert">{error}</p>}

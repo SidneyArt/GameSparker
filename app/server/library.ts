@@ -117,7 +117,24 @@ export async function createProjectRecord(db: Executor, files: FileObjects, logi
 
 export async function createProject(pool: pg.Pool, files: FileObjects, login: string, name: string, quota: number,
   tutorial = false, creation: ProjectCreation = {}) {
-  return transaction(pool, db => createProjectRecord(db, files, login, name, quota, tutorial, creation));
+  return transaction(pool, async db => {
+    const id = creation.id ?? randomUUID();
+    const location = creation.location;
+    // A retry with the same ID must finish before a conflicting request can prepare a directory.
+    await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`project-creation:${id}`]);
+    if (location?.host.kind !== 'ssh') return createProjectRecord(db, files, login, name, quota, tutorial, { id, location });
+
+    const { rows: [previous] } = await db.query<{ name: string; createdBy: string; location: ProjectLocation | null }>(
+      'SELECT name, created_by AS "createdBy", location FROM projects WHERE id=$1', [id]);
+    if (previous && (previous.createdBy !== login || previous.name !== name || previous.location?.host.kind !== 'ssh' ||
+      previous.location.host.destination !== location.host.destination || Boolean(previous.location.svnUrl) !== Boolean(location.svnUrl))) {
+      throw new AppError(409, '项目编号已用于另一个项目。');
+    }
+    const prepared = await hostDirectoryOperation<{ directory: string; svnUrl: string | null }>(location, 'prepare', {
+      projectName: name, projectId: id, svnUrl: location.svnUrl, expectedDirectory: previous?.location?.directory,
+    });
+    return createProjectRecord(db, files, login, name, quota, tutorial, { id, location: { ...location, ...prepared } });
+  });
 }
 
 export async function listTags(db: Executor, projectId: string) {

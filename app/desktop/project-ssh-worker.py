@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from urllib.parse import urlsplit
 
 
@@ -361,7 +361,7 @@ def working_copy(directory, url):
         raise ValueError('此目录关联的 SVN 仓库已变更。')
 
 
-def prepare(directory, payload):
+def prepare(directory, payload, resume_checkout=False):
     url = payload.get('svnUrl')
     if url is None:
         return {'directory': directory, 'svnUrl': None}
@@ -376,9 +376,100 @@ def prepare(directory, payload):
         with os.scandir(directory) as entries:
             if next(entries, None) is not None:
                 raise ValueError('目录已有文件，请选择空目录。')
+    elif resume_checkout:
+        working_copy(directory, canonical)
+    if empty or resume_checkout:
         svn('checkout', '--ignore-externals', '--', canonical + '@', '.', cwd=directory)
     working_copy(directory, canonical)
     return {'directory': directory, 'svnUrl': canonical}
+
+
+def save_creation_receipt(path, receipt):
+    with tempfile.NamedTemporaryFile(dir=os.path.dirname(path), mode='w', encoding='utf-8', delete=False) as file:
+        try:
+            json.dump(receipt, file)
+            file.flush()
+            os.fsync(file.fileno())
+            os.replace(file.name, path)
+        finally:
+            with suppress(FileNotFoundError):
+                os.unlink(file.name)
+
+
+class ProjectPreparationIncomplete(Exception):
+    pass
+
+
+def prepare_project_root(parent, directory, payload):
+    name, project_id = payload.get('projectName'), payload.get('projectId')
+    if (not isinstance(name, str) or not valid_part(name) or name != name.strip().strip('\ufeff')
+            or re.search(r'[\x7f-\x9f]', name) or len(name.encode('utf-16-le')) > 160):
+        raise ValueError('项目名称不能用作远程文件夹名称。')
+    if not isinstance(project_id, str) or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', project_id, re.I):
+        raise ValueError('项目编号无效。')
+    requested = payload.get('svnUrl')
+    if requested is not None:
+        svn_url(requested)
+
+    directory = os.path.join(directory, name)
+    replay = 'expectedDirectory' in payload
+    if replay and payload['expectedDirectory'] != directory:
+        raise ValueError('项目已绑定到另一个远程工程目录。')
+    state = os.environ.get('XDG_STATE_HOME') or os.path.expanduser('~/.local/state')
+    store = os.path.join(state, 'gamesparker', 'project-creation')
+    record = os.path.join(store, hashlib.sha256(os.fsencode(directory)).hexdigest() + '.json')
+    conflict = '远程父目录中已存在同名文件或文件夹，请更换项目名称。'
+    created = False
+    if not replay:
+        try:
+            os.mkdir(name, dir_fd=parent)
+            created = True
+        except FileExistsError:
+            pass
+    receipt = None
+    if not created:
+        with suppress(FileNotFoundError, ValueError):
+            with os.fdopen(os.open(record, FILE_FLAGS), 'rb') as file:
+                if stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                    receipt = json.loads(file.read(4097))
+        if not isinstance(receipt, dict) or not isinstance(receipt.get('claim'), dict):
+            raise ValueError(conflict)
+
+    identity = None
+    preparing = False
+    try:
+        with open_directory(parent, [name]) as child:
+            fcntl.flock(child, fcntl.LOCK_EX)
+            identity = os.fstat(child)
+            if not os.path.samestat(identity, os.stat(directory, follow_symlinks=False)):
+                raise ValueError('远程工程目录已变更，请重新选择。')
+            claim = {'projectId': project_id.lower(), 'svnUrl': requested, 'device': identity.st_dev, 'inode': identity.st_ino}
+            if created:
+                os.makedirs(store, mode=0o700, exist_ok=True)
+                receipt = {'claim': claim}
+                save_creation_receipt(record, receipt)
+            elif receipt['claim'] != claim:
+                raise ValueError(conflict)
+            if 'preparedSvnUrl' in receipt:
+                return {'directory': directory, 'svnUrl': receipt['preparedSvnUrl']}
+            if replay:
+                raise ValueError('无法确认远程工程目录已准备完成。')
+            preparing = True
+            result = prepare(directory, payload, resume_checkout=not created)
+            save_creation_receipt(record, {**receipt, 'preparedSvnUrl': result['svnUrl']})
+            return result
+    except Exception as error:
+        if created and identity is not None:
+            with suppress(OSError):
+                if os.path.samestat(identity, os.stat(name, dir_fd=parent, follow_symlinks=False)):
+                    # Only remove an empty directory made by this attempt. SVN may have left material to recover.
+                    os.rmdir(name, dir_fd=parent)
+                    preparing = False
+                    os.unlink(record)
+        if preparing:
+            detail = '远程 SVN 操作超时。' if isinstance(error, subprocess.TimeoutExpired) else str(error)
+            raise ProjectPreparationIncomplete('远程工程目录已保留，请重试同一次创建。\n' + detail) from error
+        raise
 
 
 def manage_svn(root, directory, payload):
@@ -473,6 +564,8 @@ def execute(request):
                 raise
             return None
         if operation == 'prepare':
+            if any(field in payload for field in ('projectName', 'projectId', 'expectedDirectory')):
+                return prepare_project_root(root, directory, payload)
             return prepare(directory, payload)
         if operation == 'scan':
             return scan(root, extensions)
@@ -499,6 +592,8 @@ def main():
         response = {'status': 403, 'error': '没有权限访问此主机目录或文件。'}
     except (FileExistsError, NotADirectoryError):
         response = {'status': 409, 'error': '主机路径已变更或同名文件已存在。'}
+    except ProjectPreparationIncomplete as error:
+        response = {'status': 503, 'error': str(error)[:2500]}
     except subprocess.TimeoutExpired:
         response = {'error': '远程 SVN 操作超时，请查看工作副本状态后重试。'}
     except (TypeError, ValueError, OSError, KeyError) as error:
