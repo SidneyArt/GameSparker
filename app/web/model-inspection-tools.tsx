@@ -184,8 +184,9 @@ function setMeasureLine(line: Element, start: { x: number; y: number }, end: { x
   line.setAttribute('x2', String(end.x)); line.setAttribute('y2', String(end.y));
 }
 
-export function ModelMeasurements({ scene, points, segments, units, snap, onSnapChange, beginMove, move, remove, clear }: {
+export function ModelMeasurements({ scene, points, segments, tail, units, snap, onSnapChange, beginMove, move, remove, clear }: {
   scene: ModelScene; points: ReadonlyMap<number, Vector3>; segments: readonly (readonly [number, number])[];
+  tail?: number;
   units: 'm' | '模型单位'; snap: MeasurementSnap; onSnapChange(value: MeasurementSnap): void;
   beginMove?(): void; move(id: number, point: Vector3): void; remove(endId: number): void; clear(): void;
 }) {
@@ -194,8 +195,7 @@ export function ModelMeasurements({ scene, points, segments, units, snap, onSnap
   const gesture = useRef<MeasureGesture | undefined>(undefined);
   const [selected, setSelected] = useState<number>();
   const active = selected === undefined ? undefined : points.get(selected);
-  const linked = new Set(segments.flat());
-  const hasPending = [...points.keys()].some(id => !linked.has(id));
+  const hasPending = tail !== undefined && !segments.some(segment => segment.includes(tail));
   useEffect(() => {
     if (selected !== undefined && !points.has(selected)) setSelected(undefined);
     if (gesture.current && !points.has(gesture.current.id)) gesture.current = undefined;
@@ -365,8 +365,8 @@ export function ModelMeasurements({ scene, points, segments, units, snap, onSnap
       <button className="plain-icon" type="button" onClick={() => remove(to)} aria-label="删除测量线段" title="删除测量线段"><Icon name="close" /></button>
     </div>)}
     <div className="model-measure-toolbar">
-      {(!segments.length || hasPending) && <span>{hasPending ? '选择下一个测量点' : '点击选取测量点'}</span>}
-      {hasPending && <button className="plain-icon" type="button" onClick={clear} aria-label="清除测量" title="清除待连接的测量点"><Icon name="close" /></button>}
+      {(tail === undefined || hasPending) && <span>{hasPending ? '选择下一个测量点' : '点击选取测量点'}</span>}
+      {hasPending && <button className="plain-icon" type="button" onClick={clear} aria-label="清除待连接的测量点" title="清除待连接的测量点"><Icon name="close" /></button>}
       <label>吸附<select value={snap} onChange={event => onSnapChange(event.target.value as MeasurementSnap)}>
         {Object.entries(snapOptions).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
       </select></label>
