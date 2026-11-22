@@ -12,7 +12,7 @@ const prefix = 'gamesparker_';
 type Tools = ReturnType<typeof workspaceTools>;
 type Model = { id: string; model?: string; displayName?: string; isDefault?: boolean; hidden?: boolean;
   supportedReasoningEfforts?: { reasoningEffort: string }[]; defaultReasoningEffort?: string;
-  serviceTiers?: { id: string; name: string }[]; additionalSpeedTiers?: string[] };
+  serviceTiers?: { id: string; name: string }[]; additionalSpeedTiers?: string[]; defaultServiceTier?: string | null };
 type DeviceLogin = NonNullable<CodexBinding['device']> & { loginId: string; rpc: CodexRpc };
 type Thread = { thread: { id: string }; model?: string; sandbox?: { type?: string }; activePermissionProfile?: { id?: string }; approvalsReviewer?: string };
 type Turn = { id: string; status: string; error?: { message?: string } };
@@ -192,6 +192,7 @@ export class CodexRuntime {
     return { current: models.find(model => model.isDefault)?.id ?? models[0]?.id,
       models: models.map(model => ({ id: model.id, name: model.displayName || model.id,
         efforts: model.supportedReasoningEfforts?.map(option => option.reasoningEffort), defaultEffort: model.defaultReasoningEffort,
+        defaultServiceTier: model.defaultServiceTier ?? undefined,
         serviceTiers: (model.serviceTiers?.length ? model.serviceTiers : model.additionalSpeedTiers?.map(id => ({ id, name: id })))
           ?.map(({ id, name }) => ({ id, name })) })) };
   }

@@ -42,6 +42,7 @@ export interface AgentModel {
   efforts?: string[];
   defaultEffort?: string;
   serviceTiers?: { id: string; name: string }[];
+  defaultServiceTier?: string;
 }
 export interface CodexBinding {
   available: boolean;

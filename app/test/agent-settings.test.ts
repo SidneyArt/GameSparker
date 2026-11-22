@@ -123,7 +123,8 @@ test('Codex exposes native model options and sends the selected effort and speed
       }
       if (method === 'account/login/start') result = { type: 'chatgptDeviceCode', loginId: 'device', userCode: 'TEST-CODE', verificationUrl: 'https://auth.openai.com/codex/device' };
       if (method === 'model/list') result = { data: [{ id: 'fixture', isDefault: true, defaultReasoningEffort: 'medium',
-        supportedReasoningEfforts: [{ reasoningEffort: 'high' }], serviceTiers: [{ id: 'priority', name: 'Fast' }] }] };
+        supportedReasoningEfforts: [{ reasoningEffort: 'medium' }, { reasoningEffort: 'high' }],
+        serviceTiers: [{ id: 'priority', name: 'Fast' }], defaultServiceTier: 'priority' }] };
       if (method === 'thread/start') result = { thread: { id: 'thread' }, sandbox: { type: 'readOnly' }, model: 'fixture' };
       if (method === 'thread/fork') {
         writeFileSync('fork.json', JSON.stringify(params));
@@ -152,7 +153,9 @@ test('Codex exposes native model options and sends the selected effort and speed
   assert.equal((await runtime.cancelLogin()).device, undefined);
   assert.deepEqual(await runtime.weeklyQuota(), { usedPercent: 87, resetsAt: new Date(1795190400 * 1000).toISOString() });
   assert.deepEqual(await runtime.weeklyQuota(), { usedPercent: 0, resetsAt: null });
-  assert.equal((await runtime.probe()).models[0].serviceTiers?.[0].id, 'priority');
+  const { models: [model] } = await runtime.probe();
+  assert.equal(model.serviceTiers?.[0].id, 'priority');
+  assert.equal(model.defaultServiceTier, 'priority');
   const run = await runtime.run({ directory, stage: new AgentStage(directory, []), model: 'fixture',
     preferences: { effort: 'high', serviceTier: 'priority' }, text: 'test', resumeText: 'test', instructions: '',
     tools: [], signal: AbortSignal.timeout(8000), sink: { text() {}, tool() {} }, async rememberThread() {} });
