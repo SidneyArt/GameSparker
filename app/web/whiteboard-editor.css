@@ -54,13 +54,14 @@
 }
 .wb-editor .wb-edge-input { width: 170px; border: 1px solid var(--blue); background: var(--panel); }
 .wb-node {
+  --wb-node-border-width: 1px;
   --md-text-size: 14px;
   --md-leading: 1.6;
   --md-page-padding: 15px;
   --wb-md-padding: 13px var(--md-page-padding);
   --wb-md-list-indent: 1.45em;
   position: absolute;
-  border: 1px solid var(--wb-object-color, var(--wb-line));
+  border: var(--wb-node-border-width) solid var(--wb-object-color, var(--wb-line));
   border-radius: 9px;
   background: var(--panel);
   box-shadow: 0 2px 5px #0001;
@@ -253,16 +254,24 @@
 .wb-text a,.wb-web-link { color: var(--blue); }
 .wb-web-link { display: block; padding: 12px; overflow-wrap: anywhere; }
 .wb-group-header {
-  position: absolute; left: 0; bottom: 100%; width: 100%; min-width: 0;
-  display: flex; align-items: center; gap: 5px; padding-block-end: 2px;
+  /* The header shares the group's world transform and outer border. */
+  position: absolute;
+  inset-inline: calc(-1 * var(--wb-node-border-width));
+  bottom: calc(100% + var(--wb-node-border-width) + 3px);
+  display: flex; align-items: stretch; gap: 5px; height: 22px;
   color: var(--wb-paper-muted); font-size: 13px;
 }
-.wb-group-header [data-wb-group-title] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wb-editor .wb-group-header button {
-  width: 22px; min-width: 22px; height: 22px; min-height: 22px; color: var(--wb-paper-muted);
+.wb-group-header [data-wb-group-title] {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding-inline: 6px; border-radius: 5px; background: var(--panel); line-height: 22px;
 }
+.workspace .wb-group-header .plain-icon {
+  flex: none; width: 22px; min-width: 22px; height: 22px; min-height: 22px;
+  border-radius: 5px; background: var(--panel); color: var(--wb-paper-muted);
+}
+.workspace .wb-group-header .plain-icon:hover:not(:disabled) { background: var(--raised); color: var(--text); }
 .wb-group-header button .icon { width: 14px; height: 14px; }
-.wb-editor .wb-group-header input { flex: 1; width: 0; min-width: 0; padding: 2px 5px; }
+.wb-editor .wb-group-header input { flex: 1; width: 0; min-width: 0; padding: 0 5px; border-radius: 5px; }
 .wb-group-summary { display: block; padding: 8px 10px; color: var(--wb-paper-muted); font-size: 12px; }
 .wb-node[data-kind='group'] { background: color-mix(in srgb,var(--wb-object-color,var(--muted)) 8%, transparent); z-index: -1; }
 .wb-node[data-kind='group'][data-selected] { z-index: -1; }
