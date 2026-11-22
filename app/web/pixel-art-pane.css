@@ -28,10 +28,11 @@
   background: var(--panel);
 }
 .pixel-art-controls label { display: grid; gap: 4px; color: var(--muted); }
-.pixel-art-block { flex: 1 1 120px; max-width: 260px; }
-.pixel-art-block > span { display: flex; justify-content: space-between; gap: 8px; }
-.pixel-art-block output { color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.pixel-art-block input { width: 100%; height: 32px; margin: 0; }
+.pixel-art-block { display: grid; gap: 4px; flex: 1 1 150px; max-width: 260px; color: var(--muted); }
+.pixel-art-block-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pixel-art-block-value { display: flex; align-items: center; gap: 4px; }
+.pixel-art-block-value input { width: 55px; height: 26px; padding: 2px 4px; color: var(--text); font-variant-numeric: tabular-nums; }
+.pixel-art-block input[type='range'] { width: 100%; height: 32px; margin: 0; }
 .pixel-art-controls .pixel-art-dither { display: flex; align-items: center; min-height: 32px; gap: 6px; color: var(--text); }
 .pixel-art-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .pixel-art-comparison figure { overflow: hidden; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }

@@ -45,7 +45,7 @@ function PixelPreview({ result }: { result?: PixelArtResult }) {
     canvas.current.height = height;
     canvas.current.getContext('2d')?.putImageData(new ImageData(data, width, height), 0, 0);
   }, [result]);
-  return result ? <canvas ref={canvas} role="img" aria-label="像素画预览" /> : null;
+  return result ? <canvas ref={canvas} role="img" aria-label="转换结果预览" /> : null;
 }
 
 async function encodeImage(result: PixelArtResult, filename: string, mime: string) {
@@ -75,6 +75,7 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
   const [converted, setConverted] = useState<Conversion>();
   const [filename, setFilename] = useState('');
   const [pixelSize, setPixelSize] = useState(8);
+  const [pixelSizeDraft, setPixelSizeDraft] = useState<string>();
   const [palette, setPalette] = useState<PixelArtPalette>(16);
   const [dither, setDither] = useState(true);
   const [loadingError, setLoadingError] = useState('');
@@ -107,6 +108,7 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
     setConverted(undefined);
     setSaved({});
     setSaveError(undefined);
+    setPixelSizeDraft(undefined);
     saveAttempts.current = {};
 
     async function load() {
@@ -158,7 +160,7 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
     }
     worker.addEventListener('message', receive);
     setRenderError('');
-    // Give a slider gesture time to settle before posting the next conversion.
+    // Let rapid changes settle before posting the next conversion.
     const timer = setTimeout(() => {
       const message: PixelArtWorkerRequest = { type: 'convert', id, options: { pixelSize, palette, dither } };
       worker.postMessage(message);
@@ -168,6 +170,13 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
       worker.removeEventListener('message', receive);
     };
   }, [image, settings, pixelSize, palette, dither]);
+
+  function commitPixelSize(value: number) {
+    if (image && Number.isFinite(value)) {
+      setPixelSize(Math.max(image.minBlock, Math.min(image.maxBlock, Math.round(value))));
+    }
+    setPixelSizeDraft(undefined);
+  }
 
   async function saveImage(action: SaveAction) {
     if (!result || !(action === 'overwrite' ? canOverwrite : canSaveAs)) return;
@@ -192,20 +201,36 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
   const saveProblem = saveError && matchesResult(saveError.action, saveError.attempt) ? saveError.message : undefined;
   const problem = loadingError || renderError || saveProblem;
   const dimensions = preview ? `${preview.width} × ${preview.height}` : '';
-  return <section className="pixel-art-pane" aria-label="像素画">
+  const sizeDisabled = Boolean(saving || (image && image.minBlock === image.maxBlock));
+  return <section className="pixel-art-pane" aria-label="像素风格处理工具">
     <header className="pixel-art-header">
       <button type="button" className="outline-control" onClick={close}>
         <Icon name="arrow" className="back-arrow" />返回原图预览
       </button>
-      <h2>像素画</h2>
+      <h2>像素风格处理工具</h2>
     </header>
     {image ? <>
       <div className="pixel-art-controls">
-        <label className="pixel-art-block">
-          <span>像素块大小 <output>{pixelSize} px</output></span>
-          <input type="range" aria-label="像素块大小" min={image.minBlock} max={image.maxBlock} value={pixelSize} disabled={Boolean(saving) || image.minBlock === image.maxBlock}
-            onChange={event => setPixelSize(event.currentTarget.valueAsNumber)} />
-        </label>
+        <div className="pixel-art-block">
+          <div className="pixel-art-block-heading">
+            <span>像素块大小</span>
+            <span className="pixel-art-block-value">
+              <input type="number" inputMode="numeric" aria-label="像素块大小（像素）" min={image.minBlock} max={image.maxBlock} step={1}
+                value={pixelSizeDraft ?? pixelSize} disabled={sizeDisabled} onChange={event => {
+                  const input = event.currentTarget;
+                  setPixelSizeDraft(input.value);
+                  if (input.validity.valid && Number.isInteger(input.valueAsNumber)) setPixelSize(input.valueAsNumber);
+                }} onBlur={event => commitPixelSize(event.currentTarget.valueAsNumber)} onKeyDown={event => {
+                  if (event.key !== 'Enter') return;
+                  event.preventDefault();
+                  commitPixelSize(event.currentTarget.valueAsNumber);
+                }} />
+              <span aria-hidden="true">px</span>
+            </span>
+          </div>
+          <input type="range" aria-label="像素块大小" min={image.minBlock} max={image.maxBlock} value={pixelSize} disabled={sizeDisabled}
+            onChange={event => { setPixelSizeDraft(undefined); setPixelSize(event.currentTarget.valueAsNumber); }} />
+        </div>
         <label>色板 <select value={palette} disabled={Boolean(saving)} onChange={event =>
           setPalette(event.target.value === 'original' ? 'original' : Number(event.target.value) as PixelArtPalette)}>
           {paletteSizes.map(count => <option key={count} value={count}>自动 · {count} 色</option>)}
@@ -238,7 +263,7 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
       </footer>}
       {canSave && <dialog className="modal pixel-art-save-confirm" ref={confirm} aria-labelledby={confirmTitle} aria-describedby={confirmDescription}>
         <h3 id={confirmTitle}>确认覆盖图片</h3>
-        <p id={confirmDescription}>像素画结果将替换「<strong>{sourceFilename}</strong>」的当前内容，保留文件名和格式。</p>
+        <p id={confirmDescription}>转换结果将替换「<strong>{sourceFilename}</strong>」的当前内容，保留文件名和格式。</p>
         <footer className="row">
           <button type="button" onClick={() => confirm.current?.close()}>取消</button>
           <button type="button" className="primary" disabled={!canOverwrite} onClick={() => {
