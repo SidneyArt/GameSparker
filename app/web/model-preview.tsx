@@ -889,6 +889,8 @@ export default function ModelPreview({ version, versioned = true, theme, compari
           onClick={() => setBreakdown(active => !active)}><Icon name="channelStrips" /></button>
         <button className="plain-icon" disabled={!main} aria-label="两点测量" title="两点测量" aria-pressed={measuring}
           onClick={() => setMeasuring(active => !active)}><Icon name="ruler" /></button>
+        <button type="button" className="plain-icon" disabled={!main} aria-label="地面网格" title={grid ? '隐藏地面网格' : '显示地面网格'}
+          aria-pressed={grid} onClick={() => setGrid(visible => !visible)}><Icon name="grid" /></button>
       </div>
       {main && <ModelOrientation scene={main} stopRotation={() => setRotating(false)} resetCamera={() => camera('perspective')} />}
         {settingsOpen && <div ref={settingsPanel} className="model-settings model-viewport-settings" role="region" aria-label="视图设置">
@@ -905,7 +907,6 @@ export default function ModelPreview({ version, versioned = true, theme, compari
             <option value="" disabled>选择相机</option>
             {main.cameras.map((item, index) => <option key={item.uuid} value={index}>{item.name || `相机 ${index + 1}`}</option>)}
           </select></label>}
-          <label className="model-check"><input type="checkbox" checked={grid} onChange={event => setGrid(event.target.checked)} />地面网格</label>
           <label className="model-check"><input type="checkbox" checked={rotating} onChange={event => setRotating(event.target.checked)} />自动旋转</label>
           <label className="model-check"><input type="checkbox" checked={showStats} onChange={event => setShowStats(event.target.checked)} />显示网格统计</label>
           {!candidateMode && <button type="button" className="plain" onClick={() => void toggleFullscreen()}>
@@ -989,6 +990,11 @@ export function AgentModelPreview({ version, theme, active, expanded, expand, cl
   const surface = useRef<HTMLDivElement>(null);
   const expandButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const [mount] = useState(() => {
+    const element = document.createElement('div');
+    element.className = 'agent-model-mount';
+    return element;
+  });
   const [inView, setInView] = useState(false);
   const [annotate, setAnnotate] = useState(false);
   const clearAnnotationRequest = useCallback(() => setAnnotate(false), []);
@@ -1009,28 +1015,14 @@ export function AgentModelPreview({ version, theme, active, expanded, expand, cl
     return () => viewer.removeEventListener('wheel', keepWheel);
   }, [active, inPane]);
   useLayoutEffect(() => {
-    const viewer = surface.current;
-    const session = card.current?.closest<HTMLElement>('.agent-session');
-    const pane = session?.closest('.pane-content');
-    if (!inPane || !viewer || !session || !pane) return;
-    const position = () => {
-      const bounds = session.getBoundingClientRect();
-      for (const key of ['top', 'left', 'width', 'height'] as const) viewer.style.setProperty(`--agent-model-${key}`, `${bounds[key]}px`);
-    };
-    position();
-    viewer.showPopover();
-    closeButton.current?.focus({ preventScroll: true });
-    const size = new ResizeObserver(position);
-    size.observe(session);
-    const placement = new MutationObserver(position);
-    placement.observe(pane, { attributes: true, attributeFilter: ['data-side'] });
-    window.addEventListener('resize', position);
-    return () => {
-      if (viewer.matches(':popover-open')) viewer.hidePopover();
-      size.disconnect(); placement.disconnect();
-      window.removeEventListener('resize', position);
-    };
-  }, [inPane]);
+    const host = inPane ? card.current?.closest('.agent-session') : card.current;
+    if (!host) return;
+    // Move the portal host so resizing the preview keeps the same WebGL canvas and camera.
+    mount.dataset.expanded = String(inPane);
+    host.append(mount);
+    if (inPane) closeButton.current?.focus({ preventScroll: true });
+  }, [inPane, mount]);
+  useLayoutEffect(() => () => mount.remove(), [mount]);
 
   function collapse() {
     clearAnnotationRequest();
@@ -1038,9 +1030,9 @@ export function AgentModelPreview({ version, theme, active, expanded, expand, cl
     requestAnimationFrame(() => expandButton.current?.focus({ preventScroll: true }));
   }
 
-  return <div className="agent-model-preview" ref={card}>
+  return <div className="agent-model-preview" ref={card}>{createPortal(
     <div className="agent-model-view" ref={surface} style={{ '--model-viewport-background': modelBackgrounds[theme] } as CSSProperties}
-      popover={inPane ? 'manual' : undefined} role={inPane ? 'dialog' : undefined} aria-label={inPane ? '模型候选预览' : undefined}
+      role={inPane ? 'dialog' : undefined} aria-label={inPane ? '模型候选预览' : undefined}
       onKeyDown={event => {
         if (!inPane || event.defaultPrevented || event.key !== 'Escape') return;
         event.preventDefault(); event.stopPropagation(); collapse();
@@ -1057,6 +1049,6 @@ export function AgentModelPreview({ version, theme, active, expanded, expand, cl
         <button ref={expandButton} type="button" className="plain-icon" aria-label="全屏预览" title="全屏预览" onClick={expand}><Icon name="fullscreen" /></button>
       </div>}
       {inPane && <VisualNoteList actions={annotationActions} notes={notes} />}
-    </div>
+    </div>, mount)}
   </div>;
 }
