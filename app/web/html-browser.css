@@ -108,55 +108,64 @@
 .browser-viewport { display: grid; place-items: stretch; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .browser-viewport[data-device='true'] { place-items: center; }
 .browser-preview-frame { display: grid; min-width: 0; min-height: 0; }
-.browser-preview-frame[data-phone-frame] {
-  --phone-metal-light: #555965;
-  --phone-metal-mid: #343740;
-  --phone-metal-dark: #191b20;
-  --key-depth: max(1px, calc(var(--phone-rim) * .48));
+.browser-preview-frame[data-device-frame] {
+  --device-metal-light: #555965;
+  --device-metal-mid: #343740;
+  --device-metal-dark: #191b20;
+  --key-depth: max(1px, calc(var(--device-rim) * .48));
   position: relative; isolation: isolate;
-  border-radius: var(--phone-body-radius);
+  border-radius: var(--device-body-radius);
   background: #07080b;
   box-shadow: 0 0 0 1px #08090b, 0 11px 26px -9px #000a, 0 2px 6px #0005;
 }
-.browser-preview-frame[data-phone-finish='aluminum'] {
-  --phone-metal-light: #737782;
-  --phone-metal-mid: #454954;
-  --phone-metal-dark: #23252d;
+.browser-preview-frame[data-device-finish='aluminum'] {
+  --device-metal-light: #737782;
+  --device-metal-mid: #454954;
+  --device-metal-dark: #23252d;
 }
-.browser-preview-frame[data-phone-finish='silver'] {
-  --phone-metal-light: #a2a9b8;
-  --phone-metal-mid: #606775;
-  --phone-metal-dark: #373d47;
+.browser-preview-frame[data-device-finish='silver'] {
+  --device-metal-light: #a2a9b8;
+  --device-metal-mid: #606775;
+  --device-metal-dark: #373d47;
 }
-.browser-preview-frame[data-phone-frame]::before {
-  content: ''; position: absolute; z-index: -1; inset: 0; border-radius: inherit; padding: max(1px, var(--phone-rim));
-  background: linear-gradient(132deg, var(--phone-metal-light), var(--phone-metal-mid) 22%, var(--phone-metal-dark) 54%,
-    var(--phone-metal-mid) 80%, var(--phone-metal-light));
+.browser-preview-frame[data-device-frame]::before {
+  content: ''; position: absolute; z-index: -1; inset: 0; border-radius: inherit; padding: max(1px, var(--device-rim));
+  background: linear-gradient(132deg, var(--device-metal-light), var(--device-metal-mid) 22%, var(--device-metal-dark) 54%,
+    var(--device-metal-mid) 80%, var(--device-metal-light));
   box-shadow: inset 0 0 0 1px #d7e1f13a, inset 0 0 0 2px #0b0d125c;
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
   pointer-events: none;
 }
-.browser-phone-key {
+.browser-device-key {
   position: absolute; z-index: -1; pointer-events: none;
   border-radius: max(1px, calc(var(--key-depth) * .7));
-  background: linear-gradient(145deg, var(--phone-metal-light), var(--phone-metal-mid) 38%, var(--phone-metal-dark));
+  background: linear-gradient(145deg, var(--device-metal-light), var(--device-metal-mid) 38%, var(--device-metal-dark));
   box-shadow: inset 0 0 0 1px #08090e5c;
 }
-.browser-phone-key:is([data-edge='left'], [data-edge='right']) {
+.browser-device-key:is([data-edge='left'], [data-edge='right']) {
   top: var(--key-position); height: var(--key-length); width: var(--key-depth); translate: 0 -50%;
 }
-.browser-phone-key[data-edge='left'] { right: calc(100% - .55px); }
-.browser-phone-key[data-edge='right'] { left: calc(100% - .55px); }
-.browser-phone-key:is([data-edge='top'], [data-edge='bottom']) {
+.browser-device-key[data-edge='left'] { right: calc(100% - .55px); }
+.browser-device-key[data-edge='right'] { left: calc(100% - .55px); }
+.browser-device-key:is([data-edge='top'], [data-edge='bottom']) {
   left: var(--key-position); width: var(--key-length); height: var(--key-depth); translate: -50% 0;
 }
-.browser-phone-key[data-edge='top'] { bottom: calc(100% - .55px); }
-.browser-phone-key[data-edge='bottom'] { top: calc(100% - .55px); }
-.browser-phone-key[data-flush='true'] { z-index: 0; background: var(--phone-metal-dark); box-shadow: inset 0 0 0 1px #b0b6c036; }
-.browser-phone-key[data-flush='true'][data-edge='right'] { left: calc(100% - var(--phone-rim) * .73); }
-.browser-phone-key[data-flush='true'][data-edge='top'] { bottom: calc(100% - var(--phone-rim) * .73); }
-.browser-viewport[data-device='true'] .browser-preview-frame[data-phone-frame] > .browser-surface {
+.browser-device-key[data-edge='top'] { bottom: calc(100% - .55px); }
+.browser-device-key[data-edge='bottom'] { top: calc(100% - .55px); }
+.browser-device-key[data-flush='true'] { z-index: 0; background: var(--device-metal-dark); box-shadow: inset 0 0 0 1px #b0b6c036; }
+.browser-device-key[data-flush='true'][data-edge='right'] { left: calc(100% - var(--device-rim) * .73); }
+.browser-device-key[data-flush='true'][data-edge='top'] { bottom: calc(100% - var(--device-rim) * .73); }
+.browser-bezel-camera {
+  position: absolute; aspect-ratio: 1; border-radius: 50%; translate: -50% -50%;
+  background: radial-gradient(circle at 46% 43%, #526789 6%, #283751 24%, #0d141f 53%, #05060a 72%);
+  box-shadow: 0 0 0 1px #9aaec530; pointer-events: none;
+}
+.browser-bezel-camera[data-edge='top'] { top: var(--camera-offset); left: var(--camera-position); }
+.browser-bezel-camera[data-edge='right'] { top: var(--camera-position); left: calc(100% - var(--camera-offset)); }
+.browser-bezel-camera[data-edge='bottom'] { top: calc(100% - var(--camera-offset)); left: var(--camera-position); }
+.browser-bezel-camera[data-edge='left'] { top: var(--camera-position); left: var(--camera-offset); }
+.browser-viewport[data-device='true'] .browser-preview-frame[data-device-frame] > .browser-surface {
   box-shadow: 0 0 0 1px #ffffff10;
 }
 .browser-surface {

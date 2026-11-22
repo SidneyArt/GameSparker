@@ -33,6 +33,10 @@
   --default-width: calc(1.35 * var(--cutout-unit)); --default-height: var(--default-width);
   background: radial-gradient(circle at 53% 45%, #374760 7%, #151d2d 22%, #050609 59%);
 }
+.browser-display-cutout[data-under-display] > span::before {
+  background: radial-gradient(circle at 49% 43%, #6c819d 6%, #39465e 27%, #0b101a 66%, #090c13);
+  box-shadow: inset 0 0 0 1px #9eafc223; opacity: .64;
+}
 .browser-display-cutout[data-shape='triple-hole'] > span::before {
   --default-width: calc(6 * var(--cutout-unit)); --default-height: calc(1.4 * var(--cutout-unit));
   --cutout-lens: #2e3a4e 8%, #141c2b 29%, #050609 88%, transparent 100%;

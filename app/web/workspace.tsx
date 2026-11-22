@@ -87,7 +87,7 @@ const loadWidth = (panel: string) => Number(localStorage.getItem('gamesparker-ui
 const storeWidth = (panel: string, width: number) => localStorage.setItem('gamesparker-ui-width:' + panel, String(width));
 const fitWidth = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const directoryRailWidth = 44;
-const phoneFrameKey = 'gamesparker-browser-phone-frame';
+const deviceFrameKey = 'gamesparker-browser-phone-frame';
 const displayCutoutKey = 'gamesparker-browser-display-cutout';
 const detailMinimum = 192;
 const semanticAccuracyKey = 'gamesparker-semantic-accuracy';
@@ -117,12 +117,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     return () => document.removeEventListener('dragend', endDrag);
   }, []);
   const browserTabs = panes.browsers;
-  const [showPhoneFrame, setShowPhoneFrame] = useState(() => {
-    try { return localStorage.getItem(phoneFrameKey) !== 'off'; } catch { return true; }
+  const [showDeviceFrame, setShowDeviceFrame] = useState(() => {
+    try { return localStorage.getItem(deviceFrameKey) !== 'off'; } catch { return true; }
   });
-  function changePhoneFrame(show: boolean) {
-    setShowPhoneFrame(show);
-    try { localStorage.setItem(phoneFrameKey, show ? 'on' : 'off'); } catch {}
+  function changeDeviceFrame(show: boolean) {
+    setShowDeviceFrame(show);
+    try { localStorage.setItem(deviceFrameKey, show ? 'on' : 'off'); } catch {}
   }
   const [showDisplayCutout, setShowDisplayCutout] = useState(() => {
     try { return localStorage.getItem(displayCutoutKey) !== 'off'; } catch { return true; }
@@ -1297,7 +1297,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     {browserTabs.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}
       hidden={!visibleTab(tab.id)} aria-label={uiText("浏览器页")}>
       <AnnotatedHtmlBrowser projectId={project.id} attachNote={note => attachNote(note)} tab={tab} visible={visibleTab(tab.id)} focused={panes[panes.focus].active === tab.id}
-        showPhoneFrame={showPhoneFrame} onPhoneFrameChange={changePhoneFrame}
+        showDeviceFrame={showDeviceFrame} onDeviceFrameChange={changeDeviceFrame}
         showDisplayCutout={showDisplayCutout} onDisplayCutoutChange={changeDisplayCutout}
         onActivate={activate} work={browserAgent.workByTab.get(tab.id)} onChange={updateBrowser} onOpen={openBrowserLink} latestDocument={latestBrowserDocument}
         onAttach={readOnly ? undefined : attachBrowserFiles} />
