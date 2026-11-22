@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Version } from '../shared/contracts.ts';
 import { api, describeError } from './api.ts';
-import { AnnotationButton, captureLayers, previewBackgrounds, type AnnotationActions } from './visual-annotation.tsx';
+import { AnnotationButton, captureWholeImage, type AnnotationActions } from './visual-annotation.tsx';
 import { Icon } from './workspace-chrome.tsx';
 
 export function SequenceControls({ frames, counts, fps, frame, playing, setPlaying, setFrames, setFps, seek }: {
@@ -49,12 +49,9 @@ export function AsepritePreview({ version, backdrop, close, annotationActions }:
     <header><strong>Aseprite 序列帧</strong>
       <button className="plain-icon" type="button" aria-label="关闭序列帧预览" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
     </header>
-    <div className={`preview-canvas sequence-stage ${backdrop}`}>
-      <div className="model-viewport-actions"><AnnotationButton actions={annotationActions} disabled={loaded !== frame || !durations.length || !!error} capture={() => {
-        const image = displayed.current!;
-        const box = image.getBoundingClientRect();
-        return captureLayers(box, [{ image, bounds: box }], version.filename + ' · V' + version.ordinal + ' · 第 ' + (frame + 1) + '/' + durations.length + ' 帧', previewBackgrounds[backdrop], true);
-      }} /></div>
+    <div className={`preview-canvas sequence-stage ${backdrop}`} data-annotation-viewport="image">
+      <div className="model-viewport-actions"><AnnotationButton actions={annotationActions} disabled={loaded !== frame || !durations.length || !!error} capture={() => captureWholeImage(
+        displayed.current!.src, version.filename + ' · V' + version.ordinal + ' · 第 ' + (frame + 1) + '/' + durations.length + ' 帧')} /></div>
       {error ? <p className="error" role="alert">{error}</p> : <div className="sequence-frame" style={{
         '--frame-aspect': version.width / version.height, '--frame-count': 1, '--frame-index': 0,
       } as CSSProperties}><img ref={displayed} src={version.fileUrl.replace(/\/file$/, '/sprite-frames/' + frame)} alt={version.filename} draggable={false}

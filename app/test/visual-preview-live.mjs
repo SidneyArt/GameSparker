@@ -39,16 +39,17 @@ try {
       return [...ctx.getImageData(Math.floor(img.width*x), Math.floor(img.height*y),1,1).data].slice(0,3);
     }, [x,y]);
   }
-  async function checkFullPane() {
+  async function checkViewport(selector) {
     const dialog = await editor.boundingBox();
-    const pane = await page.locator('#host').boundingBox();
-    assert.deepEqual(dialog, pane, 'annotation editor stays inside and fills the asset pane');
+    const viewport = await page.locator(selector).boundingBox();
+    assert.deepEqual(dialog, viewport, 'annotation editor fills the preview viewport');
   }
   await show('image');
-  await button('放大').click();
+  for (let i = 0; i < 8; i++) await button('放大').click();
+  await button('G').click();
   assert.equal(await page.locator('.image-view-toolbar').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
   await button('画面批注').click();
-  await checkFullPane();
+  await checkViewport('.image-view-stage');
   for (const tool of ['矩形', '箭头', '画笔']) {
     await button(tool, editor).click();
     const rect = await editor.locator('.visual-note-frame').boundingBox();
@@ -81,9 +82,12 @@ try {
   assert(Math.abs(note.marks[2].points[0].x - .25) < .015 && Math.abs(note.marks[2].points[0].y - .1) < .015);
   assert.equal(note.text, '保留整体说明'); assert.equal(note.attached, true);
   assert.deepEqual(await rgb(.5,.5), [255,0,0]);
+  assert.deepEqual(await rgb(.04,.04), [0,255,0]);
+  assert.deepEqual(await rgb(.95,.95), [0,0,255]);
   await show('sequence');
   await page.getByRole('slider', { name: '当前帧' }).press('End');
-  await button('画面批注').click(); assert.match(await save(), /第 4\/4 帧/);
+  await button('画面批注').click(); assert.match(await save(), /原图/);
+  assert.equal(await page.evaluate(() => window.saved.width / window.saved.height), 8);
   await show('aseprite'); await button('序列帧预览').click();
   const sequence = page.getByRole('dialog', { name: 'Aseprite 序列帧预览' });
   await sequence.locator('input[type=range]:enabled').press('End');
@@ -118,7 +122,8 @@ try {
   const point = await dot.evaluate(el => [el.cx.baseVal.value/el.ownerSVGElement.clientWidth, el.cy.baseVal.value/el.ownerSVGElement.clientHeight]);
   assert.equal(await page.locator('.model-measure-lines circle').count(), 2);
   await button('画面批注').click();
-  await checkFullPane();
+  await checkViewport('.model-body');
+  assert.deepEqual(await editor.locator('.visual-note-frame').boundingBox(), bounds, 'frozen scene keeps its original position and size');
   assert.match(await save(), /camp_lantern.glb/);
   const color = await rgb(...point); assert(color[2] > color[0] + 50 && color[1] > color[0] + 30, 'measurement is visible in the frozen GLB view');
   await show('video');

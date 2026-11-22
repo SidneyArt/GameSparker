@@ -3,6 +3,7 @@ import type { Conversation } from '../shared/contracts.ts';
 import type { AgentSelection, ComposerReference, ComposerSuggestion } from './agent-panel.tsx';
 import { AgentProviderLogo } from './agent-provider-logo.tsx';
 import { api, describeError, json, operationId } from './api.ts';
+import { useTabStripDrag } from './tab-strip-drag.ts';
 import { Icon } from './workspace-chrome.tsx';
 
 interface SessionTab {
@@ -96,6 +97,17 @@ export function useAgentSessions(projectId: string) {
       return { tabs, active: current.active === id ? tabs[Math.min(index, tabs.length - 1)].id : current.active };
     });
   }
+  function moveTab(id: string, before?: string) {
+    setOpen(current => {
+      const tab = current?.tabs.find(item => item.id === id);
+      if (!current || !tab || id === before) return current;
+      const tabs = current.tabs.filter(item => item.id !== id);
+      const index = before ? tabs.findIndex(item => item.id === before) : tabs.length;
+      if (index < 0) return current;
+      tabs.splice(index, 0, tab);
+      return { ...current, tabs };
+    });
+  }
   function updateTabs(update: (tab: SessionTab) => SessionTab) {
     setOpen(current => {
       if (!current) return current;
@@ -116,7 +128,7 @@ export function useAgentSessions(projectId: string) {
     return conversation;
   }
   return { tabs: open?.tabs ?? [], active: open?.active, conversations, history, setHistory, error, loading,
-    path, refresh, select, openTab, closeTab, updateTabs, remember, create };
+    path, refresh, select, openTab, closeTab, moveTab, updateTabs, remember, create };
 }
 
 type Sessions = ReturnType<typeof useAgentSessions>;
@@ -124,38 +136,38 @@ type Sessions = ReturnType<typeof useAgentSessions>;
 export function AgentSessionTabs({ sessions, visible, onNew, onClose }: {
   sessions: Sessions; visible: boolean; onNew?: () => Promise<unknown>; onClose(id: string): void;
 }) {
-  const strip = useRef<HTMLDivElement>(null);
+  const drag = useTabStripDrag('application/x-gamesparker-agent-tab', sessions.moveTab);
+  const { strip, insertion } = drag;
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
   const { tabs, active, history } = sessions;
   const activeConversation = tabs.find(tab => tab.id === active)?.conversationId;
   const activeTitle = titleOf(sessions.conversations.find(item => item.id === activeConversation));
   useLayoutEffect(() => {
-    if (visible) strip.current?.querySelector('.agent-session-tab[data-active]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (visible) strip.current?.querySelector('.agent-session-tab[data-active="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [active, activeTitle, history, visible]);
-  useEffect(() => {
-    const el = strip.current!;
-    const wheel = (event: WheelEvent) => {
-      if (event.ctrlKey || event.deltaX || el.scrollWidth <= el.clientWidth) return;
-      event.preventDefault();
-      el.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 24 : 1);
-    };
-    el.addEventListener('wheel', wheel, { passive: false });
-    return () => el.removeEventListener('wheel', wheel);
-  }, []);
 
   return <><header className="agent-session-heading">
+    <div className="agent-session-tab-area" {...drag.target}>
     <div className="tabstrip agent-session-tabs" role="tablist" aria-label="Agent 会话" ref={strip}>
       {tabs.map((tab, index) => {
         const conversation = sessions.conversations.find(item => item.id === tab.conversationId);
         const title = titleOf(conversation);
         const selected = active === tab.id && !history;
-        return <div key={tab.id} className="agent-session-tab" role="presentation" data-active={selected || undefined}
+        return <div key={tab.id} className="agent-session-tab tab-item" role="presentation" data-active={selected}
+          draggable data-tab-id={tab.id} onDragStart={event => drag.start(event, tab.id)}
           onAuxClick={event => { if (event.button === 1) { event.preventDefault(); onClose(tab.id); } }}>
           <button type="button" id={'agent-tab-' + tab.id} role="tab" aria-selected={selected}
             aria-controls={'agent-session-' + tab.id} tabIndex={active === tab.id ? 0 : -1} title={title}
+            aria-keyshortcuts={tabs.length > 1 ? 'Alt+Shift+ArrowLeft Alt+Shift+ArrowRight' : undefined}
             onClick={() => sessions.select(tab.id)} onKeyDown={event => {
               if (event.key === 'Delete') { event.preventDefault(); onClose(tab.id); return; }
+              if (event.altKey && event.shiftKey && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+                event.preventDefault();
+                const left = event.key === 'ArrowLeft';
+                if (left ? index > 0 : index < tabs.length - 1) sessions.moveTab(tab.id, tabs[index + (left ? -1 : 2)]?.id);
+                return;
+              }
               const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
                 : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length
                 : event.key === 'ArrowRight' ? (index + 1) % tabs.length : undefined;
@@ -166,7 +178,7 @@ export function AgentSessionTabs({ sessions, visible, onNew, onClose }: {
             }}>{conversation ? <AgentProviderLogo runner={conversation.runner} /> : <Icon name="chat" />}
             <span className="truncate">{title}</span>
           </button>
-          <button type="button" className="agent-session-close" aria-label={'关闭会话：' + title}
+          <button type="button" draggable={false} className="tab-close agent-session-close" aria-label={'关闭会话：' + title}
             title="关闭会话标签" onClick={() => onClose(tab.id)}><Icon name="close" /></button>
         </div>;
       })}
@@ -178,6 +190,8 @@ export function AgentSessionTabs({ sessions, visible, onNew, onClose }: {
         catch (cause) { setCreateError(describeError(cause)); }
         finally { setCreating(false); }
       }}><Icon name="plus" /></button>}
+    {insertion !== undefined && <i className="workspace-tab-insertion" aria-hidden="true" style={{ left: insertion }} />}
+    </div>
     <button type="button" className="plain-icon agent-history-toggle" aria-label={history ? '返回会话' : '会话历史'}
       title={history ? '返回会话' : '会话历史'} aria-expanded={history} aria-controls={history ? 'agent-history' : undefined}
       onClick={() => { sessions.setHistory(!history); if (!history) void sessions.refresh(); }}>

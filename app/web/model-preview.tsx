@@ -774,13 +774,16 @@ export default function ModelPreview({ version, versioned = true, theme, compari
     });
     const first = canvases[0].bounds, last = canvases[canvases.length - 1].bounds;
     const area = new DOMRect(first.x, first.y, Math.max(first.right, last.right) - first.x, Math.max(first.bottom, last.bottom) - first.y);
+    const frame = viewport.current!.getBoundingClientRect();
+    const viewportInset = [(area.top - frame.top) / frame.height, (frame.right - area.right) / frame.width,
+      (frame.bottom - area.bottom) / frame.height, (area.left - frame.left) / frame.width].map(value => `${value * 100}%`).join(' ');
     const pose = main.pose();
     const selection = new Vector3().copy(pose.direction).toArray().map(value => value.toFixed(2)).join(', ');
     const source = [version.filename, 'V' + version.ordinal, comparing && '对比 V' + comparing.ordinal + ' · ' +
       ({ split: '并排', wipe: '擦拭', overlay: '叠加' })[comparisonMode], isBreakdown ? breakdownPasses.map(k => passes[k]).join('/') : passes[pass],
       projection === 'orthographic' ? '正交' : '透视', '视角 (' + selection + ')',
       main.animationPosition && main.animationPosition.name + ' · ' + main.animationPosition.time.toFixed(3) + ' 秒'].filter(Boolean).join(' · ');
-    return captureLayers(area, canvases, source, modelBackgrounds[theme]);
+    return { ...captureLayers(area, canvases, source, modelBackgrounds[theme]), viewportInset };
   }
 
   async function toggleFullscreen() {
@@ -811,7 +814,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
 
   return <div className="model-preview">
     {error && <p className="error model-inline-error" role="alert">{error}</p>}
-    <div className="model-body" ref={viewport} style={{ '--model-viewport-background': modelBackgrounds[theme] } as CSSProperties}>
+    <div className="model-body" data-annotation-viewport="scene" ref={viewport} style={{ '--model-viewport-background': modelBackgrounds[theme] } as CSSProperties}>
       <div className={comparing ? 'model-views model-compare' : 'model-views'} data-compare={comparing ? comparisonMode : undefined}
         style={{ '--compare-level': comparisonLevel + '%' } as CSSProperties}>
         <div className="model-pane">

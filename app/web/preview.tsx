@@ -4,7 +4,7 @@ import type { Asset, Comment, Region, Version } from '../shared/contracts.ts';
 import { asepriteMime } from '../shared/media.ts';
 import { AsepritePreview, SequenceControls } from './sequence-preview.tsx';
 import { automaticFrameCount, defaultSequenceFps, initialFrameCount, sequenceFrameCounts } from './sprite-sheet.ts';
-import { AnnotationButton, captureLayers, previewBackgrounds, type AnnotationActions } from './visual-annotation.tsx';
+import { AnnotationButton, captureLayers, captureWholeImage, type AnnotationActions } from './visual-annotation.tsx';
 import { Icon } from './workspace-chrome.tsx';
 
 interface Props {
@@ -64,7 +64,7 @@ function VersionComparison({ left, right, versions, exit, restore, busy, annotat
       ' · ' + names[mode] + setting, getComputedStyle(stage).backgroundColor, true);
   }
   return <>
-    <div className="image-view-stage">
+    <div className="image-view-stage" data-annotation-viewport="image">
       <div className="image-view-toolbar" role="group" aria-label="图像对比设置">
         <div className="preview-view-tools">
           <select aria-label="左侧版本" value={leftVersion.id} onChange={event => select(event.target.value, 'left')}>{options(rightVersion.id)}</select>
@@ -204,7 +204,7 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
     exit={onExitCompare} restore={onRestoreVersion} busy={busy} annotationActions={annotationActions} />;
 
   return <>
-    <div className="image-view-stage">
+    <div className="image-view-stage" data-annotation-viewport="image">
       <div className="image-view-toolbar" role="group" aria-label="视图设置">
         <div className="preview-view-tools">
         <button className="plain" onClick={() => setView(fittedView)}>适应窗口</button>
@@ -229,12 +229,9 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
         }}><Icon name={showSequence ? 'image' : 'play'} />{showSequence ? '原图预览' : '序列帧预览'}</button>}
         </div>
         <div className="image-view-actions">
-          {annotationActions && !readOnly && <AnnotationButton actions={annotationActions} capture={() => {
-            const el = stage.current!, box = frame.current!, img = box.querySelector('img')!;
-            return captureLayers(el.getBoundingClientRect(), [{ image: img, bounds: img.getBoundingClientRect(), clip: box.getBoundingClientRect() }],
-              version.filename + ' · V' + version.ordinal + ' · ' + channel + (showSequence ? ' · 第 ' + (frameIndex + 1) + '/' + frames + ' 帧' : ''),
-              previewBackgrounds[backdrop], true);
-          }} />}
+          {annotationActions && !readOnly && <AnnotationButton actions={annotationActions} capture={() => captureWholeImage(
+            aseprite ? version.fileUrl.replace(/\/file$/, '/sprite-frames/0') : version.fileUrl,
+            version.filename + ' · V' + version.ordinal + (aseprite ? ' · 第 1 帧' : ' · 原图'))} />}
           {!readOnly && !annotationActions && <button className="plain-icon" aria-label="框选批注" title="框选批注" aria-pressed={drawing} onClick={() => {
             if (!drawing && showSequence) { setSequenceMode(false); setView(fittedView); }
             setDrawing(!drawing); highlight(null);

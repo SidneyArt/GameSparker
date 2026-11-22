@@ -1,7 +1,7 @@
 {
   "name": "gamesparker-windows",
   "productName": "GameSparker",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "private": true,
   "main": "main.cjs",
   "scripts": {
@@ -12,5 +12,8 @@
   "devDependencies": {
     "@electron/packager": "20.3.0",
     "electron": "45.4.1"
+  },
+  "dependencies": {
+    "node-pty": "1.1.0"
   }
 }

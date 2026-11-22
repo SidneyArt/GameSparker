@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Asset, Comment, Gallery, MarkdownExcerpt, MarkdownQuote, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename, maxAgentReferences, projectUsesVersions } from '../shared/contracts.ts';
@@ -13,7 +13,7 @@ import { AnnotatedHtmlBrowser, annotationFile, annotationPrompt } from './annota
 import { VisualNoteViewer, type AnnotationActions } from './visual-annotation.tsx';
 import type { VisualNote } from '../shared/visual-annotations.ts';
 import { WorkspaceTabs } from './workspace-tabs.tsx';
-import { addBrowserTab, closeBrowserTab, layoutKey, moveTab, readLayout, selectTab, sideOf, sides, type Side } from './workspace-layout.ts';
+import { addBrowserTab, addTerminalTab, closeBrowserTab, closeTerminalTab, layoutKey, moveTab, readLayout, selectTab, sideOf, sides, type Side } from './workspace-layout.ts';
 import type { ComposerAttachments, ComposerReference, ComposerReferenceLimits, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { InlineMediaPreview, MediaPreview } from './media-preview.tsx';
@@ -37,7 +37,10 @@ import { Icon, PanelResize, ToolPopover, useViewportWidth } from './workspace-ch
 import { TrialFooter } from './trial.tsx';
 import type { ConnectionSnapshot } from './project-connection.ts';
 import { desktop } from './desktop.ts';
-import type { BrowserState, BrowserTarget, Theme, ThemePreference } from './desktop.ts';
+import type { BrowserState, BrowserTarget, TerminalLocation, Theme, ThemePreference } from './desktop.ts';
+
+const TerminalPane = lazy(() => import('./terminal-pane.tsx').then(module => ({ default: module.TerminalPane })));
+const terminalBridge = desktop?.terminal;
 
 interface Props {
   project: Project;
@@ -94,8 +97,17 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [libraryError, setLibraryError] = useState('');
   const [panes, setPanes] = useState(() => readLayout(project.id));
   const browserTabs = panes.browsers;
+  const terminals = useRef(new Map<string, Promise<TerminalLocation>>());
   useEffect(() => {
-    try { localStorage.setItem(layoutKey(project.id), JSON.stringify(panes)); } catch {}
+    const active = terminals.current;
+    return () => {
+      for (const id of active.keys()) void terminalBridge?.close(id).catch(() => {});
+      active.clear();
+    };
+  }, []);
+  useEffect(() => {
+    const saved = panes.terminals.reduce((layout, tab) => closeTerminalTab(layout, tab.id), panes);
+    try { localStorage.setItem(layoutKey(project.id), JSON.stringify(saved)); } catch {}
   }, [project.id, panes]);
   const activate = useCallback((id: string) => setPanes(current => selectTab(current, id)), []);
   const focusSide = (side: Side) => setPanes(current => current.focus === side ? current : { ...current, focus: side });
@@ -418,7 +430,20 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     showAgent();
     return true;
   }
-  function closeBrowser(id: string) {
+  function createTerminal(side: Side) {
+    if (!terminalBridge) return;
+    const id = operationId();
+    const startup = terminalBridge.start(id, project.id);
+    void startup.catch(() => {});
+    terminals.current.set(id, startup);
+    setPanes(current => addTerminalTab(current, { id, title: '终端' }, side));
+  }
+  function closeWorkspaceTab(id: string) {
+    if (terminals.current.delete(id)) {
+      void terminalBridge?.close(id).catch(() => {});
+      setPanes(current => closeTerminalTab(current, id));
+      return;
+    }
     browserAgent.close(id);
     setPanes(current => closeBrowserTab(current, id));
   }
@@ -758,6 +783,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
 
   useEffect(() => {
     function shortcuts(event: KeyboardEvent) {
+      if (event.target instanceof Element && event.target.closest('.terminal-pane')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault(); searchInput.current?.focus();
       }
@@ -935,7 +961,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     </aside>
     {sides.map(side => <WorkspaceTabs key={side} layout={panes} side={side} compact={compact} online={online}
       focus={focusSide} select={activate} move={(id, dest, before) => setPanes(current => moveTab(current, id, dest, before))}
-      create={dest => addBrowser(undefined, dest)} close={closeBrowser}
+      create={dest => addBrowser(undefined, dest)} close={closeWorkspaceTab}
+      createTerminal={terminalBridge && editable && !trial && project.location ? createTerminal : undefined}
       search={online && side === (compact ? panes.focus : 'right') && <SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
           onAccuracy={accuracy => {
             setSemanticAccuracy(accuracy);
@@ -994,6 +1021,13 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       hidden={!visibleTab(tab.id)} aria-label="浏览器页">
       <AnnotatedHtmlBrowser projectId={project.id} attachNote={note => attachNote(note)} tab={tab} assets={gallery.assets} visible={visibleTab(tab.id)} focused={panes[panes.focus].active === tab.id}
         onActivate={activate} work={browserAgent.workByTab.get(tab.id)} onChange={updateBrowser} onOpen={openBrowserLink} onAttach={readOnly ? undefined : attachBrowserFiles} />
+    </section>)}
+    {terminalBridge && panes.terminals.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}
+      hidden={!visibleTab(tab.id)} aria-label="工程终端">
+      <Suspense fallback={<p className="empty-note">正在启动终端…</p>}>
+        <TerminalPane id={tab.id} bridge={terminalBridge} startup={terminals.current.get(tab.id)!}
+          focused={visibleTab(tab.id) && panes[panes.focus].active === tab.id} theme={theme} />
+      </Suspense>
     </section>)}
     <section className="studio-workspace pane-content" id="project-workspace" data-side={assetSide} data-preview-kind={previewKind}
       hidden={!assetVisible} aria-label="项目工作区">

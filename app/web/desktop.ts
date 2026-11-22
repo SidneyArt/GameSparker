@@ -26,6 +26,19 @@ export interface DesktopBrowser {
   subscribe(callback: (event: BrowserEvent) => void): () => void;
 }
 
+export interface TerminalLocation { label: string; directory: string }
+type TerminalEvent = { id: string } & ({ type: 'data'; data: string } | { type: 'exit'; code: number });
+export interface DesktopTerminal {
+  start(id: string, projectId: string): Promise<TerminalLocation>;
+  listen(id: string): Promise<void>;
+  ack(id: string): Promise<void>;
+  input(id: string, data: string): Promise<void>;
+  resize(id: string, columns: number, rows: number): Promise<void>;
+  focus(id: string, active: boolean): Promise<void>;
+  close(id: string): Promise<void>;
+  subscribe(callback: (event: TerminalEvent) => void): () => void;
+}
+
 export interface ExplorerRequest {
   projectId: string;
   folder: string;
@@ -90,6 +103,7 @@ declare global {
         release(runId: string): Promise<void>;
       };
       browser?: DesktopBrowser;
+      terminal?: DesktopTerminal;
       notifications?: {
         permission(): Promise<NotificationPermission | 'unsupported'>;
         allow(enabled: boolean): Promise<NotificationPermission | 'unsupported'>;

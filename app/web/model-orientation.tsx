@@ -40,7 +40,9 @@ const handles = [-1, 0, 1].flatMap(x => [-1, 0, 1].flatMap(y => [-1, 0, 1].flatM
   const direction = new Vector3(x, y, z);
   const adjacent = axes.filter(axis => axis.normal.dot(direction) > 0);
   if (adjacent.length < 2) return [];
-  const extent = new Vector3(x ? 2.5 : half - 5, y ? 2.5 : half - 5, z ? 2.5 : half - 5);
+  const thickness = adjacent.length === 3 ? 4.6 : 3.7;
+  const span = half - 6;
+  const extent = new Vector3(x ? thickness : span, y ? thickness : span, z ? thickness : span);
   return [{
     name: adjacent.map(axis => axis.name).join('-'),
     label: adjacent.map(axis => axis.label).join('') + (adjacent.length === 2 ? '边' : '顶点'),
@@ -153,7 +155,7 @@ export function ModelOrientation({ scene, stopRotation, resetCamera }: {
 
   return <div className="model-orientation" role="group" aria-label="视角方块"
     aria-description="拖动方块旋转，点选面、边或顶点对齐。拖动圆盘水平旋转。">
-    <button type="button" className="plain-icon model-orientation-home" aria-label="重置相机" title="重置相机"
+    <button type="button" className="model-orientation-home" aria-label="重置相机" title="重置相机"
       onClick={resetCamera}><Icon name="home" /></button>
     <svg className="model-orientation-cube" ref={svg} viewBox="-48 -48 96 96" onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0) return;

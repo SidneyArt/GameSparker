@@ -14,10 +14,7 @@ export interface AnnotationActions {
   attach?(note: VisualNote): void | Promise<void>;
 }
 
-export type FrozenView = Pick<VisualNoteInput, 'source' | 'image' | 'width' | 'height'>;
-export const previewBackgrounds: Record<string, string> = {
-  checker: 'checker', dark: '#1e2023', light: '#d1d5da', black: '#000000', white: '#ffffff',
-};
+export type FrozenView = Pick<VisualNoteInput, 'source' | 'image' | 'width' | 'height'> & { viewportInset?: string };
 type Point = VisualMark['points'][number];
 type Layer = { image: CanvasImageSource; bounds: DOMRect; contain?: boolean; clip?: DOMRect; alpha?: number };
 
@@ -34,6 +31,16 @@ export function frozen(canvas: HTMLCanvasElement, source: string): FrozenView {
   let image = canvas.toDataURL('image/png');
   if (image.length > Math.ceil(8 * 1024 ** 2 / 3) * 4) image = canvas.toDataURL('image/webp', .92);
   return { width: canvas.width, height: canvas.height, source: source.slice(0, 1000), image };
+}
+
+export async function captureWholeImage(url: string, source: string): Promise<FrozenView> {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  const canvas = viewCanvas(image.naturalWidth, image.naturalHeight);
+  const context = canvas.getContext('2d')!;
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return frozen(canvas, source);
 }
 
 /** Compose the visible media layers in screen coordinates, including pan, zoom and clipping. */
@@ -86,11 +93,19 @@ function drawMarks(ctx: CanvasRenderingContext2D, marks: VisualMark[]) {
   }
 }
 
+// Keep text and strokes legible on a whole-image annotation of a small sprite.
+function markSize(width: number, height: number) {
+  const scale = Math.max(1, 640 / Math.max(width, height));
+  return { width: Math.round(width * scale), height: Math.round(height * scale) };
+}
+
 export async function annotatedFile(input: VisualNoteInput) {
   const img = new Image();
   img.src = input.image; await img.decode();
-  const canvas = viewCanvas(input.width, input.height);
+  const size = markSize(input.width, input.height);
+  const canvas = viewCanvas(size.width, size.height);
   const ctx = canvas.getContext('2d')!;
+  if (canvas.width > input.width) ctx.imageSmoothingEnabled = false;
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   drawMarks(ctx, input.marks);
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
@@ -112,16 +127,17 @@ export async function annotationAttachment(png: Blob, filename: string) {
 
 function MarkLayer({ width, height, marks }: { width: number; height: number; marks: VisualMark[] }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const size = markSize(width, height);
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d');
-    if (ctx) { ctx.clearRect(0, 0, width, height); drawMarks(ctx, marks); }
+    if (ctx) { ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height); drawMarks(ctx, marks); }
   }, [marks, width, height]);
-  return <canvas ref={canvas} width={width} height={height} aria-hidden="true" />;
+  return <canvas ref={canvas} width={size.width} height={size.height} aria-hidden="true" />;
 }
 
 export function VisualNoteViewer({ note, close }: { note: VisualNote; close(): void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  return <PaneDialog dialogRef={ref} className="visual-note-dialog" onClose={close} aria-label="查看画面批注">
+  return <PaneDialog dialogRef={ref} withinPreview className="visual-note-dialog" onClose={close} aria-label="查看画面批注">
     <header><strong>画面批注</strong><button type="button" className="plain-icon" aria-label="关闭批注" onClick={() => ref.current?.close()}><Icon name="close" /></button></header>
     <div className="visual-note-stage"><div className="visual-note-frame" style={{ aspectRatio: note.width / note.height, '--aspect': note.width / note.height } as React.CSSProperties}>
       <img src={note.imageUrl} alt={note.source} /><MarkLayer width={note.width} height={note.height} marks={note.marks} />
@@ -182,7 +198,7 @@ export function AnnotationButton({ capture, actions, submitFile, disabled, initi
     {editing && <NoteEditor {...editing} close={() => setEditing(undefined)} />}</>;
 }
 
-function NoteEditor({ view, actions, submitFile, close, initialText = '' }: {
+function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, close, initialText = '' }: {
   view: FrozenView; actions?: AnnotationActions; submitFile?(input: VisualNoteInput): Promise<void>; initialText?: string; close(): void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -236,7 +252,7 @@ function NoteEditor({ view, actions, submitFile, close, initialText = '' }: {
     finally { setBusy(false); }
   }
   const valid = !busy && (marks.length > 0 || Boolean(placedLabel || text.trim()));
-  return <PaneDialog dialogRef={ref} className="visual-note-dialog" aria-label="画面批注" onCancel={e => { if (busy) e.preventDefault(); }} onClose={close}
+  return <PaneDialog dialogRef={ref} withinPreview className="visual-note-dialog" aria-label="画面批注" onCancel={e => { if (busy) e.preventDefault(); }} onClose={close}
     onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
     <header><div className="visual-note-toolbar" role="toolbar" aria-label="批注工具">
       {([['rect', '矩形', 'square'], ['arrow', '箭头', 'arrow'], ['pen', '画笔', 'edit']] as const).map(([id, label, icon]) =>
@@ -245,7 +261,8 @@ function NoteEditor({ view, actions, submitFile, close, initialText = '' }: {
         disabled={busy} onClick={() => setTool('text')}><span className="visual-note-type-icon" aria-hidden="true">T</span></button>
       <button type="button" className="plain-icon" title="撤销" aria-label="撤销" disabled={busy || !marks.length && !placedLabel} onClick={() => { setMarks(list => list.slice(0, -1)); saved.current = undefined; }}><Icon name="history" /></button>
     </div><button type="button" className="plain-icon" aria-label="关闭批注" disabled={busy} onClick={() => ref.current?.close()}><Icon name="close" /></button></header>
-    <div className="visual-note-stage"><div className="visual-note-frame" data-tool={tool} style={{ aspectRatio: view.width / view.height, '--aspect': view.width / view.height } as React.CSSProperties}
+    <div className="visual-note-stage" style={viewportInset ? { position: 'absolute', inset: viewportInset } : undefined}>
+      <div className="visual-note-frame" data-tool={tool} style={{ aspectRatio: view.width / view.height, '--aspect': view.width / view.height } as React.CSSProperties}
       onPointerDown={event => {
         if (busy || event.button !== 0 || !event.isPrimary || active.current || event.target === labelInput.current) return;
         if (marks.length + Number(Boolean(placedLabel)) >= 100 || pointsAvailable - Number(Boolean(placedLabel)) < (tool === 'text' ? 1 : 2)) {
