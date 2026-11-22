@@ -79,13 +79,13 @@ const searchTrail = [
   { color: '#d69cdd', opacity: .11 },
 ];
 
-export function SearchEdgePulse({ className, searching, single = false }: { className: string; searching?: boolean; single?: boolean }) {
-  const samples = (single ? searchTrail.slice(0, 4) : searchTrail).map(({ color, opacity }, index) =>
+export function SearchEdgePulse({ className, searching }: { className: string; searching?: boolean }) {
+  const samples = searchTrail.map(({ color, opacity }, index) =>
     <span className="search-edge-light" key={color} style={{ '--search-light-index': index, '--search-light-color': color, opacity } as CSSProperties} />);
   return <span className={className} data-searching={searching || undefined} aria-hidden="true">
     <span className="search-edge-track">
       <span className="search-edge-trail">{samples}</span>
-      {!single && <span className="search-edge-trail">{samples}</span>}
+      <span className="search-edge-trail">{samples}</span>
     </span>
   </span>;
 }
@@ -99,16 +99,44 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
   const request = useRef(0);
   const dragDepth = useRef(0);
   const composing = useRef(false);
+  const toggleGlow = useRef<HTMLSpanElement>(null);
   const [composition, setComposition] = useState<string>();
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
-  const [hoverPulse, setHoverPulse] = useState(false);
   useEffect(() => {
     request.current++;
     setError('');
     dragDepth.current = 0;
     setDragging(false);
   }, [semantic, image]);
+
+  useEffect(() => {
+    const glow = toggleGlow.current;
+    if (semantic || !glow) return;
+
+    const hideGlow = () => glow.removeAttribute('data-near');
+    const moveGlow = ({ clientX, clientY, pointerType }: PointerEvent) => {
+      if (pointerType !== 'mouse') { hideGlow(); return; }
+      const { left, top, width, height } = glow.getBoundingClientRect();
+      const x = clientX - left;
+      const y = clientY - top;
+      const distance = Math.hypot(Math.max(-x, x - width, 0), Math.max(-y, y - height, 0));
+      if (!width || !height || distance >= 24) { hideGlow(); return; }
+      glow.style.setProperty('--search-toggle-pointer', `${x}px ${y}px`);
+      glow.setAttribute('data-near', '');
+    };
+
+    const root = document.documentElement;
+    root.addEventListener('pointermove', moveGlow, { passive: true });
+    root.addEventListener('pointerleave', hideGlow);
+    window.addEventListener('blur', hideGlow);
+    return () => {
+      hideGlow();
+      root.removeEventListener('pointermove', moveGlow);
+      root.removeEventListener('pointerleave', hideGlow);
+      window.removeEventListener('blur', hideGlow);
+    };
+  }, [semantic]);
 
   function select(file?: File) {
     if (!file) return;
@@ -149,11 +177,9 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
       select(event.dataTransfer.files[0]);
     }}>
       <button type="button" className="semantic-toggle" title={semantic ? '关闭 AI 模式' : '开启 AI 模式'} aria-label="AI 模式" aria-pressed={semantic}
-        onPointerEnter={event => { if (event.pointerType !== 'touch') setHoverPulse(true); }}
-        onPointerLeave={() => setHoverPulse(false)} onPointerDown={() => setHoverPulse(false)}
-        onClick={() => { request.current++; setHoverPulse(false); onToggle(); }}>
+        onClick={() => { request.current++; onToggle(); }}>
         <Icon name="semantic" /><span className="semantic-toggle-label">AI 模式</span>
-        {hoverPulse && <SearchEdgePulse className="search-edge-pulse search-edge-hover" single />}
+        <span className="semantic-toggle-glow" ref={toggleGlow} aria-hidden="true" />
       </button>
       {image && semantic && <button type="button" title={image.name} aria-label="移除搜索图片" className="search-image-clear" onClick={() => {
         request.current++; setError(''); onImage();
