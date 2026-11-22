@@ -1,7 +1,7 @@
 import { uiText } from './language.ts';
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { defaultDeviceNames, deviceGroups, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
+import { defaultDeviceNames, defaultPhoneFrame, deviceGroups, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
 import type { BrowserSize } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 
@@ -80,7 +80,7 @@ function BrowserViewportOptions({ current, onChange, showPhoneFrame, onPhoneFram
       (validDimension(width) ? heightInput : widthInput).current?.focus();
       return;
     }
-    onChange({ name: '自定义尺寸', size: { width, height }, custom: true, phone: true });
+    onChange({ name: '自定义尺寸', size: { width, height }, custom: true, phone: defaultPhoneFrame });
   }
 
   return <>
@@ -113,8 +113,7 @@ function BrowserViewportOptions({ current, onChange, showPhoneFrame, onPhoneFram
         const favorite = favorites.includes(name);
         const label = (favorite ? '取消收藏 ' : '收藏 ') + name;
         return <div className="browser-device-row" key={name} data-selected={current?.name === name}>
-          <button type="button" className="browser-device-option" aria-pressed={current?.name === name}
-            onClick={() => onChange(icon === 'phone' ? { ...device, phone: true } : device)}>
+          <button type="button" className="browser-device-option" aria-pressed={current?.name === name} onClick={() => onChange(device)}>
             <Icon name={icon} />
             <span className="truncate" title={name}>{name}</span>
             <span className="browser-device-view">{viewportLabel(device)}</span>

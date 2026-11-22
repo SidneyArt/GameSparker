@@ -8,7 +8,7 @@ import type { CSSProperties } from 'react';
 import { describeError } from './api.ts';
 import type { BrowserWork } from './agent-browser.ts';
 import { BrowserViewportMenu, saveCustomViewport } from './browser-viewport-menu.tsx';
-import { rotatedViewport, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
+import { phoneFrameLayout, rotatedViewport, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
 import { desktop } from './desktop.ts';
 import type { BrowserAction, BrowserCapture, BrowserDocument, BrowserSize, BrowserState, BrowserTarget } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
@@ -50,16 +50,6 @@ function browserSurface(element: HTMLDivElement | null, device?: BrowserSize) {
     return above.width > 0 && above.height > 0 && above.left < rect.right && above.right > rect.left && above.top < rect.bottom && above.bottom > rect.top;
   });
   return { covered, layout: { bounds: { x: rect.left, y: rect.top, width: rect.width, height: rect.height }, device } };
-}
-
-function phoneFrameLayout({ width, height }: BrowserSize) {
-  const landscape = width > height;
-  const bezel = Math.min(16, Math.max(8, Math.min(width, height) * .026));
-  const head = bezel * 2.3;
-  return {
-    bezel, head, orientation: landscape ? 'landscape' : 'portrait',
-    size: { width: width + bezel + (landscape ? head : bezel), height: height + bezel + (landscape ? bezel : head) },
-  };
 }
 
 function useBrowserSurface(id: string, visible: boolean, native: boolean, device?: BrowserSize) {
@@ -193,7 +183,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   const [monitorFullscreen, setMonitorFullscreen] = useState(false);
   const device = monitorFullscreen ? undefined : preset?.size;
   const viewport = useBrowserSurface(id, visible, native && Boolean(target) && !state.error, device);
-  const phoneFrame = device && preset?.phone && showPhoneFrame ? phoneFrameLayout(device) : undefined;
+  const phoneFrame = preset && !monitorFullscreen && showPhoneFrame ? phoneFrameLayout(preset) : undefined;
   const previewSize = phoneFrame?.size ?? device;
   const fit = previewSize && viewport.space ? Math.min(1, viewport.space.width / previewSize.width, viewport.space.height / previewSize.height) : 1;
   const html = target?.kind === 'document' ? target.document : undefined;
@@ -483,11 +473,15 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
     </div>}
     <div className="browser-viewport" ref={viewport.container} data-device={Boolean(device) || undefined}>
       {(bridge && target && !state.error) || (!bridge && html) ? <div className="browser-preview-frame" data-phone-frame={phoneFrame?.orientation}
-        style={phoneFrame ? { '--phone-bezel': `${phoneFrame.bezel * fit}px`, '--phone-head': `${phoneFrame.head * fit}px` } as CSSProperties : undefined}>
+        style={phoneFrame ? {
+          '--phone-bezel': `${phoneFrame.bezel * fit}px`, '--phone-head': `${phoneFrame.head * fit}px`,
+          '--phone-camera-span': `${phoneFrame.span * fit}px`, '--phone-camera-position': `${phoneFrame.position * 100}%`,
+        } as CSSProperties : undefined}>
         <div ref={viewport.surface} className="browser-surface" style={device ? { width: device.width * fit, height: device.height * fit } : undefined}>
           {!bridge && html && <iframe key={html.previewUrl + ':' + reload} title={uiText('试玩与预览 · ') + html.filename} src={html.previewUrl}
             sandbox="allow-scripts" referrerPolicy="no-referrer" style={device ? { width: device.width, height: device.height, transform: `scale(${fit})` } : undefined} />}
         </div>
+        {phoneFrame && phoneFrame.cutout !== 'none' && <div className="browser-phone-screen-edge" data-cutout={phoneFrame.cutout} aria-hidden="true" />}
       </div> : <div className="html-browser-empty">
         <Icon name="globe" />
         {state.error ? <><strong>{uiText("网页加载失败")}</strong><p>{state.error}</p><button type="button" onClick={() => action('reload')}>{uiText("重试")}</button></>
