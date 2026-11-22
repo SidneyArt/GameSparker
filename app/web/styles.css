@@ -94,8 +94,18 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: 12px; }
 .trial-card h1 { font-size: 24px; }
 .trial-card > button { margin-top: 5px; }
 
-.modal-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: #0a0b10b9; }
-.modal { width: min(440px, calc(100% - 24px)); border-radius: 13px; border: 1px solid var(--line); background: var(--panel); padding: 14px; }
+.modal {
+  --modal-caption-end: 0px;
+  inset-block-start: var(--modal-caption-end);
+  width: min(440px, calc(100% - 24px)); max-width: none;
+  max-height: calc(100dvh - var(--modal-caption-end) - 24px); overflow: auto;
+  border-radius: 13px; border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 14px;
+  app-region: no-drag;
+}
+:root[data-desktop] .modal {
+  --modal-caption-end: max(var(--topbar-height, 46px), calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px)));
+}
+.modal::backdrop { background: #0a0b10b9; }
 .agent-settings-dialog { width: min(720px, calc(100% - 28px)); max-height: calc(100dvh - 36px); padding: 0;
   border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); }
 .agent-settings-dialog::backdrop { background: #0a0b10b9; }

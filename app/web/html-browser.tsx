@@ -37,7 +37,7 @@ function parseAddress(value: string) {
 const browserError = (cause: unknown) => describeError(cause).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
 
 const afterLayout = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-const overlays = '#startup, dialog[open], .visual-pane-layer, [popover]:popover-open, .modal-backdrop, .workspace-backdrop[data-visible="true"], .browser-floats';
+const overlays = '#startup, dialog[open], .visual-pane-layer, [popover]:popover-open, .workspace-backdrop[data-visible="true"], .browser-floats';
 
 function browserSurface(element: HTMLDivElement | null, device?: BrowserSize) {
   const rect = element?.getBoundingClientRect();
