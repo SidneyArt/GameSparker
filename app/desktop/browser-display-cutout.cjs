@@ -10,7 +10,8 @@ function displayCutout(value) {
   const { width, height, inset } = value.geometry ?? {};
   const geometry = [width, height].every(n => Number.isFinite(n) && n > 0 && n <= 5120) && Number.isFinite(inset) && inset >= 0 && inset <= 5120
     ? { width, height, inset } : undefined;
-  return { shape: value.shape, edge: value.edge, position: value.position, geometry };
+  const underDisplay = value.shape === 'punch-hole' && value.underDisplay === true ? true : undefined;
+  return { shape: value.shape, edge: value.edge, position: value.position, geometry, underDisplay };
 }
 
 // The native page paints above the workspace renderer. Keep the mask inside the guest's isolated world.
@@ -40,6 +41,7 @@ function mountDisplayCutout(cutout, styles) {
   }
   layer.overlay.dataset.shape = cutout.shape;
   layer.overlay.dataset.edge = cutout.edge;
+  layer.overlay.toggleAttribute('data-under-display', cutout.underDisplay === true);
   const { style } = layer.overlay;
   style.setProperty('--cutout-position', `${cutout.position * 100}%`);
   style.setProperty('--cutout-width', cutout.geometry ? `${cutout.geometry.width}px` : '');

@@ -102,6 +102,8 @@ test('native fullscreen restores the original emulation, screen corners and cuto
   const notch = /\{"shape":"notch","edge":"top","position":0\.5,"geometry":\{"width":150,"height":29,"inset":0\}\}/;
   assert.match(left.overlayScript, notch);
   assert.equal(views[0].cornerRadius, 31);
+  surface({}, ids[0], { ...leftSurface, cutout: { shape: 'punch-hole', edge: 'top', position: .715, underDisplay: true } });
+  assert.match(left.overlayScript, /\{"shape":"punch-hole","edge":"top","position":0\.715,"underDisplay":true\}/);
   surface({}, ids[0], { ...leftSurface, cutout: { ...cutout, shape: 'invalid' } });
   assert.match(left.overlayScript, /\)\(null,/);
   assert.deepEqual(views[0].bounds, leftBounds);

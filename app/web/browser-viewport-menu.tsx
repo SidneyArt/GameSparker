@@ -44,9 +44,9 @@ export function saveCustomViewport(size: BrowserSize) {
 interface BrowserViewportOptionsProps {
   current?: BrowserViewport;
   onChange(next?: BrowserViewport): void;
-  showPhoneFrame: boolean;
-  onPhoneFrameChange(show: boolean): void;
-  supportsDisplayCutout: boolean;
+  showDeviceFrame: boolean;
+  onDeviceFrameChange(show: boolean): void;
+  supportsCameraPreview: boolean;
   showDisplayCutout: boolean;
   onDisplayCutoutChange(show: boolean): void;
 }
@@ -59,7 +59,7 @@ function orderedPresets(favorites: string[], query = '') {
 }
 
 function customViewport(size: BrowserSize): BrowserViewport {
-  return { name: '自定义尺寸', size, custom: true, phone: defaultPhoneFrame };
+  return { name: '自定义尺寸', size, custom: true, frame: defaultPhoneFrame };
 }
 
 function initialCustomSize(current: BrowserViewport | undefined, custom: BrowserSize | undefined): BrowserSize {
@@ -80,8 +80,8 @@ export function BrowserViewportMenu({ current, onChange, onDisplayCutoutChange, 
   </ToolPopover>;
 }
 
-function BrowserViewportOptions({ current, onChange, showPhoneFrame, onPhoneFrameChange,
-  supportsDisplayCutout, showDisplayCutout, onDisplayCutoutChange }: BrowserViewportOptionsProps) {
+function BrowserViewportOptions({ current, onChange, showDeviceFrame, onDeviceFrameChange,
+  supportsCameraPreview, showDisplayCutout, onDisplayCutoutChange }: BrowserViewportOptionsProps) {
   const [preferences, setPreferences] = useState(readPreferences);
   const [invalid, setInvalid] = useState(false);
   const [query, setQuery] = useState('');
@@ -109,12 +109,12 @@ function BrowserViewportOptions({ current, onChange, showPhoneFrame, onPhoneFram
 
   return <>
     <button type="button" className="browser-device-fit" aria-pressed={!current} onClick={() => onChange()}><Icon name="fullscreen" />{uiText('自适应')}</button>
-    <label className="browser-device-option-toggle"><Icon name="phone" />{uiText('显示手机外框')}
-      <input type="checkbox" checked={showPhoneFrame} onChange={event => onPhoneFrameChange(event.currentTarget.checked)} />
+    <label className="browser-device-option-toggle"><Icon name="devices" />{uiText('显示设备外框')}
+      <input type="checkbox" checked={showDeviceFrame} onChange={event => onDeviceFrameChange(event.currentTarget.checked)} />
     </label>
-    <label className="browser-device-option-toggle" title={supportsDisplayCutout ? undefined : uiText('请更新 Windows 客户端以显示屏幕开孔')}>
-      <Icon name="circle" />{uiText('显示刘海、灵动岛和打孔')}
-      <input type="checkbox" disabled={!supportsDisplayCutout} checked={supportsDisplayCutout && showDisplayCutout}
+    <label className="browser-device-option-toggle" title={supportsCameraPreview ? undefined : uiText('请更新 Windows 客户端以显示摄像头与开孔')}>
+      <Icon name="circle" />{uiText('显示摄像头与开孔')}
+      <input type="checkbox" disabled={!supportsCameraPreview} checked={supportsCameraPreview && showDisplayCutout}
         onChange={event => onDisplayCutoutChange(event.currentTarget.checked)} />
     </label>
     <form className="browser-custom-size" noValidate onInput={() => setInvalid(false)} onSubmit={event => { event.preventDefault(); selectCustom(); }}>

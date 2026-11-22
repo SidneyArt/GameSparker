@@ -6,6 +6,7 @@ export interface BrowserDisplayCutout {
   edge: 'top' | 'left';
   position: number;
   geometry?: BrowserSize & { inset: number };
+  underDisplay?: true;
 }
 export interface BrowserSurface {
   bounds: BrowserSize & { x: number; y: number };

@@ -1,9 +1,10 @@
 import type { BrowserDisplayCutout, BrowserSize } from '../shared/browser-control.ts';
-import { displayCutoutGeometry, phoneHardware } from './browser-phone-hardware.ts';
+import { deviceHardware, displayCutoutGeometry, type FrameFeature } from './browser-device-hardware.ts';
 
-interface PhoneFrameProfile {
-  cutout: BrowserDisplayCutout['shape'] | 'none';
+interface DeviceFrameProfile {
+  cutout?: BrowserDisplayCutout['shape'];
   position?: number;
+  underDisplay?: true;
 }
 
 export interface BrowserViewport {
@@ -12,40 +13,49 @@ export interface BrowserViewport {
   screen?: BrowserSize;
   approximate?: true;
   custom?: true;
-  phone?: PhoneFrameProfile;
+  frame?: DeviceFrameProfile;
   rotated?: boolean;
 }
 
-export const defaultPhoneFrame: PhoneFrameProfile = { cutout: 'punch-hole' };
+export const defaultPhoneFrame: DeviceFrameProfile = { cutout: 'punch-hole' };
 
-const notch: PhoneFrameProfile = { cutout: 'notch' };
-const island: PhoneFrameProfile = { cutout: 'island' };
-const compactIsland: PhoneFrameProfile = { cutout: 'compact-island' };
-const waterdrop: PhoneFrameProfile = { cutout: 'waterdrop' };
-const uninterruptedDisplay: PhoneFrameProfile = { cutout: 'none' };
-const cornerPunchHole: PhoneFrameProfile = { cutout: 'punch-hole', position: .95 };
-const tripleHole: PhoneFrameProfile = { cutout: 'triple-hole' };
+const notch: DeviceFrameProfile = { cutout: 'notch' };
+const island: DeviceFrameProfile = { cutout: 'island' };
+const compactIsland: DeviceFrameProfile = { cutout: 'compact-island' };
+const waterdrop: DeviceFrameProfile = { cutout: 'waterdrop' };
+// The open-device diagram places the under-display FaceTime camera in the right half of the top edge.
+const duoInnerCamera: DeviceFrameProfile = { cutout: 'punch-hole', position: .715, underDisplay: true };
+const cornerPunchHole: DeviceFrameProfile = { cutout: 'punch-hole', position: .95 };
+const tripleHole: DeviceFrameProfile = { cutout: 'triple-hole' };
+const turnedEdge = { top: 'left', right: 'top', bottom: 'right', left: 'bottom' } as const;
+const insetIndex = { top: 0, right: 1, bottom: 2, left: 3 } as const;
 
-export function phoneFrameLayout({ name, size: { width, height }, phone, custom, rotated }: BrowserViewport) {
-  if (!phone) return;
+function orientFeature({ edge, position }: FrameFeature, turned: boolean): FrameFeature {
+  return turned ? { edge: turnedEdge[edge], position: edge === 'top' || edge === 'bottom' ? 1 - position : position } : { edge, position };
+}
+
+export function deviceFrameLayout({ name, size: { width, height }, frame, custom, rotated }: BrowserViewport) {
+  if (!frame) return;
   // Some foldables start out wide, with their camera still on the top edge.
-  const cameraOnLeft = custom ? width > height : rotated === true;
-  const referenceWidth = cameraOnLeft ? height : width;
-  const hardware = phoneHardware(name, phone.cutout);
+  const turned = custom ? width > height : rotated === true;
+  const referenceWidth = turned ? height : width;
+  const hardware = deviceHardware(name, frame.cutout);
   const side = hardware.bezel * referenceWidth;
   const top = (hardware.top ?? hardware.bezel) * referenceWidth;
   const chin = (hardware.chin ?? hardware.bezel) * referenceWidth;
-  const insets = cameraOnLeft ? [side, chin, side, top] : [top, side, chin, side];
+  const insets = turned ? [side, chin, side, top] : [top, side, chin, side];
   const [north, east, south, west] = insets;
-  const cutout: BrowserDisplayCutout | undefined = phone.cutout === 'none' ? undefined : {
-    shape: phone.cutout, edge: cameraOnLeft ? 'left' : 'top', position: phone.position ?? .5,
-    geometry: displayCutoutGeometry(hardware, phone.cutout, referenceWidth),
+  const cutout: BrowserDisplayCutout | undefined = frame.cutout && {
+    shape: frame.cutout, edge: turned ? 'left' : 'top', position: frame.position ?? .5,
+    geometry: displayCutoutGeometry(hardware, frame.cutout, referenceWidth), underDisplay: frame.underDisplay,
   };
-  const buttons = hardware.buttons?.map(button => ({
-    ...button, edge: cameraOnLeft ? button.edge === 'left' ? 'bottom' : 'top' : button.edge,
-  }));
+  const buttons = hardware.buttons?.map(button => ({ ...button, ...orientFeature(button, turned) }));
+  const bezelCamera = hardware.bezelCamera && { ...hardware.bezelCamera, ...orientFeature(hardware.bezelCamera, turned) };
   return {
     insets, cutout, buttons, finish: hardware.finish,
+    bezelCamera: bezelCamera && {
+      ...bezelCamera, offset: insets[insetIndex[bezelCamera.edge]] / 2, diameter: bezelCamera.diameter * referenceWidth,
+    },
     screenRadius: hardware.screenRadius * referenceWidth, bodyRadius: hardware.bodyRadius * referenceWidth,
     rim: hardware.rim * referenceWidth,
     size: { width: width + east + west, height: height + north + south },
@@ -69,8 +79,12 @@ function scaled(name: string, screenWidth: number, screenHeight: number, scale: 
   return { name, size: { width: screenWidth / scale, height: screenHeight / scale }, screen: { width: screenWidth, height: screenHeight } };
 }
 
-function iphone(name: string, width: number, height: number, phone = island): BrowserViewport {
-  return { ...scaled(name, width, height, 3), phone };
+function iphone(name: string, width: number, height: number, frame = island): BrowserViewport {
+  return { ...scaled(name, width, height, 3), frame };
+}
+
+function ipad(name: string, width: number, height: number): BrowserViewport {
+  return { ...scaled(name, width, height, 2), frame: {} };
 }
 
 // Use reference CSS widths for devices whose effective viewport varies with display settings.
@@ -88,7 +102,7 @@ export const defaultDeviceNames = new Set([
   'iPhone 18 Pro', 'iPhone 18 Pro Max', 'iPhone 17', 'iPhone 17e', 'iPhone 16', 'iPhone 15', 'iPhone 14',
   'Galaxy S26', 'Galaxy S26 Ultra', 'Galaxy A57 5G', 'Pixel 11',
   '小米 18 Pro Max', '华为 Mate 90 Pro', '华为 Pura 90 Pro Max', 'vivo X500', 'OPPO Reno17', '荣耀 Magic9', 'REDMI 17C 5G',
-  'iPhone Duo（展开）', 'OPPO Find N6（展开）', 'iPad Mini', 'iPad Air', 'iPad Pro 13″',
+  'iPhone Duo（展开）', 'OPPO Find N6（展开）', 'iPad Mini', 'iPad Air', 'iPad Pro 11″', 'iPad Pro 13″',
   '笔记本', '桌面 1080p', '桌面 1440p',
 ]);
 
@@ -124,8 +138,8 @@ export const deviceGroups: DeviceGroup[] = [
     approximate('小米 18 Pro', 1120, 2436, 400),
     approximate('小米 18 Pro Max', 1208, 2624, 432),
     approximate('华为 Mate 90', 1280, 2832),
-    { ...approximate('华为 Mate 90 Pro', 1280, 2832), phone: tripleHole },
-    { ...approximate('华为 Mate 90 Pro Max', 1320, 2848, 440), phone: tripleHole },
+    { ...approximate('华为 Mate 90 Pro', 1280, 2832), frame: tripleHole },
+    { ...approximate('华为 Mate 90 Pro Max', 1320, 2848, 440), frame: tripleHole },
     approximate('华为 Pura 90 Pro Max', 1308, 2880, 436),
     approximate('vivo X500', 1260, 2750, 420),
     approximate('vivo X500 Pro', 1216, 2660, 405),
@@ -156,8 +170,8 @@ export const deviceGroups: DeviceGroup[] = [
     approximate('Infinix NOTE 60 Pro', 1208, 2644),
     approximate('Pixel 10a', 1080, 2424, 412, 924),
     approximate('Galaxy A27 5G', 1080, 2340),
-    { ...approximate('Galaxy A07s', 720, 1600, 360), phone: waterdrop },
-    { ...approximate('REDMI 17C 5G', 720, 1600, 360), phone: waterdrop },
+    { ...approximate('Galaxy A07s', 720, 1600, 360), frame: waterdrop },
+    { ...approximate('REDMI 17C 5G', 720, 1600, 360), frame: waterdrop },
     approximate('华为 畅享 90', 720, 1604, 360),
     approximate('vivo Y600', 1260, 2800, 420),
     approximate('OPPO A6', 1080, 2372),
@@ -167,25 +181,25 @@ export const deviceGroups: DeviceGroup[] = [
     approximate('moto g power (2026)', 1080, 2388),
     approximate('TECNO SPARK 50 Pro', 720, 1576, 360),
     iphone('iPhone Duo（外屏）', 1398, 2034),
-    iphone('iPhone Duo（展开）', 2670, 1878, uninterruptedDisplay),
+    iphone('iPhone Duo（展开）', 2670, 1878, duoInnerCamera),
     approximate('Galaxy Z Fold8（外屏）', 1248, 1972, 416),
-    { ...approximate('Galaxy Z Fold8（展开）', 1848, 2448, 616), phone: { ...defaultPhoneFrame, position: .7 } },
+    { ...approximate('Galaxy Z Fold8（展开）', 1848, 2448, 616), frame: { ...defaultPhoneFrame, position: .7 } },
     approximate('Galaxy Z Fold8 Ultra（外屏）', 1080, 2520),
-    { ...approximate('Galaxy Z Fold8 Ultra（展开）', 2256, 2504, 752), phone: { ...defaultPhoneFrame, position: .75 } },
+    { ...approximate('Galaxy Z Fold8 Ultra（展开）', 2256, 2504, 752), frame: { ...defaultPhoneFrame, position: .75 } },
     approximate('Galaxy Z Flip8（展开）', 1080, 2520, 393),
     approximate('Pixel 11 Pro Fold（外屏）', 1080, 2342),
-    { ...approximate('Pixel 11 Pro Fold（展开）', 2076, 2152, 692), phone: cornerPunchHole },
+    { ...approximate('Pixel 11 Pro Fold（展开）', 2076, 2152, 692), frame: cornerPunchHole },
     approximate('华为 Pura X Max（外屏）', 1264, 1848, 421),
-    { ...approximate('华为 Pura X Max（展开）', 2584, 1828, 861), phone: cornerPunchHole },
+    { ...approximate('华为 Pura X Max（展开）', 2584, 1828, 861), frame: cornerPunchHole },
     approximate('OPPO Find N6（外屏）', 1140, 2616, 396),
-    { ...approximate('OPPO Find N6（展开）', 2248, 2480, 749), phone: cornerPunchHole },
+    { ...approximate('OPPO Find N6（展开）', 2248, 2480, 749), frame: cornerPunchHole },
     approximate('motorola razr 70 ultra（展开）', 1224, 2992, 408),
-  ].map(device => ({ ...device, phone: device.phone ?? defaultPhoneFrame })) },
+  ].map(device => ({ ...device, frame: device.frame ?? defaultPhoneFrame })) },
   { icon: 'tablet', devices: [
-    scaled('iPad Mini', 1512, 2316, 2),
-    scaled('iPad Air', 1640, 2360, 2),
-    scaled('iPad Pro 11″', 1668, 2420, 2),
-    scaled('iPad Pro 13″', 2064, 2752, 2),
+    ipad('iPad Mini', 1512, 2316),
+    ipad('iPad Air', 1640, 2360),
+    ipad('iPad Pro 11″', 1668, 2420),
+    ipad('iPad Pro 13″', 2064, 2752),
     approximate('Galaxy Tab S12 Ultra', 1848, 2960, 924),
     approximate('Surface Pro 13″', 1920, 2880, 960),
   ] },
