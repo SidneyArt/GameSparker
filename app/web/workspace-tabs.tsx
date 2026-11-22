@@ -8,10 +8,10 @@ import { otherSide, type Side, type WorkspaceLayout } from './workspace-layout.t
 const labels: Record<string, string> = { agent: 'Agent', assets: '资产', versions: '版本管理' };
 const icons: Record<string, IconName> = { agent: 'agent', assets: 'image', versions: 'branch' };
 const dragType = 'application/x-gamesparker-workspace-tab';
-export function WorkspaceTabs({ layout, side, compact, online, focus, select, move, split, onDragTab, create, createTerminal, close, search }: {
+export function WorkspaceTabs({ layout, side, compact, online, focus, select, move, split, dragging, onDragTab, create, createTerminal, close, search }: {
   layout: WorkspaceLayout; side: Side; compact: boolean; online: boolean; search?: ReactNode;
   focus(side: Side): void; select(id: string): void; move(id: string, side: Side, before?: string): void;
-  split?(id: string, side: Side): void; onDragTab(id: string): void;
+  split?(id: string, side: Side): void; dragging: boolean; onDragTab(): void;
   create(side: Side): void; createTerminal?(side: Side): void; close(id: string): void;
 }) {
   const drag = useTabStripDrag(dragType, (id, before) => move(id, side, before));
@@ -19,6 +19,7 @@ export function WorkspaceTabs({ layout, side, compact, online, focus, select, mo
   const group = layout[side], name = side === 'left' ? '左栏' : '右栏';
   const shown = !compact || layout.focus === side;
   const other = otherSide(side);
+  const showSplitTargets = dragging && split && group.ids.length > 1;
   useLayoutEffect(() => {
     if (shown) strip.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [shown, group.active, group.ids]);
@@ -26,6 +27,7 @@ export function WorkspaceTabs({ layout, side, compact, online, focus, select, mo
     {compact && <button type="button" className="pane-switch" aria-label={'切换到' + (other === 'left' ? '左栏' : '右栏')}
       onClick={() => focus(other)}><Icon name="split" />{name}</button>}
     <nav className="workspace-tabs" aria-label={name + '工作区页面'}>
+      {showSplitTargets && <TabSplitTarget side="left" onDrop={split} />}
       <div className="workspace-tab-area" {...drag.target}>
         <div className="tabstrip" ref={strip}>{group.ids.map(id => {
           const terminal = layout.terminals.find(tab => tab.id === id);
@@ -34,7 +36,7 @@ export function WorkspaceTabs({ layout, side, compact, online, focus, select, mo
           const closable = Boolean(terminal || browser);
           const icon = terminal ? 'terminal' : icons[id] ?? 'globe';
           return <div key={id} draggable className="workspace-tab tab-item" data-active={group.active === id} data-tab-id={id}
-            onDragStart={event => { drag.start(event, id); onDragTab(id); }} onAuxClick={event => {
+            onDragStart={event => { drag.start(event, id); onDragTab(); }} onAuxClick={event => {
               if (closable && event.button === 1) { event.preventDefault(); close(id); }
             }}>
             <button type="button" aria-current={group.active === id ? 'page' : undefined} title={title} aria-label={title} onClick={() => select(id)}
@@ -58,25 +60,28 @@ export function WorkspaceTabs({ layout, side, compact, online, focus, select, mo
         </>
         }</ToolPopover>}
         {insertion !== undefined && <i className="workspace-tab-insertion" aria-hidden="true" style={{ left: insertion }} />}
-      </div>{search}
+      </div>
+      {showSplitTargets && <TabSplitTarget side="right" onDrop={split} />}
+      {search}
     </nav>
   </header>;
 }
 
-export function WorkspaceTabDrop({ side, split, id, onDrop }: { side: Side; split: boolean; id: string; onDrop(): void }) {
+function TabSplitTarget({ side, onDrop }: { side: Side; onDrop(id: string, side: Side): void }) {
   const [over, setOver] = useState(false);
-  const direction = side === 'left' ? '左' : '右';
-  return <div className="workspace-tab-drop" data-side={side} data-split={split} data-over={over} aria-hidden="true"
+  const label = side === 'left' ? '左侧分屏' : '右侧分屏';
+  return <div className="workspace-tab-split" data-side={side} data-over={over} title={label} aria-hidden="true"
     onDragOver={event => {
       if (!event.dataTransfer.types.includes(dragType)) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
       setOver(true);
     }} onDragLeave={() => setOver(false)} onDrop={event => {
-      if (event.dataTransfer.getData(dragType) !== id) return;
+      const id = event.dataTransfer.getData(dragType);
+      if (!id) return;
       event.preventDefault();
-      onDrop();
+      onDrop(id, side);
     }}>
-    <span><Icon name="split" />{split ? `在${direction}侧分屏` : `移到${direction}栏`}</span>
+    <Icon name="split" /><span>{label}</span>
   </div>;
 }

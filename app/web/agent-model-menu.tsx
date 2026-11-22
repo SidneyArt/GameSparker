@@ -5,8 +5,12 @@ import { AgentProviderLogo } from './agent-provider-logo.tsx';
 import { ComposerMenu } from './composer-menu.tsx';
 import type { ComposerMenuItem } from './composer-menu.tsx';
 
-export function englishLabel(name?: string | null, id?: string | null, fallback = 'Default model') {
+export function englishLabel(name?: string | null, id?: string | null, fallback = 'Model') {
   return [name, id].find(text => text && /^[\x20-\x7e]+$/.test(text)) ?? fallback;
+}
+
+export function selectedExternalModel(capability: Capability | undefined, saved?: string | null) {
+  return saved || capability?.model || capability?.models?.[0]?.id || null;
 }
 
 type Provider = 'pi' | 'codex' | AcpRunner;
@@ -14,18 +18,20 @@ type ModelItem = ComposerMenuItem & { runner: Runner; selection: Partial<AgentSe
 const modelKey = (provider: Provider, id: string | null | undefined) => provider + ':' + (id ?? '');
 
 function externalModels(runner: Exclude<Provider, 'pi'>, capability: Capability, current: string | null | undefined): ModelItem[] {
-  const catalog = capability.models ?? [];
-  const { available, model: defaultModel } = capability;
-  const option = (id: string | null, label: string, detail?: string, disabled = !available): ModelItem => ({
+  const { available, model: hostModel } = capability;
+  const option = (id: string, label: string, detail?: string, disabled = !available): ModelItem => ({
     value: modelKey(runner, id), label, detail, disabled, runner,
     selection: runner === 'codex' ? { codexModel: id, codexPreferences: null } : { acpModel: id, acpEffort: null },
   });
-  const choices = [
-    option(null, englishLabel(catalog.find(model => model.id === defaultModel)?.name, defaultModel), runner === 'codex' ? 'Codex default' : 'Host default'),
-    ...catalog.map(model => option(model.id, englishLabel(model.name, model.id))),
-  ];
-  if (current && !catalog.some(model => model.id === current)) choices.push(option(current, englishLabel(current, null, 'Unavailable'), 'Unavailable', true));
-  return available ? choices : choices.filter(item => current !== undefined && item.value === modelKey(runner, current));
+  const choices = new Map<string, ModelItem>();
+  for (const model of capability.models ?? []) {
+    if (model.id && !choices.has(model.id)) choices.set(model.id, option(model.id, englishLabel(model.name, model.id)));
+  }
+  if (hostModel && !choices.has(hostModel)) choices.set(hostModel, option(hostModel, englishLabel(hostModel)));
+  if (current && !choices.has(current)) choices.set(current, option(current, englishLabel(current, null, 'Unavailable'), 'Unavailable', true));
+  if (available) return [...choices.values()];
+  const selected = current ? choices.get(current) : undefined;
+  return selected ? [selected] : [];
 }
 
 export function AgentModelMenu({ caps, models, selected, disabled, trial, onPick }: {
