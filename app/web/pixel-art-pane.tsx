@@ -284,6 +284,13 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
     </header>
     {image ? <>
       <div className="pixel-art-controls">
+        <fieldset className="pixel-art-algorithm" disabled={Boolean(saving)}>
+          <span>算法</span>
+          <ToolPopover label={pixelArtAlgorithms.find(option => option.id === algorithm)?.label ?? pixelArtAlgorithms[0].label}
+            title="像素化算法" tooltip="选择像素化算法" menuWidth={286}>
+            {(closeMenu, open) => open && <PixelAlgorithmOptions algorithm={algorithm} select={next => { closeMenu(); changeAlgorithm(next); }} />}
+          </ToolPopover>
+        </fieldset>
         <div className="pixel-art-block">
           <span>像素块大小</span>
           <input type="range" aria-label="像素块大小" min={image.minBlock} max={image.maxBlock} value={pixelSize} disabled={sizeDisabled}
@@ -303,13 +310,6 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
           </span>
         </div>
         <div className="pixel-art-color-options">
-          <fieldset className="pixel-art-algorithm" disabled={Boolean(saving)}>
-            <span>算法</span>
-            <ToolPopover label={pixelArtAlgorithms.find(option => option.id === algorithm)?.label ?? pixelArtAlgorithms[0].label}
-              title="像素化算法" tooltip="选择像素化算法" menuWidth={286}>
-              {(closeMenu, open) => open && <PixelAlgorithmOptions algorithm={algorithm} select={next => { closeMenu(); changeAlgorithm(next); }} />}
-            </ToolPopover>
-          </fieldset>
           <label className="pixel-art-palette">色板<select aria-label="色板" value={palette} disabled={Boolean(saving)} onChange={event =>
             setPalette(event.target.value === 'original' ? 'original' : Number(event.target.value) as PixelArtPalette)}>
             {paletteSizes.map(count => <option key={count} value={count}>自动 · {count} 色</option>)}
