@@ -1,5 +1,5 @@
 import { PaneDialog } from './pane-dialog.tsx';
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, RefObject } from 'react';
 import type { VisualMark, VisualMarkHandle, VisualNote, VisualNoteInput } from '../shared/visual-annotations.ts';
 import { maxAgentAttachmentBytes } from '../shared/contracts.ts';
@@ -196,20 +196,67 @@ function MarkLayer({ width, height, marks, selection, canvasRef }: {
   return <canvas ref={canvas} width={size.width} height={size.height} aria-hidden="true" />;
 }
 
-function MarkBadges({ marks, width, height, change, advance, end, disabled }: {
+function MarkBadges({ marks, width, height, change, advance, end, disabled, focusIndex, finishFocus }: {
   marks: VisualMark[]; width: number; height: number;
   change?(index: number, value: string): void; advance?(index: number): void; end?(): void; disabled?: boolean;
+  focusIndex?: number; finishFocus?(): void;
 }) {
   const layer = useRef<HTMLDivElement>(null);
+  const focusInput = useRef<HTMLTextAreaElement>(null);
+  const dismiss = useRef<ReturnType<typeof setTimeout>>(undefined);
   const id = useId();
-  const [space, setSpace] = useState({ top: 0, height: 0, bottom: 0 });
+  const [hovered, setHovered] = useState<number>();
+  const [space, setSpace] = useState({ left: 0, right: 0, width: 0, top: 0, height: 0, bottom: 0, scale: 1 });
+  function hideComment() {
+    if (dismiss.current !== undefined) return;
+    // Leave time to cross from the mark to its comment card.
+    dismiss.current = setTimeout(() => { dismiss.current = undefined; setHovered(undefined); }, 280);
+  }
+  function keepComment(index: number) {
+    clearTimeout(dismiss.current); dismiss.current = undefined;
+    setHovered(index);
+  }
+  const hoverComment = useEffectEvent((event: globalThis.PointerEvent, frame: HTMLElement, context: CanvasRenderingContext2D) => {
+    if (event.pointerType === 'touch' || event.buttons) return;
+    const badge = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-mark-comment-index]') : null;
+    if (badge) { keepComment(Number(badge.dataset.markCommentIndex)); return; }
+    const box = frame.getBoundingClientRect();
+    if (!(box.width > 0 && box.height > 0)) return;
+    const point = { x: (event.clientX - box.x) / box.width, y: (event.clientY - box.y) / box.height };
+    const index = hitMark(context, marks, point, box.width, true, change ? 'numbered' : 'commented');
+    if (index >= 0) keepComment(index);
+    else hideComment();
+  });
+  useEffect(() => {
+    const frame = layer.current?.closest<HTMLElement>('.visual-note-frame');
+    const context = frame?.querySelector('canvas')?.getContext('2d');
+    if (!frame || !context) return;
+    const handleMove = (event: globalThis.PointerEvent) => hoverComment(event, frame, context);
+    const beginGesture = (event: globalThis.PointerEvent) => {
+      if (onComment(event.target)) return;
+      clearTimeout(dismiss.current); dismiss.current = undefined;
+      setHovered(undefined);
+    };
+    frame.addEventListener('pointermove', handleMove);
+    frame.addEventListener('pointerleave', hideComment);
+    frame.addEventListener('pointerdown', beginGesture);
+    return () => {
+      frame.removeEventListener('pointermove', handleMove);
+      frame.removeEventListener('pointerleave', hideComment);
+      frame.removeEventListener('pointerdown', beginGesture);
+      clearTimeout(dismiss.current); dismiss.current = undefined;
+    };
+  }, []);
   useLayoutEffect(() => {
     const overlay = layer.current;
     const stage = overlay?.closest('.visual-note-stage');
     if (!overlay || !stage) return;
     const measure = () => {
       const view = overlay.getBoundingClientRect(), available = stage.getBoundingClientRect();
-      setSpace({ top: view.top - available.top, height: view.height, bottom: available.bottom - view.bottom });
+      if (!(view.width > 0 && view.height > 0)) return;
+      const scale = view.width / Math.max(1, overlay.clientWidth);
+      setSpace({ left: view.left - available.left, width: view.width, right: available.right - view.right,
+        top: view.top - available.top, height: view.height, bottom: available.bottom - view.bottom, scale });
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -217,21 +264,32 @@ function MarkBadges({ marks, width, height, change, advance, end, disabled }: {
     observer.observe(stage);
     return () => observer.disconnect();
   }, []);
-  return <div ref={layer} className="visual-note-mark-layer">{marks.map((mark, index) => {
+  useLayoutEffect(() => {
+    if (focusIndex === undefined) return;
+    focusInput.current?.focus({ preventScroll: true });
+    finishFocus?.();
+  }, [focusIndex, finishFocus]);
+  return <div ref={layer} className="visual-note-mark-layer" style={space.width ? {
+    '--card-viewport-left': -space.left / space.width * 100 + '%',
+    '--card-viewport-right': (1 + space.right / space.width) * 100 + '%',
+    '--card-viewport-top': -space.top / space.height * 100 + '%',
+    '--card-viewport-bottom': -space.bottom / space.height * 100 + '%',
+  } as CSSProperties : undefined}>{marks.map((mark, index) => {
     const badge = markBadge(mark, width, height);
     if (!badge || mark.type === 'text') return null;
     const y = badge.y / height;
     const above = space.top + y * space.height, below = space.bottom + (1 - y) * space.height;
     const placeAbove = above >= 92 || above >= below;
     const cardId = id + '-' + badge.number;
-    return <div key={index} className="visual-note-mark" data-comment-control data-above={placeAbove}
+    return <div key={index} className="visual-note-mark" data-comment-control data-mark-comment-index={index} data-above={placeAbove}
+      data-show-comment={index === focusIndex || index === hovered ? '' : undefined}
       style={{ '--badge-x': badge.x / width * 100 + '%', '--badge-y': badge.y / height * 100 + '%',
         '--badge-diameter': badge.radius * 200 / width + 'cqw', '--badge-fill': markInk(mark),
-        '--badge-text': markBadgeTextColor(mark), '--badge-card-room': Math.max(0, (placeAbove ? above : below) - 24) + 'px' } as CSSProperties}>
+        '--badge-text': markBadgeTextColor(mark), '--badge-card-room': Math.max(0, (placeAbove ? above : below) - 24) / space.scale + 'px' } as CSSProperties}>
       <button type="button" className="visual-note-mark-badge" aria-label={'编号批注 ' + badge.number}
         aria-controls={change ? cardId : undefined} aria-describedby={!change && mark.comment ? cardId : undefined} disabled={disabled}
         title={advance ? '点击增加编号，最后一位回到 1' : undefined} onClick={advance ? () => advance(index) : undefined}>{badge.number}</button>
-      {change ? <div id={cardId} className="visual-note-mark-card"><textarea rows={2} maxLength={maxMarkComment}
+      {change ? <div id={cardId} className="visual-note-mark-card"><textarea ref={index === focusIndex ? focusInput : undefined} rows={2} maxLength={maxMarkComment}
         aria-label={'批注 ' + badge.number + ' 内容'} placeholder="添加批注…" value={mark.comment ?? ''} disabled={disabled}
         onChange={event => change(index, event.target.value)} onBlur={end} onKeyDown={event => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -378,7 +436,8 @@ function onComment(target: EventTarget | null) {
   return target instanceof Element && Boolean(target.closest('[data-comment-control]'));
 }
 
-function hitMark(ctx: CanvasRenderingContext2D, marks: VisualMark[], point: Point, displayWidth: number, rectInterior: boolean) {
+function hitMark(ctx: CanvasRenderingContext2D, marks: VisualMark[], point: Point, displayWidth: number, rectInterior: boolean,
+  commentMode?: 'numbered' | 'commented') {
   const { width, height } = ctx.canvas;
   const x = point.x * width, y = point.y * height;
   const tolerance = 6 * width / displayWidth;
@@ -386,6 +445,7 @@ function hitMark(ctx: CanvasRenderingContext2D, marks: VisualMark[], point: Poin
   ctx.lineWidth = markStroke(width, height) + 2 * tolerance;
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const index = marks.findLastIndex(mark => {
+    if (commentMode && (mark.type === 'text' || mark.number === undefined || commentMode === 'commented' && !mark.comment)) return false;
     const caption = captionBounds(ctx, mark);
     if (caption && x >= caption.left - tolerance && x <= caption.right + tolerance &&
       y >= caption.top - tolerance && y <= caption.bottom + tolerance) return true;
@@ -420,6 +480,8 @@ function NoteEditor({ view: { viewportInset, imageViewport, ...view }, actions, 
   const { marks } = draft;
   const [tool, setTool] = useState<VisualMark['type'] | 'move'>('rect');
   const [addComments, setAddComments] = useState(true);
+  const [focusComment, setFocusComment] = useState<number>();
+  const finishCommentFocus = useCallback(() => setFocusComment(undefined), []);
   const [ink, setInk] = useState(markColor);
   const [selected, setSelected] = useState<number>();
   const [hovered, setHovered] = useState<MarkHover>();
@@ -642,6 +704,7 @@ function NoteEditor({ view: { viewportInset, imageViewport, ...view }, actions, 
     else {
       const number = marks.reduce((highest, item) => item.type === 'text' ? highest : Math.max(highest, item.number ?? 0), 0) + 1;
       recordMark({ mark: { ...mark, number } });
+      setFocusComment(marks.length);
     }
   }
   function cancelGesture(event: PointerEvent<HTMLDivElement>) {
@@ -731,7 +794,8 @@ function NoteEditor({ view: { viewportInset, imageViewport, ...view }, actions, 
       {!label && controlMark && controlIndex !== undefined && <VisualMarkControls mark={controlMark} index={controlIndex}
         bounds={controlBounds(controlMark)} remove={() => removeMark(controlIndex)} showDelete={!movingMark && hovered?.index === controlIndex} disabled={busy} />}
       <MarkBadges marks={movingMark ? replaceMark(marks, movingMark) : marks} {...size}
-        change={editComment} advance={advanceNumber} end={() => { commentEditing.current = undefined; }} disabled={busy} />
+        change={editComment} advance={advanceNumber} end={() => { commentEditing.current = undefined; }} disabled={busy}
+        focusIndex={focusComment} finishFocus={finishCommentFocus} />
       {label && caption && <input ref={labelInput} autoFocus className="visual-note-text-entry" aria-label="画面上的文字"
         placeholder={label.mark.type === 'rect' ? '输入框选标注' : '输入文字'} maxLength={maxMarkText} disabled={busy} value={label.text}
         style={{ '--label-x': caption.x / size.width * 100 + '%', '--label-y': caption.y / size.height * 100 + '%',
