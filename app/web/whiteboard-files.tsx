@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import type { Asset } from '../shared/contracts.ts';
-import { formatForFilename, mimeNames } from '../shared/media.ts';
+import type { Asset, Reference } from '../shared/contracts.ts';
+import { formatForFilename, mediaKind, mimeNames } from '../shared/media.ts';
 import type { WhiteboardNode } from '../shared/whiteboard.ts';
 import { mediaIcon } from './media-thumbnail.tsx';
 import { PaneDialog } from './pane-dialog.tsx';
@@ -35,8 +35,8 @@ function TextExcerpt({ url, markdown }: { url: string; markdown: boolean }) {
   return <div className={markdown ? 'wb-file-excerpt wb-text' : 'wb-file-excerpt'}>{markdown ? <BoardMarkdown text={excerpt}/> : excerpt}</div>;
 }
 
-export const WhiteboardFileCard = memo(function WhiteboardFileCard({ node, asset, locateAsset }: {
-  node: BoardFile; asset?: Asset; locateAsset?(asset: Asset): void;
+export const WhiteboardFileCard = memo(function WhiteboardFileCard({ node, asset, locateAsset, openAsset }: {
+  node: BoardFile; asset?: Asset; locateAsset?(asset: Asset): void; openAsset?(ref: Reference): void;
 }) {
   const mime = node.mime || asset?.latest.mime || formatForFilename(node.file)?.[1] || 'application/octet-stream';
   const preview = previewType(mime);
@@ -64,6 +64,8 @@ export const WhiteboardFileCard = memo(function WhiteboardFileCard({ node, asset
     <header><Icon name={mediaIcon(mime)} /><span title={node.file}>{filename}</span>
       {asset && locateAsset && <button type="button" className="plain-icon" title="在资源库中定位" aria-label={`在资源库中定位 ${filename}`}
         onClick={() => locateAsset(asset)}><Icon name="folderLocate" /></button>}
+      {asset && openAsset && mediaKind(mime) === 'image' && <button type="button" className="plain-icon" title="打开资源" aria-label={`打开资源 ${filename}`}
+        onClick={() => openAsset({ assetId: asset.id, versionId: node.versionId ?? asset.latest.id })}><Icon name="fullscreen" /></button>}
       {attachment && <a className="plain-icon" download={filename} href={attachment} title="下载附件" aria-label={`下载 ${filename}`}><Icon name="download" /></a>}
     </header>
     <div className="wb-file-preview">

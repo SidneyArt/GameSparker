@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Ref } from 'react';
-import type { Asset } from '../shared/contracts.ts';
+import type { Asset, Reference } from '../shared/contracts.ts';
 import { formatForFilename } from '../shared/media.ts';
 import { maxWhiteboardBytes } from '../shared/whiteboard.ts';
 import { encodeAttachment } from './agent-attachment.tsx';
@@ -16,11 +16,12 @@ type Point = Insertion;
 type FileContent = Pick<BoardFile, 'file' | 'mime' | 'data' | 'assetId' | 'versionId'>;
 type Props = {
   asset: Asset; assets: Asset[]; editable: boolean; locateAsset?(asset: Asset): void;
+  openAsset?(ref: Reference): void;
   save?: SaveWhiteboard; readOnlyMessage?: string;
   ref?: Ref<{ flush(): Promise<void> }>;
 };
 
-export function WhiteboardPane({ asset, assets, editable, locateAsset, save, ref, readOnlyMessage }: Props) {
+export function WhiteboardPane({ asset, assets, editable, locateAsset, openAsset, save, ref, readOnlyMessage }: Props) {
   const session = useMemo(() => whiteboardSession(asset.projectId + '/' + asset.id + (editable ? '' : '/view/' + asset.latest.id)),
     [asset.projectId, asset.id, editable, editable ? '' : asset.latest.id]);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -120,7 +121,7 @@ export function WhiteboardPane({ asset, assets, editable, locateAsset, save, ref
     {state.board ? <WhiteboardEditor board={state.board} onChange={session.change} readOnly={!editable}
       undo={session.canUndo ? session.undo : undefined} redo={session.canRedo ? session.redo : undefined}
       onAddFiles={setPicker} onDropFiles={dropFiles}
-      renderFile={node => <WhiteboardFileCard node={node} locateAsset={locateAsset}
+      renderFile={node => <WhiteboardFileCard node={node} locateAsset={locateAsset} openAsset={openAsset}
         asset={node.data !== undefined ? undefined : node.assetId ? assetsById.get(node.assetId) : assetsByPath.get(node.file)} />} />
       : <div className="wb-loading">{state.phase === 'loading' ? '正在打开白板…' : '无法打开白板'}</div>}
     <div className="wb-status" role="status" data-error={Boolean(fileError || state.phase === 'error')}>

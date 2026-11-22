@@ -1266,7 +1266,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             <WhiteboardPane key={board.id} asset={board} assets={assets} editable={canWriteProject && !boardUpgrade}
               readOnlyMessage={canWriteProject ? boardUpgrade : undefined}
               ref={handle => { if (handle) boardEditors.current.set(tab.id, handle); else boardEditors.current.delete(tab.id); }}
-              save={(source, base, operation) => saveWhiteboard(board, source, base, operation)} locateAsset={locateAsset} />
+              save={(source, base, operation) => saveWhiteboard(board, source, base, operation)} locateAsset={locateAsset} openAsset={open} />
           </Suspense>
         </div>}
         {!ready ? <div className="host-empty" role="status">
@@ -1342,7 +1342,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           onRestoreVersion={versioned && editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
           : version.mime === whiteboardMime ? <div className="whiteboard-host">
             <Suspense fallback={<p className="empty-note" role="status">正在打开白板…</p>}>
-              <WhiteboardPane key={version.id} asset={{ ...asset, latest: version }} assets={gallery.assets} editable={false} locateAsset={locateAsset} />
+              <WhiteboardPane key={version.id} asset={{ ...asset, latest: version }} assets={gallery.assets} editable={false} locateAsset={locateAsset} openAsset={open} />
             </Suspense>
           </div> : <MediaPreview annotationActions={annotationActions} key={version.id} version={version} versioned={versioned} theme={theme} comparing={versioned ? compare : null} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
             inspector={previewInspector} toolsVisible={previewToolsVisible} showTools={showPreviewTools}
