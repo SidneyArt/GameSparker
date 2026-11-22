@@ -561,7 +561,8 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
     onChange({ ...board, nodes: board.nodes.map(n => multiple.includes(n.id) ? { ...n, [axis]: axis === 'x' ? bounds.left : bounds.top } : n) });
   }
   const selectedPos = bounds ? { x: (bounds.left + bounds.right) / 2, y: bounds.top } : selectedNode
-    ? { x: selectedNode.x + selectedNode.width / 2, y: selectedNode.y - (selectedNode.type === 'group' ? 25 : 0) } : selectedLine?.middle;
+    ? { x: selectedNode.x + selectedNode.width / 2, y: selectedNode.y } : selectedLine?.middle;
+  const selectionTopGap = 12 + (selectedNode?.type === 'group' ? 25 : 0);
   const currentColor = selectedNode?.color ?? selectedEdge?.color;
   const canEdit = !!selectedEdge || selectedNode?.type === 'text' || selectedNode?.type === 'group';
   const editLabel = selectedEdge ? '编辑连线文字' : selectedNode?.type === 'group' ? '重命名分组' : '编辑文字';
@@ -653,7 +654,7 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
         {visibleWire && <path className="wb-wire" d={curve(visibleWire.from, visibleWire.to, visibleWire.side, visibleWire.toSide).path} />}
       </g>
     </svg>
-    <div className="wb-world" style={{ transform }}>
+    <div className="wb-world" style={{ transform, '--wb-zoom': camera.zoom } as CSSProperties}>
       {renderedNodes.map(node => <article className="wb-node" key={node.id} data-wb-node={node.id} data-kind={node.type}
         tabIndex={0} onFocus={event => { if (event.target === event.currentTarget && !multiple.includes(node.id)) choose({ type: 'node', id: node.id }); }}
         data-selected={selectedNode?.id === node.id || multiple.includes(node.id) || undefined}
@@ -741,7 +742,7 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
     {selectedPos && !readOnly && !editing && !menu && !busy && !wire && !panMode && !drawingMode && !eraserMode && <div className="wb-selection-tools" data-wb-ui
       style={{
         left: clamp(selectedPos.x * camera.zoom + camera.x, 76, size.width - 76),
-        top: clamp(selectedPos.y * camera.zoom + camera.y - 12, Math.min(102, size.height - 50), size.height - 50),
+        top: clamp(selectedPos.y * camera.zoom + camera.y - selectionTopGap, Math.min(102, size.height - 50), size.height - 50),
       }}>
       <div className="wb-tools" role="toolbar" aria-label="选中项工具">
         {multiple.length > 1 && <>
