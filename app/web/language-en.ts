@@ -1214,6 +1214,8 @@ export const english: Readonly<Record<string, string>> = {
   "描边颜色": "Outline color",
   "描边宽度": "Outline width",
   "描边宽度（像素）": "Outline width (px)",
+  "纯色描边": "Solid outline",
+  "描边范围内的半透明边缘也会填成所选颜色。": "Fill partially transparent pixels within the outline with the selected color.",
   "请保存为 PNG，以保留描边周围的透明区域。": "Save as PNG to preserve transparency around the outline.",
   "图片处理暂时不可用。": "Image processing is temporarily unavailable.",
   "无法转换这张图片。请检查图片尺寸后重试。": "Couldn't process this image. Check its dimensions and try again.",

@@ -2,7 +2,7 @@ import type { ImageOutlineOptions, ImagePixels, ProcessedImage } from './image-p
 
 export const maxOutlineWidth = 128;
 
-export function expandImageOutline(source: ImagePixels, { width: radius, color }: ImageOutlineOptions): ProcessedImage {
+export function expandImageOutline(source: ImagePixels, { width: radius, color, solidColor = false }: ImageOutlineOptions): ProcessedImage {
   if (!Number.isSafeInteger(radius) || radius < 1 || radius > maxOutlineWidth || !/^#[\da-f]{6}$/i.test(color)) {
     throw new RangeError('Invalid outline settings');
   }
@@ -76,8 +76,8 @@ export function expandImageOutline(source: ImagePixels, { width: radius, color }
       const distance = (sourceY - row) ** 2 + (x - column) ** 2;
       if (distance === 0 || distance > radius ** 2) continue;
       const offset = (y * width + x) * 4;
-      // Composite any antialiased source edge over the solid stroke.
-      const alpha = data[offset + 3] / 255;
+      // In solid color mode, ignore source alpha within the stroke so each pixel uses the exact selected color.
+      const alpha = solidColor ? 0 : data[offset + 3] / 255;
       data[offset] = rgb[0] + (data[offset] - rgb[0]) * alpha;
       data[offset + 1] = rgb[1] + (data[offset + 1] - rgb[1]) * alpha;
       data[offset + 2] = rgb[2] + (data[offset + 2] - rgb[2]) * alpha;

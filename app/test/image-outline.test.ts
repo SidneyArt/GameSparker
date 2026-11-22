@@ -28,6 +28,16 @@ test('faint alpha in the canvas does not swallow or spread the outline', () => {
   assert.deepEqual(pixel(0, 0), [0, 0, 0, 0]);
 });
 
+test('solid outlines use the exact chosen color over partially transparent edges', () => {
+  const source = { width: 3, height: 1, data: new Uint8ClampedArray([52, 90, 167, 255, 5, 120, 227, 96, 73, 32, 17, 3]) };
+  const result = expandImageOutline(source, { color: '#f5c020', width: 1, solidColor: true });
+  const pixel = (x: number, y: number) => Array.from(result.data.subarray((y * result.width + x) * 4, (y * result.width + x + 1) * 4));
+  assert.deepEqual(pixel(1, 1), [52, 90, 167, 255]);
+  assert.deepEqual(pixel(2, 1), [245, 192, 32, 255]);
+  assert.deepEqual(pixel(1, 0), [245, 192, 32, 255]);
+  assert.deepEqual(pixel(3, 1), [73, 32, 17, 3]);
+});
+
 test('ignores hidden RGB values in fully transparent pixels', () => {
   const result = expandImageOutline({ width: 1, height: 1, data: new Uint8ClampedArray([200, 100, 50, 0]) }, { color: '#ffffff', width: 1 });
   assert.deepEqual(result.data, new Uint8ClampedArray(3 * 3 * 4));
