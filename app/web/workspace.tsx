@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import type { CSSProperties } from 'react';
 import type { Asset, Comment, Gallery, MarkdownExcerpt, MarkdownQuote, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename, maxAgentReferences, projectUsesVersions } from '../shared/contracts.ts';
-import { formatForFilename, imageMimes, mediaAccept, mediaKind, mimeNames } from '../shared/media.ts';
+import { formatForFilename, imageMimes, matchesSemanticKind, mediaAccept, mediaKind, mimeNames, semanticAssetMetadata } from '../shared/media.ts';
 import { whiteboardMime } from '../shared/whiteboard.ts';
 import type { SemanticKind } from '../shared/media.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
@@ -526,8 +526,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setLarge(false); setCompare(null); setHighlight(null);
   }
   useLayoutEffect(() => {
-    if (isLibrary && assetScroll.current) assetScroll.current.scrollTop = previousScroll.current;
-  }, [isLibrary]);
+    if (isLibrary && !assetLocation && assetScroll.current) assetScroll.current.scrollTop = previousScroll.current;
+  }, [isLibrary, assetLocation]);
   async function attachReferences(incoming: Reference[], limits: ComposerReferenceLimits = { total: maxAgentReferences, images: trial ? 1 : maxAgentReferences },
     sessionId = activeAgentTab.current) {
     if (!editable || !sessionId) return;
@@ -804,6 +804,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     revealDirectory(path);
   }
   function locateAsset(asset: Asset) {
+    activate('assets');
     changeFolder(asset.folder);
     setIncludeSubfolders(false);
     clearSearch(); setFilters(blankFilters);
@@ -985,9 +986,19 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     const inFolder = folder === null || item.folder === folder || (filesOnly && (!folder || item.folder.startsWith(folder + '/')));
     return inFolder && matchesAsset(item, filters, searchTerm);
   }), [baseAssets, filesOnly, filters, folder, searchTerm]);
+  const searchByImage = Boolean(searchImageData);
+  const searchableAssets = useMemo(() => semanticActive
+    ? scopeAssets.filter(item => matchesSemanticKind(item.latest.mime, searchKind, searchByImage))
+      .toSorted((a, b) => a.id.localeCompare(b.id)) : [],
+    [semanticActive, scopeAssets, searchKind, searchByImage]);
   const searchAssetIds = semanticActive && (filtering || scope !== 'all')
-    ? scopeAssets.map(item => item.id).join(',') : undefined;
-  const searchAssetRevision = semanticActive ? scopeAssets.map(item => `${item.latest.id}:${item.updatedAt}:${Boolean(item.latest.thumbnailUrl)}`).join(',') : undefined;
+    ? searchableAssets.map(item => item.id).join(',') : undefined;
+  // Whiteboard search indexes the file's metadata. Canvas layout edits only affect its saved version.
+  const searchAssetRevision = useMemo(() => JSON.stringify(searchableAssets.map(item => [
+    item.id, item.latest.mime, semanticAssetMetadata(item),
+    item.latest.mime === whiteboardMime ? null : item.latest.id,
+    item.latest.thumbnailUrl?.split('?')[0],
+  ])), [searchableAssets]);
   const semanticSearch = useSemanticSearch({ path: prefix, input: ready ? semanticInput : undefined, kind: searchKind, folder,
     assetIds: searchAssetIds, assetRevision: searchAssetRevision, capabilitiesRevision, retry: searchRetry });
   const keywordRevealKey = useMemo(() => keywordSearch ? Symbol() : undefined, [keywordSearch]);
@@ -995,9 +1006,14 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const searchHits = semanticSearch.result?.hits;
   const searchRanks = useMemo(() => new Map(searchHits
     ?.filter(hit => semanticAccuracy === 0 || hit.score >= semanticAccuracy / 100)
-    .map((hit, rank) => [hit.versionId, rank])), [searchHits, semanticAccuracy]);
-  const candidates = useMemo(() => semanticSearch.active ? scopeAssets.filter(item => searchRanks.has(item.latest.id))
-    .sort((left, right) => searchRanks.get(left.latest.id)! - searchRanks.get(right.latest.id)!) : scopeAssets, [semanticSearch.active, scopeAssets, searchRanks]);
+    .map((hit, rank) => [hit.assetId, { versionId: hit.versionId, rank }])), [searchHits, semanticAccuracy]);
+  const candidates = useMemo(() => {
+    if (!semanticSearch.active) return scopeAssets;
+    return searchableAssets.filter(item => {
+      const match = searchRanks.get(item.id);
+      return match && (item.latest.mime === whiteboardMime || match.versionId === item.latest.id);
+    }).sort((left, right) => searchRanks.get(left.id)!.rank - searchRanks.get(right.id)!.rank);
+  }, [semanticSearch.active, searchableAssets, scopeAssets, searchRanks]);
   const { rows: visible, pending: palettePending, failures: paletteFailures } = useColorFilter(candidates, filters.color, filters.colorAccuracy, trial ? 1 : 4);
   const childFolders = useMemo(() => folder === null || filesOnly || filtering ? [] : gallery.folders
     .filter(item => item && item.split('/').slice(0, -1).join('/') === folder), [folder, filesOnly, filtering, gallery.folders]);
@@ -1142,14 +1158,14 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             <WhiteboardPane key={board.id} asset={board} assets={assets} editable={canWriteProject && !boardUpgrade}
               readOnlyMessage={canWriteProject ? boardUpgrade : undefined}
               ref={handle => { if (handle) boardEditors.current.set(tab.id, handle); else boardEditors.current.delete(tab.id); }}
-              save={(source, base, operation) => saveWhiteboard(board, source, base, operation)} openAsset={item => pick(item, true)} />
+              save={(source, base, operation) => saveWhiteboard(board, source, base, operation)} locateAsset={locateAsset} />
           </Suspense>
         </div>}
         {!ready ? <div className="host-empty" role="status">
           <strong>{online ? libraryError || '正在读取工程目录…' : '工程主机未连接'}</strong>
-          <button onClick={() => online ? void refresh().catch(() => {}) : connection.retry()}>重试</button>
+          <button type="button" onClick={() => online ? void refresh().catch(() => {}) : connection.retry()}><Icon name="refresh" />重试</button>
         </div> : !board && <div className="host-empty"><strong>工程目录中已找不到这份白板</strong>
-          <button onClick={() => closeWorkspaceTab(tab.id)}>关闭白板</button></div>}
+          <button type="button" onClick={() => closeWorkspaceTab(tab.id)}><Icon name="close" />关闭白板</button></div>}
       </section>;
     })}
     {terminalBridge && panes.terminals.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}
@@ -1206,7 +1222,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           onRestoreVersion={versioned && editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
           : version.mime === whiteboardMime ? <div className="whiteboard-host">
             <Suspense fallback={<p className="empty-note" role="status">正在打开白板…</p>}>
-              <WhiteboardPane key={version.id} asset={{ ...asset, latest: version }} assets={gallery.assets} editable={false} openAsset={item => pick(item, true)} />
+              <WhiteboardPane key={version.id} asset={{ ...asset, latest: version }} assets={gallery.assets} editable={false} locateAsset={locateAsset} />
             </Suspense>
           </div> : <MediaPreview annotationActions={annotationActions} key={version.id} version={version} versioned={versioned} theme={theme} comparing={versioned ? compare : null} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
             inspector={previewInspector} toolsVisible={previewToolsVisible} showTools={showPreviewTools}

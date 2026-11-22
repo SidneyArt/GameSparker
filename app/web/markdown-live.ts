@@ -1,5 +1,5 @@
 import { syntaxTree } from '@codemirror/language';
-import { StateField } from '@codemirror/state';
+import { Facet, StateField } from '@codemirror/state';
 import type { EditorState, Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
 import type { DecorationSet, ViewUpdate } from '@codemirror/view';
@@ -108,8 +108,33 @@ const hiddenMarks = new Set(['EmphasisMark', 'StrikethroughMark', 'CodeMark', 'E
 const atSelection = (state: EditorState, from: number, to: number) =>
   state.selection.ranges.some(range => range.from <= to && range.to >= from);
 
+export const markdownCardLayout = Facet.define<boolean, boolean>({ combine: values => values.includes(true) });
+
+// Give live list markers the same column as the markers in the rendered card.
+function cardListMarker(view: EditorView, node: SyntaxNode, ranges: Range<Decoration>[]) {
+  const { state } = view;
+  const line = state.doc.lineAt(node.from);
+  if (state.doc.sliceString(line.from, node.from).trim()) return false;
+  const trailingSpace = state.doc.sliceString(node.to, line.to).match(/^[ \t]*/)?.[0].length ?? 0;
+  const end = node.to + trailingSpace;
+  let depth = 0;
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (parent.name === 'BulletList' || parent.name === 'OrderedList') depth++;
+  }
+  const marker = state.doc.sliceString(node.from, node.to);
+  const symbol = node.nextSibling?.name === 'Task' ? '' : /^[-+*]$/.test(marker) ? '•' : marker;
+  const active = view.hasFocus && atSelection(state, line.from, end - 1);
+  ranges.push(
+    Decoration.line({ attributes: { class: 'md-live-card-list', style: `--md-list-depth: ${depth}` } }).range(line.from),
+    (active ? Decoration.mark({ class: 'md-live-delimiter md-live-card-marker' })
+      : Decoration.replace({ widget: new SymbolWidget('md-live-card-marker', symbol) })).range(line.from, end),
+  );
+  return true;
+}
+
 function inlineDecorations(view: EditorView) {
   const { state } = view;
+  const cardLayout = state.facet(markdownCardLayout);
   const ranges: Range<Decoration>[] = [];
   const from = view.viewport.from;
   const to = view.viewport.to;
@@ -134,8 +159,11 @@ function inlineDecorations(view: EditorView) {
       decorate(start, end, new SymbolWidget('md-live-rule'));
     } else if (name === 'TaskMarker') {
       decorate(start, end, new TaskWidget(/x/i.test(state.doc.sliceString(start, end))));
-    } else if (name === 'ListMark' && /^[-+*]$/.test(state.doc.sliceString(start, end))) {
-      decorate(start, end, node.nextSibling?.name === 'Task' ? undefined : new SymbolWidget('md-live-bullet', '•'));
+    } else if (name === 'ListMark') {
+      if (cardLayout && cardListMarker(view, node, ranges)) return;
+      if (/^[-+*]$/.test(state.doc.sliceString(start, end))) {
+        decorate(start, end, node.nextSibling?.name === 'Task' ? undefined : new SymbolWidget('md-live-bullet', '•'));
+      }
     } else if (name === 'Link' || name === 'Image') {
       const [open, close] = node.getChildren('LinkMark');
       if (!open || !close) return;

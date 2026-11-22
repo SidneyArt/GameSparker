@@ -14,12 +14,12 @@ import './whiteboard-pane.css';
 type Point = Insertion;
 type FileContent = Pick<BoardFile, 'file' | 'mime' | 'data' | 'assetId' | 'versionId'>;
 type Props = {
-  asset: Asset; assets: Asset[]; editable: boolean; openAsset?(asset: Asset): void;
+  asset: Asset; assets: Asset[]; editable: boolean; locateAsset?(asset: Asset): void;
   save?: SaveWhiteboard; readOnlyMessage?: string;
   ref?: Ref<{ flush(): Promise<void> }>;
 };
 
-export function WhiteboardPane({ asset, assets, editable, openAsset, save, ref, readOnlyMessage }: Props) {
+export function WhiteboardPane({ asset, assets, editable, locateAsset, save, ref, readOnlyMessage }: Props) {
   const session = useMemo(() => whiteboardSession(asset.projectId + '/' + asset.id + (editable ? '' : '/view/' + asset.latest.id)),
     [asset.projectId, asset.id, editable, editable ? '' : asset.latest.id]);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -120,15 +120,21 @@ export function WhiteboardPane({ asset, assets, editable, openAsset, save, ref, 
     {state.board ? <WhiteboardEditor board={state.board} onChange={session.change} readOnly={!editable}
       undo={session.canUndo ? session.undo : undefined} redo={session.canRedo ? session.redo : undefined}
       onAddFiles={setPicker} onDropFiles={dropFiles}
-      renderFile={node => <WhiteboardFileCard node={node} asset={node.assetId ? assetsById.get(node.assetId) : assetsByPath.get(node.file)} openAsset={openAsset} />} />
+      renderFile={node => <WhiteboardFileCard node={node} locateAsset={locateAsset}
+        asset={node.data !== undefined ? undefined : node.assetId ? assetsById.get(node.assetId) : assetsByPath.get(node.file)} />} />
       : <div className="wb-loading">{state.phase === 'loading' ? '正在打开白板…' : '无法打开白板'}</div>}
     <div className="wb-status" role="status" data-error={Boolean(fileError || state.phase === 'error')}>
       {fileError ? <>{fileError}<button className="plain-icon" aria-label="关闭提示" onClick={() => setFileError('')}><Icon name="close" /></button></>
         : state.phase === 'error' ? <>{state.message}
-          <button onClick={() => session.dirty ? void flush().catch(() => {}) : void session.load(asset.latest, true)}>重试</button>
-          {session.dirty && <><button onClick={downloadDraft}>下载草稿</button><button onClick={() => {
-            if (window.confirm('舍弃当前未保存的修改并重新读取白板？')) void session.load(asset.latest, true);
-          }}>重新载入</button></>}</>
+          <button type="button" onClick={() => session.dirty ? void flush().catch(() => {}) : void session.load(asset.latest, true)}>
+            <Icon name="refresh" />重试
+          </button>
+          {session.dirty && <>
+            <button type="button" onClick={downloadDraft}><Icon name="download" />下载草稿</button>
+            <button type="button" onClick={() => {
+              if (window.confirm('舍弃当前未保存的修改并重新读取白板？')) void session.load(asset.latest, true);
+            }}><Icon name="reload" />重新载入</button>
+          </>}</>
         : reading ? '正在读取附件…' : state.phase === 'loading' ? null : !editable ? readOnlyMessage || '只读'
         : state.phase === 'saved' ? <><Icon name="check" />已保存</> : state.phase === 'saving' ? '正在保存…' : '待保存'}
     </div>
