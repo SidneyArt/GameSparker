@@ -25,7 +25,8 @@ function readPreferences(): ViewportPreferences {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null') as Partial<ViewportPreferences> | null;
     const favorites = Array.isArray(saved?.favorites)
-      ? [...new Set(saved.favorites.filter(name => knownNames.has(name)))] : [];
+      ? [...new Set(saved.favorites.map(name => name === 'iPhone Duo（外屏）' ? 'iPhone Duo（折叠）' : name)
+        .filter(name => knownNames.has(name)))] : [];
     const custom = saved?.custom;
     return { favorites, custom: validDimension(custom?.width) && validDimension(custom?.height) ? custom : undefined };
   } catch {
@@ -49,6 +50,9 @@ interface BrowserViewportOptionsProps {
   supportsCameraPreview: boolean;
   showDisplayCutout: boolean;
   onDisplayCutoutChange(show: boolean): void;
+  supportsFoldCrease: boolean;
+  showFoldCrease: boolean;
+  onFoldCreaseChange(show: boolean): void;
 }
 
 function orderedPresets(favorites: string[], query = '') {
@@ -66,7 +70,7 @@ function initialCustomSize(current: BrowserViewport | undefined, custom: Browser
   return (current?.custom && current.size) || custom || current?.size || { width: 390, height: 844 };
 }
 
-export function BrowserViewportMenu({ current, onChange, onDisplayCutoutChange, ...frame }: BrowserViewportOptionsProps) {
+export function BrowserViewportMenu({ current, onChange, onDisplayCutoutChange, onFoldCreaseChange, ...frame }: BrowserViewportOptionsProps) {
   return <ToolPopover label="" title={uiText('设备尺寸')} tooltip={uiText('设备尺寸')} icon="devices" chevron selected={Boolean(current)} menuWidth={368}
     cycle={direction => {
       const { favorites, custom } = readPreferences();
@@ -76,12 +80,13 @@ export function BrowserViewportMenu({ current, onChange, onDisplayCutoutChange, 
       else if (index >= 0 && index < sizes.length) onChange(sizes[index]);
     }}>
     {(close, open) => open && <BrowserViewportOptions {...frame} current={current} onChange={next => { close(); onChange(next); }}
-      onDisplayCutoutChange={show => { close(); onDisplayCutoutChange(show); }} />}
+      onDisplayCutoutChange={show => { close(); onDisplayCutoutChange(show); }}
+      onFoldCreaseChange={show => { close(); onFoldCreaseChange(show); }} />}
   </ToolPopover>;
 }
 
 function BrowserViewportOptions({ current, onChange, showDeviceFrame, onDeviceFrameChange,
-  supportsCameraPreview, showDisplayCutout, onDisplayCutoutChange }: BrowserViewportOptionsProps) {
+  supportsCameraPreview, showDisplayCutout, onDisplayCutoutChange, supportsFoldCrease, showFoldCrease, onFoldCreaseChange }: BrowserViewportOptionsProps) {
   const [preferences, setPreferences] = useState(readPreferences);
   const [invalid, setInvalid] = useState(false);
   const [query, setQuery] = useState('');
@@ -117,6 +122,11 @@ function BrowserViewportOptions({ current, onChange, showDeviceFrame, onDeviceFr
       <input type="checkbox" disabled={!supportsCameraPreview} checked={supportsCameraPreview && showDisplayCutout}
         onChange={event => onDisplayCutoutChange(event.currentTarget.checked)} />
     </label>
+    {current?.frame?.crease && <label className="browser-device-option-toggle" title={supportsFoldCrease ? undefined : uiText('请更新 Windows 客户端以显示折痕')}>
+      <Icon name="split" />{uiText('显示折痕')}
+      <input type="checkbox" disabled={!supportsFoldCrease} checked={supportsFoldCrease && showFoldCrease}
+        onChange={event => onFoldCreaseChange(event.currentTarget.checked)} />
+    </label>}
     <form className="browser-custom-size" noValidate onInput={() => setInvalid(false)} onSubmit={event => { event.preventDefault(); selectCustom(); }}>
       <button type="submit" className="browser-custom-select" aria-pressed={Boolean(current?.custom)}><Icon name="ruler" /><span className="truncate">{uiText("自定义尺寸")}</span></button>
       <div className="browser-custom-fields">

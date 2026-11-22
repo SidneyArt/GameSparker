@@ -16,6 +16,7 @@ interface DeviceHardware {
   bezel: number;
   top?: number;
   chin?: number;
+  hingeBezel?: number;
   screenRadius: number;
   bodyRadius: number;
   rim: number;
@@ -59,6 +60,20 @@ const iphone14Plus = apple(.048, .104, .145, .012);
 
 const foldable: DeviceHardware = { bezel: .016, screenRadius: .037, bodyRadius: .049, rim: .006, finish: 'graphite',
   camera: { width: .023, height: .023, inset: .014 } };
+
+// Folded dimensions and panel density: https://www.apple.com/iphone-duo/specs/.
+// The front view shows the wider hinge bezel at the left and the lens at the top right.
+const duoCoverWidth = 1398 * 25.4 / 460;
+const duoCoverHeight = 2034 * 25.4 / 460;
+const duoCoverBezel = (117.8 - duoCoverHeight) / (2 * duoCoverWidth);
+const duoFolded: DeviceHardware = {
+  ...apple(duoCoverBezel, .078, .151, .009, [
+    { edge: 'top', position: .52, length: .1 }, { edge: 'top', position: .69, length: .1 },
+    { edge: 'right', position: .34, length: .107 },
+  ]),
+  hingeBezel: (84.1 - duoCoverWidth) / duoCoverWidth - duoCoverBezel,
+  camera: { width: .076, height: .076, inset: .061 },
+};
 const generic: DeviceHardware = { bezel: .028, top: .029, chin: .035, screenRadius: .087, bodyRadius: .119, rim: .009, finish: 'graphite', buttons: androidButtons };
 const waterdrop: DeviceHardware = { ...generic, bezel: .038, top: .035, chin: .073, screenRadius: .077, bodyRadius: .114 };
 
@@ -109,8 +124,8 @@ const models: ReadonlyMap<string, DeviceHardware> = new Map([
   ['iPhone 15 Pro Max', apple(.031, .103, .135, .011)],
   ['iPhone 14', iphone14], ['iPhone 14 Plus', iphone14Plus], ['iPhone 14 Pro', apple(.043, .109, .147, .012)],
   ['iPhone 14 Pro Max', apple(.042, .103, .143, .012)],
-  ['iPhone Duo（外屏）', apple(.039, .09, .132, .01)],
-  ['iPhone Duo（展开）', { ...foldable, finish: 'aluminum', camera: { width: .021, height: .021, inset: .033 } }],
+  ['iPhone Duo（折叠）', duoFolded],
+  ['iPhone Duo（展开）', { ...foldable, finish: 'aluminum' }],
   ['iPad Mini', ipad({ body: { width: 132.6, height: 195.3 }, display: { width: 1512, height: 2316 }, pixelsPerInch: 326,
     screenRadius: 5.5, bodyRadius: 11, buttons: [
       { edge: 'top', position: .85, length: .105 }, { edge: 'top', position: .18, length: .072 },

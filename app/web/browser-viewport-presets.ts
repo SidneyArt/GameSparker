@@ -1,10 +1,10 @@
-import type { BrowserDisplayCutout, BrowserSize } from '../shared/browser-control.ts';
+import type { BrowserDisplayCutout, BrowserFoldCrease, BrowserSize } from '../shared/browser-control.ts';
 import { deviceHardware, displayCutoutGeometry, type FrameFeature } from './browser-device-hardware.ts';
 
 interface DeviceFrameProfile {
   cutout?: BrowserDisplayCutout['shape'];
   position?: number;
-  underDisplay?: true;
+  crease?: BrowserFoldCrease;
 }
 
 export interface BrowserViewport {
@@ -23,10 +23,11 @@ const notch: DeviceFrameProfile = { cutout: 'notch' };
 const island: DeviceFrameProfile = { cutout: 'island' };
 const compactIsland: DeviceFrameProfile = { cutout: 'compact-island' };
 const waterdrop: DeviceFrameProfile = { cutout: 'waterdrop' };
-// The open-device diagram places the under-display FaceTime camera in the right half of the top edge.
-const duoInnerCamera: DeviceFrameProfile = { cutout: 'punch-hole', position: .715, underDisplay: true };
 const cornerPunchHole: DeviceFrameProfile = { cutout: 'punch-hole', position: .95 };
 const tripleHole: DeviceFrameProfile = { cutout: 'triple-hole' };
+const bookCrease: BrowserFoldCrease = { axis: 'vertical' };
+const softBookCrease: BrowserFoldCrease = { ...bookCrease, soft: true };
+const flipFrame: DeviceFrameProfile = { ...defaultPhoneFrame, crease: { axis: 'horizontal' } };
 const turnedEdge = { top: 'left', right: 'top', bottom: 'right', left: 'bottom' } as const;
 const insetIndex = { top: 0, right: 1, bottom: 2, left: 3 } as const;
 
@@ -43,16 +44,21 @@ export function deviceFrameLayout({ name, size: { width, height }, frame, custom
   const side = hardware.bezel * referenceWidth;
   const top = (hardware.top ?? hardware.bezel) * referenceWidth;
   const chin = (hardware.chin ?? hardware.bezel) * referenceWidth;
-  const insets = turned ? [side, chin, side, top] : [top, side, chin, side];
+  const left = (hardware.hingeBezel ?? hardware.bezel) * referenceWidth;
+  const insets = turned ? [side, chin, left, top] : [top, side, chin, left];
   const [north, east, south, west] = insets;
   const cutout: BrowserDisplayCutout | undefined = frame.cutout && {
     shape: frame.cutout, edge: turned ? 'left' : 'top', position: frame.position ?? .5,
-    geometry: displayCutoutGeometry(hardware, frame.cutout, referenceWidth), underDisplay: frame.underDisplay,
+    geometry: displayCutoutGeometry(hardware, frame.cutout, referenceWidth),
   };
+  const crease: BrowserFoldCrease | undefined = frame.crease && {
+    ...frame.crease, axis: turned ? (frame.crease.axis === 'vertical' ? 'horizontal' : 'vertical') : frame.crease.axis,
+  };
+  const hinge = hardware.hingeBezel ? { edge: turned ? turnedEdge.left : 'left' as const, width: left * .7 } : undefined;
   const buttons = hardware.buttons?.map(button => ({ ...button, ...orientFeature(button, turned) }));
   const bezelCamera = hardware.bezelCamera && { ...hardware.bezelCamera, ...orientFeature(hardware.bezelCamera, turned) };
   return {
-    insets, cutout, buttons, finish: hardware.finish,
+    insets, cutout, crease, hinge, buttons, finish: hardware.finish,
     bezelCamera: bezelCamera && {
       ...bezelCamera, offset: insets[insetIndex[bezelCamera.edge]] / 2, diameter: bezelCamera.diameter * referenceWidth,
     },
@@ -102,7 +108,7 @@ export const defaultDeviceNames = new Set([
   'iPhone 18 Pro', 'iPhone 18 Pro Max', 'iPhone 17', 'iPhone 17e', 'iPhone 16', 'iPhone 15', 'iPhone 14',
   'Galaxy S26', 'Galaxy S26 Ultra', 'Galaxy A57 5G', 'Pixel 11',
   '小米 18 Pro Max', '华为 Mate 90 Pro', '华为 Pura 90 Pro Max', 'vivo X500', 'OPPO Reno17', '荣耀 Magic9', 'REDMI 17C 5G',
-  'iPhone Duo（展开）', 'OPPO Find N6（展开）', 'iPad Mini', 'iPad Air', 'iPad Pro 11″', 'iPad Pro 13″',
+  'iPhone Duo（展开）', 'iPhone Duo（折叠）', 'OPPO Find N6（展开）', 'iPad Mini', 'iPad Air', 'iPad Pro 11″', 'iPad Pro 13″',
   '笔记本', '桌面 1080p', '桌面 1440p',
 ]);
 
@@ -180,20 +186,20 @@ export const deviceGroups: DeviceGroup[] = [
     approximate('realme C85', 720, 1570, 360),
     approximate('moto g power (2026)', 1080, 2388),
     approximate('TECNO SPARK 50 Pro', 720, 1576, 360),
-    iphone('iPhone Duo（外屏）', 1398, 2034),
-    iphone('iPhone Duo（展开）', 2670, 1878, duoInnerCamera),
+    iphone('iPhone Duo（展开）', 2670, 1878, { crease: softBookCrease }),
+    iphone('iPhone Duo（折叠）', 1398, 2034, { cutout: 'punch-hole', position: .9 }),
     approximate('Galaxy Z Fold8（外屏）', 1248, 1972, 416),
-    { ...approximate('Galaxy Z Fold8（展开）', 1848, 2448, 616), frame: { ...defaultPhoneFrame, position: .7 } },
+    { ...approximate('Galaxy Z Fold8（展开）', 1848, 2448, 616), frame: { ...defaultPhoneFrame, position: .7, crease: bookCrease } },
     approximate('Galaxy Z Fold8 Ultra（外屏）', 1080, 2520),
-    { ...approximate('Galaxy Z Fold8 Ultra（展开）', 2256, 2504, 752), frame: { ...defaultPhoneFrame, position: .75 } },
-    approximate('Galaxy Z Flip8（展开）', 1080, 2520, 393),
+    { ...approximate('Galaxy Z Fold8 Ultra（展开）', 2256, 2504, 752), frame: { ...defaultPhoneFrame, position: .75, crease: bookCrease } },
+    { ...approximate('Galaxy Z Flip8（展开）', 1080, 2520, 393), frame: flipFrame },
     approximate('Pixel 11 Pro Fold（外屏）', 1080, 2342),
-    { ...approximate('Pixel 11 Pro Fold（展开）', 2076, 2152, 692), frame: cornerPunchHole },
+    { ...approximate('Pixel 11 Pro Fold（展开）', 2076, 2152, 692), frame: { ...cornerPunchHole, crease: bookCrease } },
     approximate('华为 Pura X Max（外屏）', 1264, 1848, 421),
-    { ...approximate('华为 Pura X Max（展开）', 2584, 1828, 861), frame: cornerPunchHole },
+    { ...approximate('华为 Pura X Max（展开）', 2584, 1828, 861), frame: { ...cornerPunchHole, crease: bookCrease } },
     approximate('OPPO Find N6（外屏）', 1140, 2616, 396),
-    { ...approximate('OPPO Find N6（展开）', 2248, 2480, 749), frame: cornerPunchHole },
-    approximate('motorola razr 70 ultra（展开）', 1224, 2992, 408),
+    { ...approximate('OPPO Find N6（展开）', 2248, 2480, 749), frame: { ...cornerPunchHole, crease: softBookCrease } },
+    { ...approximate('motorola razr 70 ultra（展开）', 1224, 2992, 408), frame: flipFrame },
   ].map(device => ({ ...device, frame: device.frame ?? defaultPhoneFrame })) },
   { icon: 'tablet', devices: [
     ipad('iPad Mini', 1512, 2316),

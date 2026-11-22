@@ -1,3 +1,13 @@
+.browser-display-crease {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(var(--crease-direction, 90deg),
+    transparent 48.8%, rgb(218 233 255 / .028) 49.38%, rgb(236 245 255 / .105) 49.79%,
+    rgb(8 12 22 / .15) 50.25%, rgb(8 12 22 / .036) 50.78%, transparent 51.2%);
+  mask-image: linear-gradient(var(--crease-length-direction, 0deg), transparent, #000 6%, #000 94%, transparent);
+}
+.browser-display-crease[data-axis='horizontal'] { --crease-direction: 180deg; --crease-length-direction: 90deg; }
+.browser-display-crease[data-soft] { opacity: .65; }
+
 .browser-display-cutout {
   position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1;
   transform-origin: top left; container-type: size; overflow: hidden; pointer-events: none;
@@ -32,10 +42,6 @@
 .browser-display-cutout[data-shape='punch-hole'] > span::before {
   --default-width: calc(1.35 * var(--cutout-unit)); --default-height: var(--default-width);
   background: radial-gradient(circle at 53% 45%, #374760 7%, #151d2d 22%, #050609 59%);
-}
-.browser-display-cutout[data-under-display] > span::before {
-  background: radial-gradient(circle at 49% 43%, #6c819d 6%, #39465e 27%, #0b101a 66%, #090c13);
-  box-shadow: inset 0 0 0 1px #9eafc223; opacity: .64;
 }
 .browser-display-cutout[data-shape='triple-hole'] > span::before {
   --default-width: calc(6 * var(--cutout-unit)); --default-height: calc(1.4 * var(--cutout-unit));

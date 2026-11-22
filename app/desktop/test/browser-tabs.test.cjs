@@ -110,7 +110,7 @@ test('element selection resolves after the picker has been removed and a clean f
   assert.equal(frames.size, 0);
 });
 
-test('native fullscreen restores the original emulation, screen corners and cutout on Escape', async () => {
+test('native fullscreen restores emulation, corners and display overlays on Escape', async () => {
   const handlers = new Map(), views = [], events = [];
   const appContents = Object.assign(new EventEmitter(), {
     isDestroyed: () => false, send: (_channel, event) => events.push(event), getZoomFactor: () => 1,
@@ -140,8 +140,9 @@ test('native fullscreen restores the original emulation, screen corners and cuto
   const fullscreen = handlers.get('desktop:browser:fullscreen');
   const phone = { width: 390, height: 844 };
   const cutout = { shape: 'notch', edge: 'top', position: .5, geometry: { width: 150, height: 29, inset: 0 } };
+  const crease = { axis: 'horizontal' };
   const leftBounds = { x: 0, y: 35, width: 500, height: 600 };
-  const leftSurface = { bounds: leftBounds, device: phone, cutout, cornerRadius: 44 };
+  const leftSurface = { bounds: leftBounds, device: phone, cutout, crease, cornerRadius: 44 };
   const ids = ['71da4849-df76-4bd3-bd8a-faa2608bb59c', 'a6f5be72-fb41-4030-bd32-6df76e815af5'];
   ids.forEach((id, i) => {
     navigate({}, id, { kind: 'url', url: 'https://example.org/' + i });
@@ -149,11 +150,20 @@ test('native fullscreen restores the original emulation, screen corners and cuto
   });
   const left = views[0].webContents;
   const notch = /\{"shape":"notch","edge":"top","position":0\.5,"geometry":\{"width":150,"height":29,"inset":0\}\}/;
+  const horizontal = /"crease":\{"axis":"horizontal"\}/;
   assert.match(left.overlayScript, notch);
+  assert.match(left.overlayScript, horizontal);
   assert.equal(views[0].cornerRadius, 31);
-  surface({}, ids[0], { ...leftSurface, cutout: { shape: 'punch-hole', edge: 'top', position: .715, underDisplay: true } });
-  assert.match(left.overlayScript, /\{"shape":"punch-hole","edge":"top","position":0\.715,"underDisplay":true\}/);
-  surface({}, ids[0], { ...leftSurface, cutout: { ...cutout, shape: 'invalid' } });
+  surface({}, ids[0], { ...leftSurface, cutout: undefined, crease: { axis: 'vertical', soft: true } });
+  const creaseOnly = /\)\(\{"crease":\{"axis":"vertical","soft":true\}\},/;
+  assert.match(left.overlayScript, creaseOnly);
+  left.overlayScript = '';
+  left.emit('dom-ready');
+  assert.match(left.overlayScript, creaseOnly);
+  surface({}, ids[0], { ...leftSurface, crease: { axis: 'invalid' } });
+  assert.match(left.overlayScript, notch);
+  assert.doesNotMatch(left.overlayScript, horizontal);
+  surface({}, ids[0], { ...leftSurface, cutout: { ...cutout, shape: 'invalid' }, crease: undefined });
   assert.match(left.overlayScript, /\)\(null,/);
   assert.deepEqual(views[0].bounds, leftBounds);
   assert.deepEqual(views[0].device, phone);
@@ -162,6 +172,7 @@ test('native fullscreen restores the original emulation, screen corners and cuto
   left.overlayScript = '';
   left.emit('dom-ready');
   assert.match(left.overlayScript, notch);
+  assert.match(left.overlayScript, horizontal);
   assert.deepEqual(views.map(view => view.visible), [true, true]);
   assert.deepEqual(views.map(view => view.bounds.x), [0, 500]);
   views[0].webContents.emit('focus');
@@ -184,6 +195,7 @@ test('native fullscreen restores the original emulation, screen corners and cuto
   assert.deepEqual(views[0].device, phone);
   assert.equal(views[0].cornerRadius, 31);
   assert.match(left.overlayScript, notch);
+  assert.match(left.overlayScript, horizontal);
   surface({}, ids[0], null);
   assert.deepEqual(views.map(view => view.visible), [false, true]);
   await assert.rejects(async () => handlers.get('desktop:browser:capture')({}, ids[0]), /当前浏览器页/);
