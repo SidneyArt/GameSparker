@@ -21,7 +21,7 @@ import { annotationFile, annotationPrompt, useCandidateAnnotations } from './ann
 import { BlenderInputPicker } from './blender-input-picker.tsx';
 import { BlenderSaveDialog } from './blender-save-dialog.tsx';
 import type { BlenderSaveDestination } from './blender-save-dialog.tsx';
-import type { Theme } from './desktop.ts';
+import type { DesktopAgentSelection, Theme } from './desktop.ts';
 import { ComposerMenu } from './composer-menu.tsx';
 import { desktop } from './desktop.ts';
 import { QuoteChip, QuoteSelection, SentConversationQuotes } from './conversation-quotes.tsx';
@@ -89,6 +89,7 @@ interface Props {
 }
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
+type Sending = { id: string; prompt: string; editId?: string };
 export type AgentSelection = Pick<Conversation, 'runner' | 'builtinModel' | 'builtinLevel' | 'codexModel' | 'codexPreferences' | 'acpModel' | 'acpEffort' | 'permissionMode'>;
 function builtinChoices(caps: Capabilities | undefined, trial?: boolean): BuiltinModelChoice[] {
   if (!caps) return [];
@@ -102,11 +103,11 @@ function builtinChoices(caps: Capabilities | undefined, trial?: boolean): Builti
   });
 }
 const imageBackends = { codex: 'Codex Image', local: 'Stable Diffusion v1.5' };
-const speedNames: Record<string, string> = { default: '标准', fast: '快速', priority: '快速', ultrafast: '极速' };
+const speedNames: Readonly<Record<string, string>> = { default: 'Standard', fast: 'Fast', priority: 'Fast', ultrafast: 'Ultrafast' };
 const permissions = {
-  default: { label: '默认权限', icon: 'shield' },
-  'auto-review': { label: '自动审核', icon: 'shieldCheck' },
-  'full-access': { label: '完全访问', icon: 'shieldOff' },
+  default: { label: 'Ask for approval', detail: '需要授权的操作由你批准', icon: 'shield' },
+  'auto-review': { label: 'Approve for me', detail: '由 Codex 审查符合条件的批准请求', icon: 'shieldCheck' },
+  'full-access': { label: 'Full access', detail: '允许在执行主机上操作，无需逐次批准', icon: 'shieldOff' },
 } as const;
 const reasoningNames: Readonly<Record<string, string>> = {
   off: 'Off', none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra',
@@ -114,6 +115,7 @@ const reasoningNames: Readonly<Record<string, string>> = {
 function reasoningName(id: string, name?: string) {
   return Object.hasOwn(reasoningNames, id) ? reasoningNames[id] : englishLabel(name, id, 'Unavailable');
 }
+const codexReasoningName = (id: string) => id === 'low' ? 'Light' : reasoningName(id);
 function concreteEffort(id: string | null | undefined) {
   return Boolean(id && id.toLowerCase() !== 'default');
 }
@@ -141,7 +143,7 @@ function RunActivity({ run }: { run: AgentRun }) {
   const ended = running ? clock : Date.parse(run.updatedAt || run.createdAt);
   const seconds = Math.max(0, Math.floor((ended - Date.parse(run.createdAt)) / 1000));
   const elapsed = (seconds >= 60 ? Math.floor(seconds / 60) + ' 分 ' : '') + seconds % 60 + ' 秒';
-  const status = run.status === 'queued' ? '排队中' : run.status === 'running' ? run.approvals?.length ? '等待授权' : '正在处理'
+  const status = run.status === 'queued' ? '排队中' : run.status === 'running' ? run.approvals?.length ? '等待批准' : '正在处理'
     : run.status === 'cancelled' ? '已停止' : run.status === 'failed' ? '处理失败' : '本轮已完成';
   const tools = run.tools.filter(tool => tool.phase === 'started').length || run.tools.length;
   const label = <><span className="agent-activity-dot" data-running={running} /><strong>{status}</strong><small>{elapsed}</small></>;
@@ -172,7 +174,7 @@ function RunApproval({ approval, path }: { approval: AgentApproval; path: string
     {error && <p className="error" role="alert">{error}</p>}
     <div className="row">
       <button type="button" disabled={busy} onClick={() => void respond(false)}>拒绝</button>
-      <button type="button" className="primary" disabled={busy} onClick={() => void respond(true)}>允许</button>
+      <button type="button" className="primary" disabled={busy} onClick={() => void respond(true)}>批准一次</button>
     </div>
   </section>;
 }
@@ -226,6 +228,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [loading, setLoading] = useState(Boolean(conversation));
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState<Sending>();
+  const submitting = useRef(false);
+  const pendingMessage = sending && !sending.editId ? sending : undefined;
   const [error, setError] = useState('');
   const [jumpVisible, setJumpVisible] = useState(false);
   const [imagePreview, setImagePreview] = useState<CandidatePreview>();
@@ -316,7 +321,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const codexModels = caps?.codex.models ?? [];
   const codexChoice = codexModels.find(model => model.id === selectedCodexId);
   const codexEfforts = (codexChoice?.efforts ?? []).filter(concreteEffort);
-  const codexTiers = [{ id: 'default', name: '标准' }, ...(codexChoice?.serviceTiers ?? []).filter(tier => tier.id !== 'default')];
+  const codexTiers = [{ id: 'default', name: speedNames.default }, ...(codexChoice?.serviceTiers ?? []).filter(tier => tier.id !== 'default')];
   const effort = (concreteEffort(codexPreferences?.effort) ? codexPreferences?.effort : null) ?? preferredEffort(codexEfforts, codexChoice?.defaultEffort);
   const speed = codexPreferences?.serviceTier || codexTiers.find(tier => tier.id === codexChoice?.defaultServiceTier)?.id || 'default';
   const external = isAcpRunner(runner) ? caps?.acp?.[runner] : undefined;
@@ -499,7 +504,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }
   useEffect(() => {
     if (busy || !writable || !conversation || conversation.archived) return;
-    const timer = setTimeout(() => { void saveDraft().catch(cause => setError(describeError(cause))); }, 350);
+    const timer = setTimeout(() => {
+      if (!submitting.current) void saveDraft().catch(cause => setError(describeError(cause)));
+    }, 350);
     return () => clearTimeout(timer);
   }, [conversation?.id, conversation?.archived, draft, endpoint, writable, busy]);
 
@@ -552,52 +559,79 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     applyAgent(updated);
     return updated;
   }
+  function startSending(message: Sending) {
+    submitting.current = true;
+    setSending(message); setBusy(true); setError('');
+  }
+  function finishSending() {
+    submitting.current = false;
+    setSending(undefined); setBusy(false);
+  }
+  async function submitTurn(id: string, agent: DesktopAgentSelection, prepareRequest: (signal: AbortSignal) => Promise<{
+    path: string; body: Record<string, unknown>;
+  }>) {
+    const preparation = new AbortController();
+    let connection: Promise<string> | undefined;
+    try {
+      connection = localAgent?.prepare(project.id, id, agent);
+      const [{ path, body }, desktopKey] = await Promise.all([prepareRequest(preparation.signal), connection]);
+      try {
+        return await api<AgentRun>(path, json('POST', { ...body, desktopKey }));
+      } catch (cause) {
+        if (cause instanceof TypeError || cause instanceof Error && Number(cause.cause) >= 500) {
+          const accepted = await api<AgentRun>(`${endpoint}/runs/${id}`, { signal: AbortSignal.timeout(5000) }).catch(() => undefined);
+          if (accepted?.id === id) return accepted;
+        }
+        throw cause;
+      }
+    } catch (cause) {
+      preparation.abort();
+      void connection?.then(() => localAgent?.release(id)).catch(() => {});
+      throw cause;
+    }
+  }
   async function send() {
     const prompt = outgoingPrompt;
-    if (!prompt || editing || disabled || activeId || missingReference || tooManyReferences || sendRuntimeBlocked
+    if (submitting.current || !prompt || editing || disabled || activeId || missingReference || tooManyReferences || sendRuntimeBlocked
       || (imageTask && imageCapability?.available === false)) return;
-    setBusy(true); setError('');
     const id = operationId();
-    let desktopKey: string | undefined;
+    const browserKey = onBrowserRun && !imageTask ? operationId() : undefined;
+    startSending({ id, prompt });
+    jumpToLatest();
     try {
-      await draftWrites.current.catch(() => {});
-      await syncAssets?.();
-      desktopKey = await localAgent?.prepare(project.id, id, { runner, permissionMode: imageTask ? 'default' : permissionMode, image: imageTask?.backend });
-      const files = await Promise.all(outgoingAttachments.map(encodeAttachment));
-      const current = await conversationForRun();
-      const markdownSelection = markdownQuote && {
-        assetId: markdownQuote.assetId, versionId: markdownQuote.versionId, text: markdownQuote.text,
-        startLine: markdownQuote.startLine, endLine: markdownQuote.endLine, truncated: markdownQuote.truncated,
-      };
-      const browserKey = onBrowserRun && !imageTask ? operationId() : undefined;
-      const run = await api<AgentRun>(`${endpoint}/conversations/${current.id}/runs`, json('POST', {
-        id, prompt, imageTask: imageTask ?? undefined, browserKey, desktopKey,
-        references: outgoingRefs.map(({ assetId, versionId }) => ({ assetId, versionId })),
-        attachments: files.length ? files : undefined,
-        candidateReference: outgoingCandidate && { runId: outgoingCandidate.runId, outputId: outgoingCandidate.outputId, annotations: outgoingCandidate.annotations },
-        conversationQuotes: quotes.length ? quotes.map(({ id: _id, ...quote }) => quote) : undefined,
-        markdownSelection,
-      }));
+      const run = await submitTurn(id, { runner, permissionMode: imageTask ? 'default' : permissionMode, image: imageTask?.backend }, async signal => {
+        const [files] = await Promise.all([Promise.all(outgoingAttachments.map(encodeAttachment)), syncAssets?.(), draftWrites.current.catch(() => {})]);
+        signal.throwIfAborted();
+        const current = await conversationForRun();
+        const markdownSelection = markdownQuote && {
+          assetId: markdownQuote.assetId, versionId: markdownQuote.versionId, text: markdownQuote.text,
+          startLine: markdownQuote.startLine, endLine: markdownQuote.endLine, truncated: markdownQuote.truncated,
+        };
+        return { path: `${endpoint}/conversations/${current.id}/runs`, body: {
+          id, prompt, imageTask: imageTask ?? undefined, browserKey,
+          references: outgoingRefs.map(({ assetId, versionId }) => ({ assetId, versionId })),
+          attachments: files.length ? files : undefined,
+          candidateReference: outgoingCandidate && { runId: outgoingCandidate.runId, outputId: outgoingCandidate.outputId, annotations: outgoingCandidate.annotations },
+          conversationQuotes: quotes.length ? quotes.map(({ id: _id, ...quote }) => quote) : undefined,
+          markdownSelection,
+        } };
+      });
+      setRuns(previous => previous.some(item => item.id === run.id) ? previous : [...previous, run]);
       if (browserKey) onBrowserRun?.(run, browserKey);
       savedDraft.current = '';
-      setDraft('');
-      setImageTask(null);
+      setDraft(current => current === draft ? '' : current);
+      setImageTask(current => current === imageTask ? null : current);
       setQuotes([]);
-      if (files.length) {
-        const sent = new Set(files.map(file => file.id));
+      if (outgoingAttachments.length) {
+        const sent = new Set(outgoingAttachments.map(file => file.id));
         setAttachments(previous => previous.filter(file => !sent.has(file.id)));
       }
       if (outgoingCandidate) setCandidateDraft(current => current === outgoingCandidate ? undefined : current);
       if (markdownQuote) onRemoveMarkdownQuote(markdownQuote);
-      cancelRunJump();
-      atLatest.current = true; setJumpVisible(false);
-      setRuns(previous => previous.some(item => item.id === run.id) ? previous : [...previous, run]);
       void refreshConversations();
     } catch (cause) {
-      if (desktopKey) void localAgent?.release(id).catch(() => {});
-      setDraft(draft); setImageTask(imageTask); setError(describeError(cause));
-    }
-    finally { setBusy(false); }
+      setError('发送失败。' + describeError(cause));
+    } finally { finishSending(); }
   }
 
   function addQuote(quote: ConversationQuote) {
@@ -742,21 +776,21 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }
 
   async function resendEdit() {
-    if (!editing || !conversation || disabled || activeId || editRuntimeBlocked
+    if (submitting.current || !editing || !conversation || disabled || activeId || editRuntimeBlocked
       || latestRun?.id !== editing.runId || latestRun.conversationId !== conversation.id) return;
     const prompt = editing.prompt.trim();
     if (!prompt) return;
     const { runId } = editing;
     const id = editing.requestId ?? operationId();
     const browserKey = onBrowserRun && !latestRun.imageTask ? editing.browserKey ?? operationId() : undefined;
+    startSending({ id, prompt, editId: runId });
     setEditing({ ...editing, requestId: id, browserKey, error: undefined });
-    setBusy(true); setError('');
-    let desktopKey: string | undefined;
     try {
-      await syncAssets?.();
-      desktopKey = await localAgent?.prepare(project.id, id, { runner: latestRun.runner, image: latestRun.imageTask?.backend,
-        permissionMode: latestRun.imageTask || latestRun.runner !== runner ? 'default' : permissionMode });
-      const next = await api<AgentRun>(`${endpoint}/conversations/${conversation.id}/runs/${runId}/edit`, json('POST', { id, prompt, browserKey, desktopKey }));
+      const next = await submitTurn(id, { runner: latestRun.runner, image: latestRun.imageTask?.backend,
+        permissionMode: latestRun.imageTask || latestRun.runner !== runner ? 'default' : permissionMode }, async () => {
+        await syncAssets?.();
+        return { path: `${endpoint}/conversations/${conversation.id}/runs/${runId}/edit`, body: { id, prompt, browserKey } };
+      });
       if (browserKey) onBrowserRun?.(next, browserKey);
       cancelRunJump();
       atLatest.current = true; setJumpVisible(false);
@@ -764,9 +798,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       setEditing(undefined);
       void refreshConversations();
     } catch (cause) {
-      if (desktopKey) void localAgent?.release(id).catch(() => {});
       setEditing(current => current?.runId === runId ? { ...current, error: describeError(cause) } : current);
-    } finally { setBusy(false); }
+    } finally { finishSending(); }
   }
 
   const canAnnotate = writable && !conversation?.archived;
@@ -896,7 +929,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }}>
     <div className="agent-panel-body">
     <div className="agent-conversation" data-message-rail={runs.length > 0 || undefined}>
-      <div className="agent-welcome" aria-hidden="true" data-empty={!loading && runs.length === 0}><Brand name /></div>
+      <div className="agent-welcome" aria-hidden="true" data-empty={!loading && !pendingMessage && runs.length === 0}><Brand name /></div>
       <div className="messages" ref={messages} aria-label="会话消息" onScroll={event => updateScrollPosition(event.currentTarget)}>
       <div ref={messageRows}>
       {loading && <small className="agent-loading" role="status">正在读取会话…</small>}
@@ -914,6 +947,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
             {(editing.error || editRuntimeBlocked) && <p className="error" role="alert">
               {editing.error || capabilitiesError || editingRuntime?.detail || '正在检测该主机的 Agent…'}
             </p>}
+            {sending?.editId === run.id && <small className="agent-send-status" role="status">正在发送…</small>}
             <div className="row agent-edit-actions">
               <button type="button" disabled={busy} onClick={cancelEdit}>取消</button>
               <button type="submit" className="primary" disabled={disabled || editRuntimeBlocked || !editing.prompt.trim()}>重新发送</button>
@@ -973,6 +1007,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           </div>}
         </div>
       </article>)}
+      {pendingMessage && <article className="run" data-pending-send={pendingMessage.id}>
+        <div className="agent-user-turn">
+          <div className="user-message"><p>{pendingMessage.prompt}</p></div>
+          <small className="agent-send-status" role="status">正在发送…</small>
+        </div>
+      </article>}
       </div>
       </div>
       {runs.length > 0 && <AgentMessageRail key={conversation?.id} runs={runs} scroll={messages} jump={jumpToRun} />}
@@ -980,7 +1020,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       {jumpVisible && <button className="agent-jump-latest outline-control" onClick={jumpToLatest}><Icon name="down" />跳到最新</button>}
     </div>
     {showComposer ? <div className="composer">
-      {!runs.length && !imageTask && project.role === 'owner' && <>
+      {!runs.length && !pendingMessage && !imageTask && project.role === 'owner' && <>
         <div className="composer-intro"><span className="intro-symbol"><Icon name="spark" /></span><div>
           <strong>{referenceCount ? '想怎么处理这些素材？' : '开始对话'}</strong>
           <p>{referenceCount ? '写下你的需求，或试试快捷建议。' : '拖入素材，或粘贴图片和文件。'}</p>
@@ -1050,7 +1090,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div>}
       </div>}
       <textarea ref={composerInput} aria-label="Agent 需求" placeholder={conversation?.archived ? '已归档的会话' : imageTask?.mode === 'generate'
-        ? '例如 黄铜提灯，青绿色灯芯，复古像素风' : referenceCount ? '描述想做的修改…' : '描述需求，或拖入、粘贴文件…'} disabled={disabled} maxLength={8000} value={draft} onChange={event => setDraft(event.target.value)}
+        ? '例如 黄铜提灯，青绿色灯芯，复古像素风' : referenceCount ? '描述想做的修改…' : '描述需求，或拖入、粘贴文件…'} disabled={disabled} maxLength={8000} value={pendingMessage ? '' : draft} onChange={event => setDraft(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
       <div className="composer-actions">
         {imageTask?.mode !== 'generate' && <ComposerMenu label="添加素材或模板" icon="plus" disabled={disabled} items={[
@@ -1076,8 +1116,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
               onPick={(provider, model) => void switchRunner(provider, model)} />
             {runner === 'codex' ? <>
               {(codexEfforts.length > 0 || effort) && <ComposerMenu label="推理强度" icon="layers" compact value={effort ?? ''} disabled={selectionDisabled || !codexEfforts.length} items={[
-                ...(effort && !codexEfforts.includes(effort) ? [{ value: effort, label: reasoningName(effort), detail: 'Unavailable', disabled: true }] : []),
-                ...codexEfforts.map(option => ({ value: option, label: reasoningName(option) })),
+                ...(effort && !codexEfforts.includes(effort) ? [{ value: effort, label: codexReasoningName(effort), detail: '当前不可用', disabled: true }] : []),
+                ...codexEfforts.map(option => ({ value: option, label: codexReasoningName(option) })),
               ]} onPick={option => void switchRunner('codex', { codexPreferences: { effort: option, serviceTier: speed } })} />}
               <ComposerMenu label="速度" icon="bolt" compact value={speed} disabled={selectionDisabled || !codexChoice} items={[
                 ...(!codexTiers.some(tier => tier.id === speed) ? [{ value: speed, label: speedNames[speed] ?? speed, detail: '当前不可用', disabled: true }] : []),
