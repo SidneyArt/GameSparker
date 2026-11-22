@@ -76,9 +76,9 @@ function ModelCanvas({ version, versioned = true, theme, ready, pick, center, me
   useEffect(() => {
     const request = new AbortController();
     let scene: ModelScene | undefined;
-    void loadModel(version, request.signal).then(({ object, clips }) => {
+    void loadModel(version, request.signal).then(model => {
       if (request.signal.aborted || !canvas.current) return;
-      scene = new ModelScene(canvas.current, object, clips, !version.mime.includes('gltf'), currentTheme.current);
+      scene = new ModelScene(canvas.current, model, currentTheme.current);
       scene.onBreakdownChange = setVisiblePasses;
       ready(scene);
       setStatus('ready');

@@ -110,6 +110,42 @@ try {
     return window.testCube.direction();
   });
   assert(distance(reduced, [0, 0, 1]) < .001, 'reduced-motion mode applies the view immediately');
+
+  for (const side of ['top', 'bottom']) {
+    await cube.locator(`[data-face="right-${side}-front"]`).dispatchEvent('keydown', { key: 'Enter' });
+    const { overlap, clearRim } = await cube.evaluate(svg => {
+      const rim = [...svg.querySelectorAll('.model-ring-rim')].find(rim => rim.getBoundingClientRect().width);
+      const faces = [...svg.querySelectorAll('.model-cube-face')].filter(face => face.getBoundingClientRect().width);
+      const screen = svg.getScreenCTM();
+      let overlap, clearRim;
+      for (let i = 0; i < 120; i++) {
+        const angle = i * Math.PI / 60;
+        const point = new DOMPoint(Math.cos(angle) * rim.rx.baseVal.value,
+          rim.cy.baseVal.value + Math.sin(angle) * rim.ry.baseVal.value);
+        const { x, y } = point.matrixTransform(screen);
+        const target = document.elementFromPoint(x, y);
+        const onFace = faces.some(face => face.isPointInFill(point));
+        const sample = { x, y, ring: Boolean(target?.closest('.model-ring')), cube: Boolean(target?.closest('.model-cube-target')) };
+        if (onFace) overlap ??= sample;
+        else if (sample.ring) clearRim ??= sample;
+      }
+      return { overlap, clearRim };
+    });
+    assert(overlap && clearRim, `the ${side} view has overlapping and unobstructed portions of the ring`);
+    assert(side === 'bottom' ? overlap.ring : overlap.cube, `the nearer surface receives hits when viewed from the ${side}`);
+    const point = side === 'bottom' ? overlap : clearRim;
+    const before = await cubeDirection();
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down();
+    await page.mouse.move(point.x - 36, point.y + 36, { steps: 3 });
+    await page.mouse.up();
+    const rotated = await cubeDirection();
+    assert(distance(before, rotated) > .3, `the ring turns when dragged from the ${side}`);
+    assert(Math.abs(before[1] - rotated[1]) < .001, 'dragging the ring preserves the camera elevation');
+    await page.mouse.move(point.x - 55, point.y + 45);
+    assert(distance(await cubeDirection(), rotated) < .001, 'releasing the ring ends the drag');
+  }
+
   await page.evaluate(() => window.testCube.disconnect());
   await checkMeasurement(page);
   assert.deepEqual(errors, []);

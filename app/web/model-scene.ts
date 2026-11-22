@@ -37,7 +37,42 @@ export const breakdownTilt = 12;
 export function channelBoundary(index: number, count: number) { return (index + 1) / (count + 1); }
 type DetailNormal = { base: THREE.Texture | null; detail: ImageBitmap; strength: number };
 
-export async function loadModel(version: Pick<Version, 'fileUrl' | 'mime'>, signal: AbortSignal) {
+type LoadedModel = {
+  object: THREE.Object3D;
+  clips: THREE.AnimationClip[];
+  flipTextures: boolean;
+  blenderFbx?: boolean;
+};
+
+function isBlenderFbx(buffer: ArrayBuffer) {
+  const header = new TextDecoder('latin1').decode(buffer.slice(0, 4096));
+  // Binary FBX stores the Creator node name, a string type and a four-byte string length before the value.
+  return header.startsWith('Kaydara FBX Binary  \x00\x1a\x00')
+    && /\x07CreatorS[\s\S]{4}Blender \(stable FBX IO\) - /.test(header);
+}
+
+export function previewPhongMaterial(phong: THREE.MeshPhongMaterial, blenderFbx = false) {
+  const surface = new THREE.MeshPhysicalMaterial();
+  THREE.Material.prototype.copy.call(surface, phong);
+  surface.color.copy(phong.color);
+  surface.emissive.copy(phong.emissive);
+  surface.normalScale.copy(phong.normalScale);
+  Object.assign(surface, { map: phong.map, emissiveMap: phong.emissiveMap, emissiveIntensity: phong.emissiveIntensity,
+    normalMap: phong.normalMap, bumpMap: phong.bumpMap, bumpScale: phong.bumpScale, alphaMap: phong.alphaMap,
+    aoMap: phong.aoMap, aoMapIntensity: phong.aoMapIntensity });
+  if (blenderFbx) {
+    // Blender stores linear colors. FBXLoader has already converted them as if they were sRGB.
+    surface.color.convertLinearToSRGB();
+    surface.emissive.convertLinearToSRGB();
+    // Blender writes shininess as ((1 - roughness) * 10) squared.
+    surface.roughness = 1 - Math.sqrt(THREE.MathUtils.clamp(phong.shininess, 0, 100)) / 10;
+  } else {
+    surface.roughness = Math.sqrt(2 / (phong.shininess + 2));
+  }
+  return surface;
+}
+
+export async function loadModel(version: Pick<Version, 'fileUrl' | 'mime'>, signal: AbortSignal): Promise<LoadedModel> {
   const response = await fetch(version.fileUrl, { signal });
   if (!response.ok) throw new Error('无法读取 3D 模型文件。');
   const buffer = await response.arrayBuffer();
@@ -53,19 +88,19 @@ export async function loadModel(version: Pick<Version, 'fileUrl' | 'mime'>, sign
       const draco = new DRACOLoader().setWorkerLimit(2);
       try {
         const gltf = await new GLTFLoader(manager).setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder).parseAsync(buffer, '');
-        return { object: gltf.scene, clips: gltf.animations };
+        return { object: gltf.scene, clips: gltf.animations, flipTextures: false };
       } finally { draco.dispose(); }
     }
     case 'model/fbx': {
       const object = new FBXLoader(manager).parse(buffer, '');
-      return { object, clips: object.animations };
+      return { object, clips: object.animations, flipTextures: true, blenderFbx: isBlenderFbx(buffer) };
     }
     case 'model/obj':
-      return { object: new OBJLoader(manager).parse(new TextDecoder().decode(buffer)), clips: [] };
+      return { object: new OBJLoader(manager).parse(new TextDecoder().decode(buffer)), clips: [], flipTextures: true };
     case 'model/stl': {
       const geometry = new STLLoader(manager).parse(buffer);
       const object = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0xadb9ca, vertexColors: Boolean(geometry.getAttribute('color')) }));
-      return { object, clips: [] };
+      return { object, clips: [], flipTextures: true };
     }
     default: throw new Error('此模型格式暂无法预览。');
   }
@@ -184,7 +219,8 @@ export class ModelScene {
   onBreakdownChange?: (passes: ModelPass[]) => void;
   selectedSurface?: Surface;
 
-  constructor(canvas: HTMLCanvasElement, object: THREE.Object3D, clips: THREE.AnimationClip[], flipTextures: boolean, theme: Theme = 'dark') {
+  constructor(canvas: HTMLCanvasElement, model: LoadedModel, theme: Theme = 'dark') {
+    const { object, clips, flipTextures, blenderFbx } = model;
     this.object = object;
     this.clips = clips;
     this.flipTextures = flipTextures;
@@ -243,18 +279,13 @@ export class ModelScene {
       if (standard.isMeshPhysicalMaterial || (!standard.isMeshStandardMaterial && !phong.isMeshPhongMaterial)) return material;
       const saved = converted.get(material);
       if (saved) return saved;
-      const surface = new THREE.MeshPhysicalMaterial();
+      let surface: Surface;
       if (standard.isMeshStandardMaterial) {
+        surface = new THREE.MeshPhysicalMaterial();
         THREE.MeshStandardMaterial.prototype.copy.call(surface, standard);
         surface.defines = { STANDARD: '', PHYSICAL: '' };
       } else {
-        THREE.Material.prototype.copy.call(surface, phong);
-        surface.color.copy(phong.color);
-        surface.emissive.copy(phong.emissive);
-        surface.normalScale.copy(phong.normalScale);
-        Object.assign(surface, { map: phong.map, emissiveMap: phong.emissiveMap, emissiveIntensity: phong.emissiveIntensity,
-          normalMap: phong.normalMap, bumpMap: phong.bumpMap, bumpScale: phong.bumpScale, alphaMap: phong.alphaMap,
-          aoMap: phong.aoMap, aoMapIntensity: phong.aoMapIntensity, roughness: Math.sqrt(2 / (phong.shininess + 2)) });
+        surface = previewPhongMaterial(phong, blenderFbx);
       }
       converted.set(material, surface);
       material.dispose();
@@ -1158,14 +1189,14 @@ export class ModelScene {
 }
 
 export async function renderModelPictures(version: Pick<Version, 'fileUrl' | 'mime'>) {
-  const { object, clips } = await loadModel(version, AbortSignal.timeout(30_000));
+  const model = await loadModel(version, AbortSignal.timeout(30_000));
   const canvas = document.createElement('canvas');
   canvas.className = 'model-catalog-canvas';
   canvas.setAttribute('aria-hidden', 'true');
   document.body.append(canvas);
   let scene: ModelScene | undefined;
   try {
-    scene = new ModelScene(canvas, object, clips, !version.mime.includes('gltf'));
+    scene = new ModelScene(canvas, model);
     return scene.catalogPictures();
   } finally {
     scene?.dispose();

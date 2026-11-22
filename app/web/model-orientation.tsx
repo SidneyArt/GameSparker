@@ -54,6 +54,13 @@ const bearings = ['N', 'E', 'S', 'W'].map((label, index) => ({
   label, point: new Vector3(Math.sin(index * Math.PI / 2) * 42, -ringHeight, -Math.cos(index * Math.PI / 2) * 42),
 }));
 
+function CompassArt() {
+  return <g>
+    <ellipse rx={ringRadius} className="model-ring-rim" />
+    {bearings.map(({ label }) => <text className="model-ring-label" key={label} textAnchor="middle" dy=".32em">{label}</text>)}
+  </g>;
+}
+
 export function ModelOrientation({ scene, stopRotation, resetCamera }: {
   scene: ModelScene; stopRotation(): void; resetCamera(): void;
 }) {
@@ -63,7 +70,9 @@ export function ModelOrientation({ scene, stopRotation, resetCamera }: {
   const { controls } = scene;
   useLayoutEffect(() => {
     const drawing = svg.current!;
-    const [ring, faceLayer, handleLayer] = drawing.children;
+    const [rearRing, faceLayer, handleLayer, frontRing] = drawing.children;
+    const ellipses = drawing.querySelectorAll('.model-ring ellipse');
+    const labels = [rearRing.querySelectorAll('text'), frontRing.querySelectorAll('text')];
     let previousPolar: number, previousYaw: number;
     function project() {
       const phi = controls.getPolarAngle();
@@ -77,16 +86,25 @@ export function ModelOrientation({ scene, stopRotation, resetCamera }: {
       const visible = (normal: Vector3) => normal.dot(toward) > .005;
       const points = (vertices: Vector3[]) => vertices.map(point => point.dot(right) + ',' + point.dot(down)).join(' ');
 
-      const centerY = -ringHeight * down.y;
-      for (const ellipse of ring.querySelectorAll('ellipse')) {
-        ellipse.setAttribute('cy', String(centerY));
-        ellipse.setAttribute('ry', String(Math.max(1, ringRadius * Math.abs(toward.y))));
+      // The ring lies below the entire cube, so its projection occludes the cube when viewed from below.
+      const ringInFront = toward.y < 0;
+      rearRing.firstElementChild!.setAttribute('display', ringInFront ? 'none' : 'inline');
+      frontRing.setAttribute('display', ringInFront ? 'inline' : 'none');
+      const centerY = String(-ringHeight * down.y);
+      const radiusY = String(Math.max(1, ringRadius * Math.abs(toward.y)));
+      for (const ellipse of ellipses) {
+        ellipse.setAttribute('cy', centerY);
+        ellipse.setAttribute('ry', radiusY);
       }
       bearings.forEach(({ point }, index) => {
-        const label = ring.querySelectorAll('text')[index];
-        label.setAttribute('x', String(point.dot(right)));
-        label.setAttribute('y', String(point.dot(down)));
-        label.setAttribute('display', Math.abs(toward.y) < .15 && point.dot(toward) < 0 ? 'none' : 'inline');
+        const x = String(point.dot(right));
+        const y = String(point.dot(down));
+        const display = Math.abs(toward.y) < .15 && point.dot(toward) < 0 ? 'none' : 'inline';
+        for (const ringLabels of labels) {
+          ringLabels[index].setAttribute('x', x);
+          ringLabels[index].setAttribute('y', y);
+          ringLabels[index].setAttribute('display', display);
+        }
       });
       faces.forEach((face, index) => {
         const group = faceLayer.children[index];
@@ -172,9 +190,9 @@ export function ModelOrientation({ scene, stopRotation, resetCamera }: {
       gesture.current = null;
     }} onPointerCancel={() => { gesture.current = null; }} onLostPointerCapture={() => { gesture.current = null; }}>
       <g className="model-ring" aria-hidden="true">
-        <ellipse rx={ringRadius} className="model-ring-rim" />
+        <CompassArt />
+        {/* Keep the wider hit area behind the cube so visible cube targets still receive clicks. */}
         <ellipse rx={ringRadius} className="model-ring-hit" />
-        {bearings.map(({ label }) => <text className="model-ring-label" key={label} textAnchor="middle" dy=".32em">{label}</text>)}
       </g>
       <g>{faces.map(face => <g className="model-cube-target" key={face.name} role="button" tabIndex={0}
         data-face={face.name} aria-label={face.label + '视图'} {...targetEvents(face.normal)}>
@@ -190,6 +208,7 @@ export function ModelOrientation({ scene, stopRotation, resetCamera }: {
         </g>)}
         <text className="model-cube-hint" aria-hidden="true" textAnchor="middle" y="62">{handle.label}</text>
       </g>)}</g>
+      <g className="model-ring model-ring-front" display="none" aria-hidden="true"><CompassArt /></g>
     </svg>
   </div>;
 }

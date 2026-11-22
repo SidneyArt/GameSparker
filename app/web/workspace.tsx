@@ -167,6 +167,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [directoryWidth, setDirectoryWidth] = useState(() => loadWidth('directory'));
   const [detailWidth, setDetailWidth] = useState(() => loadWidth('details'));
   const [pane, setPane] = useState<'projects' | 'tags' | null>(null);
+  const workspaceDialog = useRef<HTMLDialogElement>(null);
   const [versionFolderDialog, setVersionFolderDialog] = useState<{ folder: string | null; connect?: boolean }>();
   const [assetMenu, setAssetMenu] = useState<AssetMenuRequest>();
   const [formText, setFormText] = useState('');
@@ -258,6 +259,13 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     },
   } : undefined;
   const editable = project.role === 'owner' && !readOnly;
+  const dialogPane = pane === 'projects' || editable ? pane : null;
+  useLayoutEffect(() => {
+    const dialog = workspaceDialog.current;
+    if (!dialogPane || !dialog || dialog.open) return;
+    dialog.showModal();
+    dialog.querySelector('input')?.focus({ preventScroll: true });
+  }, [dialogPane]);
   const remoteProject = project.location?.host.kind === 'ssh' || connection.source === 'ssh';
   const localProject = project.location?.host.kind === 'local';
   const localLibrary = useMemo(() => localProject ? localProjectLibrary(project.id, desktop?.projectDirectories) : undefined, [project.id, localProject]);
@@ -740,6 +748,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setAssetLocation({ id: asset.id });
   }
   function newDialog(next: typeof pane) { setFormText(''); setFormAux(''); setPane(next); }
+  function closeDialog() {
+    workspaceDialog.current?.close();
+    setPane(null);
+  }
   function navigate(next: 'assets' | 'versions') {
     if (isLibrary && assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
     activate(next); if (next === 'assets') setLarge(false); setDetailsDrawer(false);
@@ -784,7 +796,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     if (!editable) return;
     await perform(async () => {
       if (pane === 'tags') await api(prefix + '/tags', json('POST', { name: formText, group: formAux || '用途' }));
-      setPane(null); await refresh();
+      closeDialog(); await refresh();
     });
   }
   function locate(id: string) { setTab('comments'); showDetails(); setHighlight(id); setTimeout(() => commentRow.current?.scrollIntoView({ block: 'nearest' }), 0); }
@@ -809,8 +821,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         event.preventDefault(); searchInput.current?.focus();
       }
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector(':popover-open, dialog[open]')) return;
-      if (pane) setPane(null);
-      else if (detailCompact && detailsDrawer) setDetailsDrawer(false);
+      if (detailCompact && detailsDrawer) setDetailsDrawer(false);
       else if (large && assetVisible && panes.focus === assetSide) closePreview();
     }
     window.addEventListener('keydown', shortcuts);
@@ -985,7 +996,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         </ToolPopover>
         <button className="plain-icon" aria-label="应用设置" title="应用设置" aria-haspopup="dialog" onClick={appSettings}><Icon name="settings" /></button>
         {manageHosts && <button className="plain-icon" aria-label="主机管理" title="主机管理" aria-haspopup="dialog" onClick={manageHosts}><Icon name="hosts" /></button>}
-        <button className="account-avatar" aria-label="当前工程" title="当前工程" onClick={() => newDialog('projects')}>{trial ? '访' : '我'}</button>
+        <button className="account-avatar" aria-label="当前工程" title="当前工程" aria-haspopup="dialog"
+          onClick={() => newDialog('projects')}>{trial ? '访' : '我'}</button>
       </div>
     </aside>
     {sides.map(side => panes[side].ids.length > 0 && <WorkspaceTabs key={side} layout={panes} side={side} compact={compact} online={online}
@@ -1324,22 +1336,26 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     <input ref={element => { folderInput.current = element; element?.setAttribute('webkitdirectory', ''); }}
       type="file" aria-label="选择素材文件夹" hidden multiple onChange={event => { void importAssets(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
     <input ref={versionInput} type="file" accept={mediaAccept} hidden onChange={event => { if (asset) void importAssets(Array.from(event.target.files ?? []), { assetId: asset.id, versionId: asset.latest.id }); event.target.value = ''; }} />
-    {pane && (pane === 'projects' || editable) && <div className="modal-backdrop" onClick={event => { if (event.currentTarget === event.target) setPane(null); }}>
-      <section className={pane === 'projects' ? 'modal project-members-modal' : 'modal'} role="dialog" aria-modal="true" aria-labelledby="modal-title">
-        <header className="section-heading"><h3 id="modal-title">{{ projects: '项目', tags: '新建标签' }[pane]}</h3><button aria-label="关闭" onClick={() => setPane(null)}>×</button></header>
-        {pane === 'projects' ? <>
-          <ProjectPicker {...picker} choose={id => { setPane(null); choose(id); }}
-            configureProject={configureProject ? item => { setPane(null); configureProject(item); } : undefined}
-            changeProjectIcon={changeProjectIcon ? item => { setPane(null); changeProjectIcon(item); } : undefined} />
-          {canCreate && <button className="primary" onClick={() => { setPane(null); createOnFilteredHost(); }}>新建工程</button>}
-          {error && <p className="error" role="alert">{error}</p>}
-        </> : <form onSubmit={event => { event.preventDefault(); void saveDialog(); }}>
-          <label className="field">标签名称<input value={formText} onChange={event => setFormText(event.target.value)} required /></label>
-          {pane === 'tags' && <label className="field">分组<input placeholder="用途" value={formAux} onChange={event => setFormAux(event.target.value)} /></label>}
-          {error && <p className="error" role="alert">{error}</p>}
-          <button className="primary" disabled={busy}>确认</button>
-        </form>}
-      </section>
-    </div>}
+    {dialogPane && <dialog ref={workspaceDialog} className={dialogPane === 'projects' ? 'modal project-members-modal' : 'modal'}
+      aria-labelledby="modal-title" onClose={() => setPane(null)} onClick={event => {
+        if (event.currentTarget !== event.target) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeDialog();
+      }}>
+      <header className="section-heading"><h3 id="modal-title">{{ projects: '项目', tags: '新建标签' }[dialogPane]}</h3>
+        <button type="button" aria-label="关闭" onClick={closeDialog}>×</button></header>
+      {dialogPane === 'projects' ? <>
+        <ProjectPicker {...picker} choose={id => { closeDialog(); choose(id); }}
+          configureProject={configureProject ? item => { closeDialog(); configureProject(item); } : undefined}
+          changeProjectIcon={changeProjectIcon ? item => { closeDialog(); changeProjectIcon(item); } : undefined} />
+        {canCreate && <button className="primary" onClick={() => { closeDialog(); createOnFilteredHost(); }}>新建工程</button>}
+        {error && <p className="error" role="alert">{error}</p>}
+      </> : <form onSubmit={event => { event.preventDefault(); void saveDialog(); }}>
+        <label className="field">标签名称<input value={formText} onChange={event => setFormText(event.target.value)} required /></label>
+        <label className="field">分组<input placeholder="用途" value={formAux} onChange={event => setFormAux(event.target.value)} /></label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="primary" disabled={busy}>确认</button>
+      </form>}
+    </dialog>}
   </div>;
 }

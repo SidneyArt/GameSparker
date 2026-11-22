@@ -139,7 +139,7 @@
 .project-context-menu > :focus-visible { outline-offset: -2px; }
 .project-picker-empty { color: var(--muted); padding: 12px 8px; text-align: center; }
 .project-picker-footer { margin-top: 7px; padding-top: 5px; border-top: 1px solid var(--line); }
-.workspace .project-members-modal { width: min(460px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
+.workspace .project-members-modal { width: min(460px, calc(100% - 24px)); }
 .project-members-modal .project-picker-content { margin-block: 10px; }
 .project-members-modal > .row { margin-bottom: 5px; }
 .project-tile[data-outside-filter='true'] { margin-bottom: 4px; outline: 1px dashed var(--line); outline-offset: 2px; }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import pg from 'pg';
+import { Mesh, MeshPhongMaterial } from 'three';
 import { AgentWorker, getRun } from '../server/agent.ts';
 import { openDatabase } from '../server/database.ts';
 import { FileObjects } from '../server/files.ts';
@@ -15,6 +16,7 @@ import { AgentSettings } from '../server/agent-settings.ts';
 import { decodeBlenderResult, listBlenderInputs, probeBlender, runBlender } from '../server/blender.ts';
 import { inspectMedia, modelSceneTerms } from '../server/media.ts';
 import { readConfig } from '../server/config.ts';
+import { loadModel, previewPhongMaterial } from '../web/model-scene.ts';
 
 async function host(directory: string) {
   const settings = new AgentSettings(readConfig({ DATABASE_URL: 'postgres://unused/production', GAMESPARKER_DATA_DIR: directory }));
@@ -53,6 +55,31 @@ test('Blender exports editable scene pairs and FBX, imports project models and c
   assert(exportResult.fbx);
   const fbx = Buffer.from(exportResult.fbx, 'base64');
   assert.equal((await inspectMedia(fbx, 'Tower.fbx')).mime, 'model/fbx');
+  const loadFbx = (bytes: Buffer) => loadModel({ mime: 'model/fbx', fileUrl: 'data:application/octet-stream;base64,' + bytes.toString('base64') }, signal);
+  const model = await loadFbx(fbx);
+  assert.equal(model.blenderFbx, true);
+  const materials: MeshPhongMaterial[] = [];
+  model.object.traverse(part => {
+    if (part instanceof Mesh && part.material instanceof MeshPhongMaterial) materials.push(part.material);
+  });
+  assert.equal(materials.length, 1);
+  const [phong] = materials;
+  const preview = previewPhongMaterial(phong, model.blenderFbx);
+  const gltf = JSON.parse(first.glb.toString('utf8', 20, 20 + first.glb.readUInt32LE(12)));
+  const pbr = gltf.materials[0].pbrMetallicRoughness;
+  assert(preview.color.toArray().every((channel, index) => Math.abs(channel - pbr.baseColorFactor[index]) < 1e-4));
+  assert(Math.abs(preview.roughness - pbr.roughnessFactor) < 1e-4);
+
+  const otherExporter = Buffer.from(fbx);
+  const creator = 'Blender (stable FBX IO)';
+  for (let offset = otherExporter.indexOf(creator); offset !== -1; offset = otherExporter.indexOf(creator, offset + creator.length)) {
+    otherExporter.write('Other', offset);
+  }
+  const other = await loadFbx(otherExporter);
+  assert.equal(other.blenderFbx, false);
+  const genericPreview = previewPhongMaterial(phong, other.blenderFbx);
+  assert.deepEqual(genericPreview.color.toArray(), phong.color.toArray());
+  assert.equal(genericPreview.roughness, Math.sqrt(2 / (phong.shininess + 2)));
   const importedFbx = await decodeBlenderResult(await runBlender(settings, {
     source: { filename: 'Tower.fbx', data: exportResult.fbx }, operations: [],
   }, signal));
