@@ -1,8 +1,9 @@
 import { captureHtmlFrame } from './html-frame-capture.ts';
 import type { VisualNote, VisualNoteInput } from '../shared/visual-annotations.ts';
 import { annotationPrompt } from '../shared/visual-annotations.ts';
+import { previewScrollbarMessage } from '../shared/browser-control.ts';
 import { AnnotationButton, VisualNoteList, annotatedFile, frozen, viewCanvas, type AnnotationActions } from './visual-annotation.tsx';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { describeError } from './api.ts';
 import type { BrowserWork } from './agent-browser.ts';
 import { BrowserViewportMenu, saveCustomViewport } from './browser-viewport-menu.tsx';
@@ -50,22 +51,38 @@ function browserSurface(element: HTMLDivElement | null, device?: BrowserSize) {
   return { covered, layout: { bounds: { x: rect.left, y: rect.top, width: rect.width, height: rect.height }, device } };
 }
 
-function useBrowserSurface(id: string, visible: boolean, native: boolean, device?: BrowserSize) {
+function useBrowserSurface(id: string, visible: boolean, native: boolean, presetSize?: BrowserSize) {
   const container = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState(1);
+  const nativeDevice = useRef<BrowserSize>(undefined);
+  const scheduleNativeLayout = useRef<() => void>(undefined);
+  const [space, setSpace] = useState<BrowserSize>();
   useLayoutEffect(() => {
     const box = container.current;
     if (!box || !visible) return;
     function measure() {
-      if (!box || !device) { setFit(1); return; }
-      setFit(Math.max(0, Math.min(1, (box.clientWidth - 20) / device.width, (box.clientHeight - 20) / device.height)));
+      if (!box) return;
+      const width = Math.max(0, box.clientWidth - 20);
+      const height = Math.max(0, box.clientHeight - 20);
+      setSpace(previous => previous?.width === width && previous.height === height ? previous : { width, height });
     }
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(box);
     return () => observer.disconnect();
-  }, [device, visible]);
+  }, [visible]);
+
+  const width = presetSize?.width;
+  const height = presetSize?.height;
+  const fit = width && height && space ? Math.min(1, space.width / width, space.height / height) : 1;
+  // Landscape uses the available height at the fitted width while keeping the page in landscape.
+  const fittedHeight = width && height && width > height && space && fit > 0
+    ? Math.max(height, Math.min(width - 1, Math.floor(space.height / fit))) : height;
+  const device = useMemo(() => width && fittedHeight ? { width, height: fittedHeight } : undefined, [width, fittedHeight]);
+  useLayoutEffect(() => {
+    nativeDevice.current = device;
+    scheduleNativeLayout.current?.();
+  }, [device]);
   useLayoutEffect(() => {
     const element = surface.current;
     const browser = bridge;
@@ -75,13 +92,13 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
     const cover = async (current: number) => {
       // The native view sits above HTML menus. Keep its last frame behind the menu.
       const capture = await browser.capture(id).catch(() => undefined);
-      if (current !== revision || !browserSurface(element, device)?.covered) return;
+      if (current !== revision || !browserSurface(element, nativeDevice.current)?.covered) return;
       if (capture) element.style.backgroundImage = 'url("' + capture.png + '")';
       await browser.surface(id, null);
     };
     const update = () => {
       frame = 0;
-      const next = browserSurface(element, device);
+      const next = browserSurface(element, nativeDevice.current);
       const key = next?.covered ? 'covered' : JSON.stringify(next?.layout ?? null);
       if (key === previous) return;
       previous = key;
@@ -95,6 +112,7 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
       }).catch(() => {});
     };
     function schedule() { if (!frame) frame = requestAnimationFrame(update); }
+    scheduleNativeLayout.current = schedule;
     const size = new ResizeObserver(schedule);
     size.observe(element);
     const tree = new MutationObserver(schedule);
@@ -104,6 +122,7 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
     window.addEventListener('scroll', schedule, true);
     update();
     return () => {
+      scheduleNativeLayout.current = undefined;
       revision++;
       clearImage();
       cancelAnimationFrame(frame); size.disconnect(); tree.disconnect();
@@ -112,13 +131,13 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
       window.removeEventListener('scroll', schedule, true);
       void browser.surface(id, null).catch(() => {});
     };
-  }, [id, visible, native, device]);
+  }, [id, visible, native]);
   async function show() {
     const next = browserSurface(surface.current, device);
     if (!bridge || !visible || !native || !next || next.covered) throw new Error('请在当前网页操作。');
     await bridge.surface(id, next.layout);
   }
-  return { container, surface, fit, show };
+  return { container, surface, device, fit, show };
 }
 
 export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onActivate, onAttach, annotationActions, notes }: {
@@ -132,6 +151,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
 }) {
   const id = tab.id;
   const address = useRef<HTMLInputElement>(null);
+  const iframe = useRef<HTMLIFrameElement>(null);
   const initial = useRef(tab.target ?? tab.initial);
   const initialUrl = initial.current?.kind === 'url' ? initial.current.url : '';
   const [input, setInput] = useState(initialUrl);
@@ -140,8 +160,13 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   const [history, setHistory] = useState({ items: tab.initial ? [tab.initial] : [] as BrowserTarget[], index: tab.initial ? 0 : -1 });
   const [reload, setReload] = useState(0);
   const [preset, setPreset] = useState<BrowserViewport>();
-  const device = preset?.size;
-  const rotateLabel = device && device.width > device.height ? '切换为竖屏' : '切换为横屏';
+  const landscape = Boolean(preset && preset.size.width > preset.size.height);
+  const rotateLabel = landscape ? '切换为竖屏' : '切换为横屏';
+  const syncPreviewScrollbars = useCallback(() => {
+    // Sandboxed preview pages have an opaque origin. This message carries only a display preference.
+    iframe.current?.contentWindow?.postMessage({ type: previewScrollbarMessage, hidden: landscape }, '*');
+  }, [landscape]);
+  useEffect(syncPreviewScrollbars, [syncPreviewScrollbars]);
   function selectViewport(next?: BrowserViewport) {
     if (next?.custom) saveCustomViewport(next.size);
     setPreset(next);
@@ -156,7 +181,8 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   const pickVersion = useRef(0);
   const lastWork = useRef<string>(undefined);
   const target = bridge ? state.target : history.items[history.index];
-  const viewport = useBrowserSurface(id, visible, native && Boolean(target) && !state.error, device);
+  const viewport = useBrowserSurface(id, visible, native && Boolean(target) && !state.error, preset?.size);
+  const { device } = viewport;
   const html = target?.kind === 'document' ? target.document : undefined;
   const url = target?.kind === 'url' ? target.url : undefined;
   const paneLabel = html?.filename ?? state.title ?? url;
@@ -347,7 +373,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
       <VisualNoteList notes={notes} actions={annotationActions} />
     </details>}
     {preset && <div className="browser-device-size">
-      <span>{preset.name}</span><span>视口 {viewportLabel(preset)} CSS px</span>
+      <span>{preset.name}</span><span>视口 {viewportLabel({ ...preset, size: device ?? preset.size })} CSS px</span>
       {preset.screen && <span>屏幕 {preset.screen.width}×{preset.screen.height} px</span>}
       <button type="button" className="browser-rotate-viewport" aria-label={rotateLabel} title={rotateLabel}
         disabled={preset.size.width === preset.size.height} onClick={() => selectViewport(rotatedViewport(preset))}><Icon name="rotateViewport" /></button>
@@ -385,7 +411,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
     <div className="browser-viewport" ref={viewport.container} data-device={Boolean(device) || undefined}>
       {(bridge && target && !state.error) || (!bridge && html) ? <div ref={viewport.surface} className="browser-surface" style={device ?
         { width: device.width * viewport.fit, height: device.height * viewport.fit } : undefined}>
-        {!bridge && html && <iframe key={html.previewUrl + ':' + reload} title={'试玩与预览 · ' + html.filename} src={html.previewUrl}
+        {!bridge && html && <iframe key={html.previewUrl + ':' + reload} ref={iframe} title={'试玩与预览 · ' + html.filename} src={html.previewUrl} onLoad={syncPreviewScrollbars}
           sandbox="allow-scripts" referrerPolicy="no-referrer" style={device ? { width: device.width, height: device.height, transform: `scale(${viewport.fit})` } : undefined} />}
       </div> : <div className="html-browser-empty">
         <Icon name="globe" />
