@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { mimeNames } from '../shared/media.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { describeError, operationId } from './api.ts';
@@ -76,6 +77,8 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
   const [filename, setFilename] = useState('');
   const [pixelSize, setPixelSize] = useState(8);
   const [pixelSizeDraft, setPixelSizeDraft] = useState<string>();
+  const [compareMode, setCompareMode] = useState<'split' | 'wipe'>('split');
+  const [divider, setDivider] = useState(50);
   const [palette, setPalette] = useState<PixelArtPalette>(16);
   const [dither, setDither] = useState(true);
   const [loadingError, setLoadingError] = useState('');
@@ -202,6 +205,8 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
   const problem = loadingError || renderError || saveProblem;
   const dimensions = preview ? `${preview.width} × ${preview.height}` : '';
   const sizeDisabled = Boolean(saving || (image && image.minBlock === image.maxBlock));
+  const processing = !result && !renderError;
+  const progress = processing && <span className="pixel-art-processing" role="status">正在转换…</span>;
   return <section className="pixel-art-pane" aria-label="像素风格处理工具">
     <header className="pixel-art-header">
       <button type="button" className="outline-control" onClick={close}>
@@ -238,19 +243,40 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
         </select></label>
         <label className="pixel-art-dither"><input type="checkbox" checked={dither} disabled={Boolean(saving) || palette === 'original'}
           onChange={event => setDither(event.target.checked)} />抖动</label>
+        <div className="pixel-art-modes" role="group" aria-label="对比模式">
+          <button type="button" aria-pressed={compareMode === 'split'} onClick={() => setCompareMode('split')}>并排</button>
+          <button type="button" aria-pressed={compareMode === 'wipe'} onClick={() => setCompareMode('wipe')}>滑动对比</button>
+        </div>
       </div>
-      <div className="pixel-art-comparison">
-        <figure>
-          <figcaption><strong>原图</strong><small>{image.width} × {image.height}</small></figcaption>
-          <div className="pixel-art-view checker"><img src={image.preview} alt="原图预览" draggable={false} /></div>
-        </figure>
-        <figure>
-          <figcaption><strong>转换结果</strong><small>{dimensions}</small></figcaption>
-          <div className="pixel-art-view checker" aria-busy={!result && !renderError}>
-            <PixelPreview result={preview} />
-            {!result && !renderError && <span className="pixel-art-processing" role="status">正在转换…</span>}
+      <div className="pixel-art-comparison" data-mode={compareMode}>
+        {compareMode === 'split' ? <>
+          <figure>
+            <figcaption><strong>原图</strong><small>{image.width} × {image.height}</small></figcaption>
+            <div className="pixel-art-view checker"><img src={image.preview} alt="原图预览" draggable={false} /></div>
+          </figure>
+          <figure>
+            <figcaption><strong>转换结果</strong><small>{dimensions}</small></figcaption>
+            <div className="pixel-art-view checker" aria-busy={processing}>
+              <PixelPreview result={preview} />
+              {progress}
+            </div>
+          </figure>
+        </> : <figure>
+          <figcaption className="pixel-art-wipe-caption">
+            <span><strong>原图</strong><small>{image.width} × {image.height}</small></span>
+            <span><strong>转换结果</strong><small>{dimensions}</small></span>
+          </figcaption>
+          <div className="pixel-art-view checker pixel-art-wipe-stage" aria-busy={processing}>
+            <div className="pixel-art-wipe-frame" style={{ '--pixel-art-aspect': image.width / image.height, '--pixel-art-split': `${divider}%` } as CSSProperties}>
+              <div className="pixel-art-wipe-source"><img src={image.preview} alt="原图预览" draggable={false} /></div>
+              <div className="pixel-art-wipe-result"><PixelPreview result={preview} /></div>
+              <input type="range" className="pixel-art-divider-range" aria-label="对比分割线" min="0" max="100" value={divider}
+                aria-valuetext={`原图 ${divider}%，转换结果 ${100 - divider}%`} onChange={event => setDivider(event.currentTarget.valueAsNumber)} />
+              <div className="pixel-art-divider" aria-hidden="true"><Icon name="split" /></div>
+            </div>
+            {progress}
           </div>
-        </figure>
+        </figure>}
       </div>
       {canSave && <footer className="pixel-art-footer">
         <label>新图片文件名 <input aria-label="新图片文件名" value={filename} maxLength={226} disabled={Boolean(saving)} onChange={event => setFilename(event.target.value)} /><span>.png</span></label>
