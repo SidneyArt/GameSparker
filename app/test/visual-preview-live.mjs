@@ -50,36 +50,99 @@ try {
   assert.equal(await page.locator('.image-view-toolbar').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
   await button('画面批注').click();
   await checkViewport('.image-view-stage');
-  for (const tool of ['矩形', '箭头', '画笔']) {
-    await button(tool, editor).click();
-    const rect = await editor.locator('.visual-note-frame').boundingBox();
-    await page.mouse.move(rect.x + rect.width*.2, rect.y + rect.height*.2);
-    await page.mouse.down(); await page.mouse.move(rect.x + rect.width*.6, rect.y + rect.height*.7, { steps: 10 }); await page.mouse.up();
+  const frame = editor.locator('.visual-note-frame');
+  const label = editor.getByLabel('画面上的文字');
+  const ink = editor.getByLabel('批注颜色');
+  const undo = button('撤销', editor), redo = button('重做', editor);
+  const snapshot = () => frame.locator('canvas').evaluate(canvas => canvas.toDataURL());
+  const blank = await snapshot();
+  assert(await undo.isDisabled() && await redo.isDisabled());
+  async function drag([x, y], [endX, endY]) {
+    const box = await frame.boundingBox();
+    await page.mouse.move(box.x + box.width * x, box.y + box.height * y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * endX, box.y + box.height * endY, { steps: 10 });
+    await page.mouse.up();
   }
-  await button('撤销', editor).click();
-  const layer = editor.locator('.visual-note-frame canvas');
-  const beforeLabel = await layer.evaluate(canvas => canvas.toDataURL());
-  await button('文字', editor).click();
-  const labelFrame = editor.locator('.visual-note-frame');
-  const boundsForText = await labelFrame.boundingBox();
+  async function position(x, y) {
+    const box = await frame.boundingBox();
+    return { x: x * box.width, y: y * box.height };
+  }
   async function writeLabel(value) {
-    await labelFrame.click({ position: { x: boundsForText.width * .25, y: boundsForText.height * .1 } });
-    await editor.getByLabel('画面上的文字').fill(value);
+    await label.fill(value);
+    const typing = await snapshot();
+    await label.press('Enter');
+    assert(await snapshot() === typing, `confirmation preserves the position, color and glyphs of ${value}`);
   }
-  await writeLabel('撤销测试');
-  await editor.getByLabel('画面上的文字').press('Enter');
-  assert.notEqual(await layer.evaluate(canvas => canvas.toDataURL()), beforeLabel);
-  await button('撤销', editor).click();
-  assert.equal(await layer.evaluate(canvas => canvas.toDataURL()), beforeLabel);
+  const shapes = [
+    { tool: '矩形', ink: '#22c55e', from: [.12,.26], to: [.34,.44], grab: [.22,.35], move: [.26,.38] },
+    { tool: '箭头', ink: '#3b82f6', from: [.49,.18], to: [.73,.38], grab: [.61,.28], move: [.66,.31] },
+    { tool: '画笔', ink: '#f59e0b', from: [.13,.60], to: [.36,.77], grab: [.245,.685], move: [.295,.725] },
+  ];
+  await drag(shapes[0].from, shapes[0].to);
+  await label.press('Control+z');
+  assert(await snapshot() === blank && await redo.isEnabled(), 'a new box can be undone while its empty caption has focus');
+  for (const shape of shapes) {
+    await button(shape.tool, editor).click();
+    await ink.fill(shape.ink);
+    await drag(shape.from, shape.to);
+    if (shape.tool === '矩形') await writeLabel('轮廓位置');
+  }
+  await button('文字', editor).click();
+  await ink.fill('#ec4899');
+  await frame.click({ position: await position(.56,.56) });
   await writeLabel('调整这里');
-  await editor.getByLabel('批注说明').fill('保留整体说明');
+  const allMarks = await snapshot();
+  await undo.click();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z');
+  assert(await snapshot() === blank, 'repeated undo reaches the empty canvas');
+  assert(await undo.isDisabled());
+  await redo.click();
+  await page.keyboard.press('Control+Shift+z');
+  await page.keyboard.press('Control+y');
+  await redo.click();
+  assert(await snapshot() === allMarks, 'repeated redo restores every mark');
+  assert(await redo.isDisabled());
+  await undo.click();
+  await frame.click({ position: await position(.56,.56) });
+  await writeLabel('移动这段文字');
+  assert(await redo.isDisabled(), 'a new edit replaces the discarded redo branch');
+
+  await button('选择并移动', editor).click();
+  for (const shape of shapes) {
+    await drag(shape.grab, shape.move);
+    assert.equal(await ink.inputValue(), shape.ink);
+  }
+  await drag([.58,.58], [.62,.65]);
+  assert.equal(await ink.inputValue(), '#ec4899');
+  const moved = await snapshot();
+  await undo.click(); assert(await snapshot() !== moved, 'undo restores the original position');
+  await redo.click(); assert(await snapshot() === moved, 'redo restores the moved position');
+  await ink.fill('#06b6d4');
+  await page.keyboard.press('Control+z'); assert.equal(await ink.inputValue(), '#ec4899');
+  await page.keyboard.press('Control+y'); assert.equal(await ink.inputValue(), '#06b6d4');
+  await frame.dblclick({ position: await position(.26,.38) });
+  assert.equal(await label.inputValue(), '轮廓位置');
+  await label.fill('放弃这次修改');
+  await label.press('Escape');
+  await frame.dblclick({ position: await position(.26,.38) });
+  await writeLabel('调整框内轮廓');
+
+  const description = editor.getByLabel('批注说明');
+  await description.fill('保留整体说明');
+  await description.press('Control+z'); assert.equal(await description.inputValue(), '');
+  await description.press('Control+Shift+z'); assert.equal(await description.inputValue(), '保留整体说明');
   await page.locator('#workspace-tab').click();
   await button('引用到会话', editor).click();
   const note = await page.evaluate(() => ({ marks: window.saved.marks, text: window.saved.text, attached: window.attached }));
-  assert.deepEqual(note.marks.map(mark => mark.type), ['rect', 'arrow', 'text']);
-  assert.equal(note.marks[2].text, '调整这里');
-  assert.equal(note.marks[2].points.length, 1);
-  assert(Math.abs(note.marks[2].points[0].x - .25) < .015 && Math.abs(note.marks[2].points[0].y - .1) < .015);
+  assert.deepEqual(note.marks.map(mark => mark.type), ['rect', 'arrow', 'pen', 'text']);
+  assert.deepEqual(note.marks.map(mark => mark.color), [...shapes.map(shape => shape.ink), '#06b6d4']);
+  assert.equal(note.marks[0].text, '调整框内轮廓');
+  assert.equal(note.marks[3].text, '移动这段文字');
+  for (const [index, [x, y]] of [[.16,.29],[.54,.21],[.18,.64],[.60,.63]].entries()) {
+    const actual = note.marks[index].points[0];
+    assert(Math.abs(actual.x - x) < .012 && Math.abs(actual.y - y) < .012, JSON.stringify({ index, actual, x, y }));
+  }
   assert.equal(note.text, '保留整体说明'); assert.equal(note.attached, true);
   assert.deepEqual(await rgb(.5,.5), [255,0,0]);
   assert.deepEqual(await rgb(.04,.04), [0,255,0]);

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { z } from 'zod';
 import type pg from 'pg';
-import { markColor, markFontSize, markPath, markStroke, maxMarkText } from '../shared/visual-annotations.ts';
+import { markCaption, markColorPattern, markInk, markPath, markStroke, maxMarkText } from '../shared/visual-annotations.ts';
 import type { CandidateKind, VisualMark, VisualNote } from '../shared/visual-annotations.ts';
 import { AppError } from './config.ts';
 import { transaction, type Executor } from './database.ts';
@@ -10,11 +10,13 @@ import { reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
 
 const unit = z.number().min(0).max(1);
 const point = z.object({ x: unit, y: unit });
+const color = z.string().regex(markColorPattern).optional();
+const label = z.string().trim().min(1).max(maxMarkText).regex(/^[^\p{Cc}\uFFFE\uFFFF]+$/u);
 const mark = z.union([
-  z.object({ type: z.enum(['rect','arrow','pen']), points: z.array(point).min(2).max(4096) })
-    .refine(value => value.type === 'pen' || value.points.length === 2),
-  z.object({ type: z.literal('text'), points: z.array(point).length(1),
-    text: z.string().trim().min(1).max(maxMarkText).regex(/^[^\p{Cc}\uFFFE\uFFFF]+$/u) }),
+  z.object({ type: z.literal('rect'), points: z.array(point).length(2), color, text: label.optional() }),
+  z.object({ type: z.literal('arrow'), points: z.array(point).length(2), color }),
+  z.object({ type: z.literal('pen'), points: z.array(point).min(2).max(4096), color }),
+  z.object({ type: z.literal('text'), points: z.array(point).length(1), color, text: label }),
 ]);
 export const noteInput = z.object({
   text: z.string().trim().max(4000), source: z.string().trim().max(1000),
@@ -84,15 +86,15 @@ export async function createVisualNote(pool: pg.Pool, projectId: string, login: 
 
 export async function renderMarkedImage(image: Buffer, width: number, height: number, marks: VisualMark[]) {
   if (!marks.length) return image;
-  const size = markFontSize(width,height);
   const paths = marks.map(mark => {
-    if (mark.type !== 'text') return '<path d="' + markPath(mark,width,height) + '"/>';
-    const anchor = mark.points[0];
-    const text = mark.text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-    return '<text fill="' + markColor + '" stroke="none" font-family="sans-serif" font-size="' + size + '" x="' + anchor.x * width
-      + '" y="' + (anchor.y * height + size) + '">' + text + '</text>';
+    const ink = markInk(mark);
+    const path = mark.type === 'text' ? '' : `<path stroke="${ink}" d="${markPath(mark,width,height)}"/>`;
+    const caption = markCaption(mark,width,height);
+    if (!caption?.text) return path;
+    const text = caption.text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    return path + `<text fill="${ink}" font-family="sans-serif" font-size="${caption.size}" x="${caption.x}" y="${caption.y + caption.size}">${text}</text>`;
   }).join('');
-  const overlay = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><g fill="none" stroke="${markColor}"
+  const overlay = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><g fill="none"
     stroke-width="${markStroke(width,height)}" stroke-linejoin="round" stroke-linecap="round">${paths}</g></svg>`);
   return sharp(image).composite([{ input: overlay }]).png().toBuffer();
 }
