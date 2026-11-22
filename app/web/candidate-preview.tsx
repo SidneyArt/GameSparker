@@ -2,7 +2,7 @@ import type { VisualNote } from '../shared/visual-annotations.ts';
 import { PaneDialog } from './pane-dialog.tsx';
 import { AnnotationButton, VisualNoteList, captureLayers, type AnnotationActions } from './visual-annotation.tsx';
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties, PointerEvent } from 'react';
+import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import type { Candidate, CandidateReference, Region, TemporaryAnnotation } from '../shared/contracts.ts';
 import { mimeNames } from '../shared/media.ts';
 import { Icon } from './workspace-chrome.tsx';
@@ -10,6 +10,30 @@ import { Icon } from './workspace-chrome.tsx';
 export interface CandidatePreview extends CandidateReference {
   kind?: 'image' | 'file';
   image: Pick<Candidate, 'fileUrl' | 'width' | 'height' | 'filename'> & { mime?: string };
+}
+
+export function ImageCandidateCard({ image, originalUrl, checks, open, children }: {
+  image: CandidatePreview['image']; originalUrl?: string; checks?: string; open(): void; children?: ReactNode;
+}) {
+  const title = image.filename ?? '候选图';
+  return <section className="agent-game-card agent-image-card" aria-label="候选图片">
+    <header className="agent-candidate-heading">
+      <strong><Icon name="image" /><span className="truncate" title={title}>{title}</span></strong>
+      {originalUrl && <a href={originalUrl} target="_blank" rel="noreferrer">模型原图</a>}
+    </header>
+    <button type="button" className="agent-image-thumbnail" aria-label={'预览候选图片' + (image.filename ? ' ' + image.filename : '')}
+      aria-haspopup="dialog" onClick={open}>
+      <img src={image.fileUrl} alt="" loading="lazy" />
+      <span className="agent-image-expand" aria-hidden="true"><Icon name="fullscreen" /></span>
+    </button>
+    <div className="agent-image-footer">
+      {children && <div className="row">{children}</div>}
+      <div className="agent-candidate-info">
+        <small>{image.width} × {image.height} · {mimeNames[image.mime ?? 'image/png']}</small>
+        {checks && <small>{checks}</small>}
+      </div>
+    </div>
+  </section>;
 }
 
 type Point = { x: number; y: number };

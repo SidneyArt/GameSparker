@@ -20,9 +20,13 @@ test('browser previews can fetch only the original sandboxed HTML routes', () =>
   assert(previewRoute.test(run + '/html-game'));
   const game = project + '/runs/' + id + '/html-game';
   assert(previewRoute.test(game));
-  assert(previewRoute.test(game + '?revision=' + 'a'.repeat(64)));
+  const revision = 'revision=' + 'a'.repeat(64);
+  assert(previewRoute.test(game + '?' + revision));
+  assert(previewRoute.test(game + '?' + revision + '&output=' + id));
+  assert(previewRoute.test(game + '?output=' + id + '&' + revision));
   for (const invalid of ['/api/bootstrap', version + '/file', run + '/html-game/save', game + '?revision=123',
-    game + '?revision=' + 'a'.repeat(64) + '&redirect=1', version + '/html-preview?redirect=1', '//example.com/' + version]) {
+    game + '?' + revision + '&redirect=1', game + '?output=' + id + '&output=' + id, game + '?output=bad',
+    version + '/html-preview?redirect=1', '//example.com/' + version]) {
     assert.equal(previewRoute.test(invalid), false);
   }
 });
@@ -57,17 +61,22 @@ test('browser screenshot export waits for the native PNG clipboard write', async
   assert.equal(await result, true);
 });
 
-test('two native panes keep independent surfaces, focus events and visibility', async () => {
+test('native fullscreen displays one existing page and restores split bounds and device emulation on Escape', async () => {
   const handlers = new Map(), views = [], events = [];
   const appContents = Object.assign(new EventEmitter(), {
     isDestroyed: () => false, send: (_channel, event) => events.push(event), getZoomFactor: () => 1,
   });
-  const window = Object.assign(new EventEmitter(), { webContents: appContents, getContentSize: () => [1000, 700],
+  let full = false;
+  const window = Object.assign(new EventEmitter(), { webContents: appContents, isDestroyed: () => false,
+    getContentSize: () => full ? [1920, 1080] : [1000, 700], isFullScreen: () => full,
+    setFullScreen(value) { full = value; this.emit(value ? 'enter-full-screen' : 'leave-full-screen'); },
     contentView: { addChildView: view => views.push(view) } });
   class WebContentsView {
     webContents = Object.assign(new EventEmitter(), {
       isDestroyed: () => false, getTitle: () => '', isLoadingMainFrame: () => false, loadURL: async () => {},
       navigationHistory: { canGoBack: () => false, canGoForward: () => false }, setWindowOpenHandler() {},
+      focus() { this.emit('focus'); }, enableDeviceEmulation: options => { this.device = options.viewSize; },
+      disableDeviceEmulation: () => { this.device = undefined; },
     });
     setVisible(value) { this.visible = value; }
     setBounds(value) { this.bounds = value; }
@@ -76,15 +85,31 @@ test('two native panes keep independent surfaces, focus events and visibility', 
     session: { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, protocol: { handle() {} } }) } };
   registerBrowserTabs({ electron, window, workspace: new URL('http://localhost:8780'), workspaceKey: 'dual', fromWorkspace: () => true });
   const navigate = handlers.get('desktop:browser:navigate'), surface = handlers.get('desktop:browser:surface');
+  const fullscreen = handlers.get('desktop:browser:fullscreen');
+  const phone = { width: 390, height: 844 };
   const ids = ['71da4849-df76-4bd3-bd8a-faa2608bb59c', 'a6f5be72-fb41-4030-bd32-6df76e815af5'];
   ids.forEach((id, i) => {
     navigate({}, id, { kind: 'url', url: 'https://example.org/' + i });
-    surface({}, id, { bounds: { x: i * 500, y: 35, width: 500, height: 600 } });
+    surface({}, id, { bounds: { x: i * 500, y: 35, width: 500, height: 600 }, device: i === 0 ? phone : undefined });
   });
   assert.deepEqual(views.map(view => view.visible), [true, true]);
   assert.deepEqual(views.map(view => view.bounds.x), [0, 500]);
   views[0].webContents.emit('focus');
   assert.deepEqual(events.at(-1), { id: ids[0], type: 'activate' });
+  fullscreen({}, ids[0]);
+  assert.equal(full, true);
+  assert.deepEqual(views.map(view => view.visible), [true, false]);
+  assert.equal(views[0].device, undefined);
+  assert.deepEqual(views[0].bounds, { x: 0, y: 0, width: 1920, height: 1080 });
+  surface({}, ids[1], { bounds: { x: 500, y: 35, width: 500, height: 600 } });
+  assert.equal(views[1].visible, false);
+  let handled = 0;
+  views[0].webContents.emit('before-input-event', { preventDefault() { handled++; } }, { type: 'keyDown', key: 'Escape' });
+  assert.equal(handled, 1);
+  assert.equal(full, false);
+  assert.deepEqual(views.map(view => view.visible), [true, true]);
+  assert.deepEqual(views[0].bounds, { x: 0, y: 35, width: 500, height: 600 });
+  assert.deepEqual(views[0].device, phone);
   surface({}, ids[0], null);
   assert.deepEqual(views.map(view => view.visible), [false, true]);
   await assert.rejects(async () => handlers.get('desktop:browser:capture')({}, ids[0]), /当前浏览器页/);

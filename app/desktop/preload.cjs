@@ -64,6 +64,8 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     surface: (id, surface) => browser('surface', id, surface),
     close: id => browser('close', id),
     action: (id, action) => browser('action', id, action),
+    fullscreen: id => navigator.userActivation.isActive
+      ? browser('fullscreen', id) : Promise.reject(new Error('请点击网页工具栏的全屏按钮。')),
     capture: id => browser('capture', id),
     pick: id => browser('pick', id),
     export: (id, action, data) => navigator.userActivation.isActive
@@ -91,7 +93,21 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     permission: () => ipcRenderer.invoke('desktop:notification-permission'),
     allow: enabled => navigator.userActivation.isActive
       ? ipcRenderer.invoke('desktop:notification-allow', enabled) : Promise.reject(new Error('请在通知设置中操作。')),
-    show: (title, body, silent) => ipcRenderer.invoke('desktop:notification-show', title, body, silent),
+    show: (title, body, silent, target) => ipcRenderer.invoke('desktop:notification-show', title, body, silent, target),
+    onOpen: callback => {
+      let listening = true;
+      const read = () => {
+        void ipcRenderer.invoke('desktop:notification-take-target').then(target => {
+          if (listening && target) callback(target);
+        }).catch(() => {});
+      };
+      ipcRenderer.on('desktop:notification-open', read);
+      read();
+      return () => {
+        listening = false;
+        ipcRenderer.removeListener('desktop:notification-open', read);
+      };
+    },
   },
   chooseSaveDirectory: () => navigator.userActivation.isActive
     ? ipcRenderer.invoke('desktop:choose-directory') : Promise.resolve(false),

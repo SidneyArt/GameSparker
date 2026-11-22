@@ -176,7 +176,8 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   const pickVersion = useRef(0);
   const lastWork = useRef<string>(undefined);
   const target = bridge ? state.target : history.items[history.index];
-  const device = preset?.size;
+  const [monitorFullscreen, setMonitorFullscreen] = useState(false);
+  const device = monitorFullscreen ? undefined : preset?.size;
   const viewport = useBrowserSurface(id, visible, native && Boolean(target) && !state.error, device);
   const html = target?.kind === 'document' ? target.document : undefined;
   const url = target?.kind === 'url' ? target.url : undefined;
@@ -189,6 +190,12 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   }
 
   useEffect(() => () => { versionCheck.current = undefined; }, []);
+  useEffect(() => {
+    if (bridge) return;
+    const sync = () => setMonitorFullscreen(document.fullscreenElement === viewport.container.current);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, [viewport.container]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(''), 2600);
@@ -363,6 +370,16 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   } : undefined;
 
   const canUsePage = Boolean(bridge && native && target && !state.loading && !state.error);
+  const canFullscreen = bridge ? Boolean(bridge.fullscreen && canUsePage) : Boolean(html && document.fullscreenEnabled);
+  async function enterFullscreen() {
+    try {
+      if (bridge?.fullscreen) {
+        await afterLayout();
+        await viewport.show();
+        await bridge.fullscreen(id);
+      } else await viewport.container.current?.requestFullscreen();
+    } catch (cause) { setError(browserError(cause)); }
+  }
   const back = bridge ? state.back : history.index > 0, forward = bridge ? state.forward : history.index < history.items.length - 1;
   const reloadLabel = checkingVersion ? '正在检查最新版本' : state.loading ? '停止加载' : '重新加载网页';
   return <section className="html-browser" aria-label={paneLabel || '浏览器页'} hidden={!visible}>
@@ -402,6 +419,9 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
           capture={() => captureHtmlFrame(viewport.surface.current!, html.filename)} />}
         {url && (bridge ? <button type="button" className="plain-icon" aria-label="在系统浏览器打开" title="在系统浏览器打开" onClick={() => action('external')}><Icon name="openExternal" /></button>
           : <a href={url} className="browser-external-link" aria-label="在系统浏览器打开" title="在系统浏览器打开" target="_blank" rel="noopener noreferrer"><Icon name="openExternal" /></a>)}
+        <button type="button" className="plain-icon" aria-label="显示器全屏" disabled={!canFullscreen}
+          title={bridge && !bridge.fullscreen ? '请更新 Windows 客户端以使用全屏' : '显示器全屏 · 按 Esc 退出'}
+          onClick={() => void enterFullscreen()}><Icon name="fullscreen" /></button>
       </div>
     </header>
     {Boolean(notes?.length) && <details className="browser-visual-notes">

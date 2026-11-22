@@ -41,7 +41,7 @@ export function saveCustomViewport(size: BrowserSize) {
 }
 
 export function BrowserViewportMenu({ current, onChange }: { current?: BrowserViewport; onChange(next?: BrowserViewport): void }) {
-  return <ToolPopover label="" title="设备尺寸" tooltip="设备尺寸" icon="fullscreen" chevron selected={Boolean(current)} menuWidth={368}>
+  return <ToolPopover label="" title="设备尺寸" tooltip="设备尺寸" icon="devices" chevron selected={Boolean(current)} menuWidth={368}>
     {(close, open) => open && <BrowserViewportOptions current={current} onChange={next => { close(); onChange(next); }} />}
   </ToolPopover>;
 }

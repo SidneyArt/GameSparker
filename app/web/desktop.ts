@@ -1,4 +1,4 @@
-import type { AgentPermissionMode, Capabilities, LibraryEntryChange, ProjectHost, ProjectLocation, Reference, Runner } from '../shared/contracts.ts';
+import type { AgentNotificationTarget, AgentPermissionMode, Capabilities, LibraryEntryChange, ProjectHost, ProjectLocation, Reference, Runner } from '../shared/contracts.ts';
 import type { BrowserAnswer, BrowserCommand, BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
 export type { BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
 
@@ -21,6 +21,7 @@ export interface DesktopBrowser {
   surface(id: string, surface: { bounds: BrowserSize & { x: number; y: number }; device?: BrowserSize } | null): Promise<void>;
   close(id: string): Promise<void>;
   action(id: string, action: BrowserAction): Promise<void>;
+  fullscreen?(id: string): Promise<void>;
   capture(id: string): Promise<BrowserCapture>;
   pick(id: string): Promise<BrowserCapture | null>;
   export(id: string, action: 'copy' | 'save', png: string): Promise<boolean>;
@@ -121,7 +122,8 @@ declare global {
       notifications?: {
         permission(): Promise<NotificationPermission | 'unsupported'>;
         allow(enabled: boolean): Promise<NotificationPermission | 'unsupported'>;
-        show(title: string, body: string, silent: boolean): Promise<void>;
+        show(title: string, body: string, silent: boolean, target?: AgentNotificationTarget): Promise<void>;
+        onOpen?(open: (target: AgentNotificationTarget) => void): () => void;
       };
       chooseSaveDirectory(): Promise<boolean>;
       openMediaResult?(hostId: string, jobId: string): Promise<void>;

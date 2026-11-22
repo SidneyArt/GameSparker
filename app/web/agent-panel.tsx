@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import { iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, outputQuery, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
-import type { AgentApproval, AgentPermissionMode, AgentProgress, AgentRun, BlenderFileFormat, BlenderSavedFiles, BlenderSaveIntent, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, Gallery, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
+import type { AgentApproval, AgentNotificationTarget, AgentPermissionMode, AgentProgress, AgentRun, BlenderFileFormat, BlenderSavedFiles, BlenderSaveIntent, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, Gallery, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
 import type { AgentOutput, BlenderModel, Candidate, CandidateFile, HtmlGame, ImageGeneration } from '../shared/contracts.ts';
 import { asepriteMime, imageMimes, mediaKind, mimeNames } from '../shared/media.ts';
 import { AttachmentChip, encodeAttachment, isAttachmentImage, SentAttachment } from './agent-attachment.tsx';
@@ -14,7 +14,7 @@ import { AgentMetrics } from './agent-metrics.tsx';
 import { AgentModelMenu, englishLabel, selectedExternalModel } from './agent-model-menu.tsx';
 import { notifyRun, stopBackgroundCheck, watchBackgroundRun } from './notifications.ts';
 import { Brand } from './brand.tsx';
-import { CandidatePreviewDialog } from './candidate-preview.tsx';
+import { CandidatePreviewDialog, ImageCandidateCard } from './candidate-preview.tsx';
 import type { CandidatePreview } from './candidate-preview.tsx';
 import type { VisualNote } from '../shared/visual-annotations.ts';
 import { annotationFile, annotationPrompt, useCandidateAnnotations } from './annotation-bindings.tsx';
@@ -79,12 +79,13 @@ interface Props {
   createConversation(selection: AgentSelection): Promise<Conversation>;
   remember(conversation: Conversation): void;
   onFork(conversation: Conversation): void;
-  refreshConversations(): Promise<void>;
+  refreshConversations(): Promise<unknown>;
   runtime: ReturnType<typeof useAgentRuntime>;
   hidden: boolean;
   readOnly?: boolean;
   trial?: boolean;
   showCodexQuota?: boolean;
+  notificationRun?: AgentNotificationTarget;
 }
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
@@ -207,7 +208,7 @@ export function useAgentRuntime(project: Project, readOnly: boolean, trial: bool
 }
 
 export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, gallery, readGallery, suggestion, attachmentRef, onDropReferences,
-  sessionId, conversation, createConversation, remember, onFork, refreshConversations, runtime, hidden, readOnly, trial, showCodexQuota, theme, saveModel }: Props) {
+  sessionId, conversation, createConversation, remember, onFork, refreshConversations, runtime, hidden, readOnly, trial, showCodexQuota, theme, saveModel, notificationRun }: Props) {
   const [runner, setRunner] = useState(conversation?.runner ?? defaultRunner);
   const [builtinModel, setBuiltinModel] = useState(conversation?.builtinModel ?? null);
   const [builtinLevel, setBuiltinLevel] = useState(conversation?.builtinLevel ?? null);
@@ -238,6 +239,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const lastScrollTop = useRef(0);
   const atLatest = useRef(true);
   const runJump = useRef<AbortController | undefined>(undefined);
+  const openedNotification = useRef<AgentNotificationTarget | undefined>(undefined);
   const runHighlight = useRef<Animation | undefined>(undefined);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -406,6 +408,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     resize.observe(box); resize.observe(rows);
     return () => { resize.disconnect(); cancelRunJump(); runHighlight.current?.cancel(); };
   }, [hidden]);
+  useEffect(() => {
+    if (!notificationRun || hidden || loading || openedNotification.current === notificationRun
+        || !runs.some(run => run.id === notificationRun.runId)) return;
+    openedNotification.current = notificationRun;
+    jumpToRun(notificationRun.runId, () => {});
+  }, [notificationRun, hidden, loading, runs]);
 
   function openTemplate(mode: ImageTask['mode']) {
     setImageTask(current => ({
@@ -459,7 +467,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       applyTools(next.tools);
       if (!active(next)) {
         finished = true; source.close();
-        void notifyRun(next, project.name, chatVisible.current && !document.querySelector('dialog[open]')).catch(() => {});
+        void notifyRun(next, project, chatVisible.current && !document.querySelector('dialog[open]')).catch(() => {});
       }
     };
     source.addEventListener('progress', event => {
@@ -473,7 +481,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     });
     return () => {
       source.close();
-      if (!finished) watchBackgroundRun(project.id, project.name, runId);
+      if (!finished) watchBackgroundRun(project, runId);
     };
   }, [activeId, endpoint]);
 
@@ -764,24 +772,16 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const canAnnotate = writable && !conversation?.archived;
 
   function renderImage(run: AgentRun, image: Candidate, generation?: ImageGeneration, outputId?: string) {
-    return <div className="candidate">
-      <div className="agent-candidate-heading"><strong className="truncate" title={image.filename}>{image.filename ?? '候选图'}</strong>
-        {generation && <a className="edge" href={generation.original.fileUrl} target="_blank" rel="noreferrer">模型原图</a>}
-      </div>
-      <button type="button" className="candidate-preview" aria-label={'预览候选图片' + (image.filename ? ' ' + image.filename : '')}
-        aria-haspopup="dialog" onClick={() => showImage({ runId: run.id, outputId, image, annotations: [] })}>
-        <img className="checker" src={image.fileUrl} alt="" loading="lazy" />
-      </button>
-      <div className="agent-candidate-info"><span>{image.width} × {image.height} · PNG</span>
-        <small>{generation && !run.imageTask
-          ? (image.transparentPixels ? 'PNG 文件已检查 · 存在透明像素' : 'PNG 文件已检查 · 全图不透明')
-          : image.checks.join(' · ')}</small></div>
-      {image.saved ? <button className="agent-candidate-open" onClick={() => onInspect(image.saved!)}>{versioned ? '查看已保存草稿' : '查看已保存文件'}</button>
-        : writable && <div className="row agent-candidate-actions">
-          <button className="primary" disabled={busy} onClick={() => void saveImageCandidate(run, image, generation, outputId)}>{versioned ? '保存草稿' : '保存为新文件'}</button>
+    const checks = generation && !run.imageTask
+      ? (image.transparentPixels ? '存在透明像素' : '全图不透明') : image.checks.join(' · ');
+    return <ImageCandidateCard image={image} originalUrl={generation?.original.fileUrl} checks={checks}
+      open={() => showImage({ runId: run.id, outputId, image, annotations: [] })}>
+      {image.saved ? <button onClick={() => onInspect(image.saved!)}>{versioned ? '查看已保存草稿' : '查看已保存文件'}</button>
+        : writable && <>
+          <button disabled={busy} onClick={() => void saveImageCandidate(run, image, generation, outputId)}>{versioned ? '保存草稿' : '保存为新文件'}</button>
           {updateSource(run, versioned, image, generation) && <button disabled={busy} onClick={() => void saveImageCandidate(run, image, generation, outputId, true)}>{versioned ? '保存为更新草稿' : '更新原文件'}</button>}
-        </div>}
-    </div>;
+        </>}
+    </ImageCandidateCard>;
   }
 
   function renderGame(run: AgentRun, game: HtmlGame, outputId?: string) {
@@ -843,14 +843,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     const saveAction = file.saved
       ? <button onClick={() => onInspect(file.saved!)}>查看已保存文件</button>
       : writable && <button disabled={busy} onClick={() => void saveResource(run, output)}>保存到资源库</button>;
-    if (isImage) return <div className="candidate">
-      <div className="agent-candidate-heading"><strong className="truncate" title={file.filename}>{file.filename}</strong></div>
-      <button type="button" className="candidate-preview" aria-label={'预览候选图片 ' + file.filename} aria-haspopup="dialog" onClick={open}>
-        <img className="checker" src={fileUrl} alt="" loading="lazy" />
-      </button>
-      <div className="agent-candidate-info">{file.width} × {file.height} · {mimeNames[file.mime]}</div>
-      {saveAction && <div className="row agent-candidate-actions">{saveAction}</div>}
-    </div>;
+    if (isImage) return <ImageCandidateCard image={{ ...file, fileUrl }} open={open}>{saveAction}</ImageCandidateCard>;
     return <section className="agent-game-card" aria-label="候选资源">
       <strong><Icon name={mediaIcon(file.mime)} />{file.filename}</strong>
       <small>{mimeNames[file.mime] ?? file.mime} · {fileSize(file.bytes)}</small>
