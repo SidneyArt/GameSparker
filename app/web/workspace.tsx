@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import type { Asset, Comment, Gallery, MarkdownExcerpt, MarkdownQuote, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename, maxAgentReferences, projectUsesVersions } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, mediaAccept, mediaKind, mimeNames } from '../shared/media.ts';
+import { whiteboardMime } from '../shared/whiteboard.ts';
 import type { SemanticKind } from '../shared/media.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { AgentPanel, useAgentRuntime } from './agent-panel.tsx';
@@ -13,7 +14,7 @@ import { AnnotatedHtmlBrowser, annotationFile, annotationPrompt } from './annota
 import { VisualNoteViewer, type AnnotationActions } from './visual-annotation.tsx';
 import type { VisualNote } from '../shared/visual-annotations.ts';
 import { WorkspaceTabs } from './workspace-tabs.tsx';
-import { addBrowserTab, addTerminalTab, closeBrowserTab, closeTerminalTab, layoutKey, moveTab, readLayout, selectTab, sideOf, sides, splitTab, type Side } from './workspace-layout.ts';
+import { addBrowserTab, addTerminalTab, closeBrowserTab, closeTerminalTab, closeWhiteboardTab, layoutKey, moveTab, openWhiteboardTab, readLayout, selectTab, sideOf, sides, splitTab, type Side } from './workspace-layout.ts';
 import type { ComposerAttachments, ComposerReference, ComposerReferenceLimits, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { InlineMediaPreview, MediaPreview } from './media-preview.tsx';
@@ -40,6 +41,7 @@ import { desktop } from './desktop.ts';
 import type { BrowserState, BrowserTarget, TerminalLocation, Theme, ThemePreference } from './desktop.ts';
 
 const TerminalPane = lazy(() => import('./terminal-pane.tsx').then(module => ({ default: module.TerminalPane })));
+const WhiteboardPane = lazy(() => import('./whiteboard-pane.tsx').then(module => ({ default: module.WhiteboardPane })));
 const terminalBridge = desktop?.terminal;
 
 interface Props {
@@ -103,6 +105,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     return () => document.removeEventListener('dragend', endDrag);
   }, []);
   const browserTabs = panes.browsers;
+  const boardEditors = useRef(new Map<string, { flush(): Promise<void> }>());
+  const lastGallery = useRef(empty);
   const terminals = useRef(new Map<string, Promise<TerminalLocation>>());
   useEffect(() => {
     const active = terminals.current;
@@ -258,7 +262,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       return note;
     },
   } : undefined;
-  const editable = project.role === 'owner' && !readOnly;
+  const canWriteProject = project.role === 'owner' && (!trial || trial.state === 'active');
+  const editable = canWriteProject && online;
   const dialogPane = pane === 'projects' || editable ? pane : null;
   useLayoutEffect(() => {
     const dialog = workspaceDialog.current;
@@ -268,6 +273,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   }, [dialogPane]);
   const remoteProject = project.location?.host.kind === 'ssh' || connection.source === 'ssh';
   const localProject = project.location?.host.kind === 'local';
+  const boardUpgrade = localProject && !desktop?.projectDirectories?.supportsWhiteboards
+    ? '编辑本机白板需要 GameSparker Windows 客户端 0.1.25 或更高版本。' : undefined;
   const localLibrary = useMemo(() => localProject ? localProjectLibrary(project.id, desktop?.projectDirectories) : undefined, [project.id, localProject]);
   function saveFile<T extends Reference>(work: () => Promise<T>) {
     return localLibrary ? localLibrary.save(work, ref => [ref]) : work();
@@ -294,6 +301,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       if (requests !== galleryRequests.current || request <= requests.applied) return;
       requests.applied = request;
       setLibraryError('');
+      lastGallery.current = next;
       setLoaded({ revision: connection.revision, gallery: next });
     } catch (cause) {
       if (requests !== galleryRequests.current || request < requests.applied) return;
@@ -468,6 +476,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setPanes(current => addTerminalTab(current, { id, title: '终端' }, side));
   }
   function closeWorkspaceTab(id: string) {
+    if (panes.whiteboards.some(tab => tab.id === id)) {
+      void Promise.resolve(boardEditors.current.get(id)?.flush()).then(() => setPanes(current => closeWhiteboardTab(current, id)))
+        .catch(() => activate(id));
+      return;
+    }
     if (terminals.current.delete(id)) {
       void terminalBridge?.close(id).catch(() => {});
       setPanes(current => closeTerminalTab(current, id));
@@ -476,8 +489,17 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     browserAgent.close(id);
     setPanes(current => closeBrowserTab(current, id));
   }
+  const showWhiteboard = useCallback((id: string, filename: string) => {
+    if (assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
+    setAssetMenu(undefined); setDetailsDrawer(false);
+    setPanes(current => openWhiteboardTab(current, { id, title: filename }));
+  }, []);
   const open = useCallback((ref: Reference, preview = true, details: typeof tab = 'info', revealDetails = true) => {
     const item = gallery.assets.find(entry => entry.id === ref.assetId);
+    if (preview && item?.latest.mime === whiteboardMime && ref.versionId === item.latest.id && details === 'info') {
+      showWhiteboard(item.id, item.latest.filename);
+      return;
+    }
     if (preview && item?.latest.mime === 'text/html' && details === 'info') {
       openBrowser({ filename: item.latest.filename, previewUrl: `/api${prefix}/assets/${ref.assetId}/versions/${ref.versionId}/html-preview` });
       return;
@@ -495,7 +517,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     if (!revealDetails) return;
     if (!detailCompact || !preview || details !== 'info') showDetails();
     else setDetailsDrawer(false);
-  }, [activate, versioned, selection?.assetId, gallery.assets, detailCompact, select, showDetails, openBrowser, prefix]);
+  }, [activate, versioned, selection?.assetId, gallery.assets, detailCompact, select, showDetails, openBrowser, showWhiteboard, prefix]);
   const pick = useCallback((item: Asset, preview = false) => {
     if (!preview && item.id === selection?.assetId) { select(undefined); return; }
     open({ assetId: item.id, versionId: item.latest.id }, preview, 'info', false);
@@ -681,6 +703,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         if (relative || localLibrary) params.set('preservePath', '1');
         if (updated) params.set('baseVersionId', updated.versionId);
         try {
+          if (boardUpgrade && formatForFilename(file.name)?.[1] === whiteboardMime) throw new Error(boardUpgrade);
           const result = await saveFile(() => api<Reference & { deduplicated: boolean }>(`${updated ? `${prefix}/assets/${updated.assetId}/versions` : `${prefix}/assets`}?${params}`,
             { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } }));
           if (result.deduplicated) duplicates++; else imported++;
@@ -717,6 +740,49 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     await refresh();
     setCompare(null);
     open(ref, true, 'versions', false);
+  }
+
+  async function createWhiteboard(targetFolder: string) {
+    if (!editable || busy || !ready) return;
+    await perform(async () => {
+      if (boardUpgrade) throw new Error(boardUpgrade);
+      const prefixPath = targetFolder ? targetFolder + '/' : '';
+      const paths = new Set([...gallery.folders,
+        ...gallery.assets.map(item => [item.folder, item.latest.filename].filter(Boolean).join('/'))].map(path => path.toLowerCase()));
+      for (let number = 1; ; number++) {
+        const filename = (number === 1 ? '未命名白板' : '未命名白板 ' + number) + '.canvas';
+        if (paths.has((prefixPath + filename).toLowerCase())) continue;
+        const params = new URLSearchParams({ filename, folder: targetFolder, operationId: operationId(), preservePath: '1', createOnly: '1' });
+        let ref: Reference;
+        try {
+          ref = await saveFile(() => api<Reference>(prefix + '/assets?' + params, {
+            method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: new Blob([JSON.stringify({ nodes: [], edges: [] })]),
+          }));
+        } catch (cause) {
+          if (cause instanceof Error && cause.cause === 409 && cause.message.includes('同名文件')) continue;
+          throw cause;
+        }
+        try { await refresh(); } finally { showWhiteboard(ref.assetId, filename); }
+        return;
+      }
+    });
+  }
+
+  async function saveWhiteboard(board: Asset, source: string, baseVersionId: string, operation: string) {
+    if (boardUpgrade) throw new Error(boardUpgrade);
+    if (!editable || !ready) throw new Error('当前无法写入工程。');
+    const params = new URLSearchParams({ filename: board.latest.filename, folder: board.folder, operationId: operation, baseVersionId });
+    let result: Reference;
+    try {
+      result = await saveFile(() => api<Reference>(`${prefix}/assets/${board.id}/versions?${params}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: new Blob([source]),
+      }));
+    } catch (cause) {
+      await refresh().catch(() => {});
+      throw cause;
+    }
+    void refresh().catch(cause => setError(describeError(cause)));
+    return result.versionId;
   }
 
   async function saveTrimmedVersion(start: number, end: number, trimId: string) {
@@ -863,7 +929,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       const image = mediaKind(asset.latest.mime) === 'image';
       const shortcut = shortcuts.entries.find(entry => entry.kind === 'asset' && entry.id === asset.id);
       return [
+        ...(asset.latest.mime === whiteboardMime ? [{ label: '打开白板', icon: 'whiteboard' as const,
+          run: () => showWhiteboard(asset.id, asset.latest.filename) }] : []),
         { label: '在项目目录中定位', icon: 'folderLocate', run: () => locateAsset(asset) },
+        ...(editable ? [{ label: '新建白板', icon: 'whiteboard' as const, disabled: busy || !ready, run: () => void createWhiteboard(asset.folder) }] : []),
         ...(!remoteProject ? [explorer] : []),
         { label: image ? '下载原图' : '下载原文件', icon: 'download', href: asset.latest.fileUrl + '?download=1' },
         { label: favorites.includes(asset.id) ? '取消收藏' : '收藏', icon: 'bookmark', run: () => favorite(asset.id) },
@@ -879,6 +948,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       icon: 'down', run: target.disclosure.toggle,
     });
     if (target.addFolder) items.push({ label: '新建子文件夹', icon: 'plus', run: target.addFolder });
+    if (editable) items.push({ label: '新建白板', icon: 'whiteboard', disabled: busy || !ready, run: () => void createWhiteboard(target.folder) });
     if (target.folder && !target.background) items.push({
       label: favoriteFolders.includes(target.folder) ? '取消收藏文件夹' : '收藏文件夹', icon: 'star',
       run: () => favoriteFolder(target.folder),
@@ -1063,6 +1133,25 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         onActivate={activate} work={browserAgent.workByTab.get(tab.id)} onChange={updateBrowser} onOpen={openBrowserLink} latestDocument={latestBrowserDocument}
         onAttach={readOnly ? undefined : attachBrowserFiles} />
     </section>)}
+    {panes.whiteboards.map(tab => {
+      const assets = ready ? gallery.assets : lastGallery.current.assets;
+      const board = assets.find(item => item.id === tab.id && item.latest.mime === whiteboardMime);
+      return <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)} hidden={!visibleTab(tab.id)} aria-label={tab.title}>
+        {board && <div className="whiteboard-host" hidden={!ready}>
+          <Suspense fallback={<p className="empty-note" role="status">正在打开白板…</p>}>
+            <WhiteboardPane key={board.id} asset={board} assets={assets} editable={canWriteProject && !boardUpgrade}
+              readOnlyMessage={canWriteProject ? boardUpgrade : undefined}
+              ref={handle => { if (handle) boardEditors.current.set(tab.id, handle); else boardEditors.current.delete(tab.id); }}
+              save={(source, base, operation) => saveWhiteboard(board, source, base, operation)} openAsset={item => pick(item, true)} />
+          </Suspense>
+        </div>}
+        {!ready ? <div className="host-empty" role="status">
+          <strong>{online ? libraryError || '正在读取工程目录…' : '工程主机未连接'}</strong>
+          <button onClick={() => online ? void refresh().catch(() => {}) : connection.retry()}>重试</button>
+        </div> : !board && <div className="host-empty"><strong>工程目录中已找不到这份白板</strong>
+          <button onClick={() => closeWorkspaceTab(tab.id)}>关闭白板</button></div>}
+      </section>;
+    })}
     {terminalBridge && panes.terminals.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}
       hidden={!visibleTab(tab.id)} aria-label="工程终端">
       <Suspense fallback={<p className="empty-note">正在启动终端…</p>}>
@@ -1115,7 +1204,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             if (id !== version.id) open({ assetId: asset.id, versionId: id }, true, tab);
           }}
           onRestoreVersion={versioned && editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
-          : <MediaPreview annotationActions={annotationActions} key={version.id} version={version} versioned={versioned} theme={theme} comparing={versioned ? compare : null} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
+          : version.mime === whiteboardMime ? <div className="whiteboard-host">
+            <Suspense fallback={<p className="empty-note" role="status">正在打开白板…</p>}>
+              <WhiteboardPane key={version.id} asset={{ ...asset, latest: version }} assets={gallery.assets} editable={false} openAsset={item => pick(item, true)} />
+            </Suspense>
+          </div> : <MediaPreview annotationActions={annotationActions} key={version.id} version={version} versioned={versioned} theme={theme} comparing={versioned ? compare : null} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
             inspector={previewInspector} toolsVisible={previewToolsVisible} showTools={showPreviewTools}
             markdownDrafts={markdownDrafts.current}
             saveMarkdown={editable && version.id === asset.latest.id ? source => saveEditedVersion(new Blob([source]), version.filename) : undefined}

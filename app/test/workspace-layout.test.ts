@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addBrowserTab, addTerminalTab, closeBrowserTab, closeTerminalTab, layoutKey, moveTab, readLayout, selectTab, splitTab } from '../web/workspace-layout.ts';
+import { addBrowserTab, addTerminalTab, closeBrowserTab, closeTerminalTab, closeWhiteboardTab, layoutKey, moveTab, openWhiteboardTab, readLayout, selectTab, splitTab } from '../web/workspace-layout.ts';
 
 const project = 'eb05c920-07bb-4c94-9aa9-21a679b47626';
 const browser = 'aaf060d8-fc03-461e-9d42-0242d014ca99';
@@ -69,4 +69,20 @@ test('malformed storage repairs duplicates and missing built-ins without reloadi
   assert.deepEqual(result.left, { ids: ['assets', browser, 'agent'], active: 'assets' });
   assert.deepEqual(result.right, { ids: ['versions'], active: 'versions' });
   assert.equal(result.browsers[0].initial, undefined);
+});
+
+test('whiteboards reopen by file id, preserve their split and close independently', () => {
+  const first = { id: 'b078a341-a4c2-4f57-bef1-3cec1c3b9262', title: '关卡.canvas' };
+  const second = { id: 'cde31517-d27d-49b4-85bb-9147309b86d3', title: '关卡.canvas' };
+  let layout = openWhiteboardTab(initial(), first);
+  assert.equal(layout.right.active, first.id);
+  layout = openWhiteboardTab(moveTab(layout, first.id, 'left'), second);
+  assert.equal(layout.right.active, second.id);
+  layout = openWhiteboardTab(layout, first);
+  assert.equal(layout.focus, 'left');
+  assert.equal(layout.left.active, first.id);
+  assert.deepEqual(layout.whiteboards, [first, second]);
+  const restored = readLayout(project, { getItem: () => JSON.stringify(layout) });
+  assert.deepEqual(restored, layout);
+  assert.deepEqual(closeWhiteboardTab(restored, first.id).whiteboards, [second]);
 });

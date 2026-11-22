@@ -30,7 +30,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { FileObjects, maxImageBytes } from './files.ts';
 import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-task.ts';
-import { addComment, commentsFor, createProject, folderPath, gallery, identifier, loadVersion, projectsFor, publishDraft,
+import { addComment, commentsFor, createProject, folderPath, gallery, identifier, indexLocalWhiteboard, loadVersion, projectsFor, publishDraft,
   recordFolders, refreshHostCatalog, regionSchema, replaceTags, saveAsset, saveImage, setAssetTag, updateAsset, updateProjectSettings, versionsFor } from './library.ts';
 import { readByteRange, videoPoster } from './media.ts';
 import { trimMedia } from './media-trim.ts';
@@ -49,6 +49,7 @@ import { trialStatus, trialUploadBytes } from './trial-budget.ts';
 import { agentPermissionModes, blenderFileFormats, exampleProjectName, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
 import type { AgentProgress, AgentRun, Capabilities, Capability, Project, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
+import { whiteboardMime } from '../shared/whiteboard.ts';
 
 const defaults = readConfig(process.env);
 const agentSettings = new AgentSettings(defaults);
@@ -82,7 +83,7 @@ if (config.trial) limitTrialTransfers(app);
 app.addHook('onSend', async (request, reply) => {
   reply.header('X-Content-Type-Options', 'nosniff');
   reply.header('Referrer-Policy', 'same-origin');
-  if (!reply.hasHeader('Content-Security-Policy')) reply.header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'");
+  if (!reply.hasHeader('Content-Security-Policy')) reply.header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'");
   const route = request.routeOptions.url;
   if (route?.startsWith('/api/agent-settings') || (config.trial && route?.startsWith('/api/'))) reply.header('Cache-Control', 'private, no-store');
 });
@@ -96,7 +97,7 @@ app.setErrorHandler((error, _request, reply) => {
   return reply.code(500).send({ error: '服务未能完成操作，请稍后重试。' });
 });
 const uploadLimit = config.trial ? trialUploadBytes : maxImageBytes;
-app.addContentTypeParser(['image/png', 'image/jpeg', 'image/webp', 'application/octet-stream'], {
+app.addContentTypeParser(['image/png', 'image/jpeg', 'image/webp', 'application/octet-stream', whiteboardMime], {
   parseAs: 'buffer', bodyLimit: uploadLimit,
 }, (_request, body, done) => done(null, body));
 
@@ -389,7 +390,7 @@ app.post('/api/projects/:projectId/semantic-search', { bodyLimit: maxSearchImage
   if (!model) throw new AppError(503, '执行主机尚未配置语义搜索模型。');
   const runtime = destination ? remoteEmbeddings(agents.remoteAgents, destination, model) : localEmbeddings(model, agentSettings.model('pi-local'));
   const input = z.object({ text: text(1500).optional(), image: z.string().min(1).max(Math.ceil(maxSearchImageBytes / 3) * 4).optional(),
-    kind: z.enum(['all', 'image', 'video', 'audio', 'model', 'markdown', 'html']).default('all'), folder: folderPath.optional(),
+    kind: z.enum(['all', 'image', 'video', 'audio', 'model', 'markdown', 'html', 'whiteboard']).default('all'), folder: folderPath.optional(),
     assetIds: z.array(identifier).optional(), retryFailed: z.boolean().optional(),
   }).refine(value => value.text || value.image, '请输入搜索描述或添加图片。').parse(request.body);
   const image = input.image && Buffer.from(input.image, 'base64');
@@ -426,9 +427,21 @@ const upload = z.object({ operationId: identifier, filename: text(230), folder: 
 const path = '/api/projects/:projectId/assets/:assetId';
 const versionPath = path + '/versions/:versionId';
 
+app.post('/api/projects/:projectId/local-directory/whiteboards', { bodyLimit: uploadLimit }, async (request, reply) => {
+  const selected = await project(request, 'owner');
+  if (config.trial || !(selected.location?.host.kind === 'local' || selected.localSample)) throw new AppError(403, '此工程未绑定本机目录。');
+  const { sha256, assetId, baseVersionId, ...input } = upload.extend({ sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    assetId: identifier.optional(), baseVersionId: identifier.optional(),
+  }).refine(params => Boolean(params.assetId) === Boolean(params.baseVersionId), '版本引用不完整。').parse(request.query);
+  if (!Buffer.isBuffer(request.body)) throw new AppError(400, '缺少白板文件内容。');
+  const base = assetId && baseVersionId ? { assetId, versionId: baseVersionId } : undefined;
+  return reply.code(201).send(await indexLocalWhiteboard(db, files, { ...input, base, projectId: selected.id,
+    actor: request.login, bytes: request.body }, sha256));
+});
+
 app.post('/api/projects/:projectId/assets', { bodyLimit: uploadLimit }, async (request, reply) => {
   const { id, location } = await project(request, 'owner');
-  const input = upload.parse(request.query);
+  const input = upload.extend({ createOnly: z.literal('1').transform(() => true).optional() }).parse(request.query);
   if (!Buffer.isBuffer(request.body)) throw new AppError(400, '缺少素材内容。');
   return reply.code(201).send(await saveAsset(db, files, { ...input, projectId: id, actor: request.login, bytes: request.body, autoTag: Boolean(config.vision || remoteAgentDestination(config, location)) }));
 });

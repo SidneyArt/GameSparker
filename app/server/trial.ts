@@ -9,6 +9,7 @@ import type { AgentWorker } from './agent.ts';
 import { requireProject } from './access.ts';
 import { AppError } from './config.ts';
 import type { Config } from './config.ts';
+import { whiteboardMime } from '../shared/whiteboard.ts';
 import { transaction } from './database.ts';
 import { sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
@@ -113,10 +114,10 @@ export function trialRoutes(app: FastifyInstance, pool: pg.Pool, files: FileObje
     const { projectId } = z.object({ projectId: identifier }).parse(request.params);
     const project = await requireProject(pool, projectId, request.login);
     const versions = (await pool.query<{ sha256: string; mime: string }>(`SELECT a.id AS "assetId",a.name,a.folder,v.id AS "versionId",
-      v.filename,v.ordinal,v.published_at IS NOT NULL AS published,f.sha256,f.mime,f.width,f.height,f.bytes::float8 AS bytes
+      v.filename,v.ordinal,v.published_at IS NOT NULL AS published,f.sha256,COALESCE(v.mime,f.mime) AS mime,f.width,f.height,f.bytes::float8 AS bytes
       FROM assets a JOIN asset_versions v ON v.asset_id=a.id JOIN file_objects f ON f.sha256=v.sha256
       WHERE a.project_id=$1 ORDER BY a.id,v.ordinal`, [projectId])).rows;
-    const ext: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'text/html': 'html' };
+    const ext: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'text/html': 'html', [whiteboardMime]: 'canvas' };
     const entries: Record<string, Uint8Array> = {};
     const manifest = [];
     for (const version of versions) {

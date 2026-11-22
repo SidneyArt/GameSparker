@@ -6,6 +6,7 @@ export type Side = typeof sides[number];
 export const fixedTabs = ['agent', 'assets', 'versions'] as const;
 interface Group { ids: string[]; active: string | null }
 export interface TerminalTab { id: string; title: string }
+export interface WhiteboardTab { id: string; title: string }
 export interface WorkspaceLayout {
   left: Group;
   right: Group;
@@ -13,11 +14,12 @@ export interface WorkspaceLayout {
   width: number;
   browsers: BrowserTab[];
   terminals: TerminalTab[];
+  whiteboards: WhiteboardTab[];
 }
 export const layoutKey = (project: string) => 'gamesparker-workspace-tabs:' + project;
 const defaults = (): WorkspaceLayout => ({
   left: { ids: ['agent'], active: 'agent' }, right: { ids: ['assets', 'versions'], active: 'assets' },
-  focus: 'right', width: 0, browsers: [], terminals: [],
+  focus: 'right', width: 0, browsers: [], terminals: [], whiteboards: [],
 });
 
 function restoredTarget(target: BrowserTarget | undefined, project: string): BrowserTarget | undefined {
@@ -38,12 +40,18 @@ export function readLayout(project: string, storage?: Pick<Storage, 'getItem'>):
     const result = defaults();
     if (!saved || !Array.isArray(saved.left?.ids) || !Array.isArray(saved.right?.ids)) return result;
     const known = new Set<string>(fixedTabs);
+    const validId = (id: unknown): id is string => typeof id === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id) && !known.has(id);
     for (const item of Array.isArray(saved.browsers) ? saved.browsers : []) {
-      if (typeof item?.id !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(item.id) || known.has(item.id)) continue;
+      if (!validId(item?.id)) continue;
       known.add(item.id);
       const initial = restoredTarget(item.target ?? item.initial, project);
       result.browsers.push({ id: item.id, initial, title: typeof item.title === 'string' ? item.title : undefined,
         agent: item.agent === true ? true : undefined });
+    }
+    for (const item of Array.isArray(saved.whiteboards) ? saved.whiteboards : []) {
+      if (!validId(item?.id) || typeof item.title !== 'string' || !item.title) continue;
+      known.add(item.id);
+      result.whiteboards.push({ id: item.id, title: item.title });
     }
     for (const side of sides) {
       const ids: string[] = saved[side].ids.filter((id: unknown) => typeof id === 'string' && known.delete(id));
@@ -107,4 +115,16 @@ export function addTerminalTab(layout: WorkspaceLayout, tab: TerminalTab, side: 
 export function closeTerminalTab(layout: WorkspaceLayout, id: string): WorkspaceLayout {
   if (!layout.terminals.some(tab => tab.id === id)) return layout;
   return { ...closeTab(layout, id), terminals: layout.terminals.filter(tab => tab.id !== id) };
+}
+
+export function openWhiteboardTab(layout: WorkspaceLayout, tab: WhiteboardTab): WorkspaceLayout {
+  if (layout.whiteboards.some(item => item.id === tab.id)) return selectTab(layout, tab.id);
+  const side = sideOf(layout, 'assets');
+  return { ...layout, whiteboards: [...layout.whiteboards, tab], focus: side,
+    [side]: { ids: [...layout[side].ids, tab.id], active: tab.id } };
+}
+
+export function closeWhiteboardTab(layout: WorkspaceLayout, id: string): WorkspaceLayout {
+  if (!layout.whiteboards.some(tab => tab.id === id)) return layout;
+  return { ...closeTab(layout, id), whiteboards: layout.whiteboards.filter(tab => tab.id !== id) };
 }

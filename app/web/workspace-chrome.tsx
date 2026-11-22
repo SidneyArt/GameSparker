@@ -17,6 +17,7 @@ const paths = {
   terminal: 'M3 5h18v14H3z M6 9l3 3-3 3 M12 15h5',
   music: 'M9 18V5l12-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  whiteboard: 'M3 3h7v6H3z M14 14h7v7h-7z M6.5 9v6a2.5 2.5 0 0 0 2.5 2.5h5',
   team: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M20 21v-2a4 4 0 0 0-3-3.8 M16 3.2a4 4 0 1 1 0 7.6',
   upload: 'M12 16V3 M7 8l5-5 5 5 M3 15v6h18v-6',
   download: 'M12 3v13 M7 11l5 5 5-5 M3 15v6h18v-6',

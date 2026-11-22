@@ -319,14 +319,15 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
       <div className="directory-scopes">
         {(Object.keys(scopeNames) as AssetScope[]).map(item => <button className="directory-scope" key={item}
           ref={scope === item && folder === null ? activeScopeRow : undefined} data-active={scope === item && folder === null}
-          aria-label={scopeNames[item]} title={compact ? scopeNames[item] : undefined} onClick={() => onScope(item)}>
+          aria-label={scopeNames[item]} title={compact ? scopeNames[item] : undefined} onClick={() => onScope(item)}
+          onContextMenu={item === 'all' ? event => onContext(event, { folder: '' }) : undefined}>
           <Icon name={scopeIcons[item]} /><span>{scopeNames[item]}</span><small>{navCounts[item]}</small>
         </button>)}
       </div>
       <hr className="directory-root-divider" />
       {compact ? <div className="directory-scopes">
         <button type="button" className="directory-scope" data-active={folder === ''} aria-label="根目录"
-          title="根目录" onClick={() => onFolder('')}><Icon name="folder" /></button>
+          title="根目录" onClick={() => onFolder('')} onContextMenu={event => onContext(event, { folder: '' })}><Icon name="folder" /></button>
       </div> : <div className="directory-tree">{branch('', 0)}</div>}
     </div>
     {compact ? <div className="directory-favorites-compact directory-scopes">

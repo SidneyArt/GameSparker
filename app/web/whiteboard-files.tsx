@@ -1,0 +1,97 @@
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import type { Asset } from '../shared/contracts.ts';
+import { formatForFilename, mimeNames } from '../shared/media.ts';
+import type { WhiteboardNode } from '../shared/whiteboard.ts';
+import { mediaIcon } from './media-thumbnail.tsx';
+import { PaneDialog } from './pane-dialog.tsx';
+import { Icon } from './workspace-chrome.tsx';
+
+export type BoardFile = Extract<WhiteboardNode, { type: 'file' }>;
+export const boardFilePath = (asset: Asset) => [asset.folder, asset.latest.filename].filter(Boolean).join('/');
+
+function previewType(mime: string) {
+  if (/^image\/(?:png|jpeg|gif|webp|avif|bmp)$/.test(mime)) return 'image';
+  if (/^video\/(?:mp4|webm|ogg)$/.test(mime)) return 'video';
+  if (/^audio\/(?:mpeg|mp4|ogg|wav|x-wav|flac|webm|aac)$/.test(mime)) return 'audio';
+  if (/^text\/(?:plain|markdown)$/.test(mime)) return 'text';
+}
+
+function TextExcerpt({ url }: { url: string }) {
+  const [excerpt, setExcerpt] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    setExcerpt('');
+    void (async () => {
+      const res = await fetch(url, { signal: controller.signal, headers: { Range: 'bytes=0-4095' } });
+      if (!res.ok || !res.body) return;
+      const reader = res.body.getReader();
+      const { value } = await reader.read();
+      if (value && !controller.signal.aborted) setExcerpt(new TextDecoder().decode(value.subarray(0, 4096)));
+      await reader.cancel();
+    })().catch(() => {});
+    return () => controller.abort();
+  }, [url]);
+  return <div className="wb-file-excerpt">{excerpt}</div>;
+}
+
+export const WhiteboardFileCard = memo(function WhiteboardFileCard({ node, asset, openAsset }: {
+  node: BoardFile; asset?: Asset; openAsset?(asset: Asset): void;
+}) {
+  const mime = node.mime || asset?.latest.mime || formatForFilename(node.file)?.[1] || 'application/octet-stream';
+  const preview = previewType(mime);
+  const [attachment, setAttachment] = useState('');
+  useEffect(() => {
+    setAttachment('');
+    if (node.data === undefined) return;
+    const binary = atob(node.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: preview ? mime : 'application/octet-stream' }));
+    setAttachment(url);
+    return () => URL.revokeObjectURL(url);
+  }, [node.data, preview, mime]);
+  const version = asset?.latest;
+  const url = node.data !== undefined ? attachment : asset && version
+    ? (!node.versionId || node.versionId === version.id ? version.fileUrl
+      : `/api/projects/${encodeURIComponent(asset.projectId)}/assets/${encodeURIComponent(asset.id)}/versions/${encodeURIComponent(node.versionId)}/file`)
+    : '';
+  const thumb = url && version?.fileUrl === url ? version.thumbnailUrl : undefined;
+  const filename = node.file.split(/[\\/]/).pop() || node.file;
+  const format = mimeNames[mime] || filename.split('.').slice(1).pop()?.toUpperCase() || '文件';
+  return <div className="wb-file-card">
+    <header><Icon name={mediaIcon(mime)} /><span title={node.file}>{filename}</span>
+      {asset && openAsset && <button type="button" className="plain-icon" title="在资源库中打开" aria-label={`在资源库中打开 ${filename}`}
+        onClick={() => openAsset(asset)}><Icon name="folder" /></button>}
+      {url && <a className="plain-icon" download={filename} href={url} title="下载文件" aria-label={`下载 ${filename}`}><Icon name="download" /></a>}
+    </header>
+    <div className="wb-file-preview">
+      {url && preview === 'image' ? <img src={thumb ?? url} alt={filename} draggable={false} loading="lazy" />
+        : url && preview === 'video' ? <video controls preload="metadata" src={url} poster={thumb} />
+        : url && preview === 'audio' ? <audio controls preload="none" src={url} />
+        : url && preview === 'text' ? <TextExcerpt url={url} />
+        : thumb ? <img src={thumb} alt={filename} draggable={false} loading="lazy" />
+        : <div className="wb-file-type"><Icon name={mediaIcon(mime)} /><span>{!url && node.data === undefined ? '找不到项目文件' : format}</span></div>}
+    </div>
+  </div>;
+});
+
+export function WhiteboardFilePicker({ assets, onAsset, onLocal, onClose }: {
+  assets: Asset[]; onAsset(asset: Asset): void; onLocal(): void; onClose(): void;
+}) {
+  const [query, setQuery] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const needle = query.trim().toLocaleLowerCase();
+  const search = useMemo(() => assets.filter(asset => boardFilePath(asset).toLocaleLowerCase().includes(needle)
+    || asset.name.toLocaleLowerCase().includes(needle)), [assets, needle]);
+  return <PaneDialog dialogRef={dialog} className="wb-picker" aria-label="添加文件" onClose={onClose}>
+    <header><strong>添加文件</strong><button className="plain-icon" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></header>
+    <input autoFocus type="search" aria-label="搜索项目文件" placeholder="搜索项目文件…" value={query} onChange={e => setQuery(e.target.value)} />
+    <div className="wb-picker-list">
+      {search.map(asset => <button key={asset.id} type="button" onClick={() => onAsset(asset)} title={boardFilePath(asset)}>
+        <Icon name={mediaIcon(asset.latest.mime)} /><span>{asset.latest.filename}{asset.folder && <small>{asset.folder}</small>}</span>
+      </button>)}
+      {!search.length && <p>没有匹配的项目文件</p>}
+    </div>
+    <footer><button type="button" onClick={onLocal}><Icon name="upload" />从电脑添加文件…</button></footer>
+  </PaneDialog>;
+}

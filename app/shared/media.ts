@@ -1,3 +1,5 @@
+import { whiteboardMime } from './whiteboard.ts';
+
 export const mediaFormats = {
   png: ['image', 'image/png', 'PNG'], jpeg: ['image', 'image/jpeg', 'JPEG'], jpg: ['image', 'image/jpeg', 'JPEG'], webp: ['image', 'image/webp', 'WebP'],
   ase: ['image', 'application/x-aseprite', 'Aseprite'], aseprite: ['image', 'application/x-aseprite', 'Aseprite'],
@@ -8,10 +10,11 @@ export const mediaFormats = {
   mp4: ['video', 'video/mp4', 'MP4'], webm: ['video', 'video/webm', 'WebM'],
   md: ['markdown', 'text/markdown', 'Markdown'], markdown: ['markdown', 'text/markdown', 'Markdown'],
   html: ['html', 'text/html', 'HTML'], htm: ['html', 'text/html', 'HTML'],
+  canvas: ['whiteboard', whiteboardMime, '白板'],
 } as const;
 
 export type MediaKind = (typeof mediaFormats)[keyof typeof mediaFormats][0];
-export const mediaLabels: Record<MediaKind, string> = { image: '图片', model: '3D 模型', audio: '音频', video: '视频', markdown: 'Markdown', html: 'HTML' };
+export const mediaLabels: Record<MediaKind, string> = { image: '图片', model: '3D 模型', audio: '音频', video: '视频', markdown: 'Markdown', html: 'HTML', whiteboard: '白板' };
 export const mediaAccept = Object.keys(mediaFormats).map(ext => '.' + ext).join(',');
 export function formatForFilename(filename: string) {
   const extension = filename.trim().split('.').pop()?.toLowerCase() ?? '';

@@ -10,6 +10,25 @@ const { localProjectLibrary } = require('../local-project-library.cjs');
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
+test('local libraries write and index whiteboards as distinct files and preserve outside edits', async t => {
+  const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'gamesparker-whiteboards-')));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const id = randomUUID();
+  const directories = { link: () => ({ host: { kind: 'local' }, directory }),
+    folders: { withManagedLink: (_id, work) => work() } };
+  const fileUrl = '/api/projects/' + id + '/assets/' + randomUUID() + '/versions/' + randomUUID() + '/file';
+  const blank = '{"nodes":[],"edges":[]}';
+  let content = blank;
+  const library = localProjectLibrary(directories, 'https://workspace.example', async () => new Response(content));
+  const files = ['白板.canvas', '白板 2.canvas'];
+  for (const relative of files) await library.save(id, [{ relative, sha256: hash(blank), previous: null, fileUrl }]);
+  assert.deepEqual((await library.catalog(id)).files.map(file => file.relative).sort(), files.sort());
+  content = '{"nodes":[{"id":"card","type":"text","text":"文字","x":0,"y":0,"width":100,"height":80}]}';
+  await writeFile(path.join(directory, files[0]), '{}');
+  assert.deepEqual(await library.save(id, [{ relative: files[0], sha256: hash(content), previous: hash(blank), fileUrl }]), { conflict: files[0] });
+  assert.equal((await library.read(id, files[0], hash('{}'))).toString(), '{}');
+});
+
 test('local project reads changes, additions and deletions from its bound directory, preserving concurrent edits on save', async t => {
   const temp = await realpath(await mkdtemp(path.join(tmpdir(), 'gamesparker-files-')));
   t.after(() => rm(temp, { recursive: true, force: true }));
