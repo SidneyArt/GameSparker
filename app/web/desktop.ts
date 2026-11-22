@@ -16,6 +16,7 @@ export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'cancel-pic
 type BrowserEvent = { id: string } & ({ type: 'state'; state: BrowserState } | { type: 'open'; url: string } | { type: 'focus' } | { type: 'activate' });
 export interface DesktopBrowser {
   supportsDisplayCutout?: true;
+  supportsRoundedPhoneScreen?: true;
   navigate(id: string, target: BrowserTarget, agent?: boolean): Promise<void>;
   reloadDocument?(id: string, currentPreviewUrl: string, document: BrowserDocument): Promise<void>;
   control?(id: string, command: BrowserCommand): Promise<BrowserAnswer>;

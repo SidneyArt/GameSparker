@@ -5,10 +5,12 @@ export interface BrowserDisplayCutout {
   shape: 'notch' | 'island' | 'compact-island' | 'punch-hole' | 'triple-hole' | 'waterdrop';
   edge: 'top' | 'left';
   position: number;
+  geometry?: BrowserSize & { inset: number };
 }
 export interface BrowserSurface {
   bounds: BrowserSize & { x: number; y: number };
   device?: BrowserSize;
+  cornerRadius?: number;
   cutout?: BrowserDisplayCutout;
 }
 

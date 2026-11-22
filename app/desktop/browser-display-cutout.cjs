@@ -7,7 +7,10 @@ const shapes = new Set(['notch', 'island', 'compact-island', 'punch-hole', 'trip
 function displayCutout(value) {
   if (!value || !shapes.has(value.shape) || !['top', 'left'].includes(value.edge) ||
       !Number.isFinite(value.position) || value.position < 0 || value.position > 1) return;
-  return { shape: value.shape, edge: value.edge, position: value.position };
+  const { width, height, inset } = value.geometry ?? {};
+  const geometry = [width, height].every(n => Number.isFinite(n) && n > 0 && n <= 5120) && Number.isFinite(inset) && inset >= 0 && inset <= 5120
+    ? { width, height, inset } : undefined;
+  return { shape: value.shape, edge: value.edge, position: value.position, geometry };
 }
 
 // The native page paints above the workspace renderer. Keep the mask inside the guest's isolated world.
@@ -37,7 +40,11 @@ function mountDisplayCutout(cutout, styles) {
   }
   layer.overlay.dataset.shape = cutout.shape;
   layer.overlay.dataset.edge = cutout.edge;
-  layer.overlay.style.setProperty('--cutout-position', `${cutout.position * 100}%`);
+  const { style } = layer.overlay;
+  style.setProperty('--cutout-position', `${cutout.position * 100}%`);
+  style.setProperty('--cutout-width', cutout.geometry ? `${cutout.geometry.width}px` : '');
+  style.setProperty('--cutout-height', cutout.geometry ? `${cutout.geometry.height}px` : '');
+  style.setProperty('--cutout-inset', cutout.geometry ? `${cutout.geometry.inset}px` : '');
   if (!layer.host.matches(':popover-open')) layer.host.showPopover();
 }
 

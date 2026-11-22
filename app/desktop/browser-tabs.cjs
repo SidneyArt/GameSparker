@@ -200,6 +200,13 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     }
     const device = surface.device;
     const size = device && [device.width, device.height].every(value => Number.isInteger(value) && value >= 200 && value <= 5120) ? device : undefined;
+    const fit = size ? Math.min(bounds.width / size.width, bounds.height / size.height) : 1;
+    const cornerRadius = size && Number.isFinite(surface.cornerRadius)
+      ? Math.max(0, Math.min(Math.round(surface.cornerRadius * fit), Math.floor(Math.min(bounds.width, bounds.height) / 2))) : 0;
+    if (cornerRadius !== (page.cornerRadius ?? 0)) {
+      page.view.setBorderRadius(cornerRadius);
+      page.cornerRadius = cornerRadius;
+    }
     const next = JSON.stringify([bounds, size]);
     if (next !== page.layout) {
       page.view.setBounds(bounds);
