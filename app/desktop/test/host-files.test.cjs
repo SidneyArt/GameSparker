@@ -6,6 +6,34 @@ const path = require('node:path');
 const test = require('node:test');
 const { sshOperation } = require('../project-ssh.cjs');
 
+test('SSH project preparation creates and retries only its own named root', { skip: process.platform !== 'linux' }, async t => {
+  const sandbox = await mkdtemp(path.join(tmpdir(), 'gamesparker-project-root-'));
+  const directory = path.join(sandbox, 'projects');
+  const oldState = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = path.join(sandbox, 'state');
+  t.after(async () => {
+    if (oldState === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = oldState;
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  await mkdir(directory);
+  const request = { directory, projectName: '远程 工程', projectId: 'f7e7c4e6-dc62-4b54-a2c1-2c3bd2a019c7', svnUrl: null };
+  const prepare = (overrides = {}) => sshOperation('native', 'prepare', { ...request, ...overrides }, true);
+  const root = path.join(directory, request.projectName);
+  const expected = { directory: root, svnUrl: null };
+  assert.deepEqual(await Promise.all([prepare(), prepare()]), [expected, expected]);
+  assert.deepEqual(await prepare({ expectedDirectory: root }), expected);
+  assert.deepEqual(await readdir(root), []);
+  await assert.rejects(prepare({ projectId: 'c0316e45-4ffc-44e0-8b7a-3b7df3f2dddb' }), /同名/);
+  await assert.rejects(prepare({ projectName: 'CON.txt' }), /项目名称/);
+  await assert.rejects(prepare({ projectName: 'other', expectedDirectory: root }), /另一个远程工程目录/);
+  await mkdir(path.join(directory, 'existing'));
+  await writeFile(path.join(directory, 'existing', 'keep.txt'), 'keep');
+  await assert.rejects(prepare({ projectName: 'existing' }), /同名/);
+  assert.equal(await readFile(path.join(directory, 'existing', 'keep.txt'), 'utf8'), 'keep');
+  assert.deepEqual((await readdir(directory)).sort(), ['existing', request.projectName].sort());
+});
+
 // Exercise the same Linux worker used over SSH without requiring an SSH daemon.
 test('host catalog, revision history, guarded writes, and batch rollback', { skip: process.platform !== 'linux' }, async t => {
   const sandbox = await mkdtemp(path.join(tmpdir(), 'gamesparker-host-test-'));
