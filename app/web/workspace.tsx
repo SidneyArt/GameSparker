@@ -1,3 +1,4 @@
+import { getLanguage, uiText } from './language.ts';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { AgentNotificationTarget, Asset, Comment, Gallery, LibraryEntryChange, MarkdownExcerpt, MarkdownQuote, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
@@ -528,7 +529,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     const startup = terminalBridge.start(id, project.id);
     void startup.catch(() => {});
     terminals.current.set(id, startup);
-    setPanes(current => addTerminalTab(current, { id, title: '终端' }, side));
+    setPanes(current => addTerminalTab(current, { id, title: uiText("终端") }, side));
   }
   function closeWorkspaceTab(id: string) {
     if (panes.whiteboards.some(tab => tab.id === id)) {
@@ -721,8 +722,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   function appliedTagChip(tag: Tag, assetId: string) {
     const pending = pendingTags.has(assetId + ':' + tag.id);
     return <span className="asset-tag" key={tag.id}>
-      <button className="tag-chip" title="查找同标签素材" onClick={() => quickTag(tag.id)}>{tag.name}</button>
-      {editable && <button className="tag-remove" aria-label={`移除标签 ${tag.name}`} title={`移除标签 ${tag.name}`}
+      <button className="tag-chip" title={uiText("查找同标签素材")} onClick={() => quickTag(tag.id)}>{tag.name}</button>
+      {editable && <button className="tag-remove" aria-label={uiText("移除标签 {0}", tag.name)} title={uiText("移除标签 {0}", tag.name)}
         aria-disabled={pending} onClick={event => {
           if (pending) return;
           if (event.detail === 0) tagPickerButton.current?.focus();
@@ -1039,18 +1040,18 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     const localEditNeedsUpdate = localProject && !desktop?.projectDirectories?.changeLocalEntry;
     const cannotEdit = busy || !ready;
     const rename: AssetMenuItem = {
-      label: '重命名', icon: 'edit', disabled: cannotEdit || localEditNeedsUpdate,
-      title: localEditNeedsUpdate ? '请更新 Windows 客户端' : undefined,
+      label: uiText("重命名"), icon: 'edit', disabled: cannotEdit || localEditNeedsUpdate,
+      title: localEditNeedsUpdate ? uiText("请更新 Windows 客户端") : undefined,
       run: () => setEntryDialog({ target, action: 'rename' }),
     };
     const remove: AssetMenuItem = {
-      label: '删除', icon: 'trash', disabled: cannotEdit || localEditNeedsUpdate, separator: true, destructive: true,
-      title: localEditNeedsUpdate ? '请更新 Windows 客户端' : undefined,
+      label: uiText("删除"), icon: 'trash', disabled: cannotEdit || localEditNeedsUpdate, separator: true, destructive: true,
+      title: localEditNeedsUpdate ? uiText("请更新 Windows 客户端") : undefined,
       run: () => setEntryDialog({ target, action: 'delete' }),
     };
     const explorer: AssetMenuItem = {
-      label: '在资源管理器中打开', icon: 'folder', disabled: busy || !desktop?.openInExplorer,
-      title: !desktop?.openInExplorer ? (desktop ? '请更新 Windows 客户端' : '请使用 Windows 客户端') : undefined,
+      label: uiText("在资源管理器中打开"), icon: 'folder', disabled: busy || !desktop?.openInExplorer,
+      title: !desktop?.openInExplorer ? (desktop ? uiText("请更新 Windows 客户端") : uiText("请使用 Windows 客户端")) : undefined,
       run: () => {
         if ('asset' in target) void openInExplorer(target.asset.folder, target.asset.latest);
         else void openInExplorer(target.folder);
@@ -1061,37 +1062,37 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       const image = mediaKind(asset.latest.mime) === 'image';
       const shortcut = shortcuts.entries.find(entry => entry.kind === 'asset' && entry.id === asset.id);
       return [
-        ...(asset.latest.mime === whiteboardMime ? [{ label: '打开白板', icon: 'whiteboard' as const,
+        ...(asset.latest.mime === whiteboardMime ? [{ label: uiText("打开白板"), icon: 'whiteboard' as const,
           run: () => showWhiteboard(asset.id, asset.latest.filename) }] : []),
-        { label: '在项目目录中定位', icon: 'folderLocate', run: () => locateAsset(asset) },
+        { label: uiText("在项目目录中定位"), icon: 'folderLocate', run: () => locateAsset(asset) },
         ...(!remoteProject ? [explorer] : []),
-        { label: image ? '下载原图' : '下载原文件', icon: 'download', href: asset.latest.fileUrl + '?download=1' },
+        { label: image ? uiText("下载原图") : uiText("下载原文件"), icon: 'download', href: asset.latest.fileUrl + '?download=1' },
         ...(editable ? [
-          { label: '复制素材', icon: 'copy' as const, separator: true, disabled: cannotEdit || Boolean(boardUpgrade && asset.latest.mime === whiteboardMime),
+          { label: uiText("复制素材"), icon: 'copy' as const, separator: true, disabled: cannotEdit || Boolean(boardUpgrade && asset.latest.mime === whiteboardMime),
             run: () => setEntryDialog({ target, action: 'copy' }) },
           rename,
-          { label: '新建白板', icon: 'whiteboard' as const, disabled: cannotEdit, run: () => void createWhiteboard(asset.folder) },
+          { label: uiText("新建白板"), icon: 'whiteboard' as const, disabled: cannotEdit, run: () => void createWhiteboard(asset.folder) },
         ] : []),
-        { label: favorites.includes(asset.id) ? '取消收藏' : '收藏', icon: 'bookmark', separator: true, run: () => favorite(asset.id) },
-        { label: shortcut ? '移除快捷入口' : '添加到快捷入口', icon: 'bolt',
+        { label: favorites.includes(asset.id) ? uiText("取消收藏") : uiText("收藏"), icon: 'bookmark', separator: true, run: () => favorite(asset.id) },
+        { label: shortcut ? uiText("移除快捷入口") : uiText("添加到快捷入口"), icon: 'bolt',
           run: () => { if (shortcut) void shortcuts.remove(shortcut); else shortcuts.addAssets([asset.id]); } },
         ...(editable ? [remove] : []),
       ];
     }
     const items: AssetMenuItem[] = [];
-    if (!target.background) items.push({ label: '打开文件夹', icon: 'folder', run: () => changeFolder(target.folder) });
-    else if (editable) items.push({ label: '导入素材', icon: 'import', disabled: busy, run: () => uploadInput.current?.click() });
+    if (!target.background) items.push({ label: uiText("打开文件夹"), icon: 'folder', run: () => changeFolder(target.folder) });
+    else if (editable) items.push({ label: uiText("导入素材"), icon: 'import', disabled: busy, run: () => uploadInput.current?.click() });
     if (target.disclosure) items.push({
-      label: target.disclosure.expanded ? '折叠子文件夹' : '展开子文件夹',
+      label: target.disclosure.expanded ? uiText("折叠子文件夹") : uiText("展开子文件夹"),
       icon: 'down', run: target.disclosure.toggle,
     });
     if (!remoteProject) items.push(explorer);
-    if (target.addFolder) items.push({ label: '新建子文件夹', icon: 'plus', separator: items.length > 0, run: target.addFolder });
-    if (editable) items.push({ label: '新建白板', icon: 'whiteboard', separator: !target.addFolder && items.length > 0,
+    if (target.addFolder) items.push({ label: uiText("新建子文件夹"), icon: 'plus', separator: items.length > 0, run: target.addFolder });
+    if (editable) items.push({ label: uiText("新建白板"), icon: 'whiteboard', separator: !target.addFolder && items.length > 0,
       disabled: cannotEdit, run: () => void createWhiteboard(target.folder) });
     if (editable && target.folder && !target.background) items.push(rename);
     if (target.folder && !target.background) items.push({
-      label: favoriteFolders.includes(target.folder) ? '取消收藏文件夹' : '收藏文件夹', icon: 'star', separator: true,
+      label: favoriteFolders.includes(target.folder) ? uiText("取消收藏文件夹") : uiText("收藏文件夹"), icon: 'star', separator: true,
       run: () => favoriteFolder(target.folder),
     });
     if (editable && target.folder && !target.background) items.push(remove);
@@ -1166,9 +1167,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     detailsVisible && 'details-visible', isLibrary && 'library-open',
     directoryVisible && 'directory-docked'].filter(Boolean).join(' ');
   const notices = <>
-    {error && <p className="main-alert error" role="alert">{error} <button aria-label="关闭提示" onClick={() => setError('')}>×</button></p>}
-    {notice && <p className="main-alert" role="status">{notice} <button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></p>}
-    {tour > 0 && editable && <div className="tour" role="region" aria-label="示例工程引导">
+    {error && <p className="main-alert error" role="alert">{uiText(error)} <button aria-label={uiText("关闭提示")} onClick={() => setError('')}>×</button></p>}
+    {notice && <p className="main-alert" role="status">{uiText(notice)} <button aria-label={uiText("关闭提示")} onClick={() => setNotice('')}>×</button></p>}
+    {tour > 0 && editable && <div className="tour" role="region" aria-label={uiText("示例工程引导")}>
       <strong>{['预览一张素材', '交给 Agent', '查看版本管理'][tour - 1]}</strong>
       <span>{[tourSample ? `打开${tourSample.name}，查看源文件。` : '加载示例素材。', '将图标固定到会话，试做透明道具。', '在版本管理中查看工程的 SVN 连接。'][tour - 1]}</span>
       <button disabled={tour <= 2 && !tourSample} onClick={() => {
@@ -1177,7 +1178,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         if (tour === 3) { navigate('versions'); localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }
         else setTour(tour + 1);
       }}>{['打开素材', '引用示例', '打开版本管理'][tour - 1]}</button>
-      <button aria-label="结束引导" onClick={() => { localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }}>×</button>
+      <button aria-label={uiText("结束引导")} onClick={() => { localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }}>×</button>
     </div>}
   </>;
 
@@ -1204,27 +1205,27 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     '--left-pane': leftWidth + 'px', '--directory-width': directorySize + 'px', '--detail-panel': detailSize + 'px',
     '--directory-rail-width': directoryRailWidth + 'px',
   } as CSSProperties}>
-    <aside className="utility-rail" aria-label="快捷栏">
-      <button className="logo-button" aria-controls="agent-panel" aria-label="打开 Agent" title="打开 Agent" onClick={showAgent}>
+    <aside className="utility-rail" aria-label={uiText("快捷栏")}>
+      <button className="logo-button" aria-controls="agent-panel" aria-label={uiText("打开 Agent")} title={uiText("打开 Agent")} onClick={showAgent}>
         <Brand />
         <Icon name="chat" />
       </button>
       <ProjectPickerPopover {...picker} create={canCreate ? create : undefined} manageHosts={manageHosts} />
       <ProjectRail {...picker} />
-      {canCreate && <button className="plain-icon rail-create-project" title="新建工程" aria-label="新建工程" onClick={createOnFilteredHost}><Icon name="plus" /></button>}
+      {canCreate && <button className="plain-icon rail-create-project" title={uiText("新建工程")} aria-label={uiText("新建工程")} onClick={createOnFilteredHost}><Icon name="plus" /></button>}
       <div className="rail-footer">
-        <ToolPopover label="" title="切换颜色主题" placement="above" icon={themeOptions.find(([value]) => value === themePreference)?.[1]}>
-          {close => <div className="theme-options" role="group" aria-label="颜色主题">
+        <ToolPopover label="" title={uiText("切换颜色主题")} placement="above" icon={themeOptions.find(([value]) => value === themePreference)?.[1]}>
+          {close => <div className="theme-options" role="group" aria-label={uiText("颜色主题")}>
             {themeOptions.map(([value, icon, label]) => <button key={value} type="button" aria-pressed={themePreference === value}
               onClick={() => { onTheme(value); close(); }}>
               <Icon name={icon} /><span>{label}</span>{themePreference === value && <Icon name="check" className="theme-check" />}
             </button>)}
           </div>}
         </ToolPopover>
-        <button className="plain-icon" aria-label="应用设置" title="应用设置" aria-haspopup="dialog" onClick={appSettings}><Icon name="settings" /></button>
-        {manageHosts && <button className="plain-icon" aria-label="主机管理" title="主机管理" aria-haspopup="dialog" onClick={manageHosts}><Icon name="hosts" /></button>}
-        <button className="account-avatar" aria-label="当前工程" title="当前工程" aria-haspopup="dialog"
-          onClick={() => newDialog('projects')}>{trial ? '访' : '我'}</button>
+        <button className="plain-icon" aria-label={uiText("应用设置")} title={uiText("应用设置")} aria-haspopup="dialog" onClick={appSettings}><Icon name="settings" /></button>
+        {manageHosts && <button className="plain-icon" aria-label={uiText("主机管理")} title={uiText("主机管理")} aria-haspopup="dialog" onClick={manageHosts}><Icon name="hosts" /></button>}
+        <button className="account-avatar" aria-label={uiText("当前工程")} title={uiText("当前工程")} aria-haspopup="dialog"
+          onClick={() => newDialog('projects')}>{trial ? uiText("访") : uiText("我")}</button>
       </div>
     </aside>
     {sides.map(side => panes[side].ids.length > 0 && <WorkspaceTabs key={side} layout={panes} side={side} compact={compact} online={online}
@@ -1234,13 +1235,13 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       createTerminal={terminalBridge && editable && !trial && project.location ? createTerminal : undefined} />)}
     {!singlePane && <PanelResize side="panes" size={leftWidth} min={240} max={maxLeft}
       commit={width => setPanes(current => ({ ...current, width }))} />}
-    <aside id="agent-panel" className="pane-content assistant-panel" data-side={agentSide} hidden={!agentVisible} aria-label="Agent 对话">
+    <aside id="agent-panel" className="pane-content assistant-panel" data-side={agentSide} hidden={!agentVisible} aria-label={uiText("Agent 对话")}>
       <AgentSessionTabs sessions={agent} visible={agentVisible} onClose={id => void closeAgentTab(id)}
         onNew={editable ? () => agent.create((agent.active && composerAttachments.current.get(agent.active)?.selection) || { runner }) : undefined} />
       {agent.history && <AgentHistory sessions={agent} writable={editable} />}
       {!agent.history && !agent.tabs.length && <div className="empty-note">
-        {agent.loading ? <span role="status">正在读取会话…</span> : <><p role="alert" className="error">{agent.error}</p>
-          <button type="button" onClick={() => void agent.refresh()}>重试</button></>}
+        {agent.loading ? <span role="status">{uiText("正在读取会话…")}</span> : <><p role="alert" className="error">{agent.error}</p>
+          <button type="button" onClick={() => void agent.refresh()}>{uiText("重试")}</button></>}
       </div>}
       {agent.tabs.map(session => <AgentPanel key={session.id} sessionId={session.id} runtime={agentRuntime}
         conversation={agent.conversations.find(item => item.id === session.conversationId)}
@@ -1272,14 +1273,14 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         onWorkspaceAction={action => { if (action.type === 'refreshAssets') void refresh().catch(cause => setError(describeError(cause))); }}
         onDropReferences={(incoming, limits) => void attachReferences(incoming, limits, session.id)} />)}
     </aside>
-    <section className="pane-content pane-version" data-side={sideOf(panes, 'versions')} aria-label="版本管理" hidden={!versionsVisible}>
+    <section className="pane-content pane-version" data-side={sideOf(panes, 'versions')} aria-label={uiText("版本管理")} hidden={!versionsVisible}>
       {(versionsVisible || openedVersions) && online && <VersionManagement project={project} editable={editable}
         configure={configureProject && !project.tutorial && project.location ? () => configureProject(project, !project.location?.svnUrl) : undefined}
         create={canCreate ? createOnFilteredHost : undefined} changed={refresh} />}
-      {!online && <p className="empty-note">工程主机未连接</p>}
+      {!online && <p className="empty-note">{uiText("工程主机未连接")}</p>}
     </section>
     {browserTabs.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}
-      hidden={!visibleTab(tab.id)} aria-label="浏览器页">
+      hidden={!visibleTab(tab.id)} aria-label={uiText("浏览器页")}>
       <AnnotatedHtmlBrowser projectId={project.id} attachNote={note => attachNote(note)} tab={tab} visible={visibleTab(tab.id)} focused={panes[panes.focus].active === tab.id}
         showPhoneFrame={showPhoneFrame} onPhoneFrameChange={changePhoneFrame}
         onActivate={activate} work={browserAgent.workByTab.get(tab.id)} onChange={updateBrowser} onOpen={openBrowserLink} latestDocument={latestBrowserDocument}
@@ -1290,7 +1291,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       const board = assets.find(item => item.id === tab.id && item.latest.mime === whiteboardMime);
       return <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)} hidden={!visibleTab(tab.id)} aria-label={tab.title}>
         {board && <div className="whiteboard-host" hidden={!ready}>
-          <Suspense fallback={<p className="empty-note" role="status">正在打开白板…</p>}>
+          <Suspense fallback={<p className="empty-note" role="status">{uiText("正在打开白板…")}</p>}>
             <WhiteboardPane key={board.id} asset={board} assets={assets} editable={canWriteProject && !boardUpgrade}
               readOnlyMessage={canWriteProject ? boardUpgrade : undefined}
               ref={handle => { if (handle) boardEditors.current.set(tab.id, handle); else boardEditors.current.delete(tab.id); }}
@@ -1298,32 +1299,32 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           </Suspense>
         </div>}
         {!ready ? <div className="host-empty" role="status">
-          <strong>{online ? libraryError || '正在读取工程目录…' : '工程主机未连接'}</strong>
-          <button type="button" onClick={() => online ? void refresh().catch(() => {}) : connection.retry()}><Icon name="refresh" />重试</button>
-        </div> : !board && <div className="host-empty"><strong>工程目录中已找不到这份白板</strong>
-          <button type="button" onClick={() => closeWorkspaceTab(tab.id)}><Icon name="close" />关闭白板</button></div>}
+          <strong>{online ? libraryError || uiText("正在读取工程目录…") : uiText("工程主机未连接")}</strong>
+          <button type="button" onClick={() => online ? void refresh().catch(() => {}) : connection.retry()}><Icon name="refresh" />{uiText("重试")}</button>
+        </div> : !board && <div className="host-empty"><strong>{uiText("工程目录中已找不到这份白板")}</strong>
+          <button type="button" onClick={() => closeWorkspaceTab(tab.id)}><Icon name="close" />{uiText("关闭白板")}</button></div>}
       </section>;
     })}
     {terminalBridge && panes.terminals.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}
-      hidden={!visibleTab(tab.id)} aria-label="工程终端">
-      <Suspense fallback={<p className="empty-note">正在启动终端…</p>}>
+      hidden={!visibleTab(tab.id)} aria-label={uiText("工程终端")}>
+      <Suspense fallback={<p className="empty-note">{uiText("正在启动终端…")}</p>}>
         <TerminalPane id={tab.id} bridge={terminalBridge} startup={terminals.current.get(tab.id)!}
           focused={visibleTab(tab.id) && panes[panes.focus].active === tab.id} theme={theme} />
       </Suspense>
     </section>)}
     <section className="studio-workspace pane-content" id="project-workspace" data-side={assetSide} data-preview-kind={previewKind}
-      hidden={!assetVisible} aria-label="项目工作区">
+      hidden={!assetVisible} aria-label={uiText("项目工作区")}>
     {online ? <>
-    <aside className="directory" aria-label="资产库目录" hidden={!isLibrary}>
+    <aside className="directory" aria-label={uiText("资产库目录")} hidden={!isLibrary}>
       <header className="directory-heading">
-        <button ref={directoryToggle} type="button" className="plain directory-toggle" aria-label={directoryVisible ? '收起目录' : '展开目录'}
-          title={directoryVisible ? '收起目录' : '展开目录'} aria-controls="asset-directory" aria-expanded={directoryVisible}
+        <button ref={directoryToggle} type="button" className="plain directory-toggle" aria-label={directoryVisible ? uiText("收起目录") : uiText("展开目录")}
+          title={directoryVisible ? uiText("收起目录") : uiText("展开目录")} aria-controls="asset-directory" aria-expanded={directoryVisible}
           onClick={directoryVisible ? collapseDirectory : expandDirectory}>
           <Icon name={directoryVisible ? 'sidebarClose' : 'sidebarOpen'} />
         </button>
         {directoryVisible && <strong className="truncate" title={project.name}>{project.name}</strong>}
         {directoryVisible && project.location && editable && <button type="button" className="plain-icon project-directory-button"
-          aria-label="项目目录" title="项目目录" onClick={() => setVersionFolderDialog({ folder: null })}><Icon name="folderLocate" /></button>}
+          aria-label={uiText("项目目录")} title={uiText("项目目录")} onClick={() => setVersionFolderDialog({ folder: null })}><Icon name="folderLocate" /></button>}
       </header>
       <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} favoriteFolders={availableFavoriteFolders} recent={recent.length}
         shortcuts={shortcuts} selectedAssetIds={selections.map(ref => ref.assetId)} openAssetShortcut={asset => pick(asset, true)}
@@ -1337,7 +1338,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       {directoryVisible && <PanelResize side="directory" size={directorySize} min={directoryMinimum} max={maxDirectory}
         commit={width => { setDirectoryWidth(width); storeWidth('directory', width); }} collapse={collapseDirectory} />}
     </aside>
-    <main className="workspace-main" aria-label="资产" onDragOver={event => {
+    <main className="workspace-main" aria-label={uiText("资产")} onDragOver={event => {
       if (!event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
       if (hasAssetDrag(event.dataTransfer)) event.dataTransfer.dropEffect = 'none';
@@ -1352,13 +1353,13 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       {!isLibrary && notices}
       <div className="workspace-scene" data-library={isLibrary || undefined} key={large ? 'preview' : 'library'}>
       {!ready ? <div className="host-empty" role="status">{libraryError ? <>
-        <strong>无法读取资产库</strong><span>{libraryError}</span><button onClick={() => void refresh().catch(() => {})}>重试</button>
-      </> : <span>正在读取工程目录…</span>}</div> : large ? asset && version ? <>
+        <strong>{uiText("无法读取资产库")}</strong><span>{uiText(libraryError)}</span><button onClick={() => void refresh().catch(() => {})}>{uiText("重试")}</button>
+      </> : <span>{uiText("正在读取工程目录…")}</span>}</div> : large ? asset && version ? <>
         <header className="gallery-heading">
-          <button className="outline-control" onClick={closePreview}><Icon name="arrow" className="back-arrow" />返回资产库</button>
+          <button className="outline-control" onClick={closePreview}><Icon name="arrow" className="back-arrow" />{uiText("返回资产库")}</button>
           <div className="preview-identity"><strong className="truncate" title={version.filename}>{version.filename}</strong>
-            {versioned && <span className="badge version-label">{compare ? '版本对比' : <>查看版本 <b>{versionLabel(version)}</b></>}</span>}
-            {(remoteProject || !versioned) && version.id !== asset.latest.id && <button className="plain" onClick={() => open({assetId: asset.id, versionId: asset.latest.id}, true, tab, false)}>{versioned ? '查看最新版本 ' + versionLabel(asset.latest) : '查看当前文件'}</button>}</div>
+            {versioned && <span className="badge version-label">{compare ? uiText("版本对比") : <>{uiText("查看版本") + " "}<b>{versionLabel(version)}</b></>}</span>}
+            {(remoteProject || !versioned) && version.id !== asset.latest.id && <button className="plain" onClick={() => open({assetId: asset.id, versionId: asset.latest.id}, true, tab, false)}>{versioned ? uiText("查看最新版本 ") + versionLabel(asset.latest) : uiText("查看当前文件")}</button>}</div>
         </header>
         {isImage ? <Preview annotationActions={annotationActions}
           pixelArt={{ canSave: editable && ready, save: savePixelArt, overwrite: version.id === asset.latest.id ? overwritePixelArt : undefined }}
@@ -1369,7 +1370,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           }}
           onRestoreVersion={versioned && editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
           : version.mime === whiteboardMime ? <div className="whiteboard-host">
-            <Suspense fallback={<p className="empty-note" role="status">正在打开白板…</p>}>
+            <Suspense fallback={<p className="empty-note" role="status">{uiText("正在打开白板…")}</p>}>
               <WhiteboardPane key={version.id} asset={{ ...asset, latest: version }} assets={gallery.assets} editable={false} locateAsset={locateAsset} openAsset={open} />
             </Suspense>
           </div> : <MediaPreview annotationActions={annotationActions} key={version.id} version={version} versioned={versioned} theme={theme} comparing={versioned ? compare : null} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
@@ -1380,8 +1381,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             saveTrim={canTrim ? saveTrimmedVersion : undefined}
             saveModel={editable && version.id === asset.latest.id && (versioned || version.mime === 'model/gltf-binary') ? saveEditedVersion : undefined}
             onModelPictures={editable ? (item, views) => { void saveModelPictures(item.fileUrl, views).catch(() => {}); } : undefined} />}
-      </> : asset ? <p className="empty-note" role="status">正在加载素材…</p>
-        : <div className="host-empty" role="status"><strong>工程目录中已找不到此素材</strong><button onClick={closePreview}>返回资产库</button></div>
+      </> : asset ? <p className="empty-note" role="status">{uiText("正在加载素材…")}</p>
+        : <div className="host-empty" role="status"><strong>{uiText("工程目录中已找不到此素材")}</strong><button onClick={closePreview}>{uiText("返回资产库")}</button></div>
       : <AssetBrowser versioned={versioned} scope={scope} folder={folder} folders={childFolders} selection={selectedReferences} location={assetLocation}
         includeSubfolders={includeSubfolders} onIncludeSubfolders={searching ? undefined : next => {
           setIncludeSubfolders(next);
@@ -1410,152 +1411,150 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         scrollRef={assetScroll} notices={notices} fileDrag={fileDrag} />}
       </div>
     </main>
-    {hasInspector && <button type="button" className="plain-icon details-toggle" aria-label="切换详情面板"
-      title={detailsVisible ? '收起详情面板' : '展开详情面板'} aria-controls="workspace-inspector"
+    {hasInspector && <button type="button" className="plain-icon details-toggle" aria-label={uiText("切换详情面板")}
+      title={detailsVisible ? uiText("收起详情面板") : uiText("展开详情面板")} aria-controls="workspace-inspector"
       aria-expanded={detailsVisible} onClick={detailsVisible ? closeDetails : showDetails}>
       <Icon name="sidebarOpen" className="details-open-icon" /><Icon name="sidebarClose" className="details-close-icon" />
     </button>}
-    <aside className="inspector" aria-label="资源详情" hidden={!hasInspector}>
+    <aside className="inspector" aria-label={uiText("资源详情")} hidden={!hasInspector}>
       <div className="inspector-body">
       <header className="inspector-heading">
         <div className="inspector-heading-content" inert={!detailsVisible}>
-        <strong>资源详情</strong>
-        {assetVisible && asset && version && <ToolPopover label="" title="资源操作" icon="dots">{close => <>
-          <a href={version.fileUrl + '?download=1'}><Icon name={isImage ? 'image' : 'document'} />{isImage ? '下载原图' : '下载原文件'}</a>
+        <strong>{uiText("资源详情")}</strong>
+        {assetVisible && asset && version && <ToolPopover label="" title={uiText("资源操作")} icon="dots">{close => <>
+          <a href={version.fileUrl + '?download=1'}><Icon name={isImage ? 'image' : 'document'} />{isImage ? uiText("下载原图") : uiText("下载原文件")}</a>
           {!remoteProject && desktop?.openInExplorer && <button disabled={busy} onClick={() => { close(); void openInExplorer(asset.folder, version); }}>
-            <Icon name="folder" />在资源管理器中打开
-          </button>}
+            <Icon name="folder" />{uiText("在资源管理器中打开")}</button>}
           {imageMimes.includes(version.mime) && desktop?.openInPhotoshop && <button disabled={busy} onClick={() => { close(); void openInPhotoshop(version.fileUrl); }}>
-            <Icon name="image" />用 Photoshop 打开
-          </button>}
-          {desktop && <button onClick={() => { close(); void chooseSaveDirectory(); }}><Icon name="folder" />选择本机保存目录</button>}
-          {editable && <button onClick={() => { close(); versionInput.current?.click(); }}><Icon name="upload" />{versioned ? '导入更新草稿' : '替换文件…'}</button>}
+            <Icon name="image" />{uiText("用 Photoshop 打开")}</button>}
+          {desktop && <button onClick={() => { close(); void chooseSaveDirectory(); }}><Icon name="folder" />{uiText("选择本机保存目录")}</button>}
+          {editable && <button onClick={() => { close(); versionInput.current?.click(); }}><Icon name="upload" />{versioned ? uiText("导入更新草稿") : uiText("替换文件…")}</button>}
         </>}</ToolPopover>}
         </div>
       </header>
       <div id="workspace-inspector" className="inspector-content" inert={!detailsVisible}>
-      {selections.length > 1 ? <p className="empty-note">已选择 {selections.length} 项素材。</p>
-        : !asset || !version ? <p className="empty-note">选中素材查看详情。</p> : <>
-        <nav className="detail-tabs" aria-label="资源详情页签">
+      {selections.length > 1 ? <p className="empty-note">{uiText("已选择") + " "}{selections.length}{" " + uiText("项素材。")}</p>
+        : !asset || !version ? <p className="empty-note">{uiText("选中素材查看详情。")}</p> : <>
+        <nav className="detail-tabs" aria-label={uiText("资源详情页签")}>
           {([
             ['info', '信息', 'document'], ['comments', '批注', 'chat'], ['versions', versioned && '版本', 'layers'],
             ['preview', previewTabTitle, previewKind === 'markdown' ? 'list' : 'box'],
           ] as const).map(([item, label, icon]) => label &&
             <button key={item} type="button" aria-pressed={detailTab === item} data-active={detailTab === item}
-              onClick={() => setTab(item)}><Icon name={icon} />{label}</button>)}
+              onClick={() => setTab(item)}><Icon name={icon} />{uiText(label)}</button>)}
         </nav>
         {previewTabTitle && <div className="inspector-format" hidden={detailTab !== 'preview'} ref={setPreviewInspector} />}
         {detailTab !== 'preview' && <div className="detail-scroll" key={detailTab}>
           {detailTab === 'info' && <>
             {!large && (selectedKind === 'video' || selectedKind === 'audio'
               ? detailsVisible && <InlineMediaPreview key={version.id} version={version} title={version.filename} open={() => selection && open(selection)} />
-              : <button className="detail-preview" aria-label={isImage ? '打开大图预览' : '打开素材预览'}
+              : <button className="detail-preview" aria-label={isImage ? uiText("打开大图预览") : uiText("打开素材预览")}
                 onClick={() => selection && open(selection)}><MediaThumbnail version={version} asset={asset} alt={version.filename} /></button>)}
-            {palette.length > 0 && <div className="palette" aria-label="素材主色"><small>主色</small>{palette.map(color =>
-              <button key={color} aria-label={'按相近颜色筛选 ' + color} title={color} style={{ backgroundColor: color }} onClick={() => {
+            {palette.length > 0 && <div className="palette" aria-label={uiText("素材主色")}><small>{uiText("主色")}</small>{palette.map(color =>
+              <button key={color} aria-label={uiText("按相近颜色筛选 ") + color} title={color} style={{ backgroundColor: color }} onClick={() => {
                 navigate('assets'); setFilters(current => ({ ...current, color }));
                 if (detailCompact) setDetailsDrawer(false);
               }} />)}</div>}
             <header className="asset-info-heading">
               <div className="asset-info-title">
                 <h3 title={version.filename}>{version.filename}</h3>
-                <button className="plain-icon" aria-label={favorites.includes(asset.id) ? '取消收藏' : '收藏'}
-                  title={favorites.includes(asset.id) ? '取消收藏' : '收藏'}
+                <button className="plain-icon" aria-label={favorites.includes(asset.id) ? uiText("取消收藏") : uiText("收藏")}
+                  title={favorites.includes(asset.id) ? uiText("取消收藏") : uiText("收藏")}
                   aria-pressed={favorites.includes(asset.id)} onClick={() => favorite(asset.id)}><Icon name="bookmark" /></button>
               </div>
               <div className="asset-info-meta"><small>{mimeNames[version.mime]}{versioned && ' · ' + versionLabel(version)}</small>
                 {versioned && <span className="badge asset-info-state" data-state={assetState(version)}>{assetStateLabel(version)}</span>}</div>
             </header>
             <div className="asset-tags" ref={tagRegion}>
-              <strong className="detail-label">标签</strong>
+              <strong className="detail-label">{uiText("标签")}</strong>
               {(asset.tags.length > 0 || editable) && <div className="tag-list">
                 {(editable ? asset.tags.slice(0, -1) : asset.tags).map(tag => appliedTagChip(tag, asset.id))}
                 {editable && <div className="tag-list-tail">
                   {lastTag && appliedTagChip(lastTag, asset.id)}
-                  <button ref={tagPickerButton} className="tag-add" aria-label="添加标签" title="添加标签"
+                  <button ref={tagPickerButton} className="tag-add" aria-label={uiText("添加标签")} title={uiText("添加标签")}
                     aria-expanded={tagPickerOpen} aria-controls="asset-tag-picker"
                     onClick={() => setTagPickerAsset(tagPickerOpen ? undefined : asset.id)}><Icon name="plus" /></button>
                 </div>}
               </div>}
               {editable && <div id="asset-tag-picker" hidden={!tagPickerOpen}>
-                {availableTags.length > 0 && <div className="tag-picks" role="group" aria-label="可添加标签">{availableTags.map(tag =>
+                {availableTags.length > 0 && <div className="tag-picks" role="group" aria-label={uiText("可添加标签")}>{availableTags.map(tag =>
                   <button key={tag.id} className="tag-chip" aria-disabled={pendingTags.has(asset.id + ':' + tag.id)} onClick={event => {
                     if (pendingTags.has(asset.id + ':' + tag.id)) return;
                     if (event.detail === 0) tagPickerButton.current?.focus();
                     void editAssetTag(tag.id, true);
                   }}>{tag.name}</button>)}</div>}
                 <div className="tag-picker-actions">
-                  <button className="tag-new" onClick={() => newDialog('tags')}><Icon name="plus" />新建项目标签</button>
+                  <button className="tag-new" onClick={() => newDialog('tags')}><Icon name="plus" />{uiText("新建项目标签")}</button>
                 </div>
               </div>}
             </div>
-            {asset.tagStatus && <p className="muted" role="status">{tagStatus[asset.tagStatus]}{asset.tagError ? ` · ${asset.tagError}` : ''}</p>}
-            {asset.tagStatus === 'failed' && editable && <button onClick={() => void perform(async () => { await api(assetPath! + '/match-tags', json('POST', {})); await refresh(); })}>重新匹配标签</button>}
+            {asset.tagStatus && <p className="muted" role="status">{uiText(tagStatus[asset.tagStatus])}{asset.tagError ? ` · ${asset.tagError}` : ''}</p>}
+            {asset.tagStatus === 'failed' && editable && <button onClick={() => void perform(async () => { await api(assetPath! + '/match-tags', json('POST', {})); await refresh(); })}>{uiText("重新匹配标签")}</button>}
             <div className="asset-description-field">
-              <label className="detail-label" htmlFor="asset-description">描述</label>
-              <textarea aria-label="资源描述" id="asset-description" key={asset.id} defaultValue={asset.description} placeholder="添加资源描述…" disabled={!editable} onBlur={event => {
+              <label className="detail-label" htmlFor="asset-description">{uiText("描述")}</label>
+              <textarea aria-label={uiText("资源描述")} id="asset-description" key={asset.id} defaultValue={asset.description} placeholder={uiText("添加资源描述…")} disabled={!editable} onBlur={event => {
                 const description = event.target.value;
                 if (description !== asset.description) void perform(async () => { await api(assetPath!, json('PATCH', { description })); await refresh(); });
               }} />
             </div>
-            <section className="detail-section" aria-label="文件信息"><strong className="detail-label">文件信息</strong>
+            <section className="detail-section" aria-label={uiText("文件信息")}><strong className="detail-label">{uiText("文件信息")}</strong>
               <dl className="file-facts">
-                <div><dt>源文件</dt><dd>{version.filename}</dd></div>
-                <div><dt>目录</dt><dd>{asset.folder || '根目录'}</dd></div>
-                {isImage && <div><dt>尺寸</dt><dd>{version.width} × {version.height}</dd></div>}
-                <div><dt>大小</dt><dd>{fileSize(version.bytes)}</dd></div>
-                <div><dt>更新时间</dt><dd>{new Date(asset.updatedAt).toLocaleString('zh-CN')}</dd></div>
+                <div><dt>{uiText("源文件")}</dt><dd>{version.filename}</dd></div>
+                <div><dt>{uiText("目录")}</dt><dd>{asset.folder || uiText("根目录")}</dd></div>
+                {isImage && <div><dt>{uiText("尺寸")}</dt><dd>{version.width} × {version.height}</dd></div>}
+                <div><dt>{uiText("大小")}</dt><dd>{fileSize(version.bytes)}</dd></div>
+                <div><dt>{uiText("更新时间")}</dt><dd>{new Date(asset.updatedAt).toLocaleString(getLanguage())}</dd></div>
                 <div><dt>SHA-256</dt><dd title={version.sha256}><code>{version.sha256.slice(0, 12)}</code></dd></div>
               </dl>
             </section>
             <details className="disclosure detail-section detail-source">
-              <summary><Icon name="down" />来源与引用</summary>
+              <summary><Icon name="down" />{uiText("来源与引用")}</summary>
               <div className="detail-source-actions">
-                <a className="button outline-control" href={`${version.fileUrl}?download=1`}><Icon name="download" />{isImage ? '下载原图' : '下载原文件'}</a>
-                {selected && editable && <button className="outline-control" onClick={() => void attachRef(selected)}><Icon name="link" />引用给 Agent</button>}
+                <a className="button outline-control" href={`${version.fileUrl}?download=1`}><Icon name="download" />{isImage ? uiText("下载原图") : uiText("下载原文件")}</a>
+                {selected && editable && <button className="outline-control" onClick={() => void attachRef(selected)}><Icon name="link" />{uiText("引用给 Agent")}</button>}
               </div>
             </details>
           </>}
           {detailTab === 'comments' && <>
-            <header className="detail-list-heading"><h3>{version.filename}</h3><small>{versioned && versionLabel(version) + ' · '}{comments.length} 条批注</small></header>
+            <header className="detail-list-heading"><h3>{version.filename}</h3><small>{versioned && versionLabel(version) + ' · '}{comments.length}{" " + uiText("条批注")}</small></header>
             {comments.map(comment => <div key={comment.id} ref={highlight === comment.id ? commentRow : undefined} className="comment" data-active={highlight === comment.id}
               onPointerEnter={() => comment.region && setHighlight(comment.id)} onPointerLeave={() => setHighlight(null)}>
-              <header>{comment.number && <b>{comment.number}</b>}<strong>{comment.author}</strong><small>{comment.resolved ? '已解决' : '待处理'}</small></header><p className="preserve">{comment.text}</p>
-              <div className="row">{comment.region && <button className="plain" onClick={() => { setLarge(true); locate(comment.id); }}>定位标记</button>}
-                {comment.visual && <button className="plain" onClick={() => setViewNote(comment.visual!)}>回看画面</button>}
-                {editable && comment.visual && <button className="plain" onClick={() => void attachNote(comment.visual!,version.filename).catch(cause => setError(describeError(cause)))}>引用批注</button>}
-                {!readOnly && <button className="plain" onClick={() => void perform(async () => { await api(`${versionPath}/comments/${comment.id}`, json('PATCH', { resolved: !comment.resolved })); setComments(rows => rows.map(row => row.id === comment.id ? { ...row, resolved: !row.resolved } : row)); })}>{comment.resolved ? '重新打开' : '标记已解决'}</button>}</div>
+              <header>{comment.number && <b>{comment.number}</b>}<strong>{comment.author}</strong><small>{comment.resolved ? uiText("已解决") : uiText("待处理")}</small></header><p className="preserve">{comment.text}</p>
+              <div className="row">{comment.region && <button className="plain" onClick={() => { setLarge(true); locate(comment.id); }}>{uiText("定位标记")}</button>}
+                {comment.visual && <button className="plain" onClick={() => setViewNote(comment.visual!)}>{uiText("回看画面")}</button>}
+                {editable && comment.visual && <button className="plain" onClick={() => void attachNote(comment.visual!,version.filename).catch(cause => setError(describeError(cause)))}>{uiText("引用批注")}</button>}
+                {!readOnly && <button className="plain" onClick={() => void perform(async () => { await api(`${versionPath}/comments/${comment.id}`, json('PATCH', { resolved: !comment.resolved })); setComments(rows => rows.map(row => row.id === comment.id ? { ...row, resolved: !row.resolved } : row)); })}>{comment.resolved ? uiText("重新打开") : uiText("标记已解决")}</button>}</div>
             </div>)}
             {!readOnly && <div className="comment-editor">
-              <label className="field">{region ? '填写区域意见' : versioned ? '新增批注 · ' + versionLabel(version) : '新增批注'}<textarea aria-label={region ? '区域意见' : '新增批注'}
-                placeholder="写下批注…" value={feedback} onChange={event => setFeedback(event.target.value)} maxLength={4000} /></label>
-              <button className="primary" disabled={!feedback.trim() || busy} onClick={() => void saveComment()}>{region ? '保存标记与意见' : '发送批注'}</button>
-              {region && <button onClick={() => setRegion(null)}>取消框选</button>}
+              <label className="field">{region ? uiText("填写区域意见") : versioned ? uiText("新增批注 · ") + versionLabel(version) : uiText("新增批注")}<textarea aria-label={region ? uiText("区域意见") : uiText("新增批注")}
+                placeholder={uiText("写下批注…")} value={feedback} onChange={event => setFeedback(event.target.value)} maxLength={4000} /></label>
+              <button className="primary" disabled={!feedback.trim() || busy} onClick={() => void saveComment()}>{region ? uiText("保存标记与意见") : uiText("发送批注")}</button>
+              {region && <button onClick={() => setRegion(null)}>{uiText("取消框选")}</button>}
             </div>}
           </>}
           {detailTab === 'versions' && <>
             <header className="detail-list-heading">
               <h3>{version.filename}</h3>
             </header>
-            {editable && <button className="outline-control" disabled={busy} onClick={() => versionInput.current?.click()}><Icon name="upload" />导入更新草稿</button>}
+            {editable && <button className="outline-control" disabled={busy} onClick={() => versionInput.current?.click()}><Icon name="upload" />{uiText("导入更新草稿")}</button>}
             <div className="version-list">{versions.map(item => <div key={item.id} className="version-item" data-active={version.id === item.id}>
-              <button onClick={() => open({ assetId: asset.id, versionId: item.id }, true, 'versions')}><MediaThumbnail version={item} /><span>{versionLabel(item)} <small>{item.id === asset.publishedId ? '库内当前版' : item.state === 'draft' ? '草稿' : '历史版'}</small></span></button>
-              {item.note && <p>{item.note}</p>}{item.id !== version.id && <div className="row">{(isImage || mediaKind(version.mime) === 'model') && <button onClick={() => { setLarge(true); setCompare(item); }}>与当前选中对比</button>}
-                {editable && <button disabled={busy} onClick={() => restoreVersion(item.id)}>恢复为草稿</button>}</div>}
+              <button onClick={() => open({ assetId: asset.id, versionId: item.id }, true, 'versions')}><MediaThumbnail version={item} /><span>{versionLabel(item)} <small>{item.id === asset.publishedId ? uiText("库内当前版") : item.state === 'draft' ? uiText("草稿") : uiText("历史版")}</small></span></button>
+              {item.note && <p>{item.note}</p>}{item.id !== version.id && <div className="row">{(isImage || mediaKind(version.mime) === 'model') && <button onClick={() => { setLarge(true); setCompare(item); }}>{uiText("与当前选中对比")}</button>}
+                {editable && <button disabled={busy} onClick={() => restoreVersion(item.id)}>{uiText("恢复为草稿")}</button>}</div>}
             </div>)}</div>
           </>}
         </div>}
         <footer className="detail-actions">
           {canConfirm && <button className="primary" disabled={busy} onClick={() => void perform(async () => {
             await api(versionPath! + '/publish', json('POST', {})); await refresh(); setVersions(await api<Version[]>(assetPath! + '/versions')); setNotice('已确认提交资源库。');
-          })}>确认提交资源库</button>}
-          {selected && editable && <button className="outline-control detail-agent-action" onClick={() => void attachRef(selected)}><Icon name="link" />引用给 Agent</button>}
-          {editable && selected && imageMimes.includes(selected.version.mime) && <button className="primary creative-action" title="使用像素道具模板" onClick={() => {
+          })}>{uiText("确认提交资源库")}</button>}
+          {selected && editable && <button className="outline-control detail-agent-action" onClick={() => void attachRef(selected)}><Icon name="link" />{uiText("引用给 Agent")}</button>}
+          {editable && selected && imageMimes.includes(selected.version.mime) && <button className="primary creative-action" title={uiText("使用像素道具模板")} onClick={() => {
             const sessionId = activeAgentTab.current;
             agent.updateTabs(tab => tab.id === sessionId ? { ...tab, references: [selected] } : tab);
             showAgent();
             suggest({ id: operationId(), templateMode: 'edit' });
-          }}><Icon name="spark" />AI 创作</button>}
+          }}><Icon name="spark" />{uiText("AI 创作")}</button>}
         </footer>
       </>}
       </div>
@@ -1563,29 +1562,29 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       {detailsDocked && <PanelResize side="details" size={detailSize} min={detailMinimum} max={maxDetail}
         commit={width => { setDetailWidth(width); storeWidth('details', width); }} />}
     </aside>
-    </> : <main className="host-empty" aria-label="资产库连接状态">
+    </> : <main className="host-empty" aria-label={uiText("资产库连接状态")}>
       <Icon name={connection.state === 'directory-unavailable' ? 'folder' : 'hosts'} />
-      <strong>{connection.state === 'connecting' ? '正在连接主机…' : connection.state === 'directory-unavailable' ? '工程目录不可用' : 'Host 未连接'}</strong>
+      <strong>{connection.state === 'connecting' ? uiText("正在连接主机…") : connection.state === 'directory-unavailable' ? uiText("工程目录不可用") : uiText("Host 未连接")}</strong>
       <span>{[project.location?.host.kind === 'ssh' ? project.location.host.destination : '', project.name].filter(Boolean).join(' · ')}</span>
       {connection.detail && <small>{connection.detail}</small>}
       {connection.state !== 'connecting' && <div className="row">
         {connection.needsLocalBinding && project.location?.host.kind === 'local' && project.role === 'owner' &&
-          <button disabled={busy} onClick={() => void reconnectLocal()}>选择本机目录</button>}
-        <button onClick={connection.retry}><Icon name="refresh" />重试</button>
+          <button disabled={busy} onClick={() => void reconnectLocal()}>{uiText("选择本机目录")}</button>}
+        <button onClick={connection.retry}><Icon name="refresh" />{uiText("重试")}</button>
       </div>}
-      {error && <small role="alert">{error}</small>}
+      {error && <small role="alert">{uiText(error)}</small>}
     </main>}
-    <button className="workspace-backdrop" aria-label="关闭浮动面板" data-visible={showBackdrop} inert={!showBackdrop}
+    <button className="workspace-backdrop" aria-label={uiText("关闭浮动面板")} data-visible={showBackdrop} inert={!showBackdrop}
       onClick={() => setDetailsDrawer(false)} />
     </section>
-    {connection.state === 'reconnecting' && <div className="host-reconnecting" role="status"><i aria-hidden="true" />正在重新连接</div>}
+    {connection.state === 'reconnecting' && <div className="host-reconnecting" role="status"><i aria-hidden="true" />{uiText("正在重新连接")}</div>}
     <footer className="statusbar">{trial ? <TrialFooter trial={trial} projectId={project.id} /> : <>
-      <span title={`项目服务 ${location.origin}`}>私有工作区</span>
+      <span title={uiText("项目服务 {0}", location.origin)}>{uiText("私有工作区")}</span>
       {project.role === 'owner' && <span className="truncate" title={project.location?.directory}>
-        {project.location?.host.kind === 'ssh' ? `SSH · ${project.location.host.destination}` : project.location ? '本机目录' : findProjectHost(hosts, 'service')?.name}
+        {project.location?.host.kind === 'ssh' ? `SSH · ${project.location.host.destination}` : project.location ? uiText("本机目录") : findProjectHost(hosts, 'service')?.name}
       </span>}
       <span className="edge">{ready && `${fileSize(gallery.quota.used)} / ${fileSize(gallery.quota.limit)}`}</span>
-      <button onClick={help}>首次设置与帮助</button>
+      <button onClick={help}>{uiText("首次设置与帮助")}</button>
     </>}</footer>
     {isLibrary && assetMenu && <AssetContextMenu request={assetMenu} items={assetMenuItems(assetMenu.target)}
       onClose={() => setAssetMenu(current => current === assetMenu ? undefined : current)} />}
@@ -1599,7 +1598,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     {viewNote && <VisualNoteViewer note={viewNote} close={() => setViewNote(undefined)} />}
     <input ref={uploadInput} type="file" accept={mediaAccept} hidden multiple onChange={event => { void importAssets(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
     <input ref={element => { folderInput.current = element; element?.setAttribute('webkitdirectory', ''); }}
-      type="file" aria-label="选择素材文件夹" hidden multiple onChange={event => { void importAssets(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
+      type="file" aria-label={uiText("选择素材文件夹")} hidden multiple onChange={event => { void importAssets(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
     <input ref={versionInput} type="file" accept={mediaAccept} hidden onChange={event => { if (asset) void importAssets(Array.from(event.target.files ?? []), { assetId: asset.id, versionId: asset.latest.id }); event.target.value = ''; }} />
     {dialogPane && <dialog ref={workspaceDialog} className={dialogPane === 'projects' ? 'modal project-members-modal' : 'modal'}
       aria-labelledby="modal-title" onClose={() => setPane(null)} onClick={event => {
@@ -1608,19 +1607,19 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeDialog();
       }}>
       <header className="section-heading"><h3 id="modal-title">{{ projects: '项目', tags: '新建标签' }[dialogPane]}</h3>
-        <button type="button" aria-label="关闭" onClick={closeDialog}>×</button></header>
+        <button type="button" aria-label={uiText("关闭")} onClick={closeDialog}>×</button></header>
       {dialogPane === 'projects' ? <>
         <ProjectPicker {...picker} choose={id => { closeDialog(); choose(id); }}
           configureProject={configureProject ? item => { closeDialog(); configureProject(item); } : undefined}
           changeProjectIcon={changeProjectIcon ? item => { closeDialog(); changeProjectIcon(item); } : undefined}
           deleteProject={deleteProject ? item => { closeDialog(); deleteProject(item); } : undefined} />
-        {canCreate && <button className="primary" onClick={() => { closeDialog(); createOnFilteredHost(); }}>新建工程</button>}
-        {error && <p className="error" role="alert">{error}</p>}
+        {canCreate && <button className="primary" onClick={() => { closeDialog(); createOnFilteredHost(); }}>{uiText("新建工程")}</button>}
+        {error && <p className="error" role="alert">{uiText(error)}</p>}
       </> : <form onSubmit={event => { event.preventDefault(); void saveDialog(); }}>
-        <label className="field">标签名称<input value={formText} onChange={event => setFormText(event.target.value)} required /></label>
-        <label className="field">分组<input placeholder="用途" value={formAux} onChange={event => setFormAux(event.target.value)} /></label>
-        {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>确认</button>
+        <label className="field">{uiText("标签名称")}<input value={formText} onChange={event => setFormText(event.target.value)} required /></label>
+        <label className="field">{uiText("分组")}<input placeholder={uiText("用途")} value={formAux} onChange={event => setFormAux(event.target.value)} /></label>
+        {error && <p className="error" role="alert">{uiText(error)}</p>}
+        <button className="primary" disabled={busy}>{uiText("确认")}</button>
       </form>}
     </dialog>}
   </div>;

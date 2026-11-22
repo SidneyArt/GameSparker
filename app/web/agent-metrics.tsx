@@ -1,3 +1,4 @@
+import { getLanguage, uiText } from './language.ts';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { AgentRun, CodexWeeklyQuota } from '../shared/contracts.ts';
@@ -6,7 +7,8 @@ import { Icon } from './workspace-chrome.tsx';
 
 const number = new Intl.NumberFormat('zh-CN');
 const decimal = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
-const quotaDate = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const quotaDateOptions = { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const;
+const quotaDates = { 'zh-CN': new Intl.DateTimeFormat('zh-CN', quotaDateOptions), en: new Intl.DateTimeFormat('en', quotaDateOptions) };
 const tokens = (value: number) => value >= 1_000_000 ? decimal.format(value / 1_000_000) + 'M'
   : value >= 1000 ? decimal.format(value / 1000) + 'K' : number.format(value);
 const duration = (ms: number) => ms >= 60_000 ? `${Math.floor(ms / 60_000)} 分 ${Math.floor(ms / 1000) % 60} 秒`
@@ -97,12 +99,12 @@ function WeeklyQuota({ open, path }: { open: boolean; path: string }) {
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [open, path]);
-  return <section className="agent-weekly-quota" aria-label="Codex 每周额度">
-    <header><strong>Codex 每周额度</strong>{weekly && !failed && <span>已用 {decimal.format(weekly.usedPercent)}%</span>}</header>
-    {failed ? <small>暂时无法读取额度</small> : weekly ? <>
-      <progress aria-label="Codex 每周额度已用" max={100} value={Math.min(weekly.usedPercent, 100)} data-near-limit={weekly.usedPercent >= 80} />
-      <small>{weekly.resetsAt ? <><time dateTime={weekly.resetsAt}>{quotaDate.format(new Date(weekly.resetsAt))}</time> 重置</> : '重置时间暂不可用'}</small>
-    </> : <small>{weekly === null ? '暂无每周额度数据' : '正在读取额度…'}</small>}
+  return <section className="agent-weekly-quota" aria-label={uiText("Codex 每周额度")}>
+    <header><strong>{uiText("Codex 每周额度")}</strong>{weekly && !failed && <span>{uiText("已用") + " "}{decimal.format(weekly.usedPercent)}%</span>}</header>
+    {failed ? <small>{uiText("暂时无法读取额度")}</small> : weekly ? <>
+      <progress aria-label={uiText("Codex 每周额度已用")} max={100} value={Math.min(weekly.usedPercent, 100)} data-near-limit={weekly.usedPercent >= 80} />
+      <small>{weekly.resetsAt ? <><time dateTime={weekly.resetsAt}>{quotaDates[getLanguage()].format(new Date(weekly.resetsAt))}</time>{" " + uiText("重置")}</> : uiText("重置时间暂不可用")}</small>
+    </> : <small>{weekly === null ? uiText("暂无每周额度数据") : uiText("正在读取额度…")}</small>}
   </section>;
 }
 
@@ -111,36 +113,36 @@ export function AgentMetrics({ runs, codexRevision, codexUsagePath }: { runs: Ag
   const { context } = s;
   const percent = context ? Math.min(100, Math.max(0, Math.round(context.used / context.limit * 100))) : undefined;
   const total = s.uncached + s.cached + s.output;
-  return <div className="agent-metrics" aria-label="Agent 用量统计">
-    <StatPopover title="会话统计" summary={<><Icon name="gauge" /><span className="agent-stat-rounds">{s.rounds} 轮{s.steps > 0 && ` ${s.steps} 步`} · </span><span>{s.rate}</span></>}>
-      <header><Icon name="gauge" /><strong>会话统计</strong><span>{s.rounds} 轮{s.steps > 0 && ` · ${s.steps} 步`}</span></header>
+  return <div className="agent-metrics" aria-label={uiText("Agent 用量统计")}>
+    <StatPopover title={uiText("会话统计")} summary={<><Icon name="gauge" /><span className="agent-stat-rounds">{s.rounds}{" " + uiText("轮")}{s.steps > 0 && uiText(" {0} 步", s.steps)} · </span><span>{s.rate}</span></>}>
+      <header><Icon name="gauge" /><strong>{uiText("会话统计")}</strong><span>{s.rounds}{" " + uiText("轮")}{s.steps > 0 && uiText(" · {0} 步", s.steps)}</span></header>
       <dl>
-        <dt>模型用时</dt><dd>{s.steps ? duration(s.modelMs) : '—'}</dd>
-        <dt>工具执行用时</dt><dd>{s.steps ? duration(s.toolMs) : '—'}</dd>
-        <dt>平均首 token 等待</dt><dd>{s.first === undefined ? '—' : duration(s.first)}</dd>
-        <dt>平均输出速度</dt><dd>{s.rate}</dd>
+        <dt>{uiText("模型用时")}</dt><dd>{s.steps ? duration(s.modelMs) : '—'}</dd>
+        <dt>{uiText("工具执行用时")}</dt><dd>{s.steps ? duration(s.toolMs) : '—'}</dd>
+        <dt>{uiText("平均首 token 等待")}</dt><dd>{s.first === undefined ? '—' : duration(s.first)}</dd>
+        <dt>{uiText("平均输出速度")}</dt><dd>{s.rate}</dd>
       </dl>
     </StatPopover>
-    <StatPopover title="Token 用量" summary={<><Icon name="database" />
-      {s.hasTokens && <span className="agent-stat-token-count">{tokens(total)} tok · </span>}<span>缓存命中 {s.cacheHit}</span></>}>
-      <header><Icon name="database" /><strong>Token 用量</strong><span>{s.hasTokens ? number.format(total) + ' tok' : '—'}</span></header>
+    <StatPopover title={uiText("Token 用量")} summary={<><Icon name="database" />
+      {s.hasTokens && <span className="agent-stat-token-count">{tokens(total)} tok · </span>}<span>{uiText("缓存命中") + " "}{s.cacheHit}</span></>}>
+      <header><Icon name="database" /><strong>{uiText("Token 用量")}</strong><span>{s.hasTokens ? number.format(total) + ' tok' : '—'}</span></header>
       <dl>
-        <dt>缓存命中率</dt><dd>{s.cacheHit}</dd>
-        <dt>未缓存输入</dt><dd>{s.hasTokens ? number.format(s.uncached) + ' tok' : '—'}</dd>
-        <dt>缓存读取</dt><dd>{s.hasTokens ? number.format(s.cached) + ' tok' : '—'}</dd>
-        <dt>输出</dt><dd>{s.hasTokens ? number.format(s.output) + ' tok' : '—'}</dd>
+        <dt>{uiText("缓存命中率")}</dt><dd>{s.cacheHit}</dd>
+        <dt>{uiText("未缓存输入")}</dt><dd>{s.hasTokens ? number.format(s.uncached) + ' tok' : '—'}</dd>
+        <dt>{uiText("缓存读取")}</dt><dd>{s.hasTokens ? number.format(s.cached) + ' tok' : '—'}</dd>
+        <dt>{uiText("输出")}</dt><dd>{s.hasTokens ? number.format(s.output) + ' tok' : '—'}</dd>
       </dl>
     </StatPopover>
-    <StatPopover title="上下文占用" summary={<><span className="agent-context-ring" aria-hidden="true"
-      style={{ '--context-used': `${percent ?? 0}%` } as CSSProperties} /><span>{percent === undefined ? '上下文 —' : percent + '%'}</span></>}>
+    <StatPopover title={uiText("上下文占用")} summary={<><span className="agent-context-ring" aria-hidden="true"
+      style={{ '--context-used': `${percent ?? 0}%` } as CSSProperties} /><span>{percent === undefined ? uiText("上下文 —") : percent + '%'}</span></>}>
       {open => <>
-        <header><strong>上下文占用{percent !== undefined && ` ${percent}%`}</strong>
-          {context && <span>{context.estimated ? '约 ' : ''}{tokens(context.used)} / {tokens(context.limit)} tok</span>}
+        <header><strong>{uiText("上下文占用")}{percent !== undefined && ` ${percent}%`}</strong>
+          {context && <span>{context.estimated ? uiText("约 ") : ''}{tokens(context.used)} / {tokens(context.limit)} tok</span>}
         </header>
         {context ? <div className="agent-context-details">
-          <progress aria-label="上下文占用" max={context.limit} value={Math.min(context.used, context.limit)} />
-          {context.output !== undefined && <small>最近一次模型回复生成了 {number.format(context.output)} 个 token。</small>}
-        </div> : <p>暂无实测数据</p>}
+          <progress aria-label={uiText("上下文占用")} max={context.limit} value={Math.min(context.used, context.limit)} />
+          {context.output !== undefined && <small>{uiText("最近一次模型回复生成了") + " "}{number.format(context.output)}{" " + uiText("个 token。")}</small>}
+        </div> : <p>{uiText("暂无实测数据")}</p>}
         {codexRevision !== undefined && <WeeklyQuota key={`${codexUsagePath}/${codexRevision}`} open={open} path={codexUsagePath} />}
       </>}
     </StatPopover>

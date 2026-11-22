@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { Plane, Raycaster, Vector2, Vector3 } from 'three';
@@ -99,27 +100,27 @@ export function ModelInspectionTools({ scene, version, snapshot }: {
   }
 
   return <>
-    <div className="model-setting-heading"><strong>模型统计</strong></div>
-    <dl className="model-tool-stats">{stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value.toLocaleString()}</dd></div>)}</dl>
+    <div className="model-setting-heading"><strong>{uiText("模型统计")}</strong></div>
+    <dl className="model-tool-stats">{stats.map(([label, value]) => <div key={label}><dt>{uiText(label)}</dt><dd>{value.toLocaleString()}</dd></div>)}</dl>
     <section className="model-setting-group">
-      <div className="model-setting-heading"><strong>截图</strong></div>
+      <div className="model-setting-heading"><strong>{uiText("截图")}</strong></div>
       <div className="model-tool-fields">
-        <label className="field">截图长边<select value={resolution} onChange={event => setResolution(+event.target.value)}>
+        <label className="field">{uiText("截图长边")}<select value={resolution} onChange={event => setResolution(+event.target.value)}>
           {[512, 1024, 2048, 3072].map(value => <option key={value} value={value}>{value} px</option>)}
         </select></label>
-        <label className="field">超采样<select value={sampling} onChange={event => setSampling(+event.target.value)}>
+        <label className="field">{uiText("超采样")}<select value={sampling} onChange={event => setSampling(+event.target.value)}>
           {[1, 2, 3].map(value => <option key={value} value={value}>{value}×</option>)}
         </select></label>
       </div>
       <div className="model-tool-actions">
-        <button type="button" disabled={Boolean(busy)} onClick={() => void snapshot()}><Icon name="camera" />截取当前视口</button>
-        <button type="button" disabled={Boolean(busy)} onClick={() => void capture()}><Icon name="camera" />高清截图</button>
+        <button type="button" disabled={Boolean(busy)} onClick={() => void snapshot()}><Icon name="camera" />{uiText("截取当前视口")}</button>
+        <button type="button" disabled={Boolean(busy)} onClick={() => void capture()}><Icon name="camera" />{uiText("高清截图")}</button>
       </div>
     </section>
     <section className="model-setting-group">
-      <div className="model-setting-heading"><strong>GIF 录制</strong></div>
+      <div className="model-setting-heading"><strong>{uiText("GIF 录制")}</strong></div>
       <div className="model-tool-actions">
-        <label className="field">帧率<select value={fps} disabled={Boolean(busy)} onChange={event => setFps(+event.target.value)}>
+        <label className="field">{uiText("帧率")}<select value={fps} disabled={Boolean(busy)} onChange={event => setFps(+event.target.value)}>
           {[5, 10, 15, 20, 24, 30].map(value => <option key={value} value={value}>{value} fps</option>)}
         </select></label>
         <button type="button" disabled={finishing || (Boolean(busy) && busy !== 'gif')} onClick={() => {
@@ -127,19 +128,19 @@ export function ModelInspectionTools({ scene, version, snapshot }: {
             recording.current.stopped = true;
             setFinishing(true);
           } else void record();
-        }}><Icon name={busy === 'gif' ? 'square' : 'play'} />{finishing ? '正在生成 GIF…' : busy === 'gif' ? '停止并下载' : '录制视口'}</button>
+        }}><Icon name={busy === 'gif' ? 'square' : 'play'} />{finishing ? uiText("正在生成 GIF…") : busy === 'gif' ? uiText("停止并下载") : uiText("录制视口")}</button>
       </div>
-      {busy === 'gif' && <small className="muted" role="status">正在录制，可旋转模型或播放动画。最长 10 秒。</small>}
+      {busy === 'gif' && <small className="muted" role="status">{uiText("正在录制，可旋转模型或播放动画。最长 10 秒。")}</small>}
     </section>
     <section className="model-setting-group">
-      <div className="model-setting-heading"><strong>下载</strong></div>
+      <div className="model-setting-heading"><strong>{uiText("下载")}</strong></div>
       <div className="model-tool-actions">
-        <a className="button" href={version.fileUrl + '?download=1'}><Icon name="download" />下载原文件</a>
-        <button type="button" title="导出含贴图的 GLB" aria-label="导出含贴图的 GLB"
-          disabled={Boolean(busy)} onClick={() => void exportGlb()}><Icon name="download" />导出 GLB</button>
+        <a className="button" href={version.fileUrl + '?download=1'}><Icon name="download" />{uiText("下载原文件")}</a>
+        <button type="button" title={uiText("导出含贴图的 GLB")} aria-label={uiText("导出含贴图的 GLB")}
+          disabled={Boolean(busy)} onClick={() => void exportGlb()}><Icon name="download" />{uiText("导出 GLB")}</button>
       </div>
     </section>
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && <p className="error" role="alert">{uiText(error)}</p>}
   </>;
 }
 
@@ -328,12 +329,12 @@ export function ModelMeasurements({ scene, points, segments, tail, units, snap, 
   }
 
   return <>
-    <svg ref={layer} className="model-measure-lines" aria-label="距离测量">
+    <svg ref={layer} className="model-measure-lines" aria-label={uiText("距离测量")}>
       {segments.map(([, to]) => <line key={to} data-segment={to} />)}
       {[...points.keys()].map((id, index) => <g key={id} className="model-measure-endpoint" data-endpoint={id}
         onPointerDown={event => start(event, id)} onPointerMove={drag} onPointerUp={finish} onPointerCancel={cancel} onLostPointerCapture={cancel}>
         <rect className="model-measure-point-hit" width="20" height="20" />
-        <circle r="4" data-point={id} role="button" tabIndex={0} aria-label={`测量点 ${index + 1}`} aria-pressed={active !== undefined && selected === id}
+        <circle r="4" data-point={id} role="button" tabIndex={0} aria-label={uiText("测量点 {0}", index + 1)} aria-pressed={active !== undefined && selected === id}
           onKeyDown={event => {
             if (event.key !== 'Enter' && event.key !== ' ') return;
             event.preventDefault(); event.stopPropagation();
@@ -344,7 +345,7 @@ export function ModelMeasurements({ scene, points, segments, tail, units, snap, 
         {measureAxes.map(axis => <g key={axis} className="model-measure-axis" data-axis={axis}>
           <line className="model-measure-axis-shaft" /><path className="model-measure-axis-arrow" />
           <line className="model-measure-axis-hit" data-axis={axis} role="button" tabIndex={0}
-            aria-label={`沿 ${axis.toUpperCase()} 轴移动测量点`} aria-keyshortcuts="ArrowUp ArrowRight ArrowDown ArrowLeft"
+            aria-label={uiText("沿 {0} 轴移动测量点", axis.toUpperCase())} aria-keyshortcuts="ArrowUp ArrowRight ArrowDown ArrowLeft"
             onPointerDown={event => start(event, selected, axis)} onPointerMove={drag} onPointerUp={finish} onPointerCancel={cancel} onLostPointerCapture={cancel}
             onKeyDown={event => {
               const direction = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[event.key];
@@ -362,12 +363,12 @@ export function ModelMeasurements({ scene, points, segments, tail, units, snap, 
     {segments.map(([from, to]) => <div key={to} className="model-measure-result" data-distance="" data-segment={to}
       ref={element => { if (element) results.current.set(to, element); else results.current.delete(to); }}>
       <output>{points.get(from)!.distanceTo(points.get(to)!).toLocaleString(undefined, { maximumSignificantDigits: 5 })} {units}</output>
-      <button className="plain-icon" type="button" onClick={() => remove(to)} aria-label="删除测量线段" title="删除测量线段"><Icon name="close" /></button>
+      <button className="plain-icon" type="button" onClick={() => remove(to)} aria-label={uiText("删除测量线段")} title={uiText("删除测量线段")}><Icon name="close" /></button>
     </div>)}
     <div className="model-measure-toolbar">
-      {(tail === undefined || hasPending) && <span>{hasPending ? '选择下一个测量点' : '点击选取测量点'}</span>}
-      {hasPending && <button className="plain-icon" type="button" onClick={clear} aria-label="清除待连接的测量点" title="清除待连接的测量点"><Icon name="close" /></button>}
-      <label>吸附<select value={snap} onChange={event => onSnapChange(event.target.value as MeasurementSnap)}>
+      {(tail === undefined || hasPending) && <span>{hasPending ? uiText("选择下一个测量点") : uiText("点击选取测量点")}</span>}
+      {hasPending && <button className="plain-icon" type="button" onClick={clear} aria-label={uiText("清除待连接的测量点")} title={uiText("清除待连接的测量点")}><Icon name="close" /></button>}
+      <label>{uiText("吸附")}<select value={snap} onChange={event => onSnapChange(event.target.value as MeasurementSnap)}>
         {Object.entries(snapOptions).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
       </select></label>
     </div>

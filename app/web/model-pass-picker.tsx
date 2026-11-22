@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { passes } from './model-scene.ts';
@@ -30,7 +31,7 @@ export function ModelPassPicker({ options, selected, change }: {
     setOver(null);
   }
   const fromIndex = options.findIndex(option => option.key === press.current?.key);
-  return <div className="model-pass-picker" role="group" aria-label="多通道效果预览"
+  return <div className="model-pass-picker" role="group" aria-label={uiText("多通道效果预览")}
     onPointerMove={event => {
       const start = press.current;
       if (!start || event.pointerId !== start.id) return;
@@ -57,8 +58,8 @@ export function ModelPassPicker({ options, selected, change }: {
         press.current = { id: event.pointerId, key, x: event.clientX, y: event.clientY };
         (event.target as Element).setPointerCapture(event.pointerId);
       }}>
-      <button className="model-pass-grip" type="button" aria-label={'调整' + passes[key] + '顺序'}
-        title="拖动排序，也可使用方向键" onKeyDown={event => {
+      <button className="model-pass-grip" type="button" aria-label={uiText("调整") + passes[key] + uiText("顺序")}
+        title={uiText("拖动排序，也可使用方向键")} onKeyDown={event => {
           const offset = keyOffsets[event.key];
           if (!offset) return;
           event.preventDefault();

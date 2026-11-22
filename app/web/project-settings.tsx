@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Project } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
@@ -78,37 +79,35 @@ export function ProjectSettingsDialog({ project, hostName, connectSvn, openAgent
   return <dialog className="agent-settings-dialog project-create-dialog project-settings-dialog" ref={dialog} aria-labelledby={id}
     onCancel={event => { event.preventDefault(); if (!busy) dismiss(); }}>
     <header className="agent-settings-title">
-      <h2 id={id}><Icon name="settings" />工程设置</h2>
-      <button type="button" className="plain-icon" aria-label="关闭工程设置" disabled={busy} onClick={dismiss}><Icon name="close" /></button>
+      <h2 id={id}><Icon name="settings" />{uiText("工程设置")}</h2>
+      <button type="button" className="plain-icon" aria-label={uiText("关闭工程设置")} disabled={busy} onClick={dismiss}><Icon name="close" /></button>
     </header>
     <form className="project-create-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
       <fieldset disabled={busy || !!pendingBinding}>
-        <label className="field">工程名称<input ref={nameField} value={name} onChange={event => setName(event.target.value)} required maxLength={80} /></label>
+        <label className="field">{uiText("工程名称")}<input ref={nameField} value={name} onChange={event => setName(event.target.value)} required maxLength={80} /></label>
         <dl className="project-settings-location">
-          <div><dt>主机</dt><dd>{hostName}</dd></div>
-          <div><dt>目录</dt><dd>{directory?.directory ?? '主机托管的资产库'}</dd></div>
+          <div><dt>{uiText("主机")}</dt><dd>{hostName}</dd></div>
+          <div><dt>{uiText("目录")}</dt><dd>{directory?.directory ?? uiText("主机托管的资产库")}</dd></div>
         </dl>
         {directory && !project.tutorial && <>
-          <label className="field">版本管理
-            <select value={useSvn ? 'svn' : 'none'} disabled={!supportsSvn}
+          <label className="field">{uiText("版本管理")}<select value={useSvn ? 'svn' : 'none'} disabled={!supportsSvn}
               onChange={event => setUseSvn(event.target.value === 'svn')}>
-              <option value="none">不启用</option>
+              <option value="none">{uiText("不启用")}</option>
               <option value="svn">SVN</option>
             </select>
           </label>
-          {useSvn && <label className="field">SVN 仓库地址
-            <input ref={urlField} value={svnUrl} onChange={event => setSvnUrl(event.target.value)} readOnly={!supportsSvn}
+          {useSvn && <label className="field">{uiText("SVN 仓库地址")}<input ref={urlField} value={svnUrl} onChange={event => setSvnUrl(event.target.value)} readOnly={!supportsSvn}
               spellCheck={false} autoCapitalize="none" autoComplete="off" maxLength={2048} required />
           </label>}
-          {!supportsSvn && <small>在 GameSparker Windows 客户端 0.1.8 或更高版本中连接 SVN。</small>}
+          {!supportsSvn && <small>{uiText("在 GameSparker Windows 客户端 0.1.8 或更高版本中连接 SVN。")}</small>}
         </>}
       </fieldset>
-      {pendingBinding && <p className="muted" role="status">设置已保存，等待更新此客户端的目录连接。</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      {pendingBinding && <p className="muted" role="status">{uiText("设置已保存，等待更新此客户端的目录连接。")}</p>}
+      {error && <p className="error" role="alert">{uiText(error)}</p>}
       <footer className="project-settings-actions">
-        {openAgentSettings && <button type="button" disabled={busy || !!pendingBinding} onClick={openAgentSettings}><Icon name="hosts" />主机模型设置</button>}
+        {openAgentSettings && <button type="button" disabled={busy || !!pendingBinding} onClick={openAgentSettings}><Icon name="hosts" />{uiText("主机模型设置")}</button>}
         <button className="primary" type="submit" disabled={busy || (!pendingBinding && (!valid || !(patchName || patchSvn)))}>
-          {busy ? '正在保存…' : pendingBinding ? '重试连接' : '保存设置'}
+          {busy ? uiText("正在保存…") : pendingBinding ? uiText("重试连接") : uiText("保存设置")}
         </button>
       </footer>
     </form>

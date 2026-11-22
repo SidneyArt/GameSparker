@@ -1,3 +1,4 @@
+import { uiText, useLanguage } from './language.ts';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, Dispatch, DragEvent, MouseEvent, PointerEvent, ReactNode, RefObject, SetStateAction } from 'react';
 import type { Asset, Gallery, Reference, Tag, Version } from '../shared/contracts.ts';
@@ -23,7 +24,7 @@ export const scopeNames = { all: '全部资源', favorites: '我的收藏', rece
 const scopeIcons: Record<AssetScope, IconName> = { all: 'grid', favorites: 'bookmark', recent: 'clock' };
 const states = { draft: '草稿', published: '已入库' } as const;
 export const assetState = (v: Version) => v.state;
-export const assetStateLabel = (v: Version) => states[assetState(v)];
+export const assetStateLabel = (v: Version) => uiText(states[assetState(v)]);
 const thumbnailSize = { min: 104, max: 272, step: 8 };
 
 const sizeFields = { minWidth: '最小宽度', maxWidth: '最大宽度', minHeight: '最小高度', maxHeight: '最大高度' };
@@ -272,18 +273,18 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
           if (hasChildren && event.target instanceof Element && !event.target.closest('.directory-chevron, .directory-add')) toggle();
         }}>
         {hasChildren ? <button className="directory-chevron" type="button" aria-expanded={!isClosed}
-          aria-label={(isClosed ? '展开 ' : '收起 ') + name} onClick={event => { if (event.detail < 2) toggle(); }}><Icon name="down" /></button>
+          aria-label={(isClosed ? uiText("展开 ") : uiText("收起 ")) + name} onClick={event => { if (event.detail < 2) toggle(); }}><Icon name="down" /></button>
           : <span className="directory-chevron" />}
         <button className="directory-select" aria-current={scope === 'all' && folder === path ? 'true' : undefined} aria-haspopup="menu"
-          title={(path || name) + (hasChildren ? ' · 双击' + disclosureLabel : '')} onClick={event => {
+          title={(path || name) + (hasChildren ? uiText(" · 双击") + disclosureLabel : '')} onClick={event => {
             if (event.detail > 1 && hasChildren) return;
             const touch = 'pointerType' in event.nativeEvent && event.nativeEvent.pointerType === 'touch';
             onFolder(path, hasChildren && event.detail === 1 && !touch);
           }}><Icon name="folder" /><span className="truncate">{name}</span></button>
         <span className="directory-row-end">
           <small>{counts.get(path) ?? 0}</small>
-          {enabled && <button type="button" className="plain-icon directory-add" aria-label={`在 ${name} 下新建文件夹`}
-            title="新建子文件夹" disabled={!canAdd} onClick={addFolder}><Icon name="plus" /></button>}
+          {enabled && <button type="button" className="plain-icon directory-add" aria-label={uiText("在 {0} 下新建文件夹", name)}
+            title={uiText("新建子文件夹")} disabled={!canAdd} onClick={addFolder}><Icon name="plus" /></button>}
         </span>
       </div>
       {(children.length > 0 || addingHere) && <div className="directory-branch" data-expanded={!isClosed} inert={isClosed}>
@@ -293,11 +294,11 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
             onKeyDown={event => {
               if (event.key === 'Escape' && !creatingFolder) { event.preventDefault(); setFolderDraft(undefined); }
             }}>
-            <div className="directory-folder-input"><input aria-label="新文件夹名称" placeholder="文件夹名称" autoFocus
+            <div className="directory-folder-input"><input aria-label={uiText("新文件夹名称")} placeholder={uiText("文件夹名称")} autoFocus
               value={folderDraft.name} disabled={creatingFolder} maxLength={maxProjectPath - (path ? path.length + 1 : 0)}
               onChange={event => setFolderDraft({ parent: path, name: event.target.value })} />
-              <button type="submit" className="plain-icon" aria-label="创建文件夹" disabled={creatingFolder || !folderDraft.name.trim()}><Icon name="check" /></button>
-              <button type="button" className="plain-icon" aria-label="取消新建文件夹" disabled={creatingFolder}
+              <button type="submit" className="plain-icon" aria-label={uiText("创建文件夹")} disabled={creatingFolder || !folderDraft.name.trim()}><Icon name="check" /></button>
+              <button type="button" className="plain-icon" aria-label={uiText("取消新建文件夹")} disabled={creatingFolder}
                 onClick={() => setFolderDraft(undefined)}><Icon name="close" /></button>
             </div>
             {folderDraft.error && <small className="error" role="alert">{folderDraft.error}</small>}
@@ -311,32 +312,32 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
     style={{ '--folder-favorites-height': displayedFavoritesHeight + 'px', '--shortcuts-height': displayedShortcutsHeight + 'px',
       '--directory-section-min': headerHeight + 'px' } as CSSProperties}>
     <div className="directory-main">
-      {enabled && <div className="asset-actions" title={compact ? '导入素材' : undefined}>
-        {!compact && <button className="primary" disabled={busy} onClick={onImport}><Icon name="import" />导入素材</button>}
-        <ToolPopover label="" title={compact ? '导入素材' : '更多导入方式'} icon={compact ? 'import' : 'down'}>{close => <>
-          {compact && <button disabled={busy} onClick={() => { close(); onImport(); }}><Icon name="import" />导入素材</button>}
-          <button disabled={busy} onClick={() => { close(); onImportFolder(); }}><Icon name="folder" />导入文件夹</button>
-          {onVersionFolders && <button disabled={busy} onClick={() => { close(); onVersionFolders(); }}><Icon name="link" />资源管理器目录</button>}
+      {enabled && <div className="asset-actions" title={compact ? uiText("导入素材") : undefined}>
+        {!compact && <button className="primary" disabled={busy} onClick={onImport}><Icon name="import" />{uiText("导入素材")}</button>}
+        <ToolPopover label="" title={compact ? uiText("导入素材") : uiText("更多导入方式")} icon={compact ? 'import' : 'down'}>{close => <>
+          {compact && <button disabled={busy} onClick={() => { close(); onImport(); }}><Icon name="import" />{uiText("导入素材")}</button>}
+          <button disabled={busy} onClick={() => { close(); onImportFolder(); }}><Icon name="folder" />{uiText("导入文件夹")}</button>
+          {onVersionFolders && <button disabled={busy} onClick={() => { close(); onVersionFolders(); }}><Icon name="link" />{uiText("资源管理器目录")}</button>}
         </>}</ToolPopover>
       </div>}
       <div className="directory-scopes">
         {(Object.keys(scopeNames) as AssetScope[]).map(item => <button className="directory-scope" key={item}
           ref={scope === item && folder === null ? activeScopeRow : undefined} data-active={scope === item && folder === null}
-          aria-label={scopeNames[item]} title={compact ? scopeNames[item] : undefined} onClick={() => onScope(item)}
+          aria-label={uiText(scopeNames[item])} title={compact ? uiText(scopeNames[item]) : undefined} onClick={() => onScope(item)}
           onContextMenu={item === 'all' ? event => onContext(event, { folder: '' }) : undefined}>
-          <Icon name={scopeIcons[item]} /><span>{scopeNames[item]}</span><small>{navCounts[item]}</small>
+          <Icon name={scopeIcons[item]} /><span>{uiText(scopeNames[item])}</span><small>{navCounts[item]}</small>
         </button>)}
       </div>
       <hr className="directory-root-divider" />
       {compact ? <div className="directory-scopes">
-        <button type="button" className="directory-scope" data-active={folder === ''} aria-label="根目录"
-          title="根目录" onClick={() => onFolder('')} onContextMenu={event => onContext(event, { folder: '' })}><Icon name="folder" /></button>
+        <button type="button" className="directory-scope" data-active={folder === ''} aria-label={uiText("根目录")}
+          title={uiText("根目录")} onClick={() => onFolder('')} onContextMenu={event => onContext(event, { folder: '' })}><Icon name="folder" /></button>
       </div> : <div className="directory-tree">{branch('', 0)}</div>}
     </div>
     {compact ? <div className="directory-favorites-compact directory-scopes">
-      <button type="button" className="directory-scope" aria-label="收藏文件夹" title="收藏文件夹"
+      <button type="button" className="directory-scope" aria-label={uiText("收藏文件夹")} title={uiText("收藏文件夹")}
         onClick={() => { favoriteSection.collapse(false); onShowFavoriteFolders(); }}><Icon name="star" /></button>
-      <button type="button" className="directory-scope" aria-label="快捷入口" title="快捷入口"
+      <button type="button" className="directory-scope" aria-label={uiText("快捷入口")} title={uiText("快捷入口")}
         onClick={() => { shortcutSection.collapse(false); onShowFavoriteFolders(); }}><Icon name="bolt" /></button>
     </div> : <>
       <PanelResize side="folder-favorites" size={displayedFavoritesHeight} min={headerHeight} max={lowerSpace - displayedShortcutsHeight}
@@ -344,12 +345,12 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
           if (value <= headerHeight) favoriteSection.collapse(true);
           else { if (!shortcutSection.closed) shortcutSection.resize(displayedShortcutsHeight); favoriteSection.resize(value); }
         }} />
-      <section id="directory-favorites" className="directory-favorites" data-closed={favoriteSection.closed} aria-label="收藏文件夹">
-        <button type="button" className="directory-scope directory-favorites-heading" aria-label="收藏文件夹"
+      <section id="directory-favorites" className="directory-favorites" data-closed={favoriteSection.closed} aria-label={uiText("收藏文件夹")}>
+        <button type="button" className="directory-scope directory-favorites-heading" aria-label={uiText("收藏文件夹")}
           aria-pressed={canFavorite ? activeFavorite : undefined} disabled={!canFavorite}
-          title={canFavorite ? (activeFavorite ? '取消收藏当前文件夹' : '收藏当前文件夹') : '收藏文件夹'}
+          title={canFavorite ? (activeFavorite ? uiText("取消收藏当前文件夹") : uiText("收藏当前文件夹")) : uiText("收藏文件夹")}
           onClick={() => { if (folder) onToggleFavoriteFolder(folder); }}>
-          <Icon name="star" /><span>收藏文件夹</span><small>{favoriteFolders.length}</small>
+          <Icon name="star" /><span>{uiText("收藏文件夹")}</span><small>{favoriteFolders.length}</small>
         </button>
         {!favoriteSection.closed && (favoriteFolders.length ? <ul className="directory-favorite-items">
           {favoriteFolders.map(path => <li key={path}>
@@ -359,7 +360,7 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
               <Icon name="folder" /><span className="truncate">{path.split('/').at(-1)}</span>
             </button>
           </li>)}
-        </ul> : <small className="directory-favorite-empty">右键文件夹即可收藏</small>)}
+        </ul> : <small className="directory-favorite-empty">{uiText("右键文件夹即可收藏")}</small>)}
       </section>
       <PanelResize side="shortcuts" size={displayedShortcutsHeight} min={headerHeight} max={lowerSpace - headerHeight}
         toggle={() => shortcutSection.collapse(!shortcutSection.closed)} commit={value => {
@@ -444,7 +445,7 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
   const active = availableFilters.filter(key => isActive(filters, key));
   const parts = folder ? folder.split('/') : [];
   const breadcrumbs = [
-    { path: '', name: '根目录' },
+    { path: '', name: uiText('根目录') },
     ...parts.map((name, index) => ({ name, path: parts.slice(0, index + 1).join('/') })),
   ];
   const count = <span className="badge">{(pending || semanticPending) && !assets.length ? '…' : assets.length}</span>;
@@ -459,21 +460,21 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
 
   function selectedChips(key: FilterName) {
     if (key === 'tags') return filters.tags.map(id => {
-      const name = tags.find(tag => tag.id === id)?.name ?? '已删除的标签';
-      return filterChip('tag-' + id, name, '清除标签 ' + name,
+      const name = tags.find(tag => tag.id === id)?.name ?? uiText('已删除的标签');
+      return filterChip('tag-' + id, name, uiText('清除标签 ') + name,
         () => onFilters({ ...filters, tags: filters.tags.filter(item => item !== id) }));
     });
     if (key === 'size') return (Object.keys(sizeFields) as Array<keyof typeof sizeFields>).flatMap(field => {
       const value = filters.size[field];
       if (value === undefined) return [];
-      return filterChip(field, `${sizeFields[field]} · ${value} px`, '清除' + sizeFields[field], () => {
+      return filterChip(field, `${uiText(sizeFields[field])} · ${value} px`, uiText('清除 ') + uiText(sizeFields[field]), () => {
         const size = { ...filters.size };
         delete size[field];
         onFilters({ ...filters, size });
       });
     });
     const value = key === 'color' ? filters.color : choices[key][filters[key]] ?? filters[key];
-    return filterChip(key, `${filterNames[key]} · ${value}`, '清除' + filterNames[key],
+    return filterChip(key, `${uiText(filterNames[key])} · ${value}`, '清除' + filterNames[key],
       () => onFilters({ ...filters, [key]: '' }), key === 'color' ? value : undefined);
   }
 
@@ -483,15 +484,15 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
         onFilters({ ...filters, color, colorAccuracy }); close();
       }} />;
     if (key === 'tags') return <div className="tag-filter-menu">
-      <div className="filter-options" role="group" aria-label="项目标签">
+      <div className="filter-options" role="group" aria-label={uiText("项目标签")}>
         {tags.map(tag => <label key={tag.id}><input type="checkbox" checked={filters.tags.includes(tag.id)} onChange={event => onFilters({
           ...filters, tags: event.target.checked ? [...filters.tags, tag.id] : filters.tags.filter(id => id !== tag.id),
         })} />{tag.name}</label>)}
-        {tags.length === 0 && <small>此项目还没有标签。</small>}
+        {tags.length === 0 && <small>{uiText("此项目还没有标签。")}</small>}
       </div>
       <footer className="tag-filter-actions">
-        {onTagAdd && <button type="button" className="plain" onClick={() => { close(); onTagAdd(); }}><Icon name="plus" />新建标签</button>}
-        <button type="button" className="plain" onClick={close}>完成</button>
+        {onTagAdd && <button type="button" className="plain" onClick={() => { close(); onTagAdd(); }}><Icon name="plus" />{uiText("新建标签")}</button>}
+        <button type="button" className="plain" onClick={close}>{uiText("完成")}</button>
       </footer>
     </div>;
     if (key === 'size') return <form className="filter-form size-fields" onSubmit={event => {
@@ -499,9 +500,9 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
       const fields = new FormData(event.currentTarget);
       const size = Object.fromEntries([...fields].filter(([, value]) => value !== '').map(([name, value]) => [name, Number(value)]));
       onFilters({ ...filters, size }); close();
-    }}>{Object.entries(sizeFields).map(([name, label]) => <label key={name}>{label}<input type="number" min="1" max="32768" name={name}
-      placeholder="不限" key={filters.size[name as keyof typeof sizeFields] ?? 'all'}
-      defaultValue={filters.size[name as keyof typeof sizeFields]} /></label>)}<button type="submit" className="primary">应用</button></form>;
+    }}>{Object.entries(sizeFields).map(([name, label]) => <label key={name}>{uiText(label)}<input type="number" min="1" max="32768" name={name}
+      placeholder={uiText("不限")} key={filters.size[name as keyof typeof sizeFields] ?? 'all'}
+      defaultValue={filters.size[name as keyof typeof sizeFields]} /></label>)}<button type="submit" className="primary">{uiText("应用")}</button></form>;
     return <div className="filter-options filter-choice-options">{Object.entries({ '': '不限', ...choices[key] }).map(([value, label]) =>
       <button key={value} type="button" aria-pressed={filters[key] === value} onClick={() => { onFilters({ ...filters, [key]: value }); close(); }}>
         <span>{label}</span>{filters[key] === value && <Icon name="check" />}
@@ -512,10 +513,10 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
   return <>
     <header className="library-toolbar" data-folder={folder !== null || undefined}>
       <div className="library-crumb">
-        {folder === null ? <button type="button" className="plain library-scope" aria-label={scopeNames[scope]}
-          title="打开资产库目录" aria-controls="asset-directory" aria-expanded={directoryVisible} onClick={onOpenDirectory}>
-          <Icon name={scopeIcons[scope]} /><span className="truncate">{scopeNames[scope]}</span>{count}
-        </button> : <><nav className="library-path" aria-label="资源目录路径">{breadcrumbs.map(({ path, name }, index) =>
+        {folder === null ? <button type="button" className="plain library-scope" aria-label={uiText(scopeNames[scope])}
+          title={uiText("打开资产库目录")} aria-controls="asset-directory" aria-expanded={directoryVisible} onClick={onOpenDirectory}>
+          <Icon name={scopeIcons[scope]} /><span className="truncate">{uiText(scopeNames[scope])}</span>{count}
+        </button> : <><nav className="library-path" aria-label={uiText("资源目录路径")}>{breadcrumbs.map(({ path, name }, index) =>
           <span className="library-path-segment" key={path}>
             {index > 0 && <span className="muted" aria-hidden="true">/</span>}
             {index === breadcrumbs.length - 1 ? <strong className="truncate" aria-current="page" title={path || name}>{name}</strong>
@@ -524,52 +525,52 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
         {count}</>}
       </div>
       <div className="library-filter-row">
-        <div className="filterbar" role="group" aria-label="资源筛选">
-          {availableFilters.filter(key => !hiddenFilters.includes(key)).map(key => <ToolPopover key={key} label={filterNames[key]} title={'按' + filterNames[key] + '筛选'}
+        <div className="filterbar" role="group" aria-label={uiText("资源筛选")}>
+          {availableFilters.filter(key => !hiddenFilters.includes(key)).map(key => <ToolPopover key={key} label={uiText(filterNames[key])} title={uiText("按") + filterNames[key] + uiText("筛选")}
             selected={isActive(filters, key)} icon={key === 'color' ? 'colorWheel' : undefined}>{(close, open) => control(key, close, open)}</ToolPopover>)}
           <div className="filter-settings">
-            <ToolPopover label="" title="筛选设置" icon="settings">{() =>
-              <div className="filter-options filter-visibility" role="group" aria-label="显示在工具栏的筛选项">
+            <ToolPopover label="" title={uiText("筛选设置")} icon="settings">{() =>
+              <div className="filter-options filter-visibility" role="group" aria-label={uiText("显示在工具栏的筛选项")}>
                 {availableFilters.map(key => <label key={key}>
                   <input type="checkbox" checked={!hiddenFilters.includes(key)} onChange={event => {
                     const next = event.target.checked ? hiddenFilters.filter(item => item !== key) : [...hiddenFilters, key];
                     setHiddenFilters(next);
                     localStorage.setItem(hiddenFiltersKey, JSON.stringify(next));
-                  }} />{filterNames[key]}
+                  }} />{uiText(filterNames[key])}
                 </label>)}
               </div>
             }</ToolPopover>
           </div>
         </div>
-        {folder !== null && onIncludeSubfolders && <label className="folder-recursion" title="显示当前目录及各级子目录中的资源">
-          <span>仅展示资源</span>
+        {folder !== null && onIncludeSubfolders && <label className="folder-recursion" title={uiText("显示当前目录及各级子目录中的资源")}>
+          <span>{uiText("仅展示资源")}</span>
           <input type="checkbox" role="switch" checked={includeSubfolders} onChange={event => onIncludeSubfolders(event.target.checked)} />
         </label>}
       </div>
       <div className="library-search">{searchControls}</div>
-      <div className="library-view"><ToolPopover label="视图" title="资源视图" tooltip="资源视图" icon="grid">{() => <>
+      <div className="library-view"><ToolPopover label={uiText("视图")} title={uiText("资源视图")} tooltip={uiText("资源视图")} icon="grid">{() => <>
         <div className="row view-mode">
-          <button aria-pressed={layout === 'grid'} onClick={() => onLayout('grid')}><Icon name="grid" />网格</button>
-          <button aria-pressed={layout === 'list'} onClick={() => onLayout('list')}><Icon name="list" />列表</button>
+          <button aria-pressed={layout === 'grid'} onClick={() => onLayout('grid')}><Icon name="grid" />{uiText("网格")}</button>
+          <button aria-pressed={layout === 'list'} onClick={() => onLayout('list')}><Icon name="list" />{uiText("列表")}</button>
         </div>
-        <label className="field">{sizeLabel}<input aria-label={sizeLabel} type="range" {...thumbnailSize} value={thumb} onChange={event => onThumb(+event.target.value)} /></label>
+        <label className="field">{uiText(sizeLabel)}<input aria-label={uiText(sizeLabel)} type="range" {...thumbnailSize} value={thumb} onChange={event => onThumb(+event.target.value)} /></label>
       </>}</ToolPopover></div>
     </header>
-    {(active.length > 0 || query.trim() || searchCriteria) && <div className="selected-filters" role="group" aria-label="已选筛选条件">
+    {(active.length > 0 || query.trim() || searchCriteria) && <div className="selected-filters" role="group" aria-label={uiText("已选筛选条件")}>
       <div className="filter-chip-list">
         {searchCriteria}
         {query.trim() && filterChip('query', '搜索 · ' + query.trim(), '清除搜索', clearSearch)}
         {active.flatMap(selectedChips)}
       </div>
-      <button type="button" className="clear-filters" onClick={() => { onFilters(blankFilters); clearSearch(); }}>清空筛选</button>
+      <button type="button" className="clear-filters" onClick={() => { onFilters(blankFilters); clearSearch(); }}>{uiText("清空筛选")}</button>
     </div>}
     {notices}
     {selection.size > 1 && <div className="asset-selection-summary">
-      <span role="status">已选择 {selection.size} 项素材</span>
-      <button className="plain" onClick={() => { selectionAnchor.current = undefined; onClearSelection(); }}>取消多选</button>
+      <span role="status">{uiText("已选择") + " "}{selection.size}{" " + uiText("项素材")}</span>
+      <button className="plain" onClick={() => { selectionAnchor.current = undefined; onClearSelection(); }}>{uiText("取消多选")}</button>
     </div>}
-    {pending && <p className="empty-note" role="status">正在匹配主色…</p>}
-    {failures > 0 && <p className="empty-note" role="status">{failures} 项素材暂时无法读取主色。</p>}
+    {pending && <p className="empty-note" role="status">{uiText("正在匹配主色…")}</p>}
+    {failures > 0 && <p className="empty-note" role="status">{failures}{" " + uiText("项素材暂时无法读取主色。")}</p>}
     <AssetCollection versioned={versioned} assets={assets} folder={folder} folders={folders} selection={selection} selectionAnchor={selectionAnchor} location={location}
       searchFeedback={searchFeedback} searchRevealKey={searchRevealKey} searchPending={pending || Boolean(semanticPending)}
       searchPulseKey={searchPulseKey} onSearchPulseComplete={onSearchPulseComplete}
@@ -591,6 +592,7 @@ type CollectionProps = Pick<BrowserProps, 'versioned' | 'assets' | 'folder' | 'f
 
 const AssetCollection = memo(function AssetCollection({ versioned, assets: results, folder, folders, selection, selectionAnchor, location, favorites, layout, thumb, scrollRef, fileDrag,
   onPick, onSelect, onFavorite, onOpenFolder, onContext, onClearSelection, emptyMessage, searchFeedback, searchRevealKey, searchPending, searchPulseKey, onSearchPulseComplete }: CollectionProps) {
+  useLanguage();
   const resultCount = useSearchResultCount(results.length, searchRevealKey);
   const loadingResults = searchPending || resultCount < results.length;
   useEffect(() => {
@@ -636,7 +638,7 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
   function selectionButton(item: Asset, className: string) {
     const selected = selection.has(item.id);
     const label = (selected ? '取消选择 ' : '选择 ') + item.latest.filename;
-    return <button type="button" className={className} aria-label={label} title={label} aria-pressed={selected}
+    return <button type="button" className={className} aria-label={uiText(label)} title={label} aria-pressed={selected}
       onDoubleClick={event => event.stopPropagation()} onClick={event => {
         event.stopPropagation();
         selectionAnchor.current = item.id;
@@ -653,7 +655,7 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
 
   function folderActivation(path: string) {
     return {
-      title: path + ' · 双击打开',
+      title: path + uiText(" · 双击打开"),
       onPointerDown: (event: PointerEvent<HTMLElement>) => { folderPointerType.current = event.pointerType; },
       onClick: (event: MouseEvent<HTMLElement>) => {
         const pointerType = 'pointerType' in event.nativeEvent ? event.nativeEvent.pointerType : folderPointerType.current;
@@ -675,7 +677,7 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
       }
     }}>
       {layout === 'list' ? <table className="asset-table" data-current-files={!versioned || undefined}>
-        <thead><tr><th>名称</th><th>格式</th>{versioned && <><th>版本</th><th>状态</th></>}<th>负责人</th></tr></thead>
+        <thead><tr><th>{uiText("名称")}</th><th>{uiText("格式")}</th>{versioned && <><th>{uiText("版本")}</th><th>{uiText("状态")}</th></>}<th>{uiText("负责人")}</th></tr></thead>
         <tbody>
           {folders.map(path => <tr key={path} className="folder-list-row"
             onContextMenu={event => onContext(event, { folder: path })} {...folderActivation(path)}>
@@ -706,10 +708,10 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
       </table> : <div className="asset-gallery" onClick={clearOnBackground}>
         {folders.map(path => {
           const name = path.split('/').at(-1);
-          return <button className="folder-card" key={path} type="button" aria-label={'打开文件夹 ' + name} aria-haspopup="menu"
+          return <button className="folder-card" key={path} type="button" aria-label={uiText("打开文件夹 ") + name} aria-haspopup="menu"
             onContextMenu={event => onContext(event, { folder: path })} {...folderActivation(path)}>
             <span className="thumbnail"><Icon name="folder" /></span>
-            <span className="asset-card-title"><strong className="truncate">{name}</strong><span className="asset-caption-meta"><small>文件夹</small></span></span>
+            <span className="asset-card-title"><strong className="truncate">{name}</strong><span className="asset-caption-meta"><small>{uiText("文件夹")}</small></span></span>
           </button>;
         })}
         {assets.map(item => {
@@ -728,12 +730,12 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
               <small className="thumb-format">{mimeNames[item.latest.mime]}</small>{versioned && <small className="thumb-version">V{item.latest.ordinal}</small>}
               {selectionButton(item, 'asset-selection thumb-selection')}
               <div className="card-actions">
-                <button className="plain-icon" data-marked={marked} aria-pressed={marked} aria-label={marked ? '取消收藏' : '收藏'}
+                <button className="plain-icon" data-marked={marked} aria-pressed={marked} aria-label={marked ? uiText("取消收藏") : uiText("收藏")}
                   onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onFavorite(item.id); }}><Icon name="bookmark" /></button>
               </div>
             </div>
             <div className="asset-card-title"><strong className="truncate" title={item.latest.filename}>{item.latest.filename}</strong>
-              <div className="asset-caption-meta"><small>{mediaKind(item.latest.mime) === 'image' ? `${item.latest.width} × ${item.latest.height}` : mediaLabels[mediaKind(item.latest.mime) ?? 'image']}</small>
+              <div className="asset-caption-meta"><small>{mediaKind(item.latest.mime) === 'image' ? `${item.latest.width} × ${item.latest.height}` : uiText(mediaLabels[mediaKind(item.latest.mime) ?? 'image'])}</small>
                 {versioned && <i className="status-dot" data-state={assetState(item.latest)} title={assetStateLabel(item.latest)} />}</div>
             </div>
           </AssetDragSource>;

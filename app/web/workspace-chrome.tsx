@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -190,7 +191,7 @@ export function PanelResize({ side, size, min, max, commit, collapse, toggle }: 
   }
   return <div className={'panel-resizer resizer-' + side} role="separator" tabIndex={0} aria-orientation={horizontal ? 'horizontal' : 'vertical'}
     aria-label={panelNames[side]} aria-controls={panelIds[side]} aria-valuenow={size} aria-valuemin={min} aria-valuemax={max}
-    title={toggle ? '拖动调整高度 · 点击折叠或展开' : collapse ? '拖动调整目录宽度' : '拖动调整宽度 · 双击恢复默认'}
+    title={toggle ? uiText("拖动调整高度 · 点击折叠或展开") : collapse ? uiText("拖动调整目录宽度") : uiText("拖动调整宽度 · 双击恢复默认")}
     onPointerDown={event => {
       if (event.button !== 0 || !event.isPrimary || pointer.current) return;
       const layout = event.currentTarget.closest<HTMLElement>(horizontal ? '.directory-content' : side === 'panes' ? '.workspace' : '.studio-workspace');

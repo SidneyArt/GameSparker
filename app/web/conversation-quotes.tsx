@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { maxConversationQuoteChars } from '../shared/contracts.ts';
@@ -69,7 +70,7 @@ export function QuoteSelection({ scroll, enabled, onAdd }: {
   return <button type="button" className="quote-selection-action" style={{ left: offer.left, top: offer.top }}
     onPointerDown={event => event.preventDefault()}
     onKeyDown={event => { if (event.key === 'Escape') clearSelection(); }}
-    onClick={() => { if (onAdd(offer.quote)) clearSelection(); }}><Icon name="plus" />添加到会话</button>;
+    onClick={() => { if (onAdd(offer.quote)) clearSelection(); }}><Icon name="plus" />{uiText("添加到会话")}</button>;
 }
 
 export function QuoteChip({ quotes, update, remove, clear }: {
@@ -81,7 +82,7 @@ export function QuoteChip({ quotes, update, remove, clear }: {
   const count = `${quotes.length} 条引用`;
   const remaining = maxConversationQuoteChars - quotes.reduce((sum, quote) => sum + (quote.id === edit?.id ? 0 : quote.text.length), 0);
   return <><div className="reference-chip conversation-quote-chip">
-    <button type="button" popoverTarget={id} aria-label={`查看 ${count}`} onClick={event => {
+    <button type="button" popoverTarget={id} aria-label={uiText("查看 {0}", count)} onClick={event => {
       const rect = event.currentTarget.getBoundingClientRect();
       const composer = event.currentTarget.closest('.composer')!.getBoundingClientRect();
       const width = Math.min(360, composer.width - 24);
@@ -91,25 +92,25 @@ export function QuoteChip({ quotes, update, remove, clear }: {
       style.bottom = innerHeight - rect.top + 6 + 'px';
       style.maxHeight = Math.min(330, rect.top - 10) + 'px';
     }}><Icon name="chat" />{count}</button>
-    <button type="button" aria-label="移除全部会话引用" title="移除会话引用" onClick={clear}><Icon name="close" /></button>
+    <button type="button" aria-label={uiText("移除全部会话引用")} title={uiText("移除会话引用")} onClick={clear}><Icon name="close" /></button>
     </div>
-    <div id={id} ref={popover} className="agent-stat-popover conversation-quote-popover" popover="auto" aria-label="会话引用" role="region"
+    <div id={id} ref={popover} className="agent-stat-popover conversation-quote-popover" popover="auto" aria-label={uiText("会话引用")} role="region"
       onToggle={event => { if (event.newState === 'closed') setEdit(undefined); }}>
       {quotes.map(quote => <div key={quote.id} className="conversation-quote-entry">
         <header><strong>{speakers[quote.role]}</strong><div className="edge" />
-          <button type="button" className="plain-icon" aria-label="编辑引用" title="编辑引用" onClick={() => setEdit({ id: quote.id, text: quote.text })}><Icon name="edit" /></button>
-          <button type="button" className="plain-icon" aria-label="移除此引用" title="移除此引用" onClick={() => {
+          <button type="button" className="plain-icon" aria-label={uiText("编辑引用")} title={uiText("编辑引用")} onClick={() => setEdit({ id: quote.id, text: quote.text })}><Icon name="edit" /></button>
+          <button type="button" className="plain-icon" aria-label={uiText("移除此引用")} title={uiText("移除此引用")} onClick={() => {
             if (edit?.id === quote.id) setEdit(undefined);
             remove(quote.id);
           }}><Icon name="trash" /></button>
         </header>
         {quote.id === edit?.id ? <>
-          <textarea autoFocus aria-label="引用文字" rows={3} maxLength={remaining} value={edit.text} onChange={event => setEdit({ id: quote.id, text: event.target.value })} />
+          <textarea autoFocus aria-label={uiText("引用文字")} rows={3} maxLength={remaining} value={edit.text} onChange={event => setEdit({ id: quote.id, text: event.target.value })} />
           <div className="row conversation-quote-edit-actions">
-            <button type="button" onClick={() => setEdit(undefined)}>取消</button>
+            <button type="button" onClick={() => setEdit(undefined)}>{uiText("取消")}</button>
             <button type="button" className="primary" disabled={!edit.text.trim()} onClick={() => {
               update(quote.id, edit.text.trim()); setEdit(undefined);
-            }}>保存</button>
+            }}>{uiText("保存")}</button>
           </div>
         </> : <p>{quote.text}</p>}
       </div>)}
@@ -119,7 +120,7 @@ export function QuoteChip({ quotes, update, remove, clear }: {
 
 export function SentConversationQuotes({ quotes }: { quotes: ConversationQuote[] }) {
   return <details className="sent-conversation-quotes">
-    <summary><Icon name="chat" />{quotes.length} 条会话引用</summary>
+    <summary><Icon name="chat" />{quotes.length}{" " + uiText("条会话引用")}</summary>
     {quotes.map((quote, index) => <blockquote key={index}><small>{speakers[quote.role]}</small><p>{quote.text}</p></blockquote>)}
   </details>;
 }

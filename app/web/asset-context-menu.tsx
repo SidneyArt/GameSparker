@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { Fragment, useLayoutEffect, useRef } from 'react';
 import type { MouseEvent } from 'react';
 import type { Asset } from '../shared/contracts.ts';
@@ -63,7 +64,7 @@ export function ContextMenu({ name, className, request, items, onClose }: {
     popup.current?.hidePopover();
     request.anchor.focus({ preventScroll: true });
   }
-  return <div className={'tool-menu ' + className} ref={popup} popover="auto" role="menu" tabIndex={-1} aria-label={name + '的操作'}
+  return <div className={'tool-menu ' + className} ref={popup} popover="auto" role="menu" tabIndex={-1} aria-label={name + uiText("的操作")}
     onContextMenu={event => event.preventDefault()}
     onToggle={event => { if (event.newState === 'closed') onClose(); }}
     onKeyDown={event => {

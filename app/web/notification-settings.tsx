@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useEffect, useState } from 'react';
 import { describeError } from './api.ts';
 import { desktop } from './desktop.ts';
@@ -35,18 +36,17 @@ export function NotificationSettings() {
   }
   const canChange = permission === 'default' || permission === 'granted' && Boolean(desktop?.notifications);
   return <>
-    <div className="settings-subheading"><span>桌面通知</span><button type="button" className="plain" disabled={busy} onClick={() => void act('refresh')}><Icon name="refresh" />刷新</button></div>
+    <div className="settings-subheading"><span>{uiText("桌面通知")}</span><button type="button" className="plain" disabled={busy} onClick={() => void act('refresh')}><Icon name="refresh" />{uiText("刷新")}</button></div>
     <div className="settings-group">
-      <div className="settings-row"><div>通知权限
-        <small>{permission === 'unsupported' ? desktop ? '请使用新版 Windows 客户端接收通知。' : '请使用桌面客户端，或通过 HTTPS 打开工作区。'
-          : permission === 'denied' ? '请在浏览器的网站权限中允许通知，然后刷新。' : '离开会话后，在 Agent 完成或处理失败时提醒。'}</small></div>
-        <button disabled={busy || !canChange} title={permission === 'granted' && desktop?.notifications ? '点击停用桌面通知' : undefined}
-          onClick={() => void act('permission')}>{permission ? labels[permission] : '读取中…'}</button></div>
-      <div className="settings-row"><div>播放声音<small>收到桌面通知时播放声音</small></div>
-        <button type="button" role="switch" className="host-provider-switch" aria-label="播放声音" aria-checked={sound}
+      <div className="settings-row"><div>{uiText("通知权限")}<small>{permission === 'unsupported' ? desktop ? uiText("请使用新版 Windows 客户端接收通知。") : uiText("请使用桌面客户端，或通过 HTTPS 打开工作区。")
+          : permission === 'denied' ? uiText("请在浏览器的网站权限中允许通知，然后刷新。") : uiText("离开会话后，在 Agent 完成或处理失败时提醒。")}</small></div>
+        <button disabled={busy || !canChange} title={permission === 'granted' && desktop?.notifications ? uiText("点击停用桌面通知") : undefined}
+          onClick={() => void act('permission')}>{permission ? labels[permission] : uiText("读取中…")}</button></div>
+      <div className="settings-row"><div>{uiText("播放声音")}<small>{uiText("收到桌面通知时播放声音")}</small></div>
+        <button type="button" role="switch" className="host-provider-switch" aria-label={uiText("播放声音")} aria-checked={sound}
           onClick={() => { saveNotificationSound(!sound); setSound(!sound); }}><span /></button></div>
-      <div className="settings-row"><div>测试通知<small>使用当前设置发送测试通知</small></div>
-        <button disabled={busy || permission !== 'granted'} onClick={() => void act('test')}>发送</button></div>
+      <div className="settings-row"><div>{uiText("测试通知")}<small>{uiText("使用当前设置发送测试通知")}</small></div>
+        <button disabled={busy || permission !== 'granted'} onClick={() => void act('test')}>{uiText("发送")}</button></div>
     </div>
     <p className={'settings-note ' + (error ? 'error' : 'muted')} role="status">{error || notice}</p>
   </>;

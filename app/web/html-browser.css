@@ -25,7 +25,7 @@
 }
 .browser-address:focus-within { border-color: var(--blue); }
 .browser-address > .icon { width: 14px; height: 14px; }
-.workspace .browser-address input[aria-label='网址'] {
+.workspace .browser-address input {
   flex: 1; min-width: 0; min-height: 0; padding: 0; color: var(--text); background: transparent; border: 0; border-radius: 0; outline: none;
 }
 .workspace .browser-address button { height: 27px; min-height: 27px; margin-inline-end: 2px; }

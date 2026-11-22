@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Asset } from '../shared/contracts.ts';
 import { describeError } from './api.ts';
@@ -59,21 +60,20 @@ export function LibraryEntryDialog({ target, action, assets, disk, submit, onClo
     if (!pending) onClose();
   }}>
     <header className="section-heading">
-      <h3 id={title}>{libraryEntryLabel[action]}{deleting ? asset ? '素材' : '文件夹' : ''}</h3>
-      <button type="button" className="plain-icon" title="关闭" aria-label="关闭" disabled={pending} onClick={onClose}><Icon name="close" /></button>
+      <h3 id={title}>{libraryEntryLabel[action]}{deleting ? asset ? uiText("素材") : uiText("文件夹") : ''}</h3>
+      <button type="button" className="plain-icon" title={uiText("关闭")} aria-label={uiText("关闭")} disabled={pending} onClick={onClose}><Icon name="close" /></button>
     </header>
     <form onSubmit={event => { event.preventDefault(); void confirm(); }}>
       {deleting
-        ? <p>删除「{filename}」{asset ? '' : '及其中的全部内容'}？{disk && '文件会移入工程的 .gamesparker-trash 文件夹。'}</p>
-        : <label className="field">名称
-          <span className="row"><input aria-label="名称" autoFocus value={name} maxLength={230 - extension.length}
+        ? <p>{uiText("删除「")}{filename}」{asset ? '' : uiText("及其中的全部内容")}？{disk && uiText("文件会移入工程的 .gamesparker-trash 文件夹。")}</p>
+        : <label className="field">{uiText("名称")}<span className="row"><input aria-label={uiText("名称")} autoFocus value={name} maxLength={230 - extension.length}
             required disabled={pending} onChange={event => setName(event.target.value)} />{extension && <span>{extension}</span>}</span>
         </label>}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className="error" role="alert">{uiText(error)}</p>}
       <footer className="row">
-        <button type="button" autoFocus={deleting} disabled={pending} onClick={onClose}><Icon name="close" />取消</button>
+        <button type="button" autoFocus={deleting} disabled={pending} onClick={onClose}><Icon name="close" />{uiText("取消")}</button>
         <button type="submit" className={deleting ? 'library-delete' : 'primary'} disabled={pending || (!deleting && (!name.trim() || (action === 'rename' && name.trim() === stem)))}>
-          <Icon name={deleting ? 'trash' : action === 'copy' ? 'copy' : 'check'} />{pending ? '处理中…' : libraryEntryLabel[action]}
+          <Icon name={deleting ? 'trash' : action === 'copy' ? 'copy' : 'check'} />{pending ? uiText("处理中…") : libraryEntryLabel[action]}
         </button>
       </footer>
     </form>

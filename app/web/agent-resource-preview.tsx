@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { lazy, Suspense, useRef, useState } from 'react';
 import type { Asset, CandidateFile, Version } from '../shared/contracts.ts';
 import { mediaKind, mimeNames } from '../shared/media.ts';
@@ -50,11 +51,11 @@ export function AgentResourcePreview({ file, outputId, projectId, assets, theme,
         <strong className="truncate" title={file.filename}>{file.filename}</strong>
         <div className="row">
           {!usesOwnAnnotation && <AnnotationButton actions={actions} capture={freezeResource} importSource={file.filename} />}
-          <button type="button" className="plain-icon" aria-label="关闭资源预览" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
+          <button type="button" className="plain-icon" aria-label={uiText("关闭资源预览")} onClick={() => dialog.current?.close()}><Icon name="close" /></button>
         </div>
       </header>
       <div className="agent-resource-stage" ref={surface}>
-        {board ? <Suspense fallback={<p className="empty-note" role="status">正在打开白板…</p>}>
+        {board ? <Suspense fallback={<p className="empty-note" role="status">{uiText("正在打开白板…")}</p>}>
           <div className="whiteboard-host"><WhiteboardPane asset={{ id: outputId, projectId, name: file.filename, folder: '', description: '',
             tags: [], latest: version, publishedId: null, tagStatus: null, tagError: null, createdAt: '', updatedAt: '', commentCount: 0 }}
             assets={assets} editable={false} /></div>

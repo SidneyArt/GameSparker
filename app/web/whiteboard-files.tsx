@@ -1,3 +1,4 @@
+import { uiText, useLanguage } from './language.ts';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { Asset, Reference } from '../shared/contracts.ts';
 import { formatForFilename, mediaKind, mimeNames } from '../shared/media.ts';
@@ -38,6 +39,7 @@ function TextExcerpt({ url, markdown }: { url: string; markdown: boolean }) {
 export const WhiteboardFileCard = memo(function WhiteboardFileCard({ node, asset, locateAsset, openAsset }: {
   node: BoardFile; asset?: Asset; locateAsset?(asset: Asset): void; openAsset?(ref: Reference): void;
 }) {
+  useLanguage();
   const mime = node.mime || asset?.latest.mime || formatForFilename(node.file)?.[1] || 'application/octet-stream';
   const preview = previewType(mime);
   const [attachment, setAttachment] = useState('');
@@ -62,11 +64,11 @@ export const WhiteboardFileCard = memo(function WhiteboardFileCard({ node, asset
   const format = mimeNames[mime] || filename.split('.').slice(1).pop()?.toUpperCase() || '文件';
   return <div className="wb-file-card">
     <header><Icon name={mediaIcon(mime)} /><span title={node.file}>{filename}</span>
-      {asset && locateAsset && <button type="button" className="plain-icon" title="在资源库中定位" aria-label={`在资源库中定位 ${filename}`}
+      {asset && locateAsset && <button type="button" className="plain-icon" title={uiText("在资源库中定位")} aria-label={uiText("在资源库中定位 {0}", filename)}
         onClick={() => locateAsset(asset)}><Icon name="folderLocate" /></button>}
-      {asset && openAsset && mediaKind(mime) === 'image' && <button type="button" className="plain-icon" title="打开资源" aria-label={`打开资源 ${filename}`}
+      {asset && openAsset && mediaKind(mime) === 'image' && <button type="button" className="plain-icon" title={uiText("打开资源")} aria-label={uiText("打开资源 {0}", filename)}
         onClick={() => openAsset({ assetId: asset.id, versionId: node.versionId ?? asset.latest.id })}><Icon name="fullscreen" /></button>}
-      {attachment && <a className="plain-icon" download={filename} href={attachment} title="下载附件" aria-label={`下载 ${filename}`}><Icon name="download" /></a>}
+      {attachment && <a className="plain-icon" download={filename} href={attachment} title={uiText("下载附件")} aria-label={uiText("下载 {0}", filename)}><Icon name="download" /></a>}
     </header>
     <div className="wb-file-preview">
       {url && preview === 'image' ? <img src={thumb ?? url} alt={filename} draggable={false} loading="lazy" />
@@ -74,7 +76,7 @@ export const WhiteboardFileCard = memo(function WhiteboardFileCard({ node, asset
         : url && preview === 'audio' ? <audio controls preload="none" src={url} />
         : url && preview === 'text' ? <TextExcerpt url={url} markdown={mime === 'text/markdown'} />
         : thumb ? <img src={thumb} alt={filename} draggable={false} loading="lazy" />
-        : <div className="wb-file-type"><Icon name={mediaIcon(mime)} /><span>{!url && node.data === undefined ? '找不到项目文件' : format}</span></div>}
+        : <div className="wb-file-type"><Icon name={mediaIcon(mime)} /><span>{!url && node.data === undefined ? uiText("找不到项目文件") : format}</span></div>}
     </div>
   </div>;
 });
@@ -87,18 +89,18 @@ export function WhiteboardFilePicker({ assets, onAsset, onLocal, onClose }: {
   const needle = query.trim().toLocaleLowerCase();
   const search = useMemo(() => assets.filter(asset => boardFilePath(asset).toLocaleLowerCase().includes(needle)
     || asset.name.toLocaleLowerCase().includes(needle)), [assets, needle]);
-  return <PaneDialog dialogRef={dialog} className="wb-picker" aria-label="添加文件" onClose={onClose}>
+  return <PaneDialog dialogRef={dialog} className="wb-picker" aria-label={uiText("添加文件")} onClose={onClose}>
     <header>
-      <strong>添加文件</strong>
-      <button type="button" className="plain-icon" aria-label="关闭" title="关闭" onClick={onClose}><Icon name="close" /></button>
+      <strong>{uiText("添加文件")}</strong>
+      <button type="button" className="plain-icon" aria-label={uiText("关闭")} title={uiText("关闭")} onClick={onClose}><Icon name="close" /></button>
     </header>
-    <input autoFocus type="search" aria-label="搜索项目文件" placeholder="搜索项目文件…" value={query} onChange={e => setQuery(e.target.value)} />
+    <input autoFocus type="search" aria-label={uiText("搜索项目文件")} placeholder={uiText("搜索项目文件…")} value={query} onChange={e => setQuery(e.target.value)} />
     <div className="wb-picker-list">
       {search.map(asset => <button key={asset.id} type="button" onClick={() => onAsset(asset)} title={boardFilePath(asset)}>
         <Icon name={mediaIcon(asset.latest.mime)} /><span>{asset.latest.filename}{asset.folder && <small>{asset.folder}</small>}</span>
       </button>)}
-      {!search.length && <p>没有匹配的项目文件</p>}
+      {!search.length && <p>{uiText("没有匹配的项目文件")}</p>}
     </div>
-    <footer><button type="button" onClick={onLocal}><Icon name="upload" />从电脑添加文件…</button></footer>
+    <footer><button type="button" onClick={onLocal}><Icon name="upload" />{uiText("从电脑添加文件…")}</button></footer>
   </PaneDialog>;
 }

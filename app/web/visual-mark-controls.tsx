@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import type { CSSProperties } from 'react';
 import { markBounds, markInk } from '../shared/visual-annotations.ts';
 import type { VisualMark, VisualMarkHandle, VisualPoint } from '../shared/visual-annotations.ts';
@@ -42,7 +43,7 @@ export function VisualMarkControls({ mark, index, remove, disabled, showDelete =
       style={{ left: x * 100 + '%', top: y * 100 + '%',
         ...(edgeLength !== undefined && { '--handle-edge': edgeLength * 100 + '%' }) } as CSSProperties} />)}
     {showDelete && <button type="button" className="visual-mark-delete" data-visual-mark-delete=""
-      aria-label={'删除批注元素 ' + number} disabled={disabled}
+      aria-label={uiText("删除批注元素 ") + number} disabled={disabled}
       style={{ '--mark-delete-x': x, '--mark-delete-y': y } as CSSProperties}
       onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); remove(); }}>
       <Icon name="close" />

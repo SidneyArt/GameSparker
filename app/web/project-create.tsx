@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Project, ProjectHost, ProjectLocation } from '../shared/contracts.ts';
 import { validProjectNamePart } from '../shared/project-paths.ts';
@@ -127,97 +128,94 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
   return <dialog className="agent-settings-dialog project-create-dialog" ref={dialog} aria-labelledby={id + '-title'}
     onCancel={event => { event.preventDefault(); void dismiss(); }}>
     <header className="agent-settings-title">
-      <h2 id={id + '-title'}>新建工程</h2>
-      <button type="button" className="plain-icon" aria-label="关闭" disabled={busy} onClick={() => void dismiss()}><Icon name="close" /></button>
+      <h2 id={id + '-title'}>{uiText("新建工程")}</h2>
+      <button type="button" className="plain-icon" aria-label={uiText("关闭")} disabled={busy} onClick={() => void dismiss()}><Icon name="close" /></button>
     </header>
     <form className="project-create-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
       <fieldset disabled={busy || Boolean(attempt)}>
         <div className="field">
-          <label htmlFor={id + '-name'}>项目名称</label>
+          <label htmlFor={id + '-name'}>{uiText("项目名称")}</label>
           <input id={id + '-name'} ref={nameInput} value={name} required maxLength={80}
             aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? id + '-name-error' : undefined}
             onChange={event => { setName(event.target.value); setError(''); }} />
           {nameError && <small id={id + '-name-error'} className="error">{nameError}</small>}
         </div>
         <div className="field">
-          <span id={id + '-host'}>工程位置</span>
+          <span id={id + '-host'}>{uiText("工程位置")}</span>
           <div className="project-host-options" role="group" aria-labelledby={id + '-host'}>
-            <button type="button" disabled={!bridge} title={bridge ? undefined : '本机目录需使用桌面客户端'} aria-pressed={kind === 'local'} onClick={() => { setKind('local'); setError(''); }}><Icon name="monitor" />本机</button>
-            <button type="button" aria-pressed={kind === 'ssh'} onClick={() => { setKind('ssh'); setError(''); }}><Icon name="link" />SSH 远程主机</button>
+            <button type="button" disabled={!bridge} title={bridge ? undefined : uiText("本机目录需使用桌面客户端")} aria-pressed={kind === 'local'} onClick={() => { setKind('local'); setError(''); }}><Icon name="monitor" />{uiText("本机")}</button>
+            <button type="button" aria-pressed={kind === 'ssh'} onClick={() => { setKind('ssh'); setError(''); }}><Icon name="link" />{uiText("SSH 远程主机")}</button>
           </div>
         </div>
         {kind === 'local' ? <div className="field">
-          <label htmlFor={id + '-directory'}>本机目录</label>
+          <label htmlFor={id + '-directory'}>{uiText("本机目录")}</label>
           <div className="project-directory-picker">
-            <input id={id + '-directory'} readOnly value={directory} placeholder="选择一个本机目录" />
-            <button type="button" onClick={() => void chooseDirectory()}><Icon name="folder" />选择目录</button>
+            <input id={id + '-directory'} readOnly value={directory} placeholder={uiText("选择一个本机目录")} />
+            <button type="button" onClick={() => void chooseDirectory()}><Icon name="folder" />{uiText("选择目录")}</button>
           </div>
         </div> : <>
-          {sshHosts.length > 0 && <label className="field">SSH 主机
-            <select value={selectedHost ? hostId : ''} onChange={event => {
+          {sshHosts.length > 0 && <label className="field">{uiText("SSH 主机")}<select value={selectedHost ? hostId : ''} onChange={event => {
               setHostId(event.target.value); setRemoteDirectory(''); setListing(undefined); setError('');
             }}>
-              <option value="">输入其他主机…</option>
+              <option value="">{uiText("输入其他主机…")}</option>
               {sshHosts.map(item => item.host?.kind === 'ssh' && <option key={item.id} value={item.id}>
                 {item.name === item.host.destination ? item.name : `${item.name} · ${item.host.destination}`}
               </option>)}
             </select>
           </label>}
-          {!selectedHost && <label className="field">{sshHosts.length ? 'SSH 地址' : 'SSH 主机'}
-            <input value={destination} required placeholder="deployment_host 或 ssh://user@host:22"
+          {!selectedHost && <label className="field">{sshHosts.length ? uiText("SSH 地址") : uiText("SSH 主机")}
+            <input value={destination} required placeholder={uiText("deployment_host 或 ssh://user@host:22")}
               spellCheck={false} autoComplete="off" autoCapitalize="none" maxLength={512}
               onChange={event => { setDestination(event.target.value); setRemoteDirectory(''); setListing(undefined); setError(''); }} />
           </label>}
-          <small>使用项目服务所在主机的 SSH 配置和密钥。</small>
+          <small>{uiText("使用项目服务所在主机的 SSH 配置和密钥。")}</small>
           <div className="field">
-            <label htmlFor={id + '-directory'}>远程父目录</label>
+            <label htmlFor={id + '-directory'}>{uiText("远程父目录")}</label>
             <div className="project-directory-picker">
               <input id={id + '-directory'} value={remoteDirectory} placeholder="/home/user/projects" required
                 spellCheck={false} autoCapitalize="none" maxLength={2048}
                 onChange={event => { setRemoteDirectory(event.target.value); setListing(undefined); }} />
               <button type="button" disabled={host.kind !== 'ssh' || !host.destination} onClick={() => void browse(directory || undefined)}>
-                <Icon name="folder" />{activity === 'browse' ? '正在读取…' : '浏览目录'}
+                <Icon name="folder" />{activity === 'browse' ? uiText("正在读取…") : uiText("浏览目录")}
               </button>
             </div>
             <small className="project-root-preview">
-              {remoteRoot ? <>工程根目录 <code>{remoteRoot}</code></> : '将在所选目录下创建与项目同名的文件夹。'}
+              {remoteRoot ? <>{uiText("工程根目录") + " "}<code>{remoteRoot}</code></> : uiText("将在所选目录下创建与项目同名的文件夹。")}
             </small>
           </div>
-          {listing && <div className="project-directory-listing" aria-label="远程目录浏览">
+          {listing && <div className="project-directory-listing" aria-label={uiText("远程目录浏览")}>
             <div className="project-directory-picker">
               <code className="truncate" title={listing.directory}>{listing.directory}</code>
-              <button type="button" onClick={() => { setRemoteDirectory(listing.directory); setListing(undefined); }}>使用此目录</button>
+              <button type="button" onClick={() => { setRemoteDirectory(listing.directory); setListing(undefined); }}>{uiText("使用此目录")}</button>
             </div>
             <div className="project-directory-entries">
-              {listing.parent && <button type="button" onClick={() => void browse(listing.parent!)}><Icon name="up" />上一级</button>}
+              {listing.parent && <button type="button" onClick={() => void browse(listing.parent!)}><Icon name="up" />{uiText("上一级")}</button>}
               {listing.directories.map(entry => <button key={entry.path} type="button" title={entry.path} onClick={() => void browse(entry.path)}>
                 <Icon name="folder" /><span className="truncate">{entry.name}</span>
               </button>)}
-              {!listing.directories.length && <small>没有子目录</small>}
+              {!listing.directories.length && <small>{uiText("没有子目录")}</small>}
             </div>
           </div>}
         </>}
-        <label className="field">版本管理
-          <select value={useSvn ? 'svn' : 'none'} onChange={event => setUseSvn(event.target.value === 'svn')}>
-            <option value="none">不启用版本管理</option>
+        <label className="field">{uiText("版本管理")}<select value={useSvn ? 'svn' : 'none'} onChange={event => setUseSvn(event.target.value === 'svn')}>
+            <option value="none">{uiText("不启用版本管理")}</option>
             <option value="svn">SVN</option>
           </select>
         </label>
         {useSvn && <>
-          <label className="field">SVN 仓库地址
-            <input value={svnUrl} required placeholder="https://svn.example.com/project" spellCheck={false} maxLength={2048}
+          <label className="field">{uiText("SVN 仓库地址")}<input value={svnUrl} required placeholder="https://svn.example.com/project" spellCheck={false} maxLength={2048}
               onChange={event => setSvnUrl(event.target.value)} />
           </label>
-          <small>{kind === 'ssh' ? '将在新建的工程根目录检出此仓库。' : '选择空目录检出，或选择该仓库已有的工作副本。'}</small>
+          <small>{kind === 'ssh' ? uiText("将在新建的工程根目录检出此仓库。") : uiText("选择空目录检出，或选择该仓库已有的工作副本。")}</small>
         </>}
       </fieldset>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className="error" role="alert">{uiText(error)}</p>}
       <footer className="project-create-actions">
         <button type="button" disabled={busy} onClick={() => void dismiss()}>
-          {attempt?.project && !attempt.bound ? '稍后连接' : '取消'}
+          {attempt?.project && !attempt.bound ? uiText("稍后连接") : uiText("取消")}
         </button>
         <button className="primary" disabled={busy || (!attempt && !ready)}>
-          {activity === 'create' ? '正在创建…' : attempt ? '重试' : '创建工程'}
+          {activity === 'create' ? uiText("正在创建…") : attempt ? uiText("重试") : uiText("创建工程")}
         </button>
       </footer>
     </form>

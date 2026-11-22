@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useLayoutEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import { Spherical, Vector3 } from 'three';
@@ -45,7 +46,7 @@ const handles = [-1, 0, 1].flatMap(x => [-1, 0, 1].flatMap(y => [-1, 0, 1].flatM
   const extent = new Vector3(x ? thickness : span, y ? thickness : span, z ? thickness : span);
   return [{
     name: adjacent.map(axis => axis.name).join('-'),
-    label: adjacent.map(axis => axis.label).join('') + (adjacent.length === 2 ? '边' : '顶点'),
+    label: adjacent.map(axis => axis.label).join('') + (adjacent.length === 2 ? uiText("边") : uiText("顶点")),
     adjacent, direction: direction.clone().normalize(), faces: box(direction.multiplyScalar(half), extent),
   }];
 }))).sort((left, right) => left.adjacent.length - right.adjacent.length);
@@ -158,9 +159,9 @@ export function ModelOrientation({ scene, stopRotation, resetCamera }: {
     };
   }
 
-  return <div className="model-orientation" role="group" aria-label="视角方块"
-    aria-description="拖动方块旋转，点选面、边或顶点对齐。拖动圆盘水平旋转。">
-    <button type="button" className="model-orientation-home" aria-label="重置相机" title="重置相机"
+  return <div className="model-orientation" role="group" aria-label={uiText("视角方块")}
+    aria-description={uiText("拖动方块旋转，点选面、边或顶点对齐。拖动圆盘水平旋转。")}>
+    <button type="button" className="model-orientation-home" aria-label={uiText("重置相机")} title={uiText("重置相机")}
       onClick={resetCamera}><Icon name="home" /></button>
     <svg className="model-orientation-cube" ref={svg} viewBox="-48 -48 96 96" onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0) return;
@@ -195,13 +196,13 @@ export function ModelOrientation({ scene, stopRotation, resetCamera }: {
         <ellipse rx={ringRadius} className="model-ring-hit" />
       </g>
       <g>{faces.map(face => <g className="model-cube-target" key={face.name} role="button" tabIndex={0}
-        data-face={face.name} aria-label={face.label + '视图'} {...targetEvents(face.normal)}>
+        data-face={face.name} aria-label={face.label + uiText("视图")} {...targetEvents(face.normal)}>
         <polygon className="model-cube-face model-cube-hit" style={{ '--facet-light': face.light } as CSSProperties} />
         <polygon className="model-cube-tint" />
         <text className="model-cube-label" textAnchor="middle" dy=".32em">{face.name}</text>
       </g>)}</g>
       <g>{handles.map(handle => <g className="model-cube-target" key={handle.name} role="button" tabIndex={0} data-face={handle.name}
-        data-handle={handle.adjacent.length === 3 ? 'corner' : 'edge'} aria-label={handle.label + '视图'} {...targetEvents(handle.direction)}>
+        data-handle={handle.adjacent.length === 3 ? 'corner' : 'edge'} aria-label={handle.label + uiText("视图")} {...targetEvents(handle.direction)}>
         {handle.faces.map(face => <g key={face.name}>
           <polygon className="model-cube-marker" style={{ '--facet-light': face.light } as CSSProperties} />
           <polygon className="model-cube-hit" />

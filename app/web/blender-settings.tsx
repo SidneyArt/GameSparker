@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useEffect, useState } from 'react';
 import { api, describeError, json } from './api.ts';
 import type { BlenderSettings as Settings } from '../shared/contracts.ts';
@@ -29,17 +30,17 @@ export function BlenderSettings({ hostId, changed }: { hostId: string; changed()
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
-  return <section className="blender-host-settings" aria-label="Blender 建模">
-    <h3 className="settings-section-title">Blender 建模</h3>
+  return <section className="blender-host-settings" aria-label={uiText("Blender 建模")}>
+    <h3 className="settings-section-title">{uiText("Blender 建模")}</h3>
     {settings ? <>
       <label><input type="checkbox" checked={settings.enabled} disabled={busy}
-        onChange={event => void save(event.target.checked)} />允许 Agent 在此主机上使用 Blender</label>
-      <label className="field">可执行文件路径<input spellCheck={false} value={executable} disabled={busy} maxLength={4096}
-        placeholder="自动查找已安装的 Blender" onChange={event => { setExecutable(event.target.value); setStatus(''); }} /></label>
-      <div className="host-manager-actions"><button type="button" disabled={busy} onClick={() => void save(settings.enabled,true)}>检测 Blender</button>
-        <button type="button" disabled={busy || executable.trim() === settings.executable} onClick={() => void save(settings.enabled)}>保存路径</button></div>
+        onChange={event => void save(event.target.checked)} />{uiText("允许 Agent 在此主机上使用 Blender")}</label>
+      <label className="field">{uiText("可执行文件路径")}<input spellCheck={false} value={executable} disabled={busy} maxLength={4096}
+        placeholder={uiText("自动查找已安装的 Blender")} onChange={event => { setExecutable(event.target.value); setStatus(''); }} /></label>
+      <div className="host-manager-actions"><button type="button" disabled={busy} onClick={() => void save(settings.enabled,true)}>{uiText("检测 Blender")}</button>
+        <button type="button" disabled={busy || executable.trim() === settings.executable} onClick={() => void save(settings.enabled)}>{uiText("保存路径")}</button></div>
       {status && <small role="status">{status}</small>}
-    </> : !error && <small role="status">正在读取 Blender 配置…</small>}
-    {error && <div role="alert" className="error">{error} {!settings && <button type="button" onClick={() => retry(n => n + 1)}>重试</button>}</div>}
+    </> : !error && <small role="status">{uiText("正在读取 Blender 配置…")}</small>}
+    {error && <div role="alert" className="error">{uiText(error)} {!settings && <button type="button" onClick={() => retry(n => n + 1)}>{uiText("重试")}</button>}</div>}
   </section>;
 }

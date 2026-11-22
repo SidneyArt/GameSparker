@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { Compartment, EditorState } from '@codemirror/state';
 import { drawSelection, EditorView, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
@@ -179,29 +180,30 @@ function MarkdownOutline({ headings, current, jump }: {
     if (item.top < boundary.top) box.scrollTop += item.top - boundary.top;
     else if (item.bottom > boundary.bottom) box.scrollTop += item.bottom - boundary.bottom;
   }, [activeKey, follow]);
-  return <section className="md-outline" aria-label="Markdown 大纲">
+  return <section className="md-outline" aria-label={uiText("Markdown 大纲")}>
     <header>
-      <strong><Icon name="list" />大纲</strong>
-      <button className="plain-icon" title="筛选大纲" aria-label="筛选大纲" aria-pressed={filter} onClick={() => {
+      <strong><Icon name="list" />{uiText("大纲")}</strong>
+      <button className="plain-icon" title={uiText("筛选大纲")} aria-label={uiText("筛选大纲")} aria-pressed={filter} onClick={() => {
         if (filter) { setFilter(false); setQuery(''); }
         else { setFilter(true); requestAnimationFrame(() => field.current?.focus()); }
       }}><Icon name="search" /></button>
-      <button className="plain-icon" title="自动滚动至当前章节" aria-label="自动滚动至当前章节" aria-pressed={follow}
+      <button className="plain-icon" title={uiText("自动滚动至当前章节")} aria-label={uiText("自动滚动至当前章节")} aria-pressed={follow}
         onClick={() => setFollow(!follow)}><Icon name="locate" /></button>
-      <button className="plain-icon md-fold-all" title={allCollapsed ? '全部展开' : '全部折叠'} aria-label={allCollapsed ? '全部展开' : '全部折叠'}
+      <button className="plain-icon md-fold-all" title={allCollapsed ? uiText("全部展开") : uiText("全部折叠")} aria-label={allCollapsed ? uiText("全部展开") : uiText("全部折叠")}
+        data-collapsed={allCollapsed}
         disabled={!parents.size} onClick={() => { setQuery(''); setCollapsed(allCollapsed ? new Set() : new Set(parents)); }}>
         <Icon name="down" /><Icon name="down" />
       </button>
     </header>
     {filter && <label className="md-outline-search"><Icon name="search" />
-      <input ref={field} type="search" aria-label="搜索章节" placeholder="搜索章节…" value={query} onChange={event => setQuery(event.target.value)} />
-      {query && <button className="plain-icon" aria-label="清除大纲筛选" onClick={() => { setQuery(''); field.current?.focus(); }}><Icon name="close" /></button>}
+      <input ref={field} type="search" aria-label={uiText("搜索章节")} placeholder={uiText("搜索章节…")} value={query} onChange={event => setQuery(event.target.value)} />
+      {query && <button className="plain-icon" aria-label={uiText("清除大纲筛选")} onClick={() => { setQuery(''); field.current?.focus(); }}><Icon name="close" /></button>}
     </label>}
     <div className="md-outline-list" ref={list}>
       {visible.map(heading => <div className="md-outline-row" key={heading.key} style={{ paddingInlineStart: 4 + depth(heading) * 14 }}>
         {parents.has(heading.key) && !term
           ? <button className="plain-icon md-outline-toggle" aria-expanded={!collapsed.has(heading.key)}
-            aria-label={(collapsed.has(heading.key) ? '展开 ' : '折叠 ') + heading.title} onClick={() => setCollapsed(previous => {
+            aria-label={(collapsed.has(heading.key) ? uiText("展开 ") : uiText("折叠 ")) + heading.title} onClick={() => setCollapsed(previous => {
               const next = new Set(previous);
               if (next.has(heading.key)) next.delete(heading.key); else next.add(heading.key);
               return next;
@@ -210,7 +212,7 @@ function MarkdownOutline({ headings, current, jump }: {
         <button className="plain md-outline-heading" title={heading.title} aria-current={activeKey === heading.key ? 'location' : undefined}
           onClick={() => jump(heading)}>{heading.title}</button>
       </div>)}
-      {!visible.length && <small className="md-outline-empty">{term ? '未找到匹配的章节。' : '此文档暂无标题。'}</small>}
+      {!visible.length && <small className="md-outline-empty">{term ? uiText("未找到匹配的章节。") : uiText("此文档暂无标题。")}</small>}
     </div>
   </section>;
 }
@@ -294,24 +296,24 @@ export default function MarkdownPreview({ version, versioned = true, inspector, 
     finally { setSaving(false); }
   }
 
-  return <section className="markdown-preview" aria-label="Markdown 预览">
+  return <section className="markdown-preview" aria-label={uiText("Markdown 预览")}>
     <div className="preview-tools markdown-toolbar">
-      <div className="markdown-modes" role="group" aria-label="Markdown 显示模式">
+      <div className="markdown-modes" role="group" aria-label={uiText("Markdown 显示模式")}>
         {documentModes.map(([value, label, icon]) => <button type="button" key={value} className="plain"
           aria-pressed={mode === value} onClick={() => chooseMode(value)} disabled={source === undefined}><Icon name={icon} />{label}</button>)}
       </div>
       <div className="markdown-actions">
-        {dirty && <><small>{save ? '有未保存的修改' : '文件已更新，可复制此处未保存的修改'}</small><button className="primary" disabled={saving || !save} onClick={() => void persist()}>
-          {saving ? '正在保存…' : versioned ? '保存为新版本' : '保存文件'}
+        {dirty && <><small>{save ? uiText("有未保存的修改") : uiText("文件已更新，可复制此处未保存的修改")}</small><button className="primary" disabled={saving || !save} onClick={() => void persist()}>
+          {saving ? uiText("正在保存…") : versioned ? uiText("保存为新版本") : uiText("保存文件")}
         </button></>}
-        {!toolsVisible && <button className="plain" onClick={showTools}><Icon name="list" />打开大纲</button>}
+        {!toolsVisible && <button className="plain" onClick={showTools}><Icon name="list" />{uiText("打开大纲")}</button>}
       </div>
     </div>
-    {error && <p className="empty-note error" role="alert">{error}</p>}
-    {source === undefined ? !error && <p className="empty-note" role="status">正在读取 Markdown…</p> :
+    {error && <p className="empty-note error" role="alert">{uiText(error)}</p>}
+    {source === undefined ? !error && <p className="empty-note" role="status">{uiText("正在读取 Markdown…")}</p> :
       <div className="md-document">
         <div className="md-body">
-          {mode === 'reading' && <article className="markdown-content" aria-label="Markdown 阅读" ref={reading} onScroll={event => {
+          {mode === 'reading' && <article className="markdown-content" aria-label={uiText("Markdown 阅读")} ref={reading} onScroll={event => {
             const view = event.currentTarget;
             if (view.scrollHeight > view.clientHeight + 2 && view.scrollHeight - view.clientHeight - view.scrollTop < 3) {
               setPosition(draft.length);

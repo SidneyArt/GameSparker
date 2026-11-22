@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { defaultDeviceNames, deviceGroups, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
@@ -48,7 +49,7 @@ interface BrowserViewportOptionsProps {
 }
 
 export function BrowserViewportMenu({ current, onChange, ...frame }: BrowserViewportOptionsProps) {
-  return <ToolPopover label="" title="设备尺寸" tooltip="设备尺寸" icon="devices" chevron selected={Boolean(current)} menuWidth={368}>
+  return <ToolPopover label="" title={uiText('设备尺寸')} tooltip={uiText('设备尺寸')} icon="devices" chevron selected={Boolean(current)} menuWidth={368}>
     {(close, open) => open && <BrowserViewportOptions {...frame} current={current} onChange={next => { close(); onChange(next); }} />}
   </ToolPopover>;
 }
@@ -83,30 +84,30 @@ function BrowserViewportOptions({ current, onChange, showPhoneFrame, onPhoneFram
   }
 
   return <>
-    <button type="button" className="browser-device-fit" aria-pressed={!current} onClick={() => onChange()}><Icon name="fullscreen" />自适应</button>
-    <label className="browser-phone-frame-option"><Icon name="phone" />显示手机外框
+    <button type="button" className="browser-device-fit" aria-pressed={!current} onClick={() => onChange()}><Icon name="fullscreen" />{uiText('自适应')}</button>
+    <label className="browser-phone-frame-option"><Icon name="phone" />{uiText('显示手机外框')}
       <input type="checkbox" checked={showPhoneFrame} onChange={event => onPhoneFrameChange(event.currentTarget.checked)} />
     </label>
     <form className="browser-custom-size" noValidate onInput={() => setInvalid(false)} onSubmit={event => { event.preventDefault(); selectCustom(); }}>
-      <button type="submit" className="browser-custom-select" aria-pressed={Boolean(current?.custom)}><Icon name="ruler" /><span className="truncate">自定义尺寸</span></button>
+      <button type="submit" className="browser-custom-select" aria-pressed={Boolean(current?.custom)}><Icon name="ruler" /><span className="truncate">{uiText("自定义尺寸")}</span></button>
       <div className="browser-custom-fields">
-        <input ref={widthInput} type="number" aria-label="宽度" title="宽度 (CSS px)" min={minDimension} max={maxDimension} step={1} required defaultValue={initialSize.width} />
+        <input ref={widthInput} type="number" aria-label={uiText("宽度")} title={uiText("宽度 (CSS px)")} min={minDimension} max={maxDimension} step={1} required defaultValue={initialSize.width} />
         <span aria-hidden="true">×</span>
-        <input ref={heightInput} type="number" aria-label="高度" title="高度 (CSS px)" min={minDimension} max={maxDimension} step={1} required defaultValue={initialSize.height} />
+        <input ref={heightInput} type="number" aria-label={uiText("高度")} title={uiText("高度 (CSS px)")} min={minDimension} max={maxDimension} step={1} required defaultValue={initialSize.height} />
       </div>
-      {invalid && <small role="alert">宽度和高度须为 {minDimension}–{maxDimension} 的整数。</small>}
+      {invalid && <small role="alert">{uiText("宽度和高度须为") + " "}{minDimension}–{maxDimension}{" " + uiText("的整数。")}</small>}
     </form>
     <div className="browser-device-filter">
       <Icon name="search" />
-      <input type="search" aria-label="查找机型" placeholder="查找机型" autoComplete="off" value={query} onChange={event => setQuery(event.currentTarget.value)} />
+      <input type="search" aria-label={uiText("查找机型")} placeholder={uiText("查找机型")} autoComplete="off" value={query} onChange={event => setQuery(event.currentTarget.value)} />
     </div>
     <div className="browser-device-columns">
-      <span>机型</span>
-      <span title="页面布局使用的 CSS 像素。≈ 表示参考视口。">视口 CSS px</span>
-      <span title="厂商标称的屏幕物理像素。">屏幕 px</span>
+      <span>{uiText("机型")}</span>
+      <span title={uiText("页面布局使用的 CSS 像素。≈ 表示参考视口。")}>{uiText("视口 CSS px")}</span>
+      <span title={uiText("厂商标称的屏幕物理像素。")}>{uiText("屏幕 px")}</span>
     </div>
     <div className="browser-device-presets">
-      {!ordered.length && <p className="browser-device-empty">没有匹配的机型</p>}
+      {!ordered.length && <p className="browser-device-empty">{uiText("没有匹配的机型")}</p>}
       {ordered.map(({ device, icon }) => {
         const { name, screen } = device;
         const favorite = favorites.includes(name);

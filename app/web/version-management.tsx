@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Project } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
@@ -56,44 +57,44 @@ export function VersionManagement({ project, editable, configure, create, change
   }
   const localBrowser = local && !bridge;
   return <div className="svn-page">
-    <header><div><small>{project.name}</small><h2>版本管理</h2></div>
-      {svnUrl && configure && <button disabled={busy} onClick={configure}><Icon name="settings" />连接设置</button>}</header>
+    <header><div><small>{project.name}</small><h2>{uiText("版本管理")}</h2></div>
+      {svnUrl && configure && <button disabled={busy} onClick={configure}><Icon name="settings" />{uiText("连接设置")}</button>}</header>
     {!svnUrl ? <section className="svn-empty">
-      <Icon name="branch" /><h3>未连接版本管理</h3>
-      <p>{localBrowser ? '请在绑定工程目录的桌面客户端中连接 SVN。' : configure ? '连接 SVN 仓库后，可在这里查看、更新和提交工作副本的改动。'
-        : create ? '新建目录工程时可以连接 SVN 仓库。' : '当前工程没有关联 SVN 仓库。'}</p>
-      {!localBrowser && (configure ? <button className="primary" onClick={configure}>连接 SVN</button>
-        : create && <button onClick={create}>新建目录工程</button>)}
+      <Icon name="branch" /><h3>{uiText("未连接版本管理")}</h3>
+      <p>{localBrowser ? uiText("请在绑定工程目录的桌面客户端中连接 SVN。") : configure ? uiText("连接 SVN 仓库后，可在这里查看、更新和提交工作副本的改动。")
+        : create ? uiText("新建目录工程时可以连接 SVN 仓库。") : uiText("当前工程没有关联 SVN 仓库。")}</p>
+      {!localBrowser && (configure ? <button className="primary" onClick={configure}>{uiText("连接 SVN")}</button>
+        : create && <button onClick={create}>{uiText("新建目录工程")}</button>)}
     </section> : <>
-      <dl className="svn-repository"><div><dt>SVN 仓库</dt><dd>{svnUrl}</dd></div>
-        <div><dt>工作副本</dt><dd>{local ? '本机' : location?.host.kind === 'ssh' ? location.host.destination : ''} · {location?.directory}</dd></div></dl>
+      <dl className="svn-repository"><div><dt>{uiText("SVN 仓库")}</dt><dd>{svnUrl}</dd></div>
+        <div><dt>{uiText("工作副本")}</dt><dd>{local ? uiText("本机") : location?.host.kind === 'ssh' ? location.host.destination : ''} · {location?.directory}</dd></div></dl>
       {available ? <>
-        <header className="svn-changes-heading"><h3>工作副本变更</h3><button disabled={busy} onClick={() => void run('status')}><Icon name="refresh" />刷新状态</button></header>
+        <header className="svn-changes-heading"><h3>{uiText("工作副本变更")}</h3><button disabled={busy} onClick={() => void run('status')}><Icon name="refresh" />{uiText("刷新状态")}</button></header>
         <div className="svn-changes" aria-busy={busy}>
           {status?.trim() ? status.split(/\r?\n/).filter(Boolean).map((line, index) => {
             const entry = /^([ A-Z?!~+]{7}) (.+)$/.exec(line);
             if (!entry) return <code key={index}>{line}</code>;
             const [, flags, filename] = entry;
             return <div key={index}><small>{states[flags.trim()[0]] ?? flags.trim()}</small><code>{filename}</code>
-              {flags[0] === '?' && <button disabled={busy} onClick={() => void run('add', local ? filename.replaceAll('\\', '/') : filename)}>添加到 SVN</button>}</div>;
-          }) : <p role="status">{busy && status === undefined ? '正在读取工作副本…' : status !== undefined ? '工作副本没有改动。' : '工作副本状态尚未读取。'}</p>}
+              {flags[0] === '?' && <button disabled={busy} onClick={() => void run('add', local ? filename.replaceAll('\\', '/') : filename)}>{uiText("添加到 SVN")}</button>}</div>;
+          }) : <p role="status">{busy && status === undefined ? uiText("正在读取工作副本…") : status !== undefined ? uiText("工作副本没有改动。") : uiText("工作副本状态尚未读取。")}</p>}
         </div>
         <div className="row svn-actions">
-          <button disabled={busy} onClick={() => void run('update')}><Icon name="download" />更新工作副本</button>
-          <button disabled={busy} onClick={() => { setForm('add'); setValue(''); }}><Icon name="plus" />添加路径</button>
-          <button className="primary" disabled={busy} onClick={() => { setForm('commit'); setValue(''); }}><Icon name="upload" />提交改动</button>
+          <button disabled={busy} onClick={() => void run('update')}><Icon name="download" />{uiText("更新工作副本")}</button>
+          <button disabled={busy} onClick={() => { setForm('add'); setValue(''); }}><Icon name="plus" />{uiText("添加路径")}</button>
+          <button className="primary" disabled={busy} onClick={() => { setForm('commit'); setValue(''); }}><Icon name="upload" />{uiText("提交改动")}</button>
         </div>
         {form && <form className="svn-form" onSubmit={event => { event.preventDefault(); if (value.trim()) void run(form, value.trim()); }}>
-          <label className="field">{form === 'add' ? '相对于工程目录的路径' : '提交说明'}
+          <label className="field">{form === 'add' ? uiText("相对于工程目录的路径") : uiText("提交说明")}
             {form === 'add' ? <input autoFocus required maxLength={420} disabled={busy} value={value} onChange={event => setValue(event.target.value)} />
               : <textarea autoFocus required maxLength={1024} disabled={busy} value={value} onChange={event => setValue(event.target.value)} />}</label>
-          <div className="row"><button type="button" disabled={busy} onClick={() => setForm(undefined)}>取消</button>
-            <button className="primary" disabled={busy || !value.trim()}>{form === 'commit' ? '提交到 SVN' : '添加到 SVN'}</button></div>
+          <div className="row"><button type="button" disabled={busy} onClick={() => setForm(undefined)}>{uiText("取消")}</button>
+            <button className="primary" disabled={busy || !value.trim()}>{form === 'commit' ? uiText("提交到 SVN") : uiText("添加到 SVN")}</button></div>
         </form>}
-        {busy && status !== undefined && <small role="status">正在执行 SVN 操作…</small>}
+        {busy && status !== undefined && <small role="status">{uiText("正在执行 SVN 操作…")}</small>}
         {output && <pre role="status" className="project-svn-output">{output}</pre>}
-        {error && <p role="alert" className="error">{error}</p>}
-      </> : <p role="status" className="muted">{localBrowser ? '请在绑定此目录的桌面客户端中管理工作副本。' : '当前工程处于只读状态。'}</p>}
+        {error && <p role="alert" className="error">{uiText(error)}</p>}
+      </> : <p role="status" className="muted">{localBrowser ? uiText("请在绑定此目录的桌面客户端中管理工作副本。") : uiText("当前工程处于只读状态。")}</p>}
     </>}
   </div>;
 }

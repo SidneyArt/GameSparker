@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, RefObject } from 'react';
 import type { AgentRun } from '../shared/contracts.ts';
@@ -70,14 +71,14 @@ export function AgentMessageRail({ runs, scroll, jump }: {
     setPreview({ index, text, top: tick.top + tick.height / 2 - box.top });
   }
 
-  return <nav className="agent-message-rail" aria-label="消息导航" onMouseLeave={() => setPreview(undefined)}>
+  return <nav className="agent-message-rail" aria-label={uiText("消息导航")} onMouseLeave={() => setPreview(undefined)}>
     <div className="agent-message-ticks" ref={rail} onScroll={() => setPreview(undefined)}>
       {runs.map((run, index) => {
         const label = summary(run.prompt);
         const selected = run.id === current || (!current && index === runs.length - 1);
         const nearby = preview && tickProfile[Math.abs(index - preview.index)];
         const style = nearby ? { '--tick-scale': nearby.width / tickProfile[0].width, '--tick-opacity': nearby.opacity } as CSSProperties : undefined;
-        return <button type="button" key={run.id} aria-label={`第 ${index + 1} 轮 ${label}`}
+        return <button type="button" key={run.id} aria-label={uiText("第 {0} 轮 {1}", index + 1, label)}
           aria-current={selected ? 'location' : undefined} data-preview={preview?.index === index || undefined}
           tabIndex={selected ? 0 : -1} style={style}
           onMouseEnter={event => previewAt(event.currentTarget, index, label)} onFocus={event => previewAt(event.currentTarget, index, label)}

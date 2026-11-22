@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReferenceSnapshot } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes } from '../shared/media.ts';
@@ -67,7 +68,7 @@ function AnnotationAttachment({ name, annotation, image, download }: {
   }
 
   return <>
-    <button type="button" ref={trigger} className="attachment-name annotation-attachment-name" aria-label={'查看画面批注 ' + name}
+    <button type="button" ref={trigger} className="attachment-name annotation-attachment-name" aria-label={uiText("查看画面批注 ") + name}
       aria-describedby={tipId} aria-haspopup={image ? 'dialog' : undefined}
       onFocus={show} onBlur={closeSoon} onPointerEnter={event => { if (event.pointerType === 'mouse') show(); }}
       onPointerLeave={closeSoon} onClick={image ? enlarge : show}>
@@ -76,14 +77,14 @@ function AnnotationAttachment({ name, annotation, image, download }: {
     </button>
     <div id={tipId} ref={tooltip} className="agent-stat-popover annotation-attachment-tooltip" role="tooltip" popover="auto"
       onPointerEnter={cancelClose} onPointerLeave={closeSoon}>{annotation}</div>
-    {image && <dialog ref={dialog} className="agent-image-dialog" aria-label="画面批注图片预览"
+    {image && <dialog ref={dialog} className="agent-image-dialog" aria-label={uiText("画面批注图片预览")}
       onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
       <div className="agent-image-content">
         <header>
           <span className="truncate" title={name}>{name}</span>
           <div className="row annotation-image-actions">
-            {download && <a className="button plain-icon" href={download} download={name} aria-label="下载批注图片" title="下载批注图片"><Icon name="download" /></a>}
-            <button type="button" className="plain-icon" aria-label="关闭图片预览" title="关闭图片预览" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
+            {download && <a className="button plain-icon" href={download} download={name} aria-label={uiText("下载批注图片")} title={uiText("下载批注图片")}><Icon name="download" /></a>}
+            <button type="button" className="plain-icon" aria-label={uiText("关闭图片预览")} title={uiText("关闭图片预览")} onClick={() => dialog.current?.close()}><Icon name="close" /></button>
           </div>
         </header>
         <div className="agent-image-stage annotation-image-stage checker"><img src={image} alt={name} draggable={false} /></div>
@@ -106,7 +107,7 @@ export function AttachmentChip({ item, remove }: { item: DraftAttachment; remove
       {preview ? <img src={preview} alt="" onError={() => setPreview(undefined)} /> : <Icon name="document" />}
       <span className="truncate">{file.name}</span>
     </span>}
-    <button type="button" aria-label={'移除附件 ' + file.name} onClick={remove}><Icon name="close" /></button>
+    <button type="button" aria-label={uiText("移除附件 ") + file.name} onClick={remove}><Icon name="close" /></button>
   </div>;
 }
 
@@ -115,9 +116,9 @@ export function SentAttachment({ reference }: { reference: ReferenceSnapshot }) 
   const image = imageMimes.includes(version.mime) ? version.fileUrl : undefined;
   if (annotation) return <span className="attachment-download annotation-sent-attachment">
     <AnnotationAttachment name={name} annotation={annotation} image={image} download={image} />
-    {!image && <a className="plain-icon" href={version.fileUrl} download={name} title={'下载附件 ' + name} aria-label={'下载附件 ' + name}><Icon name="download" /></a>}
+    {!image && <a className="plain-icon" href={version.fileUrl} download={name} title={uiText("下载附件 ") + name} aria-label={uiText("下载附件 ") + name}><Icon name="download" /></a>}
   </span>;
-  return <a className="button attachment-download" href={version.fileUrl} download={name} title={'下载附件 ' + name}>
+  return <a className="button attachment-download" href={version.fileUrl} download={name} title={uiText("下载附件 ") + name}>
     {image ? <img src={image} alt="" loading="lazy" /> : <Icon name="document" />}
     <span className="truncate">{name}</span>
   </a>;

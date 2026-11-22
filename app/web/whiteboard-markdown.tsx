@@ -1,3 +1,4 @@
+import { uiText } from './language.ts';
 import { memo, useLayoutEffect, useRef } from 'react';
 import type { EditorView } from '@codemirror/view';
 import type { Root } from 'hast';
@@ -42,7 +43,7 @@ export function BoardTextEditor({ text, onChange, finish, onBlur }: {
       e.preventDefault(); e.stopPropagation(); finish();
     }
   }}>
-    <DocumentEditor api={view} source={initial.current} mode="live" readOnly={false} label="编辑文字节点" cardLayout
+    <DocumentEditor api={view} source={initial.current} mode="live" readOnly={false} label={uiText("编辑文字节点")} cardLayout
       onPosition={() => { }} onChange={value => { if (value !== text) onChange(value); }} />
   </div>;
 }
