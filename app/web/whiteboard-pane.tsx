@@ -5,13 +5,13 @@ import { formatForFilename } from '../shared/media.ts';
 import { maxWhiteboardBytes } from '../shared/whiteboard.ts';
 import { encodeAttachment } from './agent-attachment.tsx';
 import { describeError, operationId } from './api.ts';
-import { WhiteboardEditor } from './whiteboard-editor.tsx';
+import { WhiteboardEditor, connectInsertion, insertionOrigin, type Insertion } from './whiteboard-editor.tsx';
 import { boardFilePath, WhiteboardFileCard, WhiteboardFilePicker, type BoardFile } from './whiteboard-files.tsx';
 import { whiteboardSession, type SaveWhiteboard } from './whiteboard-session.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './whiteboard-pane.css';
 
-type Point = { x: number; y: number };
+type Point = Insertion;
 type FileContent = Pick<BoardFile, 'file' | 'mime' | 'data' | 'assetId' | 'versionId'>;
 type Props = {
   asset: Asset; assets: Asset[]; editable: boolean; openAsset?(asset: Asset): void;
@@ -53,12 +53,12 @@ export function WhiteboardPane({ asset, assets, editable, openAsset, save, ref, 
     const board = session.getSnapshot().board;
     if (!editable || !board || !files.length) return;
     const nodes = [...board.nodes];
-    let x = Math.round(point.x), y = Math.round(point.y);
+    let { x, y } = insertionOrigin(point, 250, 185);
     for (const file of files) {
       while (nodes.some(node => Math.abs(node.x - x) < 20 && Math.abs(node.y - y) < 20)) { x += 32; y += 32; }
       nodes.push({ ...file, id: operationId(), type: 'file', x, y, width: 250, height: 185 });
     }
-    const next = { ...board, nodes };
+    const next = { ...board, nodes, edges: connectInsertion(board, point, nodes.slice(board.nodes.length)) };
     if (new Blob([JSON.stringify(next)]).size > maxWhiteboardBytes) throw new Error('这些附件会使白板超过 24 MiB。项目文件可从列表引用，无需内嵌。');
     session.change(next);
   }
@@ -132,7 +132,7 @@ export function WhiteboardPane({ asset, assets, editable, openAsset, save, ref, 
         : reading ? '正在读取附件…' : state.phase === 'loading' ? null : !editable ? readOnlyMessage || '只读'
         : state.phase === 'saved' ? <><Icon name="check" />已保存</> : state.phase === 'saving' ? '正在保存…' : '待保存'}
     </div>
-    {editable && picker && <WhiteboardFilePicker assets={assets} onClose={() => setPicker(null)}
+    {editable && picker && <WhiteboardFilePicker assets={picker.notes ? assets.filter(a=>a.latest.mime === 'text/markdown') : assets} onClose={() => setPicker(null)}
       onAsset={item => {
         try { addNodes([projectFile(item)], picker); setFileError(''); } catch (cause) { setFileError(describeError(cause)); }
         setPicker(null);

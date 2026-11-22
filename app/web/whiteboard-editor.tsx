@@ -1,17 +1,36 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import type { WhiteboardDocument, WhiteboardEdge, WhiteboardNode, WhiteboardSide } from '../shared/whiteboard.ts';
+import { BoardMarkdown, BoardTextEditor } from './whiteboard-markdown.tsx';
 import { operationId } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
 import type { IconName } from './workspace-chrome.tsx';
 import './whiteboard-editor.css';
 
 type Point = { x: number; y: number };
+export type Insertion = Point & { from?: { id: string; side: WhiteboardSide }; notes?: boolean };
+export function insertionOrigin(point: Insertion, width: number, height: number): Point {
+  const side = point.from?.side;
+  if (!side) return { x: Math.round(point.x), y: Math.round(point.y) };
+  const x = side === 'left' ? width : side === 'right' ? 0 : width / 2;
+  const y = side === 'top' ? height : side === 'bottom' ? 0 : height / 2;
+  return { x: Math.round(point.x - x), y: Math.round(point.y - y) };
+}
+export function connectInsertion(board: WhiteboardDocument, point: Insertion, nodes: WhiteboardNode[]) {
+  const source = point.from && board.nodes.find(node => node.id === point.from!.id);
+  if (!source || !point.from) return board.edges;
+  const { side } = point.from;
+  return [...board.edges, ...nodes.map(node => ({
+    id: operationId(), fromNode: source.id, fromSide: side,
+    toNode: node.id, toSide: nearestSide(node, port(source, side))
+  }))];
+}
 type Camera = Point & { zoom: number };
 type Selection = { type: 'node' | 'edge'; id: string };
 type Gesture = { pointerId: number; start: Point } & (
-  | { kind: 'pan'; camera: Camera }
-  | { kind: 'move' | 'resize'; node: WhiteboardNode }
+  | { kind: 'pan'; camera: Camera; right?: boolean; dragged?: boolean }
+  | { kind: 'box'; origin: Point; initial: string[] }
+  | { kind: 'move' | 'resize'; node: WhiteboardNode; handle?: string; ids: string[] }
   | { kind: 'wire'; node: WhiteboardNode; side: WhiteboardSide; reconnect?: { id: string; end: 'from' | 'to' } }
 );
 interface WhiteboardEditorProps {
@@ -20,7 +39,7 @@ interface WhiteboardEditorProps {
   undo?(): void;
   redo?(): void;
   readOnly: boolean;
-  onAddFiles(point: Point): void;
+  onAddFiles(point: Insertion): void;
   onDropFiles(transfer: DataTransfer, point: Point): void;
   renderFile(node: Extract<WhiteboardNode, { type: 'file' }>): ReactNode;
 }
@@ -60,9 +79,15 @@ function curve(a: Point, b: Point, from: WhiteboardSide, to?: WhiteboardSide) {
     middle: { x: (a.x + 3 * c.x + 3 * d.x + b.x) / 8, y: (a.y + 3 * c.y + 3 * d.y + b.y) / 8 },
   };
 }
-function adjustNode(node: WhiteboardNode, kind: 'move' | 'resize', dx: number, dy: number): WhiteboardNode {
+function adjustNode(node: WhiteboardNode, kind: 'move' | 'resize', dx: number, dy: number, handle = 'se'): WhiteboardNode {
   return kind === 'move' ? { ...node, x: Math.round(node.x + dx), y: Math.round(node.y + dy) }
-    : { ...node, width: Math.max(120, Math.round(node.width + dx)), height: Math.max(64, Math.round(node.height + dy)) };
+    : resize();
+  function resize() {
+    const west = handle.includes('w'), north = handle.includes('n');
+    const width = Math.max(80, Math.round(node.width + (west ? -dx : handle.includes('e') ? dx : 0)));
+    const height = Math.max(40, Math.round(node.height + (north ? -dy : handle.includes('s') ? dy : 0)));
+    return { ...node, width, height, x: node.x + (west ? node.width - width : 0), y: node.y + (north ? node.height - height : 0) };
+  }
 }
 function fitCamera(nodes: WhiteboardNode[], width: number, height: number): Camera {
   if (!nodes.length) return { x: width / 2, y: height / 2, zoom: 1 };
@@ -86,7 +111,13 @@ function Tool({ title, icon, children, onClick, active, disabled }: {
   </button>;
 }
 
-export function WhiteboardEditor({ board, onChange, undo, redo, readOnly, onAddFiles, onDropFiles, renderFile }: WhiteboardEditorProps) {
+export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restricted, onAddFiles, onDropFiles, renderFile }: WhiteboardEditorProps) {
+  const [locked, setLocked] = useState(false);
+  const readOnly = restricted || locked;
+  const [snapGrid, setSnapGrid] = useState(false);
+  const [snapObjects, setSnapObjects] = useState(false);
+  const [multiple, setMultiple] = useState<string[]>([]);
+  const [box, setBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const surface = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const initialized = useRef(false);
@@ -99,11 +130,18 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly, onAddF
   const [wire, setWire] = useState<{ from: Point; to: Point; side: WhiteboardSide; toSide?: WhiteboardSide } | null>(null);
   const [selection, select] = useState<Selection | null>(null);
   const [editing, setEditing] = useState<Selection | null>(null);
-  const [menu, setMenu] = useState<{ local: Point; world: Point } | null>(null);
+  const [menu, setMenu] = useState<{ local: Point; world: Insertion } | null>(null);
+  const menuElement = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = menuElement.current;
+    if (!element || !menu) return;
+    element.style.left = Math.max(4, Math.min(menu.local.x, size.width - element.offsetWidth - 4)) + 'px';
+    element.style.top = Math.max(4, Math.min(menu.local.y, size.height - element.offsetHeight - 4)) + 'px';
+  }, [menu, size]);
   const [showColors, setShowColors] = useState(false);
   const markerId = useId().replace(/[^\w-]/g, '');
   const panMode = tool === 'pan' || spacePan;
-  const renderedNodes = preview ? board.nodes.map(node => node.id === preview.id ? preview : node) : board.nodes;
+  const renderedNodes = preview ? board.nodes.map(node => node.id === preview.id ? preview : gesture.current?.kind === 'move' && gesture.current.ids.includes(node.id) ? { ...node, x: node.x + preview.x - gesture.current.node.x, y: node.y + preview.y - gesture.current.node.y } : node) : board.nodes;
   const byId = new Map(renderedNodes.map(node => [node.id, node]));
   const selectedNode = selection?.type === 'node' ? byId.get(selection.id) : undefined;
   const selectedEdge = selection?.type === 'edge' ? board.edges.find(edge => edge.id === selection.id) : undefined;
@@ -114,6 +152,10 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly, onAddF
     const a = port(source, from), to = edge.toSide ?? nearestSide(target, a), b = port(target, to);
     return [{ edge, source, target, from, to, a, b, ...curve(a, b, from, to) }];
   });
+  const pendingFrom = menu?.world.from && byId.get(menu.world.from.id);
+  const visibleWire = wire ?? (pendingFrom && menu?.world.from ? {
+    from: port(pendingFrom, menu.world.from.side), side: menu.world.from.side, to: menu.world, toSide: undefined
+  } : null);
   const selectedLine = renderedEdges.find(({ edge }) => edge.id === selectedEdge?.id);
 
   useLayoutEffect(() => {
@@ -155,7 +197,7 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly, onAddF
   useEffect(() => {
     if (!readOnly) return;
     gesture.current = null;
-    setPreview(null); setWire(null); setBusy(false); setEditing(null); setMenu(null); setShowColors(false);
+    setEntry(null); setPastePoint(null); setBox(null); setPreview(null); setWire(null); setBusy(false); setEditing(null); setMenu(null); setShowColors(false);
   }, [readOnly]);
 
   function localPoint(clientX: number, clientY: number) {
@@ -166,11 +208,11 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly, onAddF
   function center() { return { x: size.width / 2, y: size.height / 2 }; }
   function focusCanvas() { surface.current?.focus({ preventScroll: true }); }
   function choose(value: Selection | null) {
-    select(value); setEditing(null); setMenu(null); setShowColors(false);
+    setMultiple([]); select(value); setEditing(null); setMenu(null); setShowColors(false);
   }
   function stepHistory(step?: () => void) {
     if (readOnly || !step) return;
-    gesture.current = null; setBusy(false); setPreview(null); setWire(null);
+    gesture.current = null; setBox(null); setBusy(false); setPreview(null); setWire(null);
     choose(null); step(); focusCanvas();
   }
   function changeNode(id: string, update: Partial<Pick<WhiteboardNode, 'x' | 'y' | 'width' | 'height' | 'color'>>) {
@@ -179,11 +221,11 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly, onAddF
   function changeEdge(id: string, update: Partial<Pick<WhiteboardEdge, 'label' | 'color'>>, group?: string) {
     if (!readOnly) onChange({ ...board, edges: board.edges.map(edge => edge.id === id ? { ...edge, ...update } : edge) }, group);
   }
-  function addText(point: Point) {
+  function addText(point: Insertion, text = '') {
     if (readOnly) return;
-    const node: WhiteboardNode = { id: operationId(), type: 'text', text: '', x: Math.round(point.x), y: Math.round(point.y), width: 244, height: 132 };
+    const node: WhiteboardNode = { id: operationId(), type: 'text', text, ...insertionOrigin(point, 244, 132), width: 244, height: 132 };
     const next: Selection = { type: 'node', id: node.id };
-    onChange({ ...board, nodes: [...board.nodes, node] }); choose(next); setEditing(next);
+    onChange({ ...board, nodes: [...board.nodes, node], edges: connectInsertion(board, point, [node]) }); choose(next); if (!text) setEditing(next);
   }
   function addToolbarText() {
     setTool('select');
@@ -199,7 +241,12 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly, onAddF
     addText(point);
   }
   function removeSelection() {
-    if (readOnly || !selection) return;
+    if (readOnly) return;
+    if (multiple.length) {
+      onChange({ ...board, nodes: board.nodes.filter(n => !multiple.includes(n.id)), edges: board.edges.filter(e => !multiple.includes(e.fromNode) && !multiple.includes(e.toNode)) });
+      choose(null); return;
+    }
+    if (!selection) return;
     const { type, id } = selection;
     onChange(type === 'node' ? { ...board, nodes: board.nodes.filter(node => node.id !== id), edges: board.edges.filter(edge => edge.fromNode !== id && edge.toNode !== id) }
       : { ...board, edges: board.edges.filter(edge => edge.id !== id) });
@@ -225,20 +272,67 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly, onAddF
     const dx = event.clientX - g.start.x, dy = event.clientY - g.start.y;
     if (!dx && !dy) return;
     setBusy(true);
-    if (g.kind === 'pan') setCamera({ ...g.camera, x: g.camera.x + dx, y: g.camera.y + dy });
-    else if (g.kind === 'wire') {
+    if (g.kind === 'box') {
+      const p = world(localPoint(event.clientX, event.clientY));
+      const left = Math.min(g.origin.x, p.x), top = Math.min(g.origin.y, p.y);
+      const right = Math.max(g.origin.x, p.x), bottom = Math.max(g.origin.y, p.y);
+      setBox({ left: left * camera.zoom + camera.x, top: top * camera.zoom + camera.y, width: (right - left) * camera.zoom, height: (bottom - top) * camera.zoom });
+      setMultiple([...new Set([...g.initial, ...board.nodes.filter(n => n.x < right && n.y < bottom && n.x + n.width > left && n.y + n.height > top).map(n => n.id)])]);
+    } else if (g.kind === 'pan') {
+      if (g.right && !g.dragged && Math.hypot(dx, dy) < 4) return;
+      g.dragged = true;
+      setCamera({ ...g.camera, x: g.camera.x + dx, y: g.camera.y + dy });
+    } else if (g.kind === 'wire') {
       const target = connectionTarget(event.clientX, event.clientY, g.node.id);
       setWire({ from: port(g.node, g.side), side: g.side, to: target ? port(target.node, target.side) : world(localPoint(event.clientX, event.clientY)), toSide: target?.side });
-    } else if (!readOnly) setPreview(adjustNode(g.node, g.kind, dx / camera.zoom, dy / camera.zoom));
+    } else if (!readOnly) setPreview(position(g, dx, dy));
+  }
+  function position(g: Extract<Gesture, { kind: 'move' | 'resize' }>, dx: number, dy: number) {
+    if (!dx && !dy) return g.node;
+    const n = adjustNode(g.node, g.kind, dx / camera.zoom, dy / camera.zoom, g.handle);
+    if (g.kind === 'move') {
+      for (const axis of ['x', 'y'] as const) {
+        if (snapGrid) n[axis] = Math.round(n[axis] / 24) * 24;
+        if (snapObjects) {
+          const near = board.nodes.find(other => !g.ids.includes(other.id) && Math.abs(n[axis] - other[axis]) * camera.zoom < 6);
+          if (near) n[axis] = near[axis];
+        }
+      }
+    }
+    return n;
+  }
+  function openMenu(clientX: number, clientY: number, target: Element | null) {
+    const local = localPoint(clientX, clientY);
+    const card = target?.closest<HTMLElement>('[data-wb-node]')?.dataset.wbNode;
+    const edge = target?.closest<HTMLElement>('[data-wb-edge]')?.dataset.wbEdge;
+    if (!card || !multiple.includes(card)) choose(card ? { type: 'node', id: card } : edge ? { type: 'edge', id: edge } : null);
+    setMenu({ world: world(local), local }); focusCanvas();
   }
   function finish(event: PointerEvent, canceled = false) {
     const g = gesture.current;
     if (!g || event.pointerId !== g.pointerId) return;
     gesture.current = null; setPreview(null); setWire(null); setBusy(false);
-    if (canceled || readOnly || g.kind === 'pan') return;
+    setBox(null);
+    if (canceled) return;
+    if (g.kind === 'pan') {
+      if (g.right && !g.dragged && Math.hypot(event.clientX - g.start.x, event.clientY - g.start.y) < 4) openMenu(event.clientX, event.clientY, document.elementFromPoint(event.clientX, event.clientY));
+      return;
+    }
+    if (g.kind === 'box') {
+      if (multiple.length === 1) choose({ type: 'node', id: multiple[0] });
+      return;
+    }
+    if (readOnly) return;
     if (g.kind === 'wire') {
       const target = connectionTarget(event.clientX, event.clientY, g.node.id);
-      if (!target || !board.nodes.some(node => node.id === g.node.id)) return;
+      if (!target) {
+        const local = localPoint(event.clientX, event.clientY);
+        const under = document.elementFromPoint(event.clientX, event.clientY);
+        if (!g.reconnect && surface.current?.contains(under) && !under?.closest('[data-wb-node],[data-wb-ui]')) {
+          choose(null); setMenu({ local, world: { ...world(local), from: { id: g.node.id, side: g.side } } });
+        }
+        return;
+      }
       if (g.reconnect) {
         const { id, end } = g.reconnect;
         const endpoint = end === 'from' ? { fromNode: target.node.id, fromSide: target.side } : { toNode: target.node.id, toSide: target.side };
@@ -248,18 +342,18 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly, onAddF
       const edge: WhiteboardEdge = { id: operationId(), fromNode: g.node.id, fromSide: g.side, toNode: target.node.id, toSide: target.side };
       onChange({ ...board, edges: [...board.edges, edge] }); choose({ type: 'edge', id: edge.id });
     } else {
-      const n = adjustNode(g.node, g.kind, (event.clientX - g.start.x) / camera.zoom, (event.clientY - g.start.y) / camera.zoom);
+      const n = position(g, event.clientX - g.start.x, event.clientY - g.start.y);
       if (n.x !== g.node.x || n.y !== g.node.y || n.width !== g.node.width || n.height !== g.node.height) {
-        changeNode(n.id, { x: n.x, y: n.y, width: n.width, height: n.height });
+        onChange({ ...board, nodes: board.nodes.map(old => old.id === n.id ? { ...old, x: n.x, y: n.y, width: n.width, height: n.height } : g.kind === 'move' && g.ids.includes(old.id) ? { ...old, x: old.x + n.x - g.node.x, y: old.y + n.y - g.node.y } : old) });
       }
     }
   }
   function pointerDown(event: PointerEvent<HTMLDivElement>) {
-    if (gesture.current || (event.button !== 0 && event.button !== 1)) return;
+    if (gesture.current || event.button > 2) return;
     const el = event.target as Element;
     if (el.closest('[data-wb-ui], ' + editableElement)) return;
     const base = { pointerId: event.pointerId, start: { x: event.clientX, y: event.clientY } };
-    if (panMode || event.button === 1) { event.preventDefault(); start(event, { ...base, kind: 'pan', camera }); return; }
+    if (panMode || event.button !== 0) { event.preventDefault(); start(event, { ...base, kind: 'pan', camera, right: event.button === 2 }, surface.current!); return; }
     const end = el.closest<HTMLElement>('[data-wb-end]')?.dataset.wbEnd;
     if (!readOnly && selectedLine && (end === 'from' || end === 'to')) {
       const node = end === 'from' ? selectedLine.target : selectedLine.source;
@@ -271,29 +365,52 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly, onAddF
     const card = el.closest<HTMLElement>('[data-wb-node]'), node = card && byId.get(card.dataset.wbNode!);
     if (node) {
       const side = el.closest<HTMLElement>('[data-wb-port]')?.dataset.wbPort as WhiteboardSide | undefined;
-      const resize = el.closest('[data-wb-resize]');
+      const resize = el.closest<HTMLElement>('[data-wb-resize]')?.dataset.wbResize;
       if (!side && !resize && el.closest('button, a, audio, video')) return;
-      choose({ type: 'node', id: node.id });
+      if (event.shiftKey && !resize && !side) {
+        event.preventDefault();
+        const prior = multiple.length ? multiple : selectedNode ? [selectedNode.id] : [];
+        const ids = prior.includes(node.id) ? prior.filter(id => id !== node.id) : [...prior, node.id];
+        choose(ids.length === 1 ? { type: 'node', id: ids[0] } : null);
+        if (ids.length > 1) setMultiple(ids);
+        return;
+      }
+      const ids = multiple.includes(node.id) ? [...multiple] : [node.id];
+      if (node.type === 'group') ids.push(...board.nodes.filter(n => n.x >= node.x && n.y >= node.y && n.x + n.width <= node.x + node.width && n.y + n.height <= node.y + node.height).map(n => n.id));
+      if (!multiple.includes(node.id) || side || resize) choose({ type: 'node', id: node.id });
       if (!readOnly) {
         if (side) {
           start(event, { ...base, kind: 'wire', node, side });
           setWire({ from: port(node, side), to: port(node, side), side });
-        } else start(event, { ...base, kind: resize ? 'resize' : 'move', node });
+        } else start(event, { ...base, kind: resize ? 'resize' : 'move', node, ids, handle: resize }, card!);
       }
       return;
     }
     const edgeId = el.closest<HTMLElement>('[data-wb-edge]')?.dataset.wbEdge;
     if (edgeId) { choose({ type: 'edge', id: edgeId }); focusCanvas(); return; }
-    choose(null); start(event, { ...base, kind: 'pan', camera });
+    const initial = event.shiftKey ? multiple.concat(selectedNode ? [selectedNode.id] : []) : [];
+    choose(null); start(event, { ...base, kind: 'box', origin: world(localPoint(event.clientX, event.clientY)), initial }, surface.current!);
   }
+  const [pastePoint, setPastePoint] = useState<Point | null>(null);
+  const [entry, setEntry] = useState<{ kind: 'link' | 'group'; point: Insertion } | null>(null);
+  function createExtra(kind: 'link' | 'group', point: Insertion) { setMenu(null); setEntry({ kind, point }); }
   function finishEditing() { setEditing(null); focusCanvas(); }
-  const selectedPos = selectedNode ? { x: selectedNode.x + selectedNode.width / 2, y: selectedNode.y } : selectedLine?.middle;
+  const selectedNodes = renderedNodes.filter(node => multiple.includes(node.id));
+  const bounds = selectedNodes.length ? selectedNodes.reduce((r, n) => ({
+    left: Math.min(r.left, n.x), top: Math.min(r.top, n.y), right: Math.max(r.right, n.x + n.width), bottom: Math.max(r.bottom, n.y + n.height)
+  }), { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }) : undefined;
+  function align(axis: 'x' | 'y') {
+    if (!bounds || readOnly) return;
+    onChange({ ...board, nodes: board.nodes.map(n => multiple.includes(n.id) ? { ...n, [axis]: axis === 'x' ? bounds.left : bounds.top } : n) });
+  }
+  const selectedPos = bounds ? { x: (bounds.left + bounds.right) / 2, y: bounds.top } : selectedNode ? { x: selectedNode.x + selectedNode.width / 2, y: selectedNode.y } : selectedLine?.middle;
   const currentColor = selectedNode?.color ?? selectedEdge?.color;
   const canEdit = !!selectedEdge || selectedNode?.type === 'text';
   const transform = 'translate(' + camera.x + 'px,' + camera.y + 'px) scale(' + camera.zoom + ')';
   const gridSize = camera.zoom < .45 ? 72 : 24;
   function beginEdit() { if (canEdit && !readOnly) { setShowColors(false); setEditing(selection); } }
   function updateColor(color?: string) {
+    if (multiple.length) onChange({ ...board, nodes: board.nodes.map(n => multiple.includes(n.id) ? { ...n, color } : n) });
     if (selectedNode) changeNode(selectedNode.id, { color });
     if (selectedEdge) changeEdge(selectedEdge.id, { color });
     setShowColors(false); focusCanvas();
@@ -317,13 +434,9 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly, onAddF
     onContextMenu={event => {
       if ((event.target as Element).closest(editableElement)) return;
       event.preventDefault();
-      if (readOnly) return;
-      const local = localPoint(event.clientX, event.clientY);
-      const el = event.target as Element;
-      const nodeId = el.closest<HTMLElement>('[data-wb-node]')?.dataset.wbNode;
-      const edgeId = el.closest<HTMLElement>('[data-wb-edge]')?.dataset.wbEdge;
-      choose(nodeId ? { type: 'node', id: nodeId } : edgeId ? { type: 'edge', id: edgeId } : null);
-      setMenu({ world: world(local), local }); focusCanvas();
+      if (!restricted && event.nativeEvent.detail === 0 && event.clientX === 0 && event.clientY === 0) {
+        const rect = surface.current!.getBoundingClientRect(); openMenu(rect.left + size.width / 2, rect.top + size.height / 2, null);
+      }
     }}
     onDragOver={event => {
       if (!acceptsFiles(event.dataTransfer)) return;
@@ -334,17 +447,26 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly, onAddF
       event.preventDefault(); event.stopPropagation(); setMenu(null);
       if (!readOnly) onDropFiles(event.dataTransfer, world(localPoint(event.clientX, event.clientY)));
     }}
+    onPaste={event => {
+      if (readOnly || (event.target as Element).closest(editableElement)) return;
+      const data = event.clipboardData, point = world(center());
+      if (data.files.length) onDropFiles(data, point);
+      else if (data.getData('text/plain')) addText(point, data.getData('text/plain'));
+      else return;
+      event.preventDefault();
+    }}
     onKeyDown={event => {
+      if (event.key === 'Escape' && (entry || pastePoint)) { setEntry(null); setPastePoint(null); focusCanvas(); return; }
       if (event.nativeEvent.isComposing || (event.target as Element).closest(editableElement)) return;
       const key = event.key.toLowerCase();
       if (!readOnly && (event.ctrlKey || event.metaKey) && !event.altKey && (key === 'z' || key === 'y')) {
         event.preventDefault(); event.stopPropagation();
         stepHistory(key === 'y' || event.shiftKey ? redo : undo);
       } else if (event.key === 'Escape') {
-        gesture.current = null; setBusy(false); setPreview(null); setWire(null); choose(null); focusCanvas();
+        gesture.current = null; setBox(null); setBusy(false); setPreview(null); setWire(null); choose(null); focusCanvas();
       } else if (event.code === 'Space' && !(event.target as Element).closest('button')) {
         event.preventDefault(); setSpacePan(true);
-      } else if (!readOnly && (event.key === 'Delete' || event.key === 'Backspace') && selection) {
+      } else if (!readOnly && (event.key === 'Delete' || event.key === 'Backspace') && (selection || multiple.length)) {
         event.preventDefault(); removeSelection();
       } else if (event.key === 'Enter' && (event.target === surface.current || (event.target as Element).matches('[data-wb-node], [data-wb-edge]'))) {
         event.preventDefault(); beginEdit();
@@ -364,25 +486,25 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly, onAddF
           <path className="wb-edge-line" d={path} markerEnd={edge.toEnd !== 'none' ? 'url(#' + markerId + ')' : undefined}
             markerStart={edge.fromEnd === 'arrow' ? 'url(#' + markerId + ')' : undefined} />
         </g>)}
-        {wire && <path className="wb-wire" d={curve(wire.from, wire.to, wire.side, wire.toSide).path} />}
+        {visibleWire && <path className="wb-wire" d={curve(visibleWire.from, visibleWire.to, visibleWire.side, visibleWire.toSide).path} />}
       </g>
     </svg>
     <div className="wb-world" style={{ transform }}>
       {renderedNodes.map(node => <article className="wb-node" key={node.id} data-wb-node={node.id} data-kind={node.type}
-        tabIndex={0} onFocus={event => { if (event.target === event.currentTarget) choose({ type: 'node', id: node.id }); }}
-        data-selected={selectedNode?.id === node.id || undefined} aria-label={node.type === 'text' ? '文字节点' : node.file}
+        tabIndex={0} onFocus={event => { if (event.target === event.currentTarget && !multiple.includes(node.id)) choose({ type: 'node', id: node.id }); }}
+        data-selected={selectedNode?.id === node.id || multiple.includes(node.id) || undefined} aria-label={node.type === 'text' ? '文字节点' : node.type === 'file' ? node.file : node.type === 'link' ? node.url : node.label}
         style={{ left: node.x, top: node.y, width: node.width, height: node.height, '--wb-object-color': displayColor(node.color) } as CSSProperties}>
         {node.type === 'text' ? editing?.type === 'node' && editing.id === node.id && !readOnly
-          ? <textarea autoFocus spellCheck={false} aria-label="编辑文字节点" placeholder="输入文字…" value={node.text}
-            onChange={event => onChange({ ...board, nodes: board.nodes.map(n => n.id === node.id ? { ...node, text: event.target.value } : n) }, 'text:' + node.id)}
-            onBlur={() => setEditing(null)} onKeyDown={event => {
-              if (!event.nativeEvent.isComposing && (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey)))) finishEditing();
+          ? <BoardTextEditor text={node.text} finish={finishEditing} onBlur={() => setEditing(null)} onChange={text => {
+            onChange({ ...board, nodes: board.nodes.map(n => n.id === node.id ? { ...node, text } : n) }, 'text:' + node.id);
             }} />
-          : <div className="wb-text" data-empty={!node.text || undefined}>{node.text || '双击输入文字…'}</div>
+          : <div className="wb-text" data-empty={!node.text || undefined}>{node.text ? <BoardMarkdown text={node.text} /> : '双击输入文字…'}</div>
+          : node.type === 'link' ? <a className="wb-web-link" href={node.url} target="_blank" rel="noreferrer">{node.url}</a>
+            : node.type === 'group' ? <strong className="wb-group-name">{node.label || '分组'}</strong>
           : <div className="wb-file">{renderFile(node)}</div>}
         {!readOnly && sides.map(side => <button key={side} type="button" tabIndex={-1} className={'wb-port wb-port-' + side}
           data-wb-port={side} title={'从' + sideLabels[side] + '侧拖出连线'} aria-label={sideLabels[side] + '侧连接点'} />)}
-        {!readOnly && selectedNode?.id === node.id && <button type="button" className="wb-resize" data-wb-resize tabIndex={-1} title="拖动调整节点大小" aria-label="调整节点大小" />}
+        {!readOnly && selectedNode?.id === node.id && ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map(handle => <button key={handle} type="button" className="wb-resize" data-wb-resize={handle} tabIndex={-1} title="拖动调整节点大小" aria-label={'调整节点大小 ' + handle} />)}
       </article>)}
       {selectedLine && !readOnly && !wire && !editing && (['from', 'to'] as const).map(end => {
         const point = end === 'from' ? selectedLine.a : selectedLine.b;
@@ -419,6 +541,7 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly, onAddF
     {selectedPos && !readOnly && !editing && !menu && !busy && !wire && !panMode && <div className="wb-selection-tools" data-wb-ui
       style={{ left: clamp(selectedPos.x * camera.zoom + camera.x, 76, size.width - 76), top: clamp(selectedPos.y * camera.zoom + camera.y - 12, 45, size.height - 50) }}>
       <div className="wb-tools" role="toolbar" aria-label="选中项工具">
+        {multiple.length > 1 && <><Tool title="将所选节点分组" icon="grid" onClick={() => createExtra('group', world(center()))} /><Tool title="左对齐" onClick={() => align('x')}>左对齐</Tool><Tool title="顶端对齐" onClick={() => align('y')}>顶端对齐</Tool></>}
         {canEdit && <Tool title={selectedEdge ? '编辑连线文字' : '编辑文字'} icon="edit" onClick={beginEdit} />}
         <Tool title="颜色" icon="colorWheel" active={showColors} onClick={() => setShowColors(old => !old)} />
         <Tool title={selectedEdge ? '删除连线' : '删除节点'} icon="trash" onClick={removeSelection} />
@@ -428,12 +551,41 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly, onAddF
         {palette.map(([key, color, name]) => <button type="button" key={key} title={name} aria-label={name} aria-pressed={currentColor === key} style={{ backgroundColor: color }} onClick={() => updateColor(key)} />)}
       </div>}
     </div>}
-    {menu && !readOnly && <div className="wb-menu" data-wb-menu data-wb-ui role="menu" aria-label="白板菜单"
-      style={{ left: clamp(menu.local.x, 6, size.width - 163), top: clamp(menu.local.y, 6, size.height - 89) }}>
-      {selection ? <>{canEdit && <button type="button" role="menuitem" onClick={() => { setMenu(null); beginEdit(); }}><Icon name="edit" />{selectedEdge ? '编辑连线文字' : '编辑文字'}</button>}
+    {entry && !readOnly && <form data-wb-ui className="wb-entry" onSubmit={e => {
+      e.preventDefault();
+      const value = String(new FormData(e.currentTarget).get('value')).trim();
+      const wrap = entry.kind === 'group' && bounds;
+      const width = wrap ? wrap.right - wrap.left + 48 : entry.kind === 'group' ? 440 : 270;
+      const height = wrap ? wrap.bottom - wrap.top + 72 : entry.kind === 'group' ? 280 : 90;
+      const origin = wrap ? { x: wrap.left - 24, y: wrap.top - 48 } : insertionOrigin(entry.point, width, height);
+      const node: WhiteboardNode = {
+        id: operationId(), ...origin, width, height,
+        ...(entry.kind === 'link' ? { type: 'link', url: value } : { type: 'group', label: value })
+      };
+      onChange({ ...board, nodes: node.type === 'group' ? [node, ...board.nodes] : [...board.nodes, node], edges: connectInsertion(board, entry.point, [node]) });
+      choose({ type: 'node', id: node.id }); setEntry(null);
+    }}><label>{entry.kind === 'link' ? '网页地址' : '分组名称'}<input autoFocus name="value" type={entry.kind === 'link' ? 'url' : 'text'} pattern={entry.kind === 'link' ? 'https?://.+' : undefined} required /></label><button>添加</button><button type="button" onClick={() => setEntry(null)}>取消</button></form>}
+    {pastePoint && !readOnly && <div data-wb-ui className="wb-entry"><textarea autoFocus aria-label="粘贴到画布" placeholder="按 Ctrl / ⌘ + V 粘贴文字或文件" onPaste={e => {
+      const files = e.clipboardData.files; const text = e.clipboardData.getData('text/plain');
+      if (files.length) onDropFiles(e.clipboardData, pastePoint); else if (text) addText(pastePoint, text);
+      e.preventDefault(); setPastePoint(null);
+    }} /><button onClick={() => setPastePoint(null)}>取消</button></div>}
+    {bounds && multiple.length > 1 && !box && <div className="wb-marquee wb-selection-bounds" style={{ left: bounds.left * camera.zoom + camera.x, top: bounds.top * camera.zoom + camera.y, width: (bounds.right - bounds.left) * camera.zoom, height: (bounds.bottom - bounds.top) * camera.zoom }} />}
+    {box && <div className="wb-marquee" style={box} />}
+    {menu && !restricted && <div ref={menuElement} className="wb-menu" data-wb-menu data-wb-ui role="menu" aria-label="白板菜单"
+      style={{ left: menu.local.x, top: menu.local.y }}>
+      {locked ? null : selection || multiple.length ? <>{canEdit && <button type="button" role="menuitem" onClick={() => { setMenu(null); beginEdit(); }}><Icon name="edit" />{selectedEdge ? '编辑连线文字' : '编辑文字'}</button>}
         <button type="button" role="menuitem" onClick={removeSelection}><Icon name="trash" />{selectedEdge ? '删除连线' : '删除节点'}</button></>
         : <><button type="button" role="menuitem" onClick={() => { setTool('select'); addText(menu.world); }}><Icon name="document" />添加文字节点</button>
-          <button type="button" role="menuitem" onClick={() => { setMenu(null); setTool('select'); onAddFiles(menu.world); }}><Icon name="folder" />添加文件</button></>}
+          <button type="button" role="menuitem" onClick={() => { setMenu(null); setTool('select'); onAddFiles(menu.world); }}><Icon name="folder" />添加媒体或其他文件</button>
+          <button role="menuitem" onClick={() => { onAddFiles({ ...menu.world, notes: true }); setMenu(null); }}><Icon name="bookOpen" />添加笔记</button>
+          <button role="menuitem" onClick={() => createExtra('link', menu.world)}><Icon name="globe" />添加网页</button>
+          <button role="menuitem" onClick={() => createExtra('group', menu.world)}><Icon name="grid" />创建分组</button></>}
+      {!locked && !menu.world.from && <><hr /><button role="menuitem" disabled={!undo} onClick={() => stepHistory(undo)}><Icon name="undo" />撤销</button>
+        <button role="menuitem" onClick={() => { setPastePoint(menu.world); setMenu(null); }}><Icon name="document" />粘贴</button>
+        <hr /><button role="menuitemcheckbox" aria-checked={snapGrid} onClick={() => { setSnapGrid(!snapGrid); setMenu(null); }}>对齐网格 {snapGrid && '✓'}</button>
+        <button role="menuitemcheckbox" aria-checked={snapObjects} onClick={() => { setSnapObjects(!snapObjects); setMenu(null); }}>对齐物体 {snapObjects && '✓'}</button></>}
+      {!menu.world.from && <button role="menuitemcheckbox" aria-checked={locked} onClick={() => { choose(null); setLocked(!locked); }}>只读 {locked && '✓'}</button>}
     </div>}
   </div>;
 }
