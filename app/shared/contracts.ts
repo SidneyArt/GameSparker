@@ -321,6 +321,11 @@ export const blenderFileFormats = ['glb', 'fbx', 'blend'] as const;
 export type BlenderFileFormat = typeof blenderFileFormats[number];
 export type BlenderSavedFiles = Partial<Record<BlenderFileFormat, Reference>>;
 
+export interface BlenderOverwriteTarget extends Reference {
+  filename: string;
+  sha256: string;
+}
+
 export interface BlenderSaveIntent {
   runId: string;
   folder: string;
@@ -328,6 +333,7 @@ export interface BlenderSaveIntent {
   sha256: string;
   blendSha256: string;
   format?: BlenderFileFormat;
+  overwrite?: BlenderOverwriteTarget;
 }
 
 export interface BlenderModel {

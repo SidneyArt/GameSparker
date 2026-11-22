@@ -9,7 +9,7 @@ function assetPath(asset: Asset) {
   return [asset.folder, asset.latest.filename].filter(Boolean).join('/');
 }
 
-export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBridge, 'supportsWhiteboards' | 'localCatalog' | 'readLocal' | 'saveLocal' | 'saveLocalModel' | 'saveLocalModelFile' | 'createLocalFolder' | 'changeLocalEntry'>) {
+export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBridge, 'supportsWhiteboards' | 'supportsModelOverwrite' | 'localCatalog' | 'readLocal' | 'saveLocal' | 'saveLocalModel' | 'saveLocalModelFile' | 'createLocalFolder' | 'changeLocalEntry'>) {
   const prefix = '/projects/' + id;
   const load = () => api<Gallery>(prefix + '/gallery', { cache: 'no-store' });
   const modelKey = 'gamesparker-pending-blender:' + id;
@@ -24,6 +24,7 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
   }
   const modelWriter = (intent: BlenderSaveIntent) => intent.format ? bridge?.saveLocalModelFile : bridge?.saveLocalModel;
   async function confirmModel(intent: BlenderSaveIntent, recover: boolean) {
+    if (intent.overwrite && !bridge?.supportsModelOverwrite) throw new Error('请更新桌面客户端后再覆盖 Blender 模型。');
     const save = modelWriter(intent);
     if (!save) throw new Error('请更新桌面客户端后再保存 Blender 模型。');
     const result = await save(id, intent, recover);
@@ -175,6 +176,7 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
   function saveModel(intent: BlenderSaveIntent) {
     return enqueue(async () => {
       if (!modelWriter(intent)) throw new Error('请更新桌面客户端后再保存 Blender 模型。');
+      if (intent.overwrite && !bridge?.supportsModelOverwrite) throw new Error('请更新桌面客户端后再覆盖 Blender 模型。');
       const pending = localStorage.getItem(modelKey);
       if (pending) {
         const previous: BlenderSaveIntent = JSON.parse(pending);

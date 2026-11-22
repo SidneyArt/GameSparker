@@ -214,7 +214,28 @@
 .agent-model-view:has(.visual-note-dialog[open]) > .agent-model-close { visibility: hidden; }
 .model-viewport-actions.agent-model-expand { inset: 8px 8px auto auto; display: flex; }
 .agent-model-save { display: grid; gap: 6px; }
-.agent-model-save small { overflow-wrap: anywhere; }
+.blender-save-dialog { width: min(520px, calc(100% - 24px)); }
+.blender-save-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.blender-save-location { flex-wrap: nowrap; margin-block: 12px 6px; }
+.blender-save-location button { display: inline-flex; flex: none; align-items: center; gap: 4px; }
+.blender-save-location > span { display: flex; align-items: center; gap: 6px; color: var(--muted); overflow-wrap: anywhere; }
+.blender-save-dialog .icon { flex: none; width: 14px; height: 14px; }
+.blender-save-entries {
+  display: grid; align-content: start; gap: 2px; min-height: 104px; max-height: min(240px, 32dvh);
+  overflow: auto; padding: 4px; margin-block-end: 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--base);
+}
+.blender-save-entries > small { padding: 8px; }
+.workspace .blender-save-entries button {
+  display: flex; align-items: center; gap: 8px; width: 100%; justify-content: flex-start;
+  min-width: 0; padding-inline: 8px; border-color: transparent; background: transparent; text-align: start;
+}
+.workspace .blender-save-entries button:is(:hover, [aria-pressed='true']) { background: var(--active); }
+.blender-save-dir-arrow { margin-inline-start: auto; color: var(--muted); rotate: -90deg; }
+.blender-save-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.blender-save-fields :is(input, select) { min-width: 0; }
+.blender-save-path, .blender-overwrite-dialog p { overflow-wrap: anywhere; }
+.blender-save-dialog footer, .blender-overwrite-dialog footer { justify-content: flex-end; margin-block-start: 8px; }
+.blender-overwrite-dialog p { margin-block: 10px 14px; }
 .agent-candidate-actions { padding-top: 0; }
 .agent-candidate-open { justify-self: start; margin: 0 9px 8px; }
 .workspace .agent-jump-latest {

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { createHash, randomUUID } = require('node:crypto');
-const { lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } = require('node:fs/promises');
+const { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { tmpdir } = require('node:os');
 const test = require('node:test');
@@ -199,4 +199,64 @@ test('local Blender saves only the selected file and recovers FBX from the ackno
   assert.equal(exports, 1);
   assert.deepEqual(await readFile(path.join(directory, 'Tower.blend')), files.blend);
   await assert.rejects(lstat(path.join(directory, 'Tower export.blend')), { code: 'ENOENT' });
+});
+
+test('local Blender overwrite preserves the confirmed path and restores the original after a rejected retry', async t => {
+  const temp = await realpath(await mkdtemp(path.join(tmpdir(), 'gamesparker-model-overwrite-')));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const directory = path.join(temp, 'project');
+  const backups = path.join(temp, 'pending');
+  const folder = '模型/道具';
+  const parent = path.join(directory, folder);
+  await mkdir(parent, { recursive: true });
+  const id = randomUUID(), runId = randomUUID(), origin = 'https://workspace.example';
+  const directories = { link: () => ({ host: { kind: 'local' }, directory }),
+    folders: { withManagedLink: (_id, work) => work() } };
+  const original = Buffer.from('former model'), replacement = Buffer.from('candidate FBX');
+  const filename = 'Oak stool.FBX', target = path.join(parent, filename);
+  const overwrite = { assetId: randomUUID(), versionId: randomUUID(), sha256: hash(original), filename };
+  const intent = { runId, folder, basename: 'oak stool', format: 'fbx', sha256: hash('preview'), blendSha256: hash('scene') };
+  const saved = { fbx: { assetId: overwrite.assetId, versionId: randomUUID() } };
+  let response = 'lost', imports = 0;
+  const createLibrary = () => localProjectLibrary(directories, origin, async (url, init) => {
+    const action = url.split('/').at(-1);
+    if (action === 'prepare-fbx') return Response.json({ fbx: { sha256: hash(replacement) } });
+    if (action === 'fbx') { imports++; return new Response(replacement); }
+    assert.equal(action, 'save');
+    const request = JSON.parse(init.body);
+    assert.deepEqual(request, { folder, basename: intent.basename, format: 'fbx', localWritten: true, overwrite });
+    assert.deepEqual(await readFile(target), replacement);
+    if (response === 'lost') throw new Error('连接中断');
+    if (response === 'outside-change') await writeFile(target, '其他进程');
+    if (response !== 'saved') return Response.json({ error: '素材版本已改变' }, { status: 409 });
+    return Response.json(saved);
+  }, undefined, backups);
+
+  await writeFile(target, original);
+  const confirmed = { ...intent, overwrite };
+  assert.match((await createLibrary().saveModel(id, { ...confirmed, overwrite: { ...overwrite, sha256: hash('stale') } }, false, true)).rejected,
+    /已有变化/);
+  assert.match((await createLibrary().saveModel(id, { ...confirmed, overwrite: { ...overwrite, filename: 'Different.fbx' } }, false, true)).rejected,
+    /无效/);
+  assert.deepEqual(await readFile(target), original);
+  assert.equal(imports, 0);
+
+  await assert.rejects(createLibrary().saveModel(id, confirmed, false, true), /连接中断/);
+  assert.deepEqual(await readFile(target), replacement);
+  assert.equal((await readdir(backups)).length, 1);
+  response = 'rejected';
+  assert.match((await createLibrary().saveModel(id, confirmed, true, true)).rejected, /版本已改变/);
+  assert.deepEqual(await readFile(target), original);
+  assert.deepEqual(await readdir(backups), []);
+  assert.equal(imports, 1);
+
+  response = 'outside-change';
+  assert.match((await createLibrary().saveModel(id, confirmed, false, true)).rejected, /版本已改变/);
+  assert.equal(await readFile(target, 'utf8'), '其他进程');
+  await writeFile(target, original);
+  response = 'saved';
+  assert.deepEqual(await createLibrary().saveModel(id, confirmed, false, true), { saved });
+  assert.deepEqual(await createLibrary().saveModel(id, confirmed, true, true), { saved });
+  assert.deepEqual(await readdir(parent), [filename]);
+  assert.deepEqual(await readdir(backups), []);
 });

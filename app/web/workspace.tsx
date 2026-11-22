@@ -1240,7 +1240,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             if (gameFilename) openBrowser({ filename: gameFilename, previewUrl: `/api${prefix}/assets/${ref.assetId}/versions/${ref.versionId}/html-preview` });
             else open(ref, true, 'versions');
           }).catch(cause => setError(describeError(cause)));
-        }} folder={folder ?? ''} suggestion={session.suggestion}
+        }} folder={folder ?? ''} gallery={gallery} readGallery={readGallery} suggestion={session.suggestion}
         syncAssets={localLibrary?.gallery}
         onWorkspaceAction={action => { if (action.type === 'refreshAssets') void refresh().catch(cause => setError(describeError(cause))); }}
         onDropReferences={(incoming, limits) => void attachReferences(incoming, limits, session.id)} />)}

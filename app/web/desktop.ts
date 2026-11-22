@@ -79,6 +79,7 @@ export interface ProjectDirectoryLink extends VersionFolderLink {
 export type SvnAction = 'status' | 'update' | 'add' | 'commit';
 export interface ProjectDirectoryBridge {
   supportsWhiteboards?: boolean;
+  supportsModelOverwrite?: boolean;
   choose(): Promise<ProjectDirectoryChoice | null>;
   browse(host: ProjectHost, directory?: string): Promise<ProjectDirectoryListing>;
   prepare(input: ProjectLocation & { choiceId?: string }): Promise<{ id: string; location: ProjectLocation }>;

@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { link, lstat, readFile, readdir, rename, unlink } = require('node:fs/promises');
+const { link, lstat, mkdir: makeDirectory, readFile, readdir, rename, unlink } = require('node:fs/promises');
 const path = require('node:path');
 const { assetDownloadUrl, assetExtensions } = require('./local-save.cjs');
 const { checkRelative, invalidPathPart, localDirectory, localPath, responseBytes, writeLocalAsset } = require('./version-folders.cjs');
@@ -26,7 +26,7 @@ async function entryStat(file) {
   return lstat(file, { bigint: true }).catch(error => { if (error.code !== 'ENOENT') throw error; });
 }
 
-function localProjectLibrary(directories, origin, load, exportFbx) {
+function localProjectLibrary(directories, origin, load, exportFbx, modelBackupDirectory) {
   const catalogs = new Map();
   async function root(id) {
     const link = directories.link(id);
@@ -110,10 +110,13 @@ function localProjectLibrary(directories, origin, load, exportFbx) {
     });
   }
   async function saveModel(id, intent, recover = false, single = false) {
-    const { runId, folder, basename, sha256, blendSha256, format } = intent ?? {};
+    const { runId, folder, basename, sha256, blendSha256, format, overwrite } = intent ?? {};
     if (!uuid.test(id) || !uuid.test(runId) || typeof folder !== 'string' || typeof basename !== 'string'
-      || invalidPathPart(basename) || basename.length > 120 || !digest.test(sha256) || !digest.test(blendSha256)
-      || (single ? !['glb', 'blend', 'fbx'].includes(format) : format !== undefined)) {
+      || invalidPathPart(basename) || basename.length > (overwrite ? 230 : 120) || !digest.test(sha256) || !digest.test(blendSha256)
+      || (single ? !['glb', 'blend', 'fbx'].includes(format) : format !== undefined)
+      || (overwrite !== undefined && (!single || !modelBackupDirectory || !overwrite || !uuid.test(overwrite.assetId)
+        || !uuid.test(overwrite.versionId) || !digest.test(overwrite.sha256) || typeof overwrite.filename !== 'string' || overwrite.filename.length > 230
+        || overwrite.filename.toLowerCase() !== (basename + '.' + format).toLowerCase()))) {
       return { rejected: '模型保存请求无效。' };
     }
     return directories.folders.withManagedLink(id, async () => {
@@ -140,12 +143,75 @@ function localProjectLibrary(directories, origin, load, exportFbx) {
         if (!digest.test(prepared?.sha256)) throw new Error('FBX 内容校验信息无效。');
         return prepared.sha256;
       }
-      async function rollback() {
+      async function fetchCandidate(extension, expected) {
+        const bytes = await responseBytes(await load(url + extension));
+        if (hash(bytes) !== expected) throw new Error('建模候选内容校验失败。');
+        return bytes;
+      }
+      async function removeCreated() {
         for (const file of created.reverse()) {
           const target = await localPath(directory, file.relative);
           if (hash(await fileBytes(target)) === file.sha256) await unlink(target);
         }
       }
+      async function confirmSave(rollback) {
+        const reply = await post('save', { folder, basename, localWritten: true, format, overwrite });
+        if (reply.ok) return { saved: await reply.json() };
+        const failure = await reply.json().catch(() => ({}));
+        if (reply.status < 400 || reply.status >= 500) {
+          throw new Error(failure.error || '工作区暂时无法确认保存，重新连接后会继续。');
+        }
+        await rollback();
+        return { rejected: failure.error || '无法确认本机模型保存。' };
+      }
+      async function overwriteModel() {
+        const relative = [folder, overwrite.filename].filter(Boolean).join('/');
+        const backupKey = hash(JSON.stringify([id, runId, directory, relative, overwrite.assetId, overwrite.versionId, overwrite.sha256, sha256, blendSha256]));
+        const backup = path.join(modelBackupDirectory, backupKey);
+        const clearBackup = () => unlink(backup).catch(() => {});
+        let original, checksum;
+        try {
+          const target = await localPath(directory, relative);
+          const previous = await fileBytes(target);
+          const previousDigest = hash(previous);
+          const conflict = '本机素材已有变化，请刷新后重新确认覆盖。';
+          if (previousDigest !== overwrite.sha256 && recover !== true) throw new Error(conflict);
+          checksum = format === 'fbx' ? await prepareFbx() : format === 'glb' ? sha256 : blendSha256;
+          if (previousDigest === overwrite.sha256) {
+            if (previousDigest !== checksum) {
+              const bytes = await fetchCandidate(format, checksum);
+              await makeDirectory(modelBackupDirectory, { recursive: true, mode: 0o700 });
+              try { await writeLocalAsset(backup, previous, null); }
+              catch (error) {
+                if (error.code !== 'EEXIST' || hash(await fileBytes(backup)) !== overwrite.sha256) throw error;
+              }
+              try { await writeLocalAsset(await localPath(directory, relative), bytes, overwrite.sha256); }
+              catch (cause) { await clearBackup(); throw cause; }
+              original = previous;
+            }
+          } else if (previousDigest === checksum) {
+            // The desktop may have received the acknowledgement before the renderer cleared its pending intent.
+            original = await fileBytes(backup).catch(error => { if (error.code !== 'ENOENT') throw error; });
+            if (original && hash(original) !== overwrite.sha256) throw new Error('无法验证用于恢复的本机原文件。');
+          } else {
+            await clearBackup();
+            throw new Error(conflict);
+          }
+        } catch (cause) {
+          return { rejected: cause.code === 'ENOENT' ? '找不到待覆盖的本机文件或恢复记录，请刷新后重试。' : cause.message };
+        }
+        const result = await confirmSave(async () => {
+          if (!original) return;
+          const target = await localPath(directory, relative);
+          const entry = await entryStat(target);
+          if (entry?.isFile() && entry.size <= BigInt(maxBytes) && hash(await fileBytes(target)) === checksum) {
+            await writeLocalAsset(target, original, checksum);
+          }
+        });
+        await clearBackup();
+        return result;
+      }
+      if (overwrite) return overwriteModel();
       // Inspect actual paths, including entries ignored by the catalog, before writing.
       try {
         const checksums = { glb: sha256, blend: blendSha256 };
@@ -162,29 +228,17 @@ function localProjectLibrary(directories, origin, load, exportFbx) {
           }
           staged.push({ relative, sha256: checksum, extension });
         }
-        for (const file of staged) {
-          file.bytes = await responseBytes(await load(url + file.extension));
-          if (hash(file.bytes) !== file.sha256) throw new Error('建模候选内容校验失败。');
-        }
+        for (const file of staged) file.bytes = await fetchCandidate(file.extension, file.sha256);
         for (const file of staged) {
           await writeLocalAsset(await localPath(directory, file.relative, true), file.bytes, null);
           created.push(file);
         }
       } catch (cause) {
-        await rollback();
+        await removeCreated();
         return { rejected: cause.code === 'EEXIST' ? '目标目录已有同名文件，请更换模型名称。' : cause.message };
       }
       // A lost acknowledgement is recoverable from the verified disk files and the save intent.
-      const reply = await post('save', { folder, basename, localWritten: true, format });
-      if (!reply.ok) {
-        const failure = await reply.json().catch(() => ({}));
-        if (reply.status >= 400 && reply.status < 500) {
-          await rollback();
-          return { rejected: failure.error || '无法确认本机模型保存。' };
-        }
-        throw new Error(failure.error || '工作区暂时无法确认保存，重新连接后会继续。');
-      }
-      return { saved: await reply.json() };
+      return confirmSave(removeCreated);
     });
   }
   async function writeExisting(id, expectedDirectory, change) {
