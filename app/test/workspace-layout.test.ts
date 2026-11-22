@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addBrowserTab, addTerminalTab, closeBrowserTab, closeTerminalTab, closeWhiteboardTab, layoutKey, moveTab, openWhiteboardTab, readLayout, selectTab, splitTab } from '../web/workspace-layout.ts';
+import { addBrowserTab, addTerminalTab, closeBrowserTab, closePixelArtTab, closeTerminalTab, closeWhiteboardTab, hasPixelArtTab, layoutKey, moveTab, openPixelArtTab, openWhiteboardTab, pixelArtTab, readLayout, selectTab, splitTab } from '../web/workspace-layout.ts';
 
 const project = 'eb05c920-07bb-4c94-9aa9-21a679b47626';
 const browser = 'aaf060d8-fc03-461e-9d42-0242d014ca99';
@@ -85,4 +85,17 @@ test('whiteboards reopen by file id, preserve their split and close independentl
   const restored = readLayout(project, { getItem: () => JSON.stringify(layout) });
   assert.deepEqual(restored, layout);
   assert.deepEqual(closeWhiteboardTab(restored, first.id).whiteboards, [second]);
+});
+
+test('the optional pixel-art tab is unique and restores its split when open', () => {
+  assert.equal(hasPixelArtTab(initial()), false);
+  let layout = openPixelArtTab(initial());
+  assert.equal(layout.right.active, pixelArtTab);
+  layout = moveTab(layout, pixelArtTab, 'left');
+  layout = openPixelArtTab(selectTab(layout, 'assets'), 'right');
+  assert.deepEqual(layout.left, { ids: ['agent', pixelArtTab], active: pixelArtTab });
+  assert.equal(layout.right.ids.includes(pixelArtTab), false);
+  const reload = (state: typeof layout) => readLayout(project, { getItem: () => JSON.stringify(state) });
+  assert.deepEqual(reload(layout), layout);
+  assert.equal(hasPixelArtTab(reload(closePixelArtTab(layout))), false);
 });

@@ -15,7 +15,8 @@ import { AnnotatedHtmlBrowser, annotationFile, annotationPrompt } from './annota
 import { VisualNoteViewer, type AnnotationActions } from './visual-annotation.tsx';
 import type { VisualNote } from '../shared/visual-annotations.ts';
 import { WorkspaceTabs } from './workspace-tabs.tsx';
-import { addBrowserTab, addTerminalTab, closeBrowserTab, closeTerminalTab, closeWhiteboardTab, layoutKey, moveTab, openWhiteboardTab, readLayout, selectTab, sideOf, sides, splitTab, type Side } from './workspace-layout.ts';
+import { addBrowserTab, addTerminalTab, closeBrowserTab, closePixelArtTab, closeTerminalTab, closeWhiteboardTab, hasPixelArtTab, layoutKey, moveTab, openPixelArtTab, openWhiteboardTab, pixelArtTab, readLayout, selectTab, sideOf, sides, splitTab, type Side } from './workspace-layout.ts';
+import type { PixelArtSource } from './pixel-art-pane.tsx';
 import type { ComposerAttachments, ComposerReference, ComposerReferenceLimits, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { InlineMediaPreview, MediaPreview } from './media-preview.tsx';
@@ -46,7 +47,14 @@ import type { BrowserState, BrowserTarget, TerminalLocation, Theme, ThemePrefere
 
 const TerminalPane = lazy(() => import('./terminal-pane.tsx').then(module => ({ default: module.TerminalPane })));
 const WhiteboardPane = lazy(() => import('./whiteboard-pane.tsx').then(module => ({ default: module.WhiteboardPane })));
+const PixelArtPane = lazy(() => import('./pixel-art-pane.tsx').then(module => ({ default: module.PixelArtPane })));
 const terminalBridge = desktop?.terminal;
+
+function pixelArtSource(asset: Asset | undefined, version: Version | undefined): PixelArtSource | undefined {
+  if (asset && version && imageMimes.includes(version.mime)) {
+    return { url: version.fileUrl, filename: version.filename, folder: asset.folder };
+  }
+}
 
 interface Props {
   project: Project;
@@ -179,6 +187,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const workspaceDialog = useRef<HTMLDialogElement>(null);
   const [versionFolderDialog, setVersionFolderDialog] = useState<{ folder: string | null; connect?: boolean }>();
   const [assetMenu, setAssetMenu] = useState<AssetMenuRequest>();
+  const [pixelSource, setPixelSource] = useState<PixelArtSource>();
+  const [pixelDropError, setPixelDropError] = useState('');
   const [entryDialog, setEntryDialog] = useState<{ target: LibraryEntryTarget; action: LibraryEntryAction }>();
   const [formText, setFormText] = useState('');
   const [formAux, setFormAux] = useState('');
@@ -498,6 +508,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setPanes(current => addTerminalTab(current, { id, title: '终端' }, side));
   }
   function closeWorkspaceTab(id: string) {
+    if (id === pixelArtTab) {
+      setPixelSource(undefined); setPixelDropError('');
+      setPanes(closePixelArtTab);
+      return;
+    }
     if (panes.whiteboards.some(tab => tab.id === id)) {
       void Promise.resolve(boardEditors.current.get(id)?.flush()).then(() => setPanes(current => closeWhiteboardTab(current, id)))
         .catch(() => activate(id));
@@ -516,6 +531,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setAssetMenu(undefined); setDetailsDrawer(false);
     setPanes(current => openWhiteboardTab(current, { id, title: filename }));
   }, []);
+  function showPixelArt(side?: Side, source?: PixelArtSource) {
+    if (assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
+    setAssetMenu(undefined); setDetailsDrawer(false); setPixelDropError('');
+    if (source) setPixelSource(source);
+    setPanes(current => openPixelArtTab(current, side));
+  }
   const open = useCallback((ref: Reference, preview = true, details: typeof tab = 'info', revealDetails = true) => {
     const item = gallery.assets.find(entry => entry.id === ref.assetId);
     if (preview && item?.latest.mime === whiteboardMime && ref.versionId === item.latest.id && details === 'info') {
@@ -807,6 +828,15 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     return result.versionId;
   }
 
+  async function savePixelArt(file: File, targetFolder: string, operation: string) {
+    if (!editable || !ready) throw new Error('当前无法写入工程。');
+    const params = new URLSearchParams({ filename: file.name, folder: targetFolder, operationId: operation, preservePath: '1', createOnly: '1' });
+    await saveFile(() => api<Reference>(prefix + '/assets?' + params, {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+    }));
+    void refresh().catch(cause => setError(describeError(cause)));
+  }
+
   async function saveTrimmedVersion(start: number, end: number, trimId: string) {
     if (!versionPath || !canTrim) return;
     const ref = await saveFile(() => api<Reference>(versionPath + '/trim', json('POST', { operationId: trimId, start, end })));
@@ -1003,10 +1033,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     if ('asset' in target) {
       const { asset } = target;
       const image = mediaKind(asset.latest.mime) === 'image';
+      const source = pixelArtSource(asset, asset.latest);
       const shortcut = shortcuts.entries.find(entry => entry.kind === 'asset' && entry.id === asset.id);
       return [
         ...(asset.latest.mime === whiteboardMime ? [{ label: '打开白板', icon: 'whiteboard' as const,
           run: () => showWhiteboard(asset.id, asset.latest.filename) }] : []),
+        ...(source ? [{ label: '转为像素画', icon: 'grid' as const, run: () => showPixelArt(undefined, source) }] : []),
         { label: '在项目目录中定位', icon: 'folderLocate', run: () => locateAsset(asset) },
         ...(!remoteProject ? [explorer] : []),
         { label: image ? '下载原图' : '下载原文件', icon: 'download', href: asset.latest.fileUrl + '?download=1' },
@@ -1174,7 +1206,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     {sides.map(side => panes[side].ids.length > 0 && <WorkspaceTabs key={side} layout={panes} side={side} compact={compact} online={online}
       focus={focusSide} select={activate} move={moveWorkspaceTab} split={split ? undefined : splitWorkspaceTab}
       dragging={draggingTab} onDragTab={() => setDraggingTab(true)}
-      create={dest => addBrowser(undefined, dest)} close={closeWorkspaceTab}
+      create={dest => addBrowser(undefined, dest)} openPixelArt={showPixelArt} close={closeWorkspaceTab}
       createTerminal={terminalBridge && editable && !trial && project.location ? createTerminal : undefined}
       search={online && side === searchSide && <SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
           onAccuracy={accuracy => {
@@ -1234,6 +1266,33 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         onActivate={activate} work={browserAgent.workByTab.get(tab.id)} onChange={updateBrowser} onOpen={openBrowserLink} latestDocument={latestBrowserDocument}
         onAttach={readOnly ? undefined : attachBrowserFiles} />
     </section>)}
+    {hasPixelArtTab(panes) && <section className="pane-content" data-side={sideOf(panes, pixelArtTab)} hidden={!visibleTab(pixelArtTab)}
+      aria-label="像素画工作区" onDragOverCapture={event => {
+        if (!hasAssetDrag(event.dataTransfer)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = 'copy';
+      }} onDropCapture={event => {
+        if (!hasAssetDrag(event.dataTransfer)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        try {
+          const refs = assetDropReferences(event.dataTransfer);
+          const ref = refs?.length === 1 ? refs[0] : undefined;
+          const item = gallery.assets.find(asset => asset.id === ref?.assetId && asset.latest.id === ref.versionId);
+          const source = pixelArtSource(item, item?.latest);
+          if (!source) throw new Error('请从当前工程拖入一张 PNG、JPEG 或 WebP 图片。');
+          setPixelSource(source); setPixelDropError('');
+        } catch (cause) { setPixelDropError(describeError(cause)); }
+      }}>
+      {pixelDropError && <div className="empty-note error" role="alert">{pixelDropError}
+        <button type="button" className="plain-icon" aria-label="关闭拖入提示" onClick={() => setPixelDropError('')}><Icon name="close" /></button>
+      </div>}
+      <Suspense fallback={<p className="empty-note" role="status">正在打开像素画…</p>}>
+        <PixelArtPane source={pixelSource} selectedAsset={selections.length === 1 ? pixelArtSource(asset, version) : undefined}
+          canSave={editable && ready} targetFolder={folder ?? ''} save={savePixelArt} />
+      </Suspense>
+    </section>}
     {panes.whiteboards.map(tab => {
       const assets = ready ? gallery.assets : lastGallery.current.assets;
       const board = assets.find(item => item.id === tab.id && item.latest.mime === whiteboardMime);
@@ -1363,6 +1422,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         <strong>资源详情</strong>
         {assetVisible && asset && version && <ToolPopover label="" title="资源操作" icon="dots">{close => <>
           <a href={version.fileUrl + '?download=1'}><Icon name={isImage ? 'image' : 'document'} />{isImage ? '下载原图' : '下载原文件'}</a>
+          {imageMimes.includes(version.mime) && <button onClick={() => { close(); showPixelArt(undefined, pixelArtSource(asset, version)); }}>
+            <Icon name="grid" />转为像素画
+          </button>}
           {!remoteProject && desktop?.openInExplorer && <button disabled={busy} onClick={() => { close(); void openInExplorer(asset.folder, version); }}>
             <Icon name="folder" />在资源管理器中打开
           </button>}
