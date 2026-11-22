@@ -1,9 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { Asset, Comment, Gallery, MarkdownExcerpt, MarkdownQuote, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
+import type { Asset, Comment, Gallery, LibraryEntryChange, MarkdownExcerpt, MarkdownQuote, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename, maxAgentReferences, projectUsesVersions } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, matchesSemanticKind, mediaAccept, mediaKind, mimeNames, semanticAssetMetadata } from '../shared/media.ts';
 import { whiteboardMime } from '../shared/whiteboard.ts';
+import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import type { SemanticKind } from '../shared/media.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { AgentPanel, useAgentRuntime } from './agent-panel.tsx';
@@ -32,6 +33,8 @@ import { Brand } from './brand.tsx';
 import { AssetBrowser, AssetDirectory, assetState, assetStateLabel, blankFilters, hasAssetFilters, matchesAsset, useColorFilter } from './asset-browser.tsx';
 import type { AssetFilters, AssetLayout, AssetScope, AssetSelectionMode } from './asset-browser.tsx';
 import { AssetContextMenu } from './asset-context-menu.tsx';
+import { assetLibraryPath, LibraryEntryDialog } from './library-entry-dialog.tsx';
+import type { LibraryEntryAction, LibraryEntryTarget } from './library-entry-dialog.tsx';
 import { useDirectoryShortcuts } from './directory-shortcuts.tsx';
 import type { AssetMenuItem, AssetMenuRequest, AssetMenuTarget, OpenAssetMenu } from './asset-context-menu.tsx';
 import { Icon, PanelResize, ToolPopover, useViewportWidth } from './workspace-chrome.tsx';
@@ -174,6 +177,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const workspaceDialog = useRef<HTMLDialogElement>(null);
   const [versionFolderDialog, setVersionFolderDialog] = useState<{ folder: string | null; connect?: boolean }>();
   const [assetMenu, setAssetMenu] = useState<AssetMenuRequest>();
+  const [entryDialog, setEntryDialog] = useState<{ target: LibraryEntryTarget; action: LibraryEntryAction }>();
   const [formText, setFormText] = useState('');
   const [formAux, setFormAux] = useState('');
   const [tagPickerAsset, setTagPickerAsset] = useState<string>();
@@ -905,6 +909,47 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setFavoriteFolders(current => current.includes(path) ? current.filter(item => item !== path) : [...current, path]);
   }
 
+  async function editLibraryEntry(action: LibraryEntryAction, entry: LibraryEntryTarget, name: string) {
+    if (!editable || !ready) throw new Error('当前无法写入工程。');
+    const source = 'asset' in entry ? assetLibraryPath(entry.asset) : entry.folder;
+    const parent = source.split('/').slice(0, -1).join('/');
+    const target = action === 'delete' ? undefined : [parent, name].filter(Boolean).join('/');
+    if (target && (!validProjectNamePart(name) || target.length > maxProjectPath)) throw new Error('名称无效或路径过长。');
+    const affected = gallery.assets.filter(item => 'asset' in entry
+      ? item.id === entry.asset.id : item.folder === source || item.folder.startsWith(source + '/'));
+    const ids = new Set(affected.map(item => item.id));
+    await Promise.all(affected.map(item => boardEditors.current.get(item.id)?.flush()));
+    const current = 'asset' in entry ? (await readGallery()).assets.find(item => item.id === entry.asset.id) : undefined;
+    if ('asset' in entry && (!current || assetLibraryPath(current) !== source)) throw new Error('素材路径已有变化，请刷新后重试。');
+    const operation = operationId();
+    if (action === 'copy' && current) {
+      const reference = await saveFile(() => api<Reference>(`${prefix}/assets/${current.id}/copy`, json('POST', {
+        operationId: operation, versionId: current.latest.id, filename: name, folder: parent,
+      })));
+      await refresh();
+      locateAsset({ ...current, id: reference.assetId, latest: { ...current.latest, id: reference.versionId, filename: name } });
+      return;
+    }
+    const file = current && { assetId: current.id, versionId: current.latest.id, sha256: current.latest.sha256 };
+    const change: LibraryEntryChange = { operationId: operation, source, target, file };
+    if (localLibrary) await localLibrary.changeEntry(change);
+    else await api(prefix + '/library/change-entry', json('POST', change));
+    if (!target) {
+      setPanes(old => old.whiteboards.filter(board => ids.has(board.id)).reduce((layout, board) => closeWhiteboardTab(layout, board.id), old));
+      if (selections.some(item => ids.has(item.assetId))) select(undefined);
+    } else if (current) {
+      setPanes(old => ({ ...old, whiteboards: old.whiteboards.map(board => board.id === current.id ? { ...board, title: name } : board) }));
+    }
+    if (!current) {
+      const contains = (path: string) => path === source || path.startsWith(source + '/');
+      setFavoriteFolders(paths => paths.flatMap(path => contains(path) ? target ? [target + path.slice(source.length)] : [] : [path]));
+      if (target || (folder && contains(folder))) changeFolder(target ?? parent);
+      if (target) revealDirectory(target);
+    }
+    await refresh();
+    if (target && current) locateAsset({ ...current, latest: { ...current.latest, filename: name } });
+  }
+
   const showAssetMenu = useCallback<OpenAssetMenu>((event, target) => {
     event.preventDefault();
     event.stopPropagation();
@@ -917,6 +962,18 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   }, []);
 
   function assetMenuItems(target: AssetMenuTarget): AssetMenuItem[] {
+    const localEditNeedsUpdate = localProject && !desktop?.projectDirectories?.changeLocalEntry;
+    const cannotEdit = busy || !ready;
+    const rename: AssetMenuItem = {
+      label: '重命名', icon: 'edit', disabled: cannotEdit || localEditNeedsUpdate,
+      title: localEditNeedsUpdate ? '请更新 Windows 客户端' : undefined,
+      run: () => setEntryDialog({ target, action: 'rename' }),
+    };
+    const remove: AssetMenuItem = {
+      label: '删除', icon: 'trash', disabled: cannotEdit || localEditNeedsUpdate, separator: true, destructive: true,
+      title: localEditNeedsUpdate ? '请更新 Windows 客户端' : undefined,
+      run: () => setEntryDialog({ target, action: 'delete' }),
+    };
     const explorer: AssetMenuItem = {
       label: '在资源管理器中打开', icon: 'folder', disabled: busy || !desktop?.openInExplorer,
       title: !desktop?.openInExplorer ? (desktop ? '请更新 Windows 客户端' : '请使用 Windows 客户端') : undefined,
@@ -933,12 +990,18 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         ...(asset.latest.mime === whiteboardMime ? [{ label: '打开白板', icon: 'whiteboard' as const,
           run: () => showWhiteboard(asset.id, asset.latest.filename) }] : []),
         { label: '在项目目录中定位', icon: 'folderLocate', run: () => locateAsset(asset) },
-        ...(editable ? [{ label: '新建白板', icon: 'whiteboard' as const, disabled: busy || !ready, run: () => void createWhiteboard(asset.folder) }] : []),
         ...(!remoteProject ? [explorer] : []),
         { label: image ? '下载原图' : '下载原文件', icon: 'download', href: asset.latest.fileUrl + '?download=1' },
-        { label: favorites.includes(asset.id) ? '取消收藏' : '收藏', icon: 'bookmark', run: () => favorite(asset.id) },
+        ...(editable ? [
+          { label: '复制素材', icon: 'copy' as const, separator: true, disabled: cannotEdit || Boolean(boardUpgrade && asset.latest.mime === whiteboardMime),
+            run: () => setEntryDialog({ target, action: 'copy' }) },
+          rename,
+          { label: '新建白板', icon: 'whiteboard' as const, disabled: cannotEdit, run: () => void createWhiteboard(asset.folder) },
+        ] : []),
+        { label: favorites.includes(asset.id) ? '取消收藏' : '收藏', icon: 'bookmark', separator: true, run: () => favorite(asset.id) },
         { label: shortcut ? '移除快捷入口' : '添加到快捷入口', icon: 'bolt',
           run: () => { if (shortcut) void shortcuts.remove(shortcut); else shortcuts.addAssets([asset.id]); } },
+        ...(editable ? [remove] : []),
       ];
     }
     const items: AssetMenuItem[] = [];
@@ -948,13 +1011,17 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       label: target.disclosure.expanded ? '折叠子文件夹' : '展开子文件夹',
       icon: 'down', run: target.disclosure.toggle,
     });
-    if (target.addFolder) items.push({ label: '新建子文件夹', icon: 'plus', run: target.addFolder });
-    if (editable) items.push({ label: '新建白板', icon: 'whiteboard', disabled: busy || !ready, run: () => void createWhiteboard(target.folder) });
+    if (!remoteProject) items.push(explorer);
+    if (target.addFolder) items.push({ label: '新建子文件夹', icon: 'plus', separator: items.length > 0, run: target.addFolder });
+    if (editable) items.push({ label: '新建白板', icon: 'whiteboard', separator: !target.addFolder && items.length > 0,
+      disabled: cannotEdit, run: () => void createWhiteboard(target.folder) });
+    if (editable && target.folder && !target.background) items.push(rename);
     if (target.folder && !target.background) items.push({
-      label: favoriteFolders.includes(target.folder) ? '取消收藏文件夹' : '收藏文件夹', icon: 'star',
+      label: favoriteFolders.includes(target.folder) ? '取消收藏文件夹' : '收藏文件夹', icon: 'star', separator: true,
       run: () => favoriteFolder(target.folder),
     });
-    return remoteProject ? items : [...items, explorer];
+    if (editable && target.folder && !target.background) items.push(remove);
+    return items;
   }
   function quickTag(id: string) {
     setLarge(false);
@@ -1435,6 +1502,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     </>}</footer>
     {isLibrary && assetMenu && <AssetContextMenu request={assetMenu} items={assetMenuItems(assetMenu.target)}
       onClose={() => setAssetMenu(current => current === assetMenu ? undefined : current)} />}
+    {entryDialog && <LibraryEntryDialog {...entryDialog} assets={gallery.assets} disk={localProject || remoteProject}
+      submit={name => editLibraryEntry(entryDialog.action, entryDialog.target, name)} onClose={() => setEntryDialog(undefined)} />}
     {versionFolderDialog && (project.location || desktop?.versionFolders) && <VersionFoldersDialog bridge={desktop?.versionFolders} projectId={project.id}
       projectLocation={project.location ?? undefined}
       folders={gallery.folders} current={versionFolderDialog.folder} startAdding={versionFolderDialog.connect}

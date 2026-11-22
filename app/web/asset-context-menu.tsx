@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { Fragment, useLayoutEffect, useRef } from 'react';
 import type { MouseEvent } from 'react';
 import type { Asset } from '../shared/contracts.ts';
 import { Icon } from './workspace-chrome.tsx';
@@ -22,7 +22,7 @@ export interface AssetMenuRequest extends MenuPosition {
   target: AssetMenuTarget;
 }
 
-export type AssetMenuItem = { label: string; icon: IconName; disabled?: boolean; title?: string }
+export type AssetMenuItem = { label: string; icon: IconName; disabled?: boolean; title?: string; separator?: boolean; destructive?: boolean }
   & ({ run(): void } | { href: string });
 
 function menuItems(menu: HTMLDivElement) {
@@ -88,10 +88,13 @@ export function ContextMenu({ name, className, request, items, onClose }: {
     }}>
     {items.map(item => {
       const content = <><Icon name={item.icon} />{item.label}</>;
-      return 'href' in item
-        ? <a key={item.label} role="menuitem" tabIndex={-1} href={item.href} onClick={dismiss}>{content}</a>
-        : <button key={item.label} type="button" role="menuitem" tabIndex={-1} disabled={item.disabled} title={item.title}
-          onClick={() => { dismiss(); item.run(); }}>{content}</button>;
+      return <Fragment key={item.label}>
+        {item.separator && <hr role="separator" />}
+        {'href' in item
+          ? <a role="menuitem" tabIndex={-1} href={item.href} onClick={dismiss}>{content}</a>
+          : <button type="button" role="menuitem" tabIndex={-1} disabled={item.disabled} title={item.title}
+            className={item.destructive ? 'library-delete' : undefined} onClick={() => { dismiss(); item.run(); }}>{content}</button>}
+      </Fragment>;
     })}
   </div>;
 }

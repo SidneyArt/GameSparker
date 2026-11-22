@@ -77,8 +77,9 @@ test('whiteboards preserve text, arbitrary files and labelled edges and reject d
     x: 40, y: -90.5, width: 200, height: 150 };
   const edge = { id: 'line', fromNode: 'n1', toNode: 'n2', fromSide: 'right', toSide: 'top', label: '参考' };
   const link = { id: 'n3', type: 'link', url: 'https://obsidian.md/', x: 0, y: 0, width: 200, height: 100 };
-  const group = { id: 'n4', type: 'group', label: '参考资料', x: -200, y: -200, width: 600, height: 600 };
-  const doc = { nodes: [group, text, file, link], edges: [edge], metadata: { revision: 1 } };
+  const group = { id: 'n4', type: 'group', label: '参考资料', x: -200, y: -200, width: 600, height: 600, collapsed: true, collapsedNodes: ['n1'] };
+  const drawing = { id: 'n5', type: 'drawing', shape: 'arrow', x: 100, y: 100, width: 20, height: 60, points: [[1, 0], [0, 1]] };
+  const doc = { nodes: [group, text, file, link, drawing], edges: [edge], metadata: { revision: 1 } };
   const src = JSON.stringify(doc);
   assert.deepEqual(parseWhiteboard(src), doc);
   assert.deepEqual(parseWhiteboard('\uFEFF{}'), { nodes: [], edges: [] });
@@ -88,6 +89,7 @@ test('whiteboards preserve text, arbitrary files and labelled edges and reject d
     { nodes: [text, text] },
     { nodes: [{ ...link, url: 'javascript:void(0)' }] },
     { nodes: [{ ...file, data: '!!!!' }] },
+    { nodes: [{ ...drawing, points: [[2, 0], [0, 1]] }] },
     { nodes: [{ ...text, width: 0 }] },
     { nodes: [text], edges: [edge] },
     { nodes: [text, file], edges: [{ ...edge, fromSide: 'unknown' }] },

@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { lstat, readFile, readdir, unlink } = require('node:fs/promises');
+const { link, lstat, readFile, readdir, rename, unlink } = require('node:fs/promises');
 const path = require('node:path');
 const { assetDownloadUrl, assetExtensions } = require('./local-save.cjs');
 const { checkRelative, invalidPathPart, localDirectory, localPath, responseBytes, writeLocalAsset } = require('./version-folders.cjs');
@@ -7,12 +7,23 @@ const { checkRelative, invalidPathPart, localDirectory, localPath, responseBytes
 const supported = new Set(Object.values(assetExtensions).flat());
 const maxBytes = 24 * 1024 ** 2;
 const digest = /^[a-f0-9]{64}$/;
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 async function fileBytes(file) {
   const info = await lstat(file);
   if (info.isSymbolicLink() || !info.isFile() || info.size > maxBytes) throw new Error('请选择 24 MiB 以内的普通素材文件。');
   return readFile(file);
+}
+
+function folderParts(relative) {
+  const parts = typeof relative === 'string' && relative.length <= 420 ? relative.split('/') : [];
+  if (!parts.length || parts.some(part => invalidPathPart(part) || part.startsWith('.'))) throw new Error('目录名无效。');
+  return parts;
+}
+
+async function entryStat(file) {
+  return lstat(file, { bigint: true }).catch(error => { if (error.code !== 'ENOENT') throw error; });
 }
 
 function localProjectLibrary(directories, origin, load, exportFbx) {
@@ -100,7 +111,6 @@ function localProjectLibrary(directories, origin, load, exportFbx) {
   }
   async function saveModel(id, intent, recover = false, single = false) {
     const { runId, folder, basename, sha256, blendSha256, format } = intent ?? {};
-    const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
     if (!uuid.test(id) || !uuid.test(runId) || typeof folder !== 'string' || typeof basename !== 'string'
       || invalidPathPart(basename) || basename.length > 120 || !digest.test(sha256) || !digest.test(blendSha256)
       || (single ? !['glb', 'blend', 'fbx'].includes(format) : format !== undefined)) {
@@ -198,11 +208,49 @@ function localProjectLibrary(directories, origin, load, exportFbx) {
     });
   }
   async function mkdir(id, relative) {
-    const parts = typeof relative === 'string' && relative.length <= 420 ? relative.split('/') : [];
-    if (!parts.length || parts.some(part => invalidPathPart(part) || part.startsWith('.'))) throw new Error('目录名无效。');
-    await localDirectory(await root(id), parts, true);
+    await localDirectory(await root(id), folderParts(relative), true);
   }
-  return { catalog, read, save, saveModel, writeExisting, mkdir };
+  async function changeEntry(id, change) {
+    const { operationId, source, target, file } = change ?? {};
+    if (!uuid.test(operationId) || (file && !digest.test(file.sha256))) throw new Error('素材操作无效。');
+    const parts = file ? checkRelative : folderParts;
+    const sourceParts = parts(source);
+    const targetParts = target === undefined ? ['.gamesparker-trash', operationId, sourceParts.at(-1)] : parts(target);
+    if (target !== undefined && (source === target || sourceParts.slice(0, -1).join('/') !== targetParts.slice(0, -1).join('/')
+      || (file && path.extname(source).toLowerCase() !== path.extname(target).toLowerCase()))) throw new Error('请在当前目录内重命名并保留文件格式。');
+    async function validate(absolute, info) {
+      if (file) {
+        if (hash(await fileBytes(absolute)) !== file.sha256) throw new Error('素材已有变化，请刷新后重试。');
+      } else if (!info?.isDirectory() || info.isSymbolicLink()) {
+        throw new Error('请选择普通文件夹。');
+      }
+    }
+    return directories.folders.withManagedLink(id, async () => {
+      const directory = await root(id);
+      const before = path.join(await localDirectory(directory, sourceParts.slice(0, -1)), sourceParts.at(-1));
+      const after = path.join(await localDirectory(directory, targetParts.slice(0, -1), target === undefined), targetParts.at(-1));
+      const [original, existing] = await Promise.all([entryStat(before), entryStat(after)]);
+      if (!original) {
+        await validate(after, existing);
+        return;
+      }
+      await validate(before, original);
+      const caseOnly = process.platform === 'win32' && before.toLowerCase() === after.toLowerCase();
+      const sameEntry = existing && original.ino === existing.ino && original.dev === existing.dev;
+      if (existing && !(sameEntry && (caseOnly || file))) throw new Error('此目录下已有同名文件或文件夹。');
+      if (!file || caseOnly) {
+        await rename(before, after);
+      } else {
+        if (!existing) await link(before, after);
+        try { await unlink(before); }
+        catch (cause) {
+          if (!existing) await unlink(after);
+          throw cause;
+        }
+      }
+    });
+  }
+  return { catalog, read, save, saveModel, writeExisting, mkdir, changeEntry };
 }
 
 module.exports = { localProjectLibrary };

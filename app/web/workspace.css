@@ -691,6 +691,14 @@
 .tool-menu > :is(button, a):hover { background: #ffffff0b; border-radius: 6px; }
 .asset-context-menu:focus { outline: none; }
 .asset-context-menu > :focus-visible { outline-offset: -2px; }
+.asset-context-menu > hr { margin: 3px 3px; border: 0; border-top: 1px solid var(--line); }
+.asset-context-menu > button.library-delete, .library-entry-dialog button.library-delete { color: #f2b2a6; }
+:root[data-theme='light'] :is(.asset-context-menu, .library-entry-dialog) > button.library-delete,
+:root[data-theme='light'] .library-entry-dialog button.library-delete { color: #9c3c32; }
+.library-entry-dialog form { display: grid; gap: 12px; margin-top: 12px; }
+.library-entry-dialog input { flex: 1; min-width: 0; }
+.library-entry-dialog footer { justify-content: flex-end; }
+.library-entry-dialog footer button { display: inline-flex; align-items: center; gap: 5px; }
 .workspace .rail-footer .tool-trigger { width: 32px; min-height: 30px; color: var(--muted); }
 .rail-footer .tool-menu { width: min(152px, calc(100vw - 16px)); }
 .theme-options { display: grid; gap: 2px; }

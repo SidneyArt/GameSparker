@@ -500,6 +500,59 @@ def manage_svn(root, directory, payload):
     return {'output': output}
 
 
+def change_entry(root, payload, extensions):
+    digest = payload.get('sha256')
+    parts = asset_parts if digest is not None else lambda value, _: relative_parts(value)
+    *parents, name = parts(payload.get('source'), extensions)
+    if payload.get('target') is None:
+        operation_id = str(uuid.UUID(payload['operationId']))
+        dest_parents, dest_name = ['.gamesparker-trash', operation_id], name
+    else:
+        *dest_parents, dest_name = parts(payload['target'], extensions)
+        if dest_parents != parents or dest_name == name:
+            raise ValueError('只能在当前目录内重命名。')
+        if digest is not None and os.path.splitext(name)[1].lower() != os.path.splitext(dest_name)[1].lower():
+            raise ValueError('重命名时必须保留原文件格式。')
+
+    def validate(parent, leaf):
+        entry = os.stat(leaf, dir_fd=parent, follow_symlinks=False)
+        if digest is None:
+            if not stat.S_ISDIR(entry.st_mode):
+                raise ValueError('目标不是普通文件夹。')
+        else:
+            content, _ = read_regular(parent, leaf)
+            if hashlib.sha256(content).hexdigest() != checksum(digest):
+                raise ValueError('素材已有变化，请刷新后重试。')
+        return entry
+
+    with open_directory(root, parents) as source, open_directory(root, dest_parents, create=payload.get('target') is None) as dest:
+        try:
+            original = validate(source, name)
+        except FileNotFoundError:
+            validate(dest, dest_name)
+            return True
+        if digest is not None:
+            try:
+                os.link(name, dest_name, src_dir_fd=source, dst_dir_fd=dest, follow_symlinks=False)
+            except FileExistsError:
+                same = validate(dest, dest_name)
+                if (same.st_dev, same.st_ino) != (original.st_dev, original.st_ino):
+                    raise
+            try:
+                os.unlink(name, dir_fd=source)
+            except OSError:
+                os.unlink(dest_name, dir_fd=dest)
+                raise
+        else:
+            try:
+                os.stat(dest_name, dir_fd=dest, follow_symlinks=False)
+            except FileNotFoundError:
+                os.rename(name, dest_name, src_dir_fd=source, dst_dir_fd=dest)
+            else:
+                raise FileExistsError()
+    return True
+
+
 def execute(request):
     operation = request['operation']
     payload = request['payload']
@@ -507,7 +560,7 @@ def execute(request):
     if operation == 'browse':
         return browse(payload)
     directory = canonical_directory(payload.get('directory'), require_unchanged=operation != 'prepare')
-    with open_root(directory, exclusive=operation in ('prepare', 'write', 'save', 'svn', 'mkdir', 'move', 'catalog', 'createFiles')) as root:
+    with open_root(directory, exclusive=operation in ('prepare', 'write', 'save', 'svn', 'mkdir', 'move', 'changeEntry', 'catalog', 'createFiles')) as root:
         if operation == 'probe':
             return True
         if operation == 'catalog':
@@ -526,6 +579,8 @@ def execute(request):
         if operation == 'mkdir':
             with open_directory(root, relative_parts(payload.get('relative')), create=True):
                 return None
+        if operation == 'changeEntry':
+            return change_entry(root, payload, extensions)
         if operation == 'move':
             *before, old = asset_parts(payload.get('relative'), extensions)
             *after, new = asset_parts(payload.get('target'), extensions)

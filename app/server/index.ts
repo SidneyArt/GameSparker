@@ -30,8 +30,9 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { FileObjects, maxImageBytes } from './files.ts';
 import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-task.ts';
-import { addComment, commentsFor, createProject, folderPath, gallery, identifier, indexLocalWhiteboard, loadVersion, projectsFor, publishDraft,
+import { addComment, commentsFor, copyAsset, createProject, folderPath, gallery, identifier, indexLocalWhiteboard, loadVersion, projectsFor, publishDraft,
   recordFolders, refreshHostCatalog, regionSchema, replaceTags, saveAsset, saveImage, setAssetTag, updateAsset, updateProjectSettings, versionsFor } from './library.ts';
+import { changeLibraryEntry } from './library-entries.ts';
 import { readByteRange, videoPoster } from './media.ts';
 import { trimMedia } from './media-trim.ts';
 import { indexLocalPaths, localDirectoryListing } from './local-directory-index.ts';
@@ -426,6 +427,26 @@ const upload = z.object({ operationId: identifier, filename: text(230), folder: 
   preservePath: z.literal('1').transform(() => true).optional() });
 const path = '/api/projects/:projectId/assets/:assetId';
 const versionPath = path + '/versions/:versionId';
+
+app.post('/api/projects/:projectId/library/change-entry', async request => {
+  const { id } = await project(request, 'owner');
+  const { checkOnly, localWritten, ...change } = z.strictObject({
+    operationId: identifier,
+    source: folderPath.min(1), target: folderPath.min(1).optional(),
+    file: reference.extend({ sha256: z.string().regex(/^[a-f0-9]{64}$/) }).optional(),
+    checkOnly: z.boolean().optional(), localWritten: z.boolean().optional(),
+  }).parse(request.body);
+  return changeLibraryEntry(db, id, request.login, change, { checkOnly, localWritten });
+});
+
+app.post(path + '/copy', async (request, reply) => {
+  const { id } = await project(request, 'owner');
+  const { versionId, ...input } = z.object({
+    operationId: identifier, versionId: identifier, filename: text(230), folder: folderPath.default(''),
+  }).parse(request.body);
+  const source = { assetId: idParam(request, 'assetId'), versionId };
+  return reply.code(201).send(await copyAsset(db, files, { ...input, projectId: id, actor: request.login }, source));
+});
 
 app.post('/api/projects/:projectId/local-directory/whiteboards', { bodyLimit: uploadLimit }, async (request, reply) => {
   const selected = await project(request, 'owner');

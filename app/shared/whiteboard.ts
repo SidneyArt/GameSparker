@@ -25,8 +25,24 @@ export interface WhiteboardFileNode extends NodeBounds {
   data?: string;
 }
 
+export interface WhiteboardGroupNode extends NodeBounds {
+  type: 'group';
+  label?: string;
+  collapsed?: boolean;
+  collapsedNodes?: string[];
+}
+
+export const whiteboardShapes = ['freehand', 'rectangle', 'ellipse', 'diamond', 'line', 'arrow'] as const;
+export type WhiteboardShape = typeof whiteboardShapes[number];
+export const maxDrawingPoints = 4096;
+export interface WhiteboardDrawingNode extends NodeBounds {
+  type: 'drawing';
+  shape: WhiteboardShape;
+  points?: [number, number][];
+}
+
 export type WhiteboardNode = WhiteboardTextNode | WhiteboardFileNode
-  | (NodeBounds & { type: 'group'; label?: string })
+  | WhiteboardGroupNode | WhiteboardDrawingNode
   | (NodeBounds & { type: 'link'; url: string });
 export interface WhiteboardEdge {
   id: string;
@@ -62,7 +78,20 @@ function validNode(node: unknown): node is WhiteboardNode {
   if (![node.x, node.y, node.width, node.height].every(Number.isFinite)
     || Number(node.width) <= 0 || Number(node.height) <= 0) return false;
   if (node.type === 'text') return typeof node.text === 'string';
-  if (node.type === 'group') return optionalText(node.label);
+  if (node.type === 'group') {
+    return optionalText(node.label) && (node.collapsed === undefined || typeof node.collapsed === 'boolean')
+      && (node.collapsedNodes === undefined || (Array.isArray(node.collapsedNodes) && node.collapsedNodes.every(identifier)));
+  }
+  if (node.type === 'drawing') {
+    if (!(whiteboardShapes as readonly unknown[]).includes(node.shape)) return false;
+    if (node.shape === 'freehand' || node.shape === 'line' || node.shape === 'arrow') {
+      return Array.isArray(node.points) && node.points.length >= 2 && node.points.length <= maxDrawingPoints
+        && (node.shape === 'freehand' || node.points.length === 2)
+        && node.points.every(point => Array.isArray(point) && point.length === 2
+          && point.every(coordinate => typeof coordinate === 'number' && Number.isFinite(coordinate) && coordinate >= 0 && coordinate <= 1));
+    }
+    return node.points === undefined;
+  }
   if (node.type === 'link') return typeof node.url === 'string' && /^https?:\/\//i.test(node.url);
   if (node.type !== 'file' || !identifier(node.file)
     || ![node.assetId, node.versionId].every(id => id === undefined || identifier(id))

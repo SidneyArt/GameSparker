@@ -57,7 +57,8 @@ export const WhiteboardFileCard = memo(function WhiteboardFileCard({ node, asset
       : `/api/projects/${encodeURIComponent(asset.projectId)}/assets/${encodeURIComponent(asset.id)}/versions/${encodeURIComponent(node.versionId)}/file`)
     : '';
   const thumb = url && version?.fileUrl === url ? version.thumbnailUrl : undefined;
-  const filename = node.file.split(/[\\/]/).pop() || node.file;
+  const filename = version && (!node.versionId || node.versionId === version.id)
+    ? version.filename : node.file.split(/[\\/]/).pop() || node.file;
   const format = mimeNames[mime] || filename.split('.').slice(1).pop()?.toUpperCase() || '文件';
   return <div className="wb-file-card">
     <header><Icon name={mediaIcon(mime)} /><span title={node.file}>{filename}</span>

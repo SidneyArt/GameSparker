@@ -1,4 +1,4 @@
-import type { Asset, BlenderSaveIntent, Gallery, Reference } from '../shared/contracts.ts';
+import type { Asset, BlenderSaveIntent, Gallery, LibraryEntryChange, Reference } from '../shared/contracts.ts';
 import { api, json, operationId } from './api.ts';
 import type { ProjectDirectoryBridge } from './desktop.ts';
 
@@ -9,11 +9,12 @@ function assetPath(asset: Asset) {
   return [asset.folder, asset.latest.filename].filter(Boolean).join('/');
 }
 
-export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBridge, 'supportsWhiteboards' | 'localCatalog' | 'readLocal' | 'saveLocal' | 'saveLocalModel' | 'saveLocalModelFile' | 'createLocalFolder'>) {
+export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBridge, 'supportsWhiteboards' | 'localCatalog' | 'readLocal' | 'saveLocal' | 'saveLocalModel' | 'saveLocalModelFile' | 'createLocalFolder' | 'changeLocalEntry'>) {
   const prefix = '/projects/' + id;
   const load = () => api<Gallery>(prefix + '/gallery', { cache: 'no-store' });
   const modelKey = 'gamesparker-pending-blender:' + id;
   const pendingKey = 'gamesparker-pending-local-writes:' + id;
+  const entryKey = 'gamesparker-pending-library-entry:' + id;
   let queue = Promise.resolve();
   let reading: Promise<Gallery> | undefined;
   function enqueue<T>(work: () => Promise<T>) {
@@ -76,6 +77,7 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
     if (!bridge?.localCatalog || !bridge.readLocal) throw new Error('请使用更新的桌面客户端读取本机素材。');
     await finishPendingModel();
     await finishPending();
+    await finishEntryChange();
     const [catalog, first] = await Promise.all([bridge.localCatalog(id), load()]);
     let indexed = first;
     const knownPaths = first.assets.map(assetPath).filter(path => bridge.supportsWhiteboards || !path.toLowerCase().endsWith('.canvas'));
@@ -139,6 +141,37 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
     if (!bridge?.createLocalFolder) throw new Error('请使用更新的桌面客户端创建本机目录。');
     await enqueue(() => bridge.createLocalFolder!(id, relative));
   }
+  async function finishEntryChange() {
+    const stored = localStorage.getItem(entryKey);
+    if (!stored) return;
+    const disk = bridge?.changeLocalEntry;
+    if (!disk) return;
+    const pending = JSON.parse(stored) as { change: LibraryEntryChange; written?: boolean };
+    const path = prefix + '/library/change-entry';
+    const rejectKnownFailure = (cause: unknown) => {
+      if (cause instanceof Error && Number(cause.cause) >= 400 && Number(cause.cause) < 500) localStorage.removeItem(entryKey);
+      throw cause;
+    };
+    if (!pending.written) {
+      const readiness = await api<{ applied: boolean }>(path, json('POST', { ...pending.change, checkOnly: true })).catch(rejectKnownFailure);
+      if (readiness.applied) { localStorage.removeItem(entryKey); return; }
+      try { await disk(id, pending.change); }
+      catch (cause) { localStorage.removeItem(entryKey); throw cause; }
+      pending.written = true;
+      localStorage.setItem(entryKey, JSON.stringify(pending));
+    }
+    await api(path, json('POST', { ...pending.change, localWritten: true })).catch(rejectKnownFailure);
+    localStorage.removeItem(entryKey);
+  }
+  function changeEntry(change: LibraryEntryChange) {
+    if (!bridge?.changeLocalEntry) throw new Error('请使用新版 Windows 客户端重命名或删除本机文件。');
+    reading = undefined;
+    return enqueue(async () => {
+      await read();
+      localStorage.setItem(entryKey, JSON.stringify({ change }));
+      await finishEntryChange();
+    });
+  }
   function saveModel(intent: BlenderSaveIntent) {
     return enqueue(async () => {
       if (!modelWriter(intent)) throw new Error('请更新桌面客户端后再保存 Blender 模型。');
@@ -156,5 +189,5 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
       return confirmModel(intent, false);
     });
   }
-  return { gallery, save, saveModel, createFolder };
+  return { gallery, save, saveModel, createFolder, changeEntry };
 }
