@@ -8,6 +8,7 @@ const previewScheme = 'gamesparker-preview';
 const idPattern = '[\\da-f]{8}(?:-[\\da-f]{4}){3}-[\\da-f]{12}';
 const tabId = new RegExp('^' + idPattern + '$', 'i');
 const previewRoute = new RegExp(`^/api/projects/${idPattern}/(?:assets/${idPattern}/versions/${idPattern}/html-preview|(?:conversations/${idPattern}/)?runs/${idPattern}/html-game(?:\\?revision=[a-f0-9]{64})?)$`, 'i');
+const assetPreviewRoute = new RegExp(`^(/api/projects/${idPattern}/assets/${idPattern})/versions/${idPattern}/html-preview$`, 'i');
 const maxPngLength = 8 * 1024 * 1024;
 
 function browserUrl(value) {
@@ -22,6 +23,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
   const browserSession = session.fromPartition('persist:gamesparker-browser-' + workspaceKey);
   const pages = new Map();
   const previews = new Map();
+  const previewFor = url => previews.get(url.split('#', 1)[0]);
   const pickerWorld = 1004;
   const send = (id, event) => {
     if (!appContents.isDestroyed()) appContents.send('desktop:browser-event', { id, ...event });
@@ -31,7 +33,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     partition.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     partition.setPermissionCheckHandler(() => false);
     partition.protocol.handle(previewScheme, async request => {
-      const entry = previews.get(request.url);
+      const entry = previewFor(request.url);
       if (entry?.partition !== partition || request.method !== 'GET') return new Response(null, { status: 404 });
       try {
         const response = await fetchAsset(new URL(entry.document.previewUrl, workspace.origin).href);
@@ -49,7 +51,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
 
   function pageIdentity(page) {
     const current = page.pending ?? page.contents.getURL();
-    const document = previews.get(current)?.document;
+    const document = previewFor(current)?.document;
     return { url: document ? undefined : browserUrl(current), filename: document?.filename,
       title: document?.filename || page.contents.getTitle().slice(0, 240), loading: page.contents.isLoadingMainFrame() };
   }
@@ -58,7 +60,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     const { contents } = page;
     if (contents.isDestroyed()) return;
     const current = page.pending ?? contents.getURL();
-    const document = previews.get(current)?.document;
+    const document = previewFor(current)?.document;
     const target = document ? { kind: 'document', document } : browserUrl(current) ? { kind: 'url', url: current } : page.target;
     send(page.id, { type: 'state', state: { target, title: document?.filename || contents.getTitle().slice(0, 240),
       loading: contents.isLoadingMainFrame(), back: contents.navigationHistory.canGoBack(), forward: contents.navigationHistory.canGoForward(), error: page.error } });
@@ -78,13 +80,13 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     const contents = view.webContents;
     view.setVisible(false);
     window.contentView.addChildView(view);
-    const page = { id, view, contents, partition, automated, previewByPath: new Map(), picker: 0 };
+    const page = { id, view, contents, partition, automated, previewUrls: new Set(), picker: 0 };
     pages.set(id, page);
     contents.on('focus', () => { if (page.visible) send(id, { type: 'activate' }); });
     contents.on('dom-ready', () => {
       if (page.device) emulateDevice(page, page.view.getBounds(), page.device);
     });
-    const allowPage = url => Boolean(browserUrl(url) || [...page.previewByPath.values()].includes(url));
+    const allowPage = url => Boolean(browserUrl(url) || page.previewUrls.has(url.split('#', 1)[0]));
     const limit = event => { if (event.isMainFrame !== false && !allowPage(event.url)) event.preventDefault(); };
     contents.on('will-navigate', limit);
     contents.on('will-redirect', limit);
@@ -98,7 +100,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
       page.picker++;
       page.picking = false;
       page.error = undefined;
-      const next = browserUrl(details.url), document = previews.get(details.url)?.document;
+      const next = browserUrl(details.url), document = previewFor(details.url)?.document;
       page.pending = details.url;
       if (document) page.target = { kind: 'document', document };
       else if (next) page.target = { kind: 'url', url: next };
@@ -137,7 +139,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     if (!page) return;
     page.visible = false;
     pages.delete(id);
-    for (const url of page.previewByPath.values()) previews.delete(url);
+    for (const url of page.previewUrls) previews.delete(url);
     if (page.devtools && !page.devtools.isDestroyed()) page.devtools.destroy();
     if (!window.isDestroyed()) window.contentView.removeChildView(page.view);
     if (!page.contents.isDestroyed()) page.contents.close();
@@ -214,7 +216,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
       image = image.resize({ width: Math.max(1, Math.floor(image.getSize().width * .75)) });
       png = image.toPNG();
     }
-    const document = previews.get(url)?.document;
+    const document = previewFor(url)?.document;
     return { png: 'data:image/png;base64,' + png.toString('base64'), url: document?.filename ?? browserUrl(url) ?? '',
       title: document?.filename || page.contents.getTitle().slice(0, 240), width: image.getSize().width, height: image.getSize().height,
       element: element && { selector: element.selector, text: element.text, viewportWidth: element.viewportWidth, viewportHeight: element.viewportHeight } };
@@ -233,10 +235,10 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     page.target = target;
     if (target.kind === 'document') {
       const document = { previewUrl: target.document.previewUrl, filename: target.document.filename.slice(0, 255) };
-      url = page.previewByPath.get(document.previewUrl);
+      url = [...page.previewUrls].find(candidate => previews.get(candidate)?.document.previewUrl === document.previewUrl);
       if (!url) {
         url = previewScheme + '://document/' + randomUUID();
-        page.previewByPath.set(document.previewUrl, url);
+        page.previewUrls.add(url);
         previews.set(url, { partition: page.contents.session, document });
       }
     }
@@ -248,6 +250,28 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
 
   const handlers = {
     navigate: (id, target, automated) => { void navigate(id, target, automated === true).pending.catch(() => {}); },
+    reloadDocument: (id, currentPreviewUrl, latest) => {
+      const page = pages.get(id);
+      if (!page || page.contents.isDestroyed() || page.contents.isLoadingMainFrame()) return;
+      const current = page.contents.getURL().split('#', 1)[0];
+      const url = page.pending?.split('#', 1)[0] ?? current;
+      const entry = previews.get(url);
+      if (!entry || !page.previewUrls.has(url) || entry.document.previewUrl !== currentPreviewUrl) return;
+
+      const asset = assetPreviewRoute.exec(currentPreviewUrl)?.[1];
+      if (!asset || typeof latest?.filename !== 'string' || typeof latest?.previewUrl !== 'string' ||
+        assetPreviewRoute.exec(latest.previewUrl)?.[1] !== asset) throw new Error('无法在当前页签刷新此素材。');
+
+      // Retain the internal URL so refreshing a version leaves the navigation history intact.
+      const document = { previewUrl: latest.previewUrl, filename: latest.filename.slice(0, 255) };
+      cancelPick(page);
+      entry.document = document;
+      page.target = { kind: 'document', document };
+      page.error = undefined;
+      if (current === url) page.contents.reload();
+      else void page.contents.loadURL(url).catch(() => {});
+      update(page);
+    },
     control: async (id, command) => {
       if (command?.action === 'open') {
         const { page, pending } = navigate(id, command.target, true);

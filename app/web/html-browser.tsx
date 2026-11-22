@@ -8,7 +8,7 @@ import type { BrowserWork } from './agent-browser.ts';
 import { BrowserViewportMenu, saveCustomViewport } from './browser-viewport-menu.tsx';
 import { rotatedViewport, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
 import { desktop } from './desktop.ts';
-import type { BrowserAction, BrowserCapture, BrowserSize, BrowserState, BrowserTarget } from './desktop.ts';
+import type { BrowserAction, BrowserCapture, BrowserDocument, BrowserSize, BrowserState, BrowserTarget } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 import './html-browser.css';
 
@@ -139,12 +139,13 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
   return { container, surface, fit, show };
 }
 
-export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onActivate, onAttach, annotationActions, notes }: {
+export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onActivate, onAttach, latestDocument, annotationActions, notes }: {
   tab: BrowserTab; visible: boolean; focused: boolean; work?: BrowserWork;
   onChange(id: string, state: BrowserState): void;
   onOpen(url: string, sourceId: string): void;
   onActivate(id: string): void;
   onAttach?(files: File[], context?: string): boolean;
+  latestDocument(document: BrowserDocument): Promise<BrowserDocument | undefined>;
   annotationActions?: AnnotationActions;
   notes?: VisualNote[];
 }) {
@@ -155,8 +156,10 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   const [input, setInput] = useState(initialUrl);
   const [state, setState] = useState<BrowserState>(() => ({ ...blank, target: initial.current }));
   const [native, setNative] = useState(false);
-  const [history, setHistory] = useState({ items: tab.initial ? [tab.initial] : [] as BrowserTarget[], index: tab.initial ? 0 : -1 });
+  const [history, setHistory] = useState(() => ({ items: initial.current ? [initial.current] : [] as BrowserTarget[], index: initial.current ? 0 : -1 }));
   const [reload, setReload] = useState(0);
+  const [checkingVersion, setCheckingVersion] = useState(false);
+  const versionCheck = useRef<{ previewUrl: string }>(undefined);
   const [preset, setPreset] = useState<BrowserViewport>();
   const rotateLabel = preset && preset.size.width > preset.size.height ? '切换为竖屏' : '切换为横屏';
   function selectViewport(next?: BrowserViewport) {
@@ -179,6 +182,13 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   const url = target?.kind === 'url' ? target.url : undefined;
   const paneLabel = html?.filename ?? state.title ?? url;
 
+  function cancelVersionCheck() {
+    if (!versionCheck.current) return;
+    versionCheck.current = undefined;
+    setCheckingVersion(false);
+  }
+
+  useEffect(() => () => { versionCheck.current = undefined; }, []);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(''), 2600);
@@ -197,6 +207,8 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
       if (event.type === 'focus') { address.current?.focus(); address.current?.select(); return; }
       if (event.type === 'activate') { onActivate(id); return; }
       if (event.type === 'open') { onOpen(event.url, id); return; }
+      const check = versionCheck.current, next = event.state.target;
+      if (check && (next?.kind !== 'document' || next.document.previewUrl !== check.previewUrl)) cancelVersionCheck();
       if (event.state.target) setNative(true);
       setState(event.state);
       onChange(id, event.state);
@@ -222,6 +234,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
     void (async () => {
       work.signal.throwIfAborted();
       if (work.command.action === 'open') {
+        cancelVersionCheck();
         const next = work.command.target;
         setInput(next.kind === 'url' ? next.url : '');
         pickVersion.current++; setPicking(undefined); setCapture(undefined); setError(''); setNotice('');
@@ -236,6 +249,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   }, [id, visible, work]);
 
   function navigate(next: BrowserTarget) {
+    cancelVersionCheck();
     setInput(next.kind === 'url' ? next.url : '');
     pickVersion.current++; setPicking(undefined); setCapture(undefined); setError(''); setNotice('');
     if (bridge) {
@@ -246,6 +260,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   }
 
   const action = useCallback((command: BrowserAction) => {
+    if (command === 'back' || command === 'forward') cancelVersionCheck();
     setError('');
     if (bridge) { void bridge.action(id, command).catch(cause => setError(browserError(cause))); return; }
     if (command === 'reload') setReload(value => value + 1);
@@ -256,6 +271,34 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
       setInput(next.kind === 'url' ? next.url : '');
     }
   }, [history, id]);
+
+  async function reloadPage() {
+    if (!html) { action('reload'); return; }
+    if (versionCheck.current) return;
+    const check = { previewUrl: html.previewUrl };
+    versionCheck.current = check;
+    setCheckingVersion(true);
+    setError('');
+    try {
+      const latest = await latestDocument(html);
+      if (versionCheck.current !== check) return;
+      if (!latest || latest.previewUrl === html.previewUrl) { action('reload'); return; }
+
+      pickVersion.current++; setPicking(undefined); setCapture(undefined); setNotice('');
+      const next: BrowserTarget = { kind: 'document', document: latest };
+      if (bridge?.reloadDocument) await bridge.reloadDocument(id, html.previewUrl, latest);
+      else if (bridge) await bridge.navigate(id, next, tab.agent);
+      else setHistory(previous => {
+        const items = previous.items.slice();
+        items[previous.index] = next;
+        return { ...previous, items };
+      });
+    } catch (cause) {
+      if (versionCheck.current === check) setError(browserError(cause));
+    } finally {
+      if (versionCheck.current === check) cancelVersionCheck();
+    }
+  }
 
   useEffect(() => {
     if (!visible || !focused) return;
@@ -321,13 +364,14 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
 
   const canUsePage = Boolean(bridge && native && target && !state.loading && !state.error);
   const back = bridge ? state.back : history.index > 0, forward = bridge ? state.forward : history.index < history.items.length - 1;
+  const reloadLabel = checkingVersion ? '正在检查最新版本' : state.loading ? '停止加载' : '重新加载网页';
   return <section className="html-browser" aria-label={paneLabel || '浏览器页'} hidden={!visible}>
     <header className="html-browser-toolbar">
       <div className="browser-navigation" role="group" aria-label="网页导航">
         <button type="button" className="plain-icon browser-back" aria-label="后退" title="后退" disabled={!back} onClick={() => action('back')}><Icon name="arrow" /></button>
         <button type="button" className="plain-icon" aria-label="前进" title="前进" disabled={!forward} onClick={() => action('forward')}><Icon name="arrow" /></button>
-        <button type="button" className="plain-icon" aria-label={state.loading ? '停止加载' : '重新加载网页'} title={state.loading ? '停止加载' : '重新加载网页'}
-          disabled={!target} onClick={() => action(state.loading ? 'stop' : 'reload')}><Icon name={state.loading ? 'close' : 'reload'} /></button>
+        <button type="button" className="plain-icon" aria-label={reloadLabel} title={reloadLabel}
+          disabled={!target || checkingVersion} onClick={() => state.loading ? action('stop') : void reloadPage()}><Icon name={state.loading ? 'close' : 'reload'} /></button>
       </div>
       <form className="browser-address" onSubmit={event => {
         event.preventDefault();

@@ -267,12 +267,13 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const lastTag = asset?.tags.at(-1);
   const waiting = gallery.assets.some(item => item.tagStatus === 'queued' || item.tagStatus === 'running');
 
+  const readGallery = useCallback(() => localLibrary?.gallery() ?? api<Gallery>(prefix + '/gallery', { cache: 'no-store' }), [localLibrary, prefix]);
   const refresh = useCallback(async () => {
     if (!online) return;
     const requests = galleryRequests.current;
     const request = ++requests.sent;
     try {
-      const next = await (localLibrary?.gallery() ?? api<Gallery>(prefix + '/gallery', { cache: 'no-store' }));
+      const next = await readGallery();
       if (requests !== galleryRequests.current || request <= requests.applied) return;
       requests.applied = request;
       setLibraryError('');
@@ -288,7 +289,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       }
       throw cause;
     }
-  }, [online, prefix, connection.revision, connection.retry, remoteProject, localLibrary]);
+  }, [online, readGallery, connection.revision, connection.retry, remoteProject, localLibrary]);
   useEffect(() => {
     void refresh().catch(() => {});
     return () => { galleryRequests.current = { sent: 0, applied: 0 }; };
@@ -420,6 +421,17 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     if (existing) revealBrowser(existing.id);
     else addBrowser(document && { kind: 'document', document });
   }, [browserTabs, addBrowser, revealBrowser]);
+  const latestBrowserDocument = useCallback(async (document: BrowserDocument) => {
+    const preview = /^\/api\/projects\/([\da-f-]+)\/assets\/([\da-f-]+)\/versions\/[\da-f-]+\/html-preview$/i.exec(document.previewUrl);
+    if (!preview || preview[1] !== project.id) return;
+    if (!online) throw new Error('工程主机未连接，无法检查素材的最新版本。');
+    const { assets } = await readGallery();
+    const asset = assets.find(item => item.id === preview[2]);
+    if (!asset) throw new Error('这份素材已不在当前资产库中。');
+    const latest = asset.latest;
+    if (latest.mime !== 'text/html') throw new Error('这份素材的最新版本不是 HTML 文件。');
+    return { filename: latest.filename, previewUrl: `/api${prefix}/assets/${asset.id}/versions/${latest.id}/html-preview` };
+  }, [online, prefix, project.id, readGallery]);
   const openBrowserLink = useCallback((url: string, sourceId: string) => addBrowser({ kind: 'url', url }, undefined, sourceId), [addBrowser]);
   const updateBrowser = useCallback((id: string, state: BrowserState) => {
     setPanes(current => ({ ...current, browsers: current.browsers.map(tab => tab.id === id ? { ...tab, target: state.target, title: state.title } : tab) }));
@@ -1020,7 +1032,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     {browserTabs.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}
       hidden={!visibleTab(tab.id)} aria-label="浏览器页">
       <AnnotatedHtmlBrowser projectId={project.id} attachNote={note => attachNote(note)} tab={tab} visible={visibleTab(tab.id)} focused={panes[panes.focus].active === tab.id}
-        onActivate={activate} work={browserAgent.workByTab.get(tab.id)} onChange={updateBrowser} onOpen={openBrowserLink} onAttach={readOnly ? undefined : attachBrowserFiles} />
+        onActivate={activate} work={browserAgent.workByTab.get(tab.id)} onChange={updateBrowser} onOpen={openBrowserLink} latestDocument={latestBrowserDocument}
+        onAttach={readOnly ? undefined : attachBrowserFiles} />
     </section>)}
     {terminalBridge && panes.terminals.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}
       hidden={!visibleTab(tab.id)} aria-label="工程终端">
