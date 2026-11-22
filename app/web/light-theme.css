@@ -35,9 +35,6 @@
     --field-fill: inherit;
     --field-border: inherit;
   }
-  .composer-menu[data-agent-picker] {
-    background: var(--panel); border-color: var(--line); box-shadow: 0 8px 24px #00000014;
-  }
 
   :is(.workspace h2, .workspace h3, .asset-card-title strong, .library-crumb, .inspector-heading,
     .preview-identity strong, .version-label b, .directory-scope, .tool-menu,

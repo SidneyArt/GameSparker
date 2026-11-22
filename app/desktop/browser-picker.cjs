@@ -5,12 +5,12 @@ function pickElement() {
     const control = new AbortController();
     const root = document.createElement('div');
     root.setAttribute('aria-hidden', 'true');
-    root.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:hidden;display:none';
+    root.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:hidden';
     const overlay = root.attachShadow({ mode: 'closed' });
     const outline = document.createElement('div');
-    outline.style.cssText = 'position:absolute;box-sizing:border-box;outline:2px solid #79adff;background:#79adff26';
+    outline.style.cssText = 'position:absolute;visibility:hidden;box-sizing:border-box;outline:2px solid #79adff;background:#79adff26';
     const badge = document.createElement('div');
-    badge.style.cssText = 'position:absolute;display:flex;align-items:center;gap:8px;box-sizing:border-box;width:max-content;max-width:calc(100vw - 12px);padding:4px 7px;border-radius:5px;background:#20242c;color:#eaf0fb;box-shadow:0 2px 8px #0006;font:11px/16px ui-monospace,Consolas,monospace;white-space:nowrap';
+    badge.style.cssText = 'position:absolute;visibility:hidden;display:flex;align-items:center;gap:8px;box-sizing:border-box;width:max-content;max-width:calc(100vw - 12px);padding:4px 7px;border-radius:5px;background:#20242c;color:#eaf0fb;box-shadow:0 2px 8px #0006;font:11px/16px ui-monospace,Consolas,monospace;white-space:nowrap';
     const selector = document.createElement('span');
     selector.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;color:#e5c582';
     const tag = document.createElement('span');
@@ -20,7 +20,13 @@ function pickElement() {
     const dimensions = document.createElement('span');
     dimensions.style.cssText = 'flex:none;color:#c1c9d6';
     badge.append(selector, dimensions);
-    overlay.append(outline, badge);
+    const hint = document.createElement('div');
+    hint.style.cssText = 'position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:5px 9px;border:1px solid #454b56;border-radius:7px;background:#20242c;color:#eaf0fb;box-shadow:0 3px 12px #0006;font:12px/17px system-ui,sans-serif;white-space:nowrap';
+    const shortcut = document.createElement('span');
+    shortcut.style.color = '#b4bfce';
+    shortcut.textContent = 'Esc 取消';
+    hint.append('选取网页元素', shortcut);
+    overlay.append(outline, badge, hint);
     document.documentElement.append(root);
     const listen = { capture: true, signal: control.signal };
     let pointer, frame = 0;
@@ -35,12 +41,17 @@ function pickElement() {
     const timer = setTimeout(() => finish(null), 120_000);
     globalThis.gameSparkerCancelPick = () => finish(null);
     const at = event => document.elementFromPoint(event.clientX, event.clientY);
+    function showHover(visible) {
+      const visibility = visible ? 'visible' : 'hidden';
+      outline.style.visibility = visibility;
+      badge.style.visibility = visibility;
+    }
     function refreshHover() {
       frame = 0;
       const match = pointer && at(pointer);
-      if (!match) { root.style.display = 'none'; return; }
+      if (!match) { showHover(false); return; }
       const box = match.getBoundingClientRect();
-      root.style.display = 'block';
+      showHover(true);
       Object.assign(outline.style, { left: box.left + 'px', top: box.top + 'px', width: box.width + 'px', height: box.height + 'px' });
       tag.textContent = match.localName;
       const id = match.id ? '#' + CSS.escape(match.id.slice(0, 64)) : '';
@@ -66,7 +77,7 @@ function pickElement() {
     window.addEventListener('pointerout', event => {
       if (event.relatedTarget) return;
       pointer = undefined;
-      root.style.display = 'none';
+      showHover(false);
     }, listen);
     window.addEventListener('scroll', scheduleHover, listen);
     window.addEventListener('resize', scheduleHover, listen);

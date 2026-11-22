@@ -5,8 +5,8 @@ import { AnnotationButton, VisualNoteList, annotatedFile, frozen, viewCanvas, ty
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { describeError } from './api.ts';
 import type { BrowserWork } from './agent-browser.ts';
-import { BrowserViewportMenu } from './browser-viewport-menu.tsx';
-import { viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
+import { BrowserViewportMenu, saveCustomViewport } from './browser-viewport-menu.tsx';
+import { swapViewportSize, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
 import { desktop } from './desktop.ts';
 import type { BrowserAction, BrowserCapture, BrowserSize, BrowserState, BrowserTarget } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
@@ -37,7 +37,7 @@ function parseAddress(value: string) {
 const browserError = (cause: unknown) => describeError(cause).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
 
 const afterLayout = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-const overlays = 'dialog[open], .visual-pane-layer, [popover]:popover-open, .modal-backdrop, .workspace-backdrop[data-visible="true"]';
+const overlays = '#startup, dialog[open], .visual-pane-layer, [popover]:popover-open, .modal-backdrop, .workspace-backdrop[data-visible="true"], .browser-floats';
 
 function browserSurface(element: HTMLDivElement | null, device?: BrowserSize) {
   const rect = element?.getBoundingClientRect();
@@ -141,11 +141,19 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   const [reload, setReload] = useState(0);
   const [preset, setPreset] = useState<BrowserViewport>();
   const device = preset?.size;
+  const rotateLabel = device && device.width > device.height ? '切换为竖屏' : '切换为横屏';
+  function rotateViewport() {
+    if (!preset) return;
+    const size = swapViewportSize(preset.size);
+    if (preset.custom) saveCustomViewport(size);
+    setPreset({ ...preset, size, screen: preset.screen && swapViewportSize(preset.screen) });
+  }
   const [capture, setCapture] = useState<BrowserCapture>();
   const [annotation, setAnnotation] = useState(false);
   const [picking, setPicking] = useState<'element' | 'screenshot'>();
   const [comment, setComment] = useState('');
   const [notice, setNotice] = useState('');
+  const [copyConfirmation, setCopyConfirmation] = useState<{ capture: BrowserCapture }>();
   const [error, setError] = useState('');
   const pickVersion = useRef(0);
   const lastWork = useRef<string>(undefined);
@@ -154,6 +162,17 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   const html = target?.kind === 'document' ? target.document : undefined;
   const url = target?.kind === 'url' ? target.url : undefined;
   const paneLabel = html?.filename ?? state.title ?? url;
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 2600);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+  useEffect(() => {
+    if (!copyConfirmation) return;
+    const timer = window.setTimeout(() => setCopyConfirmation(undefined), 2200);
+    return () => window.clearTimeout(timer);
+  }, [copyConfirmation]);
 
   useEffect(() => {
     if (!bridge) return;
@@ -257,7 +276,9 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
     if (!bridge || !capture) return;
     setError(''); setNotice('');
     try {
-      if (await bridge.export(id, mode, capture.png)) setNotice(mode === 'copy' ? '已复制截图' : '已保存截图');
+      if (!await bridge.export(id, mode, capture.png)) return;
+      if (mode === 'copy') setCopyConfirmation({ capture });
+      else setNotice('已保存截图');
     } catch (cause) { setError(browserError(cause)); }
   }
 
@@ -330,32 +351,39 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
     {preset && <div className="browser-device-size">
       <span>{preset.name}</span><span>视口 {viewportLabel(preset)} CSS px</span>
       {preset.screen && <span>屏幕 {preset.screen.width}×{preset.screen.height} px</span>}
+      <button type="button" className="browser-rotate-viewport" aria-label={rotateLabel} title={rotateLabel}
+        disabled={preset.size.width === preset.size.height} onClick={rotateViewport}><Icon name="rotateViewport" /></button>
       <button type="button" onClick={() => setPreset(undefined)}>自适应</button>
     </div>}
-    {error && <p className="browser-feedback error" role="alert">{error}</p>}
-    {notice && <p className="browser-feedback" role="status">{notice}</p>}
-    {picking && <div className="browser-feedback browser-picking" role="status"><span>点击网页中的元素</span>
-      <button type="button" onClick={() => void take(picking)}>取消选择</button></div>}
-    {capture && <section className="browser-capture" aria-label={annotation ? '网页元素批注' : '网页截图预览'}>
-      <img src={capture.png} alt="网页截图" />
-      <div className="browser-capture-fields">
-        <strong className="truncate" title={capture.element?.selector ?? capture.title}>{capture.element?.selector ?? (capture.title || '网页截图')}</strong>
-        {annotation && <textarea aria-label="网页批注" placeholder="添加批注…" value={comment} maxLength={2000} onChange={event => setComment(event.currentTarget.value)} />}
-        <div className="row">
-          <button type="button" onClick={() => void exportImage('copy')}><Icon name="copy" />复制图片</button>
-          <button type="button" onClick={() => void exportImage('save')}><Icon name="download" />保存 PNG</button>
-          <AnnotationButton actions={annotationActions} initialText={comment} capture={async () => {
-            const img = new Image();
-            img.src = capture.png; await img.decode();
-            const canvas = viewCanvas(img.naturalWidth, img.naturalHeight);
-            canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
-            return frozen(canvas, [capture.title, capture.url, capture.element?.selector].filter(Boolean).join(' · '));
-          }} submitFile={annotationActions ? undefined : sendMarked} />
-          {onAttach && <button type="button" className="primary" onClick={() => void attach()}><Icon name="chat" />添加到会话</button>}
+    {(error || notice || capture) && <div className="browser-floats">
+      {error && <div className="browser-feedback error" role="alert"><span>{error}</span>
+        <button type="button" className="plain-icon" title="关闭提示" aria-label="关闭提示" onClick={() => setError('')}><Icon name="close" /></button>
+      </div>}
+      {notice && <p className="browser-feedback" role="status">{notice}</p>}
+      {capture && <section className="browser-capture" aria-label={annotation ? '网页元素批注' : '网页截图预览'}>
+        <img src={capture.png} alt="网页截图" />
+        <div className="browser-capture-fields">
+          <strong className="truncate" title={capture.element?.selector ?? capture.title}>{capture.element?.selector ?? (capture.title || '网页截图')}</strong>
+          {annotation && <textarea aria-label="网页批注" placeholder="添加批注…" value={comment} maxLength={2000} onChange={event => setComment(event.currentTarget.value)} />}
+          <div className="row">
+            <div className="browser-copy-action">
+              <button type="button" onClick={() => void exportImage('copy')}><Icon name="copy" />复制图片</button>
+              {copyConfirmation?.capture === capture && <span className="browser-copy-confirmation" role="status">已复制</span>}
+            </div>
+            <button type="button" onClick={() => void exportImage('save')}><Icon name="download" />保存 PNG</button>
+            <AnnotationButton actions={annotationActions} initialText={comment} capture={async () => {
+              const img = new Image();
+              img.src = capture.png; await img.decode();
+              const canvas = viewCanvas(img.naturalWidth, img.naturalHeight);
+              canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+              return frozen(canvas, [capture.title, capture.url, capture.element?.selector].filter(Boolean).join(' · '));
+            }} submitFile={annotationActions ? undefined : sendMarked} />
+            {onAttach && <button type="button" className="primary" onClick={() => void attach()}><Icon name="chat" />添加到会话</button>}
+          </div>
         </div>
-      </div>
-      <button type="button" className="plain-icon" title="关闭截图预览" aria-label="关闭截图预览" onClick={() => setCapture(undefined)}><Icon name="close" /></button>
-    </section>}
+        <button type="button" className="plain-icon" title="关闭截图预览" aria-label="关闭截图预览" onClick={() => setCapture(undefined)}><Icon name="close" /></button>
+      </section>}
+    </div>}
     <div className="browser-viewport" ref={viewport.container} data-device={Boolean(device) || undefined}>
       {(bridge && target && !state.error) || (!bridge && html) ? <div ref={viewport.surface} className="browser-surface" style={device ?
         { width: device.width * viewport.fit, height: device.height * viewport.fit } : undefined}>

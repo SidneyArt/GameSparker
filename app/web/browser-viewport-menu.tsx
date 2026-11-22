@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { defaultDeviceNames, deviceGroups, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
+import { defaultDeviceNames, deviceGroups, swapViewportSize, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
 import type { BrowserSize } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 
@@ -36,15 +36,18 @@ function savePreferences(preferences: ViewportPreferences) {
   try { localStorage.setItem(storageKey, JSON.stringify(preferences)); } catch {}
 }
 
+export function saveCustomViewport(size: BrowserSize) {
+  savePreferences({ ...readPreferences(), custom: size });
+}
+
 export function BrowserViewportMenu({ current, onChange }: { current?: BrowserViewport; onChange(next?: BrowserViewport): void }) {
-  return <ToolPopover label="" title={current ? '视口尺寸 · ' + current.name : '视口尺寸'} icon="fullscreen" chevron selected={Boolean(current)} menuWidth={368}>
+  return <ToolPopover label="" title="设备尺寸" tooltip="设备尺寸" icon="fullscreen" chevron selected={Boolean(current)} menuWidth={368}>
     {(close, open) => open && <BrowserViewportOptions current={current} onChange={next => { close(); onChange(next); }} />}
   </ToolPopover>;
 }
 
 function BrowserViewportOptions({ current, onChange }: { current?: BrowserViewport; onChange(next?: BrowserViewport): void }) {
   const [preferences, setPreferences] = useState(readPreferences);
-  const [editing, setEditing] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const [query, setQuery] = useState('');
   const widthInput = useRef<HTMLInputElement>(null);
@@ -61,35 +64,31 @@ function BrowserViewportOptions({ current, onChange }: { current?: BrowserViewpo
     savePreferences(next);
   }
 
+  function selectCustom(swap = false) {
+    const width = widthInput.current?.valueAsNumber;
+    const height = heightInput.current?.valueAsNumber;
+    if (!validDimension(width) || !validDimension(height)) {
+      setInvalid(true);
+      (validDimension(width) ? heightInput : widthInput).current?.focus();
+      return;
+    }
+    const size = swap ? swapViewportSize({ width, height }) : { width, height };
+    saveCustomViewport(size);
+    onChange({ name: '自定义尺寸', size, custom: true });
+  }
+
   return <>
     <button type="button" aria-pressed={!current} onClick={() => onChange()}><Icon name="fullscreen" />自适应</button>
-    <button type="button" aria-pressed={Boolean(current?.custom)} aria-expanded={editing} onClick={() => {
-      setEditing(!editing);
-      setInvalid(false);
-    }}>
-      <Icon name="ruler" />自定义尺寸<small>{(current?.custom || custom) && `${initialSize.width}×${initialSize.height} `}CSS px</small>
-      <Icon name="down" className="browser-device-chevron" />
-    </button>
-    {editing && <form className="browser-custom-size" noValidate onInput={() => setInvalid(false)} onSubmit={event => {
-      event.preventDefault();
-      const width = widthInput.current!.valueAsNumber;
-      const height = heightInput.current!.valueAsNumber;
-      if (!validDimension(width) || !validDimension(height)) {
-        setInvalid(true);
-        (validDimension(width) ? heightInput : widthInput).current?.focus();
-        return;
-      }
-      const size = { width, height };
-      update({ ...preferences, custom: size });
-      onChange({ name: '自定义尺寸', size, custom: true });
-    }}>
+    <form className="browser-custom-size" noValidate onInput={() => setInvalid(false)} onSubmit={event => { event.preventDefault(); selectCustom(); }}>
+      <button type="submit" className="browser-custom-select" aria-pressed={Boolean(current?.custom)}><Icon name="ruler" />自定义尺寸</button>
       <div className="browser-custom-fields">
-        <label>宽度<input ref={widthInput} type="number" min={minDimension} max={maxDimension} step={1} required autoFocus defaultValue={initialSize.width} /></label>
-        <label>高度<input ref={heightInput} type="number" min={minDimension} max={maxDimension} step={1} required defaultValue={initialSize.height} /></label>
-        <button type="submit">应用</button>
+        <input ref={widthInput} type="number" aria-label="宽度" title="宽度 (CSS px)" min={minDimension} max={maxDimension} step={1} required defaultValue={initialSize.width} />
+        <span aria-hidden="true">×</span>
+        <input ref={heightInput} type="number" aria-label="高度" title="高度 (CSS px)" min={minDimension} max={maxDimension} step={1} required defaultValue={initialSize.height} />
+        <button type="button" className="plain-icon" aria-label="交换宽高" title="交换宽高并应用" onClick={() => selectCustom(true)}><Icon name="rotateViewport" /></button>
       </div>
       {invalid && <small role="alert">宽度和高度须为 {minDimension}–{maxDimension} 的整数。</small>}
-    </form>}
+    </form>
     <div className="browser-device-filter">
       <Icon name="search" />
       <input type="search" aria-label="查找机型" placeholder="查找机型" autoComplete="off" value={query} onChange={event => setQuery(event.currentTarget.value)} />
