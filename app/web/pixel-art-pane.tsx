@@ -217,32 +217,32 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
     {image ? <>
       <div className="pixel-art-controls">
         <div className="pixel-art-block">
-          <div className="pixel-art-block-heading">
-            <span>像素块大小</span>
-            <span className="pixel-art-block-value">
-              <input type="number" inputMode="numeric" aria-label="像素块大小（像素）" min={image.minBlock} max={image.maxBlock} step={1}
-                value={pixelSizeDraft ?? pixelSize} disabled={sizeDisabled} onChange={event => {
-                  const input = event.currentTarget;
-                  setPixelSizeDraft(input.value);
-                  if (input.validity.valid && Number.isInteger(input.valueAsNumber)) setPixelSize(input.valueAsNumber);
-                }} onBlur={event => commitPixelSize(event.currentTarget.valueAsNumber)} onKeyDown={event => {
-                  if (event.key !== 'Enter') return;
-                  event.preventDefault();
-                  commitPixelSize(event.currentTarget.valueAsNumber);
-                }} />
-              <span aria-hidden="true">px</span>
-            </span>
-          </div>
+          <span>像素块大小</span>
           <input type="range" aria-label="像素块大小" min={image.minBlock} max={image.maxBlock} value={pixelSize} disabled={sizeDisabled}
             onChange={event => { setPixelSizeDraft(undefined); setPixelSize(event.currentTarget.valueAsNumber); }} />
+          <span className="pixel-art-block-value">
+            <input type="number" inputMode="numeric" aria-label="像素块大小（像素）" min={image.minBlock} max={image.maxBlock} step={1}
+              value={pixelSizeDraft ?? pixelSize} disabled={sizeDisabled} onChange={event => {
+                const input = event.currentTarget;
+                setPixelSizeDraft(input.value);
+                if (input.validity.valid && Number.isInteger(input.valueAsNumber)) setPixelSize(input.valueAsNumber);
+              }} onBlur={event => commitPixelSize(event.currentTarget.valueAsNumber)} onKeyDown={event => {
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                commitPixelSize(event.currentTarget.valueAsNumber);
+              }} />
+            <span aria-hidden="true">px</span>
+          </span>
         </div>
-        <label>色板 <select value={palette} disabled={Boolean(saving)} onChange={event =>
-          setPalette(event.target.value === 'original' ? 'original' : Number(event.target.value) as PixelArtPalette)}>
-          {paletteSizes.map(count => <option key={count} value={count}>自动 · {count} 色</option>)}
-          <option value="original">保留颜色</option>
-        </select></label>
-        <label className="pixel-art-dither"><input type="checkbox" checked={dither} disabled={Boolean(saving) || palette === 'original'}
-          onChange={event => setDither(event.target.checked)} />抖动</label>
+        <div className="pixel-art-color-options">
+          <label className="pixel-art-palette">色板<select aria-label="色板" value={palette} disabled={Boolean(saving)} onChange={event =>
+            setPalette(event.target.value === 'original' ? 'original' : Number(event.target.value) as PixelArtPalette)}>
+            {paletteSizes.map(count => <option key={count} value={count}>自动 · {count} 色</option>)}
+            <option value="original">保留颜色</option>
+          </select></label>
+          <label className="pixel-art-dither"><input type="checkbox" checked={dither} disabled={Boolean(saving) || palette === 'original'}
+            onChange={event => setDither(event.target.checked)} />抖动</label>
+        </div>
         <div className="pixel-art-modes" role="group" aria-label="对比模式">
           <button type="button" aria-pressed={compareMode === 'split'} onClick={() => setCompareMode('split')}>并排</button>
           <button type="button" aria-pressed={compareMode === 'wipe'} onClick={() => setCompareMode('wipe')}>滑动对比</button>
