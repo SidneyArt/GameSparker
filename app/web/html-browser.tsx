@@ -5,7 +5,7 @@ import { annotationPrompt } from '../shared/visual-annotations.ts';
 import { AnnotationButton, VisualNoteList, annotatedFile, frozen, viewCanvas, type AnnotationActions } from './visual-annotation.tsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { BrowserDisplayCutout, BrowserSurface } from '../shared/browser-control.ts';
+import type { BrowserSurface } from '../shared/browser-control.ts';
 import { describeError } from './api.ts';
 import type { BrowserWork } from './agent-browser.ts';
 import { BrowserViewportMenu, saveCustomViewport } from './browser-viewport-menu.tsx';
@@ -13,7 +13,7 @@ import { deviceFrameLayout, rotatedViewport, viewportLabel, type BrowserViewport
 import { desktop } from './desktop.ts';
 import type { BrowserAction, BrowserCapture, BrowserDocument, BrowserSize, BrowserState, BrowserTarget } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
-import '../desktop/browser-display-cutout.css';
+import '../desktop/browser-display-overlay.css';
 import './html-browser.css';
 
 export type { BrowserDocument } from './desktop.ts';
@@ -21,6 +21,7 @@ export interface BrowserTab { id: string; initial?: BrowserTarget; target?: Brow
 
 const bridge = desktop?.browser;
 const supportsDisplayCutout = !bridge || bridge.supportsDisplayCutout === true;
+const supportsFoldCrease = !bridge || bridge.supportsFoldCrease === true;
 const supportsRoundedScreen = !bridge || bridge.supportsRoundedPhoneScreen === true;
 const blank: BrowserState = { title: '', loading: false, back: false, forward: false };
 
@@ -45,7 +46,7 @@ const browserError = (cause: unknown) => describeError(cause).replace(/^Error in
 const afterLayout = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 const overlays = '#startup, dialog[open], .visual-pane-layer, [popover]:popover-open, .workspace-backdrop[data-visible="true"], .browser-floats';
 
-type BrowserSurfaceOptions = Pick<BrowserSurface, 'device' | 'cutout' | 'cornerRadius'>;
+type BrowserSurfaceOptions = Pick<BrowserSurface, 'device' | 'cutout' | 'crease' | 'cornerRadius'>;
 
 function browserSurface(element: HTMLDivElement | null, options: BrowserSurfaceOptions) {
   const rect = element?.getBoundingClientRect();
@@ -58,7 +59,7 @@ function browserSurface(element: HTMLDivElement | null, options: BrowserSurfaceO
   return { covered, layout: { bounds: { x: rect.left, y: rect.top, width: rect.width, height: rect.height }, ...options } };
 }
 
-function useBrowserSurface(id: string, visible: boolean, native: boolean, device?: BrowserSize, cutout?: BrowserDisplayCutout, cornerRadius?: number) {
+function useBrowserSurface(id: string, visible: boolean, native: boolean, { device, cutout, crease, cornerRadius }: BrowserSurfaceOptions) {
   const container = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const nativeOptions = useRef<BrowserSurfaceOptions>({});
@@ -80,9 +81,9 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
   }, [visible]);
 
   useLayoutEffect(() => {
-    nativeOptions.current = { device, cutout, cornerRadius };
+    nativeOptions.current = { device, cutout, crease, cornerRadius };
     scheduleNativeLayout.current?.();
-  }, [device, cutout, cornerRadius]);
+  }, [device, cutout, crease, cornerRadius]);
   useLayoutEffect(() => {
     const element = surface.current;
     const viewport = container.current;
@@ -139,7 +140,7 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
     };
   }, [id, visible, native]);
   async function show() {
-    const next = browserSurface(surface.current, { device, cutout, cornerRadius });
+    const next = browserSurface(surface.current, { device, cutout, crease, cornerRadius });
     if (!bridge || !visible || !native || !next || next.covered) throw new Error('请在当前网页操作。');
     await bridge.surface(id, next.layout);
   }
@@ -147,12 +148,14 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
 }
 
 export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onActivate, onAttach, latestDocument, annotationActions, notes,
-  showDeviceFrame, onDeviceFrameChange, showDisplayCutout, onDisplayCutoutChange }: {
+  showDeviceFrame, onDeviceFrameChange, showDisplayCutout, onDisplayCutoutChange, showFoldCrease, onFoldCreaseChange }: {
   tab: BrowserTab; visible: boolean; focused: boolean; work?: BrowserWork;
   showDeviceFrame: boolean;
   onDeviceFrameChange(show: boolean): void;
   showDisplayCutout: boolean;
   onDisplayCutoutChange(show: boolean): void;
+  showFoldCrease: boolean;
+  onFoldCreaseChange(show: boolean): void;
   onChange(id: string, state: BrowserState): void;
   onOpen(url: string, sourceId: string): void;
   onActivate(id: string): void;
@@ -193,15 +196,17 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   const deviceFrame = useMemo(() => preset && !monitorFullscreen ? deviceFrameLayout(preset) : undefined, [preset, monitorFullscreen]);
   const frame = showDeviceFrame ? deviceFrame : undefined;
   const cutout = showDisplayCutout && supportsDisplayCutout ? deviceFrame?.cutout : undefined;
+  const crease = showFoldCrease && supportsFoldCrease ? deviceFrame?.crease : undefined;
   const bezelCamera = showDisplayCutout ? frame?.bezelCamera : undefined;
   const cornerRadius = supportsRoundedScreen ? frame?.screenRadius : undefined;
-  const viewport = useBrowserSurface(id, visible, native && Boolean(target) && !state.error, device, cutout, cornerRadius);
+  const viewport = useBrowserSurface(id, visible, native && Boolean(target) && !state.error, { device, cutout, crease, cornerRadius });
   const previewSize = frame?.size ?? device;
   const fit = previewSize && viewport.space ? Math.min(1, viewport.space.width / previewSize.width, viewport.space.height / previewSize.height) : 1;
   const frameStyle = frame && {
     padding: frame.insets.map(size => `${size * fit}px`).join(' '),
     '--device-rim': `${frame.rim * fit}px`,
     '--device-body-radius': `${(supportsRoundedScreen ? frame.bodyRadius : Math.min(...frame.insets) * 2.6) * fit}px`,
+    '--device-hinge-width': frame.hinge && `${frame.hinge.width * fit}px`,
   } as CSSProperties;
   const cutoutGeometry = cutout?.geometry;
   const html = target?.kind === 'document' ? target.document : undefined;
@@ -432,7 +437,8 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
           <Icon name="semantic" /><span>Agent</span></span>}
         <BrowserViewportMenu current={preset} onChange={selectViewport} showDeviceFrame={showDeviceFrame} onDeviceFrameChange={onDeviceFrameChange}
           supportsCameraPreview={supportsDisplayCutout || Boolean(deviceFrame?.bezelCamera)}
-          showDisplayCutout={showDisplayCutout} onDisplayCutoutChange={onDisplayCutoutChange} />
+          showDisplayCutout={showDisplayCutout} onDisplayCutoutChange={onDisplayCutoutChange}
+          supportsFoldCrease={supportsFoldCrease} showFoldCrease={showFoldCrease} onFoldCreaseChange={onFoldCreaseChange} />
         {bridge && <>
           <button type="button" className="plain-icon" aria-label={uiText("开发者工具")} title={uiText("开发者工具")} disabled={!canUsePage} onClick={() => action('devtools')}><Icon name="wrench" /></button>
           <button type="button" className="plain-icon" aria-label={uiText("选择网页元素")} title={uiText("选择网页元素并批注")} disabled={!canUsePage}
@@ -493,7 +499,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
     </div>}
     <div className="browser-viewport" ref={viewport.container} data-device={Boolean(device) || undefined}>
       {(bridge && target && !state.error) || (!bridge && html) ? <div className="browser-preview-frame"
-        data-device-frame={Boolean(frame) || undefined} data-device-finish={frame?.finish} style={frameStyle}>
+        data-device-frame={Boolean(frame) || undefined} data-device-finish={frame?.finish} data-device-hinge={frame?.hinge?.edge} style={frameStyle}>
         {frame?.buttons?.map(({ edge, position, length, flush }) => <span key={edge + position} className="browser-device-key" aria-hidden="true"
           data-edge={edge} data-flush={flush} style={{ '--key-position': `${position * 100}%`, '--key-length': `${length * 100}%` } as CSSProperties} />)}
         {bezelCamera && <span className="browser-bezel-camera" aria-hidden="true" data-edge={bezelCamera.edge} style={{
@@ -505,8 +511,8 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
         } : undefined}>
           {!bridge && html && <iframe key={html.previewUrl + ':' + reload} title={uiText('试玩与预览 · ') + html.filename} src={html.previewUrl}
             sandbox="allow-scripts" referrerPolicy="no-referrer" style={device ? { width: device.width, height: device.height, transform: `scale(${fit})` } : undefined} />}
+          {!bridge && crease && <div className="browser-display-crease" aria-hidden="true" data-axis={crease.axis} data-soft={crease.soft} />}
           {!bridge && device && cutout && <div className="browser-display-cutout" aria-hidden="true" data-shape={cutout.shape} data-edge={cutout.edge}
-            data-under-display={cutout.underDisplay}
             style={{ ...device, transform: `scale(${fit})`, '--cutout-position': `${cutout.position * 100}%`,
               ...(cutoutGeometry && { '--cutout-width': `${cutoutGeometry.width}px`, '--cutout-height': `${cutoutGeometry.height}px`,
                 '--cutout-inset': `${cutoutGeometry.inset}px` }),

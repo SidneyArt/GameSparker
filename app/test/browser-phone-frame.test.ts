@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultPhoneFrame, deviceFrameLayout, deviceGroups, rotatedViewport } from '../web/browser-viewport-presets.ts';
+import { defaultDeviceNames, defaultPhoneFrame, deviceFrameLayout, deviceGroups, rotatedViewport } from '../web/browser-viewport-presets.ts';
 
 const presets = deviceGroups.flatMap(group => group.devices);
 function preset(name: string) {
@@ -13,7 +13,7 @@ test('phone frames preserve the device viewport and use their own corner and cam
   for (const [name, cutout] of [
     ['iPhone 14', 'notch'], ['iPhone 17e', 'notch'], ['iPhone 14 Pro', 'island'], ['iPhone 15', 'island'],
     ['iPhone 18 Pro', 'compact-island'], ['Galaxy S26', 'punch-hole'], ['Galaxy A07s', 'waterdrop'],
-    ['华为 Mate 90 Pro', 'triple-hole'], ['iPhone Duo（展开）', 'punch-hole'],
+    ['华为 Mate 90 Pro', 'triple-hole'], ['iPhone Duo（折叠）', 'punch-hole'],
   ] as const) {
     const device = preset(name);
     const frame = deviceFrameLayout(device)!;
@@ -82,15 +82,35 @@ test('iPad front cameras sit in the long bezel and turn with their frames', () =
   }
 });
 
-test('the unfolded iPhone Duo gets a right-of-centre under-display camera', () => {
-  const duo = preset('iPhone Duo（展开）');
-  const camera = deviceFrameLayout(duo)?.cutout;
-  assert(camera?.underDisplay);
-  assert.equal(camera.edge, 'top');
-  assert.equal(camera.position, .715);
-  assert(camera.geometry && camera.geometry.inset > 0);
-  assert.deepEqual(deviceFrameLayout(rotatedViewport(duo))?.cutout, { ...camera, edge: 'left' });
-  const cover = deviceFrameLayout(preset('iPhone Duo（外屏）'))?.cutout;
-  assert.equal(cover?.shape, 'island');
-  assert.equal(cover?.underDisplay, undefined);
+test('the iPhone Duo hides its inner camera and has a separate folded frame with an outer camera and hinge', () => {
+  const unfolded = preset('iPhone Duo（展开）');
+  assert.equal(deviceFrameLayout(unfolded)?.cutout, undefined);
+  assert.equal(deviceFrameLayout(rotatedViewport(unfolded))?.cutout, undefined);
+  assert.deepEqual(deviceFrameLayout(unfolded)?.crease, { axis: 'vertical', soft: true });
+
+  const folded = preset('iPhone Duo（折叠）');
+  assert(defaultDeviceNames.has(folded.name));
+  assert.deepEqual(folded.size, { width: 466, height: 678 });
+  const frame = deviceFrameLayout(folded)!;
+  assert.equal(frame.crease, undefined);
+  assert.equal(frame.cutout?.shape, 'punch-hole');
+  assert.equal(frame.cutout?.edge, 'top');
+  assert.equal(frame.cutout?.position, .9);
+  assert.equal(frame.hinge?.edge, 'left');
+  assert(frame.insets[3] > frame.insets[1]);
+  const turned = deviceFrameLayout(rotatedViewport(folded))!;
+  assert.deepEqual(turned.cutout, { ...frame.cutout, edge: 'left' });
+  assert.deepEqual(turned.hinge, { ...frame.hinge, edge: 'bottom' });
+  assert.deepEqual(turned.size, { width: frame.size.height, height: frame.size.width });
+});
+
+test('creases follow the physical fold direction of each unfolded device when it rotates', () => {
+  for (const device of presets.filter(device => device.name.endsWith('（展开）'))) {
+    const clamshell = /Flip|razr/.test(device.name);
+    assert.equal(deviceFrameLayout(device)?.crease?.axis, clamshell ? 'horizontal' : 'vertical', device.name);
+    assert.equal(deviceFrameLayout(rotatedViewport(device))?.crease?.axis, clamshell ? 'vertical' : 'horizontal', device.name);
+  }
+  for (const device of presets.filter(device => !device.name.endsWith('（展开）'))) {
+    assert.equal(deviceFrameLayout(device)?.crease, undefined, device.name);
+  }
 });

@@ -6,13 +6,17 @@ export interface BrowserDisplayCutout {
   edge: 'top' | 'left';
   position: number;
   geometry?: BrowserSize & { inset: number };
-  underDisplay?: true;
+}
+export interface BrowserFoldCrease {
+  axis: 'vertical' | 'horizontal';
+  soft?: true;
 }
 export interface BrowserSurface {
   bounds: BrowserSize & { x: number; y: number };
   device?: BrowserSize;
   cornerRadius?: number;
   cutout?: BrowserDisplayCutout;
+  crease?: BrowserFoldCrease;
 }
 
 export type BrowserClickTarget = { ref: string } | { x: number; y: number };

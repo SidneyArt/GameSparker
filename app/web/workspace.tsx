@@ -89,6 +89,7 @@ const fitWidth = (value: number, min: number, max: number) => Math.max(min, Math
 const directoryRailWidth = 44;
 const deviceFrameKey = 'gamesparker-browser-phone-frame';
 const displayCutoutKey = 'gamesparker-browser-display-cutout';
+const foldCreaseKey = 'gamesparker-browser-fold-crease';
 const detailMinimum = 192;
 const semanticAccuracyKey = 'gamesparker-semantic-accuracy';
 const defaultSemanticAccuracy = 45;
@@ -130,6 +131,13 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   function changeDisplayCutout(show: boolean) {
     setShowDisplayCutout(show);
     try { localStorage.setItem(displayCutoutKey, show ? 'on' : 'off'); } catch {}
+  }
+  const [showFoldCrease, setShowFoldCrease] = useState(() => {
+    try { return localStorage.getItem(foldCreaseKey) !== 'off'; } catch { return true; }
+  });
+  function changeFoldCrease(show: boolean) {
+    setShowFoldCrease(show);
+    try { localStorage.setItem(foldCreaseKey, show ? 'on' : 'off'); } catch {}
   }
   const boardEditors = useRef(new Map<string, { flush(): Promise<void> }>());
   const lastGallery = useRef(empty);
@@ -1299,6 +1307,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       <AnnotatedHtmlBrowser projectId={project.id} attachNote={note => attachNote(note)} tab={tab} visible={visibleTab(tab.id)} focused={panes[panes.focus].active === tab.id}
         showDeviceFrame={showDeviceFrame} onDeviceFrameChange={changeDeviceFrame}
         showDisplayCutout={showDisplayCutout} onDisplayCutoutChange={changeDisplayCutout}
+        showFoldCrease={showFoldCrease} onFoldCreaseChange={changeFoldCrease}
         onActivate={activate} work={browserAgent.workByTab.get(tab.id)} onChange={updateBrowser} onOpen={openBrowserLink} latestDocument={latestBrowserDocument}
         onAttach={readOnly ? undefined : attachBrowserFiles} />
     </section>)}
