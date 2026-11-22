@@ -196,6 +196,60 @@ test('Blender exports editable scene pairs and FBX, imports project models and c
           assert(saved.fbx);
           assert.deepEqual(await saveSample(true), saved);
         });
+
+        await checks.test('confirmed model overwrites are scoped to the selected directory, filename and version', async () => {
+          const target = await createProject(db, files, actor, 'Model overwrite', 150 * 1024 ** 2);
+          const conversation = randomUUID();
+          const hostedRun = randomUUID(), localOverwriteRun = randomUUID();
+          await db.query("INSERT INTO conversations(id,project_id,login,runner) VALUES($1,$2,$3,'pi')", [conversation, target.id, actor]);
+          for (const id of [hostedRun, localOverwriteRun]) await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,blender_model)
+            VALUES($1,$2,'pi','succeeded','build','[]',$3)`, [id, conversation, candidate]);
+
+          const filename = 'Tower.GLB';
+          const folder = 'models/exports';
+          const create = (folder: string) => saveAsset(db, files, { projectId: target.id, actor, folder,
+            filename, bytes: first.glb, operationId: randomUUID(), createOnly: true });
+          const original = await create(folder);
+          const rootFile = await create('');
+          const approved = { ...original, filename, sha256: first.glbInfo.sha256 };
+          const save = (directory: string, overwrite?: typeof approved) => saveBlenderFiles(db, files, target.id, actor, hostedRun,
+            directory, 'tower', [['glb', next.glb]], false, overwrite);
+          await assert.rejects(save(folder), /同名/);
+          await assert.rejects(save('', approved), /已变更/);
+          await assert.rejects(save(folder, { ...approved, filename: 'tower.glb' }), /已变更/);
+          await assert.rejects(save(folder, { ...approved, sha256: next.glbInfo.sha256 }), /已变更/);
+          await assert.rejects(save(folder, { ...approved, versionId: rootFile.versionId }), /已变更/);
+          const updated = await save(folder, approved);
+          assert.equal(updated.glb?.assetId, original.assetId);
+          assert.notEqual(updated.glb?.versionId, original.versionId);
+          assert.deepEqual((await db.query(`SELECT v.id,v.ordinal,v.filename,v.base_id,v.sha256 FROM asset_versions v
+            WHERE v.asset_id=$1 ORDER BY ordinal`, [original.assetId])).rows, [
+            { id: original.versionId, ordinal: 1, filename, base_id: null, sha256: first.glbInfo.sha256 },
+            { id: updated.glb?.versionId, ordinal: 2, filename, base_id: original.versionId, sha256: next.glbInfo.sha256 },
+          ]);
+          assert.deepEqual(await files.read(first.glbInfo.sha256), first.glb);
+          assert.deepEqual(await files.read(next.glbInfo.sha256), next.glb);
+          assert.deepEqual(await save(folder, approved), updated);
+          assert.equal((await db.query('SELECT latest_id FROM assets WHERE id=$1', [rootFile.assetId])).rows[0].latest_id, rootFile.versionId);
+          await assert.rejects(saveBlenderFiles(db, files, target.id, actor, localOverwriteRun, folder, 'Tower',
+            [['glb', first.glb]], false, approved), /已变更/);
+
+          const sourceName = 'Tower.BLEND';
+          const source = await saveAsset(db, files, { projectId: target.id, actor, folder, filename: sourceName,
+            bytes: first.blend, operationId: randomUUID(), createOnly: true });
+          const savedSource = await saveBlenderFiles(db, files, target.id, actor, hostedRun, folder, 'Tower', [['blend', next.blend]], false,
+            { ...source, filename: sourceName, sha256: first.blendInfo.sha256 });
+          assert.equal(savedSource.blend?.assetId, source.assetId);
+          assert.notEqual(savedSource.blend?.versionId, source.versionId);
+
+          await db.query('UPDATE projects SET location=$2 WHERE id=$1', [target.id,
+            { host: { kind: 'local' }, directory, svnUrl: null }]);
+          const indexed = await saveAsset(db, files, { projectId: target.id, actor, folder: '', filename,
+            bytes: next.glb, operationId: randomUUID(), base: rootFile });
+          const saved = await saveBlenderFiles(db, files, target.id, actor, localOverwriteRun, '', 'Tower', [['glb', next.glb]], true,
+            { ...rootFile, filename, sha256: first.glbInfo.sha256 });
+          assert.deepEqual(saved.glb, { assetId: rootFile.assetId, versionId: indexed.versionId });
+        });
       } finally {
         await db.end();
         await admin.query('DROP SCHEMA ' + schema + ' CASCADE');

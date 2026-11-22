@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import { iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
-import type { AgentApproval, AgentPermissionMode, AgentProgress, AgentRun, BlenderFileFormat, BlenderSavedFiles, BlenderSaveIntent, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
+import type { AgentApproval, AgentPermissionMode, AgentProgress, AgentRun, BlenderFileFormat, BlenderSavedFiles, BlenderSaveIntent, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, Gallery, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
 import { AttachmentChip, encodeAttachment, isAttachmentImage, SentAttachment } from './agent-attachment.tsx';
 import type { DraftAttachment } from './agent-attachment.tsx';
@@ -18,6 +18,8 @@ import type { CandidatePreview } from './candidate-preview.tsx';
 import type { VisualNote } from '../shared/visual-annotations.ts';
 import { annotationFile, annotationPrompt, useCandidateAnnotations } from './annotation-bindings.tsx';
 import { BlenderInputPicker } from './blender-input-picker.tsx';
+import { BlenderSaveDialog } from './blender-save-dialog.tsx';
+import type { BlenderSaveDestination } from './blender-save-dialog.tsx';
 import type { Theme } from './desktop.ts';
 import { ComposerMenu } from './composer-menu.tsx';
 import { desktop } from './desktop.ts';
@@ -61,6 +63,8 @@ interface Props {
   onWorkspaceAction(action: WorkspaceAction): void;
   syncAssets?(): Promise<unknown>;
   folder: string;
+  gallery: Gallery;
+  readGallery(): Promise<Gallery>;
   suggestion?: ComposerSuggestion;
   attachmentRef?: Ref<ComposerAttachments>;
   onDropReferences(refs: Reference[], limits: ComposerReferenceLimits): void;
@@ -196,7 +200,7 @@ export function useAgentRuntime(project: Project, readOnly: boolean, trial: bool
   return { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop, retry: () => setAttempt(value => value + 1) };
 }
 
-export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, suggestion, attachmentRef, onDropReferences,
+export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, gallery, readGallery, suggestion, attachmentRef, onDropReferences,
   sessionId, conversation, createConversation, remember, onFork, refreshConversations, runtime, hidden, readOnly, trial, showCodexQuota, theme, saveModel }: Props) {
   const [runner, setRunner] = useState(conversation?.runner ?? defaultRunner);
   const [builtinModel, setBuiltinModel] = useState(conversation?.builtinModel ?? null);
@@ -220,7 +224,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const [imagePreview, setImagePreview] = useState<CandidatePreview>();
   const [modelRunId,setModelRunId] = useState<string>();
   const [pickingModel,setPickingModel] = useState(false);
-  const [modelSave, setModelSave] = useState<{ id: string; name: string; format: BlenderFileFormat }>();
+  const [modelSave, setModelSave] = useState<{ id: string; folder: string; format: BlenderFileFormat }>();
   const [candidateDraft, setCandidateDraft] = useState<CandidatePreview>();
   const messages = useRef<HTMLDivElement>(null);
   const messageRows = useRef<HTMLDivElement>(null);
@@ -661,24 +665,20 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     setImagePreview(candidateDraft?.runId === preview.runId ? candidateDraft : preview);
   }
   function chooseBlenderFile(run: AgentRun, format: BlenderFileFormat) {
-    if (run.blenderModel) setModelSave({ id: run.id, name: run.blenderModel.filename.replace(/\.glb$/i, ''), format });
+    if (run.blenderModel) setModelSave({ id: run.id, folder, format });
   }
 
-  async function saveBlender(run: AgentRun, basename: string, format: BlenderFileFormat) {
-    if (busy || !run.blenderModel || !basename.trim()) return;
-    setBusy(true); setError('');
-    try {
-      const saved = await saveModel({ runId: run.id, folder, basename: basename.trim(), format, sha256: run.blenderModel.sha256,
-        blendSha256: run.blenderModel.blendSha256 }, () => api<BlenderSavedFiles>(`${endpoint}/runs/${run.id}/blender-model/save`,
-        json('POST', { folder, basename: basename.trim(), format })));
-      const reference = saved[format];
-      if (!reference) throw new Error('未收到保存文件的确认。');
-      setRuns(rows => rows.map(item => item.id === run.id && item.blenderModel ? { ...item, blenderModel: { ...item.blenderModel, saved } } : item));
-      setModelSave(undefined);
-      if (format === 'blend') onWorkspaceAction({ type: 'refreshAssets' });
-      else onSaved(reference);
-    } catch (cause) { setError(describeError(cause)); }
-    finally { setBusy(false); }
+  async function saveBlender(run: AgentRun, destination: BlenderSaveDestination) {
+    if (!run.blenderModel) throw new Error('没有可用的建模候选。');
+    const saved = await saveModel({ ...destination, runId: run.id, sha256: run.blenderModel.sha256,
+      blendSha256: run.blenderModel.blendSha256 }, () => api<BlenderSavedFiles>(`${endpoint}/runs/${run.id}/blender-model/save`,
+      json('POST', destination)));
+    const reference = saved[destination.format];
+    if (!reference) throw new Error('未收到保存文件的确认。');
+    setRuns(rows => rows.map(item => item.id === run.id && item.blenderModel ? { ...item, blenderModel: { ...item.blenderModel, saved } } : item));
+    setModelSave(undefined);
+    if (destination.format === 'blend') onWorkspaceAction({ type: 'refreshAssets' });
+    else onSaved(reference);
   }
   function editPrompt(run: AgentRun) {
     cancelRunJump();
@@ -849,23 +849,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
               })}
               {run.blenderModel.saved?.blend && <small>Blender 原工程已保存</small>}
             </div>}
-            {modelSave?.id === run.id && <form className="agent-model-save" onSubmit={event => {
-              event.preventDefault(); void saveBlender(run, modelSave.name, modelSave.format);
-            }}>
-              <label className="field">文件名<input autoFocus value={modelSave.name} maxLength={96} disabled={busy}
-                onChange={event => setModelSave({ ...modelSave, name: event.target.value })} /></label>
-              {modelSave.format !== 'blend' && <label className="field">模型格式
-                <select disabled={busy} value={modelSave.format} onChange={event =>
-                  setModelSave({ ...modelSave, format: event.target.value === 'fbx' ? 'fbx' : 'glb' })}>
-                  {!run.blenderModel.saved?.glb && <option value="glb">GLB</option>}
-                  {!run.blenderModel.saved?.fbx && <option value="fbx">FBX</option>}
-                </select>
-              </label>}
-              <small>{[folder, modelSave.name.trim() + '.' + modelSave.format].filter(Boolean).join('/')}</small>
-              <div className="row"><button disabled={busy || !modelSave.name.trim()}>{busy ? '正在保存…' : '保存'}</button>
-                <button type="button" disabled={busy} onClick={() => setModelSave(undefined)}>取消</button>
-              </div>
-            </form>}
+            {modelSave?.id === run.id && <BlenderSaveDialog filename={run.blenderModel.filename} initialFolder={modelSave.folder}
+              initialFormat={modelSave.format} formats={modelSave.format === 'blend' ? ['blend']
+                : (['glb', 'fbx'] as const).filter(format => !run.blenderModel?.saved?.[format])}
+              gallery={gallery} readGallery={readGallery} save={destination => saveBlender(run, destination)} close={() => setModelSave(undefined)} />}
           </section>}
           {run.candidate && <div className="candidate">
             <div className="agent-candidate-heading"><strong>候选图</strong>

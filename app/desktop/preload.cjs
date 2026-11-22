@@ -145,6 +145,7 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
   },
   projectDirectories: {
     supportsWhiteboards: true,
+    supportsModelOverwrite: true,
     choose: () => navigator.userActivation.isActive ? projectDirectory('choose') : Promise.resolve(null),
     browse: (host, directory) => chooseProjectDirectory('browse', host, directory),
     prepare: input => input?.host?.kind === 'local'

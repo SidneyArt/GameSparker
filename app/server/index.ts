@@ -910,9 +910,11 @@ app.post(runPath + '/blender-model/prepare-fbx', { bodyLimit: Math.ceil(blenderF
 app.post(runPath + '/blender-model/save', async request => {
   const workspace = await project(request, 'owner');
   const run = await getRun(db, workspace.id, request.login, idParam(request, 'runId'));
-  const { folder, basename, localWritten, format } = z.object({ folder: folderPath, basename: z.string().min(1).max(120).optional(),
-    localWritten: z.boolean().optional(), format: z.enum(blenderFileFormats).optional() }).parse(request.body);
-  return agents.saveBlender(run, workspace, request.login, folder, basename, localWritten, format);
+  const { folder, basename, localWritten, format, overwrite } = z.object({ folder: folderPath, basename: z.string().min(1).max(230).optional(),
+    localWritten: z.boolean().optional(), format: z.enum(blenderFileFormats).optional(),
+    overwrite: reference.extend({ filename: z.string().min(1).max(230), sha256: z.string().regex(/^[a-f0-9]{64}$/) }).optional(),
+  }).parse(request.body);
+  return agents.saveBlender(run, workspace, request.login, folder, basename, localWritten, format, overwrite);
 });
 app.get(runPath + '/html-game', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));

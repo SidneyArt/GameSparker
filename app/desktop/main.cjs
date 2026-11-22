@@ -64,7 +64,8 @@ async function openWorkspace(workspace) {
     catch { throw new Error('无法从工作区验证工程目录，请检查连接和项目权限。'); }
   });
 
-  const localLibrary = localProjectLibrary(projectDirectories, workspace.origin, fetchAsset, bytes => localAgent.exportBlenderFbx(bytes));
+  const localLibrary = localProjectLibrary(projectDirectories, workspace.origin, fetchAsset, bytes => localAgent.exportBlenderFbx(bytes),
+    path.join(userData, 'pending-model-overwrites-' + workspaceKey));
   const shortcuts = fileShortcuts(path.join(userData, 'file-shortcuts-' + workspaceKey + '.json'));
 
   async function saveAssetCopy(url, target, options) {

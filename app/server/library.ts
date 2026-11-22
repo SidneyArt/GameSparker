@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import { z } from 'zod';
 import type pg from 'pg';
-import type { Asset, BlenderFileFormat, BlenderSavedFiles, Comment, Gallery, Project, ProjectLocation, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
+import type { Asset, BlenderFileFormat, BlenderOverwriteTarget, BlenderSavedFiles, Comment, Gallery, Project, ProjectLocation, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename, projectRunsOnDesktop, projectUsesVersions } from '../shared/contracts.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { asepriteMime, formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
@@ -320,6 +320,16 @@ async function insertInitial(db: Executor, projectId: string, actor: string, nam
   return { assetId, versionId };
 }
 
+async function insertRevision(db: Executor, base: Reference, ordinal: number, filename: string, object: FileObject, actor: string,
+  provenance: Record<string, string>, note = ''): Promise<Reference> {
+  const ref = { assetId: base.assetId, versionId: randomUUID() };
+  await db.query(`INSERT INTO asset_versions (id,asset_id,ordinal,base_id,sha256,filename,author,note,provenance,mime)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+  [ref.versionId, ref.assetId, ordinal, base.versionId, object.sha256, filename, actor, note, provenance, object.mime]);
+  await db.query('UPDATE assets SET latest_id=$2,updated_at=now() WHERE id=$1', [ref.assetId, ref.versionId]);
+  return ref;
+}
+
 export interface Upload {
   projectId: string;
   actor: string;
@@ -345,10 +355,17 @@ export async function saveBlenderAssets(pool: pg.Pool, files: FileObjects, proje
 }
 
 export async function saveBlenderFiles(pool: pg.Pool, files: FileObjects, projectId: string, actor: string, runId: string,
-  folder: string, stem: string, outputs: readonly (readonly [BlenderFileFormat, Buffer])[], localWritten = false) {
+  folder: string, stem: string, outputs: readonly (readonly [BlenderFileFormat, Buffer])[], localWritten = false, overwrite?: BlenderOverwriteTarget) {
+  if (overwrite && (outputs.length !== 1 || (stem + '.' + outputs[0][0]).toLowerCase() !== overwrite.filename.toLowerCase())) {
+    throw new AppError(400, '请选择要覆盖的同名同格式模型文件。');
+  }
   const inputs = await Promise.all(outputs.map(async ([extension, bytes]) => {
-    const filename = stem + '.' + extension;
-    return { extension, bytes, filename, relative: [folder, filename].filter(Boolean).join('/'), object: await inspectMedia(bytes, filename) };
+    const filename = overwrite?.filename ?? stem + '.' + extension;
+    const relative = [folder, filename].filter(Boolean).join('/');
+    if (!validProjectNamePart(filename) || filename.length > 230 || relative.length > maxProjectPath) {
+      throw new AppError(400, '模型的目标路径无效。');
+    }
+    return { extension, bytes, filename, relative, object: await inspectMedia(bytes, filename) };
   }));
   return transaction(pool, async db => {
     const project = await requireProject(db, projectId, actor, 'owner');
@@ -361,40 +378,64 @@ export async function saveBlenderFiles(pool: pg.Pool, files: FileObjects, projec
       if (!previous) { pending.push(input); continue; }
       const original = await db.query('SELECT a.folder,v.filename FROM assets a JOIN asset_versions v ON v.asset_id=a.id WHERE v.id=$1',
         [previous.versionId]);
-      if (original.rows[0]?.folder !== folder || original.rows[0]?.filename !== input.filename) throw new AppError(409, '此格式已使用其他文件名保存。');
+      if (original.rows[0]?.folder !== folder || original.rows[0]?.filename !== input.filename || (overwrite && previous.assetId !== overwrite.assetId)) {
+        throw new AppError(409, '此格式已使用其他文件名保存。');
+      }
     }
     if (!pending.length) return saved;
     const local = projectRunsOnDesktop(project);
     if (local !== localWritten) throw new AppError(409, local ? '请在新版桌面客户端中保存本机 Blender 模型。' : '请选择绑定的本机工程。');
-    const existing = await db.query<Reference & { filename: string; sha256: string }>('SELECT a.id AS "assetId",v.id AS "versionId",v.filename,v.sha256'
-      + ' FROM assets a JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.folder=$2 AND NOT a.host_missing'
-      + ' AND (lower(v.filename)=ANY($3::text[]) OR a.host_path=ANY($4::text[]))',
-      [projectId, folder, pending.map(i => i.filename.toLowerCase()), pending.map(i => i.relative)]);
-    if (existing.rows.length && (!local || existing.rows.some(row => !pending.some(i => row.filename === i.filename && row.sha256 === i.object.sha256)))) {
+    const location = project.location?.host.kind === 'ssh' ? project.location : null;
+    const existing = (await db.query<Reference & { filename: string; sha256: string; mime: string; ordinal: number; relative: string;
+      baseId: string | null; baseSha256: string | null }>(`SELECT a.id AS "assetId",v.id AS "versionId",v.filename,v.sha256,v.ordinal,
+      COALESCE(v.mime,f.mime) AS mime,v.base_id AS "baseId",base.sha256 AS "baseSha256",
+      COALESCE(a.host_path,concat_ws('/',nullif(a.folder,''),v.filename)) AS relative
+      FROM assets a JOIN asset_versions v ON v.id=a.latest_id JOIN file_objects f ON f.sha256=v.sha256
+      LEFT JOIN asset_versions base ON base.id=v.base_id
+      WHERE a.project_id=$1 AND a.folder=$2 AND a.deleted_at IS NULL AND NOT a.host_missing
+      AND (lower(v.filename)=ANY($3::text[]) OR a.host_path=ANY($4::text[]))`,
+    [projectId, folder, pending.map(i => i.filename.toLowerCase()), pending.map(i => i.relative)])).rows;
+    const target = overwrite && existing.find(row => row.assetId === overwrite.assetId && row.filename === overwrite.filename
+      && row.relative === pending[0].relative && row.mime === pending[0].object.mime);
+    // A directory refresh can index the completed write before a local confirmation or an SSH retry.
+    const adoptedOverwrite = target && overwrite && (local || location) && target.baseId === overwrite.versionId && target.baseSha256 === overwrite.sha256
+      && target.sha256 === pending[0].object.sha256;
+    if (overwrite && !(target && (adoptedOverwrite || (target.versionId === overwrite.versionId && target.sha256 === overwrite.sha256)))) {
+      throw new AppError(409, '要覆盖的模型已变更，请刷新后重新确认。');
+    }
+    if (!overwrite && existing.length && (!local || existing.some(row => !pending.some(i => row.filename === i.filename && row.sha256 === i.object.sha256)))) {
       throw new AppError(409, '目标目录已有同名模型或 Blender 源文件，请更换名称。');
     }
-    const location = project.location?.host.kind === 'ssh' ? project.location : null;
+    if (!overwrite && (await db.query('SELECT 1 FROM folders WHERE project_id=$1 AND lower(path)=ANY($2::text[])',
+      [projectId, pending.map(i => i.relative.toLowerCase())])).rowCount) throw new AppError(409, '目标目录已有同名文件夹。');
     await files.lockWrites(db);
     const result = { ...saved };
     for (const { extension, filename, relative, bytes, object } of pending) {
       // Another desktop window may already have indexed the exact files created by this save.
-      const indexed = existing.rows.find(row => row.filename === filename);
+      const indexed = overwrite ? (adoptedOverwrite ? target : undefined) : existing.find(row => row.filename === filename);
       if (indexed) result[extension] = { assetId: indexed.assetId, versionId: indexed.versionId };
       else {
         await checkQuota(db, projectId, object);
         if (!location) await files.write(object, bytes);
         await recordObject(db, object, !location);
-        const ref = await insertInitial(db, projectId, actor, stem, folder, filename, object, false, false,
-          { runId, ...(location && { hostFile: relative }) });
+        const provenance = { runId, ...(location && { hostFile: relative }) };
+        const ref = target ? await insertRevision(db, target, target.ordinal + 1, filename, object, actor, provenance)
+          : await insertInitial(db, projectId, actor, stem, folder, filename, object, false, false, provenance);
         if (location) await db.query('UPDATE assets SET host_path=$2 WHERE id=$1', [ref.assetId, relative]);
         result[extension] = ref;
       }
       if (extension !== 'blend') await copyCandidateNotes(db, runId, result[extension].versionId);
     }
     await db.query("UPDATE agent_runs SET blender_model=jsonb_set(blender_model,'{saved}',$2::jsonb) WHERE id=$1", [runId, JSON.stringify(result)]);
-    if (location) await hostDirectoryOperation(location, 'createFiles', { files: pending.map(i => ({
-      relative: i.relative, sha256: i.object.sha256, bytes: i.bytes.toString('base64'),
-    })) });
+    if (location && overwrite) {
+      const { relative, bytes, object } = pending[0];
+      if (adoptedOverwrite) await hostDirectoryOperation(location, 'verify', { relative, sha256: object.sha256 });
+      else await hostDirectoryOperation(location, 'save', { relative, sha256: object.sha256, previousSha256: overwrite.sha256, bytes });
+    } else if (location) {
+      await hostDirectoryOperation(location, 'createFiles', { files: pending.map(i => ({
+        relative: i.relative, sha256: i.object.sha256, bytes: i.bytes.toString('base64'),
+      })) });
+    }
     return result;
   });
 }
@@ -503,11 +544,7 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
       await recordObject(db, object, !location);
       const provenance = { ...input.provenance, ...(location && { hostFile: relative }) };
       if (base) {
-        ref = { assetId: base.assetId, versionId: randomUUID() };
-        await db.query(`INSERT INTO asset_versions (id,asset_id,ordinal,base_id,sha256,filename,author,note,provenance,mime)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [ref.versionId, ref.assetId, ordinal, base.versionId, object.sha256, versionFilename, input.actor, input.note ?? '', provenance, object.mime]);
-        await db.query('UPDATE assets SET latest_id=$2,updated_at=now() WHERE id=$1', [ref.assetId, ref.versionId]);
+        ref = await insertRevision(db, base, ordinal, versionFilename, object, input.actor, provenance, input.note);
         if (autoTag) await db.query(`INSERT INTO tag_jobs(version_id,tag_revision,state)
           SELECT $2,tag_revision,'queued' FROM assets WHERE id=$1`, [ref.assetId, ref.versionId]);
       } else {

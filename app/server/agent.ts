@@ -1,7 +1,7 @@
 import { blenderFileData, decodeBlenderResult, listBlenderInputs, probeBlender, runBlender } from './blender.ts';
 import { inspectMedia, modelSceneTerms } from './media.ts';
 import { validProjectNamePart } from '../shared/project-paths.ts';
-import type { BlenderFileFormat, BlenderModel, BlenderSavedFiles, Project } from '../shared/contracts.ts';
+import type { BlenderFileFormat, BlenderModel, BlenderOverwriteTarget, BlenderSavedFiles, Project } from '../shared/contracts.ts';
 import { saveBlenderAssets, saveBlenderFiles } from './library.ts';
 import { remoteImageService } from './host-model-runtime.ts';
 import { copyCandidateNotes, visualImage } from './visual-annotations.ts';
@@ -530,10 +530,13 @@ export class AgentWorker {
   }
 
   async saveBlender(run: AgentRun, project: Project, actor: string, folder: string, basename?: string, localWritten = false,
-    format?: BlenderFileFormat): Promise<BlenderSavedFiles> {
+    format?: BlenderFileFormat, overwrite?: BlenderOverwriteTarget): Promise<BlenderSavedFiles> {
     if (!run.blenderModel) throw new AppError(404, '没有可用的建模候选。');
     const stem = basename ?? run.blenderModel.filename.slice(0, -4);
-    if (!validProjectNamePart(stem) || stem.length > 120) throw new AppError(400, '请输入有效的模型名称。');
+    if (!validProjectNamePart(stem) || (!overwrite && stem.length > 120)) throw new AppError(400, '请输入有效的模型名称。');
+    if (overwrite && (!format || (stem + '.' + format).toLowerCase() !== overwrite.filename.toLowerCase())) {
+      throw new AppError(400, '请选择要覆盖的同名同格式模型文件。');
+    }
     if (format) {
       if (format === 'fbx' && !run.blenderModel.fbx) {
         const fbx = await this.prepareBlenderFbx(run, project);
@@ -541,7 +544,7 @@ export class AgentWorker {
         run = { ...run, blenderModel: { ...run.blenderModel, fbx } };
       }
       const bytes = await this.readBlender(run, format);
-      return saveBlenderFiles(this.db, this.files, project.id, actor, run.id, folder, stem, [[format, bytes]], localWritten);
+      return saveBlenderFiles(this.db, this.files, project.id, actor, run.id, folder, stem, [[format, bytes]], localWritten, overwrite);
     }
     const [glb, blend] = await Promise.all([this.readBlender(run, 'glb'), this.readBlender(run, 'blend')]);
     return saveBlenderAssets(this.db, this.files, project.id, actor, run.id, folder, stem, glb, blend, localWritten);
