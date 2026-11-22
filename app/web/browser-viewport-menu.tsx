@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { defaultDeviceNames, deviceGroups, swapViewportSize, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
+import { defaultDeviceNames, deviceGroups, rotatedViewport, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
 import type { BrowserSize } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 
@@ -72,20 +72,27 @@ function BrowserViewportOptions({ current, onChange }: { current?: BrowserViewpo
       (validDimension(width) ? heightInput : widthInput).current?.focus();
       return;
     }
-    const size = swap ? swapViewportSize({ width, height }) : { width, height };
-    saveCustomViewport(size);
-    onChange({ name: '自定义尺寸', size, custom: true });
+    const viewport: BrowserViewport = { name: '自定义尺寸', size: { width, height }, custom: true };
+    onChange(swap ? rotatedViewport(viewport) : viewport);
+  }
+
+  function rotate() {
+    const dimensionsEdited = widthInput.current?.valueAsNumber !== initialSize.width || heightInput.current?.valueAsNumber !== initialSize.height;
+    if (current && !current.custom && !dimensionsEdited) onChange(rotatedViewport(current));
+    else selectCustom(true);
   }
 
   return <>
-    <button type="button" aria-pressed={!current} onClick={() => onChange()}><Icon name="fullscreen" />自适应</button>
+    <div className="browser-device-actions">
+      <button type="button" className="browser-device-fit" aria-pressed={!current} onClick={() => onChange()}><Icon name="fullscreen" />自适应</button>
+      <button type="button" className="plain-icon" aria-label="交换宽高" title="交换宽高" onClick={rotate}><Icon name="rotateViewport" /></button>
+    </div>
     <form className="browser-custom-size" noValidate onInput={() => setInvalid(false)} onSubmit={event => { event.preventDefault(); selectCustom(); }}>
-      <button type="submit" className="browser-custom-select" aria-pressed={Boolean(current?.custom)}><Icon name="ruler" />自定义尺寸</button>
+      <button type="submit" className="browser-custom-select" aria-pressed={Boolean(current?.custom)}><Icon name="ruler" /><span className="truncate">自定义尺寸</span></button>
       <div className="browser-custom-fields">
         <input ref={widthInput} type="number" aria-label="宽度" title="宽度 (CSS px)" min={minDimension} max={maxDimension} step={1} required defaultValue={initialSize.width} />
         <span aria-hidden="true">×</span>
         <input ref={heightInput} type="number" aria-label="高度" title="高度 (CSS px)" min={minDimension} max={maxDimension} step={1} required defaultValue={initialSize.height} />
-        <button type="button" className="plain-icon" aria-label="交换宽高" title="交换宽高并应用" onClick={() => selectCustom(true)}><Icon name="rotateViewport" /></button>
       </div>
       {invalid && <small role="alert">宽度和高度须为 {minDimension}–{maxDimension} 的整数。</small>}
     </form>

@@ -12,8 +12,13 @@ export function viewportLabel({ size, approximate }: BrowserViewport) {
   return `${approximate ? '≈' : ''}${size.width}×${size.height}`;
 }
 
-export function swapViewportSize({ width, height }: BrowserSize): BrowserSize {
+function swapViewportSize({ width, height }: BrowserSize): BrowserSize {
   return { width: height, height: width };
+}
+
+export function rotatedViewport(viewport: BrowserViewport): BrowserViewport {
+  const { size, screen } = viewport;
+  return { ...viewport, size: swapViewportSize(size), screen: screen && swapViewportSize(screen) };
 }
 
 function scaled(name: string, screenWidth: number, screenHeight: number, scale: number): BrowserViewport {
