@@ -186,6 +186,21 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [error, setError] = useState('');
   const shortcuts = useDirectoryShortcuts(project.id, gallery.assets, setError);
   const [notice, setNotice] = useState('');
+  const fileDrag = useMemo(() => {
+    const bridge = desktop?.fileDrag;
+    if (!bridge) return;
+    return {
+      async prepare(asset: Asset) {
+        const multiple = selectedReferences.size > 1 && selectedReferences.has(asset.id);
+        const assets = multiple ? gallery.assets.filter(item => selectedReferences.has(item.id)) : [asset];
+        if (multiple && assets.length !== selectedReferences.size) throw new Error('选择中的资源已变化，请重新选择。');
+        return bridge.prepare(assets.map(({ projectId, latest }) => ({ projectId,
+          fileUrl: latest.fileUrl, filename: latest.filename, sha256: latest.sha256, bytes: latest.bytes })));
+      },
+      start: bridge.start,
+      onError: setError,
+    };
+  }, [gallery.assets, selectedReferences]);
   const [tour, setTour] = useState(project.tutorial && !localStorage.getItem(`gamesparker-tour:${project.id}`) ? 1 : 0);
   const uploadInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
@@ -1320,7 +1335,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         clearSearch={clearSearch}
         filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder} onContext={showAssetMenu}
         onPick={pick} onSelect={selectAssets} onClearSelection={select} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
-        scrollRef={assetScroll} notices={notices} />}
+        scrollRef={assetScroll} notices={notices} fileDrag={fileDrag} />}
       </div>
     </main>
     {hasInspector && <button type="button" className="plain-icon details-toggle" aria-label="切换详情面板"

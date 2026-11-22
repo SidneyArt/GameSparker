@@ -115,7 +115,7 @@
   .thumbnail { border-radius: 9px; }
   .checker { background: repeating-conic-gradient(#f7f7f7 0% 25%, #e9e9e9 0% 50%) 0 0 / 18px 18px; }
   .preview-canvas.checker { --image-boundary: #24252940; }
-  :is(.thumbnail small, .card-actions > button.plain-icon) {
+  :is(.thumbnail small, .card-actions > .plain-icon) {
     background: #ffffffe8; color: var(--muted);
   }
   .card-actions > button[data-marked='true'] { color: var(--blue); }

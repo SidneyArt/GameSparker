@@ -10,6 +10,25 @@ const chooseProjectDirectory = (action, ...args) => navigator.userActivation.isA
 
 const workspacePage = window === window.top && ['http:', 'https:'].includes(window.location.protocol)
   && ['/', '/index.html'].includes(window.location.pathname);
+let fileDragPointer = null;
+if (workspacePage) {
+  window.addEventListener('pointerdown', event => {
+    if (event.isTrusted && event.pointerType === 'mouse' && event.button === 0) fileDragPointer = event.pointerId;
+  }, true);
+  function endFileDragPress(event) {
+    if (event.isTrusted && event.pointerId === fileDragPointer) fileDragPointer = null;
+  }
+  window.addEventListener('pointerup', endFileDragPress, true);
+  window.addEventListener('pointercancel', endFileDragPress, true);
+  window.addEventListener('lostpointercapture', endFileDragPress, true);
+  window.addEventListener('pointermove', event => {
+    if (!(event.buttons & 1)) endFileDragPress(event);
+  }, true);
+  window.addEventListener('blur', () => { fileDragPointer = null; });
+  window.addEventListener('keydown', event => {
+    if (event.isTrusted && event.key === 'Escape') fileDragPointer = null;
+  }, true);
+}
 const browserListeners = new Set();
 const terminalListeners = new Set();
 if (workspacePage) ipcRenderer.on('desktop:browser-event', (_event, data) => {
@@ -74,6 +93,15 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     ? ipcRenderer.invoke('desktop:open-in-photoshop', filePath) : Promise.resolve(null),
   openInExplorer: target => navigator.userActivation.isActive
     ? ipcRenderer.invoke('desktop:open-in-explorer', target) : Promise.resolve({ status: 'cancelled' }),
+  fileDrag: {
+    prepare: files => ipcRenderer.invoke('desktop:file-drag:prepare', files),
+    start: token => {
+      if (fileDragPointer === null) return false;
+      fileDragPointer = null;
+      ipcRenderer.send('desktop:file-drag:start', token);
+      return true;
+    },
+  },
   setTheme: theme => ipcRenderer.send('desktop:set-theme', theme),
   fileShortcuts: {
     list: projectId => ipcRenderer.invoke('desktop:file-shortcut:list', projectId),

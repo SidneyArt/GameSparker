@@ -48,6 +48,14 @@ export interface ExplorerRequest {
 type ExplorerResult = { status: 'opened'; filename?: string } | { status: 'unlinked' | 'missing' | 'cancelled' }
   | { status: 'error'; message: string };
 
+export interface DesktopDragAsset {
+  projectId: string;
+  fileUrl: string;
+  filename: string;
+  sha256: string;
+  bytes: number;
+}
+
 export interface VersionFolderLink { id: string; projectId: string; name: string; directory: string; remote: string }
 export interface FileShortcut { id: string; name: string; kind: 'exe' | 'html' }
 export interface LocalVersionFile { relative: string; sha256?: string; bytes?: number; error?: string }
@@ -117,6 +125,10 @@ declare global {
       openMediaResult?(hostId: string, jobId: string): Promise<void>;
       openInPhotoshop?(filePath: string): Promise<{ filename: string } | { error: string } | null>;
       openInExplorer?(target: ExplorerRequest): Promise<ExplorerResult>;
+      fileDrag?: {
+        prepare(items: DesktopDragAsset[]): Promise<string>;
+        start(token: string): void;
+      };
       setTheme(preference: ThemePreference): void;
       fileShortcuts?: {
         list(projectId: string): Promise<FileShortcut[]>;

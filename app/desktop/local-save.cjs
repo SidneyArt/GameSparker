@@ -39,19 +39,20 @@ function isAssetDownload(urls, mime, origin) {
   return url.href === assetDownloadUrl(url.pathname, origin);
 }
 
-function assetFilename(original, mime) {
+function assetFilename(original, mime, stemLimit) {
   const supported = assetExtensions[mime];
   const name = path.win32.basename(original).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '');
   const originalExtension = path.extname(name);
   const extension = supported.includes(originalExtension.toLowerCase()) ? originalExtension : supported[0];
   let stem = (originalExtension ? name.slice(0, -originalExtension.length) : name).replace(/^[. ]+|[. ]+$/g, '') || 'asset';
   if (/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])(?:\.|$)/i.test(stem)) stem = '_' + stem;
-  return { stem: Array.from(stem).slice(0, 100).join(''), extension };
+  const safeStem = Array.from(stem).slice(0, stemLimit).join('').slice(0, 230).replace(/[\uD800-\uDBFF]$/, '');
+  return { stem: safeStem, extension };
 }
 
-async function saveLocalAsset(stagedFile, directory, original, mime) {
+async function saveLocalAsset(stagedFile, directory, original, mime, stemLimit = 100) {
   if (await realpath(directory) !== directory) throw new Error('保存目录已变更，请重新选择。');
-  const { stem, extension } = assetFilename(original, mime);
+  const { stem, extension } = assetFilename(original, mime, stemLimit);
   for (let index = 1; index <= 1000; index++) {
     const filename = stem + (index === 1 ? '' : ` (${index})`) + extension;
     try {
@@ -73,7 +74,7 @@ async function matchesLocalAsset(file, sha256) {
   }
 }
 
-async function saveDownloadedAsset(response, directory, tempRoot, { imageOnly = true, sha256 } = {}) {
+async function saveDownloadedAsset(response, directory, tempRoot, { imageOnly = true, sha256, expectedBytes, filename, stemLimit } = {}) {
   const mime = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
   const label = imageOnly ? '原图' : '原文件';
   if (!response.ok || !Object.hasOwn(imageOnly ? imageExtensions : assetExtensions, mime) || (!response.body && mime !== 'text/markdown')) {
@@ -81,7 +82,7 @@ async function saveDownloadedAsset(response, directory, tempRoot, { imageOnly = 
     throw new Error('无法读取选中版本的' + label + '。');
   }
   const encoded = /^attachment;\s*filename\*=UTF-8''(\S+)$/i.exec(response.headers.get('content-disposition') ?? '');
-  const original = encoded ? decodeURIComponent(encoded[1]) : 'asset';
+  const original = encoded ? decodeURIComponent(encoded[1]) : filename ?? 'asset';
   const staging = await mkdtemp(path.join(tempRoot, 'gamesparker-save-'));
   const stagedFile = path.join(staging, 'asset');
   const hash = sha256 && createHash('sha256');
@@ -89,6 +90,7 @@ async function saveDownloadedAsset(response, directory, tempRoot, { imageOnly = 
   const limit = new Transform({ transform(chunk, _encoding, callback) {
     bytes += chunk.length;
     if (bytes > maxAssetBytes) return callback(new Error(label + '超出 24 MiB。'));
+    if (expectedBytes !== undefined && bytes > expectedBytes) return callback(new Error('下载的文件大小已变更。'));
     hash?.update(chunk);
     callback(null, chunk);
   } });
@@ -96,12 +98,13 @@ async function saveDownloadedAsset(response, directory, tempRoot, { imageOnly = 
     const source = response.body ? Readable.fromWeb(response.body) : Readable.from([]);
     await pipeline(source, limit, createWriteStream(stagedFile, { flags: 'wx' }));
     if (bytes === 0 && mime !== 'text/markdown') throw new Error(label + '内容为空。');
+    if (expectedBytes !== undefined && bytes !== expectedBytes) throw new Error('下载的文件大小已变更。');
     if (hash && hash.digest('hex') !== sha256) throw new Error('下载的文件校验失败。');
-    return await saveLocalAsset(stagedFile, directory, original, mime);
+    return await saveLocalAsset(stagedFile, directory, original, mime, stemLimit);
   } finally {
     await unlink(stagedFile).catch(() => {});
     await rmdir(staging).catch(() => {});
   }
 }
 
-module.exports = { assetDownloadUrl, assetExtensions, isAssetDownload, matchesLocalAsset, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset };
+module.exports = { assetDownloadUrl, assetExtensions, isAssetDownload, matchesLocalAsset, maxAssetBytes, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset };
