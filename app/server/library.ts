@@ -4,7 +4,7 @@ import { basename, extname } from 'node:path';
 import { z } from 'zod';
 import type pg from 'pg';
 import type { Asset, BlenderFileFormat, BlenderSavedFiles, Comment, Gallery, Project, ProjectLocation, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
-import { exampleAssetFilename, projectUsesVersions } from '../shared/contracts.ts';
+import { exampleAssetFilename, projectRunsOnDesktop, projectUsesVersions } from '../shared/contracts.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { asepriteMime, formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
 import { hostDirectoryOperation, projectHostDirectory } from './host-directory.ts';
@@ -361,7 +361,7 @@ export async function saveBlenderFiles(pool: pg.Pool, files: FileObjects, projec
       if (original.rows[0]?.folder !== folder || original.rows[0]?.filename !== input.filename) throw new AppError(409, '此格式已使用其他文件名保存。');
     }
     if (!pending.length) return saved;
-    const local = project.location?.host.kind === 'local';
+    const local = projectRunsOnDesktop(project);
     if (local !== localWritten) throw new AppError(409, local ? '请在新版桌面客户端中保存本机 Blender 模型。' : '请选择绑定的本机工程。');
     const existing = await db.query<Reference & { filename: string; sha256: string }>('SELECT a.id AS "assetId",v.id AS "versionId",v.filename,v.sha256'
       + ' FROM assets a JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.folder=$2 AND NOT a.host_missing'

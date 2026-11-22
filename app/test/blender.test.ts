@@ -5,7 +5,7 @@ import pg from 'pg';
 import { AgentWorker, getRun } from '../server/agent.ts';
 import { openDatabase } from '../server/database.ts';
 import { FileObjects } from '../server/files.ts';
-import { createProject, saveAsset, saveBlenderAssets } from '../server/library.ts';
+import { createProject, saveAsset, saveBlenderAssets, saveBlenderFiles } from '../server/library.ts';
 import { createVisualNote } from '../server/visual-annotations.ts';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -82,7 +82,7 @@ test('Blender exports editable scene pairs and FBX, imports project models and c
     /依赖|贴图/);
   const connection = process.env.GAMESPARKER_TEST_DATABASE_URL;
   await t.test('paired and independent saves keep candidate notes and handle concurrent retry and filename collisions',
-    { skip: !connection && 'Set GAMESPARKER_TEST_DATABASE_URL to a dedicated test database' }, async () => {
+    { skip: !connection && 'Set GAMESPARKER_TEST_DATABASE_URL to a dedicated test database' }, async checks => {
       const schema = 'blender_test_' + randomUUID().replaceAll('-', '');
       const admin = new pg.Pool({ connectionString: connection });
       await admin.query('CREATE SCHEMA ' + schema);
@@ -152,6 +152,23 @@ test('Blender exports editable scene pairs and FBX, imports project models and c
         const adopted = await saveBlenderAssets(db, files, project.id, actor, localRun, '', 'Local', first.glb, first.blend, true);
         assert.equal(adopted.glb.versionId, physical.versionId);
         assert.equal((await db.query('SELECT 1 FROM assets WHERE project_id=$1', [project.id])).rowCount, 9);
+
+        await checks.test('a tutorial sample with a desktop copy accepts model saves from that desktop', async () => {
+          const sample = await createProject(db, files, actor, 'Sample save', 150 * 1024 ** 2);
+          const sampleChat = randomUUID(), sampleRun = randomUUID();
+          await db.query('UPDATE projects SET tutorial=true WHERE id=$1', [sample.id]);
+          await db.query("INSERT INTO conversations(id,project_id,login,runner) VALUES($1,$2,$3,'pi')", [sampleChat, sample.id, actor]);
+          await db.query("INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,blender_model)"
+            + " VALUES($1,$2,'pi','succeeded','build','[]',$3)", [sampleRun, sampleChat, candidate]);
+          const saveSample = (localWritten: boolean) =>
+            saveBlenderFiles(db, files, sample.id, actor, sampleRun, '', 'Sample tower', [['fbx', fbx]], localWritten);
+          await assert.rejects(saveSample(true), { statusCode: 409 });
+          await db.query('UPDATE projects SET local_sample=true WHERE id=$1', [sample.id]);
+          await assert.rejects(saveSample(false), /桌面客户端/);
+          const saved = await saveSample(true);
+          assert(saved.fbx);
+          assert.deepEqual(await saveSample(true), saved);
+        });
       } finally {
         await db.end();
         await admin.query('DROP SCHEMA ' + schema + ' CASCADE');
