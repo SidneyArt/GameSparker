@@ -70,8 +70,7 @@ function AnnotationAttachment({ name, annotation, image, download }: {
     <button type="button" ref={trigger} className="attachment-name annotation-attachment-name" aria-label={'查看画面批注 ' + name}
       aria-describedby={tipId} aria-haspopup={image ? 'dialog' : undefined}
       onFocus={show} onBlur={closeSoon} onPointerEnter={event => { if (event.pointerType === 'mouse') show(); }}
-      onPointerLeave={closeSoon} onDoubleClick={image ? enlarge : undefined}
-      onClick={event => { if (image && event.detail === 0) enlarge(); else show(); }}>
+      onPointerLeave={closeSoon} onClick={image ? enlarge : show}>
       {image ? <img src={image} alt="" loading="lazy" /> : <Icon name="chat" />}
       <span className="truncate">{name}</span>
     </button>

@@ -226,7 +226,7 @@ function MarkBadges({ marks, width, height, change, advance, end, disabled }: {
         '--badge-text': markBadgeTextColor(mark), '--badge-card-room': Math.max(0, (placeAbove ? above : below) - 24) + 'px' } as CSSProperties}>
       <button type="button" className="visual-note-mark-badge" aria-label={'编号批注 ' + badge.number}
         aria-controls={change ? cardId : undefined} aria-describedby={!change && mark.comment ? cardId : undefined} disabled={disabled}
-        title={advance ? '与下一条批注交换编号' : undefined} onClick={advance ? () => advance(index) : undefined}>{badge.number}</button>
+        title={advance ? '点击增加编号，最后一位回到 1' : undefined} onClick={advance ? () => advance(index) : undefined}>{badge.number}</button>
       {change ? <div id={cardId} className="visual-note-mark-card"><textarea rows={2} maxLength={maxMarkComment}
         aria-label={'批注 ' + badge.number + ' 内容'} placeholder="添加批注…" value={mark.comment ?? ''} disabled={disabled}
         onChange={event => change(index, event.target.value)} onBlur={end} onKeyDown={event => {
@@ -473,8 +473,11 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
       const number = moved?.type !== 'text' ? moved?.number : undefined;
       if (number === undefined) return previous;
       const next = previous.findIndex(mark => mark.type !== 'text' && mark.number === number + 1);
-      return next < 0 ? previous : previous.map((mark, i) =>
+      if (next >= 0) return previous.map((mark, i) =>
         i === index ? { ...mark, number: number + 1 } : i === next ? { ...mark, number } : mark);
+      if (number === 1) return previous;
+      return previous.map((mark, i) => mark.type !== 'text' && mark.number !== undefined
+        ? { ...mark, number: i === index ? 1 : mark.number + 1 } : mark);
     });
   }
   function editComment(index: number, text: string) {
