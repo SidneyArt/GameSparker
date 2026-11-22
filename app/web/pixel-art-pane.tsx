@@ -1,10 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
+import { flushSync } from 'react-dom';
 import { mimeNames } from '../shared/media.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { describeError, operationId } from './api.ts';
-import type { PixelArtPalette, PixelArtResult, PixelArtWorkerReply, PixelArtWorkerRequest } from './pixel-art-engine.ts';
-import { Icon } from './workspace-chrome.tsx';
+import { pixelArtAlgorithms } from './pixel-art-engine.ts';
+import type { PixelArtAlgorithm, PixelArtPalette, PixelArtResult, PixelArtWorkerReply, PixelArtWorkerRequest } from './pixel-art-engine.ts';
+import { Icon, ToolPopover } from './workspace-chrome.tsx';
 import './pixel-art-pane.css';
 
 export interface PixelArtSource { url: string; filename: string; folder: string; mime: string }
@@ -21,6 +23,66 @@ const maxDimension = 4096;
 const maxOutputPixels = 1024 ** 2;
 const supportedImage = /\.(?:png|jpe?g|webp)$/i;
 const paletteSizes = [4, 8, 16, 32, 64] as const;
+const algorithmKey = 'gamesparker-pixel-art-algorithm';
+const algorithmFavoritesKey = 'gamesparker-pixel-art-favorites';
+
+function knownAlgorithm(value: unknown): value is PixelArtAlgorithm {
+  return pixelArtAlgorithms.some(option => option.id === value);
+}
+
+function lastAlgorithm(): PixelArtAlgorithm {
+  try {
+    const value = localStorage.getItem(algorithmKey);
+    if (knownAlgorithm(value)) return value;
+  } catch {}
+  return 'average';
+}
+
+function readAlgorithmFavorites(): PixelArtAlgorithm[] | undefined {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(algorithmFavoritesKey) ?? '[]');
+    return Array.isArray(value) ? [...new Set(value.filter(knownAlgorithm))] : [];
+  } catch {}
+}
+
+function PixelAlgorithmOptions({ algorithm, select }: { algorithm: PixelArtAlgorithm; select(next: PixelArtAlgorithm): void }) {
+  const [favorites, setFavorites] = useState(() => readAlgorithmFavorites() ?? []);
+  const ordered = [...pixelArtAlgorithms].sort((a, b) => Number(favorites.includes(b.id)) - Number(favorites.includes(a.id)));
+
+  function toggle(id: PixelArtAlgorithm) {
+    const current = readAlgorithmFavorites() ?? favorites;
+    const next = current.includes(id) ? current.filter(item => item !== id) : [...current, id];
+    try { localStorage.setItem(algorithmFavoritesKey, JSON.stringify(next)); } catch {}
+    setFavorites(next);
+  }
+
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (!event.key || event.key === algorithmFavoritesKey) setFavorites(readAlgorithmFavorites() ?? []);
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
+
+  return <div className="pixel-art-algorithm-options" role="group" aria-label="像素化算法列表">
+    {ordered.map(({ id, label, note }) => {
+      const favorite = favorites.includes(id), active = algorithm === id;
+      const starLabel = (favorite ? '取消收藏 ' : '收藏 ') + label;
+      return <div key={id} className="pixel-art-algorithm-row" data-selected={active}>
+        <button type="button" className="pixel-art-algorithm-choice" aria-label={label} aria-pressed={active} onClick={() => select(id)}>
+          <span><span>{label}</span><small>{note}</small></span>
+          {active && <Icon name="check" />}
+        </button>
+        <button type="button" className="pixel-art-algorithm-favorite" aria-label={starLabel} title={starLabel} aria-pressed={favorite} onClick={event => {
+          const star = event.currentTarget, focused = document.activeElement === star;
+          flushSync(() => toggle(id));
+          if (focused) star.focus({ preventScroll: true });
+          if (!favorite) star.scrollIntoView({ block: 'nearest' });
+        }}><Icon name="star" /></button>
+      </div>;
+    })}
+  </div>;
+}
 
 async function readSource(url: string, signal: AbortSignal) {
   const assetUrl = new URL(url, location.href);
@@ -79,6 +141,7 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
   const [pixelSizeDraft, setPixelSizeDraft] = useState<string>();
   const [compareMode, setCompareMode] = useState<'split' | 'wipe'>('split');
   const [divider, setDivider] = useState(50);
+  const [algorithm, setAlgorithm] = useState(lastAlgorithm);
   const [palette, setPalette] = useState<PixelArtPalette>(16);
   const [dither, setDither] = useState(true);
   const [loadingError, setLoadingError] = useState('');
@@ -87,7 +150,7 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
   const [saved, setSaved] = useState<Partial<Record<SaveAction, SaveAttempt>>>({});
   const [saveError, setSaveError] = useState<{ action: SaveAction; attempt: SaveAttempt; message: string }>();
   const image = loaded?.url === url ? loaded : undefined;
-  const settings = JSON.stringify([pixelSize, palette, dither]);
+  const settings = JSON.stringify([pixelSize, palette, dither, algorithm]);
   const preview = converted?.image === image ? converted?.result : undefined;
   const result = converted?.settings === settings ? preview : undefined;
   const exportedName = filename.trim().replace(/\.png$/i, '') + '.png';
@@ -165,14 +228,19 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
     setRenderError('');
     // Let rapid changes settle before posting the next conversion.
     const timer = setTimeout(() => {
-      const message: PixelArtWorkerRequest = { type: 'convert', id, options: { pixelSize, palette, dither } };
+      const message: PixelArtWorkerRequest = { type: 'convert', id, options: { pixelSize, palette, dither, algorithm } };
       worker.postMessage(message);
     }, 75);
     return () => {
       clearTimeout(timer);
       worker.removeEventListener('message', receive);
     };
-  }, [image, settings, pixelSize, palette, dither]);
+  }, [image, settings, pixelSize, palette, dither, algorithm]);
+
+  function changeAlgorithm(next: PixelArtAlgorithm) {
+    setAlgorithm(next);
+    try { localStorage.setItem(algorithmKey, next); } catch {}
+  }
 
   function commitPixelSize(value: number) {
     if (image && Number.isFinite(value)) {
@@ -235,6 +303,13 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
           </span>
         </div>
         <div className="pixel-art-color-options">
+          <fieldset className="pixel-art-algorithm" disabled={Boolean(saving)}>
+            <span>算法</span>
+            <ToolPopover label={pixelArtAlgorithms.find(option => option.id === algorithm)?.label ?? pixelArtAlgorithms[0].label}
+              title="像素化算法" tooltip="选择像素化算法" menuWidth={286}>
+              {(closeMenu, open) => open && <PixelAlgorithmOptions algorithm={algorithm} select={next => { closeMenu(); changeAlgorithm(next); }} />}
+            </ToolPopover>
+          </fieldset>
           <label className="pixel-art-palette">色板<select aria-label="色板" value={palette} disabled={Boolean(saving)} onChange={event =>
             setPalette(event.target.value === 'original' ? 'original' : Number(event.target.value) as PixelArtPalette)}>
             {paletteSizes.map(count => <option key={count} value={count}>自动 · {count} 色</option>)}
