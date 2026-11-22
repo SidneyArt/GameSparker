@@ -1,8 +1,7 @@
 export interface VisualPoint { x: number; y: number }
-export type VisualMark = {
-  type: 'rect' | 'arrow' | 'pen';
-  points: VisualPoint[];
-} | { type: 'text'; points: VisualPoint[]; text: string };
+export type VisualMark = { points: VisualPoint[]; color?: string } & (
+  { type: 'rect'; text?: string } | { type: 'arrow' | 'pen' } | { type: 'text'; text: string }
+);
 export interface VisualNoteInput {
   image: string;
   width: number;
@@ -18,9 +17,32 @@ export interface VisualNote extends Omit<VisualNoteInput, 'image'> {
 export type CandidateKind = 'image' | 'model' | 'game';
 
 export const markColor = '#ff5252';
+export const markColorPattern = /^#[\da-f]{6}$/i;
 export const markStroke = (width: number, height: number) => Math.max(2, Math.min(width, height) * .005);
 export const markFontSize = (width: number, height: number) => Math.max(12, Math.round(Math.min(width, height) * .035));
 export const maxMarkText = 160;
+
+export function markInk(mark: VisualMark) {
+  return mark.color && markColorPattern.test(mark.color) ? mark.color : markColor;
+}
+
+export function markText(mark: VisualMark) {
+  return mark.type === 'rect' || mark.type === 'text' ? mark.text : undefined;
+}
+
+export function markCaption(mark: VisualMark, width: number, height: number) {
+  const text = markText(mark);
+  if (text === undefined) return;
+  const bounds = markBounds(mark);
+  const size = markFontSize(width, height);
+  const gap = markStroke(width, height);
+  const top = bounds.top * height;
+  const above = top - size - gap;
+  return { text, size,
+    x: Math.min(bounds.left * width, Math.max(0, width - size)),
+    y: Math.min(Math.max(0, height - size * 1.2), mark.type === 'rect' ? (above >= 0 ? above : top + gap) : top),
+  };
+}
 
 export function markPath(mark: VisualMark, width: number, height: number): string {
   if (mark.type === 'text') return '';
@@ -47,9 +69,10 @@ export function annotationPrompt(note: Pick<VisualNoteInput, 'source' | 'marks' 
     const bounds = markBounds(mark), end = mark.points[mark.points.length - 1];
     const label = { rect: '矩形', arrow: '箭头', pen: '画笔', text: '文字' }[mark.type];
     const position = describe(bounds.left, bounds.top);
-    const detail = mark.type === 'text' ? position + '「' + mark.text + '」'
+    const detail = mark.type === 'text' ? position
       : position + ' 至 ' + describe(bounds.right, bounds.bottom) + (mark.type === 'arrow' ? '，箭头指向 ' + describe(end.x, end.y) : '');
-    return (index + 1) + '. ' + label + ' ' + detail;
+    const text = markText(mark);
+    return (index + 1) + '. ' + label + ' ' + detail + (text ? '「' + text + '」' : '');
   }).join('\n');
   return [target, note.source, note.text, marks].filter(Boolean).join('\n');
 }

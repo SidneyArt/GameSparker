@@ -12,18 +12,32 @@
 .visual-note-dialog > footer small { color: var(--muted); }
 .visual-note-dialog textarea { resize: vertical; width: 100%; box-sizing: border-box; }
 .visual-note-buttons { justify-content: end; flex-wrap: wrap; }
+.visual-note-toolbar { flex-wrap: wrap; }
+.visual-note-dialog > header > button { flex: none; }
 .visual-note-toolbar [aria-pressed=true] { color: var(--accent); background: var(--panel2, #465166); }
+.visual-note-color {
+  width: 30px; height: 30px; padding: 6px; border: 1px solid var(--line); border-radius: 6px;
+  background: transparent; cursor: pointer;
+}
+.visual-note-color::-webkit-color-swatch-wrapper { padding: 0; }
+.visual-note-color::-webkit-color-swatch { border: 1px solid color-mix(in srgb, var(--text) 38%, transparent); border-radius: 4px; }
+.visual-note-color::-moz-color-swatch { border: 1px solid color-mix(in srgb, var(--text) 38%, transparent); border-radius: 4px; }
 .visual-note-stage { display: grid; place-items: center; container-type: size; height: clamp(100px, 58dvh, 640px); overflow: hidden; background: #222429; }
-.visual-note-frame { position: relative; width: min(100cqw, calc(100cqh * var(--aspect))); touch-action: none; user-select: none; cursor: crosshair; }
+.visual-note-frame { position: relative; width: min(100cqw, calc(100cqh * var(--aspect))); container-type: inline-size; touch-action: none; user-select: none; cursor: crosshair; }
 .visual-note-frame :is(img, canvas) { display: block; width: 100%; height: 100%; pointer-events: none; }
 .visual-note-frame canvas { position: absolute; inset: 0; }
 .visual-note-frame[data-tool='text'] { cursor: text; }
+.visual-note-frame[data-tool='move'] { cursor: grab; }
+.visual-note-frame[data-moving='true'] { cursor: grabbing; }
 .visual-note-type-icon { font: 600 17px Georgia, serif; }
-.visual-note-frame .visual-note-text-entry {
-  position: absolute; z-index: 1; width: min(13em, 100%); height: 30px; min-width: 0;
-  left: min(var(--label-x), max(0px, calc(100% - 13em))); top: min(var(--label-y), max(0px, calc(100% - 30px)));
-  box-sizing: border-box; padding: 2px 5px; user-select: text; touch-action: auto;
+.visual-note-dialog .visual-note-frame .visual-note-text-entry {
+  position: absolute; z-index: 1; left: var(--label-x); top: var(--label-y); width: calc(100% - var(--label-x)); height: 1.2em;
+  font: normal calc(100cqw * var(--label-font)) / 1.2 sans-serif;
+  min-width: 0; box-sizing: border-box; border: 0; padding: 0; outline: none; background: transparent;
+  color: transparent; caret-color: var(--label-color); user-select: text; touch-action: auto;
 }
+.visual-note-text-entry::placeholder { color: var(--label-color); opacity: .7; }
+.visual-note-text-entry::selection { background: #82a9ed55; color: transparent; }
 .visual-note-error { position: absolute; top: 100%; left: 0; width: 180px; padding: 6px; color: var(--text); background: var(--panel); }
 .visual-note-error button { float: right; }
 .image-view-stage { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
@@ -80,7 +94,7 @@
   padding: 4px; gap: 4px; border-radius: 6px;
   background: color-mix(in srgb, var(--panel) 94%, transparent);
 }
-.visual-pane-layer[data-preview='scene'] .visual-note-dialog > header { inset: 8px 8px auto auto; }
+.visual-pane-layer[data-preview='scene'] .visual-note-dialog > header { inset: 8px 8px auto auto; max-width: calc(100% - 16px); }
 .visual-pane-layer[data-preview='scene'] .visual-note-dialog > footer {
   bottom: 8px; right: 8px; width: min(352px, calc(100% - 16px)); max-height: 48%; overflow: auto;
 }

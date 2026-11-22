@@ -1,7 +1,7 @@
 import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { markBounds, type VisualNote } from '../shared/visual-annotations.ts';
+import { markBounds, markText, type VisualNote } from '../shared/visual-annotations.ts';
 import sharp, { type OverlayOptions } from 'sharp';
 import { maxAgentReferenceBytes } from '../shared/contracts.ts';
 import type { ConversationQuote, HtmlGame, MarkdownQuote, ReferenceSnapshot } from '../shared/contracts.ts';
@@ -61,7 +61,7 @@ export function turnPrompt(prompt: string, references: ReferenceSnapshot[], asse
     }),
     comments: ref.comments.map(({ number, text, region, resolved, visual }) => ({ number, text, region, resolved,
       ...(visual && { view: visual.source, marks: visual.marks.map(mark => ({ type: mark.type, bounds: markBounds(mark),
-        ...(mark.type === 'arrow' && { tip: mark.points.at(-1) }), ...(mark.type === 'text' && { text: mark.text }) })) }) })),
+        ...(mark.type === 'arrow' && { tip: mark.points.at(-1) }), text: markText(mark) })) }) })),
   }));
   const previous = history.length ? `会话历史摘录（从旧到新）：${JSON.stringify(history)}\n\n` : '';
   return `${previous}当前项目的全部资源共有 ${assetCount} 项（本轮实时统计）。\n当前消息的引用、附件与批注：${JSON.stringify(context)}\n\n${referenceContext}${markdownQuoteContext(quote, versioned)}本轮需求：${prompt}`;

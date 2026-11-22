@@ -32,6 +32,16 @@ test('freehand, arrows and rectangles are bounded and cannot embed markup in the
   assert.match(annotationPrompt({ ...input, marks: [label] }), /10%,10%「A<&>」/);
   const renderedLabel = await renderMarkedImage(data,50,50,[label]);
   assert((await sharp(renderedLabel).removeAlpha().raw().toBuffer()).some(v => v < 150));
+
+  const box: VisualMark = { type: 'rect', points: [{ x: .2,y: .5 }, { x: .8,y: .8 }], text: '框内 A<&>', color: '#1767ff' };
+  const parsed = noteInput.parse({ ...input, marks: [box] });
+  assert.deepEqual(parsed.marks, [box]);
+  assert(!noteInput.safeParse({ ...input, marks: [{ ...box, color: 'red"/><path' }] }).success);
+  assert.match(annotationPrompt(parsed), /20%,50% 至 80%,80%「框内 A<&>」/);
+  const colored = await renderMarkedImage(data,50,50,[box]);
+  const pixels = await sharp(colored).removeAlpha().raw().toBuffer();
+  const sample = (25 * 50 + 25) * 3;
+  assert.deepEqual([...pixels.subarray(sample, sample + 3)], [23,103,255]);
 });
 
 test('model references send the pinned annotated view to vision and its arrow tip to text while preserving source bytes', async () => {

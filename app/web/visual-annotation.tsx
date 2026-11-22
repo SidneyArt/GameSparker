@@ -1,9 +1,9 @@
 import { PaneDialog } from './pane-dialog.tsx';
 import { useEffect, useRef, useState } from 'react';
-import type { PointerEvent } from 'react';
+import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, RefObject } from 'react';
 import type { VisualMark, VisualNote, VisualNoteInput } from '../shared/visual-annotations.ts';
 import { maxAgentAttachmentBytes } from '../shared/contracts.ts';
-import { markColor, markFontSize, markPath, markStroke, maxMarkText } from '../shared/visual-annotations.ts';
+import { markBounds, markCaption, markColor, markInk, markPath, markStroke, maxMarkText } from '../shared/visual-annotations.ts';
 import { describeError } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './visual-annotation.css';
@@ -79,17 +79,42 @@ export function captureLayers(bounds: DOMRect, layers: Layer[], source: string, 
   return frozen(canvas, source);
 }
 
-function drawMarks(ctx: CanvasRenderingContext2D, marks: VisualMark[]) {
+function captionBounds(ctx: CanvasRenderingContext2D, mark: VisualMark) {
+  const caption = markCaption(mark, ctx.canvas.width, ctx.canvas.height);
+  if (!caption?.text) return;
+  ctx.font = caption.size + 'px sans-serif';
+  return { left: caption.x, top: caption.y,
+    right: Math.min(ctx.canvas.width, caption.x + ctx.measureText(caption.text).width), bottom: caption.y + caption.size * 1.2 };
+}
+
+function drawMarks(ctx: CanvasRenderingContext2D, marks: VisualMark[], selection?: number) {
   const { width, height } = ctx.canvas;
-  ctx.lineWidth = markStroke(width, height);
-  ctx.strokeStyle = markColor; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const size = markFontSize(width, height);
-  ctx.font = size + 'px sans-serif'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = markColor;
+  const stroke = markStroke(width, height);
+  ctx.lineWidth = stroke;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.textBaseline = 'alphabetic';
   for (const mark of marks) {
-    if (mark.type === 'text') {
-      const anchor = mark.points[0];
-      if (anchor) ctx.fillText(mark.text, anchor.x * width, anchor.y * height + size);
-    } else if (mark.points.length > 1) ctx.stroke(new Path2D(markPath(mark, width, height)));
+    const ink = markInk(mark);
+    ctx.strokeStyle = ink; ctx.fillStyle = ink;
+    if (mark.type !== 'text') ctx.stroke(new Path2D(markPath(mark, width, height)));
+    const caption = markCaption(mark, width, height);
+    if (caption?.text) {
+      ctx.font = caption.size + 'px sans-serif';
+      ctx.fillText(caption.text, caption.x, caption.y + caption.size);
+    }
+  }
+  const selected = selection !== undefined && marks[selection];
+  if (selected) {
+    const bounds = markBounds(selected);
+    const caption = captionBounds(ctx, selected);
+    const left = Math.min(bounds.left * width, caption?.left ?? Infinity);
+    const right = Math.max(bounds.right * width, caption?.right ?? -Infinity);
+    const top = Math.min(bounds.top * height, caption?.top ?? Infinity);
+    const bottom = Math.max(bounds.bottom * height, caption?.bottom ?? -Infinity);
+    ctx.save();
+    ctx.strokeStyle = '#9bc3ff'; ctx.lineWidth = Math.max(1, stroke / 2);
+    ctx.setLineDash([stroke * 1.4, stroke]);
+    ctx.strokeRect(left - stroke, top - stroke, right - left + stroke * 2, bottom - top + stroke * 2);
+    ctx.restore();
   }
 }
 
@@ -125,13 +150,16 @@ export async function annotationAttachment(png: Blob, filename: string) {
   } finally { bitmap.close(); }
 }
 
-function MarkLayer({ width, height, marks }: { width: number; height: number; marks: VisualMark[] }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
+function MarkLayer({ width, height, marks, selection, canvasRef }: {
+  width: number; height: number; marks: VisualMark[]; selection?: number; canvasRef?: RefObject<HTMLCanvasElement | null>;
+}) {
+  const ownCanvas = useRef<HTMLCanvasElement>(null);
+  const canvas = canvasRef ?? ownCanvas;
   const size = markSize(width, height);
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d');
-    if (ctx) { ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height); drawMarks(ctx, marks); }
-  }, [marks, width, height]);
+    if (ctx) { ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height); drawMarks(ctx, marks, selection); }
+  }, [canvas, marks, selection, width, height]);
   return <canvas ref={canvas} width={size.width} height={size.height} aria-hidden="true" />;
 }
 
@@ -198,101 +226,279 @@ export function AnnotationButton({ capture, actions, submitFile, disabled, initi
     {editing && <NoteEditor {...editing} close={() => setEditing(undefined)} />}</>;
 }
 
+type TextMark = Extract<VisualMark, { type: 'text' }>;
+type ShapeMark = Exclude<VisualMark, TextMark>;
+type LabelEdit = { mark: TextMark | Extract<VisualMark, { type: 'rect' }>; text: string; index?: number };
+type Draft = Pick<VisualNoteInput, 'marks' | 'text'>;
+type MarkChange = { mark: VisualMark; index?: number };
+type Gesture = { id: number; origin: Point } & (
+  { kind: 'draw'; mark: ShapeMark } | { kind: 'move'; mark: VisualMark; index: number; bounds: ReturnType<typeof markBounds> }
+);
+
+function replaceMark(marks: VisualMark[], { mark, index }: MarkChange) {
+  if (index === undefined) return [...marks, mark];
+  return marks[index] === mark ? marks : marks.map((item, i) => i === index ? mark : item);
+}
+
+function confirmLabel({ mark, text, index }: LabelEdit, cancelled = false): MarkChange | undefined {
+  const value = text.trim();
+  if (cancelled || mark.type === 'text' && !value) {
+    return mark.type === 'rect' && index === undefined ? { mark } : undefined;
+  }
+  if ((mark.text ?? '') === value) return { index, mark };
+  const updated = mark.type === 'rect' ? { ...mark, text: value || undefined } : { ...mark, text: value };
+  return { index, mark: updated };
+}
+
+function hitMark(ctx: CanvasRenderingContext2D, marks: VisualMark[], point: Point, displayWidth: number) {
+  const { width, height } = ctx.canvas;
+  const x = point.x * width, y = point.y * height;
+  const tolerance = 6 * width / displayWidth;
+  ctx.save();
+  ctx.lineWidth = markStroke(width, height) + 2 * tolerance;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const index = marks.findLastIndex(mark => {
+    const caption = captionBounds(ctx, mark);
+    if (caption && x >= caption.left - tolerance && x <= caption.right + tolerance &&
+      y >= caption.top - tolerance && y <= caption.bottom + tolerance) return true;
+    if (mark.type === 'text') return false;
+    if (mark.type === 'rect') {
+      const { left, right, top, bottom } = markBounds(mark);
+      return x >= left * width - tolerance && x <= right * width + tolerance &&
+        y >= top * height - tolerance && y <= bottom * height + tolerance;
+    }
+    return ctx.isPointInStroke(new Path2D(markPath(mark, width, height)), x, y);
+  });
+  ctx.restore();
+  return index;
+}
+
 function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, close, initialText = '' }: {
   view: FrozenView; actions?: AnnotationActions; submitFile?(input: VisualNoteInput): Promise<void>; initialText?: string; close(): void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [marks, setMarks] = useState<VisualMark[]>([]);
-  const [tool, setTool] = useState<VisualMark['type']>('rect');
-  const [text, setText] = useState(initialText);
+  const frame = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [history, setHistory] = useState<{ drafts: Draft[]; index: number }>(() => ({ drafts: [{ marks: [], text: initialText }], index: 0 }));
+  const draft = history.drafts[history.index];
+  const { marks, text } = draft;
+  const [tool, setTool] = useState<VisualMark['type'] | 'move'>('rect');
+  const [ink, setInk] = useState(markColor);
+  const [selected, setSelected] = useState<number>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<VisualMark>();
-  const [label, setLabel] = useState<Extract<VisualMark, { type: 'text' }>>();
+  const [pending, setPending] = useState<MarkChange>();
+  const [label, setLabel] = useState<LabelEdit>();
   const labelInput = useRef<HTMLInputElement>(null);
-  const active = useRef<{ id: number; mark: Exclude<VisualMark, { type: 'text' }> } | null>(null);
-  const saved = useRef<VisualNote | undefined>(undefined);
-  const placedLabel = label?.text.trim() ? { ...label, text: label.text.trim() } : undefined;
+  const cancelLabel = useRef(false);
+  const active = useRef<Gesture | null>(null);
+  const descriptionEditedAt = useRef(-Infinity);
+  const saved = useRef<{ draft: Draft; label?: LabelEdit; note: VisualNote }>(undefined);
+  const confirmedLabel = label && confirmLabel(label);
+  const selectedMark = selected === undefined ? undefined : marks[selected];
+
+  function record(update: (previous: Draft) => Draft, merge = false) {
+    setHistory(current => {
+      const previous = current.drafts[current.index];
+      const next = update(previous);
+      if (next.marks === previous.marks && next.text === previous.text) return current;
+      const index = merge && current.index > 0 ? current.index : current.index + 1;
+      return { drafts: [...current.drafts.slice(0, index), next], index };
+    });
+  }
+  function recordMark(change: MarkChange) {
+    descriptionEditedAt.current = -Infinity;
+    record(previous => ({ ...previous, marks: replaceMark(previous.marks, change) }));
+  }
+  function stepHistory(step: -1 | 1, focusCanvas = false) {
+    if (busy || active.current) return;
+    if (focusCanvas) frame.current?.focus({ preventScroll: true });
+    descriptionEditedAt.current = -Infinity;
+    setError('');
+    setHistory(current => {
+      const index = current.index + step;
+      return index >= 0 && index < current.drafts.length ? { ...current, index } : current;
+    });
+  }
+  function historyShortcut(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229 ||
+      event.altKey || !(event.ctrlKey || event.metaKey)) return;
+    const key = event.key.toLowerCase();
+    if (key !== 'z' && key !== 'y') return;
+    const step = key === 'y' || event.shiftKey ? 1 : -1;
+    const inLabel = event.target === labelInput.current;
+    // Typing in a caption uses the input's own history. An empty new box can be undone immediately.
+    if (inLabel && (step === 1 || label?.mark.type !== 'rect' || label.index !== undefined || label.text)) return;
+    event.preventDefault(); event.stopPropagation();
+    stepHistory(step, inLabel);
+  }
   function placeLabel() {
-    if (placedLabel) {
-      setMarks(items => [...items, placedLabel]); saved.current = undefined;
-    }
+    const change = label && confirmLabel(label, cancelLabel.current);
+    cancelLabel.current = false;
+    if (change) recordMark(change);
     setLabel(undefined);
   }
   const pointsAvailable = Math.min(4096, 20000 - marks.reduce((count, mark) => count + mark.points.length, 0));
-  function point(event: PointerEvent<HTMLDivElement>): Point {
+  function point(event: MouseEvent<HTMLDivElement>): Point {
     const rect = event.currentTarget.getBoundingClientRect();
     return { x: Math.min(1, Math.max(0, (event.clientX - rect.x) / rect.width)), y: Math.min(1, Math.max(0, (event.clientY - rect.y) / rect.height)) };
   }
-  function change(event: PointerEvent<HTMLDivElement>, done = false) {
-    const path = active.current;
-    if (!path || path.id !== event.pointerId) return;
-    const end = point(event);
-    const old = path.mark.points;
-    const points = path.mark.type === 'pen' ? (old.length < pointsAvailable ? [...old, end] : [...old.filter((_, index) => index % 2 === 0), end]) : [old[0], end];
-    path.mark = { ...path.mark, points };
-    if (done) {
-      if (points.some(p => Math.hypot(p.x - points[0].x, p.y - points[0].y) > .002)) {
-        setMarks(values => [...values, path.mark]); saved.current = undefined;
+  function pick(event: MouseEvent<HTMLDivElement>, at: Point) {
+    const context = canvas.current?.getContext('2d');
+    return context ? hitMark(context, marks, at, event.currentTarget.getBoundingClientRect().width) : -1;
+  }
+  function start(event: PointerEvent<HTMLDivElement>) {
+    if (busy || event.button !== 0 || !event.isPrimary || active.current || event.target === labelInput.current) return;
+    const origin = point(event);
+    const id = event.pointerId;
+    if (tool === 'move') {
+      frame.current?.focus({ preventScroll: true });
+      if (label) return;
+      const index = pick(event, origin);
+      setSelected(index < 0 ? undefined : index);
+      const mark = marks[index];
+      if (!mark) return;
+      const bounds = markBounds(mark);
+      // Keep a standalone label inside the image as it moves.
+      if (mark.type === 'text') {
+        const context = canvas.current?.getContext('2d');
+        const caption = context && captionBounds(context, mark);
+        if (caption) {
+          bounds.right = Math.max(bounds.right, caption.right / context.canvas.width);
+          bounds.bottom = Math.max(bounds.bottom, caption.bottom / context.canvas.height);
+        }
       }
-      active.current = null; setPending(undefined);
-    } else setPending(path.mark);
+      active.current = { id, origin, kind: 'move', index, mark, bounds };
+    } else {
+      const newLabel = confirmedLabel?.index === undefined ? confirmedLabel : undefined;
+      if (marks.length + Number(Boolean(newLabel)) >= 100 || pointsAvailable - (newLabel?.mark.points.length ?? 0) < (tool === 'text' ? 1 : 2)) {
+        setError('这张截图的标记数量已满，请保存批注或撤销部分标记。'); return;
+      }
+      if (tool === 'text') {
+        event.preventDefault();
+        if (label) placeLabel();
+        setLabel({ mark: { type: 'text', points: [origin], text: '', color: ink }, text: '' });
+        return;
+      }
+      frame.current?.focus({ preventScroll: true });
+      if (label) return;
+      active.current = { id, origin, kind: 'draw', mark: { type: tool, points: [origin], color: ink } };
+    }
+    event.currentTarget.setPointerCapture(id);
+  }
+  function change(event: PointerEvent<HTMLDivElement>, done: boolean) {
+    const gesture = active.current;
+    if (!gesture || gesture.id !== event.pointerId) return;
+    const end = point(event);
+    if (done) { active.current = null; setPending(undefined); }
+    if (gesture.kind === 'move') {
+      const { left, top, right, bottom } = gesture.bounds;
+      const dx = Math.max(-left, Math.min(1 - right, end.x - gesture.origin.x));
+      const dy = Math.max(-top, Math.min(1 - bottom, end.y - gesture.origin.y));
+      const points = gesture.mark.points.map(p => ({
+        x: Math.min(1, Math.max(0, p.x + dx)),
+        y: Math.min(1, Math.max(0, p.y + dy)),
+      }));
+      const mark = { ...gesture.mark, points };
+      const update = { index: gesture.index, mark };
+      if (!done) setPending(update);
+      else if (Math.hypot(dx, dy) > .001) recordMark(update);
+      return;
+    }
+    const previous = gesture.mark.points;
+    const points = gesture.mark.type === 'pen'
+      ? [...(previous.length < pointsAvailable ? previous : previous.filter((_, index) => index % 2 === 0)), end]
+      : [gesture.origin, end];
+    const mark = { ...gesture.mark, points };
+    gesture.mark = mark;
+    if (!done) { setPending({ mark }); return; }
+    if (!points.some(p => Math.hypot(p.x - points[0].x, p.y - points[0].y) > .002)) return;
+    if (mark.type === 'rect') setLabel({ mark, text: '' });
+    else recordMark({ mark });
+  }
+  function cancelGesture(event: PointerEvent<HTMLDivElement>) {
+    if (active.current?.id !== event.pointerId) return;
+    active.current = null;
+    setPending(undefined);
   }
   async function finish(attach: boolean) {
     setBusy(true); setError('');
     try {
-      const input = { ...view, marks: placedLabel ? [...marks, placedLabel] : marks, text: text.trim() };
+      const input = { ...view, marks: confirmedLabel ? replaceMark(marks, confirmedLabel) : marks, text: text.trim() };
       if (actions) {
-        const note = saved.current ?? await actions.save(input);
-        saved.current = note;
+        const previous = saved.current;
+        const note = previous?.draft === draft && previous.label === label ? previous.note : await actions.save(input);
+        saved.current = { draft, label, note };
         if (attach) await actions.attach?.(note);
       } else await submitFile!(input);
       ref.current?.close();
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
-  const valid = !busy && (marks.length > 0 || Boolean(placedLabel || text.trim()));
+  const valid = !busy && (marks.length > 0 || Boolean(confirmedLabel || text.trim()));
+  const size = markSize(view.width, view.height);
+  const preview = label ? { mark: { ...label.mark, text: label.text.trim() }, index: label.index } : pending;
+  const caption = label && preview && markCaption(preview.mark, size.width, size.height);
+  const currentInk = selectedMark ? markInk(selectedMark) : ink;
   return <PaneDialog dialogRef={ref} withinPreview className="visual-note-dialog" aria-label="画面批注" onCancel={e => { if (busy) e.preventDefault(); }} onClose={close}
-    onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+    onKeyDown={historyShortcut} onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
     <header><div className="visual-note-toolbar" role="toolbar" aria-label="批注工具">
-      {([['rect', '矩形', 'square'], ['arrow', '箭头', 'arrow'], ['pen', '画笔', 'edit']] as const).map(([id, label, icon]) =>
-        <button key={id} type="button" className="plain-icon" title={label} aria-label={label} aria-pressed={tool === id} disabled={busy} onClick={() => setTool(id)}><Icon name={icon} /></button>)}
+      {([['move', '选择并移动', 'pointer'], ['rect', '矩形', 'square'], ['arrow', '箭头', 'arrow'], ['pen', '画笔', 'edit']] as const).map(([id, label, icon]) =>
+        <button key={id} type="button" className="plain-icon" title={label} aria-label={label} aria-pressed={tool === id} disabled={busy}
+          onClick={() => { setTool(id); setSelected(undefined); }}><Icon name={icon} /></button>)}
       <button type="button" className="plain-icon" title="文字" aria-label="文字" aria-pressed={tool === 'text'}
-        disabled={busy} onClick={() => setTool('text')}><span className="visual-note-type-icon" aria-hidden="true">T</span></button>
-      <button type="button" className="plain-icon" title="撤销" aria-label="撤销" disabled={busy || !marks.length && !placedLabel} onClick={() => { setMarks(list => list.slice(0, -1)); saved.current = undefined; }}><Icon name="history" /></button>
+        disabled={busy} onClick={() => { setTool('text'); setSelected(undefined); }}><span className="visual-note-type-icon" aria-hidden="true">T</span></button>
+      <input type="color" className="visual-note-color" title="批注颜色" aria-label="批注颜色" disabled={busy} value={currentInk}
+        onChange={event => {
+          const color = event.target.value;
+          if (!selectedMark) setInk(color);
+          else if (color !== currentInk) recordMark({ index: selected, mark: { ...selectedMark, color } });
+        }} />
+      <button type="button" className="plain-icon" title="撤销 (Ctrl+Z)" aria-label="撤销" aria-keyshortcuts="Control+Z Meta+Z"
+        disabled={busy || history.index === 0 && !confirmedLabel} onClick={() => stepHistory(-1, true)}><Icon name="undo" /></button>
+      <button type="button" className="plain-icon" title="重做 (Ctrl+Shift+Z / Ctrl+Y)" aria-label="重做"
+        aria-keyshortcuts="Control+Shift+Z Control+Y Meta+Shift+Z Meta+Y" disabled={busy || history.index === history.drafts.length - 1 || Boolean(confirmedLabel)}
+        onClick={() => stepHistory(1, true)}><Icon name="redo" /></button>
     </div><button type="button" className="plain-icon" aria-label="关闭批注" disabled={busy} onClick={() => ref.current?.close()}><Icon name="close" /></button></header>
     <div className="visual-note-stage" style={viewportInset ? { position: 'absolute', inset: viewportInset } : undefined}>
-      <div className="visual-note-frame" data-tool={tool} style={{ aspectRatio: view.width / view.height, '--aspect': view.width / view.height } as React.CSSProperties}
-      onPointerDown={event => {
-        if (busy || event.button !== 0 || !event.isPrimary || active.current || event.target === labelInput.current) return;
-        if (marks.length + Number(Boolean(placedLabel)) >= 100 || pointsAvailable - Number(Boolean(placedLabel)) < (tool === 'text' ? 1 : 2)) {
-          setError('这张截图的标记数量已满，请保存批注或撤销部分标记。'); return;
-        }
-        if (tool === 'text') {
-          event.preventDefault();
-          if (label) placeLabel();
-          setLabel({ type: 'text', points: [point(event)], text: '' });
-          labelInput.current?.focus();
-          return;
-        }
-        event.currentTarget.setPointerCapture(event.pointerId);
-        active.current = { id: event.pointerId, mark: { type: tool, points: [point(event)] } };
-      }} onPointerMove={event => change(event)} onPointerUp={event => change(event, true)}
-      onPointerCancel={() => { active.current = null; setPending(undefined); }}>
-      <img src={view.image} alt="已冻结的预览画面" /><MarkLayer width={view.width} height={view.height} marks={pending ? [...marks, pending] : marks} />
-      {label && <input ref={labelInput} autoFocus className="visual-note-text-entry" aria-label="画面上的文字" placeholder="输入文字"
-        maxLength={maxMarkText} value={label.text} style={{ '--label-x': label.points[0].x * 100 + '%', '--label-y': label.points[0].y * 100 + '%' } as React.CSSProperties}
-        onChange={event => { setLabel({ ...label, text: event.target.value }); saved.current = undefined; }}
+      <div ref={frame} tabIndex={-1} className="visual-note-frame" data-tool={tool} data-moving={tool === 'move' && !!pending}
+        style={{ aspectRatio: view.width / view.height, '--aspect': view.width / view.height } as CSSProperties}
+        onPointerDown={start} onPointerMove={event => change(event, false)} onPointerUp={event => change(event, true)}
+        onDoubleClick={event => {
+          if (tool !== 'move' || busy || event.target === labelInput.current) return;
+          const index = pick(event, point(event));
+          const mark = marks[index];
+          if (mark?.type === 'rect' || mark?.type === 'text') {
+            setSelected(undefined);
+            setLabel({ index, mark, text: mark.text ?? '' });
+          }
+        }}
+        onPointerCancel={cancelGesture} onLostPointerCapture={cancelGesture}>
+      <img src={view.image} alt="已冻结的预览画面" /><MarkLayer canvasRef={canvas} width={view.width} height={view.height}
+        marks={preview ? replaceMark(marks, preview) : marks} selection={label ? undefined : selected} />
+      {label && caption && <input ref={labelInput} autoFocus className="visual-note-text-entry" aria-label="画面上的文字"
+        placeholder={label.mark.type === 'rect' ? '输入框选标注' : '输入文字'} maxLength={maxMarkText} disabled={busy} value={label.text}
+        style={{ '--label-x': caption.x / size.width * 100 + '%', '--label-y': caption.y / size.height * 100 + '%',
+          '--label-font': caption.size / size.width, '--label-color': markInk(label.mark) } as CSSProperties}
+        onChange={event => setLabel({ ...label, text: event.target.value.replace(/[\p{Cc}\uFFFE\uFFFF]/gu, '') })}
         onBlur={placeLabel} onKeyDown={event => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === 'Enter' || event.key === 'Escape') {
             event.preventDefault(); event.stopPropagation();
-            if (event.key === 'Enter') placeLabel(); else setLabel(undefined);
+            cancelLabel.current = event.key === 'Escape';
+            frame.current?.focus({ preventScroll: true });
           }
         }} />}
     </div></div>
     <footer><small>{view.source}</small>
-      <textarea rows={2} maxLength={1000} aria-label="批注说明" placeholder="描述需要调整的地方…" disabled={busy} value={text} onChange={e => { setText(e.target.value); saved.current = undefined; }} />
+      <textarea rows={2} maxLength={1000} aria-label="批注说明" placeholder="描述需要调整的地方…" disabled={busy} value={text}
+        onBlur={() => { descriptionEditedAt.current = -Infinity; }} onChange={event => {
+          const value = event.target.value;
+          if (value === text) return;
+          const now = performance.now();
+          record(previous => ({ ...previous, text: value }), now - descriptionEditedAt.current < 600);
+          descriptionEditedAt.current = now;
+        }} />
       {error && <p role="alert" className="error">{error}</p>}
       <div className="visual-note-buttons">{actions && <button type="button" disabled={!valid} onClick={() => void finish(false)}>保存批注</button>}
         {(actions?.attach || submitFile) && <button type="button" className="primary" disabled={!valid} onClick={() => void finish(true)}>引用到会话</button>}</div>
