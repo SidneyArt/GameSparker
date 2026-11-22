@@ -397,6 +397,7 @@ interface BrowserProps {
   tags: Tag[];
   onTagAdd?(): void;
   query: string;
+  searchControls: ReactNode;
   searchCriteria?: ReactNode;
   searchFeedback?: ReactNode;
   clearSearch(): void;
@@ -419,7 +420,7 @@ interface BrowserProps {
 }
 
 export function AssetBrowser({ versioned = true, scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, onTagAdd, query, fileDrag,
-  searchRevealKey, searchPulseKey, onSearchPulseComplete, searchCriteria, searchFeedback, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
+  searchRevealKey, searchPulseKey, onSearchPulseComplete, searchControls, searchCriteria, searchFeedback, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const selectionAnchor = useRef<string>(undefined);
   useEffect(() => {
     const area = scrollRef.current;
@@ -545,7 +546,8 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
           <input type="checkbox" role="switch" checked={includeSubfolders} onChange={event => onIncludeSubfolders(event.target.checked)} />
         </label>}
       </div>
-      <div className="library-view"><ToolPopover label="视图" title="资源视图" icon="grid">{() => <>
+      <div className="library-search">{searchControls}</div>
+      <div className="library-view"><ToolPopover label="视图" title="资源视图" tooltip="资源视图" icon="grid">{() => <>
         <div className="row view-mode">
           <button aria-pressed={layout === 'grid'} onClick={() => onLayout('grid')}><Icon name="grid" />网格</button>
           <button aria-pressed={layout === 'list'} onClick={() => onLayout('list')}><Icon name="list" />列表</button>

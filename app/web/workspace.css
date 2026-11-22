@@ -181,8 +181,7 @@
 .workspace .search-box input[type='search'] { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); }
 .search-box input::placeholder { color: #8593a4; }
 .search-tools {
-  display: flex; align-items: center; flex: 0 0 min(clamp(280px, calc(36cqi - 12px), 336px), calc(100cqi - 44px));
-  min-width: 0; margin-inline-start: auto; position: relative;
+  display: flex; align-items: center; min-width: 0; position: relative;
 }
 .search-box .search-image-clear { position: relative; flex: none; min-height: 20px; padding: 1px; border: 0; background: transparent; color: var(--muted); }
 .search-image-clear img { display: block; width: 21px; height: 21px; object-fit: cover; border-radius: 3px; }
@@ -195,7 +194,7 @@
   padding-right: var(--caption-width);
 }
 :root[data-desktop] .split-workspace:not(.single-pane) .pane-tabbar[data-side='left'] { padding-right: 0; }
-:root[data-desktop] :is(.topbar, .agent-session-heading, .settings-bar) :is(button, .search-tools, [popover]) { app-region: no-drag; }
+:root[data-desktop] :is(.topbar, .agent-session-heading, .settings-bar) :is(button, [popover]) { app-region: no-drag; }
 
 .studio-workspace {
   --library-heading-height: 50px;
@@ -610,7 +609,8 @@
 .library-toolbar {
   display: grid;
   align-items: center;
-  grid-template: 'folder view' minmax(var(--library-heading-height), auto) 'filters filters' auto / minmax(0, 1fr) auto;
+  grid-template: 'folder search view' minmax(var(--library-heading-height), auto) 'filters filters filters' auto
+    / minmax(0, 1fr) minmax(0, min(48cqi, 336px)) auto;
   column-gap: 8px;
   flex: none;
   padding: 0 var(--gutter) 5px;
@@ -626,12 +626,17 @@
 .library-path-segment button { min-height: 24px; padding: 0 2px; color: var(--muted); }
 .library-path-segment button:hover { color: var(--text); }
 .library-crumb .badge { flex: none; }
+.library-search {
+  grid-area: search; align-self: start; min-width: 0;
+  margin-block-start: calc((var(--library-heading-height) - 30px) / 2);
+}
 .library-view {
   grid-area: view; align-self: start; display: flex; align-items: center; gap: 4px; color: var(--muted);
   margin-block-start: calc((var(--library-heading-height) - var(--library-view-height)) / 2);
 }
 .workspace:not(.details-docked) .studio-workspace:has(.inspector:not([hidden])) :is(.library-toolbar, .gallery-heading, .workspace-main > .main-alert, .workspace-main > .tour) {
-  padding-inline-end: calc(var(--details-toggle-space) + 4px);
+  --workspace-actions-inset: calc(var(--details-toggle-space) + 4px);
+  padding-inline-end: var(--library-toolbar-inline-end, var(--workspace-actions-inset));
 }
 .workspace .details-toggle {
   position: absolute; z-index: 7;
@@ -1370,14 +1375,26 @@
 
 @container (min-width: 756px) {
   .library-toolbar:not([data-folder]) {
-    grid-template: 'folder filters view' minmax(var(--library-heading-height), auto) / minmax(90px, auto) minmax(0, 1fr) auto;
+    grid-template: 'folder filters search view' minmax(var(--library-heading-height), auto)
+      / minmax(90px, auto) minmax(0, 1fr) minmax(0, min(35cqi, 336px)) auto;
     padding-block-end: 0;
   }
   .library-crumb { max-width: 42cqw; }
 }
 @container (max-width: 495px) {
+  .library-toolbar {
+    --library-toolbar-inline-end: var(--gutter);
+    grid-template: 'folder folder' minmax(var(--library-heading-height), auto) 'filters filters' auto 'search view' auto
+      / minmax(0, 1fr) auto;
+    row-gap: 4px;
+  }
+  .library-crumb { padding-inline-end: var(--workspace-actions-inset, 0px); }
+  .library-search, .library-view { align-self: center; margin-block-start: 0; }
   .asset-table { --list-columns: 40% repeat(3, minmax(0, 1fr)); }
   .asset-table :is(th, td):nth-child(5) { display: none; }
+}
+@container (max-width: 220px) {
+  .library-view .tool-trigger > .truncate { display: none; }
 }
 @media (max-width: 760px) {
   .workspace { --rail-width: 44px; }
@@ -1445,7 +1462,6 @@
 .split-workspace.single-pane > [data-side] { grid-column: 2; }
 @container (max-width: 580px) {
   .workspace-tab-split span { display: none; }
-  .pane-tabbar .workspace-tabs .search-tools { flex-basis: min(172px, 38cqi); }
   .pane-tabbar .workspace-tabs { padding-right: 3px; }
   .pane-tabbar .workspace-tab button:first-child { max-width: 105px; }
 }
