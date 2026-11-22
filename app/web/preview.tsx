@@ -231,7 +231,7 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
     exit={onExitCompare} restore={onRestoreVersion} busy={busy} annotationActions={annotationActions} />;
   if (pixelArt && canPixelate && tool?.id === 'pixel-art' && tool.versionId === version.id) {
     return <div className="image-view-stage">
-      <Suspense fallback={<p className="empty-note" role="status">正在打开像素画…</p>}>
+      <Suspense fallback={<p className="empty-note" role="status">正在打开像素风格处理工具…</p>}>
         <PixelArtPane key={version.id} source={pixelSource} canSave={pixelArt.canSave} save={pixelArt.save}
           overwrite={pixelArt.overwrite} close={closeTool} />
       </Suspense>
@@ -259,9 +259,9 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
           <button key={item} aria-label={item} data-channel={item} aria-pressed={channel === item} onClick={() => setChannel(item)}>
             {item === 'RGBA' ? <><span className="red">R</span><span className="green">G</span><span className="blue">B</span>A</> : item}</button>)}</div>
         {canPixelate && <div className="preview-toolbox" ref={toolbox}>
-          <ToolPopover label="" title="小工具" tooltip="小工具" icon="wrench" menuWidth={152}>{close =>
+          <ToolPopover label="" title="小工具" tooltip="小工具" icon="wrench" menuWidth={176}>{close =>
             <button type="button" onClick={() => { close(); setTool({ id: 'pixel-art', versionId: version.id }); }}>
-              <Icon name="grid" />像素画
+              <Icon name="grid" />像素风格处理工具
             </button>
           }</ToolPopover>
         </div>}
