@@ -5,6 +5,8 @@ import { mediaKind, mediaLabels, mimeNames } from '../shared/media.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { api, describeError } from './api.ts';
 import type { OpenAssetMenu } from './asset-context-menu.tsx';
+import { AssetFileDrag } from './asset-file-drag.tsx';
+import type { AssetFileDragActions } from './asset-file-drag.tsx';
 import { ShortcutSection } from './directory-shortcuts.tsx';
 import type { DirectoryShortcuts } from './directory-shortcuts.tsx';
 import { ColorFilter, toRgb } from './color-filter.tsx';
@@ -412,9 +414,10 @@ interface BrowserProps {
   onThumb: Dispatch<SetStateAction<number>>;
   scrollRef: RefObject<HTMLDivElement | null>;
   notices: ReactNode;
+  fileDrag?: AssetFileDragActions;
 }
 
-export function AssetBrowser({ versioned = true, scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, onTagAdd, query,
+export function AssetBrowser({ versioned = true, scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, onTagAdd, query, fileDrag,
   searchRevealKey, searchPulseKey, onSearchPulseComplete, searchCriteria, searchFeedback, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const selectionAnchor = useRef<string>(undefined);
   useEffect(() => {
@@ -567,7 +570,7 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
     <AssetCollection versioned={versioned} assets={assets} folder={folder} folders={folders} selection={selection} selectionAnchor={selectionAnchor} location={location}
       searchFeedback={searchFeedback} searchRevealKey={searchRevealKey} searchPending={pending || Boolean(semanticPending)}
       searchPulseKey={searchPulseKey} onSearchPulseComplete={onSearchPulseComplete}
-      favorites={favorites} layout={layout} thumb={thumb} scrollRef={scrollRef}
+      favorites={favorites} layout={layout} thumb={thumb} scrollRef={scrollRef} fileDrag={fileDrag}
       onPick={onPick} onSelect={onSelect} onFavorite={onFavorite} onOpenFolder={onOpenFolder} onContext={onContext} onClearSelection={onClearSelection}
       emptyMessage={!pending && !semanticActive && !assets.length && !folders.length
         ? active.length || query.trim() ? '没有找到匹配的素材。' : scope === 'favorites' ? '还没有收藏的素材。' : '将素材拖到这里，或点击导入素材。'
@@ -576,14 +579,14 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
 }
 
 type CollectionProps = Pick<BrowserProps, 'versioned' | 'assets' | 'folder' | 'folders' | 'selection' | 'location' | 'searchFeedback' | 'searchRevealKey'
-  | 'searchPulseKey' | 'onSearchPulseComplete' | 'favorites' | 'layout' | 'thumb' | 'scrollRef'
+  | 'searchPulseKey' | 'onSearchPulseComplete' | 'favorites' | 'layout' | 'thumb' | 'scrollRef' | 'fileDrag'
   | 'onPick' | 'onSelect' | 'onFavorite' | 'onOpenFolder' | 'onContext' | 'onClearSelection'> & {
   emptyMessage?: string;
   searchPending: boolean;
   selectionAnchor: RefObject<string | undefined>;
 };
 
-const AssetCollection = memo(function AssetCollection({ versioned, assets: results, folder, folders, selection, selectionAnchor, location, favorites, layout, thumb, scrollRef,
+const AssetCollection = memo(function AssetCollection({ versioned, assets: results, folder, folders, selection, selectionAnchor, location, favorites, layout, thumb, scrollRef, fileDrag,
   onPick, onSelect, onFavorite, onOpenFolder, onContext, onClearSelection, emptyMessage, searchFeedback, searchRevealKey, searchPending, searchPulseKey, onSearchPulseComplete }: CollectionProps) {
   const resultCount = useSearchResultCount(results.length, searchRevealKey);
   const loadingResults = searchPending || resultCount < results.length;
@@ -606,6 +609,7 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
   }, [location, scrollRef, selectionAnchor]);
 
   function dragAsset(item: Asset, event: DragEvent) {
+    if ((event.target as Element).closest('.asset-file-drag')) { event.preventDefault(); return; }
     const references = selection.size > 1 && selection.has(item.id) ? [...selection.values()]
       : [{ assetId: item.id, versionId: item.latest.id }];
     event.dataTransfer.effectAllowed = 'copy';
@@ -691,6 +695,7 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
               <button className="plain asset-list-name" aria-haspopup="menu" onClick={event => {
                 event.stopPropagation(); pickAsset(item, event);
               }}><span className="table-thumb"><MediaThumbnail version={item.latest} asset={item} /></span><span className="truncate">{item.name}</span></button>
+              {fileDrag && <AssetFileDrag asset={item} actions={fileDrag} />}
             </div></td>
             <td>{mimeNames[item.latest.mime]}</td>
             {versioned && <><td>V{item.latest.ordinal}</td><td><span className="badge">{assetStateLabel(item.latest)}</span></td></>}
@@ -722,6 +727,7 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
               <small className="thumb-format">{mimeNames[item.latest.mime]}</small>{versioned && <small className="thumb-version">V{item.latest.ordinal}</small>}
               {selectionButton(item, 'asset-selection thumb-selection')}
               <div className="card-actions">
+                {fileDrag && <AssetFileDrag asset={item} actions={fileDrag} />}
                 <button className="plain-icon" data-marked={marked} aria-pressed={marked} aria-label={marked ? '取消收藏' : '收藏'}
                   onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onFavorite(item.id); }}><Icon name="bookmark" /></button>
               </div>

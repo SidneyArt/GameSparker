@@ -1,5 +1,5 @@
 const electron = require('electron');
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, protocol, session, shell } = electron;
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, protocol, session, shell } = electron;
 const { createHash } = require('node:crypto');
 const { mkdtempSync, readFileSync } = require('node:fs');
 const { mkdir, realpath, rmdir, unlink } = require('node:fs/promises');
@@ -10,6 +10,7 @@ const { findPhotoshop, openPhotoshop } = require('./photoshop.cjs');
 const { ProjectDirectories } = require('./project-directories.cjs');
 const { fileShortcuts } = require('./file-shortcuts.cjs');
 const { createLocalSample } = require('./project-sample.cjs');
+const { fileDragCache } = require('./file-drag.cjs');
 const { localProjectLibrary } = require('./local-project-library.cjs');
 const { VersionFolders, responseBytes } = require('./version-folders.cjs');
 const { registerNotifications } = require('./notifications.cjs');
@@ -98,6 +99,26 @@ async function openWorkspace(workspace) {
     return event.sender === workspaceContents && frame === workspaceContents.mainFrame
       && frame && URL.canParse(frame.url) && new URL(frame.url).origin === workspace.origin;
   }
+  const dragFiles = fileDragCache({ tempRoot: app.getPath('temp'), origin: workspace.origin, fetchAsset });
+  const dragIcon = nativeImage.createFromPath(icon).resize({ width: 24 });
+  let fileDragActive = false;
+  ipcMain.handle('desktop:file-drag:prepare', (event, files) => {
+    if (!fromWorkspace(event)) throw new Error('无权拖出当前工作区的文件。');
+    return dragFiles.prepare(files);
+  });
+  ipcMain.on('desktop:file-drag:start', (event, token) => {
+    if (!fromWorkspace(event) || fileDragActive || typeof token !== 'string') return;
+    fileDragActive = true;
+    try {
+      if (dragIcon.isEmpty() || !dragFiles.start(token, files => workspaceContents.startDrag({ files, icon: dragIcon }))) {
+        showError('文件未准备好，请重新拖出。');
+      }
+    } catch {
+      showError('无法拖出选中的文件。');
+    } finally {
+      fileDragActive = false;
+    }
+  });
   registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset });
   const localAgent = registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, directoryFor: id => projectDirectories.probeLocal(id),
     writeAsset: localLibrary.writeExisting,
