@@ -8,7 +8,7 @@
   #root { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 </style>
 <button id="workspace-tab" style="height:48px">工作区标签</button>
-<main id="host" class="pane-content"><div id="root"></div></main>
+<main id="host" class="pane-content studio-workspace"><div id="root"></div></main>
 <script type="module">
   import React from 'react';
   import { createRoot } from 'react-dom/client';
@@ -31,6 +31,7 @@
   const png = { id: 'v1', ordinal: 1, filename: 'leaf.png', mime: 'image/png',
     fileUrl: swatch('red'), width: 32, height: 32, alpha: true };
   window.selectPreview = kind => {
+    document.querySelector('#host').dataset.previewKind = ['image', 'compare', 'sequence', 'aseprite'].includes(kind) ? 'image' : kind;
     const props = { asset: { name: 'leaf', folder: '' }, version: png, versions: [png], comments: [], highlighted: null, highlight: noop,
       locate: noop, region: null, onRegion: noop, comparing: null, onExitCompare: noop, busy: false, annotationActions: annotations };
     if (kind === 'compare') {

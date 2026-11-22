@@ -100,31 +100,44 @@ export function ModelInspectionTools({ scene, version, snapshot }: {
   return <>
     <div className="model-setting-heading"><strong>模型统计</strong></div>
     <dl className="model-tool-stats">{stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value.toLocaleString()}</dd></div>)}</dl>
-    <div className="model-setting-heading"><strong>截图</strong></div>
-    <button type="button" disabled={Boolean(busy)} onClick={() => void snapshot()}><Icon name="camera" />截取当前视口</button>
-    <div className="model-tool-fields">
-      <label className="field">截图长边<select value={resolution} onChange={event => setResolution(+event.target.value)}>
-        {[512, 1024, 2048, 3072].map(value => <option key={value} value={value}>{value} px</option>)}
-      </select></label>
-      <label className="field">超采样<select value={sampling} onChange={event => setSampling(+event.target.value)}>
-        {[1, 2, 3].map(value => <option key={value} value={value}>{value}×</option>)}
-      </select></label>
-    </div>
-    <button type="button" disabled={Boolean(busy)} onClick={() => void capture()}><Icon name="camera" />高清截图</button>
-    <div className="model-setting-heading"><strong>GIF 录制</strong></div>
-    <label className="field">帧率<select value={fps} disabled={Boolean(busy)} onChange={event => setFps(+event.target.value)}>
-      {[5, 10, 15, 20, 24, 30].map(value => <option key={value} value={value}>{value} fps</option>)}
-    </select></label>
-    <button type="button" disabled={finishing || (Boolean(busy) && busy !== 'gif')} onClick={() => {
-      if (recording.current) {
-        recording.current.stopped = true;
-        setFinishing(true);
-      } else void record();
-    }}><Icon name={busy === 'gif' ? 'square' : 'play'} />{finishing ? '正在生成 GIF…' : busy === 'gif' ? '停止并下载' : '录制视口'}</button>
-    {busy === 'gif' && <small className="muted" role="status">正在录制，可旋转模型或播放动画。最长 10 秒。</small>}
-    <div className="model-setting-heading"><strong>下载</strong></div>
-    <a className="button" href={version.fileUrl + '?download=1'}><Icon name="download" />下载原文件</a>
-    <button type="button" disabled={Boolean(busy)} onClick={() => void exportGlb()}><Icon name="download" />导出含贴图的 GLB</button>
+    <section className="model-setting-group">
+      <div className="model-setting-heading"><strong>截图</strong></div>
+      <div className="model-tool-fields">
+        <label className="field">截图长边<select value={resolution} onChange={event => setResolution(+event.target.value)}>
+          {[512, 1024, 2048, 3072].map(value => <option key={value} value={value}>{value} px</option>)}
+        </select></label>
+        <label className="field">超采样<select value={sampling} onChange={event => setSampling(+event.target.value)}>
+          {[1, 2, 3].map(value => <option key={value} value={value}>{value}×</option>)}
+        </select></label>
+      </div>
+      <div className="model-tool-actions">
+        <button type="button" disabled={Boolean(busy)} onClick={() => void snapshot()}><Icon name="camera" />截取当前视口</button>
+        <button type="button" disabled={Boolean(busy)} onClick={() => void capture()}><Icon name="camera" />高清截图</button>
+      </div>
+    </section>
+    <section className="model-setting-group">
+      <div className="model-setting-heading"><strong>GIF 录制</strong></div>
+      <div className="model-tool-actions">
+        <label className="field">帧率<select value={fps} disabled={Boolean(busy)} onChange={event => setFps(+event.target.value)}>
+          {[5, 10, 15, 20, 24, 30].map(value => <option key={value} value={value}>{value} fps</option>)}
+        </select></label>
+        <button type="button" disabled={finishing || (Boolean(busy) && busy !== 'gif')} onClick={() => {
+          if (recording.current) {
+            recording.current.stopped = true;
+            setFinishing(true);
+          } else void record();
+        }}><Icon name={busy === 'gif' ? 'square' : 'play'} />{finishing ? '正在生成 GIF…' : busy === 'gif' ? '停止并下载' : '录制视口'}</button>
+      </div>
+      {busy === 'gif' && <small className="muted" role="status">正在录制，可旋转模型或播放动画。最长 10 秒。</small>}
+    </section>
+    <section className="model-setting-group">
+      <div className="model-setting-heading"><strong>下载</strong></div>
+      <div className="model-tool-actions">
+        <a className="button" href={version.fileUrl + '?download=1'}><Icon name="download" />下载原文件</a>
+        <button type="button" title="导出含贴图的 GLB" aria-label="导出含贴图的 GLB"
+          disabled={Boolean(busy)} onClick={() => void exportGlb()}><Icon name="download" />导出 GLB</button>
+      </div>
+    </section>
     {error && <p className="error" role="alert">{error}</p>}
   </>;
 }

@@ -33,7 +33,12 @@ type ModelPair = { glb: Reference; blend: Reference };
 export interface ComposerReference extends Reference { name: string; version: Version; count: number }
 export interface ComposerReferenceLimits { total: number; images: number; imagesOnly?: boolean }
 export interface ComposerSuggestion { id: string; text?: string; templateMode?: ImageTask['mode'] }
-export interface ComposerAttachments { add(files: File[], context?: string): boolean }
+export interface ComposerAttachments {
+  add(files: File[], context?: string): boolean;
+  busy: boolean;
+  saveDraft(): Promise<void>;
+  selection: AgentSelection;
+}
 
 interface Props {
   project: Project;
@@ -58,8 +63,13 @@ interface Props {
   suggestion?: ComposerSuggestion;
   attachmentRef?: Ref<ComposerAttachments>;
   onDropReferences(refs: Reference[], limits: ComposerReferenceLimits): void;
-  history: boolean;
-  setHistory(open: boolean): void;
+  sessionId: string;
+  conversation?: Conversation;
+  createConversation(selection: AgentSelection): Promise<Conversation>;
+  remember(conversation: Conversation): void;
+  onFork(conversation: Conversation): void;
+  refreshConversations(): Promise<void>;
+  runtime: ReturnType<typeof useAgentRuntime>;
   hidden: boolean;
   readOnly?: boolean;
   trial?: boolean;
@@ -67,7 +77,7 @@ interface Props {
 }
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
-type AgentSelection = Pick<Conversation, 'runner' | 'builtinModel' | 'builtinLevel' | 'codexModel' | 'codexPreferences' | 'acpModel' | 'acpEffort' | 'permissionMode'>;
+export type AgentSelection = Pick<Conversation, 'runner' | 'builtinModel' | 'builtinLevel' | 'codexModel' | 'codexPreferences' | 'acpModel' | 'acpEffort' | 'permissionMode'>;
 function builtinChoices(caps: Capabilities | undefined, trial?: boolean): BuiltinModelChoice[] {
   if (!caps) return [];
   if (caps.builtinModels) return caps.builtinModels;
@@ -159,32 +169,49 @@ function updateSource(run: AgentRun, versioned: boolean) {
   return versioned || source?.mime === 'image/png' ? source : undefined;
 }
 
+export function useAgentRuntime(project: Project, readOnly: boolean, trial: boolean, revision: number) {
+  const [caps, setCaps] = useState<Capabilities>();
+  const [capabilitiesError, setCapabilitiesError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const onDesktop = !trial && projectRunsOnDesktop(project);
+  const sshHost = !trial && project.location?.host.kind === 'ssh' ? project.location.host.destination : undefined;
+  const executionHost = onDesktop ? '本机' : sshHost;
+  const runtimePrefix = onDesktop ? '/hosts/local' : sshHost ? `/projects/${project.id}` : '';
+  useEffect(() => {
+    if (readOnly || project.role !== 'owner') return;
+    const controller = new AbortController();
+    if (executionHost) setCaps(undefined);
+    setCapabilitiesError('');
+    void api<Capabilities>(runtimePrefix + '/capabilities', { signal: controller.signal }).then(result => {
+      if (!controller.signal.aborted) setCaps(result);
+    }).catch(cause => {
+      if (!controller.signal.aborted) setCapabilitiesError(describeError(cause));
+    });
+    return () => controller.abort();
+  }, [executionHost, runtimePrefix, project.role, readOnly, revision, attempt]);
+  return { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop, retry: () => setAttempt(value => value + 1) };
+}
+
 export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, suggestion, attachmentRef, onDropReferences,
-  history, setHistory, hidden, readOnly, trial, showCodexQuota, theme, saveModelPair }: Props) {
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [conversation, setConversation] = useState<Conversation>();
-  const [runner, setRunner] = useState(defaultRunner);
-  const [builtinModel, setBuiltinModel] = useState<string | null>(null);
-  const [builtinLevel, setBuiltinLevel] = useState<ReasoningLevel | null>(null);
-  const [codexModel, setCodexModel] = useState<string | null>(null);
-  const [codexPreferences, setCodexPreferences] = useState<CodexPreferences | null>(null);
-  const [acpModel, setAcpModel] = useState<string | null>(null);
-  const [acpEffort, setAcpEffort] = useState<string | null>(null);
-  const [permissionMode, setPermissionMode] = useState<AgentPermissionMode>('default');
-  const [draft, setDraft] = useState('');
+  sessionId, conversation, createConversation, remember, onFork, refreshConversations, runtime, hidden, readOnly, trial, showCodexQuota, theme, saveModelPair }: Props) {
+  const [runner, setRunner] = useState(conversation?.runner ?? defaultRunner);
+  const [builtinModel, setBuiltinModel] = useState(conversation?.builtinModel ?? null);
+  const [builtinLevel, setBuiltinLevel] = useState(conversation?.builtinLevel ?? null);
+  const [codexModel, setCodexModel] = useState(conversation?.codexModel ?? null);
+  const [codexPreferences, setCodexPreferences] = useState(conversation?.codexPreferences ?? null);
+  const [acpModel, setAcpModel] = useState(conversation?.acpModel ?? null);
+  const [acpEffort, setAcpEffort] = useState(conversation?.acpEffort ?? null);
+  const [permissionMode, setPermissionMode] = useState<AgentPermissionMode>(conversation?.permissionMode ?? 'default');
+  const [draft, setDraft] = useState(conversation?.draft ?? '');
   const [editing, setEditing] = useState<{ runId: string; prompt: string; requestId?: string; browserKey?: string; error?: string }>();
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const [quotes, setQuotes] = useState<DraftConversationQuote[]>([]);
   const [imageTask, setImageTask] = useState<ImageTask | null>(null);
-  const [caps, setCaps] = useState<Capabilities>();
-  const [capabilitiesError, setCapabilitiesError] = useState('');
-  const [capabilitiesAttempt, setCapabilitiesAttempt] = useState(0);
+  const { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop } = runtime;
   const [runs, setRuns] = useState<AgentRun[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(conversation));
   const [busy, setBusy] = useState(false);
-  const [archiving, setArchiving] = useState<string>();
   const [error, setError] = useState('');
-  const [historyQuery, setHistoryQuery] = useState('');
   const [jumpVisible, setJumpVisible] = useState(false);
   const [imagePreview, setImagePreview] = useState<CandidatePreview>();
   const [modelRunId,setModelRunId] = useState<string>();
@@ -197,11 +224,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const atLatest = useRef(true);
   const runJump = useRef<AbortController | undefined>(undefined);
   const runHighlight = useRef<Animation | undefined>(undefined);
-  const archiveSummary = useRef<HTMLElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const attachmentPicker = useRef<HTMLInputElement>(null);
-  const conversationRevision = useRef(0);
+  const savedDraft = useRef(conversation?.draft ?? '');
+  const draftWrites = useRef(Promise.resolve());
   const workspaceAction = useRef(onWorkspaceAction);
   const applied = useRef<{ runId: string; count: number } | undefined>(undefined);
   workspaceAction.current = onWorkspaceAction;
@@ -220,14 +247,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     requestAnimationFrame(() => composerInput.current?.focus());
   }
   const versioned = projectUsesVersions(project);
-  const onDesktop = !trial && projectRunsOnDesktop(project);
-  const sshHost = !trial && project.location?.host.kind === 'ssh' ? project.location.host.destination : undefined;
-  const executionHost = onDesktop ? '本机' : sshHost;
-  const runtimePrefix = onDesktop ? '/hosts/local' : sshHost ? endpoint : '';
   const localAgent = onDesktop ? desktop?.agent : undefined;
   const activeId = runs.find(active)?.id;
   const chatVisible = useRef(false);
-  chatVisible.current = !hidden && !history;
+  chatVisible.current = !hidden;
   const latestRun = runs.at(-1);
   const templateOpen = imageTask !== null;
   const imageCapability = imageTask?.backend === 'local' ? caps?.localImage : caps?.codexImage;
@@ -269,7 +292,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const missingReference = imageTask?.mode === 'edit' && referenceCount !== 1;
   const writable = !readOnly && project.role === 'owner';
   const disabled = loading || busy || !writable || Boolean(conversation?.archived);
-  const canAttach = !disabled && !history && imageTask?.mode !== 'generate';
+  const canAttach = !disabled && imageTask?.mode !== 'generate';
   const selectionDisabled = disabled || Boolean(activeId);
   const codexModels = caps?.codex.models ?? [];
   const codexChoice = codexModels.find(model => model.id === (codexModel ?? caps?.codex.model));
@@ -279,6 +302,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const speed = codexPreferences?.serviceTier ?? '';
   const external = isAcpRunner(runner) ? caps?.acp?.[runner] : undefined;
   const permissionOptions = caps?.agentPermissions ? runnerPermissionModes(runner) : [];
+  const selection: AgentSelection = { runner, codexModel, codexPreferences, builtinModel: selectedBuiltinId ?? null, builtinLevel,
+    acpModel, acpEffort, permissionMode: caps?.agentPermissions ? permissionMode : undefined };
 
   function cancelRunJump() {
     runJump.current?.abort();
@@ -347,73 +372,45 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }
   useLayoutEffect(() => {
     const box = messages.current, rows = messageRows.current;
-    if (!box || !rows) return;
+    if (hidden || !box || !rows) return;
     if (atLatest.current) jumpToLatest();
     else box.scrollTop = lastScrollTop.current;
     const resize = new ResizeObserver(() => { if (atLatest.current) jumpToLatest(); });
     resize.observe(box); resize.observe(rows);
     return () => { resize.disconnect(); cancelRunJump(); runHighlight.current?.cancel(); };
-  }, [history]);
+  }, [hidden]);
 
   function openTemplate(mode: ImageTask['mode']) {
     setImageTask(current => ({
       template: iconTemplate.id, mode,
       backend: current?.backend ?? (trial || runner !== 'codex' && selectedBuiltinId === 'pi-local' || (caps?.localImage.available && !caps.codexImage.available) ? 'local' : 'codex'),
     }));
-    setHistory(false);
   }
   useEffect(() => {
     if (!suggestion) return;
     if (suggestion.text !== undefined) setDraft(suggestion.text);
     if (suggestion.templateMode) openTemplate(suggestion.templateMode);
-    else { setImageTask(null); setHistory(false); }
+    else setImageTask(null);
   }, [suggestion]);
 
   useEffect(() => {
-    if (readOnly || project.role !== 'owner') return;
-    const controller = new AbortController();
-    if (executionHost) { setCaps(undefined); setCapabilitiesError(''); }
-    void api<Capabilities>(runtimePrefix + '/capabilities', { signal: controller.signal }).then(result => {
-      if (!controller.signal.aborted) setCaps(result);
-    }).catch(cause => {
-      if (controller.signal.aborted) return;
-      if (executionHost) setCapabilitiesError(describeError(cause));
-      else setError(describeError(cause));
-    });
-    return () => controller.abort();
-  }, [executionHost, runtimePrefix, project.role, readOnly, capabilitiesRevision, capabilitiesAttempt]);
-  useEffect(() => {
-    if (templateOpen && !disabled) composerInput.current?.focus();
-  }, [templateOpen, disabled]);
-
-  async function loadConversations() {
-    const revision = ++conversationRevision.current;
-    const list = await api<Conversation[]>(endpoint + '/conversations');
-    if (revision === conversationRevision.current) setConversations(list);
-  }
-  useEffect(() => {
-    let live = true;
-    void api<Conversation[]>(endpoint + '/conversations').then(list => {
-      if (!live) return;
-      setConversations(list);
-      const first = list.find(item => !item.archived);
-      if (first) {
-        setConversation(first); applyAgent(first); setDraft(first.draft);
-      }
-    }).catch(cause => { if (live) setError(describeError(cause)); })
-      .finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
-  }, [endpoint]);
+    if (templateOpen && !disabled && !hidden) composerInput.current?.focus();
+  }, [templateOpen, disabled, hidden]);
 
   useEffect(() => {
-    if (!conversation) { setRuns([]); return; }
+    if (!conversation) return;
     const controller = new AbortController();
     const id = conversation.id;
     void api<AgentRun[]>(`${endpoint}/conversations/${id}/runs`, { signal: controller.signal }).then(rows => {
       if (controller.signal.aborted) return;
-      setRuns(current => [...rows, ...current.filter(run => run.conversationId === id && !rows.some(item => item.id === run.id))]);
+      setRuns(current => {
+        const turns = new Map(rows.map(run => [run.id, run]));
+        for (const run of current) turns.set(run.id, run);
+        return [...turns.values()];
+      });
     })
-      .catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); });
+      .catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [endpoint, conversation?.id]);
 
@@ -453,13 +450,23 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     };
   }, [activeId, endpoint]);
 
+  function saveDraft() {
+    if (!writable || !conversation || conversation.archived) return Promise.resolve();
+    const path = `${endpoint}/conversations/${conversation.id}`;
+    const next = draftWrites.current.catch(() => {}).then(async () => {
+      if (draft === savedDraft.current) return;
+      const updated = await api<Conversation>(path, json('PATCH', { draft }));
+      savedDraft.current = updated.draft;
+      remember(updated);
+    });
+    draftWrites.current = next;
+    return next;
+  }
   useEffect(() => {
-    if (!writable || !conversation || conversation.archived || draft === conversation.draft) return;
-    const timer = setTimeout(() => {
-      void api(`${endpoint}/conversations/${conversation.id}`, json('PATCH', { draft })).catch(cause => setError(describeError(cause)));
-    }, 350);
+    if (busy || !writable || !conversation || conversation.archived) return;
+    const timer = setTimeout(() => { void saveDraft().catch(cause => setError(describeError(cause))); }, 350);
     return () => clearTimeout(timer);
-  }, [conversation, draft, endpoint, writable]);
+  }, [conversation?.id, conversation?.archived, draft, endpoint, writable, busy]);
 
   function applyAgent(item: AgentSelection) {
     setRunner(item.runner);
@@ -471,51 +478,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     setAcpEffort(item.acpEffort ?? null);
     setPermissionMode(item.permissionMode ?? 'default');
   }
-  function select(item: Conversation, keepDraft = false) {
-    if (conversation?.id !== item.id) {
-      cancelRunJump(); runHighlight.current?.cancel();
-      atLatest.current = true; setJumpVisible(false);
-      applyAgent(item);
-      setRuns([]);
-      setEditing(undefined);
-      if (!keepDraft) { setDraft(item.draft); setImageTask(null); setCandidateDraft(undefined); setAttachments([]); setQuotes([]); }
-    }
-    setConversation(item); setHistory(false);
-  }
-  async function toggleArchive(item: Conversation, button: HTMLButtonElement) {
-    if (archiving || busy || !writable) return;
-    setArchiving(item.id); setError('');
-    try {
-      const updated = await api<Conversation>(`${endpoint}/conversations/${item.id}`, json('PATCH', { archived: !item.archived }));
-      conversationRevision.current++;
-      if (document.activeElement === button) archiveSummary.current?.focus({ preventScroll: true });
-      setConversations(rows => rows.map(row => row.id === updated.id ? updated : row));
-      setConversation(current => current?.id === updated.id ? { ...current, archived: updated.archived, updatedAt: updated.updatedAt } : current);
-    } catch (cause) { setError(describeError(cause)); }
-    finally { setArchiving(undefined); }
-  }
-  async function create(keepDraft = false) {
-    const item = await api<Conversation>(endpoint + '/conversations', json('POST',
-      { runner, codexModel, codexPreferences, builtinModel: selectedBuiltinId ?? null, builtinLevel, acpModel, acpEffort,
-        permissionMode: caps?.agentPermissions ? permissionMode : undefined }));
-    setConversations(rows => [item, ...rows]); select(item, keepDraft); return item;
-  }
-  async function createNew() {
-    if (loading || busy || !writable) return;
-    setBusy(true); setError('');
-    try { await create(); }
-    catch (cause) { setError(describeError(cause)); }
-    finally { setBusy(false); }
-  }
   async function fork(run: AgentRun) {
     if (!conversation || !writable || busy) return;
     setBusy(true); setError('');
     try {
       const item = await api<Conversation>(`${endpoint}/conversations/${conversation.id}/fork`, json('POST', { id: operationId(), runId: run.id }));
-      conversationRevision.current++;
-      setConversations(rows => [item, ...rows.filter(row => row.id !== item.id)]);
-      select(item);
-      requestAnimationFrame(() => composerInput.current?.focus({ preventScroll: true }));
+      onFork(item);
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
@@ -527,8 +495,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     setBusy(true); setError('');
     try {
       const updated = await api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', agent));
-      setConversation(updated);
-      setConversations(items => items.map(item => item.id === updated.id ? updated : item));
+      remember(updated);
       applyAgent(updated);
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
@@ -541,10 +508,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     const id = operationId();
     let desktopKey: string | undefined;
     try {
+      await draftWrites.current.catch(() => {});
       await syncAssets?.();
       desktopKey = await localAgent?.prepare(project.id, id, { runner, permissionMode: imageTask ? 'default' : permissionMode, image: imageTask?.backend });
       const files = await Promise.all(outgoingAttachments.map(encodeAttachment));
-      const current = conversation ?? await create(true);
+      const current = conversation ?? await createConversation(selection);
       const markdownSelection = markdownQuote && {
         assetId: markdownQuote.assetId, versionId: markdownQuote.versionId, text: markdownQuote.text,
         startLine: markdownQuote.startLine, endLine: markdownQuote.endLine, truncated: markdownQuote.truncated,
@@ -559,6 +527,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         markdownSelection,
       }));
       if (browserKey) onBrowserRun?.(run, browserKey);
+      savedDraft.current = '';
       setDraft('');
       setImageTask(null);
       setQuotes([]);
@@ -571,7 +540,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       cancelRunJump();
       atLatest.current = true; setJumpVisible(false);
       setRuns(previous => previous.some(item => item.id === run.id) ? previous : [...previous, run]);
-      void loadConversations().catch(() => {});
+      void refreshConversations();
     } catch (cause) {
       if (desktopKey) void localAgent?.release(id).catch(() => {});
       setDraft(prompt); setImageTask(imageTask); setError(describeError(cause));
@@ -603,7 +572,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     if (context) setDraft(current => [current,context].filter(Boolean).join('\n'));
     return Boolean(context || images.length);
   }
-  useImperativeHandle(attachmentRef, () => ({ add: addWithContext }));
+  useImperativeHandle(attachmentRef, () => ({ add: addWithContext, busy, saveDraft, selection }));
 
   function addAttachments(files: File[], allOrNothing = false) {
     if (!canAttach) return false;
@@ -703,32 +672,15 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       atLatest.current = true; setJumpVisible(false);
       setRuns(rows => rows.map(run => run.id === runId ? next : run));
       setEditing(undefined);
-      void loadConversations().catch(() => {});
+      void refreshConversations();
     } catch (cause) {
       if (desktopKey) void localAgent?.release(id).catch(() => {});
       setEditing(current => current?.runId === runId ? { ...current, error: describeError(cause) } : current);
     } finally { setBusy(false); }
   }
 
-  function conversationRow(item: Conversation) {
-    const action = item.archived ? '恢复会话' : '归档会话';
-    return <div key={item.id} className="conversation-row" data-active={conversation?.id === item.id}>
-      <button type="button" className="conversation-select" aria-current={conversation?.id === item.id || undefined}
-        title={item.title} onClick={() => select(item)}>
-        <span className="truncate">{item.title}</span><small>{new Date(item.updatedAt).toLocaleDateString('zh-CN')}</small>
-      </button>
-      {writable && <button type="button" className="plain-icon archive-session" aria-label={action + '：' + item.title}
-        title={action} aria-disabled={Boolean(archiving) || busy} aria-busy={archiving === item.id} onClick={event => void toggleArchive(item, event.currentTarget)}>
-        <Icon name={item.archived ? 'restoreArchive' : 'archive'} />
-      </button>}
-    </div>;
-  }
-  const filteredSessions = conversations.filter(item => item.title.toLocaleLowerCase().includes(historyQuery.trim().toLocaleLowerCase()));
-  const currentTitle = conversations.find(item => item.id === conversation?.id)?.title ?? conversation?.title ?? '新会话';
-  const currentSessions = filteredSessions.filter(item => !item.archived);
-  const archivedSessions = filteredSessions.filter(item => item.archived);
-
-  return <aside id="agent-panel" className="assistant-panel" aria-label="Agent 对话" inert={hidden}
+  return <section id={'agent-session-' + sessionId} className="agent-session" role="tabpanel"
+    aria-labelledby={'agent-tab-' + sessionId} hidden={hidden} inert={hidden}
     onPaste={event => {
       const files = [...event.clipboardData.files];
       if (!files.length) return;
@@ -764,33 +716,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     }
   }}>
     <div className="agent-panel-body">
-    <header className="agent-session-heading">
-      <Icon name={history ? 'history' : 'chat'} />
-      <strong title={history ? undefined : currentTitle}>{history ? '会话历史' : currentTitle}</strong>
-      <div className="agent-session-actions">
-        <button className="plain-icon" aria-label={history ? '返回会话' : '会话历史'} title={history ? '返回会话' : '会话历史'}
-          aria-expanded={history} onClick={() => setHistory(!history)}><Icon name={history ? 'arrow' : 'history'} className={history ? 'back-arrow' : ''} /></button>
-        <button className="plain-icon" aria-label="新建会话" title="新建会话" disabled={!writable || loading || busy}
-          onClick={() => void createNew()}><Icon name="plus" /></button>
-      </div>
-    </header>
     {executionHost && <div className="agent-execution-host" title={executionHost}>
       <Icon name={onDesktop ? 'monitor' : 'hosts'} /><span className="truncate">执行主机 · {executionHost}</span>
     </div>}
-    {history ? <div className="conversation-list" aria-label="会话记录">
-      <label className="agent-history-search"><Icon name="search" />
-        <input type="search" aria-label="搜索会话" placeholder="搜索会话" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} />
-      </label>
-      {!currentSessions.length && <p className="muted">{historyQuery ? '没有匹配的会话。' : '暂无会话记录。'}</p>}
-      {currentSessions.map(conversationRow)}
-      <details className="conversation-archives">
-        <summary ref={archiveSummary}><Icon name="archive" /><span>已归档</span><Icon name="down" className="chevron edge" /></summary>
-        <div className="conversation-archived-rows">
-          {archivedSessions.length ? archivedSessions.map(conversationRow) : <p className="muted">暂无归档会话。</p>}
-        </div>
-      </details>
-      {error && <p role="alert" className="error">{error}</p>}
-    </div> : <div className="agent-conversation" data-message-rail={runs.length > 0 || undefined}>
+    <div className="agent-conversation" data-message-rail={runs.length > 0 || undefined}>
       <div className="agent-welcome" aria-hidden="true" data-empty={!loading && runs.length === 0}><Brand name /></div>
       <div className="messages" ref={messages} aria-label="会话消息" onScroll={event => updateScrollPosition(event.currentTarget)}>
       <div ref={messageRows}>
@@ -913,8 +842,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       {runs.length > 0 && <AgentMessageRail key={conversation?.id} runs={runs} scroll={messages} jump={jumpToRun} />}
       <QuoteSelection scroll={messages} enabled={!disabled && !hidden && Boolean(conversation)} onAdd={addQuote} />
       {jumpVisible && <button className="agent-jump-latest outline-control" onClick={jumpToLatest}><Icon name="down" />跳到最新</button>}
-    </div>}
-    {!history && !readOnly && (!trial || writable) && <div className="composer">
+    </div>
+    {!readOnly && (!trial || writable) && <div className="composer">
       {!runs.length && !imageTask && project.role === 'owner' && <>
         <div className="composer-intro"><span className="intro-symbol"><Icon name="spark" /></span><div>
           <strong>{referenceCount ? '想怎么处理这些素材？' : '开始对话'}</strong>
@@ -931,10 +860,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div>
       </>}
       {error && <p role="alert" className="error">{error}</p>}
-      {sendRuntimeBlocked && writable && <div className="agent-execution-status">
+      {(sendRuntimeBlocked || capabilitiesError) && writable && <div className="agent-execution-status">
         {capabilitiesError || selectedRuntime ? <>
           <small role="alert" className="error">{capabilitiesError || selectedRuntime?.detail || '该主机的运行时未就绪。'}</small>
-          <button type="button" className="plain" onClick={() => setCapabilitiesAttempt(value => value + 1)}>重新检测</button>
+          <button type="button" className="plain" onClick={runtime.retry}>重新检测</button>
         </> : <small role="status">正在检测该主机的 Agent…</small>}
       </div>}
       {tooManyReferences && <p role="alert" className="error">{referenceCount > referenceLimit
@@ -1081,21 +1010,21 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         codexUsagePath={runtimePrefix + '/agent-settings/codex-usage'} />
     </div>}
     </div>
-    {pickingModel && <BlenderInputPicker project={project} close={() => setPickingModel(false)} choose={path => {
+    {!hidden && pickingModel && <BlenderInputPicker project={project} close={() => setPickingModel(false)} choose={path => {
       setDraft(current => [current,'Blender 工程文件：' + JSON.stringify(path)].filter(Boolean).join('\n'));
       setPickingModel(false); requestAnimationFrame(() => composerInput.current?.focus());
     }} />}
-    {model && modelRun && <Suspense fallback={<small role="status">正在打开 3D 预览…</small>}><ModelCandidateDialog theme={theme}
+    {!hidden && model && modelRun && <Suspense fallback={<small role="status">正在打开 3D 预览…</small>}><ModelCandidateDialog theme={theme}
       close={() => setModelRunId(undefined)} notes={candidateNotes?.notes} annotationActions={writable && !conversation?.archived ? candidateNotes : undefined}
       version={{ id: modelRun.id, ordinal: 1,baseId: null,state: 'draft',filename: model.filename,mime: 'model/gltf-binary',
         width: 0,height: 0,alpha: false,bytes: model.bytes,sha256: model.sha256,author: 'Blender',note: '',createdAt: modelRun.createdAt,
         fileUrl: `/api${endpoint}/runs/${modelRun.id}/blender-model/glb` }} /></Suspense>}
-    {imagePreview && <CandidatePreviewDialog preview={imagePreview} close={() => setImagePreview(undefined)}
+    {!hidden && imagePreview && <CandidatePreviewDialog preview={imagePreview} close={() => setImagePreview(undefined)}
       notes={candidateNotes?.notes} annotationActions={writable && !conversation?.archived ? candidateNotes : undefined}
       attach={writable && !conversation?.archived ? annotations => {
         setCandidateDraft({ ...imagePreview, annotations });
         setImageTask(task => task?.mode === 'generate' ? { ...task, mode: 'edit' } : task);
         requestAnimationFrame(() => composerInput.current?.focus());
       } : undefined} />}
-  </aside>;
+  </section>;
 }

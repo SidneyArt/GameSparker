@@ -49,11 +49,11 @@ function loadNavigation(): ModelNavigation {
   } catch { return defaultModelNavigation; }
 }
 
-function Slider({ label, value, min = 0, max = 1, step = .01, change }: {
-  label: string; value: number; min?: number; max?: number; step?: number; change(value: number): void;
+function Slider({ label, name = label, value, min = 0, max = 1, step = .01, change }: {
+  label: string; name?: string; value: number; min?: number; max?: number; step?: number; change(value: number): void;
 }) {
   return <label className="model-slider"><span>{label}</span><output>{Number(value.toFixed(2))}</output>
-    <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={event => change(+event.target.value)} />
+    <input type="range" aria-label={name} min={min} max={max} step={step} value={value} onChange={event => change(+event.target.value)} />
   </label>;
 }
 
@@ -209,6 +209,7 @@ function MeshControls({ scene, active, index, select, highlight, setHighlight, s
       <button className="plain" aria-pressed={isolated} onClick={() => setIsolated(!isolated)}><Icon name="eye" />{isolated ? '退出隔离' : '隔离所选'}</button>
       <button className="plain" onClick={() => scene.focusMesh(selected)}><Icon name="square" />聚焦</button>
     </div>
+    <label className="model-check"><input type="checkbox" checked={highlight} onChange={event => setHighlight(event.target.checked)} />高亮选中网格</label>
     <details className="disclosure model-maps">
       <summary>模型朝向</summary>
       <div className="model-inline-actions">
@@ -217,7 +218,6 @@ function MeshControls({ scene, active, index, select, highlight, setHighlight, s
         <button type="button" className="plain" onClick={() => rotateModel()}>复位</button>
       </div>
     </details>
-    <label className="model-check"><input type="checkbox" checked={highlight} onChange={event => setHighlight(event.target.checked)} />高亮选中网格</label>
     <dl className="model-mesh-stats"><div><dt>顶点</dt><dd>{vertices.toLocaleString()}</dd></div><div><dt>三角面</dt><dd>{triangles.toLocaleString()}</dd></div></dl>
     {materials.length > 0 && <div className="model-mesh-materials">
       {materials.map(item => {
@@ -309,7 +309,7 @@ function MaterialControls({ scene, theme, index, select, active, edited }: {
         <label className="field">材质<select value={index} onChange={event => select(+event.target.value)}>
           {scene.surfaces.map((item, row) => <option key={item.uuid} value={row}>{item.name || `材质 ${row + 1}`}</option>)}
         </select></label>
-        {surface.isMeshPhysicalMaterial && <label className="field">材质预设<select value="" onChange={event => {
+        {surface.isMeshPhysicalMaterial && <label className="field">预设<select aria-label="材质预设" value="" onChange={event => {
           const preset = materialPresets[+event.target.value];
           change(material => { Object.assign(material, preset[1]); });
         }}><option value="" disabled>选择预设</option>{materialPresets.map(([name], row) => <option key={name} value={row}>{name}</option>)}</select></label>}
@@ -423,36 +423,44 @@ function LightControls({ targets }: { targets: ModelScene[] }) {
     <label className="field">底色<select value={canvasColor} onChange={event => update({ canvasColor: event.target.value })}>
       {backgrounds.map(([color, label]) => <option key={color} value={color}>{label}</option>)}
     </select></label>
-    <div className="model-setting-heading"><strong>方向光</strong></div>
-    <label className="model-color">方向光颜色<input type="color" value={keyColor} onChange={event => update({ keyColor: event.target.value })} /></label>
-    <Slider label="方向光强度" value={intensity} max={8} change={value => update({ intensity: value })} />
-    <Slider label="方向光水平角度" value={angle} max={360} step={1} change={value => update({ angle: value })} />
-    <Slider label="方向光高度角度" value={elevation} min={-85} max={85} step={1} change={value => update({ elevation: value })} />
-    <label className="model-check"><input type="checkbox" checked={shadows} onChange={event => update({ shadows: event.target.checked })} />实时阴影</label>
-    <div className="model-setting-heading"><strong>半球光</strong></div>
-    <Slider label="半球光强度" value={ambient} max={5} change={value => update({ ambient: value })} />
-    <label className="model-color">天空颜色<input type="color" value={sky} onChange={event => update({ sky: event.target.value })} /></label>
-    <label className="model-color">地面颜色<input type="color" value={ground} onChange={event => update({ ground: event.target.value })} /></label>
-    <div className="model-setting-heading"><strong>环境光</strong></div>
-    <Slider label="环境光强度" value={environment} max={5} change={value => update({ environment: value })} />
-    <Slider label="环境贴图旋转" value={rotation} max={360} step={1} change={value => update({ rotation: value })} />
-    <label className="model-check"><input type="checkbox" checked={background && !!hdr} onChange={event => {
-      update({ background: event.target.checked });
-      if (event.target.checked && !hdr) setHdr(hdriPresets[0][0]);
-    }} />显示 HDRI 背景</label>
-    <label className="field">HDRI 环境<select value={hdr instanceof File ? 'custom' : hdr ?? ''} onChange={event => {
-      setError(''); setHdr(event.target.value || undefined);
-    }}>
-      <option value="">默认环境光</option>
-      {hdriPresets.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-      {hdr instanceof File && <option value="custom">{hdr.name}</option>}
-    </select></label>
-    <label className="button model-upload"><Icon name="import" />选择 HDRI<input type="file" accept=".hdr" aria-label="选择 HDRI" onChange={event => {
-      const file = event.target.files?.[0];
-      if (file) void load(file);
-      event.target.value = '';
-    }} /></label>
-    <button type="button" onClick={() => { setLighting(defaultLighting); setHdr(undefined); setError(''); }}><Icon name="refresh" />重置灯光</button>
+    <section className="model-setting-group">
+      <div className="model-setting-heading"><strong>方向光</strong></div>
+      <label className="model-color">颜色<input type="color" aria-label="方向光颜色" value={keyColor} onChange={event => update({ keyColor: event.target.value })} /></label>
+      <Slider label="强度" name="方向光强度" value={intensity} max={8} change={value => update({ intensity: value })} />
+      <Slider label="水平角度" name="方向光水平角度" value={angle} max={360} step={1} change={value => update({ angle: value })} />
+      <Slider label="高度角度" name="方向光高度角度" value={elevation} min={-85} max={85} step={1} change={value => update({ elevation: value })} />
+      <label className="model-check"><input type="checkbox" checked={shadows} onChange={event => update({ shadows: event.target.checked })} />实时阴影</label>
+    </section>
+    <section className="model-setting-group">
+      <div className="model-setting-heading"><strong>半球光</strong></div>
+      <Slider label="强度" name="半球光强度" value={ambient} max={5} change={value => update({ ambient: value })} />
+      <label className="model-color">天空颜色<input type="color" value={sky} onChange={event => update({ sky: event.target.value })} /></label>
+      <label className="model-color">地面颜色<input type="color" value={ground} onChange={event => update({ ground: event.target.value })} /></label>
+    </section>
+    <section className="model-setting-group">
+      <div className="model-setting-heading"><strong>环境光</strong></div>
+      <Slider label="强度" name="环境光强度" value={environment} max={5} change={value => update({ environment: value })} />
+      <Slider label="贴图旋转" name="环境贴图旋转" value={rotation} max={360} step={1} change={value => update({ rotation: value })} />
+      <label className="model-check"><input type="checkbox" checked={background && !!hdr} onChange={event => {
+        update({ background: event.target.checked });
+        if (event.target.checked && !hdr) setHdr(hdriPresets[0][0]);
+      }} />显示 HDRI 背景</label>
+      <label className="field">HDRI 环境<select value={hdr instanceof File ? 'custom' : hdr ?? ''} onChange={event => {
+        setError(''); setHdr(event.target.value || undefined);
+      }}>
+        <option value="">默认环境光</option>
+        {hdriPresets.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        {hdr instanceof File && <option value="custom">{hdr.name}</option>}
+      </select></label>
+      <div className="model-tool-actions">
+        <label className="button model-upload"><Icon name="import" />选择 HDRI<input type="file" accept=".hdr" aria-label="选择 HDRI" onChange={event => {
+          const file = event.target.files?.[0];
+          if (file) void load(file);
+          event.target.value = '';
+        }} /></label>
+        <button type="button" onClick={() => { setLighting(defaultLighting); setHdr(undefined); setError(''); }}><Icon name="refresh" />重置灯光</button>
+      </div>
+    </section>
     {error && <p className="error" role="alert">{error}</p>}
   </>;
 }

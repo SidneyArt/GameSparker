@@ -5,8 +5,9 @@ import { exampleAssetFilename, maxAgentReferences, projectUsesVersions } from '.
 import { formatForFilename, imageMimes, mediaAccept, mediaKind, mimeNames } from '../shared/media.ts';
 import type { SemanticKind } from '../shared/media.ts';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
-import { AgentPanel } from './agent-panel.tsx';
+import { AgentPanel, useAgentRuntime } from './agent-panel.tsx';
 import { useAgentBrowser } from './agent-browser.ts';
+import { AgentHistory, AgentSessionTabs, useAgentSessions } from './agent-sessions.tsx';
 import type { BrowserDocument } from './html-browser.tsx';
 import { AnnotatedHtmlBrowser, annotationFile, annotationPrompt } from './annotation-bindings.tsx';
 import { VisualNoteViewer, type AnnotationActions } from './visual-annotation.tsx';
@@ -72,6 +73,7 @@ const loadWidth = (panel: string) => Number(localStorage.getItem('gamesparker-ui
 const storeWidth = (panel: string, width: number) => localStorage.setItem('gamesparker-ui-width:' + panel, String(width));
 const fitWidth = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const directoryRailWidth = 44;
+const detailMinimum = 192;
 const semanticAccuracyKey = 'gamesparker-semantic-accuracy';
 const defaultSemanticAccuracy = 45;
 
@@ -97,7 +99,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   }, [project.id, panes]);
   const activate = useCallback((id: string) => setPanes(current => selectTab(current, id)), []);
   const focusSide = (side: Side) => setPanes(current => current.focus === side ? current : { ...current, focus: side });
-  const composerAttachments = useRef<ComposerAttachments>(null);
+  const agent = useAgentSessions(project.id);
+  const activeAgentTab = useRef(agent.active);
+  activeAgentTab.current = agent.active;
+  const composerAttachments = useRef(new Map<string, ComposerAttachments>());
   const [layout, setLayout] = useState<AssetLayout>('grid');
   const [thumb, setThumb] = useState(168);
   const [scope, setScope] = useState<AssetScope>('all');
@@ -134,12 +139,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [highlight, setHighlight] = useState<string | null>(null);
   const [region, setRegion] = useState<Region | null>(null);
   const [feedback, setFeedback] = useState('');
-  const [refs, setRefs] = useState<ComposerReference[]>([]);
-  const [markdownQuote, setMarkdownQuote] = useState<MarkdownQuote>();
+  const [markdownQuote, setMarkdownQuote] = useState<{ sessionId: string; quote: MarkdownQuote }>();
   const markdownDrafts = useRef(new Map<string, string>());
-  const [suggestion, suggest] = useState<ComposerSuggestion>();
   const [collapseDetail, toggleDetail] = useState(true);
-  const [history, setHistory] = useState(false);
   const [directoryCollapsed, setDirectoryCollapsed] = useState(false);
   const [directoryReveal, setDirectoryReveal] = useState<{ folder?: string }>();
   const [assetLocation, setAssetLocation] = useState<{ id: string }>();
@@ -195,14 +197,15 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const detailsVisible = online && hasInspector && (detailCompact ? detailsDrawer : detailsDocked);
   const directoryVisible = isLibrary && !directoryCollapsed;
   const panelBudget = assetWidth - (assetWidth <= 720 ? 140 : 270);
-  const preferredDetail = fitWidth(detailWidth || (wide ? 340 : 320), 280, 520);
+  const preferredDetail = fitWidth(detailWidth || (wide ? 340 : 320), detailMinimum, 520);
   const directoryMinimum = assetWidth <= 550 ? Math.min(140, Math.max(44, assetWidth - 155)) : 180;
   const maxDirectory = fitWidth(panelBudget - (detailsDocked ? preferredDetail : 0), directoryMinimum, 360);
   const directorySize = fitWidth(directoryWidth || (wide ? 200 : viewportWidth < 1440 ? 180 : 188), directoryMinimum, maxDirectory);
-  const maxDetail = fitWidth(panelBudget - (directoryVisible ? directorySize : isLibrary ? directoryRailWidth : 0), 280, 520);
-  const detailSize = fitWidth(preferredDetail, 280, maxDetail);
+  const maxDetail = fitWidth(panelBudget - (directoryVisible ? directorySize : isLibrary ? directoryRailWidth : 0), detailMinimum, 520);
+  const detailSize = fitWidth(preferredDetail, detailMinimum, maxDetail);
   const prefix = `/projects/${project.id}`;
   const readOnly = !online || Boolean(trial && trial.state !== 'active');
+  const agentRuntime = useAgentRuntime(project, readOnly, Boolean(trial), capabilitiesRevision + connection.revision);
   const asset = gallery.assets.find(item => item.id === picked?.assetId);
   const pinnedFile = picked && markdownDrafts.current.has(picked.versionId);
   const selection = !versioned && !pinnedFile && asset && picked?.versionId !== asset.latest.id
@@ -213,9 +216,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const currentVersionPath = useRef(versionPath);
   currentVersionPath.current = versionPath;
   async function attachNote(note: VisualNote, source?: string) {
+    const sessionId = activeAgentTab.current;
     const file = await annotationFile(note);
-    if (!composerAttachments.current?.add([file],annotationPrompt(note,source))) throw new Error('当前会话无法添加批注，请检查附件数量及大小。');
-    showAgent();
+    if (!sessionId || !composerAttachments.current.get(sessionId)?.add([file], annotationPrompt(note, source))) {
+      throw new Error('当前会话无法添加批注，请检查附件数量及大小。');
+    }
+    if (activeAgentTab.current === sessionId) showAgent();
   }
   const annotationActions: AnnotationActions | undefined = versionPath && !readOnly ? {
     notes: comments.flatMap(comment => comment.visual ? [comment.visual] : []),
@@ -224,7 +230,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       const note = await api<VisualNote>(versionPath + '/visual-notes',json('POST',input));
       void api<Comment[]>(versionPath + '/comments').then(rows => {
         if (currentVersionPath.current === versionPath) setComments(rows);
-        setRefs(previous => previous.map(ref => ref.versionId === version?.id ? { ...ref,count: rows.length } : ref));
+        if (version) updateReferenceCount(version.id, rows.length);
       }).catch(cause => setError(describeError(cause)));
       void refresh().catch(cause => setError(describeError(cause)));
       return note;
@@ -320,14 +326,34 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     const controller = new AbortController();
     const url = `${prefix}/assets/${selection.assetId}/versions/${selection.versionId}`;
     void api<Comment[]>(url + '/comments', { signal: controller.signal }).then(rows => {
-      setComments(rows); setRefs(items => items.map(item => item.versionId === selection.versionId ? { ...item, count: rows.length } : item));
+      setComments(rows); updateReferenceCount(selection.versionId, rows.length);
     }).catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); });
     void api<string[]>(url + '/palette', { signal: controller.signal }).then(setPalette).catch(() => {});
     return () => controller.abort();
   }, [prefix, online, selection?.assetId, selection?.versionId]);
 
   function showAgent() {
-    activate('agent'); setDetailsDrawer(false);
+    activate('agent'); setDetailsDrawer(false); agent.setHistory(false);
+  }
+  function updateReferenceCount(versionId: string, count: number) {
+    agent.updateTabs(tab => tab.references.some(ref => ref.versionId === versionId && ref.count !== count)
+      ? { ...tab, references: tab.references.map(ref => ref.versionId === versionId ? { ...ref, count } : ref) } : tab);
+  }
+  function suggest(suggestion: ComposerSuggestion) {
+    const sessionId = activeAgentTab.current;
+    agent.updateTabs(tab => tab.id === sessionId ? { ...tab, suggestion } : tab);
+  }
+  async function closeAgentTab(id: string) {
+    const composer = composerAttachments.current.get(id);
+    if (composer?.busy) return;
+    const focused = document.getElementById('agent-tab-' + id)?.parentElement?.contains(document.activeElement);
+    try {
+      await composer?.saveDraft();
+      agent.closeTab(id);
+      if (focused) requestAnimationFrame(() => {
+        if (document.activeElement === document.body) document.querySelector<HTMLElement>('#agent-panel [role="tab"][tabindex="0"]')?.focus();
+      });
+    } catch (cause) { setError(describeError(cause)); }
   }
   const showDetails = useCallback(() => {
     toggleDetail(false);
@@ -387,7 +413,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setPanes(current => ({ ...current, browsers: current.browsers.map(tab => tab.id === id ? { ...tab, target: state.target, title: state.title } : tab) }));
   }, []);
   function attachBrowserFiles(files: File[], context?: string) {
-    if (!composerAttachments.current?.add(files,context)) return false;
+    const sessionId = activeAgentTab.current;
+    if (!sessionId || !composerAttachments.current.get(sessionId)?.add(files, context)) return false;
     showAgent();
     return true;
   }
@@ -425,8 +452,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   useLayoutEffect(() => {
     if (isLibrary && assetScroll.current) assetScroll.current.scrollTop = previousScroll.current;
   }, [isLibrary]);
-  async function attachReferences(incoming: Reference[], limits: ComposerReferenceLimits = { total: maxAgentReferences, images: trial ? 1 : maxAgentReferences }) {
-    if (!editable) return;
+  async function attachReferences(incoming: Reference[], limits: ComposerReferenceLimits = { total: maxAgentReferences, images: trial ? 1 : maxAgentReferences },
+    sessionId = activeAgentTab.current) {
+    if (!editable || !sessionId) return;
+    const refs = agent.tabs.find(tab => tab.id === sessionId)?.references ?? [];
     const byAsset = new Map(gallery.assets.map(item => [item.id, item]));
     const unique = new Map(incoming.map(ref => [ref.versionId, ref]));
     const results = await Promise.allSettled([...unique.values()].map(async ref => {
@@ -470,15 +499,17 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     }
     const planned = combine(refs);
     if (planned.skipped) setNotice(`当前轮的文件或图片引用额度已满，有 ${planned.skipped} 个素材未添加。`);
-    showAgent(); setHistory(false);
-    setRefs(current => current === refs ? planned.items : combine(current).items);
+    if (activeAgentTab.current === sessionId) showAgent();
+    agent.updateTabs(tab => tab.id === sessionId
+      ? { ...tab, references: tab.references === refs ? planned.items : combine(tab.references).items } : tab);
   }
   function attachRef(ref: Reference) { return attachReferences([ref]); }
   function attachMarkdown(excerpt?: MarkdownExcerpt) {
     if (!excerpt) { setMarkdownQuote(undefined); return; }
-    if (!selection || !version || !editable) return;
-    setMarkdownQuote({ ...selection, ...excerpt, filename: version.filename, ordinal: version.ordinal });
-    showAgent(); setHistory(false);
+    const sessionId = activeAgentTab.current;
+    if (!sessionId || !selection || !version || !editable) return;
+    setMarkdownQuote({ sessionId, quote: { ...selection, ...excerpt, filename: version.filename, ordinal: version.ordinal } });
+    showAgent();
   }
   const selectedKind = version && mediaKind(version.mime);
   const isImage = selectedKind === 'image';
@@ -720,7 +751,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       setLoaded(previous => previous && { ...previous, gallery: { ...previous.gallery,
         assets: previous.gallery.assets.map(item => item.latest.id === version?.id
           ? { ...item, commentCount: item.commentCount + 1 } : item) } });
-      setRefs(items => items.map(ref => ref.versionId === version?.id ? { ...ref, count: ref.count + 1 } : ref));
+      if (version) updateReferenceCount(version.id, comments.length + 1);
       setFeedback(''); setRegion(null);
     });
   }
@@ -881,7 +912,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     '--directory-rail-width': directoryRailWidth + 'px',
   } as CSSProperties}>
     <aside className="utility-rail" aria-label="快捷栏">
-      <button className="logo-button" aria-controls="agent-panel" aria-label="打开当前会话" title="打开当前会话" onClick={showAgent}>
+      <button className="logo-button" aria-controls="agent-panel" aria-label="打开 Agent" title="打开 Agent" onClick={showAgent}>
         <Brand />
         <Icon name="chat" />
       </button>
@@ -916,25 +947,43 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       hidden={compact && panes.focus !== side} aria-label={(side === 'left' ? '左' : '右') + '栏空白页'}><Brand name /></section>)}
     {!compact && <PanelResize side="panes" size={leftWidth} min={240} max={maxLeft}
       commit={width => setPanes(current => ({ ...current, width }))} />}
-    <div className="pane-content" data-side={agentSide} hidden={!agentVisible}>
-    <AgentPanel project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision + connection.revision} references={refs} markdownQuote={markdownQuote}
-      selected={selected} onReference={attachRef} attachmentRef={composerAttachments}
-      hidden={!agentVisible} history={history} setHistory={setHistory} readOnly={readOnly} trial={Boolean(trial)} showCodexQuota={Boolean(settings)}
-      onRemove={id => setRefs(items => items.filter(item => item.versionId !== id))}
-      onRemoveMarkdownQuote={quote => setMarkdownQuote(current => current === quote ? undefined : current)} onInspect={ref => open(ref, true, 'comments')}
-      theme={theme} saveModelPair={(intent, mutate) => localLibrary ? localLibrary.saveModel(intent) : mutate()}
-      saveFile={saveFile} onPreviewGame={openBrowser} onBrowserRun={agentBrowserEnabled ? browserAgent.start : undefined} onSaved={(ref, gameFilename) => {
-        void refresh().then(() => {
-          if (gameFilename) openBrowser({ filename: gameFilename, previewUrl: `/api${prefix}/assets/${ref.assetId}/versions/${ref.versionId}/html-preview` });
-          else open(ref, true, 'versions');
-        }).catch(cause => setError(describeError(cause)));
-      }} folder={folder ?? ''} suggestion={suggestion}
-      syncAssets={localLibrary?.gallery}
-      onWorkspaceAction={action => {
-        if (action.type === 'refreshAssets') void refresh().catch(cause => setError(describeError(cause)));
-      }}
-      onDropReferences={(incoming, limits) => void attachReferences(incoming, limits)} />
-    </div>
+    <aside id="agent-panel" className="pane-content assistant-panel" data-side={agentSide} hidden={!agentVisible} aria-label="Agent 对话">
+      <AgentSessionTabs sessions={agent} visible={agentVisible} onClose={id => void closeAgentTab(id)}
+        onNew={editable ? () => agent.create((agent.active && composerAttachments.current.get(agent.active)?.selection) || { runner }) : undefined} />
+      {agent.history && <AgentHistory sessions={agent} writable={editable} />}
+      {!agent.history && !agent.tabs.length && <div className="empty-note">
+        {agent.loading ? <span role="status">正在读取会话…</span> : <><p role="alert" className="error">{agent.error}</p>
+          <button type="button" onClick={() => void agent.refresh()}>重试</button></>}
+      </div>}
+      {agent.tabs.map(session => <AgentPanel key={session.id} sessionId={session.id} runtime={agentRuntime}
+        conversation={agent.conversations.find(item => item.id === session.conversationId)}
+        createConversation={selection => agent.create(selection, session.id)}
+        remember={item => agent.remember(item, session.id)}
+        onFork={item => { agent.remember(item); agent.openTab(item.id); }}
+        refreshConversations={agent.refresh}
+        project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision + connection.revision}
+        references={session.references} markdownQuote={markdownQuote?.sessionId === session.id ? markdownQuote.quote : undefined}
+        selected={selected} onReference={ref => void attachReferences([ref], undefined, session.id)}
+        attachmentRef={handle => {
+          if (handle) composerAttachments.current.set(session.id, handle);
+          else composerAttachments.current.delete(session.id);
+        }}
+        hidden={!agentVisible || agent.history || agent.active !== session.id} readOnly={readOnly} trial={Boolean(trial)} showCodexQuota={Boolean(settings)}
+        onRemove={id => agent.updateTabs(tab => tab.id === session.id
+          ? { ...tab, references: tab.references.filter(item => item.versionId !== id) } : tab)}
+        onRemoveMarkdownQuote={quote => setMarkdownQuote(current => current?.quote === quote ? undefined : current)}
+        onInspect={ref => open(ref, true, 'comments')}
+        theme={theme} saveModelPair={(intent, mutate) => localLibrary ? localLibrary.saveModel(intent) : mutate()}
+        saveFile={saveFile} onPreviewGame={openBrowser} onBrowserRun={agentBrowserEnabled ? browserAgent.start : undefined} onSaved={(ref, gameFilename) => {
+          void refresh().then(() => {
+            if (gameFilename) openBrowser({ filename: gameFilename, previewUrl: `/api${prefix}/assets/${ref.assetId}/versions/${ref.versionId}/html-preview` });
+            else open(ref, true, 'versions');
+          }).catch(cause => setError(describeError(cause)));
+        }} folder={folder ?? ''} suggestion={session.suggestion}
+        syncAssets={localLibrary?.gallery}
+        onWorkspaceAction={action => { if (action.type === 'refreshAssets') void refresh().catch(cause => setError(describeError(cause))); }}
+        onDropReferences={(incoming, limits) => void attachReferences(incoming, limits, session.id)} />)}
+    </aside>
     <section className="pane-content pane-version" data-side={sideOf(panes, 'versions')} aria-label="版本管理" hidden={!versionsVisible}>
       {(versionsVisible || openedVersions) && online && <VersionManagement project={project} editable={editable}
         configure={configureProject && !project.tutorial && project.location ? () => configureProject(project, !project.location?.svnUrl) : undefined}
@@ -946,7 +995,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       <AnnotatedHtmlBrowser projectId={project.id} attachNote={note => attachNote(note)} tab={tab} assets={gallery.assets} visible={visibleTab(tab.id)} focused={panes[panes.focus].active === tab.id}
         onActivate={activate} work={browserAgent.workByTab.get(tab.id)} onChange={updateBrowser} onOpen={openBrowserLink} onAttach={readOnly ? undefined : attachBrowserFiles} />
     </section>)}
-    <section className="studio-workspace pane-content" id="project-workspace" data-side={assetSide} hidden={!assetVisible} aria-label="项目工作区">
+    <section className="studio-workspace pane-content" id="project-workspace" data-side={assetSide} data-preview-kind={previewKind}
+      hidden={!assetVisible} aria-label="项目工作区">
     {online ? <>
     <aside className="directory" aria-label="资产库目录" hidden={!isLibrary}>
       <header className="directory-heading">
@@ -1163,14 +1213,16 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           })}>确认提交资源库</button>}
           {selected && editable && <button className="outline-control detail-agent-action" onClick={() => void attachRef(selected)}><Icon name="link" />引用给 Agent</button>}
           {editable && selected && imageMimes.includes(selected.version.mime) && <button className="primary creative-action" title="使用像素道具模板" onClick={() => {
-            setRefs([selected]); showAgent(); setHistory(false);
+            const sessionId = activeAgentTab.current;
+            agent.updateTabs(tab => tab.id === sessionId ? { ...tab, references: [selected] } : tab);
+            showAgent();
             suggest({ id: operationId(), templateMode: 'edit' });
           }}><Icon name="spark" />AI 创作</button>}
         </footer>
       </>}
       </div>
       </div>
-      {detailsDocked && <PanelResize side="details" size={detailSize} min={280} max={maxDetail}
+      {detailsDocked && <PanelResize side="details" size={detailSize} min={detailMinimum} max={maxDetail}
         commit={width => { setDetailWidth(width); storeWidth('details', width); }} />}
     </aside>
     </> : <main className="host-empty" aria-label="资产库连接状态">
