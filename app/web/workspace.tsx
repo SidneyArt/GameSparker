@@ -1019,7 +1019,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     </section>
     {browserTabs.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}
       hidden={!visibleTab(tab.id)} aria-label="浏览器页">
-      <AnnotatedHtmlBrowser projectId={project.id} attachNote={note => attachNote(note)} tab={tab} assets={gallery.assets} visible={visibleTab(tab.id)} focused={panes[panes.focus].active === tab.id}
+      <AnnotatedHtmlBrowser projectId={project.id} attachNote={note => attachNote(note)} tab={tab} visible={visibleTab(tab.id)} focused={panes[panes.focus].active === tab.id}
         onActivate={activate} work={browserAgent.workByTab.get(tab.id)} onChange={updateBrowser} onOpen={openBrowserLink} onAttach={readOnly ? undefined : attachBrowserFiles} />
     </section>)}
     {terminalBridge && panes.terminals.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}

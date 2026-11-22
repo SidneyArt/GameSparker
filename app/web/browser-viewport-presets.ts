@@ -1,0 +1,112 @@
+import type { BrowserSize } from '../shared/browser-control.ts';
+
+export interface BrowserViewport {
+  name: string;
+  size: BrowserSize;
+  screen?: BrowserSize;
+  approximate?: true;
+  custom?: true;
+}
+
+export function viewportLabel({ size, approximate }: BrowserViewport) {
+  return `${approximate ? '≈' : ''}${size.width}×${size.height}`;
+}
+
+function scaled(name: string, screenWidth: number, screenHeight: number, scale: number): BrowserViewport {
+  return { name, size: { width: screenWidth / scale, height: screenHeight / scale }, screen: { width: screenWidth, height: screenHeight } };
+}
+
+// Use reference CSS widths for devices whose effective viewport varies with display settings.
+// The screen dimensions are the manufacturers' panel specifications, in the preview orientation.
+function approximate(name: string, screenWidth: number, screenHeight: number, width = 412, height = Math.round(screenHeight * width / screenWidth)): BrowserViewport {
+  return { name, size: { width, height }, screen: { width: screenWidth, height: screenHeight }, approximate: true };
+}
+
+interface DeviceGroup {
+  label: string;
+  icon: 'phone' | 'tablet' | 'monitor';
+  devices: BrowserViewport[];
+}
+
+export const deviceGroups: DeviceGroup[] = [
+  { label: '旗舰手机', icon: 'phone', devices: [
+    scaled('iPhone 18 Pro', 1206, 2622, 3),
+    scaled('iPhone 18 Pro Max', 1320, 2868, 3),
+    scaled('iPhone Air', 1260, 2736, 3),
+    approximate('Galaxy S26', 1080, 2340, 393),
+    approximate('Galaxy S26+', 1440, 3120),
+    approximate('Galaxy S26 Ultra', 1440, 3120, 412, 891),
+    approximate('Pixel 11 Pro', 1280, 2856, 427),
+    approximate('Pixel 11 Pro XL', 1344, 2992, 448),
+    approximate('小米 18 Pro', 1120, 2436, 400),
+    approximate('小米 18 Pro Max', 1208, 2624, 432),
+    approximate('华为 Mate 90', 1280, 2832),
+    approximate('华为 Mate 90 Pro', 1280, 2832),
+    approximate('华为 Mate 90 Pro Max', 1320, 2848, 440),
+    approximate('vivo X500', 1260, 2750, 420),
+    approximate('vivo X500 Pro Max', 1440, 3168, 440),
+    approximate('OPPO Find X10', 1272, 2768, 424),
+    approximate('OPPO Find X10 Pro Max', 1272, 2772, 424),
+    approximate('荣耀 Magic9', 1236, 2664),
+    approximate('荣耀 Magic9 Pro Max', 1320, 2868, 440),
+    approximate('一加 16', 1272, 2772, 424),
+    approximate('iQOO 16', 1440, 3168, 440),
+  ] },
+  { label: '标准与中端', icon: 'phone', devices: [
+    scaled('iPhone 17', 1206, 2622, 3),
+    approximate('Pixel 11', 1080, 2424, 412, 924),
+    approximate('Galaxy S26 FE', 1080, 2340),
+    approximate('Galaxy A57 5G', 1080, 2340),
+    approximate('Galaxy A37 5G', 1080, 2340),
+    approximate('REDMI K100', 1280, 2772, 427),
+    approximate('REDMI Note 17 Pro 5G', 1280, 2772, 427),
+    approximate('REDMI Note 17 5G', 1080, 2396),
+    approximate('华为 nova 16', 1280, 2800),
+    approximate('华为 nova 16 Pro', 1320, 2856, 440),
+    approximate('vivo S60', 1260, 2750, 420),
+    approximate('OPPO Reno17', 1208, 2624, 403),
+    approximate('OPPO Reno17 Pro', 1216, 2640, 405),
+    approximate('荣耀 600 Pro', 1264, 2728, 421),
+    approximate('一加 Ace 7', 1272, 2772, 424),
+    approximate('iQOO Neo12', 1440, 3200, 440),
+    approximate('realme 16 Pro 5G', 1272, 2772, 424),
+    approximate('motorola edge (2026)', 1216, 2640, 400),
+    approximate('Infinix NOTE 60 Pro', 1208, 2644),
+  ] },
+  { label: '入门手机', icon: 'phone', devices: [
+    scaled('iPhone 17e', 1170, 2532, 3),
+    approximate('Pixel 10a', 1080, 2424, 412, 924),
+    approximate('Galaxy A27 5G', 1080, 2340),
+    approximate('Galaxy A07s', 720, 1600, 360),
+    approximate('REDMI 17C 5G', 720, 1600, 360),
+    approximate('华为 畅享 90', 720, 1604, 360),
+    approximate('vivo Y600', 1260, 2800, 420),
+    approximate('OPPO A6', 1080, 2372),
+    approximate('OPPO A6x', 720, 1570, 360),
+    approximate('荣耀 X80i', 1200, 2600, 400),
+    approximate('realme C85', 720, 1570, 360),
+    approximate('moto g power (2026)', 1080, 2388),
+    approximate('TECNO SPARK 50 Pro', 720, 1576, 360),
+  ] },
+  { label: '折叠屏', icon: 'phone', devices: [
+    scaled('iPhone Duo（外屏）', 1398, 2034, 3),
+    scaled('iPhone Duo（展开）', 2670, 1878, 3),
+    approximate('Galaxy Z Fold8（外屏）', 1248, 1972, 416),
+    approximate('Galaxy Z Fold8（展开）', 1848, 2448, 616),
+    approximate('华为 Pura X Max（外屏）', 1264, 1848, 421),
+    approximate('华为 Pura X Max（展开）', 2584, 1828, 861),
+  ] },
+  { label: '平板', icon: 'tablet', devices: [
+    scaled('iPad Mini', 1512, 2316, 2),
+    scaled('iPad Air', 1640, 2360, 2),
+    scaled('iPad Pro 11″', 1668, 2420, 2),
+    scaled('iPad Pro 13″', 2064, 2752, 2),
+    approximate('Galaxy Tab S12 Ultra', 1848, 2960, 924),
+    approximate('Surface Pro 13″', 1920, 2880, 960),
+  ] },
+  { label: '桌面尺寸', icon: 'monitor', devices: [
+    { name: '笔记本', size: { width: 1366, height: 768 } },
+    { name: '桌面 1080p', size: { width: 1920, height: 1080 } },
+    { name: '桌面 1440p', size: { width: 2560, height: 1440 } },
+  ] },
+];
