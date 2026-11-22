@@ -1,11 +1,24 @@
 import { memo, useLayoutEffect, useRef } from 'react';
 import type { EditorView } from '@codemirror/view';
+import type { Root } from 'hast';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { DocumentEditor } from './markdown-preview.tsx';
 
+function preserveBlockSpacing() {
+  return (tree: Root) => {
+    let previousEnd = 0;
+    for (const block of tree.children) {
+      if (block.type !== 'element' || !block.position) continue;
+      const blankLines = block.position.start.line - previousEnd - 1;
+      if (blankLines > 0) block.properties.style = `--wb-md-blank-lines: ${blankLines}`;
+      previousEnd = block.position.end.line;
+    }
+  };
+}
+
 export const BoardMarkdown = memo(function BoardMarkdown({ text }: { text: string }) {
-  return <Markdown remarkPlugins={[remarkGfm]} skipHtml components={{
+  return <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[preserveBlockSpacing]} skipHtml components={{
     a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
   }}>{text}</Markdown>;
 });
@@ -29,7 +42,7 @@ export function BoardTextEditor({ text, onChange, finish, onBlur }: {
       e.preventDefault(); e.stopPropagation(); finish();
     }
   }}>
-    <DocumentEditor api={view} source={initial.current} mode="live" readOnly={false} label="编辑文字节点"
+    <DocumentEditor api={view} source={initial.current} mode="live" readOnly={false} label="编辑文字节点" cardLayout
       onPosition={() => { }} onChange={value => { if (value !== text) onChange(value); }} />
   </div>;
 }

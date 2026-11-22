@@ -1,3 +1,4 @@
+import type { Asset } from './contracts.ts';
 import { whiteboardMime } from './whiteboard.ts';
 
 export const mediaFormats = {
@@ -32,6 +33,15 @@ export const maxSearchImageBytes = 4 * 1024 ** 2;
 export const minimumClipSeconds = .05;
 export const hasMinimumClipDuration = (start: number, end: number) => end - start + 1e-7 >= minimumClipSeconds;
 export type SemanticKind = 'all' | MediaKind;
+export function matchesSemanticKind(mime: string, filter: SemanticKind, byImage: boolean) {
+  const kind = mediaKind(mime);
+  return (filter === 'all' || filter === kind) && (!byImage || kind === 'image' || kind === 'video' || kind === 'model');
+}
+
+export function semanticAssetMetadata(asset: Asset) {
+  return [asset.name, asset.latest.filename, asset.description, ...asset.tags.map(tag => tag.name)].join('\n').slice(0, 3000);
+}
+
 export interface SemanticResult {
   hits: { assetId: string; versionId: string; score: number }[];
   pending: number;

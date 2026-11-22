@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import sharp from 'sharp';
 import type pg from 'pg';
 import type { Asset } from '../shared/contracts.ts';
-import { asepriteMime, mediaKind, mediaLabels } from '../shared/media.ts';
+import { asepriteMime, matchesSemanticKind, mediaKind, mediaLabels, semanticAssetMetadata } from '../shared/media.ts';
 import type { SemanticKind, SemanticResult } from '../shared/media.ts';
 import { AppError } from './config.ts';
 import type { ModelConfig } from './config.ts';
@@ -181,10 +181,7 @@ export class SemanticSearch {
 
   async search(model: EmbeddingRuntime, assets: Asset[], query: Query): Promise<SemanticResult> {
     const revision = sha256(JSON.stringify([indexVersion, ...model.identity]));
-    const candidates = assets.filter(item => {
-      const kind = mediaKind(item.latest.mime);
-      return (!query.image || kind === 'image' || kind === 'video' || kind === 'model') && (query.kind === 'all' || query.kind === kind);
-    });
+    const candidates = assets.filter(item => matchesSemanticKind(item.latest.mime, query.kind, Boolean(query.image)));
     if (!candidates.length) return { hits: [], pending: 0, failed: 0, total: 0 };
     const includeAudio = candidates.some(item => mediaKind(item.latest.mime) === 'audio');
     const audio = includeAudio && model.audio && query.text
@@ -202,7 +199,7 @@ export class SemanticSearch {
         result.modelsWithoutPreview = (result.modelsWithoutPreview ?? 0) + 1;
         continue;
       }
-      const metadata = [item.name, version.filename, item.description, ...item.tags.map(tag => tag.name)].join('\n').slice(0, 3000);
+      const metadata = semanticAssetMetadata(item);
       const fingerprint = sha256(JSON.stringify([revision, version.sha256, metadata, version.thumbnailUrl?.split('?')[0]]));
       const cached = ready.get(version.id);
       if (cached?.fingerprint === fingerprint) {

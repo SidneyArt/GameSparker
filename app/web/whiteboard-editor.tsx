@@ -103,11 +103,11 @@ function zoomAround(camera: Camera, zoom: number, point: Point): Camera {
   const next = clampZoom(zoom), ratio = next / camera.zoom;
   return { zoom: next, x: point.x - (point.x - camera.x) * ratio, y: point.y - (point.y - camera.y) * ratio };
 }
-function Tool({ title, icon, children, onClick, active, disabled }: {
-  title: string; icon?: IconName; children?: ReactNode; onClick(): void; active?: boolean; disabled?: boolean;
+function Tool({ title, icon, onClick, active, disabled }: {
+  title: string; icon: IconName; onClick(): void; active?: boolean; disabled?: boolean;
 }) {
   return <button type="button" title={title} aria-label={title} aria-pressed={active} disabled={disabled} onClick={onClick}>
-    {icon && <Icon name={icon} />}{children}
+    <Icon name={icon} />
   </button>;
 }
 
@@ -407,7 +407,6 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
   const currentColor = selectedNode?.color ?? selectedEdge?.color;
   const canEdit = !!selectedEdge || selectedNode?.type === 'text';
   const transform = 'translate(' + camera.x + 'px,' + camera.y + 'px) scale(' + camera.zoom + ')';
-  const gridSize = camera.zoom < .45 ? 72 : 24;
   function beginEdit() { if (canEdit && !readOnly) { setShowColors(false); setEditing(selection); } }
   function updateColor(color?: string) {
     if (multiple.length) onChange({ ...board, nodes: board.nodes.map(n => multiple.includes(n.id) ? { ...n, color } : n) });
@@ -418,7 +417,6 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
 
   return <div ref={surface} className="wb-editor" tabIndex={0} aria-label="白板画布"
     data-pan={panMode || undefined} data-busy={busy || undefined} data-wiring={!!wire || undefined}
-    style={{ backgroundSize: (gridSize * camera.zoom) + 'px ' + (gridSize * camera.zoom) + 'px', backgroundPosition: camera.x + 'px ' + camera.y + 'px' }}
     onPointerDown={pointerDown} onPointerMove={move} onPointerUp={event => finish(event)} onPointerCancel={event => finish(event, true)}
     onLostPointerCapture={event => finish(event, true)}
     onDoubleClick={event => {
@@ -492,7 +490,9 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
     <div className="wb-world" style={{ transform }}>
       {renderedNodes.map(node => <article className="wb-node" key={node.id} data-wb-node={node.id} data-kind={node.type}
         tabIndex={0} onFocus={event => { if (event.target === event.currentTarget && !multiple.includes(node.id)) choose({ type: 'node', id: node.id }); }}
-        data-selected={selectedNode?.id === node.id || multiple.includes(node.id) || undefined} aria-label={node.type === 'text' ? '文字节点' : node.type === 'file' ? node.file : node.type === 'link' ? node.url : node.label}
+        data-selected={selectedNode?.id === node.id || multiple.includes(node.id) || undefined}
+        data-resize-selected={selectedNode?.id === node.id || undefined}
+        aria-label={node.type === 'text' ? '文字节点' : node.type === 'file' ? node.file : node.type === 'link' ? node.url : node.label}
         style={{ left: node.x, top: node.y, width: node.width, height: node.height, '--wb-object-color': displayColor(node.color) } as CSSProperties}>
         {node.type === 'text' ? editing?.type === 'node' && editing.id === node.id && !readOnly
           ? <BoardTextEditor text={node.text} finish={finishEditing} onBlur={() => setEditing(null)} onChange={text => {
@@ -504,7 +504,7 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
           : <div className="wb-file">{renderFile(node)}</div>}
         {!readOnly && sides.map(side => <button key={side} type="button" tabIndex={-1} className={'wb-port wb-port-' + side}
           data-wb-port={side} title={'从' + sideLabels[side] + '侧拖出连线'} aria-label={sideLabels[side] + '侧连接点'} />)}
-        {!readOnly && selectedNode?.id === node.id && ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map(handle => <button key={handle} type="button" className="wb-resize" data-wb-resize={handle} tabIndex={-1} title="拖动调整节点大小" aria-label={'调整节点大小 ' + handle} />)}
+        {!readOnly && ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map(handle => <button key={handle} type="button" className="wb-resize" data-wb-resize={handle} tabIndex={-1} title="拖动调整节点大小" aria-label={'调整节点大小 ' + handle} />)}
       </article>)}
       {selectedLine && !readOnly && !wire && !editing && (['from', 'to'] as const).map(end => {
         const point = end === 'from' ? selectedLine.a : selectedLine.b;
@@ -521,8 +521,12 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
     <div className="wb-side-tools">
       <div className="wb-tools wb-zoom" data-wb-ui role="toolbar" aria-label="白板缩放">
         <Tool title="放大" icon="plus" onClick={() => setCamera(view => zoomAround(view, view.zoom * 1.25, center()))} />
-        <Tool title="恢复到 100%" onClick={() => setCamera(view => zoomAround(view, 1, center()))}>{Math.round(camera.zoom * 100)}%</Tool>
-        <Tool title="缩小" onClick={() => setCamera(view => zoomAround(view, view.zoom / 1.25, center()))}>−</Tool>
+        <button type="button" className="wb-zoom-reset" title="恢复到 100%" aria-label="恢复到 100%"
+          aria-description={'当前缩放 ' + Math.round(camera.zoom * 100) + '%'}
+          onClick={() => setCamera(view => zoomAround(view, 1, center()))}>
+          <Icon name="reload" />{Math.round(camera.zoom * 100)}%
+        </button>
+        <Tool title="缩小" icon="minus" onClick={() => setCamera(view => zoomAround(view, view.zoom / 1.25, center()))} />
         <Tool title="适应画布" icon="fullscreen" onClick={() => setCamera(fitCamera(board.nodes, size.width, size.height))} />
       </div>
       {!readOnly && <div className="wb-tools wb-history" data-wb-ui role="toolbar" aria-label="白板编辑历史">
@@ -532,16 +536,18 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
     </div>
     <div className="wb-tools wb-dock" data-wb-ui role="toolbar" aria-label="白板工具">
       <Tool title="选择" icon="pointer" active={tool === 'select'} onClick={() => setTool('select')} />
-      <Tool title="平移画布（空格）" active={tool === 'pan'} onClick={() => { choose(null); setTool('pan'); }}>
-        <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 13V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v6c0 5-2.5 8-7 8-2.6 0-4.5-1.4-6-3.5l-4-5a1.5 1.5 0 0 1 2.2-2z" /></svg>
-      </Tool>
+      <Tool title="平移画布（空格）" icon="hand" active={tool === 'pan'} onClick={() => { choose(null); setTool('pan'); }} />
       {!readOnly && <><i /><Tool title="添加文字节点" icon="document" onClick={addToolbarText} />
         <Tool title="添加文件" icon="folder" onClick={() => { setTool('select'); onAddFiles(world(center())); }} /></>}
     </div>
     {selectedPos && !readOnly && !editing && !menu && !busy && !wire && !panMode && <div className="wb-selection-tools" data-wb-ui
       style={{ left: clamp(selectedPos.x * camera.zoom + camera.x, 76, size.width - 76), top: clamp(selectedPos.y * camera.zoom + camera.y - 12, 45, size.height - 50) }}>
       <div className="wb-tools" role="toolbar" aria-label="选中项工具">
-        {multiple.length > 1 && <><Tool title="将所选节点分组" icon="grid" onClick={() => createExtra('group', world(center()))} /><Tool title="左对齐" onClick={() => align('x')}>左对齐</Tool><Tool title="顶端对齐" onClick={() => align('y')}>顶端对齐</Tool></>}
+        {multiple.length > 1 && <>
+          <Tool title="将所选节点分组" icon="grid" onClick={() => createExtra('group', world(center()))} />
+          <Tool title="左对齐" icon="alignLeft" onClick={() => align('x')} />
+          <Tool title="顶端对齐" icon="alignTop" onClick={() => align('y')} />
+        </>}
         {canEdit && <Tool title={selectedEdge ? '编辑连线文字' : '编辑文字'} icon="edit" onClick={beginEdit} />}
         <Tool title="颜色" icon="colorWheel" active={showColors} onClick={() => setShowColors(old => !old)} />
         <Tool title={selectedEdge ? '删除连线' : '删除节点'} icon="trash" onClick={removeSelection} />
@@ -564,12 +570,16 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
       };
       onChange({ ...board, nodes: node.type === 'group' ? [node, ...board.nodes] : [...board.nodes, node], edges: connectInsertion(board, entry.point, [node]) });
       choose({ type: 'node', id: node.id }); setEntry(null);
-    }}><label>{entry.kind === 'link' ? '网页地址' : '分组名称'}<input autoFocus name="value" type={entry.kind === 'link' ? 'url' : 'text'} pattern={entry.kind === 'link' ? 'https?://.+' : undefined} required /></label><button>添加</button><button type="button" onClick={() => setEntry(null)}>取消</button></form>}
+    }}>
+      <label>{entry.kind === 'link' ? '网页地址' : '分组名称'}<input autoFocus name="value" type={entry.kind === 'link' ? 'url' : 'text'} pattern={entry.kind === 'link' ? 'https?://.+' : undefined} required /></label>
+      <button type="submit"><Icon name="plus" />添加</button>
+      <button type="button" onClick={() => setEntry(null)}><Icon name="close" />取消</button>
+    </form>}
     {pastePoint && !readOnly && <div data-wb-ui className="wb-entry"><textarea autoFocus aria-label="粘贴到画布" placeholder="按 Ctrl / ⌘ + V 粘贴文字或文件" onPaste={e => {
       const files = e.clipboardData.files; const text = e.clipboardData.getData('text/plain');
       if (files.length) onDropFiles(e.clipboardData, pastePoint); else if (text) addText(pastePoint, text);
       e.preventDefault(); setPastePoint(null);
-    }} /><button onClick={() => setPastePoint(null)}>取消</button></div>}
+    }} /><button type="button" onClick={() => setPastePoint(null)}><Icon name="close" />取消</button></div>}
     {bounds && multiple.length > 1 && !box && <div className="wb-marquee wb-selection-bounds" style={{ left: bounds.left * camera.zoom + camera.x, top: bounds.top * camera.zoom + camera.y, width: (bounds.right - bounds.left) * camera.zoom, height: (bounds.bottom - bounds.top) * camera.zoom }} />}
     {box && <div className="wb-marquee" style={box} />}
     {menu && !restricted && <div ref={menuElement} className="wb-menu" data-wb-menu data-wb-ui role="menu" aria-label="白板菜单"
@@ -583,9 +593,15 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
           <button role="menuitem" onClick={() => createExtra('group', menu.world)}><Icon name="grid" />创建分组</button></>}
       {!locked && !menu.world.from && <><hr /><button role="menuitem" disabled={!undo} onClick={() => stepHistory(undo)}><Icon name="undo" />撤销</button>
         <button role="menuitem" onClick={() => { setPastePoint(menu.world); setMenu(null); }}><Icon name="document" />粘贴</button>
-        <hr /><button role="menuitemcheckbox" aria-checked={snapGrid} onClick={() => { setSnapGrid(!snapGrid); setMenu(null); }}>对齐网格 {snapGrid && '✓'}</button>
-        <button role="menuitemcheckbox" aria-checked={snapObjects} onClick={() => { setSnapObjects(!snapObjects); setMenu(null); }}>对齐物体 {snapObjects && '✓'}</button></>}
-      {!menu.world.from && <button role="menuitemcheckbox" aria-checked={locked} onClick={() => { choose(null); setLocked(!locked); }}>只读 {locked && '✓'}</button>}
+        <hr /><button type="button" role="menuitemcheckbox" aria-checked={snapGrid} onClick={() => { setSnapGrid(!snapGrid); setMenu(null); }}>
+          <Icon name="grid" />对齐网格{snapGrid && <Icon className="wb-menu-check" name="check" />}
+        </button>
+        <button type="button" role="menuitemcheckbox" aria-checked={snapObjects} onClick={() => { setSnapObjects(!snapObjects); setMenu(null); }}>
+          <Icon name="magnet" />对齐物体{snapObjects && <Icon className="wb-menu-check" name="check" />}
+        </button></>}
+      {!menu.world.from && <button type="button" role="menuitemcheckbox" aria-checked={locked} onClick={() => { choose(null); setLocked(!locked); }}>
+        <Icon name="lock" />只读{locked && <Icon className="wb-menu-check" name="check" />}
+      </button>}
     </div>}
   </div>;
 }

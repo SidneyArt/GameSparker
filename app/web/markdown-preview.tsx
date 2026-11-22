@@ -14,7 +14,7 @@ import remarkGfm from 'remark-gfm';
 import type { MarkdownExcerpt, Version } from '../shared/contracts.ts';
 import { maxMarkdownBytes, maxMarkdownQuoteChars } from '../shared/media.ts';
 import { describeError } from './api.ts';
-import { GFM, markdownHeadings, markdownLive } from './markdown-live.ts';
+import { GFM, markdownCardLayout, markdownHeadings, markdownLive } from './markdown-live.ts';
 import type { MarkdownHeading } from './markdown-live.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './markdown-preview.css';
@@ -51,8 +51,8 @@ function selectedExcerpt(view: EditorView): MarkdownExcerpt | undefined {
   return { text, startLine: doc.lineAt(from).number, endLine: doc.lineAt(Math.max(from, end - 1)).number, truncated: end < to || undefined };
 }
 
-export function DocumentEditor({ source, mode, readOnly, api, onChange, onPosition, onSelection, label = 'Markdown 正文编辑器' }: {
-  source: string; label?: string; mode: Mode; readOnly: boolean; api: RefObject<EditorView | null>;
+export function DocumentEditor({ source, mode, readOnly, api, onChange, onPosition, onSelection, label = 'Markdown 正文编辑器', cardLayout = false }: {
+  source: string; label?: string; mode: Mode; readOnly: boolean; cardLayout?: boolean; api: RefObject<EditorView | null>;
   onChange(value: string): void; onPosition(position: number): void; onSelection?(selection?: MarkdownExcerpt): void;
 }) {
   const mount = useRef<HTMLDivElement>(null);
@@ -85,6 +85,7 @@ export function DocumentEditor({ source, mode, readOnly, api, onChange, onPositi
         doc: source,
         extensions: [
           markdown({ extensions: GFM, completeHTMLTags: false }), history(),
+          markdownCardLayout.of(cardLayout),
           keymap.of([...historyKeymap, ...defaultKeymap]), drawSelection(), EditorView.lineWrapping,
           EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'false' }),
           permission.of(EditorState.readOnly.of(callbacks.current.readOnly)),
@@ -126,7 +127,7 @@ export function DocumentEditor({ source, mode, readOnly, api, onChange, onPositi
       view.destroy();
       api.current = null;
     };
-  }, [api, source, display, permission, label]);
+  }, [api, source, display, permission, label, cardLayout]);
 
   useLayoutEffect(() => {
     if (!api.current || mode === 'reading') return;
