@@ -1285,6 +1285,11 @@
 .channel-buttons [data-channel='R'], .channel-buttons .red { color: #f29698; }
 .channel-buttons [data-channel='G'], .channel-buttons .green { color: #8dd3a5; }
 .channel-buttons [data-channel='B'], .channel-buttons .blue { color: #91baff; }
+.image-view-toolbar .preview-toolbox .tool-trigger {
+  width: 32px; min-height: 30px; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--preview-control-fill); color: var(--text);
+}
+.image-view-toolbar .preview-toolbox .tool-trigger:is(:hover, [aria-expanded='true']) { background: var(--raised); }
 .checker { background: repeating-conic-gradient(#2e3034 0% 25%, #26292d 0% 50%) 0 0 / 18px 18px; }
 .thumbnail.checker { background: #2b2d31; }
 .preview-canvas { --image-boundary: #d9e3f24d; min-height: 0; flex: 1; position: relative; overflow: hidden; display: grid; place-items: center; container-type: size; touch-action: none; }

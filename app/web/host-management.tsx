@@ -80,6 +80,13 @@ interface HostEditor {
 export interface HostSettingsPage { hostId: string; section: ModelSection | 'overview' }
 export type AppSettingsSection = 'hosts' | 'appearance' | 'notifications';
 
+const hostSettingsPages = [
+  ['overview', 'list', '概览'],
+  ['providers', 'agent', '智能体供应商'],
+  ['services', 'chip', '服务模型'],
+  ['generation', 'spark', '资源生成模型'],
+] as const;
+
 export function HostManagementDialog({ hosts, checks, check, save, remove, initialPage, initialSection, canManage, theme, onTheme, onChanged, close }: {
   hosts: readonly ProjectHostEntry[];
   checks: Readonly<Record<string, HostCheck>>;
@@ -107,7 +114,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
   const [page, setPage] = useState(initialPage);
   const [section, setSection] = useState<AppSettingsSection | undefined>(initialSection ?? (initialPage ? undefined : 'hosts'));
   const selected = (page && findProjectHost(hosts, page.hostId)) ?? hosts[0];
-  const localAgent = selected?.host?.kind === 'local' && page?.section !== 'services';
+  const localAgent = selected?.host?.kind === 'local' && (!page || page.section === 'overview' || page.section === 'providers');
   const runtimeHost = localAgent || selected?.host?.kind === 'ssh' ? selected : findProjectHost(hosts, 'service');
   const runtime = runtimeHost?.name ?? location.host;
   const runtimeId = runtimeHost?.id ?? 'service';
@@ -145,9 +152,10 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
     finally { setSaving(false); }
   }
 
+  const pageTitle = page?.section !== 'overview' && hostSettingsPages.find(([id]) => id === page?.section)?.[2];
   const title = editor ? editor.entry ? '编辑主机' : '添加 SSH 主机'
     : section === 'hosts' ? '主机管理' : section === 'appearance' ? '外观' : section === 'notifications' ? '通知'
-    : page?.section === 'providers' ? '智能体供应商' : page?.section === 'services' ? '服务模型' : selected?.name ?? '主机概览';
+    : pageTitle || selected?.name || '主机概览';
   const modelPage = !section && !editor && page && page.section !== 'overview';
   return <dialog ref={dialog} className="agent-settings-dialog host-management-dialog settings-screen" aria-labelledby={titleId}
     onCancel={event => {
@@ -174,7 +182,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
             <select aria-label="配置主机" value={selected.id} disabled={saving}
               onChange={event => go({ hostId: event.target.value, section: page?.section ?? 'overview' })}>
               {hosts.map(host => <option key={host.id} value={host.id}>{host.name}</option>)}</select></label>
-          {([['overview', 'list', '概览'], ['providers', 'agent', '智能体供应商'], ['services', 'chip', '服务模型']] as const).map(([tab, icon, label]) =>
+          {hostSettingsPages.map(([tab, icon, label]) =>
             <button key={tab} disabled={saving} aria-current={!section && !editor && page?.section === tab ? 'page' : undefined}
               onClick={() => go({ hostId: selected.id, section: tab })}><Icon name={icon} />{label}</button>)}
         </div>}

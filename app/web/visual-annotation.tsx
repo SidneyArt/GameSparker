@@ -15,7 +15,10 @@ export interface AnnotationActions {
   attach?(note: VisualNote): void | Promise<void>;
 }
 
-export type FrozenView = Pick<VisualNoteInput, 'source' | 'image' | 'width' | 'height'> & { viewportInset?: string };
+export type FrozenView = Pick<VisualNoteInput, 'source' | 'image' | 'width' | 'height'> & {
+  viewportInset?: string;
+  imageViewport?: { aspect: number; zoom: number; pan: { x: number; y: number }; backdrop: string };
+};
 type Point = VisualMark['points'][number];
 type Layer = { image: CanvasImageSource; bounds: DOMRect; contain?: boolean; clip?: DOMRect; alpha?: number };
 
@@ -34,13 +37,14 @@ export function frozen(canvas: HTMLCanvasElement, source: string): FrozenView {
   return { width: canvas.width, height: canvas.height, source: source.slice(0, 1000), image };
 }
 
-export async function captureWholeImage(url: string, source: string): Promise<FrozenView> {
+export async function captureWholeImage(url: string, source: string, slice?: { index: number; count: number }): Promise<FrozenView> {
   const image = new Image();
   image.src = url;
   await image.decode();
-  const canvas = viewCanvas(image.naturalWidth, image.naturalHeight);
+  const width = slice ? image.naturalWidth / slice.count : image.naturalWidth;
+  const canvas = viewCanvas(width, image.naturalHeight);
   const context = canvas.getContext('2d')!;
-  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  context.drawImage(image, width * (slice?.index ?? 0), 0, width, image.naturalHeight, 0, 0, canvas.width, canvas.height);
   return frozen(canvas, source);
 }
 
@@ -405,7 +409,7 @@ function markHandle(target: EventTarget | null) {
   return target instanceof Element ? target.closest<HTMLElement>('[data-visual-mark-handle]')?.dataset.visualMarkHandle as VisualMarkHandle | undefined : undefined;
 }
 
-function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, close, initialText = '' }: {
+function NoteEditor({ view: { viewportInset, imageViewport, ...view }, actions, submitFile, close, initialText = '' }: {
   view: FrozenView; actions?: AnnotationActions; submitFile?(input: VisualNoteInput): Promise<void>; initialText?: string; close(): void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -670,7 +674,14 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
   const movingMark = pending?.index === undefined ? undefined : pending;
   const controlIndex = movingMark?.index ?? hovered?.index ?? selected;
   const controlMark = movingMark?.mark ?? (controlIndex !== undefined ? marks[controlIndex] : undefined);
-  return <PaneDialog dialogRef={ref} withinPreview className="visual-note-dialog visual-note-editor" aria-label="画面批注" onCancel={e => { if (busy) e.preventDefault(); }} onClose={close}
+  const aspect = imageViewport?.aspect ?? view.width / view.height;
+  const frameStyle = imageViewport ? {
+    transform: `translate(${imageViewport.pan.x}px, ${imageViewport.pan.y}px) scale(var(--preview-scale))`,
+    '--preview-scale': imageViewport.zoom / 100,
+    '--aspect': aspect,
+  } as CSSProperties : { aspectRatio: aspect, '--aspect': aspect } as CSSProperties;
+  return <PaneDialog dialogRef={ref} withinPreview className="visual-note-dialog visual-note-editor" data-image-viewport={imageViewport ? '' : undefined}
+    aria-label="画面批注" onCancel={e => { if (busy) e.preventDefault(); }} onClose={close}
     onKeyDown={historyShortcut} onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
     <header><div className="visual-note-toolbar" role="toolbar" aria-label="批注工具">
       {([['move', '选择并移动', 'pointer'], ['rect', '矩形', 'square'], ['arrow', '箭头', 'arrow'], ['pen', '画笔', 'edit']] as const).map(([id, label, icon]) =>
@@ -697,11 +708,12 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
       </label>
       <button type="button" className="plain-icon" aria-label="关闭批注" disabled={busy} onClick={() => ref.current?.close()}><Icon name="close" /></button>
     </div></header>
-    <div className="visual-note-stage" style={viewportInset ? { position: 'absolute', inset: viewportInset } : undefined}>
-      <div ref={frame} tabIndex={-1} className="visual-note-frame" data-tool={tool}
+    <div className={imageViewport ? `visual-note-stage preview-canvas ${imageViewport.backdrop}` : 'visual-note-stage'}
+      style={viewportInset ? { position: 'absolute', inset: viewportInset } : undefined}>
+      <div ref={frame} tabIndex={-1} className={imageViewport ? 'visual-note-frame image-frame' : 'visual-note-frame'} data-tool={tool}
         data-mark-cursor={movingMark && active.current?.kind === 'move' ? 'grabbing' : hovered?.onMark ? 'move' : undefined}
         data-mark-resize={movingMark && active.current?.kind === 'resize' ? active.current.handle : undefined}
-        style={{ aspectRatio: view.width / view.height, '--aspect': view.width / view.height } as CSSProperties}
+        style={frameStyle}
         onPointerDown={start} onPointerMove={event => change(event, false)} onPointerUp={event => change(event, true)}
         onPointerLeave={() => setHovered(undefined)}
         onDoubleClick={event => {

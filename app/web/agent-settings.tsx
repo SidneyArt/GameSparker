@@ -16,7 +16,11 @@ const mediaTabs = { vision: '图片识别与标签', image: '图像生成与编�
 type MediaTab = keyof typeof mediaTabs;
 interface HostProviders { enabled: Partial<Record<Runner, boolean>> }
 
-export type ModelSection = 'providers' | 'services';
+export type ModelSection = 'providers' | 'services' | 'generation';
+const mediaRows = {
+  services: ['vision', 'semantic'],
+  generation: ['image', 'video', 'model3d', 'audio'],
+} as const satisfies Record<Exclude<ModelSection, 'providers'>, readonly MediaTab[]>;
 
 export function HostModelSettings({ hostId, section, onChanged }: {
   hostId: string; section: ModelSection; onChanged(): void;
@@ -39,7 +43,7 @@ export function HostModelSettings({ hostId, section, onChanged }: {
     const request = new AbortController();
     setError('');
     setProbeFailed(false);
-    if (section === 'services') {
+    if (section !== 'providers') {
       void api<MediaSettings & { semantic: { model: string } | null }>(endpoint + '/services', { signal: request.signal })
         .then(value => { if (!request.signal.aborted) setServices(value); })
         .catch(cause => { if (!request.signal.aborted) setError(describeError(cause)); });
@@ -70,7 +74,7 @@ export function HostModelSettings({ hostId, section, onChanged }: {
   }
   const providers = providerRows.filter(key => key === 'pi' || key in enabled);
   const isProvider = (key: ProviderRow | MediaTab): key is ProviderRow => (providerRows as readonly string[]).includes(key);
-  const rows = section === 'providers' ? providers : Object.keys(mediaTabs) as MediaTab[];
+  const rows = section === 'providers' ? providers : mediaRows[section];
   if (error) return <div role="alert" className="host-model-error"><p>{error}</p>
     <button onClick={() => setRevision(value => value + 1)}>重新连接</button></div>;
   if (section === 'providers' ? !catalog : !services) return <small role="status">正在读取主机配置…</small>;

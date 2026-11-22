@@ -1,6 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { DragEvent } from 'react';
-import { imageMimes } from '../shared/media.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { describeError, operationId } from './api.ts';
 import type { PixelArtPalette, PixelArtResult, PixelArtWorkerReply, PixelArtWorkerRequest } from './pixel-art-engine.ts';
@@ -9,10 +7,8 @@ import './pixel-art-pane.css';
 
 export interface PixelArtSource { url: string; filename: string; folder: string }
 
-type ImageRequest = { asset: PixelArtSource } | { file: File; folder: string };
 type LoadedImage = {
-  request: ImageRequest; worker: Worker; preview: string; width: number; height: number;
-  filename: string; folder: string; minBlock: number; maxBlock: number;
+  url: string; worker: Worker; preview: string; width: number; height: number; minBlock: number; maxBlock: number;
 };
 type Conversion = { image: LoadedImage; settings: string; result: PixelArtResult };
 type SaveAttempt = { result: PixelArtResult; filename: string; folder: string; id: string };
@@ -21,21 +17,15 @@ const maxBytes = 24 * 1024 ** 2;
 const maxDimension = 4096;
 const maxOutputPixels = 1024 ** 2;
 const supportedImage = /\.(?:png|jpe?g|webp)$/i;
-const internalDrag = 'application/x-gamesparker-ref';
 const paletteSizes = [4, 8, 16, 32, 64] as const;
 
-async function readSource(request: ImageRequest, signal: AbortSignal) {
-  if ('file' in request) {
-    if (!supportedImage.test(request.file.name)) throw new Error('请选择 PNG、JPG 或 WebP 图片。');
-    return { blob: request.file, filename: request.file.name, folder: request.folder };
-  }
-  const { url, filename, folder } = request.asset;
+async function readSource(url: string, signal: AbortSignal) {
   const assetUrl = new URL(url, location.href);
   if (assetUrl.origin !== location.origin) throw new Error('无法读取此项目素材。');
   const response = await fetch(assetUrl, { credentials: 'same-origin', redirect: 'error', signal });
   if (!response.ok) throw new Error('无法读取此项目素材。');
   if (Number(response.headers.get('content-length')) > maxBytes) throw new Error('请选择不超过 24 MiB 的图片。');
-  return { blob: await response.blob(), filename, folder };
+  return response.blob();
 }
 
 function minimumBlock(width: number, height: number) {
@@ -68,43 +58,35 @@ async function encodePng(result: PixelArtResult, filename: string) {
   return new File([blob], filename, { type: 'image/png' });
 }
 
-export function PixelArtPane({ source, selectedAsset, targetFolder, canSave, save }: {
-  source?: PixelArtSource; selectedAsset?: PixelArtSource; targetFolder: string; canSave: boolean;
+export function PixelArtPane({ source: { url, filename: sourceFilename, folder }, canSave, save, close }: {
+  source: PixelArtSource; canSave: boolean;
   save(file: File, folder: string, operation: string): Promise<void>;
+  close(): void;
 }) {
-  const upload = useRef<HTMLInputElement>(null);
   const nextConversion = useRef(0);
   const saveAttempt = useRef<SaveAttempt>(null);
-  const [request, setRequest] = useState<ImageRequest | undefined>(source ? { asset: source } : undefined);
   const [loaded, setLoaded] = useState<LoadedImage>();
   const [converted, setConverted] = useState<Conversion>();
   const [filename, setFilename] = useState('');
   const [pixelSize, setPixelSize] = useState(8);
   const [palette, setPalette] = useState<PixelArtPalette>(16);
   const [dither, setDither] = useState(true);
-  const [over, setOver] = useState(false);
   const [loadingError, setLoadingError] = useState('');
   const [renderError, setRenderError] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<SaveAttempt>();
   const [saveError, setSaveError] = useState<{ attempt: SaveAttempt; message: string }>();
-  const image = loaded?.request === request ? loaded : undefined;
+  const image = loaded?.url === url ? loaded : undefined;
   const settings = JSON.stringify([pixelSize, palette, dither]);
   const preview = converted?.image === image ? converted?.result : undefined;
   const result = converted?.settings === settings ? preview : undefined;
   const exportedName = filename.trim().replace(/\.png$/i, '') + '.png';
-  const validName = validProjectNamePart(exportedName) && [image?.folder, exportedName].filter(Boolean).join('/').length <= maxProjectPath;
+  const validName = validProjectNamePart(exportedName) && [folder, exportedName].filter(Boolean).join('/').length <= maxProjectPath;
   const matchesResult = (attempt?: SaveAttempt | null): attempt is SaveAttempt =>
-    Boolean(attempt && attempt.result === result && attempt.filename === exportedName && attempt.folder === image?.folder);
+    Boolean(attempt && attempt.result === result && attempt.filename === exportedName && attempt.folder === folder);
   const didSave = matchesResult(saved);
 
   useEffect(() => {
-    if (source) setRequest(current => current && 'asset' in current && current.asset === source ? current : { asset: source });
-  }, [source]);
-
-  useEffect(() => {
-    if (!request) return;
-    const currentRequest = request;
     const controller = new AbortController();
     const { signal } = controller;
     let worker: Worker | undefined;
@@ -118,11 +100,11 @@ export function PixelArtPane({ source, selectedAsset, targetFolder, canSave, sav
     saveAttempt.current = null;
 
     async function load() {
-      const { blob, filename, folder } = await readSource(currentRequest, signal);
+      const blob = await readSource(url, signal);
       signal.throwIfAborted();
       if (blob.size > maxBytes) throw new Error('请选择不超过 24 MiB 的图片。');
       const bitmap = await createImageBitmap(blob).catch(() => {
-        throw new Error('无法读取图片。请选择有效的 PNG、JPG 或 WebP 文件。');
+        throw new Error('无法读取当前图片。');
       });
       try {
         signal.throwIfAborted();
@@ -142,9 +124,9 @@ export function PixelArtPane({ source, selectedAsset, targetFolder, canSave, sav
         previewUrl = URL.createObjectURL(blob);
         const minBlock = minimumBlock(width, height);
         const maxBlock = Math.min(128, Math.max(width, height));
-        setLoaded({ request: currentRequest, worker, preview: previewUrl, width, height, filename, folder, minBlock, maxBlock });
+        setLoaded({ url, worker, preview: previewUrl, width, height, minBlock, maxBlock });
         setPixelSize(Math.max(minBlock, Math.min(maxBlock, Math.round(Math.max(width, height) / 48))));
-        setFilename((filename.replace(supportedImage, '') || '图片').slice(0, 209) + '-pixel');
+        setFilename((sourceFilename.replace(supportedImage, '') || '图片').slice(0, 209) + '-pixel');
       } finally { bitmap.close(); }
     }
     void load().catch(error => { if (!signal.aborted) setLoadingError(describeError(error)); });
@@ -153,7 +135,7 @@ export function PixelArtPane({ source, selectedAsset, targetFolder, canSave, sav
       worker?.terminate();
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
-  }, [request]);
+  }, [url, sourceFilename]);
 
   useEffect(() => {
     if (!image) return;
@@ -177,20 +159,11 @@ export function PixelArtPane({ source, selectedAsset, targetFolder, canSave, sav
     };
   }, [image, settings, pixelSize, palette, dither]);
 
-  function selectFile(file: File) {
-    setRequest({ file, folder: targetFolder });
-  }
-
-  function fileDrag(event: DragEvent<HTMLElement>) {
-    const { types } = event.dataTransfer;
-    return !saving && types.includes('Files') && !types.includes(internalDrag);
-  }
-
   async function savePng() {
     if (!image || !result || !validName || !canSave || saving || didSave) return;
     const previous = saveAttempt.current;
     const attempt = matchesResult(previous) ? previous :
-      { result, filename: exportedName, folder: image.folder, id: operationId() };
+      { result, filename: exportedName, folder, id: operationId() };
     saveAttempt.current = attempt;
     setSaving(true);
     setSaveError(undefined);
@@ -205,33 +178,12 @@ export function PixelArtPane({ source, selectedAsset, targetFolder, canSave, sav
   const saveProblem = saveError && matchesResult(saveError.attempt) ? saveError.message : undefined;
   const problem = loadingError || renderError || saveProblem;
   const dimensions = preview ? `${preview.width} × ${preview.height}` : '';
-  return <section className="pixel-art-pane" aria-label="像素画" data-drop-over={over} onDragOver={event => {
-    if (!fileDrag(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    event.dataTransfer.dropEffect = 'copy';
-    setOver(true);
-  }} onDragLeave={event => {
-    if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setOver(false);
-  }} onDrop={event => {
-    setOver(false);
-    if (!fileDrag(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const [file] = event.dataTransfer.files;
-    if (file) selectFile(file);
-  }}>
+  return <section className="pixel-art-pane" aria-label="像素画">
     <header className="pixel-art-header">
-      <h2><Icon name="grid" />像素画</h2>
-      <div className="pixel-art-actions">
-        {selectedAsset && <button type="button" disabled={saving} onClick={() => setRequest({ asset: selectedAsset })}><Icon name="image" />使用选中素材</button>}
-        <button type="button" disabled={saving} onClick={() => upload.current?.click()}><Icon name="import" />选择图片</button>
-        <input ref={upload} type="file" hidden accept={imageMimes.join(',')} onChange={event => {
-          const file = event.currentTarget.files?.[0];
-          if (file) selectFile(file);
-          event.currentTarget.value = '';
-        }} />
-      </div>
+      <button type="button" className="outline-control" onClick={close}>
+        <Icon name="arrow" className="back-arrow" />返回原图预览
+      </button>
+      <h2>像素画</h2>
     </header>
     {image ? <>
       <div className="pixel-art-controls">
@@ -250,7 +202,7 @@ export function PixelArtPane({ source, selectedAsset, targetFolder, canSave, sav
       </div>
       <div className="pixel-art-comparison">
         <figure>
-          <figcaption><strong>原图</strong><span title={image.filename}>{image.filename}</span><small>{image.width} × {image.height}</small></figcaption>
+          <figcaption><strong>原图</strong><small>{image.width} × {image.height}</small></figcaption>
           <div className="pixel-art-view checker"><img src={image.preview} alt="原图预览" draggable={false} /></div>
         </figure>
         <figure>
@@ -263,16 +215,13 @@ export function PixelArtPane({ source, selectedAsset, targetFolder, canSave, sav
       </div>
       {canSave && <footer className="pixel-art-footer">
         <label>PNG 文件名 <input aria-label="PNG 文件名" value={filename} maxLength={226} disabled={saving} onChange={event => setFilename(event.target.value)} /><span>.png</span></label>
-        <span className="pixel-art-folder" title={image.folder || '项目根目录'}><Icon name="folder" />{image.folder || '项目根目录'}</span>
+        <span className="pixel-art-folder" title={folder || '项目根目录'}><Icon name="folder" />{folder || '项目根目录'}</span>
         <button type="button" className="primary" disabled={!result || !validName || saving || didSave} onClick={() => void savePng()}>
           <Icon name={didSave ? 'check' : 'download'} />{saving ? '正在保存…' : didSave ? '已保存' : '保存 PNG 到项目'}
         </button>
       </footer>}
       {canSave && !validName && filename.trim() && <p className="error" role="alert">请输入有效的 PNG 文件名。</p>}
-    </> : <div className="pixel-art-empty">
-      <Icon name="image" />
-      {request && !loadingError ? <p role="status">正在打开图片…</p> : <p>将图片拖到这里，或选择 PNG、JPG、WebP</p>}
-    </div>}
+    </> : !loadingError && <p className="empty-note" role="status">正在打开图片…</p>}
     {problem && <p className="error" role="alert">{problem}</p>}
   </section>;
 }
