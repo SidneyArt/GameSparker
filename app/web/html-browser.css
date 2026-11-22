@@ -30,9 +30,27 @@
 .html-browser-tools .tool-menu { width: min(232px, calc(100vw - 16px)); }
 .html-browser-tools .tool-menu small { margin-inline-start: auto; flex: none; }
 .html-browser-tools .tool-menu > button[aria-pressed='true'] { color: var(--blue); background: var(--active); }
-.browser-device-presets {
-  border-top: 1px solid var(--line); padding-top: 4px; margin-top: 4px;
+.html-browser-tools .tool-menu:popover-open:has(> .browser-device-presets) {
+  display: flex; flex-direction: column; max-height: min(420px, calc(100dvh - 16px));
 }
+.tool-menu:has(> .browser-device-presets) > :not(.browser-device-presets) { flex: none; }
+.browser-device-filter {
+  display: flex; align-items: center; gap: 6px; margin: 6px 0 4px; padding-inline: 7px;
+  min-height: 30px; border: 1px solid var(--field-border); border-radius: 5px; background: var(--field-fill); color: var(--muted);
+}
+.browser-device-filter:focus-within { border-color: var(--blue); }
+.browser-device-filter .icon { width: 13px; height: 13px; flex: none; }
+.workspace .browser-device-filter input {
+  width: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--text);
+}
+.browser-device-columns {
+  display: grid; grid-template-columns: minmax(0, 1fr) 73px 64px; gap: 7px;
+  padding: 5px 36px 5px 7px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--muted);
+}
+.browser-device-columns > :not(:first-child) { text-align: right; white-space: nowrap; }
+.browser-device-presets { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; }
+.browser-device-group, .browser-device-empty { padding: 5px 7px; font-size: 11px; color: var(--muted); }
+.browser-device-group:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--line); }
 .browser-device-row { display: grid; grid-template-columns: minmax(0, 1fr) 28px; border-radius: 5px; }
 .browser-device-row[data-selected='true'] { background: var(--active); }
 .browser-device-row:hover { background: var(--raised); }
@@ -40,8 +58,13 @@
   display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 4px 7px;
   background: transparent; border: 0; color: var(--text); text-align: start;
 }
+.html-browser-tools .browser-device-row .browser-device-option {
+  display: grid; grid-template-columns: 14px minmax(0, 1fr) 73px 64px; min-width: 0; padding-inline-end: 0;
+}
 .html-browser-tools .browser-device-option[aria-pressed='true'] { color: var(--blue); }
 .browser-device-row .icon { width: 14px; height: 14px; flex: none; }
+.browser-device-view, .browser-device-screen { font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.browser-device-screen { color: var(--muted); }
 .html-browser-tools .browser-device-row .browser-device-favorite { justify-content: center; padding: 0; color: var(--muted); }
 .html-browser-tools .browser-device-favorite:hover,
 .html-browser-tools .browser-device-favorite[aria-pressed='true'] { color: var(--blue); }
@@ -53,11 +76,10 @@ button[aria-expanded='true'] > .browser-device-chevron { transform: rotate(180de
 .browser-custom-fields label { display: grid; gap: 3px; font-size: 11px; color: var(--muted); }
 .workspace .browser-custom-fields input, .workspace .browser-custom-fields button { min-width: 0; height: 29px; min-height: 29px; padding-inline: 6px; }
 .browser-custom-size small[role='alert'] { justify-self: start; color: var(--danger, var(--text)); }
-.browser-menu-empty { display: block; padding: 6px; }
 .browser-external-link { display: grid; place-items: center; width: 28px; height: 30px; color: inherit; border-radius: 6px; }
 .browser-external-link:hover { background: var(--raised); }
 .browser-device-size {
-  display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 29px; color: var(--muted);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 1px 9px; min-height: 29px; padding-inline: 6px; color: var(--muted);
   font-size: 12px; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--line);
 }
 .browser-device-size button, .browser-picking button { min-height: 22px; padding: 0 6px; background: transparent; color: var(--blue); }

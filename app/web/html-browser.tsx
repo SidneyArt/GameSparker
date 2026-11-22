@@ -3,12 +3,12 @@ import type { VisualNote, VisualNoteInput } from '../shared/visual-annotations.t
 import { annotationPrompt } from '../shared/visual-annotations.ts';
 import { AnnotationButton, VisualNoteList, annotatedFile, frozen, viewCanvas, type AnnotationActions } from './visual-annotation.tsx';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { Asset } from '../shared/contracts.ts';
 import { describeError } from './api.ts';
 import type { BrowserWork } from './agent-browser.ts';
-import { BrowserViewportMenu, type BrowserViewport } from './browser-viewport-menu.tsx';
+import { BrowserViewportMenu } from './browser-viewport-menu.tsx';
+import { viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
 import { desktop } from './desktop.ts';
-import type { BrowserAction, BrowserCapture, BrowserDocument, BrowserSize, BrowserState, BrowserTarget } from './desktop.ts';
+import type { BrowserAction, BrowserCapture, BrowserSize, BrowserState, BrowserTarget } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 import './html-browser.css';
 
@@ -17,10 +17,6 @@ export interface BrowserTab { id: string; initial?: BrowserTarget; target?: Brow
 
 const bridge = desktop?.browser;
 const blank: BrowserState = { title: '', loading: false, back: false, forward: false };
-
-export function browserDocument(asset: Asset): BrowserDocument {
-  return { filename: asset.latest.filename, previewUrl: asset.latest.fileUrl.replace(/\/file$/, '/html-preview') };
-}
 
 export function browserTabLabel(tab: BrowserTab) {
   const target = tab.target ?? tab.initial;
@@ -125,8 +121,8 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
   return { container, surface, fit, show };
 }
 
-export function HtmlBrowser({ tab, assets, visible, focused, work, onChange, onOpen, onActivate, onAttach, annotationActions, notes }: {
-  tab: BrowserTab; assets: Asset[]; visible: boolean; focused: boolean; work?: BrowserWork;
+export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onActivate, onAttach, annotationActions, notes }: {
+  tab: BrowserTab; visible: boolean; focused: boolean; work?: BrowserWork;
   onChange(id: string, state: BrowserState): void;
   onOpen(url: string, sourceId: string): void;
   onActivate(id: string): void;
@@ -153,7 +149,6 @@ export function HtmlBrowser({ tab, assets, visible, focused, work, onChange, onO
   const [error, setError] = useState('');
   const pickVersion = useRef(0);
   const lastWork = useRef<string>(undefined);
-  const files = assets.filter(item => item.latest.mime === 'text/html');
   const target = bridge ? state.target : history.items[history.index];
   const viewport = useBrowserSurface(id, visible, native && Boolean(target) && !state.error, device);
   const html = target?.kind === 'document' ? target.document : undefined;
@@ -312,9 +307,6 @@ export function HtmlBrowser({ tab, assets, visible, focused, work, onChange, onO
       <div className="html-browser-tools" role="group" aria-label="网页工具">
         {tab.agent && <span className="browser-agent-status" data-active={Boolean(work)} title={work ? 'Agent 正在操作此页' : '此页可由你和 Agent 共同使用'}>
           <Icon name="semantic" /><span>Agent</span></span>}
-        <ToolPopover label="" title="选择 HTML 资源" icon="folder">{close => files.length ? files.map(file => <button type="button" key={file.id}
-          onClick={() => { close(); navigate({ kind: 'document', document: browserDocument(file) }); }}><Icon name="code" /><span className="truncate">{[file.folder, file.latest.filename].filter(Boolean).join('/')}</span></button>)
-          : <small className="browser-menu-empty">当前项目还没有 HTML 资源</small>}</ToolPopover>
         <BrowserViewportMenu current={preset} onChange={setPreset} />
         {bridge && <>
           <button type="button" className="plain-icon" aria-label="开发者工具" title="开发者工具" disabled={!canUsePage} onClick={() => action('devtools')}><Icon name="wrench" /></button>
@@ -335,7 +327,11 @@ export function HtmlBrowser({ tab, assets, visible, focused, work, onChange, onO
       <summary>画面批注（{notes?.length}）</summary>
       <VisualNoteList notes={notes} actions={annotationActions} />
     </details>}
-    {preset && <div className="browser-device-size"><span>{preset.name}</span><span>{preset.size.width} × {preset.size.height}</span><button type="button" onClick={() => setPreset(undefined)}>自适应</button></div>}
+    {preset && <div className="browser-device-size">
+      <span>{preset.name}</span><span>视口 {viewportLabel(preset)} CSS px</span>
+      {preset.screen && <span>屏幕 {preset.screen.width}×{preset.screen.height} px</span>}
+      <button type="button" onClick={() => setPreset(undefined)}>自适应</button>
+    </div>}
     {error && <p className="browser-feedback error" role="alert">{error}</p>}
     {notice && <p className="browser-feedback" role="status">{notice}</p>}
     {picking && <div className="browser-feedback browser-picking" role="status"><span>点击网页中的元素</span>
@@ -369,7 +365,7 @@ export function HtmlBrowser({ tab, assets, visible, focused, work, onChange, onO
         <Icon name="globe" />
         {state.error ? <><strong>网页加载失败</strong><p>{state.error}</p><button type="button" onClick={() => action('reload')}>重试</button></>
           : url ? <><strong>{url}</strong><p>网页内嵌浏览需要新版 Windows 客户端。</p><a href={url} className="button" target="_blank" rel="noopener noreferrer">在系统浏览器打开</a></>
-          : <span>输入网址，或选择 HTML 资源。</span>}
+          : <span>输入网址，或从资产库打开 HTML 文件。</span>}
       </div>}
     </div>
   </section>;
