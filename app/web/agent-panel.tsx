@@ -91,7 +91,7 @@ function builtinChoices(caps: Capabilities | undefined, trial?: boolean): Builti
   });
 }
 const imageBackends = { codex: 'Codex Image', local: 'Stable Diffusion v1.5' };
-const speedNames: Record<string, string> = { fast: '快速', priority: '快速', ultrafast: '极速' };
+const speedNames: Record<string, string> = { default: '标准', fast: '快速', priority: '快速', ultrafast: '极速' };
 const permissions = {
   default: { label: '默认权限', icon: 'shield' },
   'auto-review': { label: '自动审核', icon: 'shieldCheck' },
@@ -101,7 +101,13 @@ const reasoningNames: Readonly<Record<string, string>> = {
   off: 'Off', none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra',
 };
 function reasoningName(id: string, name?: string) {
-  return Object.hasOwn(reasoningNames, id) ? reasoningNames[id] : englishLabel(name, id, 'Default');
+  return Object.hasOwn(reasoningNames, id) ? reasoningNames[id] : englishLabel(name, id, 'Unavailable');
+}
+function concreteEffort(id: string | null | undefined) {
+  return Boolean(id && id.toLowerCase() !== 'default');
+}
+function preferredEffort<T extends string>(options: readonly T[], preferred?: string | null): T | null {
+  return options.find(option => option === preferred) ?? options.find(option => option === 'medium') ?? options[0] ?? null;
 }
 const messageTime = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const quoteLines = (quote: MarkdownQuote) => quote.startLine === quote.endLine
@@ -294,14 +300,22 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const selectionDisabled = disabled || Boolean(activeId);
   const codexModels = caps?.codex.models ?? [];
   const codexChoice = codexModels.find(model => model.id === (codexModel ?? caps?.codex.model));
-  const codexEfforts = codexChoice?.efforts ?? [];
-  const codexTiers = (codexChoice?.serviceTiers ?? []).filter(tier => tier.id !== 'default');
-  const effort = codexPreferences?.effort ?? '';
-  const speed = codexPreferences?.serviceTier ?? '';
+  const codexEfforts = (codexChoice?.efforts ?? []).filter(concreteEffort);
+  const codexTiers = [{ id: 'default', name: '标准' }, ...(codexChoice?.serviceTiers ?? []).filter(tier => tier.id !== 'default')];
+  const effort = (concreteEffort(codexPreferences?.effort) ? codexPreferences?.effort : null) ?? preferredEffort(codexEfforts, codexChoice?.defaultEffort);
+  const speed = codexPreferences?.serviceTier || codexTiers.find(tier => tier.id === codexChoice?.defaultServiceTier)?.id || 'default';
   const external = isAcpRunner(runner) ? caps?.acp?.[runner] : undefined;
+  const acpEfforts = (external?.reasoning?.options ?? []).filter(item => concreteEffort(item.id));
+  const externalEffort = (concreteEffort(acpEffort) ? acpEffort : null) ?? preferredEffort(acpEfforts.map(item => item.id), external?.reasoning?.current);
+  const builtinEfforts = selectedBuiltin?.levels ?? [];
+  const builtinEffort = builtinLevel ?? preferredEffort(builtinEfforts, selectedBuiltin?.defaultLevel ?? 'off');
   const permissionOptions = caps?.agentPermissions ? runnerPermissionModes(runner) : [];
   const selection: AgentSelection = { runner, codexModel, codexPreferences, builtinModel: selectedBuiltinId ?? null, builtinLevel,
-    acpModel, acpEffort, permissionMode: caps?.agentPermissions ? permissionMode : undefined };
+    acpModel, acpEffort, permissionMode: caps?.agentPermissions ? permissionMode : undefined,
+    ...(runner === 'codex' && codexChoice && { codexPreferences: { effort, serviceTier: speed } }),
+    ...(isAcpRunner(runner) && externalEffort && { acpEffort: externalEffort }),
+    ...(isBuiltinRunner(runner) && builtinEffort && { builtinLevel: builtinEffort }),
+  };
 
   function cancelRunJump() {
     runJump.current?.abort();
@@ -498,6 +512,21 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
+  async function conversationForRun() {
+    if (!conversation) return createConversation(selection);
+    if (imageTask) return conversation;
+    const changes: Partial<AgentSelection> = {};
+    if (runner === 'codex' && codexChoice && (effort !== (codexPreferences?.effort ?? null) || speed !== codexPreferences?.serviceTier)) {
+      changes.codexPreferences = selection.codexPreferences;
+    }
+    if (isAcpRunner(runner) && externalEffort && externalEffort !== acpEffort) changes.acpEffort = externalEffort;
+    if (isBuiltinRunner(runner) && builtinEffort && builtinEffort !== builtinLevel) changes.builtinLevel = builtinEffort;
+    if (!Object.keys(changes).length) return conversation;
+    const updated = await api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', changes));
+    remember(updated);
+    applyAgent(updated);
+    return updated;
+  }
   async function send() {
     const prompt = draft.trim();
     if (!prompt || editing || disabled || activeId || missingReference || tooManyReferences || sendRuntimeBlocked
@@ -510,7 +539,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       await syncAssets?.();
       desktopKey = await localAgent?.prepare(project.id, id, { runner, permissionMode: imageTask ? 'default' : permissionMode, image: imageTask?.backend });
       const files = await Promise.all(outgoingAttachments.map(encodeAttachment));
-      const current = conversation ?? await createConversation(selection);
+      const current = await conversationForRun();
       const markdownSelection = markdownQuote && {
         assetId: markdownQuote.assetId, versionId: markdownQuote.versionId, text: markdownQuote.text,
         startLine: markdownQuote.startLine, endLine: markdownQuote.endLine, truncated: markdownQuote.truncated,
@@ -937,28 +966,24 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
             <AgentModelMenu caps={caps} models={models} selected={selection} disabled={selectionDisabled} trial={trial}
               onPick={(provider, model) => void switchRunner(provider, model)} />
             {runner === 'codex' ? <>
-              <ComposerMenu label="推理强度" icon="layers" compact value={effort} disabled={selectionDisabled || !codexEfforts.length} items={[
-                { value: '', label: 'Default', detail: 'Model default' },
+              {(codexEfforts.length > 0 || effort) && <ComposerMenu label="推理强度" icon="layers" compact value={effort ?? ''} disabled={selectionDisabled || !codexEfforts.length} items={[
                 ...(effort && !codexEfforts.includes(effort) ? [{ value: effort, label: reasoningName(effort), detail: 'Unavailable', disabled: true }] : []),
                 ...codexEfforts.map(option => ({ value: option, label: reasoningName(option) })),
-              ]} onPick={option => void switchRunner('codex', { codexPreferences: { effort: option || null, serviceTier: speed || null } })} />
+              ]} onPick={option => void switchRunner('codex', { codexPreferences: { effort: option, serviceTier: speed } })} />}
               <ComposerMenu label="速度" icon="bolt" compact value={speed} disabled={selectionDisabled || !codexChoice} items={[
-                { value: '', label: '默认', detail: '跟随 Codex 默认配置' }, { value: 'default', label: '标准' },
-                ...(speed && speed !== 'default' && !codexTiers.some(tier => tier.id === speed) ? [{ value: speed, label: speedNames[speed] ?? speed, detail: '当前不可用', disabled: true }] : []),
+                ...(!codexTiers.some(tier => tier.id === speed) ? [{ value: speed, label: speedNames[speed] ?? speed, detail: '当前不可用', disabled: true }] : []),
                 ...codexTiers.map(tier => ({ value: tier.id, label: speedNames[tier.id] ?? tier.name })),
-              ]} onPick={option => void switchRunner('codex', { codexPreferences: { effort: effort || null, serviceTier: option || null } })} />
-            </> : isAcpRunner(runner) ? (Boolean(external?.reasoning?.options.length) || Boolean(acpEffort)) && <ComposerMenu label="推理强度" icon="layers" compact
-                value={acpEffort ?? ''} disabled={selectionDisabled || !external?.available} items={[
-                  { value: '', label: 'Default' },
-                  ...(acpEffort && !external?.reasoning?.options.some(item => item.id === acpEffort) ? [{ value: acpEffort, label: 'Unavailable', disabled: true }] : []),
-                  ...(external?.reasoning?.options ?? []).map(item => ({ value: item.id, label: reasoningName(item.id, item.name) })),
-                ]} onPick={value => void switchRunner(runner, { acpEffort: value || null })} />
-            : (Boolean(selectedBuiltin?.levels?.length) || Boolean(builtinLevel)) && <ComposerMenu label="推理强度" icon="layers" compact
-                value={builtinLevel ?? ''} disabled={selectionDisabled || !selectedBuiltin} items={[
-                  { value: '', label: 'Default', detail: selectedBuiltin?.defaultLevel ? reasoningName(selectedBuiltin.defaultLevel) : 'Model default' },
-                  ...(builtinLevel && !selectedBuiltin?.levels?.includes(builtinLevel) ? [{ value: builtinLevel, label: reasoningName(builtinLevel), detail: 'Unavailable', disabled: true }] : []),
-                  ...(selectedBuiltin?.levels ?? []).map(level => ({ value: level, label: reasoningName(level) })),
-                ]} onPick={value => void switchRunner(runner, { builtinLevel: value as ReasoningLevel || null })} />}
+              ]} onPick={option => void switchRunner('codex', { codexPreferences: { effort, serviceTier: option } })} />
+            </> : isAcpRunner(runner) ? externalEffort && <ComposerMenu label="推理强度" icon="layers" compact
+                value={externalEffort} disabled={selectionDisabled || !external?.available || !acpEfforts.length} items={[
+                  ...(!acpEfforts.some(item => item.id === externalEffort) ? [{ value: externalEffort, label: reasoningName(externalEffort), detail: 'Unavailable', disabled: true }] : []),
+                  ...acpEfforts.map(item => ({ value: item.id, label: reasoningName(item.id, item.name) })),
+                ]} onPick={value => void switchRunner(runner, { acpEffort: value })} />
+            : builtinEffort && <ComposerMenu label="推理强度" icon="layers" compact
+                value={builtinEffort} disabled={selectionDisabled || !builtinEfforts.length} items={[
+                  ...(!builtinEfforts.includes(builtinEffort) ? [{ value: builtinEffort, label: reasoningName(builtinEffort), detail: 'Unavailable', disabled: true }] : []),
+                  ...builtinEfforts.map(level => ({ value: level, label: reasoningName(level) })),
+                ]} onPick={value => void switchRunner(runner, { builtinLevel: value as ReasoningLevel })} />}
             {permissionOptions.length > 1 && <ComposerMenu label="权限" icon={permissions[permissionMode].icon} compact
               value={permissionMode} disabled={selectionDisabled} items={permissionOptions.map(mode => ({ value: mode, ...permissions[mode] }))}
               onPick={value => void switchRunner(runner, { permissionMode: value as AgentPermissionMode })} />}
