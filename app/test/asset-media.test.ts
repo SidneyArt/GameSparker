@@ -76,7 +76,9 @@ test('whiteboards preserve text, arbitrary files and labelled edges and reject d
   const file = { id: 'n2', type: 'file', file: '资料/source.bin', mime: 'application/octet-stream', data: 'AAEC',
     x: 40, y: -90.5, width: 200, height: 150 };
   const edge = { id: 'line', fromNode: 'n1', toNode: 'n2', fromSide: 'right', toSide: 'top', label: '参考' };
-  const doc = { nodes: [text, file], edges: [edge], metadata: { revision: 1 } };
+  const link = { id: 'n3', type: 'link', url: 'https://obsidian.md/', x: 0, y: 0, width: 200, height: 100 };
+  const group = { id: 'n4', type: 'group', label: '参考资料', x: -200, y: -200, width: 600, height: 600 };
+  const doc = { nodes: [group, text, file, link], edges: [edge], metadata: { revision: 1 } };
   const src = JSON.stringify(doc);
   assert.deepEqual(parseWhiteboard(src), doc);
   assert.deepEqual(parseWhiteboard('\uFEFF{}'), { nodes: [], edges: [] });
@@ -84,6 +86,7 @@ test('whiteboards preserve text, arbitrary files and labelled edges and reject d
   assert.equal(mediaKind(formatForFilename('规划.canvas')![1]), 'whiteboard');
   for (const bad of [
     { nodes: [text, text] },
+    { nodes: [{ ...link, url: 'javascript:void(0)' }] },
     { nodes: [{ ...file, data: '!!!!' }] },
     { nodes: [{ ...text, width: 0 }] },
     { nodes: [text], edges: [edge] },

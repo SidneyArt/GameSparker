@@ -4,6 +4,7 @@ import { formatForFilename, mimeNames } from '../shared/media.ts';
 import type { WhiteboardNode } from '../shared/whiteboard.ts';
 import { mediaIcon } from './media-thumbnail.tsx';
 import { PaneDialog } from './pane-dialog.tsx';
+import { BoardMarkdown } from './whiteboard-markdown.tsx';
 import { Icon } from './workspace-chrome.tsx';
 
 export type BoardFile = Extract<WhiteboardNode, { type: 'file' }>;
@@ -16,7 +17,7 @@ function previewType(mime: string) {
   if (/^text\/(?:plain|markdown)$/.test(mime)) return 'text';
 }
 
-function TextExcerpt({ url }: { url: string }) {
+function TextExcerpt({ url, markdown }: { url: string; markdown: boolean }) {
   const [excerpt, setExcerpt] = useState('');
   useEffect(() => {
     const controller = new AbortController();
@@ -31,7 +32,7 @@ function TextExcerpt({ url }: { url: string }) {
     })().catch(() => {});
     return () => controller.abort();
   }, [url]);
-  return <div className="wb-file-excerpt">{excerpt}</div>;
+  return <div className={markdown ? 'wb-file-excerpt wb-text' : 'wb-file-excerpt'}>{markdown ? <BoardMarkdown text={excerpt}/> : excerpt}</div>;
 }
 
 export const WhiteboardFileCard = memo(function WhiteboardFileCard({ node, asset, openAsset }: {
@@ -68,7 +69,7 @@ export const WhiteboardFileCard = memo(function WhiteboardFileCard({ node, asset
       {url && preview === 'image' ? <img src={thumb ?? url} alt={filename} draggable={false} loading="lazy" />
         : url && preview === 'video' ? <video controls preload="metadata" src={url} poster={thumb} />
         : url && preview === 'audio' ? <audio controls preload="none" src={url} />
-        : url && preview === 'text' ? <TextExcerpt url={url} />
+        : url && preview === 'text' ? <TextExcerpt url={url} markdown={mime === 'text/markdown'} />
         : thumb ? <img src={thumb} alt={filename} draggable={false} loading="lazy" />
         : <div className="wb-file-type"><Icon name={mediaIcon(mime)} /><span>{!url && node.data === undefined ? '找不到项目文件' : format}</span></div>}
     </div>

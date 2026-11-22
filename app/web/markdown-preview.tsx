@@ -51,8 +51,8 @@ function selectedExcerpt(view: EditorView): MarkdownExcerpt | undefined {
   return { text, startLine: doc.lineAt(from).number, endLine: doc.lineAt(Math.max(from, end - 1)).number, truncated: end < to || undefined };
 }
 
-function DocumentEditor({ source, mode, readOnly, api, onChange, onPosition, onSelection }: {
-  source: string; mode: Mode; readOnly: boolean; api: RefObject<EditorView | null>;
+export function DocumentEditor({ source, mode, readOnly, api, onChange, onPosition, onSelection, label = 'Markdown 正文编辑器' }: {
+  source: string; label?: string; mode: Mode; readOnly: boolean; api: RefObject<EditorView | null>;
   onChange(value: string): void; onPosition(position: number): void; onSelection?(selection?: MarkdownExcerpt): void;
 }) {
   const mount = useRef<HTMLDivElement>(null);
@@ -86,7 +86,7 @@ function DocumentEditor({ source, mode, readOnly, api, onChange, onPosition, onS
         extensions: [
           markdown({ extensions: GFM, completeHTMLTags: false }), history(),
           keymap.of([...historyKeymap, ...defaultKeymap]), drawSelection(), EditorView.lineWrapping,
-          EditorView.contentAttributes.of({ 'aria-label': 'Markdown 正文编辑器', spellcheck: 'false' }),
+          EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'false' }),
           permission.of(EditorState.readOnly.of(callbacks.current.readOnly)),
           display.of(modeExtension(callbacks.current.mode)),
           EditorView.updateListener.of(update => {
@@ -126,7 +126,7 @@ function DocumentEditor({ source, mode, readOnly, api, onChange, onPosition, onS
       view.destroy();
       api.current = null;
     };
-  }, [api, source, display, permission]);
+  }, [api, source, display, permission, label]);
 
   useLayoutEffect(() => {
     if (!api.current || mode === 'reading') return;

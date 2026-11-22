@@ -25,7 +25,9 @@ export interface WhiteboardFileNode extends NodeBounds {
   data?: string;
 }
 
-export type WhiteboardNode = WhiteboardTextNode | WhiteboardFileNode;
+export type WhiteboardNode = WhiteboardTextNode | WhiteboardFileNode
+  | (NodeBounds & { type: 'group'; label?: string })
+  | (NodeBounds & { type: 'link'; url: string });
 export interface WhiteboardEdge {
   id: string;
   fromNode: string;
@@ -60,6 +62,8 @@ function validNode(node: unknown): node is WhiteboardNode {
   if (![node.x, node.y, node.width, node.height].every(Number.isFinite)
     || Number(node.width) <= 0 || Number(node.height) <= 0) return false;
   if (node.type === 'text') return typeof node.text === 'string';
+  if (node.type === 'group') return optionalText(node.label);
+  if (node.type === 'link') return typeof node.url === 'string' && /^https?:\/\//i.test(node.url);
   if (node.type !== 'file' || !identifier(node.file)
     || ![node.assetId, node.versionId].every(id => id === undefined || identifier(id))
     || !optionalText(node.mime)) return false;

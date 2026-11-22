@@ -82,7 +82,7 @@ export class WhiteboardSession {
       let bytes = 0;
       for (let i = this.past.length - 1; i >= 0; i--) {
         for (const node of this.past[i].nodes) {
-          const value = node.type === 'file' ? node.data : node.text;
+          const value = node.type === 'file' ? node.data : node.type === 'text' ? node.text : undefined;
           if (value && !payloads.has(value)) { payloads.add(value); bytes += value.length; }
         }
         if (this.past.length - i > 32 || bytes > 2 * maxWhiteboardBytes) { this.past.splice(0, i + 1); break; }
