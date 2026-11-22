@@ -12,8 +12,8 @@ import type { BrowserDocument } from './html-browser.tsx';
 import { AnnotatedHtmlBrowser, annotationFile, annotationPrompt } from './annotation-bindings.tsx';
 import { VisualNoteViewer, type AnnotationActions } from './visual-annotation.tsx';
 import type { VisualNote } from '../shared/visual-annotations.ts';
-import { WorkspaceTabs } from './workspace-tabs.tsx';
-import { addBrowserTab, addTerminalTab, closeBrowserTab, closeTerminalTab, layoutKey, moveTab, readLayout, selectTab, sideOf, sides, type Side } from './workspace-layout.ts';
+import { WorkspaceTabDrop, WorkspaceTabs } from './workspace-tabs.tsx';
+import { addBrowserTab, addTerminalTab, closeBrowserTab, closeTerminalTab, layoutKey, moveTab, otherSide, readLayout, selectTab, sideOf, sides, splitTab, type Side } from './workspace-layout.ts';
 import type { ComposerAttachments, ComposerReference, ComposerReferenceLimits, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { InlineMediaPreview, MediaPreview } from './media-preview.tsx';
@@ -96,6 +96,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const gallery = ready ? loaded.gallery : empty;
   const [libraryError, setLibraryError] = useState('');
   const [panes, setPanes] = useState(() => readLayout(project.id));
+  const [draggedTab, setDraggedTab] = useState<string>();
+  useEffect(() => {
+    const endDrag = () => setDraggedTab(undefined);
+    document.addEventListener('dragend', endDrag);
+    return () => document.removeEventListener('dragend', endDrag);
+  }, []);
   const browserTabs = panes.browsers;
   const terminals = useRef(new Map<string, Promise<TerminalLocation>>());
   useEffect(() => {
@@ -185,7 +191,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const tagRegion = useRef<HTMLDivElement>(null);
   const tagPickerButton = useRef<HTMLButtonElement>(null);
   const viewportWidth = useViewportWidth();
-  const compact = viewportWidth <= 820;
+  const split = panes.left.ids.length > 0 && panes.right.ids.length > 0;
+  const compact = split && viewportWidth <= 820;
+  const singlePane = compact || !split;
+  const searchSide = singlePane ? panes.focus : 'right';
   const visibleTab = (id: string) => {
     const side = sideOf(panes, id);
     return panes[side].active === id && (!compact || panes.focus === side);
@@ -200,7 +209,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const railWidth = viewportWidth <= 760 ? 44 : 52;
   const maxLeft = Math.max(240, viewportWidth - railWidth - 260);
   const leftWidth = fitWidth(panes.width || (viewportWidth >= 1750 ? 360 : viewportWidth < 1440 ? 300 : 320), 240, maxLeft);
-  const assetWidth = compact ? viewportWidth - railWidth : assetSide === 'left' ? leftWidth : viewportWidth - railWidth - leftWidth;
+  const assetWidth = singlePane ? viewportWidth - railWidth : assetSide === 'left' ? leftWidth : viewportWidth - railWidth - leftWidth;
   const detailCompact = assetWidth < 650;
   const wide = viewportWidth >= 1750;
   const isLibrary = online && assetVisible && !large;
@@ -914,7 +923,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const tourSample = tour > 0 ? gallery.assets.find(item => item.latest.filename === exampleAssetFilename)
     ?? gallery.assets.find(item => item.latest.filename === 'regular_07.png') : undefined;
   const showBackdrop = detailCompact && detailsVisible;
-  const shellClasses = ['workspace', 'split-workspace', trial && 'trial-workspace', compact && 'single-pane',
+  const shellClasses = ['workspace', 'split-workspace', trial && 'trial-workspace', singlePane && 'single-pane',
     agentVisible && 'agent-visible', detailsDocked && 'details-docked',
     detailsVisible && 'details-visible', isLibrary && 'library-open',
     directoryVisible && 'directory-docked'].filter(Boolean).join(' ');
@@ -944,6 +953,16 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     const side = target instanceof Element && target.closest<HTMLElement>('.pane-content')?.dataset.side;
     if (side === 'left' || side === 'right') focusSide(side);
   }
+  function moveWorkspaceTab(id: string, side: Side, before?: string) {
+    setDraggedTab(undefined);
+    setPanes(current => moveTab(current, id, side, before));
+  }
+  function splitWorkspaceTab(id: string, side: Side) {
+    setDraggedTab(undefined);
+    setPanes(current => splitTab(current, id, side));
+  }
+  const dropSides = !draggedTab || compact ? [] : split ? [otherSide(sideOf(panes, draggedTab))]
+    : panes[panes.focus].ids.length > 1 ? sides : [];
   return <div className={shellClasses} onFocusCapture={event => focusContent(event.target)}
     onPointerDownCapture={event => focusContent(event.target)} style={{
     '--left-pane': leftWidth + 'px', '--directory-width': directorySize + 'px', '--detail-panel': detailSize + 'px',
@@ -971,20 +990,20 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         <button className="account-avatar" aria-label="当前工程" title="当前工程" onClick={() => newDialog('projects')}>{trial ? '访' : '我'}</button>
       </div>
     </aside>
-    {sides.map(side => <WorkspaceTabs key={side} layout={panes} side={side} compact={compact} online={online}
-      focus={focusSide} select={activate} move={(id, dest, before) => setPanes(current => moveTab(current, id, dest, before))}
+    {sides.map(side => panes[side].ids.length > 0 && <WorkspaceTabs key={side} layout={panes} side={side} compact={compact} online={online}
+      focus={focusSide} select={activate} move={moveWorkspaceTab} split={split ? undefined : splitWorkspaceTab} onDragTab={setDraggedTab}
       create={dest => addBrowser(undefined, dest)} close={closeWorkspaceTab}
       createTerminal={terminalBridge && editable && !trial && project.location ? createTerminal : undefined}
-      search={online && side === (compact ? panes.focus : 'right') && <SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
+      search={online && side === searchSide && <SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
           onAccuracy={accuracy => {
             setSemanticAccuracy(accuracy);
             localStorage.setItem(semanticAccuracyKey, String(accuracy));
           }}
           onToggle={toggleSearchMode} onImage={changeSearchImage} onValue={changeSearchText}
           onClear={clearSearchText} />} />)}
-    {sides.map(side => !panes[side].active && <section key={side} data-side={side} className="pane-content empty-pane"
-      hidden={compact && panes.focus !== side} aria-label={(side === 'left' ? '左' : '右') + '栏空白页'}><Brand name /></section>)}
-    {!compact && <PanelResize side="panes" size={leftWidth} min={240} max={maxLeft}
+    {draggedTab && dropSides.map(side => <WorkspaceTabDrop key={side} side={side} split={!split} id={draggedTab}
+      onDrop={() => (split ? moveWorkspaceTab : splitWorkspaceTab)(draggedTab, side)} />)}
+    {!singlePane && <PanelResize side="panes" size={leftWidth} min={240} max={maxLeft}
       commit={width => setPanes(current => ({ ...current, width }))} />}
     <aside id="agent-panel" className="pane-content assistant-panel" data-side={agentSide} hidden={!agentVisible} aria-label="Agent 对话">
       <AgentSessionTabs sessions={agent} visible={agentVisible} onClose={id => void closeAgentTab(id)}

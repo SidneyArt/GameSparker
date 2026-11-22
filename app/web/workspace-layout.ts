@@ -54,11 +54,13 @@ export function readLayout(project: string, storage?: Pick<Storage, 'getItem'>):
       group.ids.push(id); group.active ??= id;
     }
     result.focus = saved.focus === 'left' ? 'left' : 'right';
+    if (!result[result.focus].ids.length) result.focus = otherSide(result.focus);
     result.width = Number.isFinite(saved.width) && saved.width > 0 ? saved.width : 0;
     return result;
   } catch { return defaults(); }
 }
 
+export function otherSide(side: Side): Side { return side === 'left' ? 'right' : 'left'; }
 export function sideOf(layout: WorkspaceLayout, id: string): Side { return layout.left.ids.includes(id) ? 'left' : 'right'; }
 export function selectTab(layout: WorkspaceLayout, id: string): WorkspaceLayout {
   const side = sideOf(layout, id), group = layout[side];
@@ -78,14 +80,23 @@ export function moveTab(layout: WorkspaceLayout, id: string, to: Side, before?: 
   ids.splice(index < 0 ? ids.length : index, 0, id);
   return { ...layout, [from]: source, [to]: { ids, active: id }, focus: to };
 }
+export function splitTab(layout: WorkspaceLayout, id: string, to: Side): WorkspaceLayout {
+  const from = sideOf(layout, id), remaining = otherSide(to);
+  if (!layout[from].ids.includes(id) || layout[from].ids.length < 2 || layout[otherSide(from)].ids.length) return layout;
+  return { ...layout, [to]: { ids: [id], active: id }, [remaining]: remove(layout[from], id), focus: to };
+}
+
+function closeTab(layout: WorkspaceLayout, id: string): WorkspaceLayout {
+  const side = sideOf(layout, id), group = remove(layout[side], id);
+  return { ...layout, [side]: group, focus: group.ids.length ? layout.focus : otherSide(side) };
+}
 export function addBrowserTab(layout: WorkspaceLayout, browser: BrowserTab, side: Side): WorkspaceLayout {
   return { ...layout, browsers: [...layout.browsers, browser], focus: side,
     [side]: { ids: [...layout[side].ids, browser.id], active: browser.id } };
 }
 export function closeBrowserTab(layout: WorkspaceLayout, id: string): WorkspaceLayout {
-  const side = sideOf(layout, id);
   if (!layout.browsers.some(tab => tab.id === id)) return layout;
-  return { ...layout, [side]: remove(layout[side], id), browsers: layout.browsers.filter(tab => tab.id !== id) };
+  return { ...closeTab(layout, id), browsers: layout.browsers.filter(tab => tab.id !== id) };
 }
 
 export function addTerminalTab(layout: WorkspaceLayout, tab: TerminalTab, side: Side): WorkspaceLayout {
@@ -95,6 +106,5 @@ export function addTerminalTab(layout: WorkspaceLayout, tab: TerminalTab, side: 
 
 export function closeTerminalTab(layout: WorkspaceLayout, id: string): WorkspaceLayout {
   if (!layout.terminals.some(tab => tab.id === id)) return layout;
-  const side = sideOf(layout, id);
-  return { ...layout, [side]: remove(layout[side], id), terminals: layout.terminals.filter(tab => tab.id !== id) };
+  return { ...closeTab(layout, id), terminals: layout.terminals.filter(tab => tab.id !== id) };
 }

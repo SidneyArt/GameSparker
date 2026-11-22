@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addBrowserTab, closeBrowserTab, layoutKey, moveTab, readLayout, selectTab } from '../web/workspace-layout.ts';
+import { addBrowserTab, addTerminalTab, closeBrowserTab, closeTerminalTab, layoutKey, moveTab, readLayout, selectTab, splitTab } from '../web/workspace-layout.ts';
 
 const project = 'eb05c920-07bb-4c94-9aa9-21a679b47626';
 const browser = 'aaf060d8-fc03-461e-9d42-0242d014ca99';
 const initial = () => readLayout(project, { getItem: () => null });
 
-test('moving and sorting singleton tabs preserves the opposite pane and its empty state', () => {
+test('moving and sorting workspace tabs keeps their insertion order and leaves the source empty after its last move', () => {
   let layout = initial();
   layout = moveTab(layout, 'versions', 'left', 'agent');
   assert.deepEqual(layout.left, { ids: ['versions', 'agent'], active: 'versions' });
@@ -18,6 +18,34 @@ test('moving and sorting singleton tabs preserves the opposite pane and its empt
   assert.deepEqual(layout.right, { ids: [], active: null });
   assert.deepEqual(layout.left.ids, ['agent', 'assets', 'versions']);
   assert.equal(moveTab(layout, 'unknown', 'right'), layout);
+});
+
+test('splitting a merged pane places one tab on the chosen side and keeps the other tabs in order', () => {
+  for (const mergedSide of ['left', 'right'] as const) {
+    let merged = moveTab(initial(), 'agent', 'right');
+    if (mergedSide === 'left') {
+      for (const id of ['assets', 'versions', 'agent']) merged = moveTab(merged, id, 'left');
+    }
+    merged = { ...selectTab(merged, 'assets'), width: 410 };
+    for (const splitSide of ['left', 'right'] as const) {
+      const split = splitTab(merged, 'agent', splitSide);
+      const remaining = splitSide === 'left' ? 'right' : 'left';
+      assert.deepEqual(split[splitSide], { ids: ['agent'], active: 'agent' });
+      assert.deepEqual(split[remaining], { ids: ['assets', 'versions'], active: 'assets' });
+      assert.equal(split.focus, splitSide);
+      assert.equal(split.width, 410);
+      assert.equal(splitTab(split, 'versions', splitSide), split);
+    }
+  }
+});
+
+test('closing the only browser or terminal in a pane focuses the remaining pane', () => {
+  const merged = moveTab(initial(), 'agent', 'right');
+  const layouts = [closeBrowserTab(addBrowserTab(merged, { id: browser }, 'left'), browser),
+    closeTerminalTab(addTerminalTab(merged, { id: 'terminal', title: '终端' }, 'left'), 'terminal')];
+  for (const layout of layouts) assert.deepEqual(layout, merged);
+  const saved = { ...merged, focus: 'left' };
+  assert.deepEqual(readLayout(project, { getItem: () => JSON.stringify(saved) }), merged);
 });
 
 test('per-project tab persistence restores browser placement, width and selection', () => {
