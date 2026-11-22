@@ -3,6 +3,7 @@ type NumberedMark = { number?: number; comment?: string };
 export type VisualMark = { points: VisualPoint[]; color?: string } & (
   ({ type: 'rect'; text?: string } | { type: 'arrow' | 'pen' }) & NumberedMark | { type: 'text'; text: string }
 );
+export type VisualMarkHandle = 'right' | 'bottom' | 'corner' | 'start' | 'end' | 'scale';
 export interface VisualNoteInput {
   image: string;
   width: number;
@@ -72,6 +73,52 @@ export function markBounds(mark: VisualMark) {
   return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
 }
 
+const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value));
+const minResizePixels = 4;
+
+export function resizeVisualMark(mark: VisualMark, handle: VisualMarkHandle, delta: VisualPoint,
+  { width, height }: { width: number; height: number }): VisualMark {
+  if (mark.points.length < 2 || !(width > 0 && height > 0) || (!delta.x && !delta.y)) return mark;
+  if (mark.type === 'arrow' && (handle === 'start' || handle === 'end')) {
+    const index = handle === 'start' ? 0 : 1;
+    const previous = mark.points[index];
+    const point = { x: clamp(previous.x + delta.x), y: clamp(previous.y + delta.y) };
+    if (point.x === previous.x && point.y === previous.y) return mark;
+    return { ...mark, points: mark.points.map((item, i) => i === index ? point : item) };
+  }
+  if (mark.type === 'rect' && (handle === 'right' || handle === 'bottom' || handle === 'corner')) {
+    const { left, right, top, bottom } = markBounds(mark);
+    const minRight = Math.min(right, left + minResizePixels / width);
+    const minBottom = Math.min(bottom, top + minResizePixels / height);
+    const nextRight = handle === 'bottom' ? right : clamp(right + delta.x, minRight);
+    const nextBottom = handle === 'right' ? bottom : clamp(bottom + delta.y, minBottom);
+    if (nextRight === right && nextBottom === bottom) return mark;
+    const [first, second] = mark.points;
+    const rightIndex = first.x > second.x ? 0 : 1;
+    const bottomIndex = first.y > second.y ? 0 : 1;
+    return { ...mark, points: mark.points.map((point, i) => ({
+      x: i === rightIndex ? nextRight : point.x, y: i === bottomIndex ? nextBottom : point.y,
+    })) };
+  }
+  if (mark.type === 'pen' && handle === 'scale') {
+    const { left, right, top, bottom } = markBounds(mark);
+    const spanX = right - left, spanY = bottom - top;
+    const diagonalX = spanX * width, diagonalY = spanY * height;
+    const diagonalSquared = diagonalX ** 2 + diagonalY ** 2;
+    if (!diagonalSquared) return mark;
+    // Project the pointer displacement onto the rendered diagonal for proportional scaling.
+    const change = (diagonalX * delta.x * width + diagonalY * delta.y * height) / diagonalSquared;
+    const minScale = Math.min(1, minResizePixels / Math.sqrt(diagonalSquared));
+    const maxScale = Math.min(spanX ? (1 - left) / spanX : Infinity, spanY ? (1 - top) / spanY : Infinity);
+    const scale = clamp(1 + change, minScale, maxScale);
+    if (scale === 1) return mark;
+    return { ...mark, points: mark.points.map(point => ({
+      x: clamp(left + (point.x - left) * scale), y: clamp(top + (point.y - top) * scale),
+    })) };
+  }
+  return mark;
+}
+
 export function markBadge(mark: VisualMark, width: number, height: number) {
   if (mark.type === 'text' || mark.number === undefined) return;
   const shortEdge = Math.min(width, height);
@@ -94,14 +141,17 @@ export function markBadge(mark: VisualMark, width: number, height: number) {
 
 export function annotationPrompt(note: Pick<VisualNoteInput, 'source' | 'marks' | 'text'>, target?: string) {
   const describe = (x: number, y: number) => Math.round(x * 100) + '%,' + Math.round(y * 100) + '%';
-  const numbered = note.marks.some(mark => mark.type !== 'text' && mark.number !== undefined);
-  const marks = note.marks.map((mark, index) => {
+  const numberOf = (mark: VisualMark) => mark.type === 'text' ? undefined : mark.number;
+  const numbered = note.marks.some(mark => numberOf(mark) !== undefined);
+  const order = (mark: VisualMark) => numberOf(mark) ?? Number.MAX_SAFE_INTEGER;
+  const arranged = numbered ? note.marks.toSorted((first, second) => order(first) - order(second)) : note.marks;
+  const marks = arranged.map((mark, index) => {
     const bounds = markBounds(mark), end = mark.points[mark.points.length - 1];
     const label = { rect: '矩形', arrow: '箭头', pen: '画笔', text: '文字' }[mark.type];
     const position = describe(bounds.left, bounds.top);
     const detail = mark.type === 'text' ? position
       : position + ' 至 ' + describe(bounds.right, bounds.bottom) + (mark.type === 'arrow' ? '，箭头指向 ' + describe(end.x, end.y) : '');
-    const number = mark.type !== 'text' ? mark.number : undefined;
+    const number = numberOf(mark);
     const comment = mark.type !== 'text' ? mark.comment : undefined;
     const prefix = number !== undefined ? number + '. ' : numbered ? '• ' : (index + 1) + '. ';
     const notes = [markText(mark), comment].filter(Boolean).map(text => '「' + text + '」').join('');

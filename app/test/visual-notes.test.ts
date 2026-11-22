@@ -9,7 +9,7 @@ import { AgentStage, turnPrompt } from '../server/agent-stage.ts';
 import { FileObjects, sha256 } from '../server/files.ts';
 import { noteInput, renderMarkedImage } from '../server/visual-annotations.ts';
 import type { ReferenceSnapshot } from '../shared/contracts.ts';
-import { annotationPrompt, markBadge, markBounds, maxMarkComment, type VisualMark } from '../shared/visual-annotations.ts';
+import { annotationPrompt, markBadge, markBounds, maxMarkComment, resizeVisualMark, type VisualMark } from '../shared/visual-annotations.ts';
 
 test('freehand, arrows and rectangles are bounded and cannot embed markup in the marked image', async () => {
   const marks: VisualMark[] = [
@@ -48,6 +48,8 @@ test('freehand, arrows and rectangles are bounded and cannot embed markup in the
   assert.deepEqual(withNumber.marks, [box, numbered]);
   assert(!noteInput.safeParse({ ...input, marks: [{ ...numbered, comment: '长'.repeat(maxMarkComment + 1) }] }).success);
   assert.match(annotationPrompt(withNumber), /3\. 箭头 .+箭头指向 20%,70%「圆角\n保留现有纹理」/);
+  const reordered = annotationPrompt({ ...input, marks: [{ ...numbered, number: 2 }, { ...box, number: 1 }] });
+  assert.match(reordered, /1\. 矩形 [^\n]+\n2\. 箭头 /);
   const numberedPixels = await sharp(await renderMarkedImage(data, 50, 50, [numbered])).removeAlpha().raw().toBuffer();
   const badge = markBadge(numbered, 50, 50)!;
   const badgeEdge = (Math.round(badge.y - badge.radius * .6) * 50 + Math.round(badge.x)) * 3;
@@ -78,4 +80,53 @@ test('model references send the pinned annotated view to vision and its arrow ti
     assert.match(prompt,/frame 3/);
     assert.match(prompt,/"tip":\{"x":0.9,"y":0.9\}/);
   } finally { await rm(directory,{ recursive: true,force: true }); }
+});
+
+test('rectangle handles resize the visible right and bottom edges of reversed corners', () => {
+  const viewport = { width: 256, height: 128 };
+  const mark: VisualMark = { type: 'rect', points: [{ x: .75, y: .125 }, { x: .25, y: .625 }],
+    color: '#1767ff', number: 2, comment: 'Keep the caption', text: 'Box label' };
+  assert.deepEqual(resizeVisualMark(mark, 'right', { x: .125, y: .25 }, viewport), {
+    ...mark, points: [{ x: .875, y: .125 }, { x: .25, y: .625 }],
+  });
+  assert.deepEqual(resizeVisualMark(mark, 'bottom', { x: .25, y: .125 }, viewport), {
+    ...mark, points: [{ x: .75, y: .125 }, { x: .25, y: .75 }],
+  });
+  const resized = resizeVisualMark(mark, 'corner', { x: 1, y: -1 }, viewport);
+  assert.deepEqual(markBounds(resized), { left: .25, top: .125, right: 1, bottom: .15625 });
+  assert.equal(resizeVisualMark(mark, 'bottom', { x: .25, y: 0 }, viewport), mark);
+});
+
+test('arrow endpoints move independently and stay inside the annotated frame', () => {
+  const viewport = { width: 256, height: 128 };
+  const mark: VisualMark = { type: 'arrow', points: [{ x: .25, y: .125 }, { x: .5, y: .75 }],
+    number: 1, comment: 'Preserve this note' };
+  assert.deepEqual(resizeVisualMark(mark, 'start', { x: -.5, y: .125 }, viewport), {
+    ...mark, points: [{ x: 0, y: .25 }, mark.points[1]],
+  });
+  assert.deepEqual(resizeVisualMark(mark, 'end', { x: .75, y: -.25 }, viewport), {
+    ...mark, points: [mark.points[0], { x: 1, y: .5 }],
+  });
+});
+
+test('the pen handle scales proportionally around the top left, including single-axis strokes', () => {
+  const viewport = { width: 256, height: 128 };
+  const mark: VisualMark = { type: 'pen', points: [{ x: .25, y: .25 }, { x: .375, y: .375 }, { x: .5, y: .5 }],
+    number: 4, color: '#ff5252', comment: 'Retain the stroke note' };
+  assert.deepEqual(resizeVisualMark(mark, 'scale', { x: .25, y: .25 }, viewport), {
+    ...mark, points: [{ x: .25, y: .25 }, { x: .5, y: .5 }, { x: .75, y: .75 }],
+  });
+  // Perpendicular screen-space movement does not scale a stroke in a wide frame.
+  assert.equal(resizeVisualMark(mark, 'scale', { x: .25, y: -1 }, viewport), mark);
+  assert.deepEqual(markBounds(resizeVisualMark(mark, 'scale', { x: 2, y: 2 }, viewport)),
+    { left: .25, top: .25, right: 1, bottom: 1 });
+
+  const horizontal: VisualMark = { type: 'pen', points: [{ x: .25, y: .875 }, { x: .5, y: .875 }] };
+  assert.deepEqual(resizeVisualMark(horizontal, 'scale', { x: .25, y: 0 }, viewport).points,
+    [{ x: .25, y: .875 }, { x: .75, y: .875 }]);
+  const vertical: VisualMark = { type: 'pen', points: [{ x: .75, y: .25 }, { x: .75, y: .5 }] };
+  assert.deepEqual(resizeVisualMark(vertical, 'scale', { x: 0, y: .25 }, viewport).points,
+    [{ x: .75, y: .25 }, { x: .75, y: .75 }]);
+  const dot: VisualMark = { type: 'pen', points: [mark.points[0], mark.points[0]] };
+  assert.equal(resizeVisualMark(dot, 'scale', { x: .25, y: .25 }, viewport), dot);
 });
