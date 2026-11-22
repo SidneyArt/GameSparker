@@ -116,14 +116,48 @@
 .browser-preview-frame[data-phone-frame='landscape'] {
   padding: var(--phone-bezel) var(--phone-bezel) var(--phone-bezel) var(--phone-head);
 }
-.browser-preview-frame[data-phone-frame]::before {
-  content: ''; position: absolute; top: calc(var(--phone-head) / 2); left: 50%; translate: -50% -50%;
-  width: calc(4.8 * var(--phone-bezel)); height: calc(.72 * var(--phone-bezel)); border-radius: 999px;
-  background: radial-gradient(circle closest-side at 82% 50%, #283141 30%, #111722 65%, transparent), #0b0e13;
-  box-shadow: inset 0 0 0 1px #0007; pointer-events: none;
+.browser-phone-screen-edge {
+  position: absolute; top: var(--phone-bezel); left: var(--phone-bezel);
+  width: var(--phone-camera-span); height: calc(var(--phone-head) - var(--phone-bezel));
+  background: linear-gradient(180deg, #303742, #252b35); box-shadow: 0 -1px 0 #0a0c12;
+  border-radius: calc(1.15 * var(--phone-bezel)) calc(1.15 * var(--phone-bezel)) 0 0;
+  pointer-events: none;
 }
-.browser-preview-frame[data-phone-frame='landscape']::before {
-  top: 50%; left: calc(var(--phone-head) / 2); rotate: -90deg;
+.browser-preview-frame[data-phone-frame='landscape'] .browser-phone-screen-edge {
+  transform-origin: top left; transform: translateY(var(--phone-camera-span)) rotate(-90deg);
+}
+.browser-phone-screen-edge::before {
+  content: ''; position: absolute; top: 50%; left: var(--phone-camera-position); translate: -50% -50%;
+  border-radius: 999px; background: #080b10; box-shadow: inset 0 0 0 1px #05070a;
+}
+.browser-phone-screen-edge[data-cutout='notch']::before {
+  top: 0; translate: -50% 0; width: 38%; height: calc(2.05 * var(--phone-bezel));
+  border-radius: 0 0 calc(1.15 * var(--phone-bezel)) calc(1.15 * var(--phone-bezel));
+  background: radial-gradient(circle closest-side at 76% 48%, #34475e 10%, #182536 35%, #080b10 75%);
+}
+.browser-phone-screen-edge[data-cutout='island']::before {
+  width: min(34%, calc(11.6 * var(--phone-bezel))); height: calc(2.15 * var(--phone-bezel));
+  background: radial-gradient(circle closest-side at 85% 50%, #35465e 10%, #182333 35%, #080b10 75%);
+}
+.browser-phone-screen-edge[data-cutout='compact-island']::before {
+  width: min(27%, calc(8.3 * var(--phone-bezel))); height: calc(1.85 * var(--phone-bezel));
+  background: radial-gradient(circle closest-side at 80% 50%, #35465e 10%, #182333 35%, #080b10 75%);
+}
+.browser-phone-screen-edge[data-cutout='punch-hole']::before {
+  width: calc(1.18 * var(--phone-bezel)); aspect-ratio: 1;
+  background: radial-gradient(circle, #445b76 8%, #1f2e42 34%, #080b10 67%);
+}
+.browser-phone-screen-edge[data-cutout='triple-hole']::before {
+  --phone-lens: #445b76 8%, #1f2e42 31%, #080b10 92%, transparent 100%;
+  width: calc(6 * var(--phone-bezel)); height: calc(1.4 * var(--phone-bezel)); box-shadow: none;
+  background: radial-gradient(circle closest-side at 14% 50%, var(--phone-lens)),
+    radial-gradient(circle closest-side at center, var(--phone-lens)),
+    radial-gradient(circle closest-side at 86% 50%, var(--phone-lens));
+}
+.browser-phone-screen-edge[data-cutout='waterdrop']::before {
+  top: 0; translate: -50% 0; width: calc(2.5 * var(--phone-bezel)); height: calc(1.36 * var(--phone-bezel));
+  border-radius: 0 0 50% 50% / 0 0 100% 100%;
+  background: radial-gradient(circle closest-side at 50% 40%, #445b76 8%, #1f2e42 34%, #080b10 75%);
 }
 .browser-surface {
   position: relative; min-width: 0; min-height: 0; overflow: hidden;
