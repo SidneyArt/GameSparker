@@ -35,10 +35,14 @@ export interface WhiteboardGroupNode extends NodeBounds {
 export const whiteboardShapes = ['freehand', 'rectangle', 'ellipse', 'diamond', 'line', 'arrow'] as const;
 export type WhiteboardShape = typeof whiteboardShapes[number];
 export const maxDrawingPoints = 4096;
+export const defaultWhiteboardStrokeWidth = 2.5;
+const maxWhiteboardStrokeWidth = 12;
+export const whiteboardStrokeWidths = [1, defaultWhiteboardStrokeWidth, 4, 7, maxWhiteboardStrokeWidth] as const;
 export interface WhiteboardDrawingNode extends NodeBounds {
   type: 'drawing';
   shape: WhiteboardShape;
   points?: [number, number][];
+  strokeWidth?: number;
 }
 
 export type WhiteboardNode = WhiteboardTextNode | WhiteboardFileNode
@@ -84,6 +88,8 @@ function validNode(node: unknown): node is WhiteboardNode {
   }
   if (node.type === 'drawing') {
     if (!(whiteboardShapes as readonly unknown[]).includes(node.shape)) return false;
+    if (node.strokeWidth !== undefined && (typeof node.strokeWidth !== 'number' || !Number.isFinite(node.strokeWidth)
+      || node.strokeWidth <= 0 || node.strokeWidth > maxWhiteboardStrokeWidth)) return false;
     if (node.shape === 'freehand' || node.shape === 'line' || node.shape === 'arrow') {
       return Array.isArray(node.points) && node.points.length >= 2 && node.points.length <= maxDrawingPoints
         && (node.shape === 'freehand' || node.points.length === 2)

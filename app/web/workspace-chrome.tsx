@@ -83,6 +83,7 @@ const paths = {
   square: 'M3 3h18v18H3z',
   circle: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   diamond: 'm12 2 10 10-10 10L2 12z',
+  eraser: 'M4 13 13 4a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-9 9H8l-4-4a2 2 0 0 1 0-3z M8 9l7 7 M11 20h10',
   play: 'M7 4l14 8-14 8z',
   pause: 'M9 5v14 M15 5v14',
   rewindFive: 'M4 4v5h5 M4.6 8.6a8.5 8.5 0 1 1-.9 6.5 M14 9h-3.5l-.4 2.8h2.2a1.5 1.5 0 0 1 0 3h-2.2',
