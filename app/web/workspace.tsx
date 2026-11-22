@@ -753,12 +753,16 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     await refresh();
   }
 
-  async function saveEditedVersion(content: Blob, filename: string) {
+  async function saveCurrentVersion(content: Blob, filename: string, operation: string) {
     if (!asset || !version || !editable || version.id !== asset.latest.id) throw new Error('文件已更新，请重新打开后保存。');
-    const params = new URLSearchParams({ filename, folder: asset.folder, operationId: operationId(), baseVersionId: version.id });
-    const ref = await saveFile(() => api<Reference>(`${prefix}/assets/${asset.id}/versions?${params}`, {
+    const params = new URLSearchParams({ filename, folder: asset.folder, operationId: operation, baseVersionId: version.id });
+    return saveFile(() => api<Reference>(`${prefix}/assets/${asset.id}/versions?${params}`, {
       method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: content,
     }));
+  }
+
+  async function saveEditedVersion(content: Blob, filename: string) {
+    const ref = await saveCurrentVersion(content, filename, operationId());
     await refresh();
     setCompare(null);
     open(ref, true, 'versions', false);
@@ -814,6 +818,14 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
     }));
     void refresh().catch(cause => setError(describeError(cause)));
+  }
+
+  async function overwritePixelArt(file: File, operation: string) {
+    if (!ready || !version) throw new Error('当前无法写入工程。');
+    if (file.name !== version.filename || file.type !== version.mime) throw new Error('覆盖图片时必须保留原文件名和格式。');
+    const ref = await saveCurrentVersion(file, version.filename, operation);
+    await refresh().catch(cause => setError(describeError(cause)));
+    setSelections(current => current.length === 1 && current[0] === picked ? [ref] : current);
   }
 
   async function saveTrimmedVersion(start: number, end: number, trimId: string) {
@@ -1318,7 +1330,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             {versioned && <span className="badge version-label">{compare ? '版本对比' : <>查看版本 <b>{versionLabel(version)}</b></>}</span>}
             {(remoteProject || !versioned) && version.id !== asset.latest.id && <button className="plain" onClick={() => open({assetId: asset.id, versionId: asset.latest.id}, true, tab, false)}>{versioned ? '查看最新版本 ' + versionLabel(asset.latest) : '查看当前文件'}</button>}</div>
         </header>
-        {isImage ? <Preview annotationActions={annotationActions} pixelArt={{ canSave: editable && ready, save: savePixelArt }}
+        {isImage ? <Preview annotationActions={annotationActions}
+          pixelArt={{ canSave: editable && ready, save: savePixelArt, overwrite: version.id === asset.latest.id ? overwritePixelArt : undefined }}
           asset={asset} version={version} versions={versions} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate}
           region={readOnly ? null : region} readOnly={readOnly} busy={busy} comparing={versioned ? compare : null} onExitCompare={id => {
             setCompare(null);
