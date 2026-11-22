@@ -71,7 +71,7 @@ test('range requests support suffixes, clamp end offsets, and reject unsatisfiab
   for (const invalid of ['bytes=100-', 'bytes=-0', 'bytes=4-2', 'bytes=1-2,6-7']) assert.equal(readByteRange(invalid, 100), undefined);
 });
 
-test('whiteboards preserve text, arbitrary files and labelled edges and reject damaged graphs', async () => {
+test('whiteboards preserve drawings, text, arbitrary files and labelled edges and reject damaged graphs', async () => {
   const text = { id: 'n1', type: 'text', text: '场景设计', x: -152, y: 40, width: 240, height: 112 };
   const file = { id: 'n2', type: 'file', file: '资料/source.bin', mime: 'application/octet-stream', data: 'AAEC',
     x: 40, y: -90.5, width: 200, height: 150 };
@@ -79,7 +79,8 @@ test('whiteboards preserve text, arbitrary files and labelled edges and reject d
   const link = { id: 'n3', type: 'link', url: 'https://obsidian.md/', x: 0, y: 0, width: 200, height: 100 };
   const group = { id: 'n4', type: 'group', label: '参考资料', x: -200, y: -200, width: 600, height: 600, collapsed: true, collapsedNodes: ['n1'] };
   const drawing = { id: 'n5', type: 'drawing', shape: 'arrow', x: 100, y: 100, width: 20, height: 60, points: [[1, 0], [0, 1]] };
-  const doc = { nodes: [group, text, file, link, drawing], edges: [edge], metadata: { revision: 1 } };
+  const styledDrawing = { ...drawing, id: 'n6', color: '#176c9a', strokeWidth: 7 };
+  const doc = { nodes: [group, text, file, link, drawing, styledDrawing], edges: [edge], metadata: { revision: 1 } };
   const src = JSON.stringify(doc);
   assert.deepEqual(parseWhiteboard(src), doc);
   assert.deepEqual(parseWhiteboard('\uFEFF{}'), { nodes: [], edges: [] });
@@ -90,6 +91,8 @@ test('whiteboards preserve text, arbitrary files and labelled edges and reject d
     { nodes: [{ ...link, url: 'javascript:void(0)' }] },
     { nodes: [{ ...file, data: '!!!!' }] },
     { nodes: [{ ...drawing, points: [[2, 0], [0, 1]] }] },
+    { nodes: [{ ...drawing, strokeWidth: 0 }] },
+    { nodes: [{ ...drawing, strokeWidth: '7' }] },
     { nodes: [{ ...text, width: 0 }] },
     { nodes: [text], edges: [edge] },
     { nodes: [text, file], edges: [{ ...edge, fromSide: 'unknown' }] },

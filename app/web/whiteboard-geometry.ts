@@ -4,6 +4,25 @@ export type Point = { x: number; y: number };
 export const resizeHandles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
 export type ResizeHandle = typeof resizeHandles[number];
 
+export function drawingPath(node: WhiteboardDrawingNode): Point[] {
+  return node.points?.map(([x, y]) => ({ x: node.width * x, y: node.height * y })) ?? [];
+}
+
+export function drawingCornerRadius(width: number, height: number) {
+  return Math.min(10, width / 6, height / 6);
+}
+
+export function drawingArrowhead(start: Point, end: Point): Point[] {
+  const dx = end.x - start.x, dy = end.y - start.y;
+  const angle = Math.atan2(dy, dx);
+  const length = Math.min(13, Math.hypot(dx, dy) / 2);
+  const arm = (offset: number) => ({
+    x: end.x - length * Math.cos(angle + offset),
+    y: end.y - length * Math.sin(angle + offset),
+  });
+  return [arm(-.46), end, arm(.46)];
+}
+
 export function resizeNode(node: WhiteboardNode, handle: ResizeHandle, dx: number, dy: number,
   proportional: boolean, centered: boolean): WhiteboardNode {
   const horizontal = handle.includes('w') ? -1 : handle.includes('e') ? 1 : 0;
