@@ -5,7 +5,8 @@ import { mediaKind, mediaLabels, mimeNames } from '../shared/media.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { api, describeError } from './api.ts';
 import type { OpenAssetMenu } from './asset-context-menu.tsx';
-import { AssetFileDrag } from './asset-file-drag.tsx';
+import { AssetDragSource } from './asset-file-drag.tsx';
+import { assetDragMime } from './asset-drop.ts';
 import type { AssetFileDragActions } from './asset-file-drag.tsx';
 import { ShortcutSection } from './directory-shortcuts.tsx';
 import type { DirectoryShortcuts } from './directory-shortcuts.tsx';
@@ -609,11 +610,10 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
   }, [location, scrollRef, selectionAnchor]);
 
   function dragAsset(item: Asset, event: DragEvent) {
-    if ((event.target as Element).closest('.asset-file-drag')) { event.preventDefault(); return; }
     const references = selection.size > 1 && selection.has(item.id) ? [...selection.values()]
       : [{ assetId: item.id, versionId: item.latest.id }];
     event.dataTransfer.effectAllowed = 'copy';
-    event.dataTransfer.setData('application/x-gamesparker-ref', JSON.stringify(references));
+    event.dataTransfer.setData(assetDragMime, JSON.stringify(references));
   }
 
   function pickAsset(item: Asset, event: MouseEvent) {
@@ -633,7 +633,7 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
 
   function selectionButton(item: Asset, className: string) {
     const selected = selection.has(item.id);
-    const label = (selected ? '取消选择 ' : '选择 ') + item.name;
+    const label = (selected ? '取消选择 ' : '选择 ') + item.latest.filename;
     return <button type="button" className={className} aria-label={label} title={label} aria-pressed={selected}
       onDoubleClick={event => event.stopPropagation()} onClick={event => {
         event.stopPropagation();
@@ -685,22 +685,21 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
             </div></td>
             <td colSpan={versioned ? 4 : 2} />
           </tr>)}
-          {assets.map(item => <tr key={item.id} data-asset={item.id} data-active={selection.has(item.id)}
+          {assets.map(item => <AssetDragSource tag="tr" key={item.id} asset={item} actions={fileDrag} data-asset={item.id} data-active={selection.has(item.id)}
             onContextMenu={event => onContext(event, { asset: item })}
-            draggable onDragStart={event => dragAsset(item, event)}
+            onDragStart={event => dragAsset(item, event)}
             onClick={event => pickAsset(item, event)} onDoubleClick={event => {
               if (!event.shiftKey && !event.ctrlKey && !event.metaKey) onPick(item, true);
             }}>
             <td><div className="asset-list-controls">{selectionButton(item, 'asset-selection')}
               <button className="plain asset-list-name" aria-haspopup="menu" onClick={event => {
                 event.stopPropagation(); pickAsset(item, event);
-              }}><span className="table-thumb"><MediaThumbnail version={item.latest} asset={item} /></span><span className="truncate">{item.name}</span></button>
-              {fileDrag && <AssetFileDrag asset={item} actions={fileDrag} />}
+              }}><span className="table-thumb"><MediaThumbnail version={item.latest} asset={item} /></span><span className="truncate" title={item.latest.filename}>{item.latest.filename}</span></button>
             </div></td>
             <td>{mimeNames[item.latest.mime]}</td>
             {versioned && <><td>V{item.latest.ordinal}</td><td><span className="badge">{assetStateLabel(item.latest)}</span></td></>}
             <td className="truncate" title={item.latest.author}>{item.latest.author}</td>
-          </tr>)}
+          </AssetDragSource>)}
         </tbody>
       </table> : <div className="asset-gallery" onClick={clearOnBackground}>
         {folders.map(path => {
@@ -713,9 +712,9 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
         })}
         {assets.map(item => {
           const marked = favorites.includes(item.id), selected = selection.has(item.id);
-          return <article className="asset-card" key={item.id} data-asset={item.id} data-active={selected} tabIndex={0} aria-label={item.name}
+          return <AssetDragSource tag="article" className="asset-card" key={item.id} asset={item} actions={fileDrag} data-asset={item.id} data-active={selected} tabIndex={0} aria-label={item.latest.filename}
             onContextMenu={event => onContext(event, { asset: item })}
-            draggable onDragStart={event => dragAsset(item, event)}
+            onDragStart={event => dragAsset(item, event)}
             onClick={event => pickAsset(item, event)} onDoubleClick={event => {
               if (!event.shiftKey && !event.ctrlKey && !event.metaKey) onPick(item, true);
             }} onKeyDown={event => {
@@ -729,14 +728,13 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
               <div className="card-actions">
                 <button className="plain-icon" data-marked={marked} aria-pressed={marked} aria-label={marked ? '取消收藏' : '收藏'}
                   onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onFavorite(item.id); }}><Icon name="bookmark" /></button>
-                {fileDrag && <AssetFileDrag asset={item} actions={fileDrag} />}
               </div>
             </div>
-            <div className="asset-card-title"><strong className="truncate" title={item.name}>{item.name}</strong>
+            <div className="asset-card-title"><strong className="truncate" title={item.latest.filename}>{item.latest.filename}</strong>
               <div className="asset-caption-meta"><small>{mediaKind(item.latest.mime) === 'image' ? `${item.latest.width} × ${item.latest.height}` : mediaLabels[mediaKind(item.latest.mime) ?? 'image']}</small>
                 {versioned && <i className="status-dot" data-state={assetState(item.latest)} title={assetStateLabel(item.latest)} />}</div>
             </div>
-          </article>;
+          </AssetDragSource>;
         })}
       </div>}
       {emptyMessage && <p className="empty-note">{emptyMessage}</p>}

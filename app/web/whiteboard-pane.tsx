@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Ref } from 'react';
-import type { Asset, Reference } from '../shared/contracts.ts';
+import type { Asset } from '../shared/contracts.ts';
 import { formatForFilename } from '../shared/media.ts';
 import { maxWhiteboardBytes } from '../shared/whiteboard.ts';
 import { encodeAttachment } from './agent-attachment.tsx';
 import { describeError, operationId } from './api.ts';
+import { assetDropReferences } from './asset-drop.ts';
 import { WhiteboardEditor, connectInsertion, insertionOrigin, type Insertion } from './whiteboard-editor.tsx';
 import { boardFilePath, WhiteboardFileCard, WhiteboardFilePicker, type BoardFile } from './whiteboard-files.tsx';
 import { whiteboardSession, type SaveWhiteboard } from './whiteboard-session.ts';
@@ -92,10 +93,9 @@ export function WhiteboardPane({ asset, assets, editable, locateAsset, save, ref
   }
 
   function dropFiles(transfer: DataTransfer, point: Point) {
-    const references = transfer.getData('application/x-gamesparker-ref');
-    if (!references) { attachFiles(Array.from(transfer.files), point); return; }
     try {
-      const refs: Reference[] = JSON.parse(references);
+      const refs = assetDropReferences(transfer);
+      if (!refs) { attachFiles(Array.from(transfer.files), point); return; }
       const files = refs.map(reference => {
         const item = assetsById.get(reference.assetId);
         if (!item) throw new Error('只能引用当前项目中的素材。');

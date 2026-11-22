@@ -102,9 +102,10 @@ async function openWorkspace(workspace) {
   const dragFiles = fileDragCache({ tempRoot: app.getPath('temp'), origin: workspace.origin, fetchAsset });
   const dragIcon = nativeImage.createFromPath(icon).resize({ width: 24 });
   let fileDragActive = false;
-  ipcMain.handle('desktop:file-drag:prepare', (event, files) => {
+  ipcMain.handle('desktop:file-drag:prepare', async (event, files) => {
     if (!fromWorkspace(event)) throw new Error('无权拖出当前工作区的文件。');
-    return dragFiles.prepare(files);
+    const token = await dragFiles.prepare(files);
+    return { token, files: dragFiles.references(token) };
   });
   ipcMain.on('desktop:file-drag:start', (event, token) => {
     if (!fromWorkspace(event) || fileDragActive || typeof token !== 'string') return;
@@ -117,6 +118,7 @@ async function openWorkspace(workspace) {
       showError('无法拖出选中的文件。');
     } finally {
       fileDragActive = false;
+      if (!workspaceContents.isDestroyed()) workspaceContents.send('desktop:file-drag:end', token);
     }
   });
   registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset });

@@ -6,6 +6,7 @@ import { imageMimes } from '../shared/media.ts';
 import { AttachmentChip, encodeAttachment, isAttachmentImage, SentAttachment } from './agent-attachment.tsx';
 import type { DraftAttachment } from './agent-attachment.tsx';
 import { api, describeError, json, operationId } from './api.ts';
+import { assetDropReferences, hasAssetDrag } from './asset-drop.ts';
 import { AgentCopy } from './agent-copy.tsx';
 import { AgentMessageRail } from './agent-message-rail.tsx';
 import { AgentMetrics } from './agent-metrics.tsx';
@@ -732,32 +733,23 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       addAttachments(files);
     }}
     onDragOver={event => {
-    if (event.dataTransfer.types.includes('Files') || event.dataTransfer.types.includes('application/x-gamesparker-ref')) {
+    if (event.dataTransfer.types.includes('Files') || hasAssetDrag(event.dataTransfer)) {
       event.preventDefault();
       event.dataTransfer.dropEffect = canAttach ? 'copy' : 'none';
     }
   }} onDrop={event => {
-    const data = event.dataTransfer.getData('application/x-gamesparker-ref');
-    const files = [...event.dataTransfer.files];
-    if (files.length) {
-      event.preventDefault();
-      addAttachments(files);
-    } else if (canAttach && data) {
-      event.preventDefault();
-      try {
-        const parsed: unknown = JSON.parse(data);
-        const refs: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
-        if (!refs.length || !refs.every((ref): ref is Reference => typeof ref === 'object' && ref !== null
-          && 'assetId' in ref && typeof ref.assetId === 'string' && 'versionId' in ref && typeof ref.versionId === 'string')) {
-          throw new Error('Invalid asset reference');
-        }
+    if (!event.dataTransfer.files.length && !hasAssetDrag(event.dataTransfer)) return;
+    event.preventDefault();
+    try {
+      const refs = assetDropReferences(event.dataTransfer);
+      if (!refs) addAttachments(Array.from(event.dataTransfer.files));
+      else if (canAttach) {
         const total = referenceLimit - outgoingAttachments.length - candidateCount;
         const images = imageLimit - attachedImageCount - candidateCount;
         if (total > 0) onDropReferences(refs, { total, images, imagesOnly: referencesForEditing });
         else setError('当前轮的引用已满。');
       }
-      catch { setError('无法读取这次拖入的素材引用。'); }
-    }
+    } catch { setError('无法读取这次拖入的素材引用。'); }
   }}>
     <div className="agent-panel-body">
     <div className="agent-conversation" data-message-rail={runs.length > 0 || undefined}>

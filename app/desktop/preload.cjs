@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const versionFolder = (action, ...args) => ipcRenderer.invoke('desktop:version-folder:' + action, ...args);
 const projectDirectory = (action, ...args) => ipcRenderer.invoke('desktop:project-directory:' + action, ...args);
 const browser = (action, ...args) => ipcRenderer.invoke('desktop:browser:' + action, ...args);
@@ -11,9 +11,17 @@ const chooseProjectDirectory = (action, ...args) => navigator.userActivation.isA
 const workspacePage = window === window.top && ['http:', 'https:'].includes(window.location.protocol)
   && ['/', '/index.html'].includes(window.location.pathname);
 let fileDragPointer = null;
+let activeFileDrag;
+const preparedFileDrags = new Map();
 if (workspacePage) {
+  ipcRenderer.on('desktop:file-drag:end', (_event, token) => {
+    if (activeFileDrag?.token === token) activeFileDrag.finished = true;
+  });
   window.addEventListener('pointerdown', event => {
-    if (event.isTrusted && event.pointerType === 'mouse' && event.button === 0) fileDragPointer = event.pointerId;
+    if (event.isTrusted && event.pointerType === 'mouse' && event.button === 0) {
+      activeFileDrag = undefined;
+      fileDragPointer = event.pointerId;
+    }
   }, true);
   function endFileDragPress(event) {
     if (event.isTrusted && event.pointerId === fileDragPointer) fileDragPointer = null;
@@ -94,12 +102,28 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
   openInExplorer: target => navigator.userActivation.isActive
     ? ipcRenderer.invoke('desktop:open-in-explorer', target) : Promise.resolve({ status: 'cancelled' }),
   fileDrag: {
-    prepare: files => ipcRenderer.invoke('desktop:file-drag:prepare', files),
+    prepare: async files => {
+      const result = await ipcRenderer.invoke('desktop:file-drag:prepare', files);
+      const now = Date.now();
+      for (const [token, batch] of preparedFileDrags) if (batch.expires <= now) preparedFileDrags.delete(token);
+      const paths = new Map(result.files.map(address => [address.path.toLowerCase(),
+        { assetId: address.assetId, versionId: address.versionId }]));
+      preparedFileDrags.set(result.token, { paths, expires: now + 120_000 });
+      return result.token;
+    },
     start: token => {
       if (fileDragPointer === null) return false;
       fileDragPointer = null;
+      const batch = preparedFileDrags.get(token);
+      if (batch) activeFileDrag = { token, paths: batch.paths, finished: false };
       ipcRenderer.send('desktop:file-drag:start', token);
       return true;
+    },
+    isActive: () => Boolean(activeFileDrag && !activeFileDrag.finished),
+    referencesFor: files => {
+      if (!activeFileDrag || !files.length) return;
+      const references = files.map(file => activeFileDrag.paths.get(webUtils.getPathForFile(file).toLowerCase()));
+      if (references.every(Boolean)) return references;
     },
   },
   setTheme: theme => ipcRenderer.send('desktop:set-theme', theme),

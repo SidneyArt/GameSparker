@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { Asset } from '../shared/contracts.ts';
 import { describeError } from './api.ts';
+import { assetDropReferences, hasAssetDrag } from './asset-drop.ts';
 import { desktop } from './desktop.ts';
 import type { FileShortcut } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 
 type AssetShortcut = { id: string; name: string; kind: 'asset' };
 type Shortcut = AssetShortcut | FileShortcut;
-const referenceMime = 'application/x-gamesparker-ref';
 
 export function useDirectoryShortcuts(projectId: string, assets: Asset[], showError: (message: string) => void) {
   const storageKey = 'gamesparker-asset-shortcuts:' + projectId;
@@ -32,7 +32,7 @@ export function useDirectoryShortcuts(projectId: string, assets: Asset[], showEr
   function addAssets(ids: string[]) {
     const matches = assets.filter(asset => ids.includes(asset.id));
     setAssetEntries(current => [...current, ...matches.filter(asset => !current.some(entry => entry.id === asset.id))
-      .map(asset => ({ id: asset.id, name: asset.name, kind: 'asset' as const }))]);
+      .map(asset => ({ id: asset.id, name: asset.latest.filename, kind: 'asset' as const }))]);
   }
   async function choose() {
     try {
@@ -56,7 +56,7 @@ export function useDirectoryShortcuts(projectId: string, assets: Asset[], showEr
       setLocalEntries(current => current.filter(item => item.id !== entry.id));
     } catch (cause) { showError(describeError(cause)); }
   }
-  const entries: Shortcut[] = [...assetEntries.map(entry => ({ ...entry, name: assets.find(asset => asset.id === entry.id)?.name ?? entry.name })), ...localEntries];
+  const entries: Shortcut[] = [...assetEntries.map(entry => ({ ...entry, name: assets.find(asset => asset.id === entry.id)?.latest.filename ?? entry.name })), ...localEntries];
   return { entries, addAssets, choose: bridge ? choose : undefined, open, remove };
 }
 
@@ -69,16 +69,16 @@ export function ShortcutSection({ shortcuts, selected, open, collapsed, expand }
   return <section id="directory-shortcuts" className="directory-shortcuts directory-favorites" aria-label="快捷入口"
     data-dragging={dragging || undefined}
     onDragOver={event => {
-      if (!event.dataTransfer.types.includes(referenceMime)) return;
+      if (!hasAssetDrag(event.dataTransfer)) return;
       event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDragging(true);
     }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
     onDrop={event => {
       setDragging(false);
-      if (!event.dataTransfer.types.includes(referenceMime)) return;
-      event.preventDefault();
       try {
-        const refs: unknown = JSON.parse(event.dataTransfer.getData(referenceMime));
-        if (Array.isArray(refs)) { shortcuts.addAssets(refs.flatMap(ref => typeof ref?.assetId === 'string' ? [ref.assetId] : [])); expand(); }
+        const refs = assetDropReferences(event.dataTransfer);
+        if (!refs) return;
+        event.preventDefault();
+        shortcuts.addAssets(refs.map(ref => ref.assetId)); expand();
       } catch {}
     }}>
     <div className="directory-shortcuts-heading">
