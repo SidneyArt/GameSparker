@@ -40,13 +40,20 @@ export function saveCustomViewport(size: BrowserSize) {
   savePreferences({ ...readPreferences(), custom: size });
 }
 
-export function BrowserViewportMenu({ current, onChange }: { current?: BrowserViewport; onChange(next?: BrowserViewport): void }) {
+interface BrowserViewportOptionsProps {
+  current?: BrowserViewport;
+  onChange(next?: BrowserViewport): void;
+  showPhoneFrame: boolean;
+  onPhoneFrameChange(show: boolean): void;
+}
+
+export function BrowserViewportMenu({ current, onChange, ...frame }: BrowserViewportOptionsProps) {
   return <ToolPopover label="" title="设备尺寸" tooltip="设备尺寸" icon="devices" chevron selected={Boolean(current)} menuWidth={368}>
-    {(close, open) => open && <BrowserViewportOptions current={current} onChange={next => { close(); onChange(next); }} />}
+    {(close, open) => open && <BrowserViewportOptions {...frame} current={current} onChange={next => { close(); onChange(next); }} />}
   </ToolPopover>;
 }
 
-function BrowserViewportOptions({ current, onChange }: { current?: BrowserViewport; onChange(next?: BrowserViewport): void }) {
+function BrowserViewportOptions({ current, onChange, showPhoneFrame, onPhoneFrameChange }: BrowserViewportOptionsProps) {
   const [preferences, setPreferences] = useState(readPreferences);
   const [invalid, setInvalid] = useState(false);
   const [query, setQuery] = useState('');
@@ -72,11 +79,14 @@ function BrowserViewportOptions({ current, onChange }: { current?: BrowserViewpo
       (validDimension(width) ? heightInput : widthInput).current?.focus();
       return;
     }
-    onChange({ name: '自定义尺寸', size: { width, height }, custom: true });
+    onChange({ name: '自定义尺寸', size: { width, height }, custom: true, phone: true });
   }
 
   return <>
     <button type="button" className="browser-device-fit" aria-pressed={!current} onClick={() => onChange()}><Icon name="fullscreen" />自适应</button>
+    <label className="browser-phone-frame-option"><Icon name="phone" />显示手机外框
+      <input type="checkbox" checked={showPhoneFrame} onChange={event => onPhoneFrameChange(event.currentTarget.checked)} />
+    </label>
     <form className="browser-custom-size" noValidate onInput={() => setInvalid(false)} onSubmit={event => { event.preventDefault(); selectCustom(); }}>
       <button type="submit" className="browser-custom-select" aria-pressed={Boolean(current?.custom)}><Icon name="ruler" /><span className="truncate">自定义尺寸</span></button>
       <div className="browser-custom-fields">
@@ -102,7 +112,8 @@ function BrowserViewportOptions({ current, onChange }: { current?: BrowserViewpo
         const favorite = favorites.includes(name);
         const label = (favorite ? '取消收藏 ' : '收藏 ') + name;
         return <div className="browser-device-row" key={name} data-selected={current?.name === name}>
-          <button type="button" className="browser-device-option" aria-pressed={current?.name === name} onClick={() => onChange(device)}>
+          <button type="button" className="browser-device-option" aria-pressed={current?.name === name}
+            onClick={() => onChange(icon === 'phone' ? { ...device, phone: true } : device)}>
             <Icon name={icon} />
             <span className="truncate" title={name}>{name}</span>
             <span className="browser-device-view">{viewportLabel(device)}</span>

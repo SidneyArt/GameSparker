@@ -33,6 +33,13 @@
 .html-browser-tools .tool-menu small { margin-inline-start: auto; flex: none; }
 .html-browser-tools .tool-menu > .browser-device-fit { margin-block-end: 2px; }
 .html-browser-tools .tool-menu > .browser-device-fit[aria-pressed='true'] { color: var(--blue); background: var(--active); }
+.browser-phone-frame-option {
+  display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 4px 7px;
+  color: var(--text); border-radius: 5px; cursor: pointer;
+}
+.browser-phone-frame-option:is(:hover, :focus-within) { background: var(--raised); }
+.browser-phone-frame-option > .icon { width: 14px; height: 14px; flex: none; }
+.workspace .browser-phone-frame-option > input { margin: 0 0 0 auto; cursor: pointer; }
 .html-browser-tools .tool-menu:popover-open:has(> .browser-device-presets) {
   display: flex; flex-direction: column; max-height: min(420px, calc(100dvh - 16px));
 }
@@ -99,6 +106,25 @@
 .browser-rotate-viewport .icon { width: 14px; height: 14px; }
 .browser-viewport { display: grid; place-items: stretch; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .browser-viewport[data-device='true'] { place-items: center; }
+.browser-preview-frame { display: grid; min-width: 0; min-height: 0; }
+.browser-preview-frame[data-phone-frame] {
+  position: relative; padding: var(--phone-head) var(--phone-bezel) var(--phone-bezel);
+  border-radius: calc(2.4 * var(--phone-bezel));
+  background: linear-gradient(145deg, #555d69, #22262e 38%, #171b22 68%, #4a515d);
+  box-shadow: inset 0 0 0 1px #adb5c06b, inset 0 0 0 3px #11131985, 0 5px 11px #0005;
+}
+.browser-preview-frame[data-phone-frame='landscape'] {
+  padding: var(--phone-bezel) var(--phone-bezel) var(--phone-bezel) var(--phone-head);
+}
+.browser-preview-frame[data-phone-frame]::before {
+  content: ''; position: absolute; top: calc(var(--phone-head) / 2); left: 50%; translate: -50% -50%;
+  width: calc(4.8 * var(--phone-bezel)); height: calc(.72 * var(--phone-bezel)); border-radius: 999px;
+  background: radial-gradient(circle closest-side at 82% 50%, #283141 30%, #111722 65%, transparent), #0b0e13;
+  box-shadow: inset 0 0 0 1px #0007; pointer-events: none;
+}
+.browser-preview-frame[data-phone-frame='landscape']::before {
+  top: 50%; left: calc(var(--phone-head) / 2); rotate: -90deg;
+}
 .browser-surface {
   position: relative; min-width: 0; min-height: 0; overflow: hidden;
   background: var(--surface) center / 100% 100% no-repeat;
