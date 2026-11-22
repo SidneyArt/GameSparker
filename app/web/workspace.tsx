@@ -295,7 +295,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   async function attachNote(note: VisualNote, source?: string) {
     const sessionId = activeAgentTab.current;
     const file = await annotationFile(note);
-    if (!sessionId || !composerAttachments.current.get(sessionId)?.add([file], annotationPrompt(note, source))) {
+    if (!sessionId || !composerAttachments.current.get(sessionId)?.add([file], annotationPrompt(note, source, getLanguage()))) {
       throw new Error('当前会话无法添加批注，请检查附件数量及大小。');
     }
     if (activeAgentTab.current === sessionId) showAgent();
@@ -388,7 +388,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       setError(''); setNotice('');
     }
   }, [online]);
-  useEffect(() => desktop?.onAssetSaved(filename => setNotice(`已保存 ${filename}`)), []);
+  useEffect(() => desktop?.onAssetSaved(filename => setNotice(uiText('已保存 {0}', filename))), []);
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => void refresh().catch(cause => setError(describeError(cause))), 1200);
@@ -617,7 +617,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     }));
     const loaded = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
     const failed = results.find(result => result.status === 'rejected');
-    if (failed) setError(`有素材未能引用。${describeError(failed.reason)}`);
+    if (failed) setError(uiText('有素材未能引用。{0}', uiText(describeError(failed.reason))));
     if (!loaded.length) return;
     function combine(current: ComposerReference[]) {
       const next = new Map(current.map(item => [item.versionId, item]));
@@ -639,7 +639,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       return { items: [...next.values()], skipped };
     }
     const planned = combine(refs);
-    if (planned.skipped) setNotice(`当前轮的文件或图片引用额度已满，有 ${planned.skipped} 个素材未添加。`);
+    if (planned.skipped) setNotice(uiText('当前轮的文件或图片引用额度已满，有 {0} 个素材未添加。', planned.skipped));
     if (activeAgentTab.current === sessionId) showAgent();
     agent.updateTabs(tab => tab.id === sessionId
       ? { ...tab, references: tab.references === refs ? planned.items : combine(tab.references).items } : tab);
@@ -669,7 +669,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       const picked = await bridge.choose();
       if (!picked) return;
       const normalized = (path: string) => path.replace(/\\/g, '/').toLowerCase();
-      if (normalized(picked.directory) !== normalized(location.directory)) throw new Error('请选择工程保存的目录：' + location.directory);
+      if (normalized(picked.directory) !== normalized(location.directory)) throw new Error(uiText('请选择工程保存的目录：{0}', location.directory));
       const prepared = await bridge.prepare({ ...location, choiceId: picked.id });
       await bridge.bind(project.id, prepared.id);
       connection.retry();
@@ -689,7 +689,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       const result = await open(filePath);
       if (!result) return;
       if ('error' in result) setError(result.error);
-      else setNotice(`已保存 ${result.filename} 并发送到 Photoshop。`);
+      else setNotice(uiText('已保存 {0} 并发送到 Photoshop。', result.filename));
     });
   }
 
@@ -705,7 +705,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         else setError('请先为工作区目录连接本机文件夹。');
       } else if (result.status === 'missing') setError('找不到对应的本机文件夹。请检查目录路径。');
       else if (result.status === 'error') setError(result.message);
-      else if (result.status === 'opened' && result.filename) setNotice('已保存并定位 ' + result.filename);
+      else if (result.status === 'opened' && result.filename) setNotice(uiText('已保存并定位 {0}', result.filename));
     });
   }
 
@@ -761,7 +761,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         if (updated && !versioned && asset && formatForFilename(file.name)?.[1] !== asset.latest.mime) {
           throw new Error('请选择与原文件格式相同的文件。');
         }
-        if (list.length >= 20 && position % 20 === 0) setNotice(`正在导入 ${position + 1} / ${list.length} 项素材…`);
+        if (list.length >= 20 && position % 20 === 0) setNotice(uiText('正在导入 {0} / {1} 项素材…', position + 1, list.length));
         const relative = updated ? '' : file.webkitRelativePath.split('/').slice(0, -1).join('/');
         const targetFolder = [updated ? selectedFolder : (folder ?? ''), relative].filter(Boolean).join('/');
         const params = new URLSearchParams({ filename: localLibrary && updated && asset ? asset.latest.filename : file.name, folder: targetFolder, operationId: operationId() });
@@ -782,11 +782,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             }).catch(() => {});
           }
           last = result;
-        } catch (cause) { failures.push(`${file.name} · ${describeError(cause)}`); }
+        } catch (cause) { failures.push(`${file.name} · ${uiText(describeError(cause))}`); }
       }
       await refresh();
       if (last) open(last, Boolean(updated));
-      setNotice([imported ? `已保存 ${imported} 项${versioned ? '草稿' : '素材'}` : '', duplicates ? `复用 ${duplicates} 项已有素材` : ''].filter(Boolean).join(' · '));
+      setNotice([imported ? uiText(versioned ? '已保存 {0} 项草稿' : '已保存 {0} 项素材', imported) : '',
+        duplicates ? uiText('复用 {0} 项已有素材', duplicates) : ''].filter(Boolean).join(' · '));
       if (failures.length) setError(failures.join('\n'));
     });
   }
@@ -819,7 +820,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       const paths = new Set([...gallery.folders,
         ...gallery.assets.map(item => [item.folder, item.latest.filename].filter(Boolean).join('/'))].map(path => path.toLowerCase()));
       for (let number = 1; ; number++) {
-        const filename = (number === 1 ? '未命名白板' : '未命名白板 ' + number) + '.canvas';
+        const filename = uiText('未命名白板') + (number === 1 ? '' : ' ' + number) + '.canvas';
         if (paths.has((prefixPath + filename).toLowerCase())) continue;
         const params = new URLSearchParams({ filename, folder: targetFolder, operationId: operationId(), preservePath: '1', createOnly: '1' });
         let ref: Reference;
@@ -1179,14 +1180,15 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     {error && <p className="main-alert error" role="alert">{uiText(error)} <button aria-label={uiText("关闭提示")} onClick={() => setError('')}>×</button></p>}
     {notice && <p className="main-alert" role="status">{uiText(notice)} <button aria-label={uiText("关闭提示")} onClick={() => setNotice('')}>×</button></p>}
     {tour > 0 && editable && <div className="tour" role="region" aria-label={uiText("示例工程引导")}>
-      <strong>{['预览一张素材', '交给 Agent', '查看版本管理'][tour - 1]}</strong>
-      <span>{[tourSample ? `打开${tourSample.name}，查看源文件。` : '加载示例素材。', '将图标固定到会话，试做透明道具。', '在版本管理中查看工程的 SVN 连接。'][tour - 1]}</span>
+      <strong>{uiText(['预览一张素材', '交给 Agent', '查看版本管理'][tour - 1])}</strong>
+      <span>{[tourSample ? uiText('打开{0}，查看源文件。', tourSample.name) : uiText('加载示例素材。'),
+        uiText('将图标固定到会话，试做透明道具。'), uiText('在版本管理中查看工程的 SVN 连接。')][tour - 1]}</span>
       <button disabled={tour <= 2 && !tourSample} onClick={() => {
         if (tour === 1 && tourSample) pick(tourSample, true);
-        if (tour === 2 && tourSample) { void attachRef({ assetId: tourSample.id, versionId: tourSample.latest.id }); suggest({ id: operationId(), text: spritePrompt }); }
+        if (tour === 2 && tourSample) { void attachRef({ assetId: tourSample.id, versionId: tourSample.latest.id }); suggest({ id: operationId(), text: uiText(spritePrompt) }); }
         if (tour === 3) { navigate('versions'); localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }
         else setTour(tour + 1);
-      }}>{['打开素材', '引用示例', '打开版本管理'][tour - 1]}</button>
+      }}>{uiText(['打开素材', '引用示例', '打开版本管理'][tour - 1])}</button>
       <button aria-label={uiText("结束引导")} onClick={() => { localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }}>×</button>
     </div>}
   </>;
@@ -1231,7 +1233,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           {close => <div className="theme-options" role="group" aria-label={uiText("颜色主题")}>
             {themeOptions.map(([value, icon, label]) => <button key={value} type="button" aria-pressed={themePreference === value}
               onClick={() => { onTheme(value); close(); }}>
-              <Icon name={icon} /><span>{label}</span>{themePreference === value && <Icon name="check" className="theme-check" />}
+              <Icon name={icon} /><span>{uiText(label)}</span>{themePreference === value && <Icon name="check" className="theme-check" />}
             </button>)}
           </div>}
         </ToolPopover>
@@ -1253,7 +1255,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         onNew={editable ? () => agent.create((agent.active && composerAttachments.current.get(agent.active)?.selection) || { runner }) : undefined} />
       {agent.history && <AgentHistory sessions={agent} writable={editable} />}
       {!agent.history && !agent.tabs.length && <div className="empty-note">
-        {agent.loading ? <span role="status">{uiText("正在读取会话…")}</span> : <><p role="alert" className="error">{agent.error}</p>
+        {agent.loading ? <span role="status">{uiText("正在读取会话…")}</span> : <><p role="alert" className="error">{uiText(agent.error)}</p>
           <button type="button" onClick={() => void agent.refresh()}>{uiText("重试")}</button></>}
       </div>}
       {agent.tabs.map(session => <AgentPanel key={session.id} sessionId={session.id} runtime={agentRuntime}
@@ -1580,7 +1582,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       <Icon name={connection.state === 'directory-unavailable' ? 'folder' : 'hosts'} />
       <strong>{connection.state === 'connecting' ? uiText("正在连接主机…") : connection.state === 'directory-unavailable' ? uiText("工程目录不可用") : uiText("Host 未连接")}</strong>
       <span>{[project.location?.host.kind === 'ssh' ? project.location.host.destination : '', project.name].filter(Boolean).join(' · ')}</span>
-      {connection.detail && <small>{connection.detail}</small>}
+      {connection.detail && <small>{uiText(connection.detail)}</small>}
       {connection.state !== 'connecting' && <div className="row">
         {connection.needsLocalBinding && project.location?.host.kind === 'local' && project.role === 'owner' &&
           <button disabled={busy} onClick={() => void reconnectLocal()}>{uiText("选择本机目录")}</button>}

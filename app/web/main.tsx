@@ -34,11 +34,13 @@ type SampleSetup = { id: string; state: 'preparing' }
 
 const root = document.getElementById('root')!;
 const startup = document.getElementById('startup');
+startup?.setAttribute('aria-label', uiText('正在打开工作区'));
 const startupFinished = playStartup(startup);
 
 function App() {
   const language = useLanguage();
   useEffect(installWheelSelect, []);
+  useEffect(() => { desktop?.setLanguage?.(language); }, [language]);
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => {
     const saved = localStorage.getItem('gamesparker-theme');
     return saved === 'light' || saved === 'system' ? saved : 'dark';
@@ -294,7 +296,7 @@ function App() {
     {sampleId && project?.id === sampleId && sample?.id === sampleId && sample.state !== 'ready' &&
       <div className="sample-setup-notice" role={sample.state === 'failed' ? 'alert' : 'status'}>
         {sample.state === 'failed' ? <>
-          <span>{uiText("本机示例准备失败。")}<small>{sample.error}</small></span>
+          <span>{uiText("本机示例准备失败。")}<small>{uiText(sample.error)}</small></span>
           <button type="button" onClick={() => prepareSample(sampleId)}>{uiText("重试")}</button>
         </> : <span>{uiText("正在将示例素材保存到本机…")}</span>}
       </div>}

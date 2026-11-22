@@ -1,6 +1,7 @@
 import type { Version } from '../shared/contracts.ts';
 import { maxWhiteboardBytes, parseWhiteboard, type WhiteboardDocument } from '../shared/whiteboard.ts';
 import { describeError, operationId } from './api.ts';
+import { uiText } from './language.ts';
 
 export type SaveWhiteboard = (source: string, baseVersionId: string, operation: string) => Promise<string>;
 type Snapshot = { board?: WhiteboardDocument; phase: 'loading' | 'saved' | 'dirty' | 'saving' | 'error'; message?: string };
@@ -51,7 +52,7 @@ export class WhiteboardSession {
     if (!this.state.board) this.update({ phase: 'loading' });
     try {
       const response = await fetch(version.fileUrl, { signal: controller.signal, cache: 'no-store' });
-      if (!response.ok) throw new Error(`无法读取白板（${response.status}）`);
+      if (!response.ok) throw new Error(uiText('无法读取白板（{0}）', response.status));
       const bytes = await response.arrayBuffer();
       let source: string;
       try { source = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }

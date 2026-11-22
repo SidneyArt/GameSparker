@@ -39,7 +39,7 @@ export function BlenderSettings({ hostId, changed }: { hostId: string; changed()
         placeholder={uiText("自动查找已安装的 Blender")} onChange={event => { setExecutable(event.target.value); setStatus(''); }} /></label>
       <div className="host-manager-actions"><button type="button" disabled={busy} onClick={() => void save(settings.enabled,true)}>{uiText("检测 Blender")}</button>
         <button type="button" disabled={busy || executable.trim() === settings.executable} onClick={() => void save(settings.enabled)}>{uiText("保存路径")}</button></div>
-      {status && <small role="status">{status}</small>}
+      {status && <small role="status">{uiText(status)}</small>}
     </> : !error && <small role="status">{uiText("正在读取 Blender 配置…")}</small>}
     {error && <div role="alert" className="error">{uiText(error)} {!settings && <button type="button" onClick={() => retry(n => n + 1)}>{uiText("重试")}</button>}</div>}
   </section>;

@@ -6,6 +6,7 @@ import type { DecorationSet, ViewUpdate } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
 import { GFM, parser } from '@lezer/markdown';
 import { defaultUrlTransform } from 'react-markdown';
+import { uiText } from './language.ts';
 
 export { GFM };
 const markdownParser = parser.configure(GFM);
@@ -35,7 +36,7 @@ export function markdownHeadings(source: string) {
       position = mark.to;
     }
     raw += source.slice(position, to);
-    const title = plainLabel(raw).replace(/\s+/g, ' ') || '未命名章节';
+    const title = plainLabel(raw).replace(/\s+/g, ' ') || uiText('未命名章节');
     const signature = level + ':' + title;
     const count = (titles.get(signature) ?? 0) + 1;
     titles.set(signature, count);
@@ -71,7 +72,7 @@ class TaskWidget extends WidgetType {
     checkbox.className = 'md-live-task';
     checkbox.checked = this.checked;
     checkbox.disabled = view.state.readOnly;
-    checkbox.setAttribute('aria-label', '切换任务完成状态');
+    checkbox.setAttribute('aria-label', uiText('切换任务完成状态'));
     checkbox.addEventListener('input', () => {
       if (view.state.readOnly) return;
       const from = view.posAtDOM(checkbox);

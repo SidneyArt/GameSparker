@@ -2,6 +2,7 @@ import type { AgentNotificationTarget, AgentRun, Project } from '../shared/contr
 import { runnerNames } from '../shared/contracts.ts';
 import { api } from './api.ts';
 import { desktop } from './desktop.ts';
+import { uiText } from './language.ts';
 
 export type PermissionState = NotificationPermission | 'unsupported';
 const soundKey = 'gamesparker-notification-sound';
@@ -57,7 +58,7 @@ export async function notifyRun(run: AgentRun, project: Pick<Project, 'id' | 'na
   if (visible && !document.hidden && document.hasFocus()) return;
   if (await notificationPermission() !== 'granted') return;
   const runner = runnerNames[run.runner];
-  await showNotification(runner + (run.status === 'failed' ? ' 处理失败' : ' 已完成'), project.name + ' · ' + run.prompt.slice(0, 96),
+  await showNotification(uiText(run.status === 'failed' ? '{0} 处理失败' : '{0} 已完成', runner), project.name + ' · ' + run.prompt.slice(0, 96),
     { projectId: project.id, conversationId: run.conversationId, runId: run.id });
 }
 export function watchBackgroundRun(project: Pick<Project, 'id' | 'name'>, id: string) {

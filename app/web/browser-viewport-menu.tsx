@@ -53,7 +53,7 @@ interface BrowserViewportOptionsProps {
 
 function orderedPresets(favorites: string[], query = '') {
   const search = searchName(query);
-  return presets.filter(({ device }) => search ? searchName(device.name).includes(search)
+  return presets.filter(({ device }) => search ? [device.name, uiText(device.name)].some(name => searchName(name).includes(search))
     : defaultDeviceNames.has(device.name) || favorites.includes(device.name))
     .sort((a, b) => Number(favorites.includes(b.device.name)) - Number(favorites.includes(a.device.name)));
 }
@@ -140,11 +140,12 @@ function BrowserViewportOptions({ current, onChange, showPhoneFrame, onPhoneFram
       {ordered.map(({ device, icon }) => {
         const { name, screen } = device;
         const favorite = favorites.includes(name);
-        const label = (favorite ? '取消收藏 ' : '收藏 ') + name;
+        const displayName = uiText(name);
+        const label = uiText(favorite ? '取消收藏 ' : '收藏 ') + displayName;
         return <div className="browser-device-row" key={name} data-selected={current?.name === name}>
           <button type="button" className="browser-device-option" aria-pressed={current?.name === name} onClick={() => onChange(device)}>
             <Icon name={icon} />
-            <span className="truncate" title={name}>{name}</span>
+            <span className="truncate" title={displayName}>{displayName}</span>
             <span className="browser-device-view">{viewportLabel(device)}</span>
             <span className="browser-device-screen">{screen ? `${screen.width}×${screen.height}` : '—'}</span>
           </button>

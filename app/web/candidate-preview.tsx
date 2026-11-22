@@ -16,7 +16,7 @@ export interface CandidatePreview extends CandidateReference {
 export function ImageCandidateCard({ image, originalUrl, checks, open, children }: {
   image: CandidatePreview['image']; originalUrl?: string; checks?: string; open(): void; children?: ReactNode;
 }) {
-  const title = image.filename ?? '候选图';
+  const title = image.filename ?? uiText('候选图');
   return <section className="agent-game-card agent-image-card" aria-label={uiText("候选图片")}>
     <header className="agent-candidate-heading">
       <strong><Icon name="image" /><span className="truncate" title={title}>{title}</span></strong>
@@ -113,7 +113,7 @@ export function CandidatePreviewDialog({ preview, close, attach, annotationActio
           <AnnotationButton actions={annotationActions} disabled={imageFailed} capture={() => {
             const img = displayed.current!;
             const rect = img.getBoundingClientRect();
-            return captureLayers(rect, [{ image: img, bounds: rect }], (image.filename ?? '会话候选图片') + ' · ' + image.width + ' × ' + image.height, 'checker', true);
+            return captureLayers(rect, [{ image: img, bounds: rect }], (image.filename ?? uiText('会话候选图片')) + ' · ' + image.width + ' × ' + image.height, 'checker', true);
           }} />
           {attach && !annotationActions && <button className="plain-icon" aria-pressed={marking} disabled={imageFailed || Boolean(pending) || annotations.length >= maxAnnotations}
             aria-label={uiText("框选批注")} title={uiText("框选批注")} onClick={() => setMarking(!marking)}><Icon name="square" /></button>}

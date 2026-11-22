@@ -1,5 +1,6 @@
 import type { AgentNotificationTarget, AgentPermissionMode, Capabilities, LibraryEntryChange, ProjectHost, ProjectLocation, Reference, Runner } from '../shared/contracts.ts';
 import type { BrowserAnswer, BrowserCommand, BrowserDocument, BrowserSize, BrowserSurface, BrowserTarget } from '../shared/browser-control.ts';
+import type { Language } from './language.ts';
 export type { BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
 
 export type Theme = 'light' | 'dark';
@@ -138,6 +139,7 @@ declare global {
         referencesFor?(files: File[]): Reference[] | undefined;
       };
       setTheme(preference: ThemePreference): void;
+      setLanguage?(preference: Language): void;
       fileShortcuts?: {
         list(projectId: string): Promise<FileShortcut[]>;
         choose(projectId: string): Promise<FileShortcut | null>;

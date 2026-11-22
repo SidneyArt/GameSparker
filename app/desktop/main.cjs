@@ -17,6 +17,7 @@ const { registerNotifications } = require('./notifications.cjs');
 const { registerBrowserTabs, previewScheme } = require('./browser-tabs.cjs');
 const { registerLocalAgent } = require('./local-agent.cjs');
 const { registerProjectTerminals } = require('./project-terminals.cjs');
+const { desktopLanguage } = require('./language.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: previewScheme, privileges: { standard: true, secure: true } }]);
 
@@ -45,6 +46,7 @@ async function openWorkspace(workspace) {
   const partition = 'persist:gamesparker-' + workspaceKey;
   const userData = app.getPath('userData');
   await mkdir(userData, { recursive: true });
+  const language = desktopLanguage(path.join(userData, 'language-' + workspaceKey + '.txt'));
   const versionFolders = new VersionFolders(path.join(userData, 'version-folders-' + workspaceKey + '.json'));
   await versionFolders.load();
   const browserSession = session.fromPartition(partition);
@@ -75,14 +77,14 @@ async function openWorkspace(workspace) {
   }
 
   function showError(message) {
-    if (!window.isDestroyed()) void dialog.showMessageBox(window, { type: 'error', title: 'GameSparker', message });
+    if (!window.isDestroyed()) void dialog.showMessageBox(window, { type: 'error', title: 'GameSparker', message: language.text(message) });
   }
 
   async function chooseDirectory(title = '选择素材保存目录') {
     if (choosing) return false;
     choosing = true;
     try {
-      const chosen = await dialog.showOpenDialog(window, { title,
+      const chosen = await dialog.showOpenDialog(window, { title: language.text(title),
         defaultPath: directory ?? app.getPath('downloads'), properties: ['openDirectory'] });
       if (chosen.canceled || !chosen.filePaths[0]) return false;
       directory = await realpath(chosen.filePaths[0]);
@@ -122,7 +124,7 @@ async function openWorkspace(workspace) {
       if (!workspaceContents.isDestroyed()) workspaceContents.send('desktop:file-drag:end', token);
     }
   });
-  const exitBrowserFullscreen = registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset });
+  const exitBrowserFullscreen = registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset, uiText: language.text });
   const localAgent = registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, directoryFor: id => projectDirectories.probeLocal(id),
     writeAsset: localLibrary.writeExisting,
     request: (url, options) => browserSession.fetch(url, { ...options, credentials: 'include', redirect: 'error' }) });
@@ -152,8 +154,8 @@ async function openWorkspace(workspace) {
     list: projectId => shortcuts.list(projectId),
     choose: async projectId => {
       const picked = await dialog.showOpenDialog(window, {
-        title: '添加本机快捷入口', properties: ['openFile'],
-        filters: [{ name: 'HTML 或 Windows 应用程序', extensions: ['html', 'htm', 'exe'] }],
+        title: language.text('添加本机快捷入口'), properties: ['openFile'],
+        filters: [{ name: language.text('HTML 或 Windows 应用程序'), extensions: ['html', 'htm', 'exe'] }],
       });
       return picked.canceled || !picked.filePaths[0] ? null : shortcuts.add(projectId, picked.filePaths[0]);
     },
@@ -175,7 +177,7 @@ async function openWorkspace(workspace) {
   const versionFolderActions = {
     list: projectId => versionFolders.list(projectId),
     choose: async () => {
-      const picked = await dialog.showOpenDialog(window, { title: '选择本机版本目录', properties: ['openDirectory'] });
+      const picked = await dialog.showOpenDialog(window, { title: language.text('选择本机版本目录'), properties: ['openDirectory'] });
       return picked.canceled || !picked.filePaths[0] ? null : versionFolders.choose(picked.filePaths[0]);
     },
     create: data => versionFolders.create(data),
@@ -196,7 +198,7 @@ async function openWorkspace(workspace) {
       if (choosingProject) return null;
       choosingProject = true;
       try {
-        const picked = await dialog.showOpenDialog(window, { title: '选择本机工程目录', properties: ['openDirectory'] });
+        const picked = await dialog.showOpenDialog(window, { title: language.text('选择本机工程目录'), properties: ['openDirectory'] });
         return picked.canceled || !picked.filePaths[0] ? null : projectDirectories.choose(picked.filePaths[0]);
       } finally { choosingProject = false; }
     },
@@ -293,6 +295,9 @@ async function openWorkspace(workspace) {
     nativeTheme.themeSource = preference;
     updateWindowTheme();
   });
+  ipcMain.on('desktop:set-language', (event, preference) => {
+    if (fromWorkspace(event)) language.update(preference);
+  });
   workspaceContents.on('before-input-event', (event, input) => {
     if (terminals.focused() || input.type !== 'keyDown' || input.isAutoRepeat || !input.control || input.alt || input.meta) return;
     if (input.shift && input.key.toLowerCase() === 's') {
@@ -353,6 +358,7 @@ async function openWorkspace(workspace) {
   });
 
   let reconnecting = false;
+  const loadReconnectPage = () => workspaceContents.loadFile(path.join(__dirname, 'reconnecting.html'), { query: { lang: language.current() } });
   const lifetime = new AbortController();
   window.once('closed', () => lifetime.abort());
   async function reconnectWorkspace() {
@@ -360,7 +366,7 @@ async function openWorkspace(workspace) {
     reconnecting = true;
     let pause = 1000;
     try {
-      await workspaceContents.loadFile(path.join(__dirname, 'reconnecting.html'));
+      await loadReconnectPage();
       while (!lifetime.signal.aborted) {
         await wait(pause, undefined, { signal: lifetime.signal });
         try {
@@ -368,7 +374,7 @@ async function openWorkspace(workspace) {
             redirect: 'error', signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]) });
           if (response.ok) {
             try { await workspaceContents.loadURL(workspace.href); return; }
-            catch { if (!lifetime.signal.aborted) await workspaceContents.loadFile(path.join(__dirname, 'reconnecting.html')); }
+            catch { if (!lifetime.signal.aborted) await loadReconnectPage(); }
           }
         } catch { /* A later probe will retry the same configured address. */ }
         pause = Math.min(pause * 2, 15_000);

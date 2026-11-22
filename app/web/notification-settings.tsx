@@ -24,7 +24,7 @@ export function NotificationSettings() {
     setBusy(true); setNotice(''); setError('');
     try {
       if (kind === 'test') {
-        await showNotification('GameSparker', '这是一条测试通知。');
+        await showNotification('GameSparker', uiText('这是一条测试通知。'));
         setNotice('测试通知已发送。');
       } else {
         const next = kind === 'refresh' ? await notificationPermission() : await allowNotifications(permission !== 'granted');
@@ -41,13 +41,13 @@ export function NotificationSettings() {
       <div className="settings-row"><div>{uiText("通知权限")}<small>{permission === 'unsupported' ? desktop ? uiText("请使用新版 Windows 客户端接收通知。") : uiText("请使用桌面客户端，或通过 HTTPS 打开工作区。")
           : permission === 'denied' ? uiText("请在浏览器的网站权限中允许通知，然后刷新。") : uiText("离开会话后，在 Agent 完成或处理失败时提醒。")}</small></div>
         <button disabled={busy || !canChange} title={permission === 'granted' && desktop?.notifications ? uiText("点击停用桌面通知") : undefined}
-          onClick={() => void act('permission')}>{permission ? labels[permission] : uiText("读取中…")}</button></div>
+          onClick={() => void act('permission')}>{uiText(permission ? labels[permission] : '读取中…')}</button></div>
       <div className="settings-row"><div>{uiText("播放声音")}<small>{uiText("收到桌面通知时播放声音")}</small></div>
         <button type="button" role="switch" className="host-provider-switch" aria-label={uiText("播放声音")} aria-checked={sound}
           onClick={() => { saveNotificationSound(!sound); setSound(!sound); }}><span /></button></div>
       <div className="settings-row"><div>{uiText("测试通知")}<small>{uiText("使用当前设置发送测试通知")}</small></div>
         <button disabled={busy || permission !== 'granted'} onClick={() => void act('test')}>{uiText("发送")}</button></div>
     </div>
-    <p className={'settings-note ' + (error ? 'error' : 'muted')} role="status">{error || notice}</p>
+    <p className={'settings-note ' + (error ? 'error' : 'muted')} role="status">{uiText(error || notice)}</p>
   </>;
 }

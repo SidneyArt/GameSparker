@@ -169,7 +169,7 @@ export async function annotatedFile(input: VisualNoteInput) {
   drawBadges(ctx, input.marks);
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('无法生成批注截图。');
-  return annotationAttachment(blob, '画面批注');
+  return annotationAttachment(blob, uiText('画面批注'));
 }
 
 export async function annotationAttachment(png: Blob, filename: string) {

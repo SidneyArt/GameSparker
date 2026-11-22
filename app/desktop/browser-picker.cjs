@@ -1,5 +1,5 @@
 // Runs in an isolated Chromium world and is enabled only by the toolbar.
-function pickElement() {
+function pickElement(label, cancelLabel) {
   globalThis.gameSparkerCancelPick?.();
   return new Promise(resolve => {
     const control = new AbortController();
@@ -24,8 +24,8 @@ function pickElement() {
     hint.style.cssText = 'position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:5px 9px;border:1px solid #454b56;border-radius:7px;background:#20242c;color:#eaf0fb;box-shadow:0 3px 12px #0006;font:12px/17px system-ui,sans-serif;white-space:nowrap';
     const shortcut = document.createElement('span');
     shortcut.style.color = '#b4bfce';
-    shortcut.textContent = 'Esc 取消';
-    hint.append('选取网页元素', shortcut);
+    shortcut.textContent = cancelLabel;
+    hint.append(label, shortcut);
     overlay.append(outline, badge, hint);
     document.documentElement.append(root);
     const listen = { capture: true, signal: control.signal };

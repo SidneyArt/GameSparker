@@ -1,4 +1,5 @@
 import type { Project, ProjectHost } from '../shared/contracts.ts';
+import { uiText } from './language.ts';
 
 const registryKey = 'gamesparker-project-hosts';
 const recentHostsKey = 'gamesparker-project-ssh-hosts';
@@ -21,6 +22,10 @@ export interface ProjectHostEntry {
 }
 
 export interface ExecutionHost { name: string; sshAliases: string[] }
+
+export function projectHostName(entry: ProjectHostEntry) {
+  return entry.host?.kind === 'local' ? uiText('本机') : entry.name;
+}
 
 export function findProjectHost(hosts: readonly ProjectHostEntry[], id: string) {
   return hosts.find(entry => entry.id === id || entry.aliasIds?.includes(id));

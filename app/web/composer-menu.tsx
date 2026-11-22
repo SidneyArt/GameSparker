@@ -3,6 +3,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { Icon } from './workspace-chrome.tsx';
 import type { IconName } from './workspace-chrome.tsx';
 import { stepOption, useWheelSelect } from './wheel-select.ts';
+import { uiText } from './language.ts';
 
 export interface ComposerMenuItem {
   value: string;
@@ -40,7 +41,7 @@ export function ComposerMenu({ label, icon, logo, items = [], groups, value, dis
   const [open, setOpen] = useState(false);
   const rows = groups ? groups.flatMap(group => group.items) : items;
   const selected = rows.find(item => item.value === value);
-  const title = selected ? `${label}：${selected.label}` : label;
+  const title = selected ? uiText('{0}：{1}', label, selected.label) : label;
   useWheelSelect(trigger, popup, value !== undefined ? direction => {
     const enabled = rows.filter(item => !item.disabled).map(item => item.value);
     const next = stepOption(enabled, value, direction);
@@ -101,7 +102,7 @@ export function ComposerMenu({ label, icon, logo, items = [], groups, value, dis
         if (item.value !== value) onPick(item.value);
       }}>
       {item.logo ?? (item.icon && <Icon name={item.icon} />)}
-      <span className="composer-menu-copy"><span>{item.label}</span>{item.detail && <small>{item.detail}</small>}</span>
+      <span className="composer-menu-copy"><span>{item.label}</span>{item.detail && <small>{uiText(item.detail)}</small>}</span>
       {value === item.value && <Icon name="check" className="composer-menu-check" />}
     </button>);
   }
@@ -135,7 +136,7 @@ export function ComposerMenu({ label, icon, logo, items = [], groups, value, dis
       <div className="composer-menu-items" role="menu" aria-label={label} onKeyDown={handleKeys}>
         {groups ? groups.map(group => <div key={group.label} role="group" aria-label={group.label} className="composer-menu-group">
           <div className="composer-menu-group-heading">
-            {group.logo}<span className="composer-menu-copy"><span>{group.label}</span>{group.detail && <small>{group.detail}</small>}</span>
+            {group.logo}<span className="composer-menu-copy"><span>{group.label}</span>{group.detail && <small>{uiText(group.detail)}</small>}</span>
           </div>
           {renderItems(group.items)}
         </div>) : renderItems(items)}

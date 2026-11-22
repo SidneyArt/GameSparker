@@ -5,7 +5,7 @@ import type { Project, ProjectHost } from '../shared/contracts.ts';
 import { ContextMenu } from './asset-context-menu.tsx';
 import type { AssetMenuItem, MenuPosition } from './asset-context-menu.tsx';
 import type { HostCheck } from './host-management.tsx';
-import { findProjectHost, moveProject, orderProjects, projectHostId, visibleProjects } from './project-hosts.ts';
+import { findProjectHost, moveProject, orderProjects, projectHostId, projectHostName, visibleProjects } from './project-hosts.ts';
 import type { ProjectHostEntry, ProjectListPreferences } from './project-hosts.ts';
 import { ProjectIcon } from './project-icon.tsx';
 import { Icon } from './workspace-chrome.tsx';
@@ -173,12 +173,13 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
           </button>
           {hosts.map(item => {
             const check = hostChecks?.[item.id];
+            const name = projectHostName(item);
             return <label className="project-picker-choice" key={item.id}>
-              <input type="checkbox" checked={preferences.hostIds.includes(item.id)} aria-label={item.name}
+              <input type="checkbox" checked={preferences.hostIds.includes(item.id)} aria-label={name}
                 onChange={() => onPreferences({ ...preferences, hostIds: toggleId(preferences.hostIds, item.id) })} />
               {check && <span className="project-picker-check" data-state={check.state} role="img"
-                aria-label={hostCheckLabel[check.state]} title={[hostCheckLabel[check.state], check.detail].filter(Boolean).join(' · ')} />}
-              <span className="truncate" title={item.name}>{item.name}</span>
+                aria-label={uiText(hostCheckLabel[check.state])} title={[uiText(hostCheckLabel[check.state]), check.detail && uiText(check.detail)].filter(Boolean).join(' · ')} />}
+              <span className="truncate" title={name}>{name}</span>
               <small>{item.projectCount}</small>
             </label>;
           })}
@@ -193,7 +194,8 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
     </div>
     <div className="project-picker-results">
       {!matches.length ? <p className="project-picker-empty">{uiText("没有匹配的项目")}</p> : [...groups].map(([id, items]) => {
-        const hostName = known.get(id)?.name ?? '服务主机';
+        const host = known.get(id);
+        const hostName = host ? projectHostName(host) : uiText('服务主机');
         return <section className="project-picker-group" key={id} aria-label={hostName}>
           <h4 className="truncate" title={hostName}>{hostName}</h4>
           <ul>{items.map(openRow)}</ul>

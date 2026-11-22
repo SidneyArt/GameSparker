@@ -9,7 +9,7 @@ import type { ProjectHostEntry } from './project-hosts.ts';
 export function Connection({ name, status }: { name: string; status?: Capability }) {
   return <div className="connection-status">
     <i data-ready={status?.available} aria-hidden="true" />
-    <span><strong>{name}</strong><small>{status ? [status.model, status.detail].filter(Boolean).join(' · ') : uiText("正在检测配置")}</small></span>
+    <span><strong>{uiText(name)}</strong><small>{status ? [status.model, status.detail && uiText(status.detail)].filter(Boolean).join(' · ') : uiText("正在检测配置")}</small></span>
   </div>;
 }
 

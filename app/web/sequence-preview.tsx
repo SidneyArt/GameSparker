@@ -55,7 +55,7 @@ export function AsepritePreview({ version, backdrop, onBackdrop, close, annotati
     </header>
     <div className={`preview-canvas sequence-stage ${backdrop}`} data-annotation-viewport="image">
       <div className="model-viewport-actions"><AnnotationButton actions={annotationActions} disabled={loaded !== frame || !durations.length || !!error} capture={() => captureWholeImage(
-        displayed.current!.src, version.filename + ' · V' + version.ordinal + ' · 第 ' + (frame + 1) + '/' + durations.length + ' 帧')} /></div>
+        displayed.current!.src, version.filename + ' · V' + version.ordinal + ' · ' + uiText('第 {0} 帧', `${frame + 1}/${durations.length}`))} /></div>
       {error ? <p className="error" role="alert">{uiText(error)}</p> : <div className="sequence-frame" style={{
         '--frame-aspect': version.width / version.height, '--frame-count': 1, '--frame-index': 0,
       } as CSSProperties}><img ref={displayed} src={version.fileUrl.replace(/\/file$/, '/sprite-frames/' + frame)} alt={version.filename} draggable={false}

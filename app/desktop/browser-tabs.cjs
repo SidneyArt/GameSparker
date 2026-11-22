@@ -1,5 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { writeFile } = require('node:fs/promises');
+const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const { pickElement } = require('./browser-picker.cjs');
 const { controlPage } = require('./browser-control.cjs');
@@ -21,7 +22,7 @@ function browserUrl(value) {
   if (url && ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
 }
 
-function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset }) {
+function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset, uiText = text => text }) {
   const { BrowserWindow, ClipboardItem, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, session, shell } = electron;
   const appContents = window.webContents;
   const browserSession = session.fromPartition('persist:gamesparker-browser-' + workspaceKey);
@@ -162,7 +163,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
 
   function toggleDevTools(page) {
     if (page.devtools && !page.devtools.isDestroyed()) { page.devtools.close(); return; }
-    const tools = new BrowserWindow({ parent: window, width: 990, height: 680, show: false, title: 'GameSparker · 开发者工具',
+    const tools = new BrowserWindow({ parent: window, width: 990, height: 680, show: false, title: 'GameSparker · ' + uiText('开发者工具'),
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
     page.devtools = tools;
     tools.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -373,7 +374,9 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
       page.picking = true;
       try {
         page.contents.focus();
-        const selected = await page.contents.executeJavaScriptInIsolatedWorld(pickerWorld, [{ code: '(' + pickElement.toString() + ')()' }]);
+        const labels = [uiText('选取网页元素'), uiText('Esc 取消')];
+        const code = '(' + pickElement.toString() + ')(...' + JSON.stringify(labels) + ')';
+        const selected = await page.contents.executeJavaScriptInIsolatedWorld(pickerWorld, [{ code }]);
         if (!selected || !page.visible || page.picker !== epoch) return null;
         return await capture(page, selected);
       } finally { if (page.picker === epoch) page.picking = false; }
@@ -387,8 +390,8 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
         await clipboard.write([new ClipboardItem({ 'image/png': new Blob([image.toPNG()], { type: 'image/png' }) })]);
         return true;
       }
-      const output = await dialog.showSaveDialog(window, { title: '保存网页截图', defaultPath: app.getPath('downloads') + '/网页截图.png',
-        filters: [{ name: 'PNG 图片', extensions: ['png'] }] });
+      const output = await dialog.showSaveDialog(window, { title: uiText('保存网页截图'), defaultPath: path.join(app.getPath('downloads'), uiText('网页截图.png')),
+        filters: [{ name: uiText('PNG 图片'), extensions: ['png'] }] });
       if (output.canceled || !output.filePath) return false;
       await writeFile(output.filePath, image.toPNG());
       return true;

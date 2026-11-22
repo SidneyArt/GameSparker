@@ -10,6 +10,11 @@ const chooseProjectDirectory = (action, ...args) => navigator.userActivation.isA
 
 const workspacePage = window === window.top && ['http:', 'https:'].includes(window.location.protocol)
   && ['/', '/index.html'].includes(window.location.pathname);
+if (window === window.top && window.location.protocol === 'file:' && window.location.pathname.endsWith('/reconnecting.html')) {
+  window.addEventListener('DOMContentLoaded', () => {
+    document.documentElement.lang = new URLSearchParams(window.location.search).get('lang') === 'en' ? 'en' : 'zh-CN';
+  }, { once: true });
+}
 let fileDragPointer = null;
 let activeFileDrag;
 const preparedFileDrags = new Map();
@@ -145,6 +150,7 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     },
   },
   setTheme: theme => ipcRenderer.send('desktop:set-theme', theme),
+  setLanguage: language => ipcRenderer.send('desktop:set-language', language),
   fileShortcuts: {
     list: projectId => ipcRenderer.invoke('desktop:file-shortcut:list', projectId),
     choose: projectId => shortcutAction('choose', projectId),

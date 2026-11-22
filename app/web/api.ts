@@ -1,4 +1,5 @@
 import { desktop } from './desktop.ts';
+import { uiText } from './language.ts';
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const localSettings = '/hosts/local/agent-settings/';
@@ -13,7 +14,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
   const response = await fetch('/api' + path, init);
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error ?? `请求失败（${response.status}）`, { cause: response.status });
+  if (!response.ok) throw new Error(data.error ?? uiText('请求失败（{0}）', response.status), { cause: response.status });
   return data as T;
 }
 
@@ -30,7 +31,7 @@ export function operationId() {
 }
 
 export function describeError(error: unknown) {
-  return error instanceof Error ? error.message : '暂时无法完成。';
+  return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : '暂时无法完成。';
 }
 
 export function fileSize(bytes: number) {

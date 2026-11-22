@@ -84,14 +84,14 @@
 .pixel-art-wipe-caption > span { display: flex; align-items: center; gap: 6px; }
 .pixel-art-view { position: relative; min-height: 0; padding: 10px; }
 .pixel-art-view :is(img, canvas) { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
-.pixel-art-wipe-stage { display: grid; place-items: center; container-type: size; }
-.pixel-art-wipe-frame {
+.pixel-art-wipe-stage, .pixel-art-fit-stage { display: grid; place-items: center; container-type: size; }
+.pixel-art-wipe-frame, .pixel-art-fit-frame {
   position: relative;
   width: min(100cqw, calc(100cqh * var(--pixel-art-aspect)));
   aspect-ratio: var(--pixel-art-aspect);
 }
 .pixel-art-wipe-frame > :is(.pixel-art-wipe-source, .pixel-art-wipe-result) { position: absolute; inset: 0; }
-.pixel-art-wipe-frame :is(img, canvas) { object-fit: fill; }
+:is(.pixel-art-wipe-frame, .pixel-art-fit-frame) :is(img, canvas) { object-fit: fill; }
 .pixel-art-wipe-source { clip-path: inset(0 calc(100% - var(--pixel-art-split)) 0 0); }
 .pixel-art-wipe-result { clip-path: inset(0 0 0 var(--pixel-art-split)); }
 .workspace .pixel-art-divider-range {

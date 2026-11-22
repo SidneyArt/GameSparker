@@ -58,7 +58,7 @@ export function ModelPassPicker({ options, selected, change }: {
         press.current = { id: event.pointerId, key, x: event.clientX, y: event.clientY };
         (event.target as Element).setPointerCapture(event.pointerId);
       }}>
-      <button className="model-pass-grip" type="button" aria-label={uiText("调整") + passes[key] + uiText("顺序")}
+      <button className="model-pass-grip" type="button" aria-label={uiText('调整{0}顺序', uiText(passes[key]))}
         title={uiText("拖动排序，也可使用方向键")} onKeyDown={event => {
           const offset = keyOffsets[event.key];
           if (!offset) return;
@@ -67,10 +67,10 @@ export function ModelPassPicker({ options, selected, change }: {
           if (target) move(key, target.key);
         }} />
       <label className="model-check">
-        <input type="checkbox" aria-label={passes[key]} checked={enabled}
+        <input type="checkbox" aria-label={uiText(passes[key])} checked={enabled}
           disabled={enabled ? selected.length <= 2 : selected.length >= 5}
           onChange={event => change(options.map(option => option.key === key ? { key, enabled: event.target.checked } : option))} />
-        {passes[key]}{enabled && <small aria-hidden="true">{selected.indexOf(key) + 1}</small>}
+        {uiText(passes[key])}{enabled && <small aria-hidden="true">{selected.indexOf(key) + 1}</small>}
       </label>
     </div>)}
   </div>;

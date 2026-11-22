@@ -376,7 +376,7 @@ function TimedMediaPreview({ version, versioned, video, saveTrim, annotationActi
           ctx.fillStyle = '#e6ebf2';
           ctx.fillRect(x + complete * width, middle - 97, 1, 194);
         }
-        return frozen(canvas, version.filename + ' · V' + version.ordinal + ' · ' + media.currentTime.toFixed(3) + ' 秒');
+        return frozen(canvas, version.filename + ' · V' + version.ordinal + ' · ' + uiText('{0} 秒', media.currentTime.toFixed(3)));
       }} /></div>}
       {video ? <video {...mediaProps} poster={version.thumbnailUrl} playsInline aria-label={version.filename} />
         : <div className="audio-stage">

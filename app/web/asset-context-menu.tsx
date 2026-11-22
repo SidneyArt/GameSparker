@@ -34,7 +34,7 @@ export function AssetContextMenu({ request, items, onClose }: {
   request: AssetMenuRequest; items: AssetMenuItem[]; onClose(): void;
 }) {
   const { target } = request;
-  const name = 'asset' in target ? target.asset.name : target.folder.split('/').at(-1) || '根目录';
+  const name = 'asset' in target ? target.asset.name : target.folder.split('/').at(-1) || uiText('根目录');
   return <ContextMenu name={name} className="asset-context-menu" request={request} items={items} onClose={onClose} />;
 }
 
