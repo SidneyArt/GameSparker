@@ -31,12 +31,8 @@
 .workspace .browser-address button { height: 27px; min-height: 27px; margin-inline-end: 2px; }
 .html-browser-tools .tool-menu { width: min(232px, calc(100vw - 16px)); }
 .html-browser-tools .tool-menu small { margin-inline-start: auto; flex: none; }
-.browser-device-actions { display: flex; gap: 4px; margin-block-end: 2px; }
-.workspace .browser-device-fit {
-  display: flex; flex: 1; align-items: center; gap: 7px; min-height: 30px; padding: 4px 7px; background: transparent;
-}
-.workspace .browser-device-fit:hover { background: var(--raised); }
-.workspace .browser-device-fit[aria-pressed='true'] { color: var(--blue); background: var(--active); }
+.html-browser-tools .tool-menu > .browser-device-fit { margin-block-end: 2px; }
+.html-browser-tools .tool-menu > .browser-device-fit[aria-pressed='true'] { color: var(--blue); background: var(--active); }
 .html-browser-tools .tool-menu:popover-open:has(> .browser-device-presets) {
   display: flex; flex-direction: column; max-height: min(420px, calc(100dvh - 16px));
 }

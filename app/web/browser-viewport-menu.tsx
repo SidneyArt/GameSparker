@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { defaultDeviceNames, deviceGroups, rotatedViewport, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
+import { defaultDeviceNames, deviceGroups, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
 import type { BrowserSize } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 
@@ -64,7 +64,7 @@ function BrowserViewportOptions({ current, onChange }: { current?: BrowserViewpo
     savePreferences(next);
   }
 
-  function selectCustom(swap = false) {
+  function selectCustom() {
     const width = widthInput.current?.valueAsNumber;
     const height = heightInput.current?.valueAsNumber;
     if (!validDimension(width) || !validDimension(height)) {
@@ -72,21 +72,11 @@ function BrowserViewportOptions({ current, onChange }: { current?: BrowserViewpo
       (validDimension(width) ? heightInput : widthInput).current?.focus();
       return;
     }
-    const viewport: BrowserViewport = { name: '自定义尺寸', size: { width, height }, custom: true };
-    onChange(swap ? rotatedViewport(viewport) : viewport);
-  }
-
-  function rotate() {
-    const dimensionsEdited = widthInput.current?.valueAsNumber !== initialSize.width || heightInput.current?.valueAsNumber !== initialSize.height;
-    if (current && !current.custom && !dimensionsEdited) onChange(rotatedViewport(current));
-    else selectCustom(true);
+    onChange({ name: '自定义尺寸', size: { width, height }, custom: true });
   }
 
   return <>
-    <div className="browser-device-actions">
-      <button type="button" className="browser-device-fit" aria-pressed={!current} onClick={() => onChange()}><Icon name="fullscreen" />自适应</button>
-      <button type="button" className="plain-icon" aria-label="交换宽高" title="交换宽高" onClick={rotate}><Icon name="rotateViewport" /></button>
-    </div>
+    <button type="button" className="browser-device-fit" aria-pressed={!current} onClick={() => onChange()}><Icon name="fullscreen" />自适应</button>
     <form className="browser-custom-size" noValidate onInput={() => setInvalid(false)} onSubmit={event => { event.preventDefault(); selectCustom(); }}>
       <button type="submit" className="browser-custom-select" aria-pressed={Boolean(current?.custom)}><Icon name="ruler" /><span className="truncate">自定义尺寸</span></button>
       <div className="browser-custom-fields">
