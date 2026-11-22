@@ -59,6 +59,7 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
   },
   browser: {
     supportsDisplayCutout: true,
+    supportsRoundedPhoneScreen: true,
     navigate: (id, target, agent) => browser('navigate', id, target, agent),
     reloadDocument: (id, currentPreviewUrl, document) => browser('reloadDocument', id, currentPreviewUrl, document),
     control: (id, command) => browser('control', id, command),

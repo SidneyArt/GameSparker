@@ -1,4 +1,5 @@
 import type { BrowserDisplayCutout, BrowserSize } from '../shared/browser-control.ts';
+import { displayCutoutGeometry, phoneHardware } from './browser-phone-hardware.ts';
 
 interface PhoneFrameProfile {
   cutout: BrowserDisplayCutout['shape'] | 'none';
@@ -25,16 +26,29 @@ const uninterruptedDisplay: PhoneFrameProfile = { cutout: 'none' };
 const cornerPunchHole: PhoneFrameProfile = { cutout: 'punch-hole', position: .95 };
 const tripleHole: PhoneFrameProfile = { cutout: 'triple-hole' };
 
-export function phoneFrameLayout({ size: { width, height }, phone, custom, rotated }: BrowserViewport) {
+export function phoneFrameLayout({ name, size: { width, height }, phone, custom, rotated }: BrowserViewport) {
   if (!phone) return;
   // Some foldables start out wide, with their camera still on the top edge.
   const cameraOnLeft = custom ? width > height : rotated === true;
-  const bezel = Math.min(16, Math.max(8, Math.min(width, height) * .026));
+  const referenceWidth = cameraOnLeft ? height : width;
+  const hardware = phoneHardware(name, phone.cutout);
+  const side = hardware.bezel * referenceWidth;
+  const top = (hardware.top ?? hardware.bezel) * referenceWidth;
+  const chin = (hardware.chin ?? hardware.bezel) * referenceWidth;
+  const insets = cameraOnLeft ? [side, chin, side, top] : [top, side, chin, side];
+  const [north, east, south, west] = insets;
   const cutout: BrowserDisplayCutout | undefined = phone.cutout === 'none' ? undefined : {
     shape: phone.cutout, edge: cameraOnLeft ? 'left' : 'top', position: phone.position ?? .5,
+    geometry: displayCutoutGeometry(hardware, phone.cutout, referenceWidth),
   };
+  const buttons = hardware.buttons?.map(button => ({
+    ...button, edge: cameraOnLeft ? button.edge === 'left' ? 'bottom' : 'top' : button.edge,
+  }));
   return {
-    bezel, cutout, size: { width: width + 2 * bezel, height: height + 2 * bezel },
+    insets, cutout, buttons, finish: hardware.finish,
+    screenRadius: hardware.screenRadius * referenceWidth, bodyRadius: hardware.bodyRadius * referenceWidth,
+    rim: hardware.rim * referenceWidth,
+    size: { width: width + east + west, height: height + north + south },
   };
 }
 
