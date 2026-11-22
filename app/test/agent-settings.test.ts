@@ -101,19 +101,23 @@ test('custom Pi credentials travel literally and reasoning effort reaches the se
   assert.notEqual(JSON.parse(fork.split('\n')[0]).id, JSON.parse(first.transcript.split('\n')[0]).id);
 });
 
-test('Codex exposes native model options and sends the selected effort and speed to the turn', async t => {
+test('Codex keeps native user messages, context and model preferences on the same thread', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'gamesparker-codex-wire-'));
   const runtime = new CodexRuntime(readConfig({ ...testConfig, GAMESPARKER_CODEX_BIN: process.execPath }), directory);
   t.after(async () => { runtime.close(); await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
   await writeFile(join(directory, 'app-server'), `
     const { createInterface } = require('node:readline');
-    const { writeFileSync } = require('node:fs');
+    const { existsSync, readFileSync, writeFileSync } = require('node:fs');
     const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
     let quotaReads = 0;
     createInterface({ input: process.stdin }).on('line', line => {
       const { id, method, params } = JSON.parse(line);
       if (!id) return;
       let result = {};
+      if (method === 'initialize') {
+        const version = existsSync('codex-version') ? readFileSync('codex-version', 'utf8') : '0.169.0';
+        result = { userAgent: 'gamesparker/' + version + ' (test)' };
+      }
       if (method === 'account/read') result = { account: { type: 'chatgpt', email: null } };
       if (method === 'account/rateLimits/read') {
         const short = { usedPercent: 12, windowDurationMins: 300, resetsAt: null };
@@ -126,6 +130,10 @@ test('Codex exposes native model options and sends the selected effort and speed
         supportedReasoningEfforts: [{ reasoningEffort: 'medium' }, { reasoningEffort: 'high' }],
         serviceTiers: [{ id: 'priority', name: 'Fast' }], defaultServiceTier: 'priority' }] };
       if (method === 'thread/start') result = { thread: { id: 'thread' }, sandbox: { type: 'readOnly' }, model: 'fixture' };
+      if (method === 'thread/resume') {
+        writeFileSync('resume.json', JSON.stringify(params));
+        result = { thread: { id: params.threadId }, sandbox: { type: 'readOnly' }, model: 'fixture' };
+      }
       if (method === 'thread/fork') {
         writeFileSync('fork.json', JSON.stringify(params));
         result = { thread: { id: 'branch' }, sandbox: { type: 'readOnly' }, model: 'fixture' };
@@ -156,16 +164,33 @@ test('Codex exposes native model options and sends the selected effort and speed
   const { models: [model] } = await runtime.probe();
   assert.equal(model.serviceTiers?.[0].id, 'priority');
   assert.equal(model.defaultServiceTier, 'priority');
-  const run = await runtime.run({ directory, stage: new AgentStage(directory, []), model: 'fixture',
-    preferences: { effort: 'high', serviceTier: 'priority' }, text: 'test', resumeText: 'test', instructions: '',
+  const run = await runtime.run({ directory, stage: { async images() { return [{ mimeType: 'image/png', data: 'AA==' }]; } }, model: 'fixture',
+    preferences: { effort: 'high', serviceTier: 'priority' }, text: 'legacy input', resumeText: 'legacy resume', instructions: '',
+    userText: 'new question', context: 'history for a new thread', resumeContext: 'extra context for a resumed thread',
     tools: [], signal: AbortSignal.timeout(8000), sink: { text() {}, tool() {} }, async rememberThread() {} });
   assert.equal(run.model, 'fixture');
   const wire = JSON.parse(await readFile(join(directory, 'turn.json'), 'utf8'));
   assert.equal(wire.effort, 'high');
   assert.equal(wire.serviceTierForTurn, 'priority');
+  assert.deepEqual(wire.input, [{ type: 'text', text: 'new question', text_elements: [] }, { type: 'image', url: 'data:image/png;base64,AA==' }]);
+  assert.deepEqual(wire.additionalContext, { gamesparker: { kind: 'untrusted', value: 'history for a new thread' } });
   assert.deepEqual(run.metrics?.tokens, { uncachedInput: 30, cachedInput: 30, output: 15 });
   assert.deepEqual(run.metrics?.context, { used: 75, limit: 1000, output: 15 });
   assert.deepEqual(run.checkpoint, { threadId: 'thread', turnId: 'turn' });
+  const continuation = {
+    directory, stage: new AgentStage(directory, []), model: 'fixture', threadId: run.checkpoint.threadId,
+    text: 'fallback history', resumeText: 'legacy resume', userText: 'next question', context: 'history for a new thread',
+    instructions: '', tools: [], signal: AbortSignal.timeout(8000), sink: { text() {}, tool() {} }, async rememberThread() {},
+  };
+  for (const resumeContext of [undefined, 'reference notes for this turn']) {
+    const continued = await runtime.run({ ...continuation, resumeContext });
+    assert.equal(continued.checkpoint.threadId, run.checkpoint.threadId);
+    assert.equal(JSON.parse(await readFile(join(directory, 'resume.json'), 'utf8')).threadId, run.checkpoint.threadId);
+    const turn = JSON.parse(await readFile(join(directory, 'turn.json'), 'utf8'));
+    assert.deepEqual(turn.input, [{ type: 'text', text: 'next question', text_elements: [] }]);
+    assert.deepEqual(turn.additionalContext,
+      resumeContext ? { gamesparker: { kind: 'untrusted', value: resumeContext } } : undefined);
+  }
   const branch = await runtime.run({ directory, stage: new AgentStage(directory, []), model: 'fixture',
     fork: { threadId: 'source', turnId: 'source-turn' }, text: 'fallback history', resumeText: 'resume', instructions: '',
     tools: [], signal: AbortSignal.timeout(8000), sink: { text() {}, tool() {} }, async rememberThread() {} });
@@ -178,4 +203,10 @@ test('Codex exposes native model options and sends the selected effort and speed
     tools: [], signal: AbortSignal.timeout(8000), sink: { text() {}, tool() {} }, async rememberThread() {} });
   assert.equal(fallback.checkpoint.threadId, 'thread');
   assert.equal(JSON.parse(await readFile(join(directory, 'turn.json'), 'utf8')).input[0].text, 'fallback history');
+  await writeFile(join(directory, 'codex-version'), '0.134.0');
+  runtime.close();
+  assert.equal((await runtime.run(continuation)).checkpoint.threadId, run.checkpoint.threadId);
+  const legacy = JSON.parse(await readFile(join(directory, 'turn.json'), 'utf8'));
+  assert.equal(legacy.input[0].text, 'legacy resume');
+  assert.equal(legacy.additionalContext, undefined);
 });

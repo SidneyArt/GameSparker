@@ -38,6 +38,7 @@ const turnRequest = z.object({
   images: z.array(z.object({ mimeType: z.string().refine(value => imageMimes.includes(value)),
     data: z.string().max(encodedImageLimit).regex(/^[a-z0-9+/]+={0,2}$/i).refine(value => value.length % 4 === 0) })).max(maxAgentReferences),
   tools: z.array(toolDescriptor).max(40), instructions: text, text, resumeText: text,
+  userText: text.optional(), context: text.optional(), resumeContext: text.optional(),
   requestedModel: z.string().max(240).nullish(), builtinModel: z.string().min(1).max(160).nullish(), preferences: preferences.nullish(), threadId: codexId.nullish(),
   builtinLevel: z.enum(reasoningLevels).nullish(),
   acpSessionId: z.string().min(1).max(512).nullish(),
@@ -172,6 +173,7 @@ async function serve() {
           permissionMode: params.permissionMode, projectDirectory: params.projectDirectory,
           model: params.requestedModel ?? null, preferences: params.preferences, threadId: params.threadId, fork: params.fork ?? undefined,
           instructions: params.instructions, text: params.text, resumeText: params.resumeText,
+          userText: params.userText, context: params.context, resumeContext: params.resumeContext,
           async rememberThread(value) { send({ requestId: id, event: 'thread', value }); } });
         return { model: result.model, metrics: result.metrics, checkpoint: { ...result.checkpoint, runtime: 'codex' },
           image: result.image && { ...result.image, bytes: result.image.bytes.toString('base64') } };

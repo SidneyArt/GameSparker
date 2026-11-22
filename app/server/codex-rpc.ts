@@ -107,12 +107,19 @@ export class StdioRpc {
 }
 
 export class CodexRpc extends StdioRpc {
+  supportsTurnContext = false;
+
   constructor(config: Config, cwd: string) {
     super(config.codexBin, ['app-server', '--listen', 'stdio://'], cwd, codexEnvironment(), 'Codex App Server');
   }
 
   async initialize(name: string) {
-    await this.request('initialize', { clientInfo: { name, version: '1.0.0' }, capabilities: { experimentalApi: true } });
+    const { userAgent } = await this.request<{ userAgent?: string }>('initialize', {
+      clientInfo: { name, version: '1.0.0' }, capabilities: { experimentalApi: true },
+    });
+    // App Server first exposed turn/start.additionalContext in Codex 0.135.
+    const version = userAgent?.match(/^[^\s/]+\/(\d+)\.(\d+)\.\d+/);
+    this.supportsTurnContext = Boolean(version && (Number(version[1]) > 0 || Number(version[2]) >= 135));
     this.send({ method: 'initialized', params: {} });
   }
 }

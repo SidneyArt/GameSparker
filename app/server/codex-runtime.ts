@@ -211,6 +211,7 @@ export class CodexRuntime {
     projectDirectory?: string; permissionMode?: AgentPermissionMode;
     fork?: CodexCheckpoint;
     text: string; resumeText: string; instructions: string; tools: Tools; signal: AbortSignal; sink: TurnSink;
+    userText?: string; context?: string; resumeContext?: string;
     rememberThread(id: string): Promise<void> }) {
     const { directory, text, resumeText, instructions, model, tools, signal, sink, permissionMode } = options;
     if (this.device || this.starting) throw new AppError(409, '请先完成或取消 Codex 绑定。');
@@ -272,8 +273,10 @@ export class CodexRuntime {
       }
       const threadId = opened.thread.id;
       await options.rememberThread(threadId);
+      const userText = rpc.supportsTurnContext ? options.userText : undefined;
+      const turnContext = resumed ? options.resumeContext : options.context;
       const input: Array<Record<string, unknown>> = [{
-        type: 'text', text: resumed ? resumeText : text, text_elements: [],
+        type: 'text', text: userText ?? (resumed ? resumeText : text), text_elements: [],
       }];
       for (const image of await options.stage.images()) input.push({ type: 'image', url: `data:${image.mimeType};base64,${image.data}` });
       const finished = Promise.withResolvers<Turn>();
@@ -366,6 +369,7 @@ export class CodexRuntime {
       try {
         measurements.beginStep();
         const started = await rpc.request<{ turn: Turn }>('turn/start', { threadId, input, ...(model ? { model } : {}), effort,
+          ...(userText !== undefined && turnContext ? { additionalContext: { gamesparker: { kind: 'untrusted', value: turnContext } } } : {}),
           ...(policy ? { ...workspace, approvalPolicy, approvalsReviewer, sandboxPolicy } : {}),
           serviceTierForTurn: preferences?.serviceTier ?? undefined },
           AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
