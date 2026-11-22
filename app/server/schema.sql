@@ -250,6 +250,14 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS supersedes_run_id uuid REFERENCE
 CREATE INDEX IF NOT EXISTS agent_runs_by_conversation ON agent_runs(conversation_id, created_at, id);
 CREATE UNIQUE INDEX IF NOT EXISTS agent_runs_supersedes ON agent_runs(supersedes_run_id) WHERE supersedes_run_id IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS agent_outputs (
+  id uuid PRIMARY KEY,
+  run_id uuid NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+  position integer NOT NULL CHECK (position > 0),
+  data jsonb NOT NULL CHECK (data->>'kind' IN ('image','model','game','file')),
+  UNIQUE (run_id, position)
+);
+
 DO $$
 DECLARE
   relation text;
@@ -313,7 +321,7 @@ CREATE TABLE IF NOT EXISTS visual_notes (
   id uuid PRIMARY KEY,
   project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   run_id uuid REFERENCES agent_runs(id) ON DELETE CASCADE,
-  kind text CHECK (kind IN ('image','model','game')),
+  kind text CHECK (kind IN ('image','model','game','file')),
   author text NOT NULL,
   text text NOT NULL,
   source text NOT NULL,
@@ -325,5 +333,15 @@ CREATE TABLE IF NOT EXISTS visual_notes (
 );
 CREATE INDEX IF NOT EXISTS visual_notes_by_run ON visual_notes(run_id,kind);
 CREATE INDEX IF NOT EXISTS visual_notes_by_project ON visual_notes(project_id);
+ALTER TABLE visual_notes ADD COLUMN IF NOT EXISTS output_id uuid;
+CREATE INDEX IF NOT EXISTS visual_notes_by_output ON visual_notes(output_id) WHERE output_id IS NOT NULL;
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='visual_notes'::regclass AND conname='visual_notes_kind_check'
+      AND strpos(pg_get_constraintdef(oid), '''file''')=0) THEN
+    ALTER TABLE visual_notes DROP CONSTRAINT visual_notes_kind_check,
+      ADD CONSTRAINT visual_notes_kind_check CHECK (kind IN ('image','model','game','file'));
+  END IF;
+END $$;
 ALTER TABLE comments ADD COLUMN IF NOT EXISTS visual_note_id uuid REFERENCES visual_notes(id) ON DELETE SET NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS version_visual_note ON comments(version_id,visual_note_id);

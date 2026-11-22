@@ -9,7 +9,7 @@ function assetPath(asset: Asset) {
   return [asset.folder, asset.latest.filename].filter(Boolean).join('/');
 }
 
-export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBridge, 'supportsWhiteboards' | 'supportsModelOverwrite' | 'localCatalog' | 'readLocal' | 'saveLocal' | 'saveLocalModel' | 'saveLocalModelFile' | 'createLocalFolder' | 'changeLocalEntry'>) {
+export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBridge, 'supportsWhiteboards' | 'supportsModelOverwrite' | 'supportsModelOutputs' | 'localCatalog' | 'readLocal' | 'saveLocal' | 'saveLocalModel' | 'saveLocalModelFile' | 'createLocalFolder' | 'changeLocalEntry'>) {
   const prefix = '/projects/' + id;
   const load = () => api<Gallery>(prefix + '/gallery', { cache: 'no-store' });
   const modelKey = 'gamesparker-pending-blender:' + id;
@@ -23,10 +23,15 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
     return result;
   }
   const modelWriter = (intent: BlenderSaveIntent) => intent.format ? bridge?.saveLocalModelFile : bridge?.saveLocalModel;
-  async function confirmModel(intent: BlenderSaveIntent, recover: boolean) {
+  function requireModelWriter(intent: BlenderSaveIntent) {
+    if (intent.outputId && !bridge?.supportsModelOutputs) throw new Error('请更新桌面客户端后再保存此建模候选。');
     if (intent.overwrite && !bridge?.supportsModelOverwrite) throw new Error('请更新桌面客户端后再覆盖 Blender 模型。');
     const save = modelWriter(intent);
     if (!save) throw new Error('请更新桌面客户端后再保存 Blender 模型。');
+    return save;
+  }
+  async function confirmModel(intent: BlenderSaveIntent, recover: boolean) {
+    const save = requireModelWriter(intent);
     const result = await save(id, intent, recover);
     localStorage.removeItem(modelKey);
     if ('rejected' in result) throw new Error(result.rejected);
@@ -175,14 +180,13 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
   }
   function saveModel(intent: BlenderSaveIntent) {
     return enqueue(async () => {
-      if (!modelWriter(intent)) throw new Error('请更新桌面客户端后再保存 Blender 模型。');
-      if (intent.overwrite && !bridge?.supportsModelOverwrite) throw new Error('请更新桌面客户端后再覆盖 Blender 模型。');
+      requireModelWriter(intent);
       const pending = localStorage.getItem(modelKey);
       if (pending) {
         const previous: BlenderSaveIntent = JSON.parse(pending);
         const result = await confirmModel(previous, true);
         const sameFormat = previous.format === intent.format || (!previous.format && intent.format !== 'fbx');
-        if (previous.runId === intent.runId && sameFormat) {
+        if (previous.runId === intent.runId && previous.outputId === intent.outputId && sameFormat) {
           if (previous.folder !== intent.folder || previous.basename !== intent.basename) throw new Error('此候选已保存为 ' + previous.basename + '。');
           return result;
         }

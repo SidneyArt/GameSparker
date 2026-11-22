@@ -193,6 +193,10 @@
 }
 .agent-candidate-heading { display: flex; padding: 7px 9px; align-items: center; gap: 5px; color: var(--text); font-size: 12px; }
 .agent-candidate-heading a { font-size: 11px; text-decoration: none; }
+.agent-resource-stage { position: relative; display: flex; min-width: 0; height: min(58dvh, 540px); }
+.agent-resource-stage > * { flex: 1; min-width: 0; }
+.agent-resource-dialog .agent-image-content > header { position: relative; }
+.agent-candidate-heading strong { min-width: 0; }
 .agent-conversation .candidate-preview { border-radius: 0; }
 .agent-conversation .candidate-preview img { border-radius: 0; height: clamp(128px, 48cqi, 208px); }
 .agent-candidate-info, .agent-candidate-actions { padding: 7px 9px; }

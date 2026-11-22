@@ -7,7 +7,7 @@ import { AppError } from './config.ts';
 
 export type AgentHostMethod = 'settings' | 'describe' | 'turn' | 'model' | 'blender' | 'blenderList' | 'writeAsset';
 type TransportEvent = 'text' | 'tool' | 'thread';
-type TransportCall = 'tool' | 'validation' | 'candidate' | 'approval';
+type TransportCall = 'tool' | 'validation' | 'candidate' | 'approval' | 'image';
 type Launch = (args: string[]) => ChildProcessWithoutNullStreams;
 
 export interface AgentHostRequestOptions {
@@ -221,7 +221,7 @@ export class AgentHostConnection {
     const request = this.pending.get(id);
     if (typeof message.callId === 'string') {
       const { call, name, value, callId } = message;
-      if (!callId || callId.length > 128 || (call !== 'tool' && call !== 'validation' && call !== 'candidate' && call !== 'approval')
+      if (!callId || callId.length > 128 || (call !== 'tool' && call !== 'validation' && call !== 'candidate' && call !== 'approval' && call !== 'image')
         || (name !== undefined && (typeof name !== 'string' || name.length > 128))) throw protocolError();
       if (!request) {
         this.send({ callId, error: { status: 410, message: '此 Agent 请求已结束。' } });

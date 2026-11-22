@@ -110,8 +110,9 @@ function localProjectLibrary(directories, origin, load, exportFbx, modelBackupDi
     });
   }
   async function saveModel(id, intent, recover = false, single = false) {
-    const { runId, folder, basename, sha256, blendSha256, format, overwrite } = intent ?? {};
+    const { runId, outputId, folder, basename, sha256, blendSha256, format, overwrite } = intent ?? {};
     if (!uuid.test(id) || !uuid.test(runId) || typeof folder !== 'string' || typeof basename !== 'string'
+      || (outputId !== undefined && !uuid.test(outputId))
       || invalidPathPart(basename) || basename.length > (overwrite ? 230 : 120) || !digest.test(sha256) || !digest.test(blendSha256)
       || (single ? !['glb', 'blend', 'fbx'].includes(format) : format !== undefined)
       || (overwrite !== undefined && (!single || !modelBackupDirectory || !overwrite || !uuid.test(overwrite.assetId)
@@ -121,9 +122,10 @@ function localProjectLibrary(directories, origin, load, exportFbx, modelBackupDi
     }
     return directories.folders.withManagedLink(id, async () => {
       const directory = await root(id);
-      const url = origin + '/api/projects/' + id + '/runs/' + runId + '/blender-model/';
+      const url = action => origin + '/api/projects/' + id + '/runs/' + runId + '/blender-model/' + action +
+        (outputId ? '?output=' + encodeURIComponent(outputId) : '');
       const staged = [], created = [];
-      const post = (action, body) => load(url + action, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify(body) });
+      const post = (action, body) => load(url(action), { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify(body) });
       async function prepareFbx() {
         async function prepare(body) {
           const response = await post('prepare-fbx', body);
@@ -134,7 +136,7 @@ function localProjectLibrary(directories, origin, load, exportFbx, modelBackupDi
         let prepared = await prepare({});
         if (!prepared) {
           if (!exportFbx) throw new Error('此客户端无法导出 FBX。');
-          const original = await responseBytes(await load(url + 'blend'));
+          const original = await responseBytes(await load(url('blend')));
           if (hash(original) !== blendSha256) throw new Error('Blender 原工程内容校验失败。');
           const data = await exportFbx(original);
           if (typeof data !== 'string' || !data.length || data.length > Math.ceil(maxBytes / 3) * 4) throw new Error('Blender 未返回有效的 FBX 文件。');
@@ -144,7 +146,7 @@ function localProjectLibrary(directories, origin, load, exportFbx, modelBackupDi
         return prepared.sha256;
       }
       async function fetchCandidate(extension, expected) {
-        const bytes = await responseBytes(await load(url + extension));
+        const bytes = await responseBytes(await load(url(extension)));
         if (hash(bytes) !== expected) throw new Error('建模候选内容校验失败。');
         return bytes;
       }
@@ -166,7 +168,8 @@ function localProjectLibrary(directories, origin, load, exportFbx, modelBackupDi
       }
       async function overwriteModel() {
         const relative = [folder, overwrite.filename].filter(Boolean).join('/');
-        const backupKey = hash(JSON.stringify([id, runId, directory, relative, overwrite.assetId, overwrite.versionId, overwrite.sha256, sha256, blendSha256]));
+        const backupKey = hash(JSON.stringify([id, runId, directory, relative, overwrite.assetId, overwrite.versionId, overwrite.sha256, sha256, blendSha256,
+          ...(outputId ? [outputId] : [])]));
         const backup = path.join(modelBackupDirectory, backupKey);
         const clearBackup = () => unlink(backup).catch(() => {});
         let original, checksum;

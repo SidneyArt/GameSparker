@@ -11,11 +11,11 @@ import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type pg from 'pg';
-import { isAcpRunner, isBuiltinRunner, maxAgentReferenceBytes, maxAgentReferences, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
-import type { AcpRunner, AgentPermissionMode, HtmlGame, ReasoningLevel } from '../shared/contracts.ts';
+import { isAcpRunner, isBuiltinRunner, maxAgentReferenceBytes, maxAgentReferences, outputQuery, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
+import type { AcpRunner, AgentPermissionMode, ReasoningLevel } from '../shared/contracts.ts';
 import { modelLevels } from '../shared/builtin-models.ts';
 import type { AgentRun, AgentTurnMetrics, Candidate, CandidateReference, CodexPreferences, Conversation, ConversationQuote, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
-import { imageMimes, mediaKind } from '../shared/media.ts';
+import { formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
 import { prepareAttachments, readRunAttachment } from './agent-attachments.ts';
 import type { AttachmentInput } from './agent-attachments.ts';
 import { AgentBrowsers } from './agent-browser.ts';
@@ -37,10 +37,12 @@ import type { RemoteAgentDescription, RemoteRunProfile } from './agent-host.ts';
 import { RemoteAgentTransport } from './remote-agent-transport.ts';
 import { CodexRuntime } from './codex-runtime.ts';
 import { AcpRuntime } from './acp-runtime.ts';
-import type { CodexCheckpoint } from './codex-runtime.ts';
+import type { CodexCheckpoint, CodexTurnImage } from './codex-runtime.ts';
 import { decodeImageBytes } from './codex-image.ts';
 import { workspaceTools } from './agent-tools.ts';
-import { recordConversationImage, runCodexChatImage, runImageTask, runLocalChatImage } from './image-task.ts';
+import { recordConversationImage, recordImageOutput, runCodexChatImage, runImageTask, runLocalChatImage } from './image-task.ts';
+import { appendOutputs, findOutput, outputDirectory, outputFields, outputFor, readOutputFile, selectOutput, updateOutputField } from './agent-outputs.ts';
+import type { CandidateKind } from '../shared/visual-annotations.ts';
 import { forkPiTranscript, runPi } from './pi.ts';
 import { chargeTrialModel, reserveTrialRun, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
 import type { ModelCallKind } from './trial-budget.ts';
@@ -51,7 +53,8 @@ const conversationFields = `id,title,runner,builtin_model AS "builtinModel",buil
   permission_mode AS "permissionMode",draft,archived,updated_at AS "updatedAt"`;
 const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.references_snapshot AS references,r.markdown_quote AS "markdownQuote",
   r.conversation_quotes AS "conversationQuotes",r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,r.builtin_model AS "builtinModel",r.builtin_level AS "builtinLevel",
-  r.permission_mode AS "permissionMode",r.answer,r.tools,r.candidate,r.html_game AS "htmlGame",r.blender_model AS "blenderModel",r.error,r.metrics,r.created_at AS "createdAt",r.updated_at AS "updatedAt"`;
+  r.permission_mode AS "permissionMode",r.answer,r.tools,r.candidate,r.html_game AS "htmlGame",r.blender_model AS "blenderModel",
+  r.error,r.metrics,r.created_at AS "createdAt",r.updated_at AS "updatedAt",${outputFields}`;
 
 function checkRunnerPermission(runner: Runner, mode: AgentPermissionMode) {
   if (!runnerPermissionModes(runner).includes(mode)) throw new AppError(400, '当前 Agent 不支持所选权限。');
@@ -102,7 +105,8 @@ export async function forkConversation(db: Executor, projectId: string, login: s
     SELECT $5,$1,$2,'分支 · ' || left(r.prompt,32),r.runner,
       CASE WHEN r.runner='codex' THEN r.requested_model END,r.requested_codex_preferences,r.builtin_model,r.builtin_level,r.id,
       CASE WHEN r.runner IN ('claude','opencode','deepseek-harness') THEN r.requested_model END,r.requested_acp_effort
-    ${visibleHistoryRuns} WHERE r.id=$4 AND r.state NOT IN ('queued','running') AND (r.answer<>'' OR r.candidate IS NOT NULL)
+    ${visibleHistoryRuns} WHERE r.id=$4 AND r.state NOT IN ('queued','running')
+    AND (r.answer<>'' OR r.candidate IS NOT NULL OR EXISTS (SELECT 1 FROM agent_outputs o WHERE o.run_id=r.id))
     ON CONFLICT (id) DO NOTHING RETURNING ${conversationFields}`, [projectId, login, conversationId, runId, id])).rows[0];
   if (fork) return fork;
   const existing = (await db.query<Conversation>(`SELECT ${conversationFields} FROM conversations
@@ -234,6 +238,7 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
         attachments.map(({ ref }) => attachmentKey(ref)));
       const candidate = replay.references_snapshot.find(ref => ref.candidateRunId);
       const sameCandidate = candidate?.candidateRunId === candidateReference?.runId &&
+        candidate?.candidateOutputId === candidateReference?.outputId &&
         isDeepStrictEqual(candidate?.comments.map(({ text, region }) => ({ text, region })), candidateReference?.annotations);
       const sameTask = replay.image_task?.template === imageTask?.template && replay.image_task?.mode === imageTask?.mode
         && replay.image_task?.backend === imageTask?.backend;
@@ -258,16 +263,18 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
     snapshot.push(...attachments.map(({ ref }) => ref));
     if (candidateReference) {
       const source = await getRun(db, projectId, login, candidateReference.runId);
-      const candidate = source.candidate;
-      if (source.conversationId !== conversationId || source.status !== 'succeeded' || !candidate) {
+      const outputId = candidateReference.outputId;
+      const candidate = outputId ? outputFor(source, 'image', outputId).image : source.candidate;
+      if (source.conversationId !== conversationId || !candidate || (!outputId && source.status !== 'succeeded')) {
         throw new AppError(404, '找不到当前会话的候选图片。');
       }
-      if (snapshot.some(ref => ref.versionId === source.id)) throw new AppError(400, '请避免重复引用同一图片。');
+      const versionId = outputId ?? source.id;
+      const filename = candidate.filename ?? 'candidate.png';
       snapshot.push({
-        assetId: source.id, versionId: source.id, candidateRunId: source.id, name: '会话候选图',
-        version: { id: source.id, ordinal: 1, baseId: null, state: 'draft', filename: 'candidate.png', mime: 'image/png',
+        assetId: source.id, versionId, candidateRunId: source.id, candidateOutputId: outputId, name: candidate.filename ?? '会话候选图',
+        version: { id: versionId, ordinal: 1, baseId: null, state: 'draft', filename, mime: 'image/png',
           sha256: candidate.sha256, bytes: candidate.bytes, width: candidate.width, height: candidate.height, alpha: candidate.alpha,
-          author: login, note: '', createdAt: source.createdAt, fileUrl: `/api/projects/${projectId}/runs/${source.id}/candidate` },
+          author: login, note: '', createdAt: source.createdAt, fileUrl: candidate.fileUrl },
         comments: candidateReference.annotations.map((annotation, index) => ({
           ...annotation, id: randomUUID(), number: index + 1, author: login, resolved: false, createdAt: new Date().toISOString(),
         })),
@@ -479,27 +486,32 @@ export class AgentWorker {
     return { destination, description };
   }
 
-  async readCandidate(run: AgentRun) {
-    if (run.status !== 'succeeded' || !run.candidate) throw new AppError(404, '没有可用的候选图片。');
-    const bytes = await readFile(join(this.directory(run.id), 'candidate.png'));
-    if (sha256(bytes) !== run.candidate.sha256) throw new AppError(409, '候选图片的哈希不匹配。');
-    return bytes;
+  private candidateDirectory(runId: string, outputId?: string) {
+    const directory = this.directory(runId);
+    return outputId ? outputDirectory(directory, outputId) : directory;
   }
 
-  async readBlender(run: AgentRun, format: BlenderFileFormat) {
-    const candidate = run.blenderModel;
-    if (run.status !== 'succeeded' || !candidate) throw new AppError(404, '没有可用的建模候选。');
+  async readCandidate(run: AgentRun, outputId?: string) {
+    const output = selectOutput(run, 'image', outputId);
+    const candidate = output?.image ?? run.candidate;
+    if (!candidate || (!output && run.status !== 'succeeded')) throw new AppError(404, '没有可用的候选图片。');
+    return readOutputFile(this.candidateDirectory(run.id, output?.id), 'candidate.png', candidate.sha256);
+  }
+
+  async readBlender(run: AgentRun, format: BlenderFileFormat, outputId?: string) {
+    const output = selectOutput(run, 'model', outputId);
+    const candidate = output?.model ?? run.blenderModel;
+    if (!candidate || (!output && run.status !== 'succeeded')) throw new AppError(404, '没有可用的建模候选。');
     const expected = format === 'glb' ? candidate.sha256 : format === 'blend' ? candidate.blendSha256 : candidate.fbx?.sha256;
     if (!expected) throw new AppError(404, '此候选尚未导出 FBX。');
-    const bytes = await readFile(join(this.directory(run.id), 'model.' + format));
-    if (sha256(bytes) !== expected) throw new AppError(409, '建模候选文件校验失败。');
-    return bytes;
+    return readOutputFile(this.candidateDirectory(run.id, output?.id), 'model.' + format, expected);
   }
 
-  async prepareBlenderFbx(run: AgentRun, project: Project, localExport?: string) {
-    const candidate = run.blenderModel;
+  async prepareBlenderFbx(run: AgentRun, project: Project, localExport?: string, outputId?: string) {
+    const output = selectOutput(run, 'model', outputId);
+    const candidate = output?.model ?? run.blenderModel;
     if (this.config.trial) throw new AppError(403, '试用工程无法导出 FBX。');
-    if (run.status !== 'succeeded' || !candidate) throw new AppError(404, '没有可用的建模候选。');
+    if (!candidate || (!output && run.status !== 'succeeded')) throw new AppError(404, '没有可用的建模候选。');
     const desktop = projectRunsOnDesktop(project);
     if (localExport && !desktop) throw new AppError(400, '请在工程所在主机导出 FBX。');
     if (candidate.fbx) return candidate.fbx;
@@ -509,7 +521,7 @@ export class AgentWorker {
     if (!data) {
       const destination = remoteAgentDestination(this.config, project.location);
       const signal = AbortSignal.timeout(180_000);
-      const source = { filename: 'original.blend', data: (await this.readBlender(run, 'blend')).toString('base64') };
+      const source = { filename: 'original.blend', data: (await this.readBlender(run, 'blend', output?.id)).toString('base64') };
       const params = { source, operations: [], exportFbx: true };
       const result = destination ? await this.remoteAgents.request<{ fbx?: string }>(destination, 'blender', params, { signal })
         : await runBlender(this.settings, params, signal);
@@ -519,101 +531,138 @@ export class AgentWorker {
     const bytes = Buffer.from(data, 'base64');
     const { sha256, bytes: size } = await inspectMedia(bytes, 'model.fbx');
     return transaction(this.db, async db => {
-      const current = (await db.query<{ model: BlenderModel }>('SELECT blender_model AS model FROM agent_runs WHERE id=$1 FOR UPDATE', [run.id])).rows[0]?.model;
+      const legacy = (await db.query<{ model: BlenderModel }>('SELECT blender_model AS model FROM agent_runs WHERE id=$1 FOR UPDATE', [run.id])).rows[0]?.model;
+      const current = output ? (await db.query<{ model: BlenderModel }>(
+        "SELECT data->'model' AS model FROM agent_outputs WHERE run_id=$1 AND id=$2", [run.id, output.id])).rows[0]?.model : legacy;
       if (!current || current.blendSha256 !== candidate.blendSha256) throw new AppError(409, '建模候选已变更，请重新打开。');
       if (current.fbx) return current.fbx;
       const fbx = { sha256, bytes: size };
-      await writeFile(join(this.directory(run.id), 'model.fbx'), bytes, { mode: 0o600 });
-      await db.query("UPDATE agent_runs SET blender_model=jsonb_set(blender_model,'{fbx}',$2::jsonb) WHERE id=$1", [run.id, JSON.stringify(fbx)]);
+      await writeFile(join(this.candidateDirectory(run.id, output?.id), 'model.fbx'), bytes, { mode: 0o600 });
+      if (output) await updateOutputField(db, run.id, output.id, 'model', 'fbx', fbx);
+      else await db.query("UPDATE agent_runs SET blender_model=jsonb_set(blender_model,'{fbx}',$2::jsonb) WHERE id=$1", [run.id, JSON.stringify(fbx)]);
       return fbx;
     });
   }
 
   async saveBlender(run: AgentRun, project: Project, actor: string, folder: string, basename?: string, localWritten = false,
-    format?: BlenderFileFormat, overwrite?: BlenderOverwriteTarget): Promise<BlenderSavedFiles> {
-    if (!run.blenderModel) throw new AppError(404, '没有可用的建模候选。');
-    const stem = basename ?? run.blenderModel.filename.slice(0, -4);
+    format?: BlenderFileFormat, overwrite?: BlenderOverwriteTarget, outputId?: string): Promise<BlenderSavedFiles> {
+    const output = selectOutput(run, 'model', outputId);
+    const model = output?.model ?? run.blenderModel;
+    if (!model) throw new AppError(404, '没有可用的建模候选。');
+    const stem = basename ?? model.filename.slice(0, -4);
     if (!validProjectNamePart(stem) || (!overwrite && stem.length > 120)) throw new AppError(400, '请输入有效的模型名称。');
     if (overwrite && (!format || (stem + '.' + format).toLowerCase() !== overwrite.filename.toLowerCase())) {
       throw new AppError(400, '请选择要覆盖的同名同格式模型文件。');
     }
     if (format) {
-      if (format === 'fbx' && !run.blenderModel.fbx) {
-        const fbx = await this.prepareBlenderFbx(run, project);
+      let bytes: Buffer;
+      if (format === 'fbx' && !model.fbx) {
+        const fbx = await this.prepareBlenderFbx(run, project, undefined, output?.id);
         if (!fbx) throw new AppError(409, '请在绑定本机工程的桌面客户端里导出 FBX。');
-        run = { ...run, blenderModel: { ...run.blenderModel, fbx } };
-      }
-      const bytes = await this.readBlender(run, format);
-      return saveBlenderFiles(this.db, this.files, project.id, actor, run.id, folder, stem, [[format, bytes]], localWritten, overwrite);
+        bytes = await readOutputFile(this.candidateDirectory(run.id, output?.id), 'model.fbx', fbx.sha256);
+      } else bytes = await this.readBlender(run, format, output?.id);
+      return saveBlenderFiles(this.db, this.files, project.id, actor, run.id, folder, stem, [[format, bytes]], localWritten, overwrite, output?.id);
     }
-    const [glb, blend] = await Promise.all([this.readBlender(run, 'glb'), this.readBlender(run, 'blend')]);
+    const [glb, blend] = await Promise.all([this.readBlender(run, 'glb', output?.id), this.readBlender(run, 'blend', output?.id)]);
+    if (output) return saveBlenderFiles(this.db, this.files, project.id, actor, run.id, folder, stem,
+      [['glb', glb], ['blend', blend]], localWritten, undefined, output.id);
     return saveBlenderAssets(this.db, this.files, project.id, actor, run.id, folder, stem, glb, blend, localWritten);
   }
 
-  async readGame(run: AgentRun, revision?: string) {
-    if (revision && run.status === 'running') {
-      const stage = this.active.get(run.id)?.stage;
-      if (stage) return stage.readHtmlGame(revision);
-    }
-    if (run.status !== 'succeeded' || !run.htmlGame) throw new AppError(404, '本轮没有可试玩的 HTML 游戏。');
-    if (revision && run.htmlGame.sha256 !== revision) throw new AppError(404, '此游戏预览已经更新。');
-    const bytes = await readFile(join(this.directory(run.id), 'game.html'));
-    if (sha256(bytes) !== run.htmlGame.sha256) throw new AppError(409, '游戏文件已变更，请重新生成。');
-    return bytes;
+  gameOutputId(run: AgentRun, id?: string) {
+    if (run.status === 'running') return findOutput(this.active.get(run.id)?.stage?.outputs, 'game', id)?.id;
+    return selectOutput(run, 'game', id)?.id;
   }
 
-  async saveGame(run: AgentRun, projectId: string, actor: string, folder: string, base?: Reference) {
-    const bytes = await this.readGame(run);
-    const game = run.htmlGame!;
+  async readGame(run: AgentRun, revision?: string, outputId?: string) {
+    if (revision && run.status === 'running') {
+      const stage = this.active.get(run.id)?.stage;
+      if (stage) return stage.readHtmlGame(revision, outputId);
+    }
+    const output = selectOutput(run, 'game', outputId);
+    const game = output?.game ?? run.htmlGame;
+    if (!game || (!output && run.status !== 'succeeded')) throw new AppError(404, '本轮没有可试玩的 HTML 游戏。');
+    if (revision && game.sha256 !== revision) throw new AppError(404, '找不到此游戏版本。');
+    return readOutputFile(this.candidateDirectory(run.id, output?.id), 'game.html', game.sha256);
+  }
+
+  async saveGame(run: AgentRun, projectId: string, actor: string, folder: string, base?: Reference, outputId?: string, name?: string) {
+    const output = selectOutput(run, 'game', outputId);
+    const game = (output?.game ?? run.htmlGame)!;
+    const bytes = await this.readGame(run, undefined, output?.id);
     if (game.saved) return game.saved;
     const previous = game.basedOn;
     if (base && !(previous?.assetId === base.assetId && previous.versionId === base.versionId)
       && !run.references.some(ref => !ref.external && ref.version.mime === 'text/html'
       && ref.assetId === base.assetId && ref.versionId === base.versionId)) throw new AppError(400, '请选择本轮引用的 HTML 文件作为更新目标。');
+    const filename = name ?? game.filename;
+    if (!validProjectNamePart(filename) || !/\.html?$/i.test(filename)) throw new AppError(400, '请使用有效的 HTML 文件名。');
     const result = await saveAsset(this.db, this.files, { projectId, actor, folder, bytes, base,
-      operationId: sha256(Buffer.from('html-game:' + run.id)).slice(0, 32), filename: game.filename,
-      provenance: { runId: run.id }, preservePath: true });
-    await transaction(this.db, async db => {
-      await copyCandidateNotes(db, run.id, result.versionId, 'game');
-      await db.query("UPDATE agent_runs SET html_game=jsonb_set(html_game,'{saved}',$2::jsonb) WHERE id=$1", [run.id, JSON.stringify(result)]);
-    });
-    return result;
+      operationId: output?.id ?? sha256(Buffer.from('html-game:' + run.id)).slice(0, 32), filename,
+      provenance: { runId: run.id, ...(output && { outputId: output.id }) }, preservePath: true, preserveFormat: true });
+    return this.finishCandidateSave(run.id, 'game', result, output?.id);
   }
 
-  async readOriginal(run: AgentRun, attempt?: number) {
-    const generated = run.imageGeneration;
+  async readOriginal(run: AgentRun, attempt?: number, outputId?: string) {
+    const output = selectOutput(run, 'image', outputId);
+    const generated = output?.generation ?? run.imageGeneration;
     const selected = attempt === undefined || attempt === generated?.attempt
       ? generated : generated?.previous?.find(item => item.attempt === attempt);
     const image = selected?.original;
     if (!image) throw new AppError(404, '此任务还没有模型原图。');
-    const bytes = await readFile(join(this.directory(run.id), originalImageName(selected.attempt)));
-    if (sha256(bytes) !== image.sha256) throw new AppError(409, '模型原图的哈希不匹配。');
+    const bytes = await readOutputFile(this.candidateDirectory(run.id, output?.id), originalImageName(selected.attempt), image.sha256);
     return { bytes, mime: image.mime };
   }
 
-  async saveCandidate(run: AgentRun, projectId: string, login: string, folder: string, filename: string, base?: Reference) {
-    const bytes = await this.readCandidate(run);
-    const image = run.imageGeneration;
+  async saveCandidate(run: AgentRun, projectId: string, login: string, folder: string, filename: string, base?: Reference, outputId?: string) {
+    const output = selectOutput(run, 'image', outputId);
+    const bytes = await this.readCandidate(run, output?.id);
+    const image = output?.generation ?? run.imageGeneration;
     const referenceVersion = image?.referenceVersionId ?? (run.imageTask ? run.references[0]?.versionId : undefined);
-    const source = run.candidate?.source;
+    const source = (output?.image ?? run.candidate)?.source;
     if (base && !(source?.assetId === base.assetId && source.versionId === base.versionId) &&
       !run.references.some(ref => !ref.candidateRunId && !ref.external && imageMimes.includes(ref.version.mime) && ref.assetId === base.assetId &&
-      (!referenceVersion || (ref.versionId === referenceVersion && ref.versionId === base.versionId)))) {
+      ref.versionId === base.versionId && (!referenceVersion || ref.versionId === referenceVersion))) {
       throw new AppError(400, '请选择候选图对应的源素材。');
     }
     const provenance = {
       runId: run.id,
+      ...(output && { outputId: output.id }),
       ...(run.imageTask ? { template: run.imageTask.template } : {}),
       ...(image ? { backend: image.backend ?? run.imageTask?.backend ?? 'codex', originalSha256: image.original.sha256 } : {}),
       ...(run.model ? { model: run.model } : {}),
       ...(referenceVersion ? { referenceVersion } : {}),
     };
     const host = remoteAgentDestination(this.config, (await requireProject(this.db, projectId, login, 'owner')).location);
-    const result = await saveImage(this.db, this.files, { projectId, actor: login, operationId: run.id, filename, folder, bytes, base,
-      note: 'Agent 检查通过的候选', provenance, autoTag: Boolean(host || this.config.vision) });
+    const result = await saveImage(this.db, this.files, { projectId, actor: login, operationId: output?.id ?? run.id, filename, folder, bytes, base,
+      note: 'Agent 检查通过的候选', provenance, autoTag: Boolean(host || this.config.vision), preservePath: Boolean(output) });
+    return this.finishCandidateSave(run.id, 'image', result, output?.id);
+  }
+
+  async readResource(run: AgentRun, outputId: string) {
+    const { file } = outputFor(run, 'file', outputId);
+    const bytes = await readOutputFile(this.candidateDirectory(run.id, outputId), 'file', file.sha256);
+    return { file, bytes };
+  }
+
+  async saveResource(run: AgentRun, projectId: string, actor: string, folder: string, outputId: string, name?: string) {
+    const { file, bytes } = await this.readResource(run, outputId);
+    if (file.saved) return file.saved;
+    const filename = name ?? file.filename;
+    if (!validProjectNamePart(filename) || formatForFilename(filename)?.[1] !== file.mime) {
+      throw new AppError(400, '请保留候选的文件格式。');
+    }
+    const result = await saveAsset(this.db, this.files, { projectId, actor, folder, bytes, filename, operationId: outputId,
+      preservePath: true, provenance: { runId: run.id, outputId } });
+    return this.finishCandidateSave(run.id, 'file', result, outputId);
+  }
+
+  private async finishCandidateSave(runId: string, kind: Exclude<CandidateKind, 'model'>, result: Reference, outputId?: string) {
     await transaction(this.db, async db => {
-      await copyCandidateNotes(db, run.id, result.versionId, 'image');
-      await db.query("UPDATE agent_runs SET candidate=jsonb_set(candidate,'{saved}',$2::jsonb) WHERE id=$1", [run.id, JSON.stringify(result)]);
+      await copyCandidateNotes(db, runId, result.versionId, kind, outputId);
+      if (outputId) await updateOutputField(db, runId, outputId, kind, 'saved', result);
+      else if (kind === 'image') await db.query("UPDATE agent_runs SET candidate=jsonb_set(candidate,'{saved}',$2::jsonb) WHERE id=$1", [runId, JSON.stringify(result)]);
+      else await db.query("UPDATE agent_runs SET html_game=jsonb_set(html_game,'{saved}',$2::jsonb) WHERE id=$1", [runId, JSON.stringify(result)]);
     });
     return result;
   }
@@ -644,10 +693,8 @@ export class AgentWorker {
     this.active.set(item.id, running);
     const charge = this.config.trial ? (kind: ModelCallKind) => chargeTrialModel(this.db, item.projectId, kind, item.id) : undefined;
     let status: 'succeeded' | 'failed' | 'cancelled' = 'succeeded', error: string | null = null;
-    let candidate: Candidate | null = null, candidateSource: Candidate['source'], pending = Promise.resolve(), nextUpdateAt = 0, piSession: string | undefined;
-    let blenderModel: BlenderModel | undefined;
-    let blenderOutput: Awaited<ReturnType<typeof decodeBlenderResult>> | undefined;
-    let htmlGame: HtmlGame | undefined, gameSource: Reference | undefined;
+    let candidate: Candidate | null = null, pending = Promise.resolve(), nextUpdateAt = 0, piSession: string | undefined;
+    let gameSource: Reference | undefined;
     let revision: string | undefined;
     let checkpoint: RunCheckpoint | undefined, metrics: AgentTurnMetrics | undefined;
     let progressTimer: ReturnType<typeof setTimeout> | undefined;
@@ -679,7 +726,7 @@ export class AgentWorker {
       const canGenerate = remote ? Boolean(remote.description.localImage?.available || remote.description.codexImage && remote.description.codex.available) : workspaceCanGenerate;
       const imageHost = remote && remoteImageService(transport, remote.destination);
       const stage = await AgentStage.prepare(this.directory(item.id), item.references, this.files, this.config.trial ? item.stageBytes : undefined,
-        async id => this.readCandidate(await getRun(this.db, item.projectId, item.login, id)),
+        async (id, outputId) => this.readCandidate(await getRun(this.db, item.projectId, item.login, id), outputId),
         ref => readRunAttachment(this.db, item.id, ref), note => visualImage(this.db,item.projectId,note.id,true,item.login));
       running.stage = stage;
       const sink = {
@@ -687,7 +734,8 @@ export class AgentWorker {
         tool(event: ToolEvent) { if (output.tools.length < 120) output.tools.push(event); flush(true); },
         approve: permissionMode ? (value: unknown) => running.approvals.request(value) : undefined,
       };
-      const originalUrl = `/api/projects/${item.projectId}/runs/${item.id}/original`;
+      const runUrl = `/api/projects/${item.projectId}/runs/${item.id}`;
+      const originalUrl = runUrl + '/original';
       const conversationContext = conversationQuoteContext(item.conversationQuotes);
       if (item.imageTask) {
         const excerpts = conversationContext + markdownQuoteContext(item.markdownQuote, versioned) + attachmentAnnotationContext(item.references);
@@ -714,18 +762,26 @@ export class AgentWorker {
           this.settings.blender().enabled && (await probeBlender(this.settings.blender())).available);
         const instructions = workspaceInstructions(canGenerate, nativeImage, true, versioned, Boolean(browser), Boolean(permissionMode))
           + (blenderEnabled ? '\n生成或编辑 3D 模型时，使用 blender_model 在当前工程主机上运行 Blender。用 list_model_files 查找工程里的原始模型和依赖，继续修改会话候选时使用 previous 或 previousRunId。完成后提供 GLB 预览和可编辑的 Blender 工程供用户保存。' : '');
-        const previousGame = async () => (await this.db.query<AgentRun>(`${conversationHistory} SELECT ${runFields} ${visibleHistoryRuns}
-            WHERE r.state='succeeded' AND r.html_game IS NOT NULL ORDER BY r.created_at DESC,r.id DESC LIMIT 1`,
-          [item.projectId, item.login, item.conversationId])).rows[0];
-        const tools = workspaceTools(this.db, this.files, item.projectId, item.login, stage, signal, canGenerate, versioned, async offset => {
-          const previous = await previousGame();
+        const previousOutput = async (kind: 'game' | 'model', outputId?: string, runId?: string) => {
+          const legacy = kind === 'game' ? 'html_game' : 'blender_model';
+          return (await this.db.query<AgentRun>(`${conversationHistory} SELECT ${runFields} ${visibleHistoryRuns}
+            WHERE ($4::uuid IS NULL OR r.id=$4) AND (($5::uuid IS NULL AND r.state='succeeded' AND r.${legacy} IS NOT NULL)
+              OR EXISTS(SELECT 1 FROM agent_outputs o WHERE o.run_id=r.id AND o.data->>'kind'=$6 AND ($5::uuid IS NULL OR o.id=$5)))
+            ORDER BY r.created_at DESC,r.id DESC LIMIT 1`,
+          [item.projectId, item.login, item.conversationId, runId ?? null, outputId ?? null, kind])).rows[0];
+        };
+        const tools = workspaceTools(this.db, this.files, item.projectId, item.login, stage, signal, canGenerate, versioned, async (offset, outputId) => {
+          const previous = await previousOutput('game', outputId);
           if (!previous) return { found: false };
-          const source = (await this.readGame(previous)).toString('utf8');
-          gameSource = previous.htmlGame!.saved ?? previous.htmlGame!.basedOn;
+          const prior = selectOutput(previous, 'game', outputId);
+          const game = prior?.game ?? previous.htmlGame!;
+          const source = (await this.readGame(previous, undefined, prior?.id)).toString('utf8');
+          gameSource = game.saved ?? game.basedOn;
           const end = Math.min(offset + 8000, source.length);
-          return { filename: previous.htmlGame!.filename, html: source.slice(offset, end), nextOffset: end < source.length ? end : undefined };
+          return { filename: game.filename, outputId: prior?.id, html: source.slice(offset, end), nextOffset: end < source.length ? end : undefined };
         }, {
           runId: item.id,
+          gameSource: () => gameSource,
           blender: blenderEnabled ? {
             list: project.location ? async input => {
               const params = { ...input, projectDirectory: projectExecutionPath(project.location, this.config.localMode) };
@@ -733,36 +789,39 @@ export class AgentWorker {
             } : undefined,
             build: async (input, source) => {
               if (!validProjectNamePart(input.filename) || !/\.glb$/i.test(input.filename)) throw new AppError(400, '请指定 GLB 文件名。');
-              if (input.previous || input.previousRunId) {
-                if (!input.previousRunId && blenderOutput) source = { filename: 'previous.blend', data: blenderOutput.blend.toString('base64') };
+              if (input.previous || input.previousRunId || input.previousOutputId) {
+                const current = !input.previousRunId && findOutput(stage.outputs, 'model', input.previousOutputId);
+                let original: Buffer;
+                if (current) original = await readOutputFile(outputDirectory(stage.directory, current.id), 'model.blend', current.model.blendSha256);
                 else {
-                  const previous = (await this.db.query<AgentRun>(conversationHistory + ' SELECT ' + runFields + ' ' + visibleHistoryRuns +
-                    " WHERE r.state='succeeded' AND r.blender_model IS NOT NULL AND ($4::uuid IS NULL OR r.id=$4) ORDER BY r.created_at DESC,r.id DESC LIMIT 1",
-                    [item.projectId, item.login, item.conversationId, input.previousRunId ?? null])).rows[0];
+                  const previous = await previousOutput('model', input.previousOutputId, input.previousRunId);
                   if (!previous) throw new AppError(404, '此会话没有可继续编辑的建模候选。');
-                  source = { filename: 'previous.blend', data: (await this.readBlender(previous, 'blend')).toString('base64') };
+                  original = await this.readBlender(previous, 'blend', input.previousOutputId);
                 }
+                source = { filename: 'previous.blend', data: original.toString('base64') };
               }
               const params = { projectDirectory: projectExecutionPath(project.location, this.config.localMode),
                 projectPath: input.projectPath, source, operations: input.operations };
               const result = await decodeBlenderResult(remote ? await transport.request(remote.destination, 'blender', params, { signal })
                 : await runBlender(this.settings, params, signal));
               signal.throwIfAborted();
-              blenderOutput = result;
-              blenderModel = { filename: input.filename, sha256: result.glbInfo.sha256, bytes: result.glb.length,
+              const model = { filename: input.filename, sha256: result.glbInfo.sha256, bytes: result.glb.length,
                 blendSha256: result.blendInfo.sha256, blendBytes: result.blend.length };
-              return { ...blenderModel, sceneElements: modelSceneTerms(result.glb, 'model/gltf-binary') };
+              const candidate = await stage.writeBlenderModel(model, result.glb, result.blend);
+              return { ...model, outputId: candidate.id, sceneElements: modelSceneTerms(result.glb, 'model/gltf-binary') };
             },
           } : undefined,
           writeDesktop: desktop ? (relative, digest, previous, bytes) => desktop.writeAsset(relative, digest, previous, bytes, signal) : undefined,
           browser: browser && {
             run: command => browser.execute(command, signal),
-            game: async () => {
-              const draft = stage.htmlGame;
-              const previous = draft ? undefined : await previousGame();
-              const game = draft ?? previous?.htmlGame;
+            game: async outputId => {
+              const draft = findOutput(stage.outputs, 'game', outputId);
+              const previous = draft ? undefined : await previousOutput('game', outputId);
+              const selected = draft ?? (previous && selectOutput(previous, 'game', outputId));
+              const game = selected?.game ?? previous?.htmlGame;
               if (!game) throw new AppError(404, '当前会话没有可试玩的游戏。请先生成 HTML。');
-              return { filename: game.filename, previewUrl: `/api/projects/${item.projectId}/runs/${previous?.id ?? item.id}/html-game?revision=${game.sha256}` };
+              return { filename: game.filename, previewUrl: `/api/projects/${item.projectId}/runs/${previous?.id ?? item.id}/html-game`
+                + outputQuery(selected?.id, { revision: game.sha256 }) };
             },
           },
         });
@@ -793,7 +852,14 @@ export class AgentWorker {
             `SELECT r.checkpoint,c.pi_session AS transcript,c.pi_connection AS connection
             FROM agent_runs r JOIN conversations c ON c.id=r.conversation_id WHERE r.id=$1 AND c.project_id=$2 AND c.login=$3`,
             [item.forkRunId, item.projectId, item.login])).rows[0] : undefined;
-        let madeImage = false;
+        let imageNumber = 0;
+        const imageName = () => `候选图-${item.id.slice(0, 8)}-${++imageNumber}.png`;
+        const recordNativeImage = async (image: CodexTurnImage) => {
+          signal.throwIfAborted();
+          const ref = images.length === 1 ? images[0].versionId : undefined;
+          await recordImageOutput(stage, runUrl, imageName(), (output, url) =>
+            recordConversationImage(output, image, item.prompt, ref, url, signal, sink));
+        };
         const reusedTranscript = () => {
           const compatible = item.piConnection ? item.piConnection === revision : !custom;
           const inherited = fork?.checkpoint?.runtime === 'pi' && fork.connection === revision && fork.transcript
@@ -827,6 +893,7 @@ export class AgentWorker {
             requestedConnection: remoteBuiltinModel(remote.description, item.runner, item.builtinModel)?.revision,
             text: promptWith(transcript ? transfer : history(recent)),
             resumeText: promptWith(transfer),
+            streamImages: nativeImage,
             ...codexInput,
           }, {
             signal,
@@ -840,6 +907,15 @@ export class AgentWorker {
               if (call === 'approval') return await sink.approve?.(value) === true;
               if (call === 'validation') return stage.validation();
               if (call === 'candidate') return stage.candidate();
+              if (call === 'image') {
+                if (!nativeImage || !value || typeof value !== 'object') throw new AppError(403, '此任务未授权接收生成图像。');
+                const image = value as NonNullable<RemoteTurn['image']> & { model?: string };
+                if (typeof image.bytes !== 'string') throw new AppError(422, '远程图像数据无效。');
+                await recordNativeImage({ bytes: decodeImageBytes(image.bytes),
+                  model: typeof image.model === 'string' ? image.model.slice(0, 240) : 'Codex Image',
+                  providerRef: typeof image.providerRef === 'string' ? image.providerRef.slice(0, 160) : undefined });
+                return true;
+              }
               const tool = tools.find(tool => tool.name === name);
               if (!tool) throw new AppError(403, '当前任务未注册该素材工具。');
               return tool.execute(value);
@@ -853,11 +929,7 @@ export class AgentWorker {
           metrics = result.metrics;
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, result.model]);
           if (result.image && item.runner === 'codex' && canGenerate) {
-            const ref = images.length === 1 ? images[0].versionId : undefined;
-            const image = await recordConversationImage(stage, { ...result.image, bytes: decodeImageBytes(result.image.bytes),
-              model: result.model ?? 'Codex Image' }, item.prompt, ref, originalUrl, signal, sink);
-            await this.db.query("UPDATE agent_runs SET image_generation=$2 WHERE id=$1 AND state='running'", [item.id, image]);
-            madeImage = true;
+            await recordNativeImage({ ...result.image, bytes: decodeImageBytes(result.image.bytes), model: result.model ?? 'Codex Image' });
           }
         } else if (isAcpRunner(item.runner)) {
           if (!this.settings.providerEnabled(item.runner)) throw new AppError(503, '执行主机已停用此智能体。');
@@ -883,48 +955,45 @@ export class AgentWorker {
             fork: codexSource?.checkpoint?.runtime === 'codex' ? codexSource.checkpoint : undefined,
             text: promptWith(history(recent)), resumeText: promptWith(transfer),
             ...codexInput,
+            publishImage: recordNativeImage,
             rememberThread,
           });
           signal.throwIfAborted();
           checkpoint = { ...result.checkpoint, runtime: 'codex', toolsRevision };
           metrics = result.metrics;
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, result.model]);
-          if (result.image) {
-            const ref = images.length === 1 ? images[0].versionId : undefined;
-            const image = await recordConversationImage(stage, { ...result.image, model: result.model ?? 'Codex Image' },
-              item.prompt, ref, originalUrl, signal, sink);
-            await this.db.query("UPDATE agent_runs SET image_generation=$2 WHERE id=$1 AND state='running'", [item.id, image]);
-            madeImage = true;
-          }
         } else throw new AppError(503, '内置模型配置不可用。');
-        const request = canGenerate && !madeImage ? await stage.imageRequest() : null;
-        if (request) {
+        let generationFailure: unknown;
+        for (const request of await stage.imageRequests()) {
+          signal.throwIfAborted();
           const source = request.versionId ? stage.lookup(request.versionId) : undefined;
-          if (source && !source.external && !source.candidateRunId) {
-            candidateSource = { assetId: source.assetId, versionId: source.versionId, filename: source.version.filename, mime: source.version.mime };
-          }
-          const save = async (image: ImageGeneration) => {
-            await this.db.query("UPDATE agent_runs SET image_generation=$2 WHERE id=$1 AND state='running'", [item.id, image]);
-          };
+          const candidateSource = source && !source.external && !source.candidateRunId
+            ? { assetId: source.assetId, versionId: source.versionId, filename: source.version.filename, mime: source.version.mime } : undefined;
           const codexImage = remote ? remote.description.codexImage && remote.description.codex.available : this.config.codexImage;
           const localImage = remote ? remote.description.localImage?.available : this.config.imageLocalUrl;
-          if (codexImage && (!model || !localImage)) {
-            await save(await runCodexChatImage(this.config, stage, request, originalUrl, signal, sink, imageHost));
-          } else {
-            await runLocalChatImage(this.config, stage, request, originalUrl, signal, sink, save, charge, imageHost);
+          try {
+            await recordImageOutput(stage, runUrl, request.filename ?? imageName(), async (output, url) => {
+              if (codexImage && (!model || !localImage)) return runCodexChatImage(this.config, output, request, url, signal, sink, imageHost);
+              let generation: ImageGeneration | undefined;
+              await runLocalChatImage(this.config, output, request, url, signal, sink, async image => { generation = image; }, charge, imageHost);
+              if (!generation) throw new AppError(422, '没有可用的生成图像。');
+              return generation;
+            }, candidateSource);
+          } catch (error) {
+            signal.throwIfAborted();
+            generationFailure = error;
+            sink.tool({ name: 'run_image_task', phase: 'finished', detail: error instanceof AppError ? error.message : '无法生成这张候选图。' });
           }
         }
+        if (generationFailure && !stage.outputs.length) throw generationFailure;
       }
       signal.throwIfAborted();
       const report = await stage.candidate();
-      if (report) candidate = { ...report, source: candidateSource, fileUrl: `/api/projects/${item.projectId}/runs/${item.id}/candidate` };
-      if (!candidate && await stage.hasOutput()) throw new AppError(422, '候选未通过本轮规格检查。请查看工具记录后重试。');
-      if (blenderOutput && blenderModel) {
-        await stage.writeBlenderFiles(blenderOutput.glb, blenderOutput.blend);
-        if (!output.answer) output.answer = 'Blender 模型已生成，可以预览或保存。';
+      if (report && !stage.outputs.some(output => output.kind === 'file' && output.file.sha256 === report.sha256)) {
+        candidate = { ...report, fileUrl: runUrl + '/candidate' };
       }
-      htmlGame = stage.htmlGame && { ...stage.htmlGame, basedOn: gameSource };
-      if (htmlGame && !output.answer) output.answer = 'HTML 游戏已生成，可以试玩。';
+      if (!report && await stage.hasOutput()) throw new AppError(422, '候选未通过本轮规格检查。请查看工具记录后重试。');
+      if (stage.outputs.length && !output.answer) output.answer = '候选已生成，可以预览或保存。';
       if (!output.answer && !candidate) throw new Error('Agent finished without a reply or a verified candidate.');
     } catch (cause) {
       status = controller.signal.aborted ? 'cancelled' : 'failed';
@@ -949,8 +1018,9 @@ export class AgentWorker {
               status = 'failed'; candidate = null; error = '试用存储不足，无法保存本轮会话。';
             }
           }
-          const finished = await db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,metrics=$7,checkpoint=$8,html_game=$9,blender_model=$10,updated_at=now()
-            WHERE id=$1 AND state='running'`, [item.id, status, output.answer, JSON.stringify(output.tools), candidate, error, metrics, status === 'succeeded' ? checkpoint : null, status === 'succeeded' ? htmlGame : null, status === 'succeeded' ? blenderModel : null]);
+          const finished = await db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,metrics=$7,checkpoint=$8,updated_at=now()
+            WHERE id=$1 AND state='running'`, [item.id, status, output.answer, JSON.stringify(output.tools), candidate, error, metrics, status === 'succeeded' ? checkpoint : null]);
+          if (finished.rowCount && running.stage?.outputs.length) await appendOutputs(db, item.id, running.stage.outputs);
           if (finished.rowCount && status === 'succeeded' && piSession) {
             await db.query('UPDATE conversations SET pi_session=$2,pi_connection=$3 WHERE id=$1', [item.conversationId, piSession, revision]);
           }

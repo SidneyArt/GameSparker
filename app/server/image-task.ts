@@ -1,8 +1,8 @@
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import sharp from 'sharp';
-import { iconTemplate } from '../shared/contracts.ts';
-import type { ImageAttempt, ImageGeneration, ImageTask } from '../shared/contracts.ts';
+import { iconTemplate, outputQuery } from '../shared/contracts.ts';
+import type { Candidate, ImageAttempt, ImageGeneration, ImageTask } from '../shared/contracts.ts';
 import { annotationPrompt } from '../shared/visual-annotations.ts';
 import type { AgentStage, ImageRequest } from './agent-stage.ts';
 import { createCodexImage, decodeImageBytes } from './codex-image.ts';
@@ -14,6 +14,21 @@ import { localImageLayout, packLocalReference, restoreLocalCanvas, visibleLocalF
 import { imagePromptInEnglish } from './model.ts';
 import type { TurnSink } from './agent-tools.ts';
 import type { ChargeModel } from './trial-budget.ts';
+
+function originalAttemptUrl(url: string, attempt: number) {
+  return url + (url.includes('?') ? '&' : '?') + 'attempt=' + attempt;
+}
+
+export function recordImageOutput(stage: AgentStage, runUrl: string, filename: string,
+  generate: (output: AgentStage, originalUrl: string) => Promise<ImageGeneration>, source?: Candidate['source']) {
+  return stage.createOutput(async (output, id) => {
+    const query = outputQuery(id);
+    const generation = await generate(output, runUrl + '/original' + query);
+    const result = await output.candidate();
+    if (!result) throw new AppError(422, '生成图未通过候选检查。');
+    return { id, kind: 'image', image: { ...result, filename, source, fileUrl: runUrl + '/candidate' + query }, generation };
+  });
+}
 
 export const imageTaskSchema = z.object({
   template: z.literal(iconTemplate.id),
@@ -71,7 +86,7 @@ export async function recordConversationImage(stage: AgentStage, generated: { by
     sink.text(`\n\n已生成 ${result.width} × ${result.height} 的候选 PNG。${canvas}`);
   }
   return { backend: 'codex', model, providerRef, prompt, attempt: 1, referenceVersionId,
-    original: { ...original, fileUrl: fileUrl + '?attempt=1' } };
+    original: { ...original, fileUrl: originalAttemptUrl(fileUrl, 1) } };
 }
 
 function formatBrief(task: ImageTask, brief: string, stage: AgentStage) {
@@ -162,7 +177,7 @@ export async function runLocalChatImage(config: Config, stage: AgentStage, reque
     const original = await inspectImage(bytes);
     signal.throwIfAborted();
     await stage.writeOriginal(attempt, bytes);
-    const snapshot: ImageAttempt = { ...provenance, attempt, prompt, original: { ...original, fileUrl: fileUrl + '?attempt=' + attempt } };
+    const snapshot: ImageAttempt = { ...provenance, attempt, prompt, original: { ...original, fileUrl: originalAttemptUrl(fileUrl, attempt) } };
     await record({ ...snapshot, backend: 'local', referenceVersionId: ref?.versionId, previous: [...previous] });
     sink.tool({ name: 'run_image_task', phase: 'finished', detail: `${provenance.model} · 原图 ${original.width} × ${original.height}` });
     let png: Buffer;
@@ -212,7 +227,7 @@ export async function runImageTask(config: Config, task: ImageTask, brief: strin
     const original = await inspectImage(bytes);
     signal.throwIfAborted();
     await stage.writeOriginal(attempt, bytes);
-    const snapshot: ImageAttempt = { ...provenance, attempt, prompt, original: { ...original, fileUrl: fileUrl + '?attempt=' + attempt } };
+    const snapshot: ImageAttempt = { ...provenance, attempt, prompt, original: { ...original, fileUrl: originalAttemptUrl(fileUrl, attempt) } };
     await record({ ...snapshot, previous: [...previous] });
     sink.tool({ name: 'run_image_task', phase: 'finished', detail: generated.model + ' · 原图 ' + original.width + ' × ' + original.height + ' · ' + original.sha256 });
     sink.tool({ name: 'prepare_icon', phase: 'started' });

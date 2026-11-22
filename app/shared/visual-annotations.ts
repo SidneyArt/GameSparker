@@ -16,7 +16,7 @@ export interface VisualNote extends Omit<VisualNoteInput, 'image'> {
   id: string;
   imageUrl: string;
 }
-export type CandidateKind = 'image' | 'model' | 'game';
+export type CandidateKind = 'image' | 'model' | 'game' | 'file';
 
 export const markColor = '#ff5252';
 export const markColorPattern = /^#[\da-f]{6}$/i;

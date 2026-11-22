@@ -11,8 +11,8 @@ import type { AgentStage } from './agent-stage.ts';
 import { AppError } from './config.ts';
 import { sha256, type FileObjects } from './files.ts';
 import { commentsFor, gallery, refreshHostCatalog, listTags, loadVersion, replaceTags, saveAsset, updateAsset, versionsFor, type Upload } from './library.ts';
-import { maxAgentReferenceBytes } from '../shared/contracts.ts';
-import type { AgentApprovalIntent, ReferenceSnapshot, ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
+import { maxAgentReferenceBytes, outputQuery } from '../shared/contracts.ts';
+import type { AgentApprovalIntent, Reference, ReferenceSnapshot, ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
 import type { BrowserCommand, BrowserDocument, BrowserToolImage } from '../shared/browser-control.ts';
 import { imageMimes, maxHtmlBytes, mediaKind } from '../shared/media.ts';
 
@@ -45,8 +45,9 @@ const assetToken = /\{\{asset:([^{}\s]+)\}\}/g;
 const canEmbed = (mime: string) => imageMimes.includes(mime) || mediaKind(mime) === 'audio' || mediaKind(mime) === 'video';
 
 export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: string, login: string, stage: AgentStage,
-  signal: AbortSignal, canGenerate: boolean, versioned: boolean, readPreviousGame: (offset: number) => Promise<unknown>, options: {
-    browser?: { run(command: BrowserCommand): Promise<ToolResult>; game(): Promise<BrowserDocument> };
+  signal: AbortSignal, canGenerate: boolean, versioned: boolean, readPreviousGame: (offset: number, outputId?: string) => Promise<unknown>, options: {
+    browser?: { run(command: BrowserCommand): Promise<ToolResult>; game(outputId?: string): Promise<BrowserDocument> };
+    gameSource?(): Reference | undefined;
     blender?: {
       list?(input: Static<typeof blenderListSchema>): Promise<unknown>;
       build(input: BlenderToolInput, source?: { filename: string; data: string }): Promise<unknown>;
@@ -111,12 +112,43 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
   const padding = Type.Integer({ minimum: 0, maximum: 256 });
   const check = Type.Object({ width: size, height: size, requireTransparent: Type.Boolean(), padding: Type.Optional(padding) }, object);
   const tools = [
-    tool('create_html_game', '制作 HTML 游戏', 'Submit a complete playable single-file HTML game. Inline CSS and JavaScript. Use {{asset:VERSION_ID}} as a media URL to embed original images, audio or video found in this project. Later calls in this turn replace the current game.',
+    tool('create_html_game', '制作 HTML 游戏', 'Submit a complete playable single-file HTML game. Inline CSS and JavaScript. Use {{asset:VERSION_ID}} to embed project media. Submit each independent game with its own filename. The latest submission is used by browser_open_game.',
       Type.Object({ filename: Type.String({ minLength: 1, maxLength: 120 }), html: Type.String({ minLength: 1, maxLength: maxHtmlBytes }) }, object),
-      async ({ filename, html }) => ({ value: await stage.writeHtmlGame(filename, await embedHtmlMedia(html)) })),
-    tool('read_previous_game', '读取上次游戏', 'Read the latest playable HTML game in this conversation for a requested revision. Use nextOffset to continue.',
-      Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0, maximum: maxHtmlBytes })) }, object),
-      async ({ offset = 0 }) => ({ value: await readPreviousGame(offset) })),
+      async ({ filename, html }) => {
+        const { id, game } = await stage.writeHtmlGame(filename, await embedHtmlMedia(html), options.gameSource?.());
+        return { value: { ...game, outputId: id } };
+      }),
+    tool('create_candidate_file', '提交候选资源', 'Present one supported image, model, audio, video, Markdown or whiteboard file for preview and user-controlled saving. Submit each file separately with its own filename. Pass exactly one of text (complete UTF-8 contents), base64 (complete binary contents), versionId (copy a file from this project or this turn), or fromCandidate (current checked PNG). Use create_html_game for HTML.',
+      Type.Object({ filename: Type.String({ minLength: 1, maxLength: 120 }),
+        text: Type.Optional(Type.String({ maxLength: maxAgentReferenceBytes })),
+        base64: Type.Optional(Type.String({ minLength: 4, maxLength: Math.ceil(maxAgentReferenceBytes / 3) * 4 })),
+        versionId: Type.Optional(id), fromCandidate: Type.Optional(Type.Literal(true)) }, object),
+      async ({ filename, text, base64, versionId, fromCandidate }) => {
+        if ([text, base64, versionId, fromCandidate].filter(value => value !== undefined).length !== 1) {
+          throw new AppError(400, '请选择一种候选内容来源。');
+        }
+        if (/\.html?$/i.test(filename)) throw new AppError(400, '请用 create_html_game 提交 HTML。');
+        let bytes: Buffer;
+        if (text !== undefined) bytes = Buffer.from(text);
+        else if (base64 !== undefined) {
+          if (!base64File.safeParse(base64).success) throw new AppError(400, '素材内容必须是有效的 Base64。');
+          bytes = Buffer.from(base64, 'base64');
+        } else if (versionId) {
+          await pinAsset(versionId);
+          bytes = await stage.source(versionId);
+        } else {
+          const checked = await stage.candidate();
+          if (!checked) throw new AppError(422, 'PNG 候选尚未通过规格检查。');
+          bytes = await readFile(stage.candidatePath());
+          if (sha256(bytes) !== checked.sha256) throw new AppError(409, 'PNG 候选已变更，请重新检查。');
+        }
+        signal.throwIfAborted();
+        const result = await stage.writeResource(filename, bytes, outputId => `/api/projects/${projectId}/runs/${runId}/output-file${outputQuery(outputId)}`);
+        return { value: { ...result.file, outputId: result.id } };
+      }),
+    tool('read_previous_game', '读取上次游戏', 'Read a playable HTML game in this conversation. Pass outputId to select an exact candidate, or omit it for the latest. Use nextOffset to continue.',
+      Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0, maximum: maxHtmlBytes })), outputId: Type.Optional(id) }, object),
+      async ({ offset = 0, outputId }) => ({ value: await readPreviousGame(offset, outputId) })),
     tool('find_assets', '搜索项目资源', 'Search the current project by name, filename, path, description or tag. Returns the exact counts and up to 16 matching assets with IDs for reading or editing. An empty query matches all assets.',
       Type.Object({ query: Type.String({ maxLength: 160 }) }, object), async ({ query }) => {
         await refreshHostCatalog(pool, projectId);
@@ -213,9 +245,11 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
   if (blender) {
     if (blender.list) tools.push(tool('list_model_files', '查看工程建模文件', 'List ordinary files and directories on the project host for Blender import, including unindexed inputs. Use offset for more entries.',
       blenderListSchema, async input => ({ value: await blender.list!(input) })));
-    tools.push(tool('blender_model', '用 Blender 建模', 'Create or revise a 3D scene in Blender; produces a GLB preview and editable .blend candidate. Supply a .glb filename. Start empty or choose exactly one source: projectPath (preserves neighboring textures), versionId (library or attachment), previous:true (latest draft), or previousRunId (specific conversation draft). Operations run in order. Use named primitives or mesh vertices/faces, or modify/duplicate/delete an existing object by target name. Transforms are absolute, XYZ Euler rotation in degrees, color is linear RGB 0..1. Empty operations imports/inspects the scene; result lists node names for subsequent edits.',
+    tools.push(tool('blender_model', '用 Blender 建模', 'Create or revise a 3D scene in Blender; produces a GLB preview and editable .blend candidate. Submit independent models with distinct .glb filenames. Start empty or choose one source: projectPath, versionId, previous:true (latest draft), previousRunId (latest model of a conversation turn), or previousOutputId (one exact model candidate). Use named primitives or mesh vertices/faces, or modify/duplicate/delete by target name. Transforms are absolute, XYZ Euler rotation in degrees, color is linear RGB 0..1.',
       blenderToolSchema, async input => {
-        if ([input.projectPath, input.versionId, input.previous, input.previousRunId].filter(Boolean).length > 1) throw new AppError(400, '请选择一个建模来源。');
+        if ([input.projectPath, input.versionId, input.previous, input.previousRunId, input.previousOutputId].filter(Boolean).length > 1) {
+          throw new AppError(400, '请选择一个建模来源。');
+        }
         let source: { filename: string; data: string } | undefined;
         if (input.versionId) {
           const ref = await pinAsset(input.versionId);
@@ -234,8 +268,9 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
           if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new AppError(400, '请输入有效的 HTTP 或 HTTPS 网址。');
           return browser.run({ action: 'open', target: { kind: 'url', url: parsed.href } });
         }),
-      tool('browser_open_game', '打开游戏试玩', 'Open the latest HTML game in the visible shared Agent tab. Call this after create_html_game to immediately play the current draft. If no draft exists, opens the last game in this conversation. Opening resets game state.',
-        Type.Object({}, object), async () => browser.run({ action: 'open', target: { kind: 'document', document: await browser.game() } })),
+      tool('browser_open_game', '打开游戏试玩', 'Open an HTML candidate in the visible shared Agent tab. Pass outputId to select a specific game or omit it for the latest. Opening resets game state.',
+        Type.Object({ outputId: Type.Optional(id) }, object), async ({ outputId }) =>
+          browser.run({ action: 'open', target: { kind: 'document', document: await browser.game(outputId) } })),
       tool('browser_snapshot', '读取网页', 'Read visible text and interactive elements of the shared tab. Element refs are valid until the next snapshot or navigation. Also returns viewport size and canvas bounds.',
         Type.Object({}, object), () => browser.run({ action: 'snapshot' })),
       tool('browser_click', '点击网页', 'Click an element ref from browser_snapshot or an (x,y) point in viewport CSS pixels, with the origin at the top left. Coordinates also work inside Canvas games.',
@@ -258,8 +293,8 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
     Type.Object({ assetId: id }, object), async ({ assetId }) => ({ value: (await versionsFor(pool, projectId, assetId)).slice(0, 24)
       .map(({ id, ordinal, state, width, height, sha256 }) => ({ versionId: id, ordinal, state, width, height, sha256 })) })));
   if (canGenerate) tools.push(tool('generate_image', '生成或重绘图片',
-    'Submit one game image request. Use versionId for a current-project or attached reference. Keep the brief short and describe the visuals. Pass the requested width, height and transparency as separate fields. For a horizontal sprite strip, set frames to its frame count, using the reference dimensions when they show square frames. The workspace generates the candidate after this turn.',
-    Type.Object({ brief: Type.String({ minLength: 1, maxLength: 4000 }), versionId: Type.Optional(id),
+    'Submit one image request per call, with a distinct .png filename for each requested result. Use versionId for a project or attached reference. Pass width, height and transparency separately. For a horizontal sprite strip set frames to its frame count. The workspace generates the candidates after this turn.',
+    Type.Object({ brief: Type.String({ minLength: 1, maxLength: 4000 }), filename: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })), versionId: Type.Optional(id),
       width: Type.Optional(size), height: Type.Optional(size), transparent: Type.Optional(Type.Boolean()),
       frames: Type.Optional(Type.Integer({ minimum: 2, maximum: 16 })) }, object),
     async input => {

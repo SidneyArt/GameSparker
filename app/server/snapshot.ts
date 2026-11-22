@@ -4,7 +4,7 @@ import { copyFile, lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import pg from 'pg';
 import { z } from 'zod';
-import type { ImageGeneration } from '../shared/contracts.ts';
+import type { AgentOutput, ImageGeneration } from '../shared/contracts.ts';
 import { readConfig } from './config.ts';
 import { originalImageName } from './files.ts';
 
@@ -12,7 +12,8 @@ const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const runDirectory = z.uuid();
 const relativeFile = z.string().refine(value =>
   /^objects\/[a-f0-9]{2}\/[a-f0-9]{64}$/.test(value) ||
-  /^agent-runs\/[a-f0-9-]{36}\/(?:candidate\.png|game\.html|model\.(?:glb|fbx|blend)|original-image(?:-[1-3])?)$/.test(value));
+  /^agent-runs\/[a-f0-9-]{36}\/(?:candidate\.png|game\.html|model\.(?:glb|fbx|blend)|original-image(?:-[1-3])?)$/.test(value) ||
+  /^agent-runs\/[a-f0-9-]{36}\/outputs\/[a-f0-9-]{36}\/(?:file|candidate\.png|game\.html|model\.(?:glb|fbx|blend)|original-image(?:-[1-3])?)$/.test(value));
 const fileEntry = z.object({ file: relativeFile, hash: sha256 });
 const manifestSchema = z.object({
   schema: z.literal('gamesparker.snapshot.v1'),
@@ -56,6 +57,24 @@ async function expectedFiles(db: pg.Pool) {
     if (image_generation) {
       for (const image of [image_generation, ...image_generation.previous ?? []]) {
         files.push({ file: dir + originalImageName(image.attempt), hash: image.original.sha256 });
+      }
+    }
+  }
+  const registered = (await db.query<{ exists: boolean }>("SELECT to_regclass('agent_outputs') IS NOT NULL AS exists")).rows[0].exists;
+  if (registered) {
+    const outputs = (await db.query<{ run_id: string; id: string; data: AgentOutput }>('SELECT run_id,id,data FROM agent_outputs')).rows;
+    for (const { run_id, id, data } of outputs) {
+      const dir = 'agent-runs/' + runDirectory.parse(run_id) + '/outputs/' + runDirectory.parse(id) + '/';
+      if (data.kind === 'image') {
+        files.push({ file: dir + 'candidate.png', hash: data.image.sha256 });
+        for (const attempt of [data.generation, ...data.generation.previous ?? []]) {
+          files.push({ file: dir + originalImageName(attempt.attempt), hash: attempt.original.sha256 });
+        }
+      } else if (data.kind === 'game') files.push({ file: dir + 'game.html', hash: data.game.sha256 });
+      else if (data.kind === 'file') files.push({ file: dir + 'file', hash: data.file.sha256 });
+      else {
+        files.push({ file: dir + 'model.glb', hash: data.model.sha256 }, { file: dir + 'model.blend', hash: data.model.blendSha256 });
+        if (data.model.fbx) files.push({ file: dir + 'model.fbx', hash: data.model.fbx.sha256 });
       }
     }
   }

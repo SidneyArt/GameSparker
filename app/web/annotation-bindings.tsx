@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import type { VisualNote, VisualNoteInput } from '../shared/visual-annotations.ts';
+import { outputQuery } from '../shared/contracts.ts';
 export { annotationPrompt } from '../shared/visual-annotations.ts';
 import { api, describeError, json } from './api.ts';
 import { annotationAttachment, type AnnotationActions } from './visual-annotation.tsx';
@@ -42,9 +43,11 @@ export function AnnotatedHtmlBrowser({ projectId, attachNote, ...props }: Compon
   const [url, query] = (target?.kind === 'document' ? target.document.previewUrl : '').split('?');
   const prefix = '/api/projects/' + projectId + '/';
   const path = url.startsWith(prefix) ? url.slice(4) : '';
-  const revision = new URLSearchParams(query).get('revision');
+  const params = new URLSearchParams(query);
+  const revision = params.get('revision');
   const notes = path.endsWith('/html-preview') ? path.replace(/\/html-preview$/, '/visual-notes')
-    : path.endsWith('/html-game') ? path.replace(/\/html-game$/, '/game/visual-notes') + (revision ? '?revision=' + encodeURIComponent(revision) : '') : undefined;
+    : path.endsWith('/html-game') ? path.replace(/\/html-game$/, '/game/visual-notes')
+      + outputQuery(params.get('output') ?? undefined, revision ? { revision } : undefined) : undefined;
   const actions = useCandidateAnnotations(notes,attachNote,setError);
   return <>{props.visible && error && <small role="alert" className="error">{error}</small>}
     <HtmlBrowser {...props} notes={actions?.notes} annotationActions={props.onAttach ? actions : undefined} /></>;

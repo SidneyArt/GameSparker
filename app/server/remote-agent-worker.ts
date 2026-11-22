@@ -39,6 +39,7 @@ const turnRequest = z.object({
     data: z.string().max(encodedImageLimit).regex(/^[a-z0-9+/]+={0,2}$/i).refine(value => value.length % 4 === 0) })).max(maxAgentReferences),
   tools: z.array(toolDescriptor).max(40), instructions: text, text, resumeText: text,
   userText: text.optional(), context: text.optional(), resumeContext: text.optional(),
+  streamImages: z.boolean().optional(),
   requestedModel: z.string().max(240).nullish(), builtinModel: z.string().min(1).max(160).nullish(), preferences: preferences.nullish(), threadId: codexId.nullish(),
   builtinLevel: z.enum(reasoningLevels).nullish(),
   acpSessionId: z.string().min(1).max(512).nullish(),
@@ -51,7 +52,7 @@ const turnRequest = z.object({
 
 type RequestId = z.infer<typeof requestId>;
 type Tools = ReturnType<typeof workspaceTools>;
-type Call = 'tool' | 'validation' | 'candidate' | 'approval';
+type Call = 'tool' | 'validation' | 'candidate' | 'approval' | 'image';
 type Active = { controller: AbortController; done?: Promise<void> };
 
 function configForWorker() {
@@ -174,6 +175,9 @@ async function serve() {
           model: params.requestedModel ?? null, preferences: params.preferences, threadId: params.threadId, fork: params.fork ?? undefined,
           instructions: params.instructions, text: params.text, resumeText: params.resumeText,
           userText: params.userText, context: params.context, resumeContext: params.resumeContext,
+          publishImage: params.streamImages ? async image => {
+            await call(id, signal, 'image', undefined, { ...image, bytes: image.bytes.toString('base64') });
+          } : undefined,
           async rememberThread(value) { send({ requestId: id, event: 'thread', value }); } });
         return { model: result.model, metrics: result.metrics, checkpoint: { ...result.checkpoint, runtime: 'codex' },
           image: result.image && { ...result.image, bytes: result.image.bytes.toString('base64') } };

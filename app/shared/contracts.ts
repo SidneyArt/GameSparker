@@ -253,6 +253,7 @@ export interface ReferenceSnapshot extends Reference {
   version: Version;
   comments: Comment[];
   candidateRunId?: string;
+  candidateOutputId?: string;
   external?: true;
   attachmentRunId?: string;
   annotation?: string;
@@ -264,7 +265,7 @@ export const maxAgentReferenceBytes = 24 * 1024 ** 2;
 export const maxAgentReferences = 6;
 
 export interface TemporaryAnnotation { text: string; region: Region }
-export interface CandidateReference { runId: string; annotations: TemporaryAnnotation[] }
+export interface CandidateReference { runId: string; outputId?: string; annotations: TemporaryAnnotation[] }
 
 export interface MarkdownExcerpt { text: string; startLine: number; endLine: number; truncated?: boolean }
 export interface MarkdownSelection extends Reference, MarkdownExcerpt {}
@@ -328,6 +329,7 @@ export interface BlenderOverwriteTarget extends Reference {
 
 export interface BlenderSaveIntent {
   runId: string;
+  outputId?: string;
   folder: string;
   basename: string;
   sha256: string;
@@ -355,6 +357,7 @@ export interface HtmlGame {
 }
 
 export interface Candidate {
+  filename?: string;
   width: number;
   height: number;
   bytes: number;
@@ -365,6 +368,23 @@ export interface Candidate {
   fileUrl: string;
   source?: Reference & Pick<Version, 'filename' | 'mime'>;
   saved?: Reference;
+}
+
+export interface CandidateFile extends Pick<Version, 'filename' | 'mime' | 'bytes' | 'sha256' | 'width' | 'height' | 'alpha' | 'fileUrl'> {
+  saved?: Reference;
+}
+
+export type AgentOutput = { id: string } & (
+  { kind: 'image'; image: Candidate; generation: ImageGeneration }
+  | { kind: 'model'; model: BlenderModel }
+  | { kind: 'game'; game: HtmlGame }
+  | { kind: 'file'; file: CandidateFile }
+);
+
+export function outputQuery(id?: string, params?: Record<string, string>) {
+  const query = new URLSearchParams(params);
+  if (id) query.set('output', id);
+  return query.size ? '?' + query : '';
 }
 
 export interface AgentTokenUsage {
@@ -404,6 +424,7 @@ export interface AgentRun {
   candidate: Candidate | null;
   htmlGame?: HtmlGame | null;
   blenderModel?: BlenderModel | null;
+  outputs?: AgentOutput[];
   error: string | null;
   metrics?: AgentTurnMetrics | null;
   createdAt: string;
