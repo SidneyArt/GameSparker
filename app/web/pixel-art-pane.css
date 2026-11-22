@@ -39,8 +39,7 @@
 .pixel-art-comparison figcaption strong, .pixel-art-comparison figcaption small { flex: none; white-space: nowrap; }
 .pixel-art-comparison figcaption small { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 .pixel-art-view { position: relative; height: clamp(132px, 40vh, 480px); padding: 10px; }
-.pixel-art-view :is(img, canvas) { display: block; width: 100%; height: 100%; object-fit: contain; }
-.pixel-art-view canvas { image-rendering: pixelated; }
+.pixel-art-view :is(img, canvas) { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .pixel-art-processing {
   position: absolute;
   inset: auto 8px 8px auto;
