@@ -153,7 +153,7 @@ function PixelAmountControl({ label, inputLabel, title, value, min, max, sliderM
 
   return <div className="pixel-art-block" title={title}>
     <span>{label}</span>
-    <input type="range" aria-label={label} min={min} max={sliderMax} value={Math.min(value, sliderMax)} disabled={disabled}
+    <input type="range" data-wheel-number="" aria-label={label} min={min} max={sliderMax} value={Math.min(value, sliderMax)} disabled={disabled}
       onChange={event => commit(event.currentTarget.valueAsNumber)} />
     <span className="pixel-art-block-value" data-wheel-number="">
       <input type="number" inputMode="numeric" aria-label={inputLabel} min={min} max={max} step={1} value={draft ?? value} disabled={disabled}
