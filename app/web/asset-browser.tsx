@@ -727,9 +727,9 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
               <small className="thumb-format">{mimeNames[item.latest.mime]}</small>{versioned && <small className="thumb-version">V{item.latest.ordinal}</small>}
               {selectionButton(item, 'asset-selection thumb-selection')}
               <div className="card-actions">
-                {fileDrag && <AssetFileDrag asset={item} actions={fileDrag} />}
                 <button className="plain-icon" data-marked={marked} aria-pressed={marked} aria-label={marked ? '取消收藏' : '收藏'}
                   onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onFavorite(item.id); }}><Icon name="bookmark" /></button>
+                {fileDrag && <AssetFileDrag asset={item} actions={fileDrag} />}
               </div>
             </div>
             <div className="asset-card-title"><strong className="truncate" title={item.name}>{item.name}</strong>

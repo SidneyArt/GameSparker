@@ -199,6 +199,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       },
       start: bridge.start,
       onError: setError,
+      onNotice: setNotice,
     };
   }, [gallery.assets, selectedReferences]);
   const [tour, setTour] = useState(project.tutorial && !localStorage.getItem(`gamesparker-tour:${project.id}`) ? 1 : 0);
