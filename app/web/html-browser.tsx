@@ -3,6 +3,7 @@ import type { VisualNote, VisualNoteInput } from '../shared/visual-annotations.t
 import { annotationPrompt } from '../shared/visual-annotations.ts';
 import { AnnotationButton, VisualNoteList, annotatedFile, frozen, viewCanvas, type AnnotationActions } from './visual-annotation.tsx';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { describeError } from './api.ts';
 import type { BrowserWork } from './agent-browser.ts';
 import { BrowserViewportMenu, saveCustomViewport } from './browser-viewport-menu.tsx';
@@ -50,6 +51,16 @@ function browserSurface(element: HTMLDivElement | null, device?: BrowserSize) {
   return { covered, layout: { bounds: { x: rect.left, y: rect.top, width: rect.width, height: rect.height }, device } };
 }
 
+function phoneFrameLayout({ width, height }: BrowserSize) {
+  const landscape = width > height;
+  const bezel = Math.min(16, Math.max(8, Math.min(width, height) * .026));
+  const head = bezel * 2.3;
+  return {
+    bezel, head, orientation: landscape ? 'landscape' : 'portrait',
+    size: { width: width + bezel + (landscape ? head : bezel), height: height + bezel + (landscape ? bezel : head) },
+  };
+}
+
 function useBrowserSurface(id: string, visible: boolean, native: boolean, device?: BrowserSize) {
   const container = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -71,7 +82,6 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
     return () => observer.disconnect();
   }, [visible]);
 
-  const fit = device && space ? Math.min(1, space.width / device.width, space.height / device.height) : 1;
   useLayoutEffect(() => {
     nativeDevice.current = device;
     scheduleNativeLayout.current?.();
@@ -136,11 +146,14 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, device
     if (!bridge || !visible || !native || !next || next.covered) throw new Error('请在当前网页操作。');
     await bridge.surface(id, next.layout);
   }
-  return { container, surface, fit, show };
+  return { container, surface, space, show };
 }
 
-export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onActivate, onAttach, latestDocument, annotationActions, notes }: {
+export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onActivate, onAttach, latestDocument, annotationActions, notes,
+  showPhoneFrame, onPhoneFrameChange }: {
   tab: BrowserTab; visible: boolean; focused: boolean; work?: BrowserWork;
+  showPhoneFrame: boolean;
+  onPhoneFrameChange(show: boolean): void;
   onChange(id: string, state: BrowserState): void;
   onOpen(url: string, sourceId: string): void;
   onActivate(id: string): void;
@@ -179,6 +192,9 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   const [monitorFullscreen, setMonitorFullscreen] = useState(false);
   const device = monitorFullscreen ? undefined : preset?.size;
   const viewport = useBrowserSurface(id, visible, native && Boolean(target) && !state.error, device);
+  const phoneFrame = device && preset?.phone && showPhoneFrame ? phoneFrameLayout(device) : undefined;
+  const previewSize = phoneFrame?.size ?? device;
+  const fit = previewSize && viewport.space ? Math.min(1, viewport.space.width / previewSize.width, viewport.space.height / previewSize.height) : 1;
   const html = target?.kind === 'document' ? target.document : undefined;
   const url = target?.kind === 'url' ? target.url : undefined;
   const paneLabel = html?.filename ?? state.title ?? url;
@@ -405,7 +421,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
       <div className="html-browser-tools" role="group" aria-label="网页工具">
         {tab.agent && <span className="browser-agent-status" data-active={Boolean(work)} title={work ? 'Agent 正在操作此页' : '此页可由你和 Agent 共同使用'}>
           <Icon name="semantic" /><span>Agent</span></span>}
-        <BrowserViewportMenu current={preset} onChange={selectViewport} />
+        <BrowserViewportMenu current={preset} onChange={selectViewport} showPhoneFrame={showPhoneFrame} onPhoneFrameChange={onPhoneFrameChange} />
         {bridge && <>
           <button type="button" className="plain-icon" aria-label="开发者工具" title="开发者工具" disabled={!canUsePage} onClick={() => action('devtools')}><Icon name="wrench" /></button>
           <button type="button" className="plain-icon" aria-label="选择网页元素" title="选择网页元素并批注" disabled={!canUsePage}
@@ -465,10 +481,12 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
       </section>}
     </div>}
     <div className="browser-viewport" ref={viewport.container} data-device={Boolean(device) || undefined}>
-      {(bridge && target && !state.error) || (!bridge && html) ? <div ref={viewport.surface} className="browser-surface" style={device ?
-        { width: device.width * viewport.fit, height: device.height * viewport.fit } : undefined}>
-        {!bridge && html && <iframe key={html.previewUrl + ':' + reload} title={'试玩与预览 · ' + html.filename} src={html.previewUrl}
-          sandbox="allow-scripts" referrerPolicy="no-referrer" style={device ? { width: device.width, height: device.height, transform: `scale(${viewport.fit})` } : undefined} />}
+      {(bridge && target && !state.error) || (!bridge && html) ? <div className="browser-preview-frame" data-phone-frame={phoneFrame?.orientation}
+        style={phoneFrame ? { '--phone-bezel': `${phoneFrame.bezel * fit}px`, '--phone-head': `${phoneFrame.head * fit}px` } as CSSProperties : undefined}>
+        <div ref={viewport.surface} className="browser-surface" style={device ? { width: device.width * fit, height: device.height * fit } : undefined}>
+          {!bridge && html && <iframe key={html.previewUrl + ':' + reload} title={'试玩与预览 · ' + html.filename} src={html.previewUrl}
+            sandbox="allow-scripts" referrerPolicy="no-referrer" style={device ? { width: device.width, height: device.height, transform: `scale(${fit})` } : undefined} />}
+        </div>
       </div> : <div className="html-browser-empty">
         <Icon name="globe" />
         {state.error ? <><strong>网页加载失败</strong><p>{state.error}</p><button type="button" onClick={() => action('reload')}>重试</button></>

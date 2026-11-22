@@ -6,6 +6,7 @@ export interface BrowserViewport {
   screen?: BrowserSize;
   approximate?: true;
   custom?: true;
+  phone?: true;
 }
 
 export function viewportLabel({ size, approximate }: BrowserViewport) {
