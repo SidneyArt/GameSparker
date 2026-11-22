@@ -1,17 +1,19 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { mimeNames } from '../shared/media.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { describeError, operationId } from './api.ts';
 import type { PixelArtPalette, PixelArtResult, PixelArtWorkerReply, PixelArtWorkerRequest } from './pixel-art-engine.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './pixel-art-pane.css';
 
-export interface PixelArtSource { url: string; filename: string; folder: string }
+export interface PixelArtSource { url: string; filename: string; folder: string; mime: string }
 
 type LoadedImage = {
   url: string; worker: Worker; preview: string; width: number; height: number; minBlock: number; maxBlock: number;
 };
 type Conversion = { image: LoadedImage; settings: string; result: PixelArtResult };
-type SaveAttempt = { result: PixelArtResult; filename: string; folder: string; id: string };
+type SaveAction = 'overwrite' | 'new';
+type SaveAttempt = { result: PixelArtResult; filename: string; folder: string; mime: string; id: string; file?: File };
 
 const maxBytes = 24 * 1024 ** 2;
 const maxDimension = 4096;
@@ -46,25 +48,29 @@ function PixelPreview({ result }: { result?: PixelArtResult }) {
   return result ? <canvas ref={canvas} role="img" aria-label="像素画预览" /> : null;
 }
 
-async function encodePng(result: PixelArtResult, filename: string) {
+async function encodeImage(result: PixelArtResult, filename: string, mime: string) {
   const canvas = document.createElement('canvas');
   canvas.width = result.width;
   canvas.height = result.height;
   const context = canvas.getContext('2d');
-  if (!context) throw new Error('无法创建 PNG。');
+  if (!context) throw new Error('无法生成图片文件。');
   context.putImageData(new ImageData(result.data, result.width, result.height), 0, 0);
-  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
-  if (!blob) throw new Error('无法创建 PNG。');
-  return new File([blob], filename, { type: 'image/png' });
+  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, mime, 1));
+  if (blob?.type !== mime) throw new Error('无法生成 ' + (mimeNames[mime] ?? '该格式的') + ' 图片。');
+  return new File([blob], filename, { type: blob.type });
 }
 
-export function PixelArtPane({ source: { url, filename: sourceFilename, folder }, canSave, save, close }: {
+export function PixelArtPane({ source: { url, filename: sourceFilename, folder, mime }, canSave, save, overwrite, close }: {
   source: PixelArtSource; canSave: boolean;
   save(file: File, folder: string, operation: string): Promise<void>;
+  overwrite?(file: File, operation: string): Promise<void>;
   close(): void;
 }) {
   const nextConversion = useRef(0);
-  const saveAttempt = useRef<SaveAttempt>(null);
+  const saveAttempts = useRef<Partial<Record<SaveAction, SaveAttempt>>>({});
+  const confirm = useRef<HTMLDialogElement>(null);
+  const confirmTitle = useId();
+  const confirmDescription = useId();
   const [loaded, setLoaded] = useState<LoadedImage>();
   const [converted, setConverted] = useState<Conversion>();
   const [filename, setFilename] = useState('');
@@ -73,18 +79,22 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder }
   const [dither, setDither] = useState(true);
   const [loadingError, setLoadingError] = useState('');
   const [renderError, setRenderError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<SaveAttempt>();
-  const [saveError, setSaveError] = useState<{ attempt: SaveAttempt; message: string }>();
+  const [saving, setSaving] = useState<SaveAction>();
+  const [saved, setSaved] = useState<Partial<Record<SaveAction, SaveAttempt>>>({});
+  const [saveError, setSaveError] = useState<{ action: SaveAction; attempt: SaveAttempt; message: string }>();
   const image = loaded?.url === url ? loaded : undefined;
   const settings = JSON.stringify([pixelSize, palette, dither]);
   const preview = converted?.image === image ? converted?.result : undefined;
   const result = converted?.settings === settings ? preview : undefined;
   const exportedName = filename.trim().replace(/\.png$/i, '') + '.png';
   const validName = validProjectNamePart(exportedName) && [folder, exportedName].filter(Boolean).join('/').length <= maxProjectPath;
-  const matchesResult = (attempt?: SaveAttempt | null): attempt is SaveAttempt =>
-    Boolean(attempt && attempt.result === result && attempt.filename === exportedName && attempt.folder === folder);
-  const didSave = matchesResult(saved);
+  const matchesResult = (action: SaveAction, attempt?: SaveAttempt): attempt is SaveAttempt =>
+    Boolean(attempt && attempt.result === result && attempt.folder === folder &&
+      attempt.filename === (action === 'overwrite' ? sourceFilename : exportedName) &&
+      attempt.mime === (action === 'overwrite' ? mime : 'image/png'));
+  const savedNew = matchesResult('new', saved.new) ? saved.new : undefined;
+  const canOverwrite = Boolean(canSave && overwrite && result && !saving && !matchesResult('overwrite', saved.overwrite));
+  const canSaveAs = Boolean(canSave && result && validName && !saving && !savedNew);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -95,9 +105,9 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder }
     setRenderError('');
     setLoaded(undefined);
     setConverted(undefined);
-    setSaved(undefined);
+    setSaved({});
     setSaveError(undefined);
-    saveAttempt.current = null;
+    saveAttempts.current = {};
 
     async function load() {
       const blob = await readSource(url, signal);
@@ -159,23 +169,27 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder }
     };
   }, [image, settings, pixelSize, palette, dither]);
 
-  async function savePng() {
-    if (!image || !result || !validName || !canSave || saving || didSave) return;
-    const previous = saveAttempt.current;
-    const attempt = matchesResult(previous) ? previous :
-      { result, filename: exportedName, folder, id: operationId() };
-    saveAttempt.current = attempt;
-    setSaving(true);
+  async function saveImage(action: SaveAction) {
+    if (!result || !(action === 'overwrite' ? canOverwrite : canSaveAs)) return;
+    const previous = saveAttempts.current[action];
+    const attempt: SaveAttempt = matchesResult(action, previous) ? previous : {
+      result, folder, id: operationId(),
+      filename: action === 'overwrite' ? sourceFilename : exportedName,
+      mime: action === 'overwrite' ? mime : 'image/png',
+    };
+    saveAttempts.current[action] = attempt;
+    setSaving(action);
     setSaveError(undefined);
     try {
-      const file = await encodePng(result, attempt.filename);
-      await save(file, attempt.folder, attempt.id);
-      setSaved(attempt);
-    } catch (error) { setSaveError({ attempt, message: describeError(error) }); }
-    finally { setSaving(false); }
+      const file = attempt.file ??= await encodeImage(result, attempt.filename, attempt.mime);
+      if (action === 'overwrite') await overwrite!(file, attempt.id);
+      else await save(file, attempt.folder, attempt.id);
+      setSaved(previous => ({ ...previous, [action]: attempt }));
+    } catch (error) { setSaveError({ action, attempt, message: describeError(error) }); }
+    finally { setSaving(undefined); }
   }
 
-  const saveProblem = saveError && matchesResult(saveError.attempt) ? saveError.message : undefined;
+  const saveProblem = saveError && matchesResult(saveError.action, saveError.attempt) ? saveError.message : undefined;
   const problem = loadingError || renderError || saveProblem;
   const dimensions = preview ? `${preview.width} × ${preview.height}` : '';
   return <section className="pixel-art-pane" aria-label="像素画">
@@ -189,15 +203,15 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder }
       <div className="pixel-art-controls">
         <label className="pixel-art-block">
           <span>像素块大小 <output>{pixelSize} px</output></span>
-          <input type="range" aria-label="像素块大小" min={image.minBlock} max={image.maxBlock} value={pixelSize} disabled={saving || image.minBlock === image.maxBlock}
+          <input type="range" aria-label="像素块大小" min={image.minBlock} max={image.maxBlock} value={pixelSize} disabled={Boolean(saving) || image.minBlock === image.maxBlock}
             onChange={event => setPixelSize(event.currentTarget.valueAsNumber)} />
         </label>
-        <label>色板 <select value={palette} disabled={saving} onChange={event =>
+        <label>色板 <select value={palette} disabled={Boolean(saving)} onChange={event =>
           setPalette(event.target.value === 'original' ? 'original' : Number(event.target.value) as PixelArtPalette)}>
           {paletteSizes.map(count => <option key={count} value={count}>自动 · {count} 色</option>)}
           <option value="original">保留颜色</option>
         </select></label>
-        <label className="pixel-art-dither"><input type="checkbox" checked={dither} disabled={saving || palette === 'original'}
+        <label className="pixel-art-dither"><input type="checkbox" checked={dither} disabled={Boolean(saving) || palette === 'original'}
           onChange={event => setDither(event.target.checked)} />抖动</label>
       </div>
       <div className="pixel-art-comparison">
@@ -214,13 +228,27 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder }
         </figure>
       </div>
       {canSave && <footer className="pixel-art-footer">
-        <label>PNG 文件名 <input aria-label="PNG 文件名" value={filename} maxLength={226} disabled={saving} onChange={event => setFilename(event.target.value)} /><span>.png</span></label>
+        <label>新图片文件名 <input aria-label="新图片文件名" value={filename} maxLength={226} disabled={Boolean(saving)} onChange={event => setFilename(event.target.value)} /><span>.png</span></label>
         <span className="pixel-art-folder" title={folder || '项目根目录'}><Icon name="folder" />{folder || '项目根目录'}</span>
-        <button type="button" className="primary" disabled={!result || !validName || saving || didSave} onClick={() => void savePng()}>
-          <Icon name={didSave ? 'check' : 'download'} />{saving ? '正在保存…' : didSave ? '已保存' : '保存 PNG 到项目'}
-        </button>
+        <div className="pixel-art-save-actions">
+          <button type="button" disabled={!canOverwrite} title={!overwrite ? '请打开最新版本后再覆盖图片。' : undefined}
+            onClick={() => confirm.current?.showModal()}>保存图片</button>
+          <button type="button" className="primary" disabled={!canSaveAs} onClick={() => void saveImage('new')}>保存为新图片</button>
+        </div>
       </footer>}
+      {canSave && <dialog className="modal pixel-art-save-confirm" ref={confirm} aria-labelledby={confirmTitle} aria-describedby={confirmDescription}>
+        <h3 id={confirmTitle}>确认覆盖图片</h3>
+        <p id={confirmDescription}>像素画结果将替换「<strong>{sourceFilename}</strong>」的当前内容，保留文件名和格式。</p>
+        <footer className="row">
+          <button type="button" onClick={() => confirm.current?.close()}>取消</button>
+          <button type="button" className="primary" disabled={!canOverwrite} onClick={() => {
+            confirm.current?.close(); void saveImage('overwrite');
+          }}>确认覆盖</button>
+        </footer>
+      </dialog>}
       {canSave && !validName && filename.trim() && <p className="error" role="alert">请输入有效的 PNG 文件名。</p>}
+      {saving ? <p role="status">{saving === 'overwrite' ? '正在保存图片…' : '正在保存为新图片…'}</p>
+        : savedNew && <p role="status" className="success">已保存「{savedNew.filename}」。</p>}
     </> : !loadingError && <p className="empty-note" role="status">正在打开图片…</p>}
     {problem && <p className="error" role="alert">{problem}</p>}
   </section>;

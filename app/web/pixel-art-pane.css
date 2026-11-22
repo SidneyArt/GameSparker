@@ -53,9 +53,11 @@
 .pixel-art-footer { border-top: 1px solid var(--line); padding-top: 10px; }
 .pixel-art-footer label { display: flex; flex: 1 1 240px; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
 .pixel-art-footer label input { flex: 1; width: 100%; }
-.pixel-art-footer .primary { margin-inline-start: auto; }
+.pixel-art-save-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
 .pixel-art-folder { min-width: 0; max-width: min(100%, 220px); color: var(--muted); overflow-wrap: anywhere; }
 .pixel-art-folder .icon { flex: none; }
+.pixel-art-save-confirm p { margin: 12px 0; overflow-wrap: anywhere; }
+.pixel-art-save-confirm footer { justify-content: flex-end; }
 .pixel-art-pane > .error { overflow-wrap: anywhere; }
 @container (max-width: 485px) {
   .pixel-art-comparison { grid-template-columns: minmax(0, 1fr); }

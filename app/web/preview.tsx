@@ -25,7 +25,11 @@ interface Props {
   busy: boolean;
   readOnly?: boolean;
   annotationActions?: AnnotationActions;
-  pixelArt?: { canSave: boolean; save(file: File, folder: string, operation: string): Promise<void> };
+  pixelArt?: {
+    canSave: boolean;
+    save(file: File, folder: string, operation: string): Promise<void>;
+    overwrite?(file: File, operation: string): Promise<void>;
+  };
 }
 
 function VersionComparison({ left, right, versions, exit, restore, busy, annotationActions }: {
@@ -133,7 +137,7 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
   const showSequence = frameCounts.length > 0 && (sequenceMode ?? (automatic > 1)) && !drawing && !region && !selectedComment;
 
   useEffect(() => {
-    setDrawing(false); setDraft(null); setChannel('RGBA'); setView(fittedView); setAsepriteOpen(false);
+    setDrawing(false); setDraft(null); setChannel('RGBA'); setView(fittedView); setAsepriteOpen(false); setTool(undefined);
     setSequenceMode(undefined); setFrameCount(undefined); setFrameIndex(0); setFps(defaultSequenceFps);
     setPlaying(!matchMedia('(prefers-reduced-motion: reduce)').matches);
   }, [version.id]);
@@ -205,8 +209,8 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
   }
   const aseprite = version.mime === asepriteMime;
   const aspect = version.width / (version.height * (showSequence ? frames : 1));
-  const pixelSource = useMemo(() => ({ url: version.fileUrl, filename: version.filename, folder: asset.folder }),
-    [version.fileUrl, version.filename, asset.folder]);
+  const pixelSource = useMemo(() => ({ url: version.fileUrl, filename: version.filename, mime: version.mime, folder: asset.folder }),
+    [version.fileUrl, version.filename, version.mime, asset.folder]);
   const canPixelate = Boolean(pixelArt && imageMimes.includes(version.mime));
 
   async function captureImageNote() {
@@ -228,7 +232,8 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
   if (pixelArt && canPixelate && tool?.id === 'pixel-art' && tool.versionId === version.id) {
     return <div className="image-view-stage">
       <Suspense fallback={<p className="empty-note" role="status">正在打开像素画…</p>}>
-        <PixelArtPane key={version.id} source={pixelSource} canSave={pixelArt.canSave} save={pixelArt.save} close={closeTool} />
+        <PixelArtPane key={version.id} source={pixelSource} canSave={pixelArt.canSave} save={pixelArt.save}
+          overwrite={pixelArt.overwrite} close={closeTool} />
       </Suspense>
     </div>;
   }
