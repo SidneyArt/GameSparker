@@ -32,6 +32,7 @@ import type { HostCheck } from './host-management.tsx';
 import { Brand } from './brand.tsx';
 import { AssetBrowser, AssetDirectory, assetState, assetStateLabel, blankFilters, hasAssetFilters, matchesAsset, useColorFilter } from './asset-browser.tsx';
 import type { AssetFilters, AssetLayout, AssetScope, AssetSelectionMode } from './asset-browser.tsx';
+import { assetDropReferences, hasAssetDrag } from './asset-drop.ts';
 import { AssetContextMenu } from './asset-context-menu.tsx';
 import { assetLibraryPath, LibraryEntryDialog } from './library-entry-dialog.tsx';
 import type { LibraryEntryAction, LibraryEntryTarget } from './library-entry-dialog.tsx';
@@ -188,7 +189,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [notice, setNotice] = useState('');
   const fileDrag = useMemo(() => {
     const bridge = desktop?.fileDrag;
-    if (!bridge) return;
+    if (!bridge?.referencesFor) return;
     return {
       async prepare(asset: Asset) {
         const multiple = selectedReferences.size > 1 && selectedReferences.has(asset.id);
@@ -568,7 +569,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         count = notes.length;
       }
       if (limits.imagesOnly && !imageMimes.includes(version.mime)) throw new Error('参考图编辑需要 PNG、JPEG 或 WebP 图片。');
-      return { ...ref, name: item.name, version, count };
+      return { ...ref, name: version.filename, version, count };
     }));
     const loaded = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
     const failed = results.find(result => result.status === 'rejected');
@@ -609,7 +610,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   }
   const selectedKind = version && mediaKind(version.mime);
   const isImage = selectedKind === 'image';
-  const selected = asset && version && selection ? { ...selection, name: asset.name, version, count: comments.length } : null;
+  const selected = asset && version && selection ? { ...selection, name: version.filename, version, count: comments.length } : null;
 
   async function perform(work: () => Promise<void>) {
     setError(''); setNotice(''); setBusy(true);
@@ -1284,8 +1285,18 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       {directoryVisible && <PanelResize side="directory" size={directorySize} min={directoryMinimum} max={maxDirectory}
         commit={width => { setDirectoryWidth(width); storeWidth('directory', width); }} collapse={collapseDirectory} />}
     </aside>
-    <main className="workspace-main" aria-label="资产" onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
-      onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); void importAssets(Array.from(event.dataTransfer.files)); } }}>
+    <main className="workspace-main" aria-label="资产" onDragOver={event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      if (hasAssetDrag(event.dataTransfer)) event.dataTransfer.dropEffect = 'none';
+    }}
+      onDrop={event => {
+        if (!event.dataTransfer.files.length) return;
+        event.preventDefault();
+        try {
+          if (!assetDropReferences(event.dataTransfer)) void importAssets(Array.from(event.dataTransfer.files));
+        } catch (cause) { setError(describeError(cause)); }
+      }}>
       {!isLibrary && notices}
       <div className="workspace-scene" data-library={isLibrary || undefined} key={large ? 'preview' : 'library'}>
       {!ready ? <div className="host-empty" role="status">{libraryError ? <>
@@ -1293,7 +1304,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       </> : <span>正在读取工程目录…</span>}</div> : large ? asset && version ? <>
         <header className="gallery-heading">
           <button className="outline-control" onClick={closePreview}><Icon name="arrow" className="back-arrow" />返回资产库</button>
-          <div className="preview-identity"><strong className="truncate" title={asset.name}>{asset.name}</strong>
+          <div className="preview-identity"><strong className="truncate" title={version.filename}>{version.filename}</strong>
             {versioned && <span className="badge version-label">{compare ? '版本对比' : <>查看版本 <b>{versionLabel(version)}</b></>}</span>}
             {(remoteProject || !versioned) && version.id !== asset.latest.id && <button className="plain" onClick={() => open({assetId: asset.id, versionId: asset.latest.id}, true, tab, false)}>{versioned ? '查看最新版本 ' + versionLabel(asset.latest) : '查看当前文件'}</button>}</div>
         </header>
@@ -1377,9 +1388,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         {detailTab !== 'preview' && <div className="detail-scroll" key={detailTab}>
           {detailTab === 'info' && <>
             {!large && (selectedKind === 'video' || selectedKind === 'audio'
-              ? detailsVisible && <InlineMediaPreview key={version.id} version={version} title={asset.name} open={() => selection && open(selection)} />
+              ? detailsVisible && <InlineMediaPreview key={version.id} version={version} title={version.filename} open={() => selection && open(selection)} />
               : <button className="detail-preview" aria-label={isImage ? '打开大图预览' : '打开素材预览'}
-                onClick={() => selection && open(selection)}><MediaThumbnail version={version} asset={asset} alt={asset.name} /></button>)}
+                onClick={() => selection && open(selection)}><MediaThumbnail version={version} asset={asset} alt={version.filename} /></button>)}
             {palette.length > 0 && <div className="palette" aria-label="素材主色"><small>主色</small>{palette.map(color =>
               <button key={color} aria-label={'按相近颜色筛选 ' + color} title={color} style={{ backgroundColor: color }} onClick={() => {
                 navigate('assets'); setFilters(current => ({ ...current, color }));
@@ -1387,7 +1398,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
               }} />)}</div>}
             <header className="asset-info-heading">
               <div className="asset-info-title">
-                <h3 title={asset.name}>{asset.name}</h3>
+                <h3 title={version.filename}>{version.filename}</h3>
                 <button className="plain-icon" aria-label={favorites.includes(asset.id) ? '取消收藏' : '收藏'}
                   title={favorites.includes(asset.id) ? '取消收藏' : '收藏'}
                   aria-pressed={favorites.includes(asset.id)} onClick={() => favorite(asset.id)}><Icon name="bookmark" /></button>
@@ -1446,7 +1457,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             </details>
           </>}
           {detailTab === 'comments' && <>
-            <header className="detail-list-heading"><h3>{asset.name}</h3><small>{versioned && versionLabel(version) + ' · '}{comments.length} 条批注</small></header>
+            <header className="detail-list-heading"><h3>{version.filename}</h3><small>{versioned && versionLabel(version) + ' · '}{comments.length} 条批注</small></header>
             {comments.map(comment => <div key={comment.id} ref={highlight === comment.id ? commentRow : undefined} className="comment" data-active={highlight === comment.id}
               onPointerEnter={() => comment.region && setHighlight(comment.id)} onPointerLeave={() => setHighlight(null)}>
               <header>{comment.number && <b>{comment.number}</b>}<strong>{comment.author}</strong><small>{comment.resolved ? '已解决' : '待处理'}</small></header><p className="preserve">{comment.text}</p>
@@ -1464,7 +1475,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           </>}
           {detailTab === 'versions' && <>
             <header className="detail-list-heading">
-              <h3>{asset.name}</h3>
+              <h3>{version.filename}</h3>
             </header>
             {editable && <button className="outline-control" disabled={busy} onClick={() => versionInput.current?.click()}><Icon name="upload" />导入更新草稿</button>}
             <div className="version-list">{versions.map(item => <div key={item.id} className="version-item" data-active={version.id === item.id}>

@@ -44,6 +44,9 @@ test('desktop drag stages exact original files and reuses the preparation', asyn
   let files;
   assert.equal(cache.start(token, paths => { files = paths; }), true);
   assert.deepEqual(files.map(name => path.basename(name)), ['原稿.md', '原稿 (2).md', '空白.md']);
+  assert.deepEqual(cache.references(token), files.map((name, index) => ({
+    path: name, assetId: uuid(index + 2), versionId: uuid(index + 502),
+  })));
   assert.deepEqual(await Promise.all(files.map(name => readFile(name, 'utf8'))), ['原稿内容', 'other version', '']);
   assert.equal(cache.start(files[0], () => assert.fail('native start accepted a path')), false);
   assert.equal(await cache.prepare(items), token);
@@ -87,13 +90,20 @@ test('desktop drag preload can start once during a trusted held mouse press', as
   const events = new Map();
   const sent = [];
   let bridge;
+  let finishDrag;
   const window = {
     location: { protocol: 'https:', pathname: '/' },
     addEventListener: (type, callback) => events.set(type, callback),
   };
   window.top = window;
   const electron = {
-    ipcRenderer: { on: () => {}, send: (...args) => sent.push(args) },
+    ipcRenderer: {
+      on: (channel, callback) => { if (channel === 'desktop:file-drag:end') finishDrag = callback; },
+      send: (...args) => sent.push(args),
+      invoke: async () => ({ token: 'ready token',
+        files: [{ path: 'C:/tmp/sample.md', assetId: uuid(2), versionId: uuid(502) }] }),
+    },
+    webUtils: { getPathForFile: file => file.testPath },
     contextBridge: { exposeInMainWorld: (_name, object) => { bridge = object; } },
   };
   vm.runInNewContext(await readFile(path.join(__dirname, '..', 'preload.cjs'), 'utf8'), {
@@ -111,8 +121,16 @@ test('desktop drag preload can start once during a trusted held mouse press', as
   events.get('pointerdown')(pointer);
   events.get('keydown')({ isTrusted: true, key: 'Escape' });
   bridge.fileDrag.start('escaped');
+  assert.equal(await bridge.fileDrag.prepare([]), 'ready token');
   events.get('pointerdown')(pointer);
   assert.equal(bridge.fileDrag.start('ready token'), true);
+  assert.equal(bridge.fileDrag.isActive(), true);
+  const transferred = [{ testPath: 'c:/tmp/sample.md' }];
+  assert.equal(JSON.stringify(bridge.fileDrag.referencesFor(transferred)), JSON.stringify([{ assetId: uuid(2), versionId: uuid(502) }]));
+  assert.equal(bridge.fileDrag.referencesFor([{ testPath: 'C:/other/sample.md' }]), undefined);
+  finishDrag(null, 'ready token');
+  assert.equal(bridge.fileDrag.isActive(), false);
+  assert.ok(bridge.fileDrag.referencesFor(transferred), 'drop can arrive immediately after the native drag finishes');
   assert.equal(bridge.fileDrag.start('already dragged'), false);
   assert.deepEqual(sent, [['desktop:file-drag:start', 'ready token']]);
 });

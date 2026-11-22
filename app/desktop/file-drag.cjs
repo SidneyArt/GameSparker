@@ -21,7 +21,8 @@ function requestFiles(items, origin) {
         || !Number.isSafeInteger(bytes) || bytes < 0 || bytes > maxAssetBytes) {
       throw new Error('无法识别选中版本的原文件。');
     }
-    return { url, filename, sha256, bytes };
+    const [, , , , , assetId, , versionId] = fileUrl.split('/');
+    return { url, filename, sha256, bytes, assetId, versionId };
   });
   return [...new Map(requests.map(file => [file.url, file])).values()];
 }
@@ -67,7 +68,8 @@ function fileDragCache({ tempRoot, origin, fetchAsset, now = Date.now }) {
       });
       const filename = path.join(batch.directory, name);
       const info = await lstat(filename);
-      files.push({ path: filename, bytes: item.bytes, modifiedAt: info.mtimeMs, inode: info.ino });
+      files.push({ path: filename, bytes: item.bytes, modifiedAt: info.mtimeMs, inode: info.ino,
+        assetId: item.assetId, versionId: item.versionId });
     }
     batch.files = files;
     batch.until = now() + tokenLife;
@@ -130,7 +132,11 @@ function fileDragCache({ tempRoot, origin, fetchAsset, now = Date.now }) {
     return true;
   }
 
-  return { prepare, start };
+  function references(token) {
+    return byToken.get(token)?.files?.map(({ path, assetId, versionId }) => ({ path, assetId, versionId })) ?? [];
+  }
+
+  return { prepare, start, references };
 }
 
 module.exports = { fileDragCache };

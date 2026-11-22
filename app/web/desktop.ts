@@ -1,4 +1,4 @@
-import type { AgentPermissionMode, Capabilities, LibraryEntryChange, ProjectHost, ProjectLocation, Runner } from '../shared/contracts.ts';
+import type { AgentPermissionMode, Capabilities, LibraryEntryChange, ProjectHost, ProjectLocation, Reference, Runner } from '../shared/contracts.ts';
 import type { BrowserAnswer, BrowserCommand, BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
 export type { BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
 
@@ -128,6 +128,8 @@ declare global {
       fileDrag?: {
         prepare(items: DesktopDragAsset[]): Promise<string>;
         start(token: string): void;
+        isActive?(): boolean;
+        referencesFor?(files: File[]): Reference[] | undefined;
       };
       setTheme(preference: ThemePreference): void;
       fileShortcuts?: {
