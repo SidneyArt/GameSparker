@@ -244,6 +244,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const focusSearchOnOpen = useRef(false);
   const directoryToggle = useRef<HTMLButtonElement>(null);
   const assetScroll = useRef<HTMLDivElement>(null);
+  const previewScene = useRef<HTMLDivElement>(null);
   const previousScroll = useRef(0);
   const galleryRequests = useRef({ sent: 0, applied: 0 });
   const tagRegion = useRef<HTMLDivElement>(null);
@@ -984,6 +985,20 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           navigate('assets');
         }
       }
+      if (large && assetVisible && panes.focus === assetSide && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+            (detailCompact && detailsDrawer) || document.fullscreenElement || document.querySelector(':popover-open, dialog[open]')) return;
+        const scene = previewScene.current;
+        const target = event.target instanceof Element ? event.target : document.activeElement;
+        if (target && target !== document.body && (!scene?.contains(target) ||
+            target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="slider"], video, audio'))) return;
+        const button = scene?.querySelector<HTMLButtonElement>(`.asset-preview-step[aria-keyshortcuts="${event.key}"]`);
+        if (button && !button.disabled && button.getClientRects().length) {
+          event.preventDefault();
+          button.click();
+        }
+        return;
+      }
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector(':popover-open, dialog[open]')) return;
       if (detailCompact && detailsDrawer) setDetailsDrawer(false);
       else if (large && assetVisible && panes.focus === assetSide) closePreview();
@@ -1175,6 +1190,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     }).sort((left, right) => searchRanks.get(left.id)!.rank - searchRanks.get(right.id)!.rank);
   }, [semanticSearch.active, searchableAssets, scopeAssets, searchRanks]);
   const { rows: visible, pending: palettePending, failures: paletteFailures } = useColorFilter(candidates, filters.color, filters.colorAccuracy, trial ? 1 : 4);
+  const previewIndex = large && asset ? visible.findIndex(item => item.id === asset.id) : -1;
+  const previousAsset = previewIndex > 0 ? visible[previewIndex - 1] : undefined;
+  const nextAsset = previewIndex >= 0 ? visible[previewIndex + 1] : undefined;
   const childFolders = useMemo(() => folder === null || filesOnly || filtering ? [] : gallery.folders
     .filter(item => item && item.split('/').slice(0, -1).join('/') === folder), [folder, filesOnly, filtering, gallery.folders]);
   const tourSample = tour > 0 ? gallery.assets.find(item => item.latest.filename === exampleAssetFilename)
@@ -1376,7 +1394,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         } catch (cause) { setError(describeError(cause)); }
       }}>
       {!isLibrary && notices}
-      <div className="workspace-scene" data-library={isLibrary || undefined} key={large ? 'preview' : 'library'}>
+      <div className="workspace-scene" ref={previewScene} data-library={isLibrary || undefined} key={large ? 'preview' : 'library'}>
       {!ready ? <div className="host-empty" role="status">{libraryError ? <>
         <strong>{uiText("无法读取资产库")}</strong><span>{uiText(libraryError)}</span><button onClick={() => void refresh().catch(() => {})}>{uiText("重试")}</button>
       </> : <span>{uiText("正在读取工程目录…")}</span>}</div> : large ? asset && version ? <>
@@ -1386,26 +1404,38 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             {versioned && <span className="badge version-label">{compare ? uiText("版本对比") : <>{uiText("查看版本") + " "}<b>{versionLabel(version)}</b></>}</span>}
             {(remoteProject || !versioned) && version.id !== asset.latest.id && <button className="plain" onClick={() => open({assetId: asset.id, versionId: asset.latest.id}, true, tab, false)}>{versioned ? uiText("查看最新版本 ") + versionLabel(asset.latest) : uiText("查看当前文件")}</button>}</div>
         </header>
-        {isImage ? <Preview annotationActions={annotationActions}
-          imageTools={{ canSave: editable && ready, save: saveProcessedImage, overwrite: version.id === asset.latest.id ? overwriteProcessedImage : undefined }}
-          asset={asset} version={version} versions={versions} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate}
-          region={readOnly ? null : region} readOnly={readOnly} busy={busy} comparing={versioned ? compare : null} onExitCompare={id => {
-            setCompare(null);
-            if (id !== version.id) open({ assetId: asset.id, versionId: id }, true, tab);
-          }}
-          onRestoreVersion={versioned && editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
-          : version.mime === whiteboardMime ? <div className="whiteboard-host">
-            <Suspense fallback={<p className="empty-note" role="status">{uiText("正在打开白板…")}</p>}>
-              <WhiteboardPane key={version.id} asset={{ ...asset, latest: version }} assets={gallery.assets} editable={false} locateAsset={locateAsset} openAsset={open} />
-            </Suspense>
-          </div> : <MediaPreview annotationActions={annotationActions} key={version.id} version={version} versioned={versioned} theme={theme} comparing={versioned ? compare : null} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
-            inspector={previewInspector} toolsVisible={previewToolsVisible} showTools={showPreviewTools}
-            markdownDrafts={markdownDrafts.current}
-            saveMarkdown={editable && version.id === asset.latest.id ? source => saveEditedVersion(new Blob([source]), version.filename) : undefined}
-            onMarkdownSelection={editable ? attachMarkdown : undefined}
-            saveTrim={canTrim ? saveTrimmedVersion : undefined}
-            saveModel={editable && version.id === asset.latest.id && (versioned || version.mime === 'model/gltf-binary') ? saveEditedVersion : undefined}
-            onModelPictures={editable ? (item, views) => { void saveModelPictures(item.fileUrl, views).catch(() => {}); } : undefined} />}
+        <div className="asset-preview-view">
+          {isImage ? <Preview annotationActions={annotationActions}
+            imageTools={{ canSave: editable && ready, save: saveProcessedImage, overwrite: version.id === asset.latest.id ? overwriteProcessedImage : undefined }}
+            asset={asset} version={version} versions={versions} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate}
+            region={readOnly ? null : region} readOnly={readOnly} busy={busy} comparing={versioned ? compare : null} onExitCompare={id => {
+              setCompare(null);
+              if (id !== version.id) open({ assetId: asset.id, versionId: id }, true, tab);
+            }}
+            onRestoreVersion={versioned && editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
+            : version.mime === whiteboardMime ? <div className="whiteboard-host">
+              <Suspense fallback={<p className="empty-note" role="status">{uiText("正在打开白板…")}</p>}>
+                <WhiteboardPane key={version.id} asset={{ ...asset, latest: version }} assets={gallery.assets} editable={false} locateAsset={locateAsset} openAsset={open} />
+              </Suspense>
+            </div> : <MediaPreview annotationActions={annotationActions} key={version.id} version={version} versioned={versioned} theme={theme} comparing={versioned ? compare : null} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
+              inspector={previewInspector} toolsVisible={previewToolsVisible} showTools={showPreviewTools}
+              markdownDrafts={markdownDrafts.current}
+              saveMarkdown={editable && version.id === asset.latest.id ? source => saveEditedVersion(new Blob([source]), version.filename) : undefined}
+              onMarkdownSelection={editable ? attachMarkdown : undefined}
+              saveTrim={canTrim ? saveTrimmedVersion : undefined}
+              saveModel={editable && version.id === asset.latest.id && (versioned || version.mime === 'model/gltf-binary') ? saveEditedVersion : undefined}
+              onModelPictures={editable ? (item, views) => { void saveModelPictures(item.fileUrl, views).catch(() => {}); } : undefined} />}
+          {!compare && (previousAsset || nextAsset) && <div className="asset-preview-steps" role="group" aria-label={uiText('切换预览资源')}>
+            {([
+              [previousAsset, 'ArrowLeft', '上一个资源', '←'],
+              [nextAsset, 'ArrowRight', '下一个资源', '→'],
+            ] as const).map(([item, key, label, arrow]) => <button
+              key={key} type="button" className="asset-preview-step" aria-label={uiText(label)} aria-keyshortcuts={key} title={`${uiText(label)} (${arrow})`}
+              disabled={busy || !item} onClick={() => item && open({ assetId: item.id, versionId: item.latest.id }, true, 'preview', false)}>
+              <Icon name="down" />
+            </button>)}
+          </div>}
+        </div>
       </> : asset ? <p className="empty-note" role="status">{uiText("正在加载素材…")}</p>
         : <div className="host-empty" role="status"><strong>{uiText("工程目录中已找不到此素材")}</strong><button onClick={closePreview}>{uiText("返回资产库")}</button></div>
       : <AssetBrowser versioned={versioned} scope={scope} folder={folder} folders={childFolders} selection={selectedReferences} location={assetLocation}

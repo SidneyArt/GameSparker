@@ -235,7 +235,7 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
   if (comparing) return <VersionComparison key={version.id + comparing.id} left={version} right={comparing} versions={versions}
     exit={onExitCompare} restore={onRestoreVersion} busy={busy} annotationActions={annotationActions} backdrop={backdrop} onBackdrop={setBackdrop} />;
   if (imageTools && canProcess && tool?.versionId === version.id) {
-    return <div className="image-view-stage">
+    return <div className="image-view-stage image-processing-view">
       <Suspense fallback={<p className="empty-note" role="status">{uiText('正在打开图片处理工具…')}</p>}>
         <ImageProcessingPane key={version.id + tool.id} tool={tool.id} source={source} background={backdrop} onBackground={setBackdrop}
           {...imageTools} close={closeTool} />
