@@ -59,6 +59,7 @@
 @media (hover: none) { .workspace .agent-message-ticks button { height: 24px; } }
 @media (prefers-reduced-motion: reduce) { .agent-message-ticks button span { transition: none; } }
 .agent-loading { display: block; padding: 6px 3px; }
+.agent-send-status { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
 .agent-conversation .run { position: relative; gap: 10px; margin-bottom: 24px; }
 .agent-conversation .run::after {
   content: ''; position: absolute; inset: -4px -5px; border-radius: 9px; opacity: 0; pointer-events: none;

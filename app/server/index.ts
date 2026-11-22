@@ -773,6 +773,8 @@ app.get(desktopRunPath, async (request, reply) => {
   const channel = agents.desktopAgents.open(id, { projectId: selected.id, login: request.login }, key, device,
     request.headers['x-gamesparker-agent-assets'] === '1');
   reply.raw.once('close', () => channel.close());
+  // Start checking the desktop worker while the renderer prepares the turn inputs.
+  void channel.profile().catch(() => {});
   return reply.header('Cache-Control', 'private, no-store').type('application/x-ndjson').send(channel.packets);
 });
 app.post(desktopRunPath, { bodyLimit: 256 * 1024 }, async (request, reply) => {
