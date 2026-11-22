@@ -9,7 +9,7 @@ import { AgentStage, turnPrompt } from '../server/agent-stage.ts';
 import { FileObjects, sha256 } from '../server/files.ts';
 import { noteInput, renderMarkedImage } from '../server/visual-annotations.ts';
 import type { ReferenceSnapshot } from '../shared/contracts.ts';
-import { annotationPrompt, markBounds, type VisualMark } from '../shared/visual-annotations.ts';
+import { annotationPrompt, markBadge, markBounds, maxMarkComment, type VisualMark } from '../shared/visual-annotations.ts';
 
 test('freehand, arrows and rectangles are bounded and cannot embed markup in the marked image', async () => {
   const marks: VisualMark[] = [
@@ -42,6 +42,16 @@ test('freehand, arrows and rectangles are bounded and cannot embed markup in the
   const pixels = await sharp(colored).removeAlpha().raw().toBuffer();
   const sample = (25 * 50 + 25) * 3;
   assert.deepEqual([...pixels.subarray(sample, sample + 3)], [23,103,255]);
+
+  const numbered: VisualMark = { ...marks[0], type: 'arrow', number: 3, comment: '圆角\n保留现有纹理' };
+  const withNumber = noteInput.parse({ ...input, marks: [box, numbered] });
+  assert.deepEqual(withNumber.marks, [box, numbered]);
+  assert(!noteInput.safeParse({ ...input, marks: [{ ...numbered, comment: '长'.repeat(maxMarkComment + 1) }] }).success);
+  assert.match(annotationPrompt(withNumber), /3\. 箭头 .+箭头指向 20%,70%「圆角\n保留现有纹理」/);
+  const numberedPixels = await sharp(await renderMarkedImage(data, 50, 50, [numbered])).removeAlpha().raw().toBuffer();
+  const badge = markBadge(numbered, 50, 50)!;
+  const badgeEdge = (Math.round(badge.y - badge.radius * .6) * 50 + Math.round(badge.x)) * 3;
+  assert(numberedPixels[badgeEdge] === 255 && numberedPixels[badgeEdge + 1] < 130);
 });
 
 test('model references send the pinned annotated view to vision and its arrow tip to text while preserving source bytes', async () => {

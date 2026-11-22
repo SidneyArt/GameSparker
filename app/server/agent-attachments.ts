@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { maxAgentAttachmentBytes, maxAgentReferences } from '../shared/contracts.ts';
+import { maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences } from '../shared/contracts.ts';
 import type { ReferenceSnapshot } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes } from '../shared/media.ts';
 import { AppError } from './config.ts';
@@ -10,6 +10,7 @@ export const agentAttachmentsSchema = z.array(z.object({
   id: z.uuid(),
   filename: z.string().trim().min(1).max(230).refine(name => !/[\\/\u0000-\u001f\u007f]/.test(name) && name !== '.' && name !== '..'),
   data: z.base64().min(4).max(Math.ceil(maxAgentAttachmentBytes / 3) * 4),
+  annotation: z.string().trim().min(1).max(maxAgentAttachmentAnnotationChars).optional(),
 })).max(maxAgentReferences).refine(items => new Set(items.map(item => item.id.toLowerCase())).size === items.length, '请避免重复引用同一附件。');
 export type AttachmentInput = z.infer<typeof agentAttachmentsSchema>;
 
@@ -17,12 +18,14 @@ export const storedAttachmentBytes = `COALESCE((SELECT SUM(octet_length(att.cont
   JOIN agent_runs r ON r.id=att.run_id JOIN conversations c ON c.id=r.conversation_id WHERE c.project_id=$1),0)`;
 
 export async function prepareAttachments(input: AttachmentInput, projectId: string, runId: string, author: string) {
-  const files = input.map(item => ({ id: item.id.toLowerCase(), filename: item.filename.normalize('NFC'), bytes: Buffer.from(item.data, 'base64') }));
+  const files = input.map(item => ({
+    id: item.id.toLowerCase(), filename: item.filename.normalize('NFC'), bytes: Buffer.from(item.data, 'base64'), annotation: item.annotation,
+  }));
   if (files.reduce((total, file) => total + file.bytes.length, 0) > maxAgentAttachmentBytes) {
     throw new AppError(413, '外部附件合计上限为 8 MiB。');
   }
   const prepared: { bytes: Buffer; ref: ReferenceSnapshot }[] = [];
-  for (const { id, filename, bytes } of files) {
+  for (const { id, filename, bytes, annotation } of files) {
     const mime = formatForFilename(filename)?.[1] ?? '';
     const signature = bytes.subarray(0, 12);
     const isImage = imageMimes.includes(mime) || signature.subarray(0, 4).equals(Buffer.from([137, 80, 78, 71]))
@@ -31,7 +34,7 @@ export async function prepareAttachments(input: AttachmentInput, projectId: stri
     const object = isImage ? await inspectImage(bytes)
       : { mime: 'application/octet-stream', bytes: bytes.length, sha256: sha256(bytes), width: 0, height: 0, alpha: false };
     prepared.push({ bytes, ref: {
-      external: true, assetId: id, versionId: id, name: filename, comments: [],
+      external: true, assetId: id, versionId: id, name: filename, comments: [], ...(annotation && { annotation }),
       version: { ...object, id, ordinal: 1, baseId: null, state: 'draft', filename, author, note: '',
         createdAt: new Date().toISOString(), fileUrl: `/api/projects/${projectId}/runs/${runId}/attachments/${id}` },
     } });

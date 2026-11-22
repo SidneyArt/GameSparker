@@ -365,7 +365,7 @@ export class ModelScene {
   }
 
   onPose(callback?: (pose: ModelPose) => void) { this.poseChanged = callback; }
-  setBreakdown(passes: ModelPass[]) {
+  setBreakdown(passes: ModelPass[], immediate = false) {
     const target = passes.length > 1 ? 1 : 0;
     if (target && this.breakdown !== passes) {
       this.breakdown = passes;
@@ -376,7 +376,17 @@ export class ModelScene {
       this.revealFrame = performance.now();
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) this.revealProgress = target;
     }
+    if (immediate) {
+      this.revealProgress = target;
+      if (!target) this.clearBreakdown();
+    }
     this.requestRender();
+  }
+  private clearBreakdown() {
+    if (!this.breakdown.length) return;
+    this.breakdown = [];
+    this.renderer.domElement.parentElement?.style.removeProperty('--model-slice-offset');
+    this.onBreakdownChange?.(this.breakdown);
   }
   pose(): ModelPose {
     const offset = this.camera.position.clone().sub(this.controls.target);
@@ -998,11 +1008,7 @@ export class ModelScene {
       this.revealProgress = this.revealTarget ? Math.min(1, this.revealProgress + step) : Math.max(0, this.revealProgress - step);
       if (this.revealProgress !== this.revealTarget) this.requestRender();
     }
-    if (!this.revealTarget && this.revealProgress === 0 && this.breakdown.length) {
-      this.breakdown = [];
-      this.renderer.domElement.parentElement?.style.removeProperty('--model-slice-offset');
-      this.onBreakdownChange?.(this.breakdown);
-    }
+    if (!this.revealTarget && this.revealProgress === 0) this.clearBreakdown();
     this.render();
     if (this.controls.autoRotate || (this.action && !this.action.paused)) this.requestRender();
     if (this.frame === undefined) this.previous = 0;

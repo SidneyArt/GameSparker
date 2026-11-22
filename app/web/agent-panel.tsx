@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { Ref } from 'react';
-import { iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
+import { iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
 import type { AgentApproval, AgentPermissionMode, AgentProgress, AgentRun, BlenderFileFormat, BlenderSavedFiles, BlenderSaveIntent, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
 import { imageMimes } from '../shared/media.ts';
-import { AttachmentChip, encodeAttachment, isAttachmentImage } from './agent-attachment.tsx';
+import { AttachmentChip, encodeAttachment, isAttachmentImage, SentAttachment } from './agent-attachment.tsx';
 import type { DraftAttachment } from './agent-attachment.tsx';
 import { api, describeError, json, operationId } from './api.ts';
 import { AgentCopy } from './agent-copy.tsx';
@@ -281,6 +281,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const outgoingCandidate = imageTask?.mode === 'generate' ? undefined : candidateDraft;
   const outgoingAttachments = imageTask?.mode === 'generate' ? []
     : imageTask?.mode === 'edit' ? attachments.filter(({ file }) => isAttachmentImage(file)) : attachments;
+  const outgoingPrompt = draft.trim() || (outgoingAttachments.some(item => item.annotation) ? '请查看画面批注。' : '');
   const candidateCount = Number(Boolean(outgoingCandidate));
   const attachedImageCount = outgoingAttachments.filter(({ file }) => isAttachmentImage(file)).length;
   const referenceCount = outgoingRefs.length + outgoingAttachments.length + candidateCount;
@@ -531,7 +532,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     return updated;
   }
   async function send() {
-    const prompt = draft.trim();
+    const prompt = outgoingPrompt;
     if (!prompt || editing || disabled || activeId || missingReference || tooManyReferences || sendRuntimeBlocked
       || (imageTask && imageCapability?.available === false)) return;
     setBusy(true); setError('');
@@ -573,7 +574,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       void refreshConversations();
     } catch (cause) {
       if (desktopKey) void localAgent?.release(id).catch(() => {});
-      setDraft(prompt); setImageTask(imageTask); setError(describeError(cause));
+      setDraft(draft); setImageTask(imageTask); setError(describeError(cause));
     }
     finally { setBusy(false); }
   }
@@ -594,17 +595,18 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
 
   function addWithContext(files: File[], context?: string) {
     if (!canAttach) return false;
-    const images = context && imageLimit === 0 ? files.filter(file => !isAttachmentImage(file)) : files;
-    if (context && draft.length + 1 + context.length > 8000) {
-      return addAttachments([...images, new File([context], '画面批注.txt', { type: 'text/plain' })], true);
+    const text = context?.trim();
+    const annotation = text && text.length > maxAgentAttachmentAnnotationChars
+      ? text.slice(0, maxAgentAttachmentAnnotationChars - 1).toWellFormed() + '…' : text;
+    const attachments = annotation && imageLimit === 0 ? files.filter(file => !isAttachmentImage(file)) : files;
+    if (annotation && !attachments.length) {
+      return addAttachments([new File([annotation], '画面批注.txt', { type: 'text/plain' })], true, annotation);
     }
-    if (images.length && !addAttachments(images,true)) return false;
-    if (context) setDraft(current => [current,context].filter(Boolean).join('\n'));
-    return Boolean(context || images.length);
+    return addAttachments(attachments, true, annotation);
   }
   useImperativeHandle(attachmentRef, () => ({ add: addWithContext, busy, saveDraft, selection }));
 
-  function addAttachments(files: File[], allOrNothing = false) {
+  function addAttachments(files: File[], allOrNothing = false, annotation?: string) {
     if (!canAttach) return false;
     const added: DraftAttachment[] = [];
     const failures: string[] = [];
@@ -619,7 +621,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       if (bytes + file.size > maxAgentAttachmentBytes) { failures.push('外部附件合计上限为 8 MiB。'); continue; }
       bytes += file.size;
       if (image) images++;
-      added.push({ id: operationId(), file });
+      added.push({ id: operationId(), file, ...(!added.length && annotation && { annotation }) });
     }
     setError([...new Set(failures)].join(' '));
     if (allOrNothing && added.length !== files.length) return false;
@@ -783,11 +785,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
             </div>
           </form> : <p data-quote-role="user">{run.prompt}</p>}
           {run.references.some(ref => !ref.candidateRunId) && <div className="agent-sent-assets">{run.references.filter(ref => !ref.candidateRunId).map(ref =>
-            ref.external ? <a className="button attachment-download" key={ref.versionId} href={ref.version.fileUrl} download={ref.name}
-              title={'下载附件 ' + ref.name}>
-              {imageMimes.includes(ref.version.mime) ? <img src={ref.version.fileUrl} alt="" loading="lazy" /> : <Icon name="document" />}
-              <span className="truncate">{ref.name}</span>
-            </a> : <button className="plain" key={ref.versionId} title={ref.name} onClick={() => onInspect(ref)}>
+            ref.external ? <SentAttachment key={ref.versionId} reference={ref} /> : <button className="plain" key={ref.versionId} title={ref.name} onClick={() => onInspect(ref)}>
               <Icon name={mediaIcon(ref.version.mime)} /><span className="truncate">{ref.name}</span>{versioned && <small>V{ref.version.ordinal}</small>}
             </button>)}</div>}
           {run.markdownQuote && <details className="sent-markdown-quote">
@@ -960,7 +958,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         <button aria-label={`${ref.name} 的 ${ref.count} 条批注`} onClick={() => onInspect(ref)}><Icon name="chat" />{ref.count}</button>
         <button aria-label={`移除 ${ref.name}`} onClick={() => onRemove(ref.versionId)}><Icon name="close" /></button>
       </div>)}
-        {outgoingAttachments.map(item => <AttachmentChip key={item.id} file={item.file}
+        {outgoingAttachments.map(item => <AttachmentChip key={item.id} item={item}
           remove={() => setAttachments(previous => previous.filter(file => file.id !== item.id))} />)}
         {quotes.length > 0 && <QuoteChip quotes={quotes} clear={() => setQuotes([])}
           remove={id => setQuotes(current => current.filter(quote => quote.id !== id))}
@@ -1031,7 +1029,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div>
           {activeId ? <button className="agent-send agent-stop" aria-label="停止" title="停止任务" onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeId}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}><Icon name="square" /></button>
             : <button className={imageTask ? 'agent-send agent-create' : 'agent-send'} aria-label={imageTask ? '开始创作' : '发送 Agent 需求'} title="发送 · Enter"
-              disabled={disabled || Boolean(editing) || !draft.trim() || missingReference || tooManyReferences || sendRuntimeBlocked
+              disabled={disabled || Boolean(editing) || !outgoingPrompt || missingReference || tooManyReferences || sendRuntimeBlocked
                 || Boolean(imageTask && imageCapability?.available === false)} onClick={() => void send()}>
               <Icon name={imageTask ? 'spark' : 'up'} />{imageTask && '开始创作'}
             </button>}

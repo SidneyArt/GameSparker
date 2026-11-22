@@ -1,9 +1,9 @@
 import { PaneDialog } from './pane-dialog.tsx';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, RefObject } from 'react';
 import type { VisualMark, VisualNote, VisualNoteInput } from '../shared/visual-annotations.ts';
 import { maxAgentAttachmentBytes } from '../shared/contracts.ts';
-import { markBounds, markCaption, markColor, markInk, markPath, markStroke, maxMarkText } from '../shared/visual-annotations.ts';
+import { markBadge, markBadgeTextColor, markBounds, markCaption, markColor, markInk, markPath, markStroke, maxMarkComment, maxMarkText } from '../shared/visual-annotations.ts';
 import { describeError } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './visual-annotation.css';
@@ -118,6 +118,23 @@ function drawMarks(ctx: CanvasRenderingContext2D, marks: VisualMark[], selection
   }
 }
 
+function drawBadges(ctx: CanvasRenderingContext2D, marks: VisualMark[]) {
+  const { width, height } = ctx.canvas;
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const mark of marks) {
+    const badge = markBadge(mark, width, height);
+    if (!badge) continue;
+    const { number, x, y, radius } = badge;
+    ctx.fillStyle = markInk(mark);
+    ctx.beginPath(); ctx.arc(x, y, radius, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = markBadgeTextColor(mark);
+    ctx.font = '600 ' + radius * (number < 100 ? 1.17 : .9) + 'px system-ui';
+    ctx.fillText(String(number), x, y);
+  }
+  ctx.restore();
+}
+
 // Keep text and strokes legible on a whole-image annotation of a small sprite.
 function markSize(width: number, height: number) {
   const scale = Math.max(1, 640 / Math.max(width, height));
@@ -133,6 +150,7 @@ export async function annotatedFile(input: VisualNoteInput) {
   if (canvas.width > input.width) ctx.imageSmoothingEnabled = false;
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   drawMarks(ctx, input.marks);
+  drawBadges(ctx, input.marks);
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('无法生成批注截图。');
   return annotationAttachment(blob, '画面批注');
@@ -163,14 +181,88 @@ function MarkLayer({ width, height, marks, selection, canvasRef }: {
   return <canvas ref={canvas} width={size.width} height={size.height} aria-hidden="true" />;
 }
 
+function MarkBadges({ marks, width, height, change, end, disabled }: {
+  marks: VisualMark[]; width: number; height: number;
+  change?(index: number, value: string): void; end?(): void; disabled?: boolean;
+}) {
+  const layer = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const [space, setSpace] = useState({ top: 0, height: 0, bottom: 0 });
+  useLayoutEffect(() => {
+    const overlay = layer.current;
+    const stage = overlay?.closest('.visual-note-stage');
+    if (!overlay || !stage) return;
+    const measure = () => {
+      const view = overlay.getBoundingClientRect(), available = stage.getBoundingClientRect();
+      setSpace({ top: view.top - available.top, height: view.height, bottom: available.bottom - view.bottom });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(overlay);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={layer} className="visual-note-mark-layer">{marks.map((mark, index) => {
+    const badge = markBadge(mark, width, height);
+    if (!badge || mark.type === 'text') return null;
+    const y = badge.y / height;
+    const above = space.top + y * space.height, below = space.bottom + (1 - y) * space.height;
+    const placeAbove = above >= 92 || above >= below;
+    const cardId = id + '-' + badge.number;
+    return <div key={index} className="visual-note-mark" data-comment-control data-above={placeAbove}
+      style={{ '--badge-x': badge.x / width * 100 + '%', '--badge-y': badge.y / height * 100 + '%',
+        '--badge-diameter': badge.radius * 200 / width + 'cqw', '--badge-fill': markInk(mark),
+        '--badge-text': markBadgeTextColor(mark), '--badge-card-room': Math.max(0, (placeAbove ? above : below) - 24) + 'px' } as CSSProperties}>
+      <button type="button" className="visual-note-mark-badge" aria-label={'编号批注 ' + badge.number}
+        aria-controls={change ? cardId : undefined} aria-describedby={!change && mark.comment ? cardId : undefined} disabled={disabled}
+        onClick={event => {
+          if (change) event.currentTarget.parentElement?.querySelector('textarea')?.focus({ preventScroll: true });
+        }}>{badge.number}</button>
+      {change ? <div id={cardId} className="visual-note-mark-card"><textarea rows={2} maxLength={maxMarkComment}
+        aria-label={'批注 ' + badge.number + ' 内容'} placeholder="添加批注…" value={mark.comment ?? ''} disabled={disabled}
+        onChange={event => change(index, event.target.value)} onBlur={end} onKeyDown={event => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === 'Escape' || event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault(); event.stopPropagation();
+            event.currentTarget.closest('.visual-note-mark')?.querySelector('button')?.focus({ preventScroll: true });
+          }
+        }} /></div> : mark.comment && <p id={cardId} className="visual-note-mark-card">{mark.comment}</p>}
+    </div>;
+  })}</div>;
+}
+
+function NoteViewerImage({ note, onDoubleClick }: { note: VisualNote; onDoubleClick?(): void }) {
+  const size = markSize(note.width, note.height);
+  return <div className="visual-note-stage"><div className="visual-note-frame" style={{ aspectRatio: note.width / note.height, '--aspect': note.width / note.height } as CSSProperties}
+    onDoubleClick={event => {
+      if (!onComment(event.target)) onDoubleClick?.();
+    }}>
+    <img src={note.imageUrl} alt={note.source} /><MarkLayer width={note.width} height={note.height} marks={note.marks} />
+    <MarkBadges marks={note.marks} {...size} />
+  </div></div>;
+}
+
+function EnlargedNote({ note, close }: { note: VisualNote; close(): void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { if (!ref.current?.open) ref.current?.showModal(); }, []);
+  return <dialog ref={ref} className="visual-note-dialog visual-note-viewer visual-note-enlarged" aria-label="画面批注大图" onClose={close}>
+    <header><strong>画面批注</strong><button type="button" className="plain-icon" aria-label="关闭大图"
+      onClick={() => ref.current?.close()}><Icon name="close" /></button></header>
+    <NoteViewerImage note={note} onDoubleClick={() => ref.current?.close()} />
+  </dialog>;
+}
+
 export function VisualNoteViewer({ note, close }: { note: VisualNote; close(): void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  return <PaneDialog dialogRef={ref} withinPreview className="visual-note-dialog" onClose={close} aria-label="查看画面批注">
-    <header><strong>画面批注</strong><button type="button" className="plain-icon" aria-label="关闭批注" onClick={() => ref.current?.close()}><Icon name="close" /></button></header>
-    <div className="visual-note-stage"><div className="visual-note-frame" style={{ aspectRatio: note.width / note.height, '--aspect': note.width / note.height } as React.CSSProperties}>
-      <img src={note.imageUrl} alt={note.source} /><MarkLayer width={note.width} height={note.height} marks={note.marks} />
-    </div></div><footer><small>{note.source}</small>{note.text && <p>{note.text}</p>}</footer>
-  </PaneDialog>;
+  const [enlarged, setEnlarged] = useState(false);
+  return <><PaneDialog dialogRef={ref} withinPreview className="visual-note-dialog visual-note-viewer" onClose={close} aria-label="查看画面批注">
+    <header><strong>画面批注</strong><div className="visual-note-toolbar">
+      <button type="button" className="plain-icon" aria-label="放大批注图片" onClick={() => setEnlarged(true)}><Icon name="fullscreen" /></button>
+      <button type="button" className="plain-icon" aria-label="关闭批注" onClick={() => ref.current?.close()}><Icon name="close" /></button>
+    </div></header>
+    <NoteViewerImage note={note} onDoubleClick={() => setEnlarged(true)} />
+    <footer><small>{note.source}</small>{note.text && <p>{note.text}</p>}</footer>
+  </PaneDialog>{enlarged && <EnlargedNote note={note} close={() => setEnlarged(false)} />}</>;
 }
 
 export function VisualNoteList({ actions, notes = actions?.notes }: { actions?: AnnotationActions; notes?: VisualNote[] }) {
@@ -237,7 +329,6 @@ export function AnnotationButton({ capture, actions, submitFile, disabled, initi
 type TextMark = Extract<VisualMark, { type: 'text' }>;
 type ShapeMark = Exclude<VisualMark, TextMark>;
 type LabelEdit = { mark: TextMark | Extract<VisualMark, { type: 'rect' }>; text: string; index?: number };
-type Draft = Pick<VisualNoteInput, 'marks' | 'text'>;
 type MarkChange = { mark: VisualMark; index?: number };
 type Gesture = { id: number; origin: Point } & (
   { kind: 'draw'; mark: ShapeMark } | { kind: 'move'; mark: VisualMark; index: number; bounds: ReturnType<typeof markBounds> }
@@ -256,6 +347,10 @@ function confirmLabel({ mark, text, index }: LabelEdit, cancelled = false): Mark
   if ((mark.text ?? '') === value) return { index, mark };
   const updated = mark.type === 'rect' ? { ...mark, text: value || undefined } : { ...mark, text: value };
   return { index, mark: updated };
+}
+
+function onComment(target: EventTarget | null) {
+  return target instanceof Element && Boolean(target.closest('[data-comment-control]'));
 }
 
 function hitMark(ctx: CanvasRenderingContext2D, marks: VisualMark[], point: Point, displayWidth: number) {
@@ -287,10 +382,10 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
   const ref = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [history, setHistory] = useState<{ drafts: Draft[]; index: number }>(() => ({ drafts: [{ marks: [], text: initialText }], index: 0 }));
-  const draft = history.drafts[history.index];
-  const { marks, text } = draft;
+  const [history, setHistory] = useState<{ drafts: VisualMark[][]; index: number }>({ drafts: [[]], index: 0 });
+  const marks = history.drafts[history.index];
   const [tool, setTool] = useState<VisualMark['type'] | 'move'>('rect');
+  const [addComments, setAddComments] = useState(true);
   const [ink, setInk] = useState(markColor);
   const [selected, setSelected] = useState<number>();
   const [error, setError] = useState('');
@@ -300,28 +395,40 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
   const labelInput = useRef<HTMLInputElement>(null);
   const cancelLabel = useRef(false);
   const active = useRef<Gesture | null>(null);
-  const descriptionEditedAt = useRef(-Infinity);
-  const saved = useRef<{ draft: Draft; label?: LabelEdit; note: VisualNote }>(undefined);
+  const commentEditing = useRef<number | undefined>(undefined);
+  const saved = useRef<{ marks: VisualMark[]; label?: LabelEdit; note: VisualNote }>(undefined);
   const confirmedLabel = label && confirmLabel(label);
   const selectedMark = selected === undefined ? undefined : marks[selected];
 
-  function record(update: (previous: Draft) => Draft, merge = false) {
+  function record(update: (previous: VisualMark[]) => VisualMark[], merge = false) {
     setHistory(current => {
       const previous = current.drafts[current.index];
       const next = update(previous);
-      if (next.marks === previous.marks && next.text === previous.text) return current;
+      if (next === previous) return current;
       const index = merge && current.index > 0 ? current.index : current.index + 1;
       return { drafts: [...current.drafts.slice(0, index), next], index };
     });
   }
   function recordMark(change: MarkChange) {
-    descriptionEditedAt.current = -Infinity;
-    record(previous => ({ ...previous, marks: replaceMark(previous.marks, change) }));
+    commentEditing.current = undefined;
+    record(previous => replaceMark(previous, change));
+  }
+  function editComment(index: number, text: string) {
+    const comment = text.replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\uFFFE\uFFFF]/g, '');
+    const mark = marks[index];
+    if (!mark || mark.type === 'text' || (mark.comment ?? '') === comment) return;
+    const merge = commentEditing.current === index;
+    commentEditing.current = index;
+    record(previous => {
+      const mark = previous[index];
+      return !mark || mark.type === 'text' || (mark.comment ?? '') === comment ? previous
+        : replaceMark(previous, { index, mark: { ...mark, comment } });
+    }, merge);
   }
   function stepHistory(step: -1 | 1, focusCanvas = false) {
     if (busy || active.current) return;
     if (focusCanvas) frame.current?.focus({ preventScroll: true });
-    descriptionEditedAt.current = -Infinity;
+    commentEditing.current = undefined;
     setError('');
     setHistory(current => {
       const index = current.index + step;
@@ -334,11 +441,10 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
     const key = event.key.toLowerCase();
     if (key !== 'z' && key !== 'y') return;
     const step = key === 'y' || event.shiftKey ? 1 : -1;
-    const inLabel = event.target === labelInput.current;
-    // Typing in a caption uses the input's own history. An empty new box can be undone immediately.
-    if (inLabel && (step === 1 || label?.mark.type !== 'rect' || label.index !== undefined || label.text)) return;
+    // Text fields keep their own typing history.
+    if (event.target === labelInput.current || event.target instanceof HTMLTextAreaElement) return;
     event.preventDefault(); event.stopPropagation();
-    stepHistory(step, inLabel);
+    stepHistory(step);
   }
   function placeLabel() {
     const change = label && confirmLabel(label, cancelLabel.current);
@@ -356,7 +462,7 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
     return context ? hitMark(context, marks, at, event.currentTarget.getBoundingClientRect().width) : -1;
   }
   function start(event: PointerEvent<HTMLDivElement>) {
-    if (busy || event.button !== 0 || !event.isPrimary || active.current || event.target === labelInput.current) return;
+    if (busy || event.button !== 0 || !event.isPrimary || active.current || event.target === labelInput.current || onComment(event.target)) return;
     const origin = point(event);
     const id = event.pointerId;
     if (tool === 'move') {
@@ -421,8 +527,11 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
     gesture.mark = mark;
     if (!done) { setPending({ mark }); return; }
     if (!points.some(p => Math.hypot(p.x - points[0].x, p.y - points[0].y) > .002)) return;
-    if (mark.type === 'rect') setLabel({ mark, text: '' });
-    else recordMark({ mark });
+    if (!addComments) recordMark({ mark });
+    else {
+      const number = marks.reduce((highest, item) => item.type === 'text' ? highest : Math.max(highest, item.number ?? 0), 0) + 1;
+      recordMark({ mark: { ...mark, number } });
+    }
   }
   function cancelGesture(event: PointerEvent<HTMLDivElement>) {
     if (active.current?.id !== event.pointerId) return;
@@ -432,23 +541,25 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
   async function finish(attach: boolean) {
     setBusy(true); setError('');
     try {
-      const input = { ...view, marks: confirmedLabel ? replaceMark(marks, confirmedLabel) : marks, text: text.trim() };
+      const submitted = confirmedLabel ? replaceMark(marks, confirmedLabel) : marks;
+      const input = { ...view, text: initialText.trim(),
+        marks: submitted.map(mark => mark.type === 'text' || mark.comment === undefined ? mark : { ...mark, comment: mark.comment.trim() || undefined }) };
       if (actions) {
         const previous = saved.current;
-        const note = previous?.draft === draft && previous.label === label ? previous.note : await actions.save(input);
-        saved.current = { draft, label, note };
+        const note = previous?.marks === marks && previous.label === label ? previous.note : await actions.save(input);
+        saved.current = { marks, label, note };
         if (attach) await actions.attach?.(note);
       } else await submitFile!(input);
       ref.current?.close();
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
-  const valid = !busy && (marks.length > 0 || Boolean(confirmedLabel || text.trim()));
+  const valid = !busy && (marks.length > 0 || Boolean(confirmedLabel || initialText.trim()));
   const size = markSize(view.width, view.height);
   const preview = label ? { mark: { ...label.mark, text: label.text.trim() }, index: label.index } : pending;
   const caption = label && preview && markCaption(preview.mark, size.width, size.height);
   const currentInk = selectedMark ? markInk(selectedMark) : ink;
-  return <PaneDialog dialogRef={ref} withinPreview className="visual-note-dialog" aria-label="画面批注" onCancel={e => { if (busy) e.preventDefault(); }} onClose={close}
+  return <PaneDialog dialogRef={ref} withinPreview className="visual-note-dialog visual-note-editor" aria-label="画面批注" onCancel={e => { if (busy) e.preventDefault(); }} onClose={close}
     onKeyDown={historyShortcut} onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
     <header><div className="visual-note-toolbar" role="toolbar" aria-label="批注工具">
       {([['move', '选择并移动', 'pointer'], ['rect', '矩形', 'square'], ['arrow', '箭头', 'arrow'], ['pen', '画笔', 'edit']] as const).map(([id, label, icon]) =>
@@ -467,16 +578,22 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
       <button type="button" className="plain-icon" title="重做 (Ctrl+Shift+Z / Ctrl+Y)" aria-label="重做"
         aria-keyshortcuts="Control+Shift+Z Control+Y Meta+Shift+Z Meta+Y" disabled={busy || history.index === history.drafts.length - 1 || Boolean(confirmedLabel)}
         onClick={() => stepHistory(1, true)}><Icon name="redo" /></button>
-    </div><button type="button" className="plain-icon" aria-label="关闭批注" disabled={busy} onClick={() => ref.current?.close()}><Icon name="close" /></button></header>
+    </div><div className="visual-note-toolbar">
+      <label className="visual-note-append">
+        <input type="checkbox" checked={addComments} disabled={busy} onChange={event => setAddComments(event.target.checked)} />
+        追加批注
+      </label>
+      <button type="button" className="plain-icon" aria-label="关闭批注" disabled={busy} onClick={() => ref.current?.close()}><Icon name="close" /></button>
+    </div></header>
     <div className="visual-note-stage" style={viewportInset ? { position: 'absolute', inset: viewportInset } : undefined}>
       <div ref={frame} tabIndex={-1} className="visual-note-frame" data-tool={tool} data-moving={tool === 'move' && !!pending}
         style={{ aspectRatio: view.width / view.height, '--aspect': view.width / view.height } as CSSProperties}
         onPointerDown={start} onPointerMove={event => change(event, false)} onPointerUp={event => change(event, true)}
         onDoubleClick={event => {
-          if (tool !== 'move' || busy || event.target === labelInput.current) return;
+          if (tool !== 'move' || busy || event.target === labelInput.current || onComment(event.target)) return;
           const index = pick(event, point(event));
           const mark = marks[index];
-          if (mark?.type === 'rect' || mark?.type === 'text') {
+          if (mark?.type === 'text' || mark?.type === 'rect' && mark.text !== undefined) {
             setSelected(undefined);
             setLabel({ index, mark, text: mark.text ?? '' });
           }
@@ -484,6 +601,8 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
         onPointerCancel={cancelGesture} onLostPointerCapture={cancelGesture}>
       <img src={view.image} alt="已冻结的预览画面" /><MarkLayer canvasRef={canvas} width={view.width} height={view.height}
         marks={preview ? replaceMark(marks, preview) : marks} selection={label ? undefined : selected} />
+      <MarkBadges marks={pending?.index === undefined ? marks : replaceMark(marks, pending)} {...size}
+        change={editComment} end={() => { commentEditing.current = undefined; }} disabled={busy} />
       {label && caption && <input ref={labelInput} autoFocus className="visual-note-text-entry" aria-label="画面上的文字"
         placeholder={label.mark.type === 'rect' ? '输入框选标注' : '输入文字'} maxLength={maxMarkText} disabled={busy} value={label.text}
         style={{ '--label-x': caption.x / size.width * 100 + '%', '--label-y': caption.y / size.height * 100 + '%',
@@ -498,15 +617,7 @@ function NoteEditor({ view: { viewportInset, ...view }, actions, submitFile, clo
           }
         }} />}
     </div></div>
-    <footer><small>{view.source}</small>
-      <textarea rows={2} maxLength={1000} aria-label="批注说明" placeholder="描述需要调整的地方…" disabled={busy} value={text}
-        onBlur={() => { descriptionEditedAt.current = -Infinity; }} onChange={event => {
-          const value = event.target.value;
-          if (value === text) return;
-          const now = performance.now();
-          record(previous => ({ ...previous, text: value }), now - descriptionEditedAt.current < 600);
-          descriptionEditedAt.current = now;
-        }} />
+    <footer>
       {error && <p role="alert" className="error">{error}</p>}
       <div className="visual-note-buttons">{actions && <button type="button" disabled={!valid} onClick={() => void finish(false)}>保存批注</button>}
         {(actions?.attach || submitFile) && <button type="button" className="primary" disabled={!valid} onClick={() => void finish(true)}>引用到会话</button>}</div>

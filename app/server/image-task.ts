@@ -3,6 +3,7 @@ import { z } from 'zod';
 import sharp from 'sharp';
 import { iconTemplate } from '../shared/contracts.ts';
 import type { ImageAttempt, ImageGeneration, ImageTask } from '../shared/contracts.ts';
+import { annotationPrompt } from '../shared/visual-annotations.ts';
 import type { AgentStage, ImageRequest } from './agent-stage.ts';
 import { createCodexImage, decodeImageBytes } from './codex-image.ts';
 import { AppError } from './config.ts';
@@ -128,7 +129,7 @@ async function localImagePrompt(config: Config, brief: string, source: AgentStag
   const numbers = new Set([...brief.matchAll(/\d{1,3}/g)].map(match => Number(match[0])));
   const notes = source?.candidateRunId ? source.comments
     : source?.comments.filter(note => note.number !== null && numbers.has(note.number) && /批注|annotation/i.test(brief)) ?? [];
-  const input = [brief, ...notes.map(note => note.text)].join('\n');
+  const input = [brief, ...notes.map(note => note.visual ? annotationPrompt(note.visual) : note.text)].join('\n');
   if (host) return host.translate(input, signal);
   if (config.piLocal && /[^\u0000-\u007f]/.test(input)) {
     await charge?.('translation');

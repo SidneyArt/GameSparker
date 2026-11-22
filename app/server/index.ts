@@ -46,7 +46,7 @@ import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { agentPermissionModes, blenderFileFormats, exampleProjectName, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
+import { agentPermissionModes, blenderFileFormats, exampleProjectName, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
 import type { AgentProgress, AgentRun, Capabilities, Capability, Project, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 
@@ -689,7 +689,9 @@ async function submitAgentRun(request: FastifyRequest, selected: Project,
     return run;
   } finally { if (!accepted) client?.close(); }
 }
-app.post(conversations + '/:conversationId/runs', { bodyLimit: Math.ceil(maxAgentAttachmentBytes / 3) * 4 + 512 * 1024 }, async (request, reply) => {
+// A JSON string can use six bytes per UTF-16 code unit when escaped.
+const agentRunBodyLimit = Math.ceil(maxAgentAttachmentBytes / 3) * 4 + maxAgentReferences * maxAgentAttachmentAnnotationChars * 6 + 512 * 1024;
+app.post(conversations + '/:conversationId/runs', { bodyLimit: agentRunBodyLimit }, async (request, reply) => {
   const selected = await project(request, 'owner');
   const candidateReference = z.object({ runId: identifier, annotations: z.array(z.object({ text: text(1000), region: regionSchema })).min(1).max(12) });
   const input = z.object({

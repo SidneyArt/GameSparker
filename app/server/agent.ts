@@ -29,7 +29,7 @@ import { transaction } from './database.ts';
 import { loadVersion, projectAssetCount, refreshHostCatalog, saveAsset, saveImage, snapshotReferences } from './library.ts';
 import { originalImageName, sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
-import { AgentStage, conversationQuoteContext, markdownQuoteContext, stageSize, turnPrompt, workspaceInstructions } from './agent-stage.ts';
+import { AgentStage, attachmentAnnotationContext, conversationQuoteContext, markdownQuoteContext, stageSize, turnPrompt, workspaceInstructions } from './agent-stage.ts';
 import { connectionRevision } from './agent-settings.ts';
 import type { AgentSettings } from './agent-settings.ts';
 import { remoteAgentDestination, remoteAgentRevision, remoteBuiltinModel } from './agent-host.ts';
@@ -229,7 +229,7 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       'SELECT conversation_id,supersedes_run_id,prompt,references_snapshot,image_task,markdown_quote,conversation_quotes FROM agent_runs WHERE id=$1', [id])).rows[0];
     if (replay) {
       const previous = replay.references_snapshot.filter(ref => !ref.candidateRunId && !ref.external).map(({ assetId, versionId }) => ({ assetId, versionId }));
-      const attachmentKey = ({ versionId, version }: ReferenceSnapshot) => [versionId, version.filename, version.sha256];
+      const attachmentKey = ({ versionId, version, annotation }: ReferenceSnapshot) => [versionId, version.filename, version.sha256, annotation];
       const sameAttachments = isDeepStrictEqual(replay.references_snapshot.filter(ref => ref.external).map(attachmentKey),
         attachments.map(({ ref }) => attachmentKey(ref)));
       const candidate = replay.references_snapshot.find(ref => ref.candidateRunId);
@@ -687,7 +687,7 @@ export class AgentWorker {
       const originalUrl = `/api/projects/${item.projectId}/runs/${item.id}/original`;
       const conversationContext = conversationQuoteContext(item.conversationQuotes);
       if (item.imageTask) {
-        const excerpts = conversationContext + markdownQuoteContext(item.markdownQuote, versioned);
+        const excerpts = conversationContext + markdownQuoteContext(item.markdownQuote, versioned) + attachmentAnnotationContext(item.references);
         const prompt = excerpts ? excerpts + '本轮需求：' + item.prompt : item.prompt;
         await runImageTask(this.config, item.imageTask, prompt, stage, originalUrl, signal, sink, async image => {
           await this.db.query("UPDATE agent_runs SET image_generation=$2,model=$3 WHERE id=$1 AND state='running'", [item.id, image, image.model]);
