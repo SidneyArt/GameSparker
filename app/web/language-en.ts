@@ -355,6 +355,8 @@ export const english: Readonly<Record<string, string>> = {
   "切换预览资源": "Browse assets",
   "上一个资源": "Previous asset",
   "下一个资源": "Next asset",
+  "已到第一个资源，再按一次跳到最后一个。": "You're at the first asset. Press again to go to the last.",
+  "已到最后一个资源，再按一次回到第一个。": "You're at the last asset. Press again to go to the first.",
   "方向光": "Direction Light",
   "方向光高度角度": "Direction light height angle",
   "方向光强度": "Direction light strength",
