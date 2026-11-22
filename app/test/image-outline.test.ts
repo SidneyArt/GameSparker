@@ -8,10 +8,24 @@ test('expands into transparent padding using the chosen outline color and radius
   const pixel = (x: number, y: number) => Array.from(result.data.subarray((y * result.width + x) * 4, (y * result.width + x + 1) * 4));
   assert.deepEqual([result.width, result.height], [6, 5]);
   assert.deepEqual(pixel(0, 2), [245, 192, 32, 255]);
-  assert.deepEqual(pixel(5, 2), [245, 192, 32, 128]);
+  assert.deepEqual(pixel(5, 2), [245, 192, 32, 255]);
   assert.deepEqual(pixel(0, 0), [0, 0, 0, 0]);
   assert.deepEqual(pixel(2, 2), [45, 92, 137, 255]);
   assert.deepEqual(pixel(3, 2), [173, 28, 8, 128]);
+});
+
+test('faint alpha in the canvas does not swallow or spread the outline', () => {
+  const source = { width: 5, height: 5, data: new Uint8ClampedArray(5 * 5 * 4) };
+  for (let i = 0; i < source.data.length; i += 4) source.data.set([0, 0, 0, 3], i);
+  source.data.set([52, 90, 167, 253], (2 * 5 + 2) * 4);
+  source.data.set([0, 0, 0, 64], (2 * 5 + 3) * 4);
+  const result = expandImageOutline(source, { color: '#ffffff', width: 1 });
+  const pixel = (x: number, y: number) => Array.from(result.data.subarray((y * result.width + x) * 4, (y * result.width + x + 1) * 4));
+  assert.deepEqual(pixel(3, 3), [52, 90, 167, 253]);
+  assert.deepEqual(pixel(3, 2), [252, 252, 252, 255]);
+  assert.deepEqual(pixel(4, 3), [191, 191, 191, 255]);
+  assert.deepEqual(pixel(2, 2), [0, 0, 0, 3]);
+  assert.deepEqual(pixel(0, 0), [0, 0, 0, 0]);
 });
 
 test('ignores hidden RGB values in fully transparent pixels', () => {

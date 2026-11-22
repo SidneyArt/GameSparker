@@ -41,7 +41,7 @@ export function BlenderSaveDialog({ filename, initialFolder, initialFormat, form
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => { if (confirmation) confirmDialog.current?.showModal(); }, [confirmation]);
 
-  const title = initialFormat === 'blend' ? '保存 Blender 原工程' : '保存模型文件';
+  const title = uiText(initialFormat === 'blend' ? '保存 Blender 原工程' : '保存模型文件');
   const listing = snapshot ?? gallery;
   const directories = listing.folders.filter(path => path && parentFolder(path) === folder).sort(collator.compare);
   const files = listing.assets.filter(asset => asset.folder === folder && formats.some(ext => asset.latest.filename.toLowerCase().endsWith('.' + ext)))
@@ -152,7 +152,7 @@ export function BlenderSaveDialog({ filename, initialFolder, initialFormat, form
           </select></label>}
         </div>
         <small className="blender-save-path">{basename && targetPath}</small>
-        {(error || basename && !valid) && <p className="error" role="alert">{error || uiText("请输入有效的文件名。")}</p>}
+        {(error || basename && !valid) && <p className="error" role="alert">{uiText(error || '请输入有效的文件名。')}</p>}
         <footer className="row">
           <button type="button" disabled={busy} onClick={cancel}>{uiText("取消")}</button>
           <button type="submit" className="primary" disabled={busy || !valid}>{busy ? uiText("正在处理…") : uiText("保存")}</button>

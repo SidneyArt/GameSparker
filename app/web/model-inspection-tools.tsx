@@ -362,7 +362,7 @@ export function ModelMeasurements({ scene, points, segments, tail, units, snap, 
     </svg>
     {segments.map(([from, to]) => <div key={to} className="model-measure-result" data-distance="" data-segment={to}
       ref={element => { if (element) results.current.set(to, element); else results.current.delete(to); }}>
-      <output>{points.get(from)!.distanceTo(points.get(to)!).toLocaleString(undefined, { maximumSignificantDigits: 5 })} {units}</output>
+      <output>{points.get(from)!.distanceTo(points.get(to)!).toLocaleString(undefined, { maximumSignificantDigits: 5 })} {uiText(units)}</output>
       <button className="plain-icon" type="button" onClick={() => remove(to)} aria-label={uiText("删除测量线段")} title={uiText("删除测量线段")}><Icon name="close" /></button>
     </div>)}
     <div className="model-measure-toolbar">

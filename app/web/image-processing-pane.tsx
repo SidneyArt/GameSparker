@@ -1,6 +1,6 @@
 import { uiText } from './language.ts';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { mimeNames } from '../shared/media.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
@@ -321,11 +321,15 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
   const viewClass = `pixel-art-view image-preview-background ${background}`;
   const compareWidth = outline && preview ? preview.width : image?.width ?? 1;
   const compareHeight = outline && preview ? preview.height : image?.height ?? 1;
+  const compareAspect = { '--pixel-art-aspect': compareWidth / compareHeight } as CSSProperties;
   const originalPosition: CSSProperties | undefined = outline && image && preview ? {
     position: 'absolute',
     left: `${(1 - image.width / compareWidth) * 50}%`, top: `${(1 - image.height / compareHeight) * 50}%`,
     width: `${image.width / compareWidth * 100}%`, height: `${image.height / compareHeight * 100}%`,
   } : undefined;
+  const originalPreview = image && <img src={image.preview} alt={uiText('原图预览')} draggable={false} style={originalPosition} />;
+  const splitView = outline ? `${viewClass} pixel-art-fit-stage` : viewClass;
+  const fitOutline = (content: ReactNode) => outline ? <div className="pixel-art-fit-frame" style={compareAspect}>{content}</div> : content;
   return <section className="pixel-art-pane" aria-label={toolName}>
     <header className="pixel-art-header">
       <button type="button" className="outline-control" onClick={close}>
@@ -374,12 +378,12 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
         {compareMode === 'split' ? <>
           <figure>
             <figcaption><strong>{uiText("原图")}</strong><small>{image.width} × {image.height}</small></figcaption>
-            <div className={viewClass}><img src={image.preview} alt={uiText("原图预览")} draggable={false} /></div>
+            <div className={splitView}>{fitOutline(originalPreview)}</div>
           </figure>
           <figure>
             <figcaption><strong>{uiText("转换结果")}</strong><small>{dimensions}</small></figcaption>
-            <div className={viewClass} aria-busy={processing}>
-              <ResultPreview result={preview} />
+            <div className={splitView} aria-busy={processing}>
+              {fitOutline(<ResultPreview result={preview} />)}
               {progress}
             </div>
           </figure>
@@ -389,8 +393,8 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
             <span><strong>{uiText("转换结果")}</strong><small>{dimensions}</small></span>
           </figcaption>
           <div className={`${viewClass} pixel-art-wipe-stage`} aria-busy={processing}>
-            <div className="pixel-art-wipe-frame" style={{ '--pixel-art-aspect': compareWidth / compareHeight, '--pixel-art-split': `${divider}%` } as CSSProperties}>
-              <div className="pixel-art-wipe-source"><img src={image.preview} alt={uiText("原图预览")} draggable={false} style={originalPosition} /></div>
+            <div className="pixel-art-wipe-frame" style={{ ...compareAspect, '--pixel-art-split': `${divider}%` } as CSSProperties}>
+              <div className="pixel-art-wipe-source">{originalPreview}</div>
               <div className="pixel-art-wipe-result"><ResultPreview result={preview} /></div>
               <input type="range" className="pixel-art-divider-range" aria-label={uiText("对比分割线")} min="0" max="100" value={divider}
                 aria-valuetext={uiText("原图 {0}%，转换结果 {1}%", divider, 100 - divider)} onChange={event => setDivider(event.currentTarget.valueAsNumber)} />

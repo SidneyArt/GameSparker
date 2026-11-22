@@ -72,7 +72,7 @@ function VersionComparison({ left, right, versions, exit, restore, busy, annotat
     }));
     const setting = mode === 'split' ? '' : ' ' + (mode === 'overlay' ? opacity : boundary) + '%';
     return captureLayers(bounds, layers, leftVersion.filename + ' · V' + leftVersion.ordinal + ' ↔ V' + rightVersion.ordinal +
-      ' · ' + names[mode] + setting, backdrop === 'checker' ? 'checker' : getComputedStyle(stage).backgroundColor, true);
+      ' · ' + uiText(names[mode]) + setting, backdrop === 'checker' ? 'checker' : getComputedStyle(stage).backgroundColor, true);
   }
   return <>
     <div className="image-view-stage" data-annotation-viewport="image">
@@ -221,8 +221,8 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
   async function captureImageNote() {
     const imageViewport = { aspect, zoom, pan, backdrop };
     const url = channel !== 'RGBA' ? src : aseprite ? version.fileUrl.replace(/\/file$/, '/sprite-frames/0') : version.fileUrl;
-    const description = aseprite ? '第 1 帧' : showSequence ? `第 ${frameIndex + 1}/${frames} 帧` : '原图';
-    const source = version.filename + ' · V' + version.ordinal + ' · ' + description + (channel === 'RGBA' ? '' : ' · ' + channel + ' 通道');
+    const description = aseprite ? uiText('第 {0} 帧', 1) : showSequence ? uiText('第 {0} 帧', `${frameIndex + 1}/${frames}`) : uiText('原图');
+    const source = version.filename + ' · V' + version.ordinal + ' · ' + description + (channel === 'RGBA' ? '' : ' · ' + uiText('{0} 通道', channel));
     const view = await captureWholeImage(url, source, showSequence ? { index: frameIndex, count: frames } : undefined);
     return { ...view, imageViewport };
   }

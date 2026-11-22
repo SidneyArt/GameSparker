@@ -126,17 +126,17 @@ export function WhiteboardPane({ asset, assets, editable, locateAsset, openAsset
         asset={node.data !== undefined ? undefined : node.assetId ? assetsById.get(node.assetId) : assetsByPath.get(node.file)} />} />
       : <div className="wb-loading">{state.phase === 'loading' ? uiText("正在打开白板…") : uiText("无法打开白板")}</div>}
     <div className="wb-status" role="status" data-error={Boolean(fileError || state.phase === 'error')}>
-      {fileError ? <>{fileError}<button className="plain-icon" aria-label={uiText("关闭提示")} onClick={() => setFileError('')}><Icon name="close" /></button></>
-        : state.phase === 'error' ? <>{state.message}
+      {fileError ? <>{uiText(fileError)}<button className="plain-icon" aria-label={uiText("关闭提示")} onClick={() => setFileError('')}><Icon name="close" /></button></>
+        : state.phase === 'error' ? <>{uiText(state.message || '暂时无法完成。')}
           <button type="button" onClick={() => session.dirty ? void flush().catch(() => {}) : void session.load(asset.latest, true)}>
             <Icon name="refresh" />{uiText("重试")}</button>
           {session.dirty && <>
             <button type="button" onClick={downloadDraft}><Icon name="download" />{uiText("下载草稿")}</button>
             <button type="button" onClick={() => {
-              if (window.confirm('舍弃当前未保存的修改并重新读取白板？')) void session.load(asset.latest, true);
+              if (window.confirm(uiText('舍弃当前未保存的修改并重新读取白板？'))) void session.load(asset.latest, true);
             }}><Icon name="reload" />{uiText("重新载入")}</button>
           </>}</>
-        : reading ? uiText("正在读取附件…") : state.phase === 'loading' ? null : !editable ? readOnlyMessage || uiText("只读")
+        : reading ? uiText("正在读取附件…") : state.phase === 'loading' ? null : !editable ? uiText(readOnlyMessage || '只读')
         : state.phase === 'saved' ? <><Icon name="check" />{uiText("已保存")}</> : state.phase === 'saving' ? uiText("正在保存…") : uiText("待保存")}
     </div>
     {editable && picker && <WhiteboardFilePicker assets={picker.notes ? assets.filter(a=>a.latest.mime === 'text/markdown') : assets} onClose={() => setPicker(null)}

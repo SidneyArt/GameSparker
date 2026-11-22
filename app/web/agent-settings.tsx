@@ -88,13 +88,13 @@ export function HostModelSettings({ hostId, section, onChanged }: {
     const state = external ? detected ?? capabilities?.acp?.[external]
       : key === 'pi' || key === 'codex' ? capabilities?.[key] : undefined;
     const serviceSummary = key === 'vision' ? services?.vision.model : key === 'semantic' ? services?.semantic?.model
-      : key === 'image' ? [services?.image.url && '主机图像服务', services?.image.codex && 'Codex Image'].filter(Boolean).join(' · ')
+      : key === 'image' ? [services?.image.url && uiText('主机图像服务'), services?.image.codex && 'Codex Image'].filter(Boolean).join(' · ')
       : generator && services?.generation ? groupUses[key].map(use => {
         const id = services.generation!.defaults[use] ?? availableProviders(services.generation!, use)[0];
         return id && services.generation!.providers[id]?.models[use];
       }).filter(Boolean).join(' · ') : undefined;
     const count = key === 'pi' ? catalog?.providers.reduce((total, item) => total + (item.enabled ? item.models.length : 0), 0) : state?.models?.length;
-    const detail = provider ? count ? `${count} 个模型` : state?.model : serviceSummary || '未配置';
+    const detail = provider ? count ? uiText('{0} 个模型', count) : state?.model : serviceSummary || uiText('未配置');
     const status = !active ? '已停用' : state && !state.disabledByHost ? state.available ? '可用' : '未就绪' : probeFailed ? '未检测' : '检测中';
     const indicator = status === '可用' ? 'ready' : status === '未就绪' ? 'unavailable' : status === '检测中' ? 'checking' : undefined;
     const open = expanded === key;
@@ -104,9 +104,9 @@ export function HostModelSettings({ hostId, section, onChanged }: {
         <Icon name="down" className="host-model-chevron" />
         <span className="host-model-mark">{provider ? <AgentProviderLogo runner={key} />
           : <Icon name={key === 'semantic' ? 'semantic' : key === 'video' ? 'play' : key === 'model3d' ? 'box' : key === 'audio' ? 'music' : 'image'} />}</span>
-        <strong className="host-model-label">{provider ? runnerNames[key] : mediaTabs[key]}</strong>
-        <small className="host-model-status" title={state?.detail ?? detail}>
-          {provider && <span className="host-model-state"><i data-state={indicator} aria-hidden="true" />{status}</span>}
+        <strong className="host-model-label">{provider ? runnerNames[key] : uiText(mediaTabs[key])}</strong>
+        <small className="host-model-status" title={state?.detail ? uiText(state.detail) : detail}>
+          {provider && <span className="host-model-state"><i data-state={indicator} aria-hidden="true" />{uiText(status)}</span>}
           {provider && detail && <span aria-hidden="true">·</span>}
           {detail && <span className="truncate">{detail}</span>}
         </small>
@@ -175,7 +175,7 @@ function AcpConnection({ runner, endpoint, state, onChecked }: {
     finally { setBusy(undefined); }
   }
   return <div className="settings-acp">
-    <p>{inheritsDesktop ? uiText("使用 Windows 上 DeepSeek Harness 已登录的账号和模型设置。") : acpHelp[runner].text}</p>
+    <p>{uiText(inheritsDesktop ? "使用 Windows 上 DeepSeek Harness 已登录的账号和模型设置。" : acpHelp[runner].text)}</p>
     {canSetKey && <form className="connection-form" onSubmit={event => { event.preventDefault(); void changeKey(); }}>
       <label className="field">DeepSeek API Key<input type="password" autoComplete="new-password" required maxLength={4096}
         placeholder={hasKey ? uiText("已保存密钥") : uiText("输入 DeepSeek API Key")} value={key} disabled={Boolean(busy)}
@@ -192,7 +192,7 @@ function AcpConnection({ runner, endpoint, state, onChecked }: {
     {error && <p className="error" role="alert">{uiText(error)}</p>}
     {(busy === 'check' || notice || displayed?.detail) && <p role="status" className={'settings-acp-output ' +
       (!busy && !notice && displayed?.available === false ? 'error' : !busy && (notice || result?.available) ? 'success' : '')}>
-      {busy === 'check' ? (harness ? uiText("正在验证模型回复…") : uiText("正在读取 CLI 和模型列表…")) : notice || displayed?.detail}
+      {busy === 'check' ? (harness ? uiText("正在验证模型回复…") : uiText("正在读取 CLI 和模型列表…")) : uiText(notice || displayed?.detail || '')}
     </p>}
   </div>;
 }
@@ -274,7 +274,8 @@ function SemanticConnection({ endpoint, onChanged }: { endpoint: string; onChang
     try {
       if (kind === 'test') {
         const result = await api<{ dimensions: number; model: string; audioDimensions: number }>(path + '/test', json('POST', {}));
-        setNotice(`连接成功，Qwen ${result.dimensions} 维${result.audioDimensions ? `，CLAP ${result.audioDimensions} 维` : ''}。`);
+        setNotice(result.audioDimensions ? uiText('连接成功，Qwen {0} 维，CLAP {1} 维。', result.dimensions, result.audioDimensions)
+          : uiText('连接成功，Qwen {0} 维。', result.dimensions));
       } else {
         const connection = await api<Connection | null>(path, kind === 'reset' ? { method: 'DELETE' }
           : json('PUT', { ...values, audioUrl: values.audioUrl.trim() || undefined }));

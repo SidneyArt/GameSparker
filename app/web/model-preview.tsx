@@ -60,7 +60,7 @@ function Slider({ label, name = label, value, min = 0, max = 1, step = .01, chan
   label: string; name?: string; value: number; min?: number; max?: number; step?: number; change(value: number): void;
 }) {
   return <label className="model-slider"><span>{uiText(label)}</span><output>{Number(value.toFixed(2))}</output>
-    <input type="range" aria-label={name} min={min} max={max} step={step} value={value} onChange={event => change(+event.target.value)} />
+    <input type="range" aria-label={uiText(name)} min={min} max={max} step={step} value={value} onChange={event => change(+event.target.value)} />
   </label>;
 }
 
@@ -194,7 +194,7 @@ function MeshControls({ scene, active, index, select, highlight, setHighlight, s
     if (active) document.querySelector('.model-object [aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [active, index]);
   if (!selected) return <p className="empty-note">{uiText("没有可查看的网格。")}</p>;
-  const label = (mesh: ModelMesh, row: number) => mesh.name || `网格 ${row + 1}`;
+  const label = (mesh: ModelMesh, row: number) => mesh.name || uiText('网格 {0}', row + 1);
   const vertices = selected.geometry.getAttribute('position').count;
   const triangles = Math.floor((selected.geometry.getIndex()?.count ?? vertices) / 3);
   const original = scene.original.get(selected);
@@ -320,7 +320,7 @@ function MaterialControls({ scene, theme, index, select, active, edited }: {
         {surface.isMeshPhysicalMaterial && <label className="field">{uiText("预设")}<select aria-label={uiText("材质预设")} value="" onChange={event => {
           const preset = materialPresets[+event.target.value];
           change(material => { Object.assign(material, preset[1]); });
-        }}><option value="" disabled>{uiText("选择预设")}</option>{materialPresets.map(([name], row) => <option key={name} value={row}>{name}</option>)}</select></label>}
+        }}><option value="" disabled>{uiText("选择预设")}</option>{materialPresets.map(([name], row) => <option key={name} value={row}>{uiText(name)}</option>)}</select></label>}
       </div>
     </div>
     <label className="model-check"><input type="checkbox" checked={highlight} onChange={event => setHighlight(event.target.checked)} />{uiText("高亮选中材质")}</label>
@@ -349,7 +349,7 @@ function MaterialControls({ scene, theme, index, select, active, edited }: {
       change={value => change(material => { material.alphaTest = value; })} />}
     {surface.isMeshPhysicalMaterial && <details className="disclosure model-maps">
       <summary>{uiText("高级材质")}</summary>
-      {physicalSliders.map(([label, key, min, max]) => <Slider key={key} label={label} min={min} max={Math.max(max, surface[key])}
+      {physicalSliders.map(([label, key, min, max]) => <Slider key={key} label={uiText(label)} min={min} max={Math.max(max, surface[key])}
         value={surface[key]} change={value => change(material => { material[key] = value; })} />)}
       <label className="model-color">{uiText("镜面反射颜色")}<input type="color" value={'#' + surface.specularColor.getHexString()}
         onChange={event => change(material => { material.specularColor.set(event.target.value); })} /></label>
@@ -364,9 +364,9 @@ function MaterialControls({ scene, theme, index, select, active, edited }: {
         return <div className="model-map" key={slot}>
         <TextureBadge texture={texture} />
         <span>{uiText(label)}<small>{image?.width ? `${image.width} × ${image.height}` : uiText("无贴图")}</small></span>
-        <label className="button model-upload">{uiText("替换")}<input type="file" aria-label={uiText("替换{0}贴图", label)} accept="image/png,image/jpeg,image/webp"
+        <label className="button model-upload">{uiText("替换")}<input type="file" aria-label={uiText("替换{0}贴图", uiText(label))} accept="image/png,image/jpeg,image/webp"
           disabled={pending} onChange={event => { const file = event.target.files?.[0]; if (file) void replace(slot, file); event.target.value = ''; }} /></label>
-        <button className="plain-icon" title={uiText("移除贴图")} aria-label={uiText("移除{0}贴图", label)} disabled={pending || !surface[slot]} onClick={() => void replace(slot)}><Icon name="close" /></button>
+        <button className="plain-icon" title={uiText("移除贴图")} aria-label={uiText("移除{0}贴图", uiText(label))} disabled={pending || !surface[slot]} onClick={() => void replace(slot)}><Icon name="close" /></button>
       </div>;
       })}
       <div className="model-map"><span>{uiText("细节法线")}</span>
@@ -475,7 +475,7 @@ function LightControls({ targets }: { targets: ModelScene[] }) {
 
 function ChannelStrips({ active }: { active: ModelPass[] }) {
   return <div className="model-passes" aria-hidden="true" style={{ '--model-slice-tilt': breakdownTilt + 'deg' } as CSSProperties}>{active.map((key, index) =>
-    <div key={key} className="model-slice" style={{ left: channelBoundary(index, active.length) * 100 + '%' }}><span>{passes[key]}</span></div>)}</div>;
+    <div key={key} className="model-slice" style={{ left: channelBoundary(index, active.length) * 100 + '%' }}><span>{uiText(passes[key])}</span></div>)}</div>;
 }
 
 const topologyLabels = ['顶点', '边', '面', '三角面', 'UV'];
@@ -778,7 +778,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
     try {
       const blob = await main.capture(longEdge, sampling);
       if (!blob) throw new Error('无法生成截图。');
-      downloadModelFile(blob, version.filename.replace(/\.[^.]+$/, '') + (longEdge ? '-高清.png' : '-预览.png'));
+      downloadModelFile(blob, version.filename.replace(/\.[^.]+$/, '') + uiText(longEdge ? '-高清.png' : '-预览.png'));
     } catch (cause) { setError(describeError(cause)); }
   }
 
@@ -819,10 +819,10 @@ export default function ModelPreview({ version, versioned = true, theme, compari
       (frame.bottom - area.bottom) / frame.height, (area.left - frame.left) / frame.width].map(value => `${value * 100}%`).join(' ');
     const pose = main.pose();
     const selection = new Vector3().copy(pose.direction).toArray().map(value => value.toFixed(2)).join(', ');
-    const source = [version.filename, 'V' + version.ordinal, comparing && '对比 V' + comparing.ordinal + ' · ' +
-      ({ split: '并排', wipe: '擦拭', overlay: '叠加' })[comparisonMode], passes[pass],
-      projection === 'orthographic' ? '正交' : '透视', '视角 (' + selection + ')',
-      main.animationPosition && main.animationPosition.name + ' · ' + main.animationPosition.time.toFixed(3) + ' 秒'].filter(Boolean).join(' · ');
+    const source = [version.filename, 'V' + version.ordinal, comparing && uiText('对比 V{0}', comparing.ordinal) + ' · ' +
+      uiText(({ split: '并排', wipe: '擦拭', overlay: '叠加' })[comparisonMode]), uiText(passes[pass]),
+      uiText(projection === 'orthographic' ? '正交' : '透视'), uiText('视角 ({0})', selection),
+      main.animationPosition && main.animationPosition.name + ' · ' + uiText('{0} 秒', main.animationPosition.time.toFixed(3))].filter(Boolean).join(' · ');
     return { ...captureLayers(area, canvases, source, modelBackgrounds[theme]), viewportInset };
   }
 
@@ -929,7 +929,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
             <button type="button" className="plain" onClick={() => setNavigation(defaultModelNavigation)}>{uiText("恢复默认相机操作")}</button>
           </details>
           <label className="field">{uiText("显示通道")}<select aria-label={uiText("显示通道")} value={pass} onChange={event => setPass(event.target.value as ModelPass)}>
-            {passKeys.map(key => <option key={key} value={key}>{passes[key]}</option>)}</select></label>
+            {passKeys.map(key => <option key={key} value={key}>{uiText(passes[key])}</option>)}</select></label>
           <div className="model-setting-heading"><strong>{uiText("多通道效果预览")}</strong></div>
           <ModelPassPicker options={passOptions} selected={breakdownPasses} change={setPassOptions} />
           <div className="model-setting-heading"><strong>{uiText("渲染特性")}</strong></div>

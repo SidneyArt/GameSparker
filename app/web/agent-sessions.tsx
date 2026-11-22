@@ -207,19 +207,21 @@ export function AgentHistory({ sessions, writable }: { sessions: Sessions; writa
   const [archiving, setArchiving] = useState<string>();
   const [error, setError] = useState('');
   const archiveSummary = useRef<HTMLElement>(null);
-  const rows = sessions.conversations.filter(item => item.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const search = query.trim().toLocaleLowerCase();
+  const rows = sessions.conversations.filter(item => [item.title, titleOf(item)].some(title => title.toLocaleLowerCase().includes(search)));
   const current = rows.filter(item => !item.archived);
   const archived = rows.filter(item => item.archived);
   const active = sessions.tabs.find(tab => tab.id === sessions.active)?.conversationId;
 
   function row(item: Conversation) {
     const action = item.archived ? uiText('恢复会话') : uiText('归档会话');
+    const title = titleOf(item);
     return <div key={item.id} className="conversation-row" data-active={active === item.id}>
       <button type="button" className="conversation-select" aria-current={active === item.id || undefined}
-        title={item.title} onClick={() => sessions.openTab(item.id)}>
-        <span className="truncate">{item.title}</span><small>{new Date(item.updatedAt).toLocaleDateString(getLanguage())}</small>
+        title={title} onClick={() => sessions.openTab(item.id)}>
+        <span className="truncate">{title}</span><small>{new Date(item.updatedAt).toLocaleDateString(getLanguage())}</small>
       </button>
-      {writable && <button type="button" className="plain-icon archive-session" aria-label={action + '：' + item.title}
+      {writable && <button type="button" className="plain-icon archive-session" aria-label={uiText('{0}：{1}', action, title)}
         title={action} aria-disabled={Boolean(archiving)} aria-busy={archiving === item.id} onClick={async event => {
           if (archiving) return;
           const button = event.currentTarget;

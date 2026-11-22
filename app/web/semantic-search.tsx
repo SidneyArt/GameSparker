@@ -152,7 +152,7 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
     const reader = new FileReader();
     reader.onload = () => {
       if (revision !== request.current || typeof reader.result !== 'string') return;
-      onImage({ name: file.name || '剪贴板图片', dataUrl: reader.result, bytes: file.size });
+      onImage({ name: file.name || uiText('剪贴板图片'), dataUrl: reader.result, bytes: file.size });
     };
     reader.onerror = () => { if (revision === request.current) setError('无法读取搜索图片。'); };
     reader.readAsDataURL(file.type ? file : new Blob([file], { type }));
@@ -276,8 +276,8 @@ export function SemanticSearchFeedback({ search, count, matchingColor, belowAccu
   const { result, pending, error } = search;
   const indexingTotal = result ? result.total - (result.modelsWithoutPreview ?? 0) : 0;
   const indexed = result ? indexingTotal - result.pending - result.failed : 0;
-  const message = pending ? result ? `正在建立索引 · ${indexed} / ${indexingTotal}` : '正在理解搜索内容…'
-    : !error && !count && !matchingColor && (belowAccuracy ? '没有达到当前匹配准确度的结果。'
+  const message = pending ? result ? uiText('正在建立索引 · {0} / {1}', indexed, indexingTotal) : uiText('正在理解搜索内容…')
+    : !error && !count && !matchingColor && uiText(belowAccuracy ? '没有达到当前匹配准确度的结果。'
       : result?.total ? '没有找到可匹配的素材。' : '当前范围内没有该类型的素材。');
   if (!search.active || !(message || error || result?.failed || result?.modelsWithoutPreview || result?.audioMetadataOnly)) return null;
   return <div className="semantic-search-feedback">

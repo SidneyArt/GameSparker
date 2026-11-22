@@ -1,4 +1,4 @@
-import { uiText } from './language.ts';
+import { getLanguage, uiText } from './language.ts';
 import { captureHtmlFrame } from './html-frame-capture.ts';
 import type { VisualNote, VisualNoteInput } from '../shared/visual-annotations.ts';
 import { annotationPrompt } from '../shared/visual-annotations.ts';
@@ -375,12 +375,12 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   async function attach() {
     if (!capture || !onAttach) return;
     try {
-      const image = new File([await (await fetch(capture.png)).blob()], capture.element ? '网页元素.png' : '网页截图.png', { type: 'image/png' });
+      const image = new File([await (await fetch(capture.png)).blob()], uiText(capture.element ? '网页元素.png' : '网页截图.png'), { type: 'image/png' });
       const element = capture.element;
-      const text = ['网页：' + capture.url, '标题：' + capture.title,
-        element && '元素：' + element.selector, element?.text && '文字：' + element.text,
-        element && `视口：${element.viewportWidth} × ${element.viewportHeight}`, comment.trim() && '批注：' + comment.trim()].filter(Boolean).join('\n');
-      if (!onAttach([image, ...(annotation ? [new File([text], '网页元素与批注.txt', { type: 'text/plain' })] : [])])) {
+      const text = [uiText('网页：') + capture.url, uiText('标题：') + capture.title,
+        element && uiText('元素：') + element.selector, element?.text && uiText('文字：') + element.text,
+        element && uiText('视口：{0} × {1}', element.viewportWidth, element.viewportHeight), comment.trim() && uiText('批注：') + comment.trim()].filter(Boolean).join('\n');
+      if (!onAttach([image, ...(annotation ? [new File([text], uiText('网页元素与批注.txt'), { type: 'text/plain' })] : [])])) {
         throw new Error('当前会话无法接收此截图，请检查附件数量或大小。');
       }
       setCapture(undefined); setNotice('已添加到会话');
@@ -389,7 +389,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
 
   const sendMarked = onAttach ? async (input: VisualNoteInput) => {
     const image = await annotatedFile(input);
-    if (!onAttach([image], annotationPrompt(input))) throw new Error('当前会话无法接收此批注，请检查附件数量或大小。');
+    if (!onAttach([image], annotationPrompt(input, undefined, getLanguage()))) throw new Error('当前会话无法接收此批注，请检查附件数量或大小。');
     setCapture(undefined); setNotice('已添加到会话');
   } : undefined;
 
@@ -454,7 +454,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
       <VisualNoteList notes={notes} actions={annotationActions} />
     </details>}
     {preset && <div className="browser-device-size">
-      <span>{preset.name}</span><span>{uiText("视口") + " "}{viewportLabel(preset)} CSS px</span>
+      <span>{uiText(preset.name)}</span><span>{uiText("视口") + " "}{viewportLabel(preset)} CSS px</span>
       {preset.screen && <span>{uiText("屏幕") + " "}{preset.screen.width}×{preset.screen.height} px</span>}
       <button type="button" className="browser-rotate-viewport" aria-label={rotateLabel} title={rotateLabel}
         disabled={preset.size.width === preset.size.height} onClick={() => selectViewport(rotatedViewport(preset))}><Icon name="rotateViewport" /></button>
@@ -507,7 +507,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
         </div>
       </div> : <div className="html-browser-empty">
         <Icon name="globe" />
-        {state.error ? <><strong>{uiText("网页加载失败")}</strong><p>{state.error}</p><button type="button" onClick={() => action('reload')}>{uiText("重试")}</button></>
+        {state.error ? <><strong>{uiText("网页加载失败")}</strong><p>{uiText(state.error)}</p><button type="button" onClick={() => action('reload')}>{uiText("重试")}</button></>
           : url ? <><strong>{url}</strong><p>{uiText("网页内嵌浏览需要新版 Windows 客户端。")}</p><a href={url} className="button" target="_blank" rel="noopener noreferrer">{uiText("在系统浏览器打开")}</a></>
           : <span>{uiText("输入网址，或从资产库打开 HTML 文件。")}</span>}
       </div>}

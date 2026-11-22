@@ -11,8 +11,8 @@ const quotaDateOptions = { month: 'long', day: 'numeric', hour: '2-digit', minut
 const quotaDates = { 'zh-CN': new Intl.DateTimeFormat('zh-CN', quotaDateOptions), en: new Intl.DateTimeFormat('en', quotaDateOptions) };
 const tokens = (value: number) => value >= 1_000_000 ? decimal.format(value / 1_000_000) + 'M'
   : value >= 1000 ? decimal.format(value / 1000) + 'K' : number.format(value);
-const duration = (ms: number) => ms >= 60_000 ? `${Math.floor(ms / 60_000)} 分 ${Math.floor(ms / 1000) % 60} 秒`
-  : decimal.format(ms / 1000) + ' 秒';
+const duration = (ms: number) => ms >= 60_000 ? uiText('{0} 分 {1} 秒', Math.floor(ms / 60_000), Math.floor(ms / 1000) % 60)
+  : uiText('{0} 秒', decimal.format(ms / 1000));
 
 function summarize(runs: AgentRun[]) {
   let rounds = 0, steps = 0, modelMs = 0, toolMs = 0, firstMs = 0, firstSamples = 0;

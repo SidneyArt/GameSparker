@@ -139,7 +139,10 @@ export function markBadge(mark: VisualMark, width: number, height: number) {
     y: Math.max(radius, Math.min(height - radius, y)) };
 }
 
-export function annotationPrompt(note: Pick<VisualNoteInput, 'source' | 'marks' | 'text'>, target?: string) {
+export function annotationPrompt(note: Pick<VisualNoteInput, 'source' | 'marks' | 'text'>, target?: string, language: 'zh-CN' | 'en' = 'zh-CN') {
+  const english = language === 'en';
+  const markLabels = english ? { rect: 'Rectangle', arrow: 'Arrow', pen: 'Stroke', text: 'Text' }
+    : { rect: '矩形', arrow: '箭头', pen: '画笔', text: '文字' };
   const describe = (x: number, y: number) => Math.round(x * 100) + '%,' + Math.round(y * 100) + '%';
   const numberOf = (mark: VisualMark) => mark.type === 'text' ? undefined : mark.number;
   const numbered = note.marks.some(mark => numberOf(mark) !== undefined);
@@ -147,14 +150,15 @@ export function annotationPrompt(note: Pick<VisualNoteInput, 'source' | 'marks' 
   const arranged = numbered ? note.marks.toSorted((first, second) => order(first) - order(second)) : note.marks;
   const marks = arranged.map((mark, index) => {
     const bounds = markBounds(mark), end = mark.points[mark.points.length - 1];
-    const label = { rect: '矩形', arrow: '箭头', pen: '画笔', text: '文字' }[mark.type];
+    const label = markLabels[mark.type];
     const position = describe(bounds.left, bounds.top);
     const detail = mark.type === 'text' ? position
-      : position + ' 至 ' + describe(bounds.right, bounds.bottom) + (mark.type === 'arrow' ? '，箭头指向 ' + describe(end.x, end.y) : '');
+      : position + (english ? ' to ' : ' 至 ') + describe(bounds.right, bounds.bottom) +
+        (mark.type === 'arrow' ? (english ? ', pointing to ' : '，箭头指向 ') + describe(end.x, end.y) : '');
     const number = numberOf(mark);
     const comment = mark.type !== 'text' ? mark.comment : undefined;
     const prefix = number !== undefined ? number + '. ' : numbered ? '• ' : (index + 1) + '. ';
-    const notes = [markText(mark), comment].filter(Boolean).map(text => '「' + text + '」').join('');
+    const notes = [markText(mark), comment].filter(Boolean).map(text => english ? ` “${text}”` : '「' + text + '」').join('');
     return prefix + label + ' ' + detail + notes;
   }).join('\n');
   return [target, note.source, note.text, marks].filter(Boolean).join('\n');

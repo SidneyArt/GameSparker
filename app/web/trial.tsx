@@ -5,7 +5,7 @@ import { fileSize, operationId } from './api.ts';
 import { Brand } from './brand.tsx';
 
 function minutes(value: number) {
-  return value % 60 === 0 ? value / 60 + ' 小时' : value + ' 分钟';
+  return value % 60 === 0 ? uiText('{0} 小时', value / 60) : uiText('{0} 分钟', value);
 }
 
 export function TrialEntry({ trial, error, enter, appSettings }: {

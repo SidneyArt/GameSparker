@@ -75,7 +75,7 @@ export function VersionManagement({ project, editable, configure, create, change
             const entry = /^([ A-Z?!~+]{7}) (.+)$/.exec(line);
             if (!entry) return <code key={index}>{line}</code>;
             const [, flags, filename] = entry;
-            return <div key={index}><small>{states[flags.trim()[0]] ?? flags.trim()}</small><code>{filename}</code>
+            return <div key={index}><small>{uiText(states[flags.trim()[0]] ?? flags.trim())}</small><code>{filename}</code>
               {flags[0] === '?' && <button disabled={busy} onClick={() => void run('add', local ? filename.replaceAll('\\', '/') : filename)}>{uiText("添加到 SVN")}</button>}</div>;
           }) : <p role="status">{busy && status === undefined ? uiText("正在读取工作副本…") : status !== undefined ? uiText("工作副本没有改动。") : uiText("工作副本状态尚未读取。")}</p>}
         </div>
@@ -92,7 +92,7 @@ export function VersionManagement({ project, editable, configure, create, change
             <button className="primary" disabled={busy || !value.trim()}>{form === 'commit' ? uiText("提交到 SVN") : uiText("添加到 SVN")}</button></div>
         </form>}
         {busy && status !== undefined && <small role="status">{uiText("正在执行 SVN 操作…")}</small>}
-        {output && <pre role="status" className="project-svn-output">{output}</pre>}
+        {output && <pre role="status" className="project-svn-output">{uiText(output)}</pre>}
         {error && <p role="alert" className="error">{uiText(error)}</p>}
       </> : <p role="status" className="muted">{localBrowser ? uiText("请在绑定此目录的桌面客户端中管理工作副本。") : uiText("当前工程处于只读状态。")}</p>}
     </>}

@@ -52,7 +52,7 @@ export function DrawingStrokeControls({ title, color, strokeWidth, onChange }: {
         <div className="wb-stroke-option-label">{uiText("线宽")}</div>
         <div className="wb-stroke-widths" role="group" aria-label={uiText("线宽")}>
           {whiteboardStrokeWidths.map(width => {
-            const label = '线宽 ' + width + ' 像素';
+            const label = uiText('线宽 {0} 像素', width);
             return <button type="button" key={width} title={label} aria-label={label}
               aria-pressed={(strokeWidth === undefined ? defaultWhiteboardStrokeWidth : strokeWidth) === width}
               onClick={() => onChange({ strokeWidth: width })}>

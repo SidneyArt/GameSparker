@@ -18,10 +18,10 @@ export function encodeAttachment({ id, file, annotation }: DraftAttachment) {
     const reader = new FileReader();
     reader.onload = () => {
       const value = reader.result;
-      if (typeof value !== 'string') { reject(new Error('无法读取附件 ' + file.name)); return; }
+      if (typeof value !== 'string') { reject(new Error(uiText('无法读取附件 {0}', file.name))); return; }
       resolve({ id, filename: file.name, data: value.slice(value.indexOf(',') + 1), ...(annotation && { annotation }) });
     };
-    reader.onerror = () => reject(new Error('无法读取附件 ' + file.name));
+    reader.onerror = () => reject(new Error(uiText('无法读取附件 {0}', file.name)));
     reader.readAsDataURL(file);
   });
 }

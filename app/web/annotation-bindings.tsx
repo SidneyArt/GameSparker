@@ -11,7 +11,7 @@ import { HtmlBrowser } from './html-browser.tsx';
 export async function annotationFile(note: VisualNote) {
   const result = await fetch(note.imageUrl + '?marked=1');
   if (!result.ok) throw new Error('无法读取批注截图。');
-  return annotationAttachment(await result.blob(), '画面批注-' + note.id.slice(0,8));
+  return annotationAttachment(await result.blob(), uiText('画面批注') + '-' + note.id.slice(0,8));
 }
 
 export function useCandidateAnnotations(path: string | undefined, attach: (note: VisualNote) => void | Promise<void>,

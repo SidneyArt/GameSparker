@@ -169,8 +169,8 @@ function RunApproval({ approval, path }: { approval: AgentApproval; path: string
     try { await api(path, json('POST', { allow })); }
     catch (cause) { setError(describeError(cause)); setBusy(false); }
   }
-  return <section className="agent-approval" aria-label={approval.title}>
-    <strong><Icon name="shield" />{approval.title}</strong>
+  return <section className="agent-approval" aria-label={uiText(approval.title)}>
+    <strong><Icon name="shield" />{uiText(approval.title)}</strong>
     {approval.cwd && <small title={approval.cwd}>{approval.cwd}</small>}
     {approval.detail && <pre tabIndex={0}><code>{approval.detail}</code></pre>}
     {error && <p className="error" role="alert">{uiText(error)}</p>}
@@ -266,7 +266,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   async function attachNote(note: VisualNote) {
     const file = await annotationFile(note);
     const target = noteTarget && [noteTarget.filename ?? '会话候选', noteTarget.outputId ?? noteTarget.runId].join(' · ');
-    if (!addWithContext([file],annotationPrompt(note,target))) throw new Error('当前会话无法添加批注，请检查附件数量及大小。');
+    if (!addWithContext([file],annotationPrompt(note,target,getLanguage()))) throw new Error('当前会话无法添加批注，请检查附件数量及大小。');
     setImagePreview(undefined); setModelTarget(undefined); setFilePreview(undefined);
     requestAnimationFrame(() => composerInput.current?.focus());
   }
@@ -632,16 +632,16 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       if (markdownQuote) onRemoveMarkdownQuote(markdownQuote);
       void refreshConversations();
     } catch (cause) {
-      setError('发送失败。' + describeError(cause));
+      setError(uiText('发送失败。{0}', uiText(describeError(cause))));
     } finally { finishSending(); }
   }
 
   function addQuote(quote: ConversationQuote) {
     if (disabled || !conversation) return false;
     if (!quotes.some(item => item.runId === quote.runId && item.role === quote.role && item.text === quote.text)) {
-      if (quotes.length >= maxConversationQuotes) { setError(`每轮最多添加 ${maxConversationQuotes} 条会话引用。`); return false; }
+      if (quotes.length >= maxConversationQuotes) { setError(uiText('每轮最多添加 {0} 条会话引用。', maxConversationQuotes)); return false; }
       if (quotes.reduce((total, item) => total + item.text.length, quote.text.length) > maxConversationQuoteChars) {
-        setError(`会话引用合计最多 ${maxConversationQuoteChars} 个字符。`); return false;
+        setError(uiText('会话引用合计最多 {0} 个字符。', maxConversationQuoteChars)); return false;
       }
       setQuotes(current => [...current, { ...quote, id: operationId() }]);
     }
@@ -657,7 +657,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       ? text.slice(0, maxAgentAttachmentAnnotationChars - 1).toWellFormed() + '…' : text;
     const attachments = annotation && imageLimit === 0 ? files.filter(file => !isAttachmentImage(file)) : files;
     if (annotation && !attachments.length) {
-      return addAttachments([new File([annotation], '画面批注.txt', { type: 'text/plain' })], true, annotation);
+      return addAttachments([new File([annotation], uiText('画面批注.txt'), { type: 'text/plain' })], true, annotation);
     }
     return addAttachments(attachments, true, annotation);
   }
@@ -670,12 +670,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     let bytes = attachments.reduce((total, item) => total + item.file.size, 0);
     let images = imageCount;
     for (const file of files) {
-      if (!file.size) { failures.push(file.name + ' 是空文件或目录。'); continue; }
-      if (referenceCount + added.length >= referenceLimit) { failures.push(`当前每轮最多添加 ${referenceLimit} 个引用或附件。`); break; }
+      if (!file.size) { failures.push(uiText('{0} 是空文件或目录。', file.name)); continue; }
+      if (referenceCount + added.length >= referenceLimit) { failures.push(uiText('当前每轮最多添加 {0} 个引用或附件。', referenceLimit)); break; }
       const image = isAttachmentImage(file);
-      if (imageTask && !image) { failures.push('参考图编辑支持 PNG、JPEG 和 WebP 图片。'); continue; }
-      if (image && images >= imageLimit) { failures.push(`当前每轮最多引用 ${imageLimit} 张图片。`); continue; }
-      if (bytes + file.size > maxAgentAttachmentBytes) { failures.push('外部附件合计上限为 8 MiB。'); continue; }
+      if (imageTask && !image) { failures.push(uiText('参考图编辑支持 PNG、JPEG 和 WebP 图片。')); continue; }
+      if (image && images >= imageLimit) { failures.push(uiText('当前每轮最多引用 {0} 张图片。', imageLimit)); continue; }
+      if (bytes + file.size > maxAgentAttachmentBytes) { failures.push(uiText('外部附件合计上限为 8 MiB。')); continue; }
       bytes += file.size;
       if (image) images++;
       added.push({ id: operationId(), file, ...(!added.length && annotation && { annotation }) });
@@ -948,7 +948,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
                 if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void resendEdit(); }
               }} />
             {(editing.error || editRuntimeBlocked) && <p className="error" role="alert">
-              {editing.error || capabilitiesError || editingRuntime?.detail || uiText("正在检测该主机的 Agent…")}
+              {uiText(editing.error || capabilitiesError || editingRuntime?.detail || '正在检测该主机的 Agent…')}
             </p>}
             {sending?.editId === run.id && <small className="agent-send-status" role="status">{uiText("正在发送…")}</small>}
             <div className="row agent-edit-actions">
@@ -986,11 +986,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           {run.answer && <div className="agent-answer" data-quote-role="assistant">
             <Suspense fallback={null}><AgentMarkdown answer={run.answer} /></Suspense>
           </div>}
-          {run.error && <p className="error" role="alert">{run.error}</p>}
+          {run.error && <p className="error" role="alert">{uiText(run.error)}</p>}
           {run.imageGeneration && !run.candidate && <a className="original-image" href={run.imageGeneration.original.fileUrl} target="_blank" rel="noreferrer">{uiText("查看模型原图")}</a>}
           {Boolean(run.imageGeneration?.previous?.length) && <details className="disclosure"><summary>{uiText("重试原图")}</summary>
             <ul className="tool-log">{run.imageGeneration?.previous?.map(item => <li key={item.attempt}>
-              <a href={item.original.fileUrl} target="_blank" rel="noreferrer">{uiText("第") + " "}{item.attempt}{" " + uiText("次原图")}</a><small>{item.error}</small>
+              <a href={item.original.fileUrl} target="_blank" rel="noreferrer">{uiText('第 {0} 次原图', item.attempt)}</a><small>{uiText(item.error)}</small>
             </li>)}</ul>
           </details>}
           {run.outputs?.map(output => <Fragment key={output.id}>{renderOutput(run, output)}</Fragment>)}
@@ -1027,18 +1027,18 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div></div>
         <div className="composer-quick-actions" aria-label={uiText("快捷建议")}>
           <button disabled={disabled} onClick={() => {
-            setDraft('帮我做一个可以直接试玩的 HTML 小游戏，玩法是'); composerInput.current?.focus();
+            setDraft(uiText('帮我做一个可以直接试玩的 HTML 小游戏，玩法是')); composerInput.current?.focus();
           }}><Icon name="code" />{uiText("制作 HTML 游戏")}</button>
           <button disabled={disabled} onClick={() => openTemplate(hasOneImage ? 'edit' : 'generate')}><Icon name="image" />{uiText("从模板创作")}</button>
           <button disabled={disabled || !references.length} onClick={() => {
-            setDraft('整理引用素材的标签和描述，先给出建议。'); composerInput.current?.focus();
+            setDraft(uiText('整理引用素材的标签和描述，先给出建议。')); composerInput.current?.focus();
           }}><Icon name="tag" />{uiText("整理资源标签")}</button>
         </div>
       </>}
       {error && <p role="alert" className="error">{uiText(error)}</p>}
       {(sendRuntimeBlocked || capabilitiesError) && writable && <div className="agent-execution-status">
         {capabilitiesError || selectedRuntime ? <>
-          <small role="alert" className="error">{capabilitiesError || selectedRuntime?.detail || uiText("该主机的运行时未就绪。")}</small>
+          <small role="alert" className="error">{uiText(capabilitiesError || selectedRuntime?.detail || '该主机的运行时未就绪。')}</small>
           <button type="button" className="plain" onClick={runtime.retry}>{uiText("重新检测")}</button>
         </> : <small role="status">{uiText("正在检测该主机的 Agent…")}</small>}
       </div>}
@@ -1046,7 +1046,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         ? uiText("当前每轮最多添加 {0} 个引用或附件。", referenceLimit) : uiText("当前每轮最多引用 {0} 张图片。", imageLimit)}</p>}
       <div className="composer-surface">
       {imageTask && <div className="image-task">
-        <div className="row"><strong>{iconTemplate.name}</strong><small>{iconTemplate.size} × {iconTemplate.size} · RGBA PNG</small>
+        <div className="row"><strong>{uiText(iconTemplate.name)}</strong><small>{iconTemplate.size} × {iconTemplate.size} · RGBA PNG</small>
           <button className="edge" aria-label={uiText("关闭图像模板")} onClick={() => setImageTask(null)}>×</button></div>
         <div className="image-task-selects">
           <ComposerMenu label={uiText("生成方式")} icon="image" value={imageTask.mode} disabled={disabled} items={[
@@ -1153,7 +1153,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     </div> : hostStatus && <div className="agent-composer-status">{hostStatus}</div>}
     </div>
     {!hidden && pickingModel && <BlenderInputPicker project={project} close={() => setPickingModel(false)} choose={path => {
-      setDraft(current => [current,'Blender 工程文件：' + JSON.stringify(path)].filter(Boolean).join('\n'));
+      setDraft(current => [current, uiText('Blender 工程文件：{0}', JSON.stringify(path))].filter(Boolean).join('\n'));
       setPickingModel(false); requestAnimationFrame(() => composerInput.current?.focus());
     }} />}
     {!hidden && imagePreview && <CandidatePreviewDialog key={imagePreview.outputId ?? imagePreview.runId}

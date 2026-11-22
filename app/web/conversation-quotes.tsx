@@ -79,7 +79,7 @@ export function QuoteChip({ quotes, update, remove, clear }: {
   const id = useId();
   const popover = useRef<HTMLDivElement>(null);
   const [edit, setEdit] = useState<{ id: string; text: string }>();
-  const count = `${quotes.length} 条引用`;
+  const count = uiText('{0} 条引用', quotes.length);
   const remaining = maxConversationQuoteChars - quotes.reduce((sum, quote) => sum + (quote.id === edit?.id ? 0 : quote.text.length), 0);
   return <><div className="reference-chip conversation-quote-chip">
     <button type="button" popoverTarget={id} aria-label={uiText("查看 {0}", count)} onClick={event => {
@@ -97,7 +97,7 @@ export function QuoteChip({ quotes, update, remove, clear }: {
     <div id={id} ref={popover} className="agent-stat-popover conversation-quote-popover" popover="auto" aria-label={uiText("会话引用")} role="region"
       onToggle={event => { if (event.newState === 'closed') setEdit(undefined); }}>
       {quotes.map(quote => <div key={quote.id} className="conversation-quote-entry">
-        <header><strong>{speakers[quote.role]}</strong><div className="edge" />
+        <header><strong>{uiText(speakers[quote.role])}</strong><div className="edge" />
           <button type="button" className="plain-icon" aria-label={uiText("编辑引用")} title={uiText("编辑引用")} onClick={() => setEdit({ id: quote.id, text: quote.text })}><Icon name="edit" /></button>
           <button type="button" className="plain-icon" aria-label={uiText("移除此引用")} title={uiText("移除此引用")} onClick={() => {
             if (edit?.id === quote.id) setEdit(undefined);

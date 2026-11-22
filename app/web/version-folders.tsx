@@ -20,7 +20,7 @@ export function VersionFoldersDialog({ bridge, projectLocation, projectId, folde
   const [choice, setChoice] = useState<{ id: string; directory: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const title = projectLocation ? '项目目录' : '资源管理器目录';
+  const title = uiText(projectLocation ? '项目目录' : '资源管理器目录');
   useEffect(() => {
     dialog.current?.showModal();
     let currentRequest = true;

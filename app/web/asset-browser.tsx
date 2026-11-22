@@ -254,7 +254,7 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
     finally { setCreatingFolder(false); }
   }
   function branch(path: string, depth: number) {
-    const name = path.split('/').at(-1) || '根目录';
+    const name = path.split('/').at(-1) || uiText('根目录');
     const children = folders.get(path) ?? [];
     const addingHere = enabled && folderDraft?.parent === path;
     const hasChildren = children.length > 0;
@@ -265,7 +265,6 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
       setClosed(current => ({ ...current, [path]: false }));
       setFolderDraft({ parent: path, name: '' });
     }
-    const disclosureLabel = isClosed ? '展开' : '折叠';
     return <div key={path}>
       <div className="directory-row" ref={reveal?.folder === path ? revealedFolderRow : undefined}
         data-active={scope === 'all' && folder === path} style={{ '--depth': depth } as CSSProperties}
@@ -278,7 +277,7 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
           aria-label={(isClosed ? uiText("展开 ") : uiText("收起 ")) + name} onClick={event => { if (event.detail < 2) toggle(); }}><Icon name="down" /></button>
           : <span className="directory-chevron" />}
         <button className="directory-select" aria-current={scope === 'all' && folder === path ? 'true' : undefined} aria-haspopup="menu"
-          title={(path || name) + (hasChildren ? uiText(" · 双击") + disclosureLabel : '')} onClick={event => {
+          title={(path || name) + (hasChildren ? uiText(isClosed ? ' · 双击展开' : ' · 双击折叠') : '')} onClick={event => {
             if (event.detail > 1 && hasChildren) return;
             const touch = 'pointerType' in event.nativeEvent && event.nativeEvent.pointerType === 'touch';
             onFolder(path, hasChildren && event.detail === 1 && !touch);
@@ -475,8 +474,8 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
         onFilters({ ...filters, size });
       });
     });
-    const value = key === 'color' ? filters.color : choices[key][filters[key]] ?? filters[key];
-    return filterChip(key, `${uiText(filterNames[key])} · ${value}`, '清除' + filterNames[key],
+    const value = key === 'color' ? filters.color : uiText(choices[key][filters[key]] ?? filters[key]);
+    return filterChip(key, `${uiText(filterNames[key])} · ${value}`, uiText('清除{0}', uiText(filterNames[key])),
       () => onFilters({ ...filters, [key]: '' }), key === 'color' ? value : undefined);
   }
 
@@ -507,7 +506,7 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
       defaultValue={filters.size[name as keyof typeof sizeFields]} /></label>)}<button type="submit" className="primary">{uiText("应用")}</button></form>;
     return <div className="filter-options filter-choice-options">{filterOptions(key).map(([value, label]) =>
       <button key={value} type="button" aria-pressed={filters[key] === value} onClick={() => { onFilters({ ...filters, [key]: value }); close(); }}>
-        <span>{label}</span>{filters[key] === value && <Icon name="check" />}
+        <span>{uiText(label)}</span>{filters[key] === value && <Icon name="check" />}
       </button>
     )}</div>;
   }
@@ -528,7 +527,7 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
       </div>
       <div className="library-filter-row">
         <div className="filterbar" role="group" aria-label={uiText("资源筛选")}>
-          {availableFilters.filter(key => !hiddenFilters.includes(key)).map(key => <ToolPopover key={key} label={uiText(filterNames[key])} title={uiText("按") + filterNames[key] + uiText("筛选")}
+          {availableFilters.filter(key => !hiddenFilters.includes(key)).map(key => <ToolPopover key={key} label={uiText(filterNames[key])} title={uiText('按{0}筛选', uiText(filterNames[key]))}
             selected={isActive(filters, key)} icon={key === 'color' ? 'colorWheel' : undefined}
             cycle={key === 'color' || key === 'tags' || key === 'size' ? undefined : direction => {
               const next = stepOption(filterOptions(key).map(([value]) => value), filters[key], direction);
@@ -566,7 +565,7 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
     {(active.length > 0 || query.trim() || searchCriteria) && <div className="selected-filters" role="group" aria-label={uiText("已选筛选条件")}>
       <div className="filter-chip-list">
         {searchCriteria}
-        {query.trim() && filterChip('query', '搜索 · ' + query.trim(), '清除搜索', clearSearch)}
+        {query.trim() && filterChip('query', uiText('搜索') + ' · ' + query.trim(), uiText('清除搜索'), clearSearch)}
         {active.flatMap(selectedChips)}
       </div>
       <button type="button" className="clear-filters" onClick={() => { onFilters(blankFilters); clearSearch(); }}>{uiText("清空筛选")}</button>
@@ -644,8 +643,8 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
 
   function selectionButton(item: Asset, className: string) {
     const selected = selection.has(item.id);
-    const label = (selected ? '取消选择 ' : '选择 ') + item.latest.filename;
-    return <button type="button" className={className} aria-label={uiText(label)} title={label} aria-pressed={selected}
+    const label = uiText(selected ? '取消选择 ' : '选择 ') + item.latest.filename;
+    return <button type="button" className={className} aria-label={label} title={label} aria-pressed={selected}
       onDoubleClick={event => event.stopPropagation()} onClick={event => {
         event.stopPropagation();
         selectionAnchor.current = item.id;

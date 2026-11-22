@@ -22,7 +22,7 @@ export function LibraryEntryDialog({ target, action, assets, disk, submit, onClo
   const [name, setName] = useState(() => {
     if (action !== 'copy' || !asset) return stem;
     const names = new Set(assets.filter(item => item.folder === asset.folder).map(item => item.latest.filename.toLowerCase()));
-    const base = stem.slice(0, 200) + ' - 副本';
+    const base = stem.slice(0, 200) + uiText(' - 副本');
     let candidate = base;
     for (let index = 2; names.has((candidate + extension).toLowerCase()); index++) candidate = base + ' ' + index;
     return candidate;
@@ -60,12 +60,12 @@ export function LibraryEntryDialog({ target, action, assets, disk, submit, onClo
     if (!pending) onClose();
   }}>
     <header className="section-heading">
-      <h3 id={title}>{libraryEntryLabel[action]}{deleting ? asset ? uiText("素材") : uiText("文件夹") : ''}</h3>
+      <h3 id={title}>{deleting ? uiText(asset ? '删除素材' : '删除文件夹') : uiText(libraryEntryLabel[action])}</h3>
       <button type="button" className="plain-icon" title={uiText("关闭")} aria-label={uiText("关闭")} disabled={pending} onClick={onClose}><Icon name="close" /></button>
     </header>
     <form onSubmit={event => { event.preventDefault(); void confirm(); }}>
       {deleting
-        ? <p>{uiText("删除「")}{filename}」{asset ? '' : uiText("及其中的全部内容")}？{disk && uiText("文件会移入工程的 .gamesparker-trash 文件夹。")}</p>
+        ? <p>{uiText(asset ? '删除「{0}」？' : '删除「{0}」及其中的全部内容？', filename)}{disk && uiText("文件会移入工程的 .gamesparker-trash 文件夹。")}</p>
         : <label className="field">{uiText("名称")}<span className="row"><input aria-label={uiText("名称")} autoFocus value={name} maxLength={230 - extension.length}
             required disabled={pending} onChange={event => setName(event.target.value)} />{extension && <span>{extension}</span>}</span>
         </label>}
@@ -73,7 +73,7 @@ export function LibraryEntryDialog({ target, action, assets, disk, submit, onClo
       <footer className="row">
         <button type="button" autoFocus={deleting} disabled={pending} onClick={onClose}><Icon name="close" />{uiText("取消")}</button>
         <button type="submit" className={deleting ? 'library-delete' : 'primary'} disabled={pending || (!deleting && (!name.trim() || (action === 'rename' && name.trim() === stem)))}>
-          <Icon name={deleting ? 'trash' : action === 'copy' ? 'copy' : 'check'} />{pending ? uiText("处理中…") : libraryEntryLabel[action]}
+          <Icon name={deleting ? 'trash' : action === 'copy' ? 'copy' : 'check'} />{uiText(pending ? '处理中…' : libraryEntryLabel[action])}
         </button>
       </footer>
     </form>

@@ -22,17 +22,17 @@ export function GenerationSettings({ group, catalog, hostId, endpoint, onSaved }
   return <div className="media-generation-settings">
     <section>{uses.length > 1 && <h4>{uiText("默认模型")}</h4>}{uses.map(use => {
       const options = availableProviders(catalog, use);
-      return <label className="media-default" key={use}><span>{uses.length === 1 ? uiText("默认模型") : mediaUses[use]}</span>
-        <select aria-label={mediaUses[use] + uiText("默认模型")} disabled={busy || !options.length} value={catalog.defaults[use] ?? ''}
+      return <label className="media-default" key={use}><span>{uiText(uses.length === 1 ? '默认模型' : mediaUses[use])}</span>
+        <select aria-label={uiText('{0}默认模型', uiText(mediaUses[use]))} disabled={busy || !options.length} value={catalog.defaults[use] ?? ''}
           onChange={event => void setDefault(use, event.target.value)}>
           <option value="">{options.length ? uiText("自动 · ") + catalog.providers[options[0]]?.models[use] : uiText("请先连接服务商")}</option>
-          {options.map(id => <option value={id} key={id}>{mediaPresets[id].name} · {catalog.providers[id]?.models[use]}</option>)}
+          {options.map(id => <option value={id} key={id}>{uiText(mediaPresets[id].name)} · {catalog.providers[id]?.models[use]}</option>)}
         </select></label>;
     })}</section>
     <section><h4>{uiText("服务商")}</h4>{mediaProviderIds.filter(id => uses.some(use => Object.hasOwn(mediaPresets[id].models, use))).map(id => {
       const saved = catalog.providers[id];
       return <div className="media-provider" key={id}><button type="button" className="media-provider-heading" aria-expanded={editing === id}
-        onClick={() => setEditing(editing === id ? undefined : id)}><Icon name="down" /><strong>{mediaPresets[id].name}</strong>
+        onClick={() => setEditing(editing === id ? undefined : id)}><Icon name="down" /><strong>{uiText(mediaPresets[id].name)}</strong>
         <small>{saved ? saved.enabled ? uiText("已配置") : uiText("已停用") : uiText("未连接")}</small></button>
         {editing === id && <ProviderForm id={id} catalog={catalog} endpoint={endpoint} onSaved={next => { onSaved(next); setEditing(undefined); }} />}
       </div>;
@@ -61,7 +61,7 @@ function ProviderForm({ id, catalog, endpoint, onSaved }: { id: MediaProvider; c
     <label className="field">{uiText("API 地址")}<input type="url" required value={url} onChange={e => setUrl(e.target.value)} /></label>
     <label className="field">{uiText("API 密钥")}<input type="password" autoComplete="new-password" required={!retained} value={key} onChange={e => setKey(e.target.value)}
       placeholder={retained ? uiText("已保存，留空继续使用") : uiText("输入服务商 API 密钥")} /></label>
-    {(Object.keys(preset.models) as MediaUse[]).map(use => <label className="field" key={use}>{use === 'model3d' ? uiText("3D 模型 ID") : mediaUses[use] + uiText("模型 ID")}<input value={models[use] ?? ''}
+    {(Object.keys(preset.models) as MediaUse[]).map(use => <label className="field" key={use}>{use === 'model3d' ? uiText('3D 模型 ID') : uiText('{0}模型 ID', uiText(mediaUses[use]))}<input value={models[use] ?? ''}
       placeholder={uiText("填写账户可用的模型 ID")} onChange={e => setModels({ ...models, [use]: e.target.value })} /></label>)}
     {'speech' in preset.models && <label className="field">{uiText("配音音色 ID")}<input value={voice} onChange={e => setVoice(e.target.value)} placeholder={uiText("使用语音合成时填写")} /></label>}
     <label className="agent-setting-check"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} />{uiText("启用服务商")}</label>
@@ -137,14 +137,14 @@ function GenerationTest({ group, endpoint, hostId, catalog }: { group: MediaGrou
   return <details className="media-generation-test" open={job ? true : undefined}><summary>{uiText("生成测试")}</summary>
     <form className="connection-form" onSubmit={e => { e.preventDefault(); void submit(); }}>
       {group === 'audio' && <label className="field">{uiText("用途")}<select aria-label={uiText("用途")} value={selectedUse ?? ''} onChange={e => setUse(e.target.value as MediaUse)}>
-        {options.map(value => <option value={value} key={value}>{mediaUses[value]}</option>)}</select></label>}
+        {options.map(value => <option value={value} key={value}>{uiText(mediaUses[value])}</option>)}</select></label>}
       <label className="field">{selectedUse === 'speech' ? uiText("配音文本") : uiText("生成描述")}<textarea value={prompt} maxLength={3000} required
         onChange={e => setPrompt(e.target.value)} /></label>
       <div className="row"><button className="primary" disabled={busy || job?.state === 'running' || !selectedUse || !prompt.trim()}>{uiText("提交生成测试")}</button>
         <small>{uiText("使用所选服务商的额度")}</small></div>
     </form>
     {job?.state === 'running' && <p role="status">{uiText("正在等待供应商返回结果…") + " "}{error && <button type="button" onClick={() => setAttempt(n => n + 1)}>{uiText("重新查询")}</button>}</p>}
-    {job?.state === 'failed' && <p role="alert" className="error">{job.message}</p>}
+    {job?.state === 'failed' && <p role="alert" className="error">{job.message && uiText(job.message)}</p>}
     {job?.state === 'done' && <p role="status" className="success">{uiText("生成完成") + "　"}{job.url
       ? <a href={job.url} target="_blank" rel="noreferrer" onClick={event => {
         if (!desktop?.openMediaResult) return;

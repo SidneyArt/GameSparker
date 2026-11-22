@@ -79,7 +79,7 @@ function VideoFilmstrip({ version, duration }: { version: Version; duration: num
 type Edge = 'start' | 'end';
 const edges = [{ id: 'start', label: '拖动入点' }, { id: 'end', label: '拖动出点' }] as const;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-const trimSeconds = (value: number) => value.toFixed(3) + ' 秒';
+const trimSeconds = (value: number) => uiText('{0} 秒', value.toFixed(3));
 
 export function MediaTrimTimeline({ version, video, duration, elapsed, start: left, end: right, disabled, children, seek, select }: {
   version: Version; video: boolean; duration: number; elapsed: number; start: number; end: number; disabled: boolean; children?: ReactNode;
@@ -107,7 +107,7 @@ export function MediaTrimTimeline({ version, video, duration, elapsed, start: le
       const value = id === 'start' ? left : right;
       const min = id === 'start' ? 0 : left + separation;
       const max = id === 'start' ? right - separation : duration;
-      return <button type="button" key={id} className="media-trim-grip" data-edge={id} role="slider" aria-label={label} title={label}
+      return <button type="button" key={id} className="media-trim-grip" data-edge={id} role="slider" aria-label={uiText(label)} title={uiText(label)}
         aria-valuemin={min} aria-valuemax={max} aria-valuenow={value} aria-valuetext={trimSeconds(value)} disabled={disabled || duration < minimumClipSeconds}
         onPointerDown={event => {
           const width = strip.current?.getBoundingClientRect().width;

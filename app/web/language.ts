@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { english } from './language-en.ts';
+import { englishMessagePatterns, englishMessages } from './language-en-messages.ts';
 
 export type Language = 'zh-CN' | 'en';
 
@@ -44,6 +45,19 @@ if (typeof window !== 'undefined') {
 }
 
 export function uiText(source: string, ...values: unknown[]): string {
-  const text = language === 'en' && Object.hasOwn(english, source) ? english[source] : source;
+  let text = source;
+  if (language === 'en') {
+    if (Object.hasOwn(english, source)) text = english[source];
+    else if (Object.hasOwn(englishMessages, source)) text = englishMessages[source];
+    else if (!values.length && /\p{Script=Han}/u.test(source)) {
+      for (const [pattern, translation] of englishMessagePatterns) {
+        const match = pattern.exec(source);
+        if (!match) continue;
+        text = translation;
+        values = match.slice(1);
+        break;
+      }
+    }
+  }
   return values.length ? text.replace(/\{(\d+)\}/g, (token, index) => Number(index) < values.length ? String(values[index]) : token) : text;
 }
