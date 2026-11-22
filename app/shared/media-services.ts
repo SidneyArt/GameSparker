@@ -4,6 +4,16 @@ export const mediaUses = { video: '视频', model3d: '3D 模型', speech: '配�
 export type MediaUse = keyof typeof mediaUses;
 export const groupUses: Record<MediaGroup, MediaUse[]> = { video: ['video'], model3d: ['model3d'], audio: ['speech', 'sound', 'music'] };
 
+// Meshy documents the Text to 3D preview model IDs at https://docs.meshy.ai/en/api/text-to-3d.
+export const meshyTextTo3DModels: ReadonlyArray<{ id: string; label: string; modelType?: 'smart-topology' }> = [
+  { id: 'latest', label: 'latest' },
+  { id: 'meshy-7.1', label: 'Meshy 7.1' },
+  { id: 'meshy-6', label: 'Meshy 6' },
+  { id: 'meshy-6-lite', label: 'Meshy 6 Lite' },
+  { id: 'meshy-t2.5', label: 'Meshy T2.5 · Smart Topology', modelType: 'smart-topology' },
+  { id: 'meshy-t2', label: 'Meshy T2 · Smart Topology', modelType: 'smart-topology' },
+];
+
 export const mediaPresets = {
   openrouter: { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1', models: { video: '' } },
   byteplus: { name: 'BytePlus ModelArk', url: 'https://ark.ap-southeast.bytepluses.com/api/v3', models: { video: 'dreamina-seedance-2-0-260128' } },

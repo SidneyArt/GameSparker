@@ -1,6 +1,6 @@
 import { uiText } from './language.ts';
 import { useEffect, useState } from 'react';
-import { availableProviders, groupUses, mediaPresets, mediaProviderIds, mediaUses } from '../shared/media-services.ts';
+import { availableProviders, groupUses, mediaPresets, mediaProviderIds, mediaUses, meshyTextTo3DModels } from '../shared/media-services.ts';
 import type { MediaCatalog, MediaGroup, MediaJob, MediaModels, MediaProvider, MediaUse } from '../shared/media-services.ts';
 import { api, describeError, json, operationId } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
@@ -49,6 +49,7 @@ function ProviderForm({ id, catalog, endpoint, onSaved }: { id: MediaProvider; c
   const [key, setKey] = useState(''), [voice, setVoice] = useState(saved?.voice ?? '');
   const [enabled, setEnabled] = useState(saved?.enabled ?? true);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [showMeshyModels, setShowMeshyModels] = useState(false);
   const retained = saved?.url === url.trim().replace(/\/+$/, '') && saved.hasKey;
   async function save(remove = false) {
     setBusy(true); setError('');
@@ -63,6 +64,18 @@ function ProviderForm({ id, catalog, endpoint, onSaved }: { id: MediaProvider; c
       placeholder={retained ? uiText("已保存，留空继续使用") : uiText("输入服务商 API 密钥")} /></label>
     {(Object.keys(preset.models) as MediaUse[]).map(use => <label className="field" key={use}>{use === 'model3d' ? uiText('3D 模型 ID') : uiText('{0}模型 ID', uiText(mediaUses[use]))}<input value={models[use] ?? ''}
       placeholder={uiText("填写账户可用的模型 ID")} onChange={e => setModels({ ...models, [use]: e.target.value })} /></label>)}
+    {id === 'meshy' && <>
+      <div className="row"><button type="button" aria-expanded={showMeshyModels} onClick={() => setShowMeshyModels(value => !value)}>
+        {uiText("查看模型列表")}
+      </button></div>
+      {showMeshyModels && <label className="field">{uiText("Meshy 官方文生 3D 模型")}
+        <select value={meshyTextTo3DModels.some(option => option.id === models.model3d) ? models.model3d : ''}
+          onChange={event => setModels({ ...models, model3d: event.target.value })}>
+          <option value="" disabled>{uiText("选择模型")}</option>
+          {meshyTextTo3DModels.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+        </select>
+      </label>}
+    </>}
     {'speech' in preset.models && <label className="field">{uiText("配音音色 ID")}<input value={voice} onChange={e => setVoice(e.target.value)} placeholder={uiText("使用语音合成时填写")} /></label>}
     <label className="agent-setting-check"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} />{uiText("启用服务商")}</label>
     <div className="row"><button className="primary" disabled={busy}>{uiText("保存配置")}</button>
