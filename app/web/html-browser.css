@@ -31,7 +31,12 @@
 .workspace .browser-address button { height: 27px; min-height: 27px; margin-inline-end: 2px; }
 .html-browser-tools .tool-menu { width: min(232px, calc(100vw - 16px)); }
 .html-browser-tools .tool-menu small { margin-inline-start: auto; flex: none; }
-.html-browser-tools .tool-menu > button[aria-pressed='true'] { color: var(--blue); background: var(--active); }
+.browser-device-actions { display: flex; gap: 4px; margin-block-end: 2px; }
+.workspace .browser-device-fit {
+  display: flex; flex: 1; align-items: center; gap: 7px; min-height: 30px; padding: 4px 7px; background: transparent;
+}
+.workspace .browser-device-fit:hover { background: var(--raised); }
+.workspace .browser-device-fit[aria-pressed='true'] { color: var(--blue); background: var(--active); }
 .html-browser-tools .tool-menu:popover-open:has(> .browser-device-presets) {
   display: flex; flex-direction: column; max-height: min(420px, calc(100dvh - 16px));
 }
@@ -70,20 +75,23 @@
 .html-browser-tools .browser-device-favorite:hover,
 .html-browser-tools .browser-device-favorite[aria-pressed='true'] { color: var(--blue); }
 .browser-device-favorite[aria-pressed='true'] .icon { fill: currentColor; }
-.browser-custom-size { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 6px; }
+.browser-custom-size { --dimension-width: 50px; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 3px; }
 .workspace .browser-custom-select {
-  display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 4px 7px; background: transparent; color: var(--text);
+  grid-area: 1 / 1; display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 7px;
+  padding-inline-end: calc(2 * var(--dimension-width) + 28px); background: transparent; color: var(--text);
 }
-.workspace .browser-custom-select:hover { background: var(--raised); }
-.workspace .browser-custom-select[aria-pressed='true'] { color: var(--blue); background: var(--active); }
-.browser-custom-fields { display: flex; align-items: center; gap: 4px; color: var(--muted); padding-inline-end: 2px; }
+.workspace .browser-custom-size:is(:hover, :focus-within) .browser-custom-select { background: var(--raised); }
+.workspace .browser-custom-size .browser-custom-select[aria-pressed='true'] { color: var(--blue); background: var(--active); }
+.browser-custom-fields {
+  grid-area: 1 / 1; justify-self: end; z-index: 1; display: flex; align-items: center; gap: 4px;
+  padding-inline-end: 7px; color: var(--muted); pointer-events: none;
+}
 .workspace .browser-custom-fields input {
-  width: 50px; min-width: 0; height: 25px; min-height: 25px; padding-inline: 4px;
-  text-align: center; appearance: textfield; font-size: 11px; font-variant-numeric: tabular-nums;
+  width: var(--dimension-width); min-width: 0; height: 25px; min-height: 25px; padding-inline: 4px;
+  text-align: center; appearance: textfield; font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: auto;
 }
 .browser-custom-fields input::-webkit-inner-spin-button, .browser-custom-fields input::-webkit-outer-spin-button { appearance: none; }
-.workspace .browser-custom-fields .plain-icon { width: 26px; height: 26px; min-height: 26px; }
-.browser-custom-size small[role='alert'] { grid-column: 1 / -1; justify-self: start; margin-inline: 7px; color: var(--danger, var(--text)); }
+.browser-custom-size small[role='alert'] { justify-self: start; margin-inline: 7px; color: var(--danger, var(--text)); }
 .browser-external-link { display: grid; place-items: center; width: 28px; height: 30px; color: inherit; border-radius: 6px; }
 .browser-external-link:hover { background: var(--raised); }
 .browser-device-size {

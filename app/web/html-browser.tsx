@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { describeError } from './api.ts';
 import type { BrowserWork } from './agent-browser.ts';
 import { BrowserViewportMenu, saveCustomViewport } from './browser-viewport-menu.tsx';
-import { swapViewportSize, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
+import { rotatedViewport, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
 import { desktop } from './desktop.ts';
 import type { BrowserAction, BrowserCapture, BrowserSize, BrowserState, BrowserTarget } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
@@ -142,11 +142,9 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   const [preset, setPreset] = useState<BrowserViewport>();
   const device = preset?.size;
   const rotateLabel = device && device.width > device.height ? '切换为竖屏' : '切换为横屏';
-  function rotateViewport() {
-    if (!preset) return;
-    const size = swapViewportSize(preset.size);
-    if (preset.custom) saveCustomViewport(size);
-    setPreset({ ...preset, size, screen: preset.screen && swapViewportSize(preset.screen) });
+  function selectViewport(next?: BrowserViewport) {
+    if (next?.custom) saveCustomViewport(next.size);
+    setPreset(next);
   }
   const [capture, setCapture] = useState<BrowserCapture>();
   const [annotation, setAnnotation] = useState(false);
@@ -328,7 +326,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
       <div className="html-browser-tools" role="group" aria-label="网页工具">
         {tab.agent && <span className="browser-agent-status" data-active={Boolean(work)} title={work ? 'Agent 正在操作此页' : '此页可由你和 Agent 共同使用'}>
           <Icon name="semantic" /><span>Agent</span></span>}
-        <BrowserViewportMenu current={preset} onChange={setPreset} />
+        <BrowserViewportMenu current={preset} onChange={selectViewport} />
         {bridge && <>
           <button type="button" className="plain-icon" aria-label="开发者工具" title="开发者工具" disabled={!canUsePage} onClick={() => action('devtools')}><Icon name="wrench" /></button>
           <button type="button" className="plain-icon" aria-label="选择网页元素" title="选择网页元素并批注" disabled={!canUsePage}
@@ -352,8 +350,8 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
       <span>{preset.name}</span><span>视口 {viewportLabel(preset)} CSS px</span>
       {preset.screen && <span>屏幕 {preset.screen.width}×{preset.screen.height} px</span>}
       <button type="button" className="browser-rotate-viewport" aria-label={rotateLabel} title={rotateLabel}
-        disabled={preset.size.width === preset.size.height} onClick={rotateViewport}><Icon name="rotateViewport" /></button>
-      <button type="button" onClick={() => setPreset(undefined)}>自适应</button>
+        disabled={preset.size.width === preset.size.height} onClick={() => selectViewport(rotatedViewport(preset))}><Icon name="rotateViewport" /></button>
+      <button type="button" onClick={() => selectViewport()}>自适应</button>
     </div>}
     {(error || notice || capture) && <div className="browser-floats">
       {error && <div className="browser-feedback error" role="alert"><span>{error}</span>
