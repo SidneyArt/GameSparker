@@ -23,19 +23,29 @@ function approximate(name: string, screenWidth: number, screenHeight: number, wi
 }
 
 interface DeviceGroup {
-  label: string;
   icon: 'phone' | 'tablet' | 'monitor';
   devices: BrowserViewport[];
 }
 
+export const defaultDeviceNames = new Set([
+  'iPhone 18 Pro', 'iPhone 18 Pro Max', 'iPhone 17e',
+  'Galaxy S26 Ultra', 'Galaxy A57 5G', 'Pixel 11',
+  '小米 18 Pro Max', '华为 Mate 90 Pro', 'vivo X500', 'OPPO Reno17', '荣耀 Magic9', 'REDMI 17C 5G',
+  'iPhone Duo（展开）', 'iPad Mini', 'iPad Air', 'iPad Pro 13″',
+  '笔记本', '桌面 1080p', '桌面 1440p',
+]);
+
 export const deviceGroups: DeviceGroup[] = [
-  { label: '旗舰手机', icon: 'phone', devices: [
+  { icon: 'phone', devices: [
     scaled('iPhone 18 Pro', 1206, 2622, 3),
     scaled('iPhone 18 Pro Max', 1320, 2868, 3),
+    scaled('iPhone 17e', 1170, 2532, 3),
     scaled('iPhone Air', 1260, 2736, 3),
     approximate('Galaxy S26', 1080, 2340, 393),
     approximate('Galaxy S26+', 1440, 3120),
     approximate('Galaxy S26 Ultra', 1440, 3120, 412, 891),
+    approximate('Galaxy A57 5G', 1080, 2340),
+    approximate('Pixel 11', 1080, 2424, 412, 924),
     approximate('Pixel 11 Pro', 1280, 2856, 427),
     approximate('Pixel 11 Pro XL', 1344, 2992, 448),
     approximate('小米 18 Pro', 1120, 2436, 400),
@@ -51,12 +61,8 @@ export const deviceGroups: DeviceGroup[] = [
     approximate('荣耀 Magic9 Pro Max', 1320, 2868, 440),
     approximate('一加 16', 1272, 2772, 424),
     approximate('iQOO 16', 1440, 3168, 440),
-  ] },
-  { label: '标准与中端', icon: 'phone', devices: [
     scaled('iPhone 17', 1206, 2622, 3),
-    approximate('Pixel 11', 1080, 2424, 412, 924),
     approximate('Galaxy S26 FE', 1080, 2340),
-    approximate('Galaxy A57 5G', 1080, 2340),
     approximate('Galaxy A37 5G', 1080, 2340),
     approximate('REDMI K100', 1280, 2772, 427),
     approximate('REDMI Note 17 Pro 5G', 1280, 2772, 427),
@@ -72,9 +78,6 @@ export const deviceGroups: DeviceGroup[] = [
     approximate('realme 16 Pro 5G', 1272, 2772, 424),
     approximate('motorola edge (2026)', 1216, 2640, 400),
     approximate('Infinix NOTE 60 Pro', 1208, 2644),
-  ] },
-  { label: '入门手机', icon: 'phone', devices: [
-    scaled('iPhone 17e', 1170, 2532, 3),
     approximate('Pixel 10a', 1080, 2424, 412, 924),
     approximate('Galaxy A27 5G', 1080, 2340),
     approximate('Galaxy A07s', 720, 1600, 360),
@@ -87,8 +90,6 @@ export const deviceGroups: DeviceGroup[] = [
     approximate('realme C85', 720, 1570, 360),
     approximate('moto g power (2026)', 1080, 2388),
     approximate('TECNO SPARK 50 Pro', 720, 1576, 360),
-  ] },
-  { label: '折叠屏', icon: 'phone', devices: [
     scaled('iPhone Duo（外屏）', 1398, 2034, 3),
     scaled('iPhone Duo（展开）', 2670, 1878, 3),
     approximate('Galaxy Z Fold8（外屏）', 1248, 1972, 416),
@@ -96,7 +97,7 @@ export const deviceGroups: DeviceGroup[] = [
     approximate('华为 Pura X Max（外屏）', 1264, 1848, 421),
     approximate('华为 Pura X Max（展开）', 2584, 1828, 861),
   ] },
-  { label: '平板', icon: 'tablet', devices: [
+  { icon: 'tablet', devices: [
     scaled('iPad Mini', 1512, 2316, 2),
     scaled('iPad Air', 1640, 2360, 2),
     scaled('iPad Pro 11″', 1668, 2420, 2),
@@ -104,7 +105,7 @@ export const deviceGroups: DeviceGroup[] = [
     approximate('Galaxy Tab S12 Ultra', 1848, 2960, 924),
     approximate('Surface Pro 13″', 1920, 2880, 960),
   ] },
-  { label: '桌面尺寸', icon: 'monitor', devices: [
+  { icon: 'monitor', devices: [
     { name: '笔记本', size: { width: 1366, height: 768 } },
     { name: '桌面 1080p', size: { width: 1920, height: 1080 } },
     { name: '桌面 1440p', size: { width: 2560, height: 1440 } },

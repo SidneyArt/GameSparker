@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { deviceGroups, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
+import { defaultDeviceNames, deviceGroups, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
 import type { BrowserSize } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 
-const presets = deviceGroups.flatMap(({ label, icon, devices }) => devices.map(device => ({ device, label, icon })));
+const presets = deviceGroups.flatMap(({ icon, devices }) => devices.map(device => ({ device, icon })));
 const knownNames = new Set(presets.map(({ device }) => device.name));
 const searchName = (value: string) => value.toLowerCase().replace(/\s+/g, '')
   .replaceAll('苹果', 'iphone').replaceAll('三星', 'galaxy').replaceAll('谷歌', 'pixel')
@@ -37,7 +37,7 @@ function savePreferences(preferences: ViewportPreferences) {
 }
 
 export function BrowserViewportMenu({ current, onChange }: { current?: BrowserViewport; onChange(next?: BrowserViewport): void }) {
-  return <ToolPopover label="" title={current ? '视口尺寸 · ' + current.name : '视口尺寸'} icon="fullscreen" selected={Boolean(current)} menuWidth={368}>
+  return <ToolPopover label="" title={current ? '视口尺寸 · ' + current.name : '视口尺寸'} icon="fullscreen" chevron selected={Boolean(current)} menuWidth={368}>
     {(close, open) => open && <BrowserViewportOptions current={current} onChange={next => { close(); onChange(next); }} />}
   </ToolPopover>;
 }
@@ -52,13 +52,9 @@ function BrowserViewportOptions({ current, onChange }: { current?: BrowserViewpo
   const { favorites, custom } = preferences;
   const initialSize = (current?.custom && current.size) || custom || current?.size || { width: 390, height: 844 };
   const search = searchName(query);
-  const matched = presets.filter(({ device }) => searchName(device.name).includes(search));
-  const sections = [
-    { label: '收藏', items: matched.filter(({ device }) => favorites.includes(device.name)) },
-    ...deviceGroups.map(({ label }) => ({
-      label, items: matched.filter(row => row.label === label && !favorites.includes(row.device.name)),
-    })),
-  ].filter(section => section.items.length);
+  const shown = presets.filter(({ device }) => search ? searchName(device.name).includes(search)
+    : defaultDeviceNames.has(device.name) || favorites.includes(device.name));
+  const ordered = shown.sort((a, b) => Number(favorites.includes(b.device.name)) - Number(favorites.includes(a.device.name)));
 
   function update(next: ViewportPreferences) {
     setPreferences(next);
@@ -104,30 +100,27 @@ function BrowserViewportOptions({ current, onChange }: { current?: BrowserViewpo
       <span title="厂商标称的屏幕物理像素。">屏幕 px</span>
     </div>
     <div className="browser-device-presets">
-      {!sections.length && <p className="browser-device-empty">没有匹配的机型</p>}
-      {sections.flatMap(section => [
-        <div className="browser-device-group" key={section.label}>{section.label}</div>,
-        ...section.items.map(({ device, icon }) => {
-          const { name, screen } = device;
-          const favorite = favorites.includes(name);
-          const label = (favorite ? '取消收藏 ' : '收藏 ') + name;
-          return <div className="browser-device-row" key={name} data-selected={current?.name === name}>
-            <button type="button" className="browser-device-option" aria-pressed={current?.name === name} onClick={() => onChange(device)}>
-              <Icon name={icon} />
-              <span className="truncate" title={name}>{name}</span>
-              <span className="browser-device-view">{viewportLabel(device)}</span>
-              <span className="browser-device-screen">{screen ? `${screen.width}×${screen.height}` : '—'}</span>
-            </button>
-            <button type="button" className="browser-device-favorite" aria-label={label} title={label} aria-pressed={favorite} onClick={event => {
-              const button = event.currentTarget;
-              const focused = document.activeElement === button;
-              flushSync(() => update({ ...preferences, favorites: favorite ? favorites.filter(item => item !== name) : [...favorites, name] }));
-              if (focused) button.focus({ preventScroll: true });
-              if (!favorite) button.scrollIntoView({ block: 'nearest' });
-            }}><Icon name="star" /></button>
-          </div>;
-        }),
-      ])}
+      {!ordered.length && <p className="browser-device-empty">没有匹配的机型</p>}
+      {ordered.map(({ device, icon }) => {
+        const { name, screen } = device;
+        const favorite = favorites.includes(name);
+        const label = (favorite ? '取消收藏 ' : '收藏 ') + name;
+        return <div className="browser-device-row" key={name} data-selected={current?.name === name}>
+          <button type="button" className="browser-device-option" aria-pressed={current?.name === name} onClick={() => onChange(device)}>
+            <Icon name={icon} />
+            <span className="truncate" title={name}>{name}</span>
+            <span className="browser-device-view">{viewportLabel(device)}</span>
+            <span className="browser-device-screen">{screen ? `${screen.width}×${screen.height}` : '—'}</span>
+          </button>
+          <button type="button" className="browser-device-favorite" aria-label={label} title={label} aria-pressed={favorite} onClick={event => {
+            const button = event.currentTarget;
+            const focused = document.activeElement === button;
+            flushSync(() => update({ ...preferences, favorites: favorite ? favorites.filter(item => item !== name) : [...favorites, name] }));
+            if (focused) button.focus({ preventScroll: true });
+            if (!favorite) button.scrollIntoView({ block: 'nearest' });
+          }}><Icon name="star" /></button>
+        </div>;
+      })}
     </div>
   </>;
 }

@@ -109,10 +109,11 @@ function watchViewport(notify: () => void) {
 }
 export function useViewportWidth() { return useSyncExternalStore(watchViewport, () => window.innerWidth); }
 
-export function ToolPopover({ label, title, icon, selected, placement = 'below', menuWidth, children }: {
+export function ToolPopover({ label, title, icon, chevron = Boolean(label), selected, placement = 'below', menuWidth, children }: {
   label: string;
   title?: string;
   icon?: IconName;
+  chevron?: boolean;
   selected?: boolean;
   placement?: 'above' | 'below';
   menuWidth?: number;
@@ -135,7 +136,7 @@ export function ToolPopover({ label, title, icon, selected, placement = 'below',
         panel.style.left = Math.max(8, Math.min(anchor.left, innerWidth - (menuWidth ?? 232) - 8)) + 'px';
         if (placement === 'above') panel.style.bottom = (innerHeight - anchor.top + 5) + 'px';
         else panel.style.top = Math.min(anchor.bottom + 5, innerHeight - 168) + 'px';
-      }}>{icon && <Icon name={icon} />}{label && <span className="truncate">{label}</span>}{label && <Icon name="down" className="chevron" />}</button>
+      }}>{icon && <Icon name={icon} />}{label && <span className="truncate">{label}</span>}{chevron && <Icon name="down" className="chevron" />}</button>
     <div popover="auto" id={id} ref={popup} className="tool-menu" style={menuWidth ? { width: `min(${menuWidth}px, calc(100vw - 16px))` } : undefined}
       onToggle={event => setOpen(event.newState === 'open')}>
       {children(() => popup.current?.hidePopover(), open)}
