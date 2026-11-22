@@ -22,6 +22,7 @@ import { TrialEntry } from './trial.tsx';
 import { desktop } from './desktop.ts';
 import { setLanguage, useLanguage, uiText } from './language.ts';
 import type { Theme, ThemePreference } from './desktop.ts';
+import { installWheelSelect } from './wheel-select.ts';
 import './styles.css';
 import './workspace.css';
 import './light-theme.css';
@@ -37,6 +38,7 @@ const startupFinished = playStartup(startup);
 
 function App() {
   const language = useLanguage();
+  useEffect(installWheelSelect, []);
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => {
     const saved = localStorage.getItem('gamesparker-theme');
     return saved === 'light' || saved === 'system' ? saved : 'dark';

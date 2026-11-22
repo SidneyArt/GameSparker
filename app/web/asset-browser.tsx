@@ -16,6 +16,7 @@ import { MediaThumbnail } from './media-thumbnail.tsx';
 import { SearchEdgePulse, useSearchResultCount } from './semantic-search.tsx';
 import { Icon, PanelResize, ToolPopover } from './workspace-chrome.tsx';
 import type { IconName } from './workspace-chrome.tsx';
+import { stepOption } from './wheel-select.ts';
 
 export type AssetScope = 'all' | 'favorites' | 'recent';
 export type AssetLayout = 'grid' | 'list';
@@ -38,6 +39,7 @@ const choices: Record<Exclude<FilterName, 'color' | 'tags' | 'size'>, Readonly<R
   format: mimeNames,
   status: states,
 };
+const filterOptions = (key: keyof typeof choices) => Object.entries({ '': '不限', ...choices[key] });
 export interface AssetFilters {
   color: string;
   colorAccuracy: number;
@@ -503,7 +505,7 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
     }}>{Object.entries(sizeFields).map(([name, label]) => <label key={name}>{uiText(label)}<input type="number" min="1" max="32768" name={name}
       placeholder={uiText("不限")} key={filters.size[name as keyof typeof sizeFields] ?? 'all'}
       defaultValue={filters.size[name as keyof typeof sizeFields]} /></label>)}<button type="submit" className="primary">{uiText("应用")}</button></form>;
-    return <div className="filter-options filter-choice-options">{Object.entries({ '': '不限', ...choices[key] }).map(([value, label]) =>
+    return <div className="filter-options filter-choice-options">{filterOptions(key).map(([value, label]) =>
       <button key={value} type="button" aria-pressed={filters[key] === value} onClick={() => { onFilters({ ...filters, [key]: value }); close(); }}>
         <span>{label}</span>{filters[key] === value && <Icon name="check" />}
       </button>
@@ -527,7 +529,11 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
       <div className="library-filter-row">
         <div className="filterbar" role="group" aria-label={uiText("资源筛选")}>
           {availableFilters.filter(key => !hiddenFilters.includes(key)).map(key => <ToolPopover key={key} label={uiText(filterNames[key])} title={uiText("按") + filterNames[key] + uiText("筛选")}
-            selected={isActive(filters, key)} icon={key === 'color' ? 'colorWheel' : undefined}>{(close, open) => control(key, close, open)}</ToolPopover>)}
+            selected={isActive(filters, key)} icon={key === 'color' ? 'colorWheel' : undefined}
+            cycle={key === 'color' || key === 'tags' || key === 'size' ? undefined : direction => {
+              const next = stepOption(filterOptions(key).map(([value]) => value), filters[key], direction);
+              if (next !== undefined) onFilters({ ...filters, [key]: next });
+            }}>{(close, open) => control(key, close, open)}</ToolPopover>)}
           <div className="filter-settings">
             <ToolPopover label="" title={uiText("筛选设置")} icon="settings">{() =>
               <div className="filter-options filter-visibility" role="group" aria-label={uiText("显示在工具栏的筛选项")}>
@@ -548,7 +554,8 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
         </label>}
       </div>
       <div className="library-search">{searchControls}</div>
-      <div className="library-view"><ToolPopover label={uiText("视图")} title={uiText("资源视图")} tooltip={uiText("资源视图")} icon="grid">{() => <>
+      <div className="library-view"><ToolPopover label={uiText("视图")} title={uiText("资源视图")} tooltip={uiText("资源视图")} icon="grid"
+        cycle={direction => { if (direction > 0 ? layout === 'grid' : layout === 'list') onLayout(direction > 0 ? 'list' : 'grid'); }}>{() => <>
         <div className="row view-mode">
           <button aria-pressed={layout === 'grid'} onClick={() => onLayout('grid')}><Icon name="grid" />{uiText("网格")}</button>
           <button aria-pressed={layout === 'list'} onClick={() => onLayout('list')}><Icon name="list" />{uiText("列表")}</button>

@@ -36,7 +36,7 @@
   border-radius: 6px; background: var(--field-fill);
 }
 .workspace .pixel-art-block-value input[type='number'] {
-  width: 44px; height: 27px; padding: 2px 2px 2px 4px; border: 0; background: transparent;
+  width: 50px; height: 27px; padding: 2px 2px 2px 4px; border: 0; background: transparent;
   color: var(--text); font-variant-numeric: tabular-nums;
 }
 .pixel-art-block-value:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
@@ -62,7 +62,9 @@
 .workspace .pixel-art-algorithm-favorite { display: grid; place-items: center; align-self: center; width: 32px; min-height: 32px; padding: 5px; color: var(--muted); }
 .workspace .pixel-art-algorithm-favorite:is(:hover, [aria-pressed='true']) { color: var(--blue); }
 .pixel-art-algorithm-favorite[aria-pressed='true'] .icon { fill: currentColor; }
-.pixel-art-palette select { min-height: 30px; padding: 3px 6px; }
+.pixel-art-color-options select { min-height: 30px; padding: 3px 6px; }
+.image-outline-color { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.workspace .image-outline-color input[type='color'] { width: 36px; height: 30px; padding: 3px 5px; cursor: pointer; }
 .pixel-art-dither { min-height: 30px; cursor: pointer; }
 .pixel-art-dither:has(input:disabled) { opacity: .55; cursor: default; }
 .pixel-art-dither input { margin: 0; }

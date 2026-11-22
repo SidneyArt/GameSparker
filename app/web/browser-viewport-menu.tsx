@@ -48,8 +48,30 @@ interface BrowserViewportOptionsProps {
   onPhoneFrameChange(show: boolean): void;
 }
 
+function orderedPresets(favorites: string[], query = '') {
+  const search = searchName(query);
+  return presets.filter(({ device }) => search ? searchName(device.name).includes(search)
+    : defaultDeviceNames.has(device.name) || favorites.includes(device.name))
+    .sort((a, b) => Number(favorites.includes(b.device.name)) - Number(favorites.includes(a.device.name)));
+}
+
+function customViewport(size: BrowserSize): BrowserViewport {
+  return { name: '自定义尺寸', size, custom: true, phone: defaultPhoneFrame };
+}
+
+function initialCustomSize(current: BrowserViewport | undefined, custom: BrowserSize | undefined): BrowserSize {
+  return (current?.custom && current.size) || custom || current?.size || { width: 390, height: 844 };
+}
+
 export function BrowserViewportMenu({ current, onChange, ...frame }: BrowserViewportOptionsProps) {
-  return <ToolPopover label="" title={uiText('设备尺寸')} tooltip={uiText('设备尺寸')} icon="devices" chevron selected={Boolean(current)} menuWidth={368}>
+  return <ToolPopover label="" title={uiText('设备尺寸')} tooltip={uiText('设备尺寸')} icon="devices" chevron selected={Boolean(current)} menuWidth={368}
+    cycle={direction => {
+      const { favorites, custom } = readPreferences();
+      const sizes = [customViewport(initialCustomSize(current, custom)), ...orderedPresets(favorites).map(({ device }) => device)];
+      const index = sizes.findIndex(size => size.name === current?.name) + direction;
+      if (index === -1) onChange();
+      else if (index >= 0 && index < sizes.length) onChange(sizes[index]);
+    }}>
     {(close, open) => open && <BrowserViewportOptions {...frame} current={current} onChange={next => { close(); onChange(next); }} />}
   </ToolPopover>;
 }
@@ -61,11 +83,8 @@ function BrowserViewportOptions({ current, onChange, showPhoneFrame, onPhoneFram
   const widthInput = useRef<HTMLInputElement>(null);
   const heightInput = useRef<HTMLInputElement>(null);
   const { favorites, custom } = preferences;
-  const initialSize = (current?.custom && current.size) || custom || current?.size || { width: 390, height: 844 };
-  const search = searchName(query);
-  const shown = presets.filter(({ device }) => search ? searchName(device.name).includes(search)
-    : defaultDeviceNames.has(device.name) || favorites.includes(device.name));
-  const ordered = shown.sort((a, b) => Number(favorites.includes(b.device.name)) - Number(favorites.includes(a.device.name)));
+  const initialSize = initialCustomSize(current, custom);
+  const ordered = orderedPresets(favorites, query);
 
   function update(next: ViewportPreferences) {
     setPreferences(next);
@@ -80,7 +99,7 @@ function BrowserViewportOptions({ current, onChange, showPhoneFrame, onPhoneFram
       (validDimension(width) ? heightInput : widthInput).current?.focus();
       return;
     }
-    onChange({ name: '自定义尺寸', size: { width, height }, custom: true, phone: defaultPhoneFrame });
+    onChange(customViewport({ width, height }));
   }
 
   return <>

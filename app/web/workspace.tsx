@@ -40,6 +40,7 @@ import type { LibraryEntryAction, LibraryEntryTarget } from './library-entry-dia
 import { useDirectoryShortcuts } from './directory-shortcuts.tsx';
 import type { AssetMenuItem, AssetMenuRequest, AssetMenuTarget, OpenAssetMenu } from './asset-context-menu.tsx';
 import { Icon, PanelResize, ToolPopover, useViewportWidth } from './workspace-chrome.tsx';
+import { stepOption } from './wheel-select.ts';
 import { TrialFooter } from './trial.tsx';
 import type { ConnectionSnapshot } from './project-connection.ts';
 import { desktop } from './desktop.ts';
@@ -845,7 +846,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     return result.versionId;
   }
 
-  async function savePixelArt(file: File, targetFolder: string, operation: string) {
+  async function saveProcessedImage(file: File, targetFolder: string, operation: string) {
     if (!editable || !ready) throw new Error('当前无法写入工程。');
     const params = new URLSearchParams({ filename: file.name, folder: targetFolder, operationId: operation, preservePath: '1', createOnly: '1' });
     await saveFile(() => api<Reference>(prefix + '/assets?' + params, {
@@ -854,7 +855,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     void refresh().catch(cause => setError(describeError(cause)));
   }
 
-  async function overwritePixelArt(file: File, operation: string) {
+  async function overwriteProcessedImage(file: File, operation: string) {
     if (!ready || !version) throw new Error('当前无法写入工程。');
     if (file.name !== version.filename || file.type !== version.mime) throw new Error('覆盖图片时必须保留原文件名和格式。');
     const ref = await saveCurrentVersion(file, version.filename, operation);
@@ -1214,7 +1215,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       <ProjectRail {...picker} />
       {canCreate && <button className="plain-icon rail-create-project" title={uiText("新建工程")} aria-label={uiText("新建工程")} onClick={createOnFilteredHost}><Icon name="plus" /></button>}
       <div className="rail-footer">
-        <ToolPopover label="" title={uiText("切换颜色主题")} placement="above" icon={themeOptions.find(([value]) => value === themePreference)?.[1]}>
+        <ToolPopover label="" title={uiText("切换颜色主题")} placement="above" icon={themeOptions.find(([value]) => value === themePreference)?.[1]}
+          cycle={direction => {
+            const next = stepOption(themeOptions.map(([value]) => value), themePreference, direction);
+            if (next) onTheme(next);
+          }}>
           {close => <div className="theme-options" role="group" aria-label={uiText("颜色主题")}>
             {themeOptions.map(([value, icon, label]) => <button key={value} type="button" aria-pressed={themePreference === value}
               onClick={() => { onTheme(value); close(); }}>
@@ -1362,7 +1367,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             {(remoteProject || !versioned) && version.id !== asset.latest.id && <button className="plain" onClick={() => open({assetId: asset.id, versionId: asset.latest.id}, true, tab, false)}>{versioned ? uiText("查看最新版本 ") + versionLabel(asset.latest) : uiText("查看当前文件")}</button>}</div>
         </header>
         {isImage ? <Preview annotationActions={annotationActions}
-          pixelArt={{ canSave: editable && ready, save: savePixelArt, overwrite: version.id === asset.latest.id ? overwritePixelArt : undefined }}
+          imageTools={{ canSave: editable && ready, save: saveProcessedImage, overwrite: version.id === asset.latest.id ? overwriteProcessedImage : undefined }}
           asset={asset} version={version} versions={versions} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate}
           region={readOnly ? null : region} readOnly={readOnly} busy={busy} comparing={versioned ? compare : null} onExitCompare={id => {
             setCompare(null);
