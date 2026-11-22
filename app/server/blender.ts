@@ -14,10 +14,10 @@ import { AppError } from './config.ts';
 import { inspectMedia } from './media.ts';
 
 const execute = promisify(execFile);
-const cap = 24 * 1024 ** 2;
+export const blenderFileLimit = 24 * 1024 ** 2;
 const inputPath = z.string().min(1).max(4096);
-const base64 = z.base64().min(4).max(Math.ceil(cap / 3) * 4);
-const encodedResult = z.strictObject({ glb: base64, blend: base64 });
+export const blenderFileData = z.base64().min(4).max(Math.ceil(blenderFileLimit / 3) * 4);
+const encodedResult = z.strictObject({ glb: blenderFileData, blend: blenderFileData });
 const name = Type.String({ minLength: 1, maxLength: 96 });
 const identifier = Type.String({ pattern: '^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' });
 const coordinate = Type.Number({ minimum: -100000, maximum: 100000 });
@@ -119,11 +119,13 @@ export async function listBlenderInputs(settings: AgentSettings, value: unknown)
 export async function runBlender(settings: AgentSettings, value: unknown, signal: AbortSignal) {
   await settings.load();
   if (!settings.blender().enabled) throw new AppError(403, '此主机已关闭 Blender。');
-  const { projectDirectory, projectPath, source, operations } = z.strictObject({ projectDirectory: inputPath.optional(),
-    projectPath: inputPath.optional(), source: z.strictObject({ filename: z.string().min(1).max(230), data: base64 }).optional(),
-    operations: z.unknown() }).parse(value);
+  const { projectDirectory, projectPath, source, operations, exportFbx } = z.strictObject({ projectDirectory: inputPath.optional(),
+    projectPath: inputPath.optional(), source: z.strictObject({ filename: z.string().min(1).max(230), data: blenderFileData }).optional(),
+    operations: z.unknown(), exportFbx: z.literal(true).optional() }).parse(value);
   if (!Value.Check(blenderToolSchema.properties.operations, operations) || JSON.stringify(operations).length > 1_000_000
-    || source && projectPath) throw new AppError(400, '建模操作或模型输入无效。');
+    || source && projectPath || exportFbx && (!source || source.filename !== 'original.blend' || projectPath || (operations as unknown[]).length)) {
+    throw new AppError(400, '建模操作或模型输入无效。');
+  }
   const found = await locate(settings.blender().executable);
   if (!found) throw new AppError(503, '执行主机未找到 Blender。');
   const work = await mkdtemp(join(tmpdir(), 'gamesparker-model-'));
@@ -139,7 +141,7 @@ export async function runBlender(settings: AgentSettings, value: unknown, signal
       await writeFile(file, Buffer.from(source.data, 'base64'), { flag: 'wx' });
     }
     const recipe = join(work, 'scene.json');
-    await writeFile(recipe, JSON.stringify({ file, root, operations }));
+    await writeFile(recipe, JSON.stringify({ file, root, operations, exportFbx }));
     const driver = fileURLToPath(new URL('./blender-driver.py', import.meta.url));
     try {
       await execute(found.binary, ['--background', '--disable-autoexec', '--threads', '2',
@@ -149,15 +151,16 @@ export async function runBlender(settings: AgentSettings, value: unknown, signal
     } catch {
       signal.throwIfAborted();
       const detail = await readFile(join(work, 'failure.txt'), 'utf8').catch(() => '');
-      throw new AppError(422, 'Blender 未能完成建模。' + (detail || '请检查输入格式、操作及运行时限。'));
+      throw new AppError(422, (exportFbx ? 'Blender 未能导出 FBX。' : 'Blender 未能完成建模。') + (detail || '请检查输入格式、操作及运行时限。'));
     }
     const output = async (filename: string) => {
       const path = join(work, filename);
-      if ((await stat(path)).size > cap) throw new AppError(413, '生成的单个模型文件超过 24 MiB。');
+      if ((await stat(path)).size > blenderFileLimit) throw new AppError(413, '生成的单个模型文件超过 24 MiB。');
       const bytes = await readFile(path);
       await inspectMedia(bytes, filename);
       return bytes.toString('base64');
     };
+    if (exportFbx) return { fbx: await output('result.fbx') };
     const [glb, blend] = await Promise.all([output('result.glb'), output('result.blend')]);
     if (glb.length + blend.length > 56 * 1024 ** 2) throw new AppError(413, '模型结果超出主机传输上限。');
     return { glb, blend };

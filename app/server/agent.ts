@@ -1,11 +1,11 @@
-import { decodeBlenderResult, listBlenderInputs, probeBlender, runBlender } from './blender.ts';
-import { modelSceneTerms } from './media.ts';
+import { blenderFileData, decodeBlenderResult, listBlenderInputs, probeBlender, runBlender } from './blender.ts';
+import { inspectMedia, modelSceneTerms } from './media.ts';
 import { validProjectNamePart } from '../shared/project-paths.ts';
-import type { BlenderModel } from '../shared/contracts.ts';
-import { saveBlenderAssets } from './library.ts';
+import type { BlenderFileFormat, BlenderModel, BlenderSavedFiles, Project } from '../shared/contracts.ts';
+import { saveBlenderAssets, saveBlenderFiles } from './library.ts';
 import { remoteImageService } from './host-model-runtime.ts';
 import { copyCandidateNotes, visualImage } from './visual-annotations.ts';
-import { readFile, rm } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
@@ -486,20 +486,65 @@ export class AgentWorker {
     return bytes;
   }
 
-  async readBlender(run: AgentRun, format: 'glb' | 'blend') {
+  async readBlender(run: AgentRun, format: BlenderFileFormat) {
     const candidate = run.blenderModel;
     if (run.status !== 'succeeded' || !candidate) throw new AppError(404, '没有可用的建模候选。');
+    const expected = format === 'glb' ? candidate.sha256 : format === 'blend' ? candidate.blendSha256 : candidate.fbx?.sha256;
+    if (!expected) throw new AppError(404, '此候选尚未导出 FBX。');
     const bytes = await readFile(join(this.directory(run.id), 'model.' + format));
-    if (sha256(bytes) !== (format === 'glb' ? candidate.sha256 : candidate.blendSha256)) throw new AppError(409, '建模候选文件校验失败。');
+    if (sha256(bytes) !== expected) throw new AppError(409, '建模候选文件校验失败。');
     return bytes;
   }
 
-  async saveBlender(run: AgentRun, projectId: string, actor: string, folder: string, basename?: string, localWritten = false) {
+  async prepareBlenderFbx(run: AgentRun, project: Project, localExport?: string) {
+    const candidate = run.blenderModel;
+    if (this.config.trial) throw new AppError(403, '试用工程无法导出 FBX。');
+    if (run.status !== 'succeeded' || !candidate) throw new AppError(404, '没有可用的建模候选。');
+    const desktop = projectRunsOnDesktop(project);
+    if (localExport && !desktop) throw new AppError(400, '请在工程所在主机导出 FBX。');
+    if (candidate.fbx) return candidate.fbx;
+    if (desktop && !localExport) return null;
+
+    let data = localExport;
+    if (!data) {
+      const destination = remoteAgentDestination(this.config, project.location);
+      const signal = AbortSignal.timeout(180_000);
+      const source = { filename: 'original.blend', data: (await this.readBlender(run, 'blend')).toString('base64') };
+      const params = { source, operations: [], exportFbx: true };
+      const result = destination ? await this.remoteAgents.request<{ fbx?: string }>(destination, 'blender', params, { signal })
+        : await runBlender(this.settings, params, signal);
+      data = result.fbx;
+    }
+    if (!data || !blenderFileData.safeParse(data).success) throw new AppError(422, '执行主机未返回有效的 FBX 文件。');
+    const bytes = Buffer.from(data, 'base64');
+    const { sha256, bytes: size } = await inspectMedia(bytes, 'model.fbx');
+    return transaction(this.db, async db => {
+      const current = (await db.query<{ model: BlenderModel }>('SELECT blender_model AS model FROM agent_runs WHERE id=$1 FOR UPDATE', [run.id])).rows[0]?.model;
+      if (!current || current.blendSha256 !== candidate.blendSha256) throw new AppError(409, '建模候选已变更，请重新打开。');
+      if (current.fbx) return current.fbx;
+      const fbx = { sha256, bytes: size };
+      await writeFile(join(this.directory(run.id), 'model.fbx'), bytes, { mode: 0o600 });
+      await db.query("UPDATE agent_runs SET blender_model=jsonb_set(blender_model,'{fbx}',$2::jsonb) WHERE id=$1", [run.id, JSON.stringify(fbx)]);
+      return fbx;
+    });
+  }
+
+  async saveBlender(run: AgentRun, project: Project, actor: string, folder: string, basename?: string, localWritten = false,
+    format?: BlenderFileFormat): Promise<BlenderSavedFiles> {
     if (!run.blenderModel) throw new AppError(404, '没有可用的建模候选。');
     const stem = basename ?? run.blenderModel.filename.slice(0, -4);
     if (!validProjectNamePart(stem) || stem.length > 120) throw new AppError(400, '请输入有效的模型名称。');
+    if (format) {
+      if (format === 'fbx' && !run.blenderModel.fbx) {
+        const fbx = await this.prepareBlenderFbx(run, project);
+        if (!fbx) throw new AppError(409, '请在绑定本机工程的桌面客户端里导出 FBX。');
+        run = { ...run, blenderModel: { ...run.blenderModel, fbx } };
+      }
+      const bytes = await this.readBlender(run, format);
+      return saveBlenderFiles(this.db, this.files, project.id, actor, run.id, folder, stem, [[format, bytes]], localWritten);
+    }
     const [glb, blend] = await Promise.all([this.readBlender(run, 'glb'), this.readBlender(run, 'blend')]);
-    return saveBlenderAssets(this.db, this.files, projectId, actor, run.id, folder, stem, glb, blend, localWritten);
+    return saveBlenderAssets(this.db, this.files, project.id, actor, run.id, folder, stem, glb, blend, localWritten);
   }
 
   async readGame(run: AgentRun, revision?: string) {

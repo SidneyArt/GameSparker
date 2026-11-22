@@ -30,8 +30,10 @@ export const noteBodyLimit = 12 * 1024 ** 2;
 // Metadata is safe to include in gallery responses and immutable turn snapshots.
 export const noteJson = `jsonb_build_object('id',n.id,'text',n.text,'source',n.source,'marks',n.marks,
   'width',n.width,'height',n.height,'imageUrl','/api/projects/'||n.project_id||'/visual-notes/'||n.id||'/image')`;
-const savedVersion = (kind: CandidateKind) => ({
-  image: "candidate#>>'{saved,versionId}'", model: "blender_model#>>'{saved,glb,versionId}'", game: "html_game#>>'{saved,versionId}'",
+const savedVersions = (kind: CandidateKind) => ({
+  image: "candidate#>>'{saved,versionId}'",
+  model: "blender_model#>>'{saved,glb,versionId}', blender_model#>>'{saved,fbx,versionId}'",
+  game: "html_game#>>'{saved,versionId}'",
 })[kind];
 
 async function linkNote(db: Executor, versionId: string, noteId: string) {
@@ -71,15 +73,15 @@ export async function createVisualNote(pool: pg.Pool, projectId: string, login: 
     const quota = (await db.query<{ fits: boolean }>(`SELECT ${versionObjectBytes} + ${reservedStageBytes} + $2 <= quota_bytes AS fits
       FROM projects WHERE id=$1`, [projectId,png.length])).rows[0];
     if (!quota?.fits) throw new AppError(409, '工程剩余空间不足以保存批注截图。');
-    let versionId: string | undefined;
+    let versionIds: string[];
     if ('runId' in source) {
-      versionId = (await db.query<{ saved?: string }>(`SELECT ${savedVersion(source.kind)} AS saved FROM agent_runs WHERE id=$1 FOR UPDATE`, [source.runId])).rows[0]?.saved;
-    } else versionId = source.versionId;
+      versionIds = (await db.query<{ saved: string[] }>(`SELECT array_remove(ARRAY[${savedVersions(source.kind)}],NULL) AS saved FROM agent_runs WHERE id=$1 FOR UPDATE`, [source.runId])).rows[0]?.saved ?? [];
+    } else versionIds = [source.versionId];
     const note = (await db.query<{ note: VisualNote }>(`INSERT INTO visual_notes AS n
       (id,project_id,author,run_id,kind,text,source,marks,width,height,image) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
       RETURNING ${noteJson} AS note`, [id,projectId,login,'runId' in source ? source.runId : null,'kind' in source ? source.kind : null,
       input.text,input.source,JSON.stringify(input.marks),input.width,input.height,png])).rows[0].note;
-    if (versionId) await linkNote(db, versionId, id);
+    for (const versionId of versionIds) await linkNote(db, versionId, id);
     return note;
   });
 }

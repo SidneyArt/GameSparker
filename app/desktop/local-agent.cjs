@@ -214,6 +214,12 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
     connection?.close();
     for (const action of Object.keys(handlers)) ipcMain.removeHandler('desktop:agent:' + action);
   });
+  return { async exportBlenderFbx(bytes) {
+    const result = await (await local()).request('blender', {
+      source: { filename: 'original.blend', data: bytes.toString('base64') }, operations: [], exportFbx: true,
+    });
+    return result.fbx;
+  } };
 }
 
 module.exports = { registerLocalAgent };

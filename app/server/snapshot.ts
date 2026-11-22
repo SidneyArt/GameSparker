@@ -12,7 +12,7 @@ const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const runDirectory = z.uuid();
 const relativeFile = z.string().refine(value =>
   /^objects\/[a-f0-9]{2}\/[a-f0-9]{64}$/.test(value) ||
-  /^agent-runs\/[a-f0-9-]{36}\/(?:candidate\.png|game\.html|model\.(?:glb|blend)|original-image(?:-[1-3])?)$/.test(value));
+  /^agent-runs\/[a-f0-9-]{36}\/(?:candidate\.png|game\.html|model\.(?:glb|fbx|blend)|original-image(?:-[1-3])?)$/.test(value));
 const fileEntry = z.object({ file: relativeFile, hash: sha256 });
 const manifestSchema = z.object({
   schema: z.literal('gamesparker.snapshot.v1'),
@@ -40,16 +40,18 @@ async function expectedFiles(db: pg.Pool) {
   )) LIMIT 1`);
   if (invalid.rowCount) throw new Error('Asset current/published version pointers are inconsistent.');
   const objects = (await db.query<{ sha256: string }>('SELECT sha256 FROM file_objects WHERE stored')).rows;
-  const runs = (await db.query<{ id: string; candidate_hash: string | null; game_hash: string | null; glb_hash: string | null; blend_hash: string | null; image_generation: ImageGeneration | null }>(
+  const runs = (await db.query<{ id: string; candidate_hash: string | null; game_hash: string | null; glb_hash: string | null; fbx_hash: string | null; blend_hash: string | null; image_generation: ImageGeneration | null }>(
     `SELECT id, CASE WHEN state='succeeded' THEN candidate->>'sha256' END AS candidate_hash,to_jsonb(r)->'html_game'->>'sha256' AS game_hash,
-      to_jsonb(r)->'blender_model'->>'sha256' AS glb_hash,to_jsonb(r)->'blender_model'->>'blendSha256' AS blend_hash,image_generation
+      to_jsonb(r)->'blender_model'->>'sha256' AS glb_hash,to_jsonb(r)->'blender_model'->>'blendSha256' AS blend_hash,
+      to_jsonb(r)#>>'{blender_model,fbx,sha256}' AS fbx_hash,image_generation
      FROM agent_runs r WHERE candidate IS NOT NULL OR image_generation IS NOT NULL OR to_jsonb(r)->'html_game'->>'sha256' IS NOT NULL OR to_jsonb(r)->'blender_model'->>'sha256' IS NOT NULL`)).rows;
   const files = objects.map(({ sha256: hash }) => ({ file: 'objects/' + hash.slice(0, 2) + '/' + hash, hash }));
-  for (const { id, candidate_hash, game_hash, glb_hash, blend_hash, image_generation } of runs) {
+  for (const { id, candidate_hash, game_hash, glb_hash, fbx_hash, blend_hash, image_generation } of runs) {
     const dir = 'agent-runs/' + runDirectory.parse(id) + '/';
     if (candidate_hash) files.push({ file: dir + 'candidate.png', hash: candidate_hash });
     if (game_hash) files.push({ file: dir + 'game.html', hash: game_hash });
     if (glb_hash) files.push({ file: dir + 'model.glb', hash: glb_hash });
+    if (fbx_hash) files.push({ file: dir + 'model.fbx', hash: fbx_hash });
     if (blend_hash) files.push({ file: dir + 'model.blend', hash: blend_hash });
     if (image_generation) {
       for (const image of [image_generation, ...image_generation.previous ?? []]) {

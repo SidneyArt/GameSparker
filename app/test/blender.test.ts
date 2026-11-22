@@ -2,17 +2,18 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import pg from 'pg';
+import { AgentWorker, getRun } from '../server/agent.ts';
 import { openDatabase } from '../server/database.ts';
 import { FileObjects } from '../server/files.ts';
 import { createProject, saveAsset, saveBlenderAssets } from '../server/library.ts';
 import { createVisualNote } from '../server/visual-annotations.ts';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { AgentSettings } from '../server/agent-settings.ts';
 import { decodeBlenderResult, listBlenderInputs, probeBlender, runBlender } from '../server/blender.ts';
-import { modelSceneTerms } from '../server/media.ts';
+import { inspectMedia, modelSceneTerms } from '../server/media.ts';
 import { readConfig } from '../server/config.ts';
 
 async function host(directory: string) {
@@ -36,7 +37,7 @@ test('Blender host settings default off, survive reload and confine browsing to 
   await assert.rejects(runBlender(reloaded, { operations: [{ action: 'python', name: 'invalid' }] }, new AbortController().signal), /建模操作/);
 });
 
-test('Blender exports editable scene pairs, imports an extensionless project model and continues a prior scene', async t => {
+test('Blender exports editable scene pairs and FBX, imports project models and continues a prior scene', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'gamesparker-blender-model-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const settings = await host(directory);
@@ -47,6 +48,15 @@ test('Blender exports editable scene pairs, imports an extensionless project mod
     operations: [{ action: 'cube', name: 'Tower', scale: [1, 1, 2], color: [0.4,0.6,0.8], bevel: 0.05 }],
   }, signal));
   assert.match(modelSceneTerms(first.glb, 'model/gltf-binary')!, /Tower/);
+  const original = { filename: 'original.blend', data: first.blend.toString('base64') };
+  const exportResult = await runBlender(settings, { source: original, operations: [], exportFbx: true }, signal);
+  assert(exportResult.fbx);
+  const fbx = Buffer.from(exportResult.fbx, 'base64');
+  assert.equal((await inspectMedia(fbx, 'Tower.fbx')).mime, 'model/fbx');
+  const importedFbx = await decodeBlenderResult(await runBlender(settings, {
+    source: { filename: 'Tower.fbx', data: exportResult.fbx }, operations: [],
+  }, signal));
+  assert.match(modelSceneTerms(importedFbx.glb, 'model/gltf-binary')!, /Tower/);
   const next = await decodeBlenderResult(await runBlender(settings, {
     source: { filename: 'prior.blend', data: first.blend.toString('base64') },
     operations: [{ action: 'modify', target: 'Tower', name: 'Gate', location: [2,0,0] }],
@@ -71,7 +81,7 @@ test('Blender exports editable scene pairs, imports an extensionless project mod
   await assert.rejects(runBlender(settings, { projectDirectory: directory, projectPath: 'marker.obj', operations: [] }, signal),
     /依赖|贴图/);
   const connection = process.env.GAMESPARKER_TEST_DATABASE_URL;
-  await t.test('one save commits both assets and candidate notes, handles concurrent retry and filename collisions',
+  await t.test('paired and independent saves keep candidate notes and handle concurrent retry and filename collisions',
     { skip: !connection && 'Set GAMESPARKER_TEST_DATABASE_URL to a dedicated test database' }, async () => {
       const schema = 'blender_test_' + randomUUID().replaceAll('-', '');
       const admin = new pg.Pool({ connectionString: connection });
@@ -83,11 +93,11 @@ test('Blender exports editable scene pairs, imports an extensionless project mod
       const actor = 'blender-test-' + randomUUID();
       try {
         const project = await createProject(db, files, actor, 'Blender save', 150 * 1024 ** 2);
-        const chat = randomUUID(), runId = randomUUID(), other = randomUUID(), localRun = randomUUID();
+        const chat = randomUUID(), runId = randomUUID(), other = randomUUID(), localRun = randomUUID(), separate = randomUUID();
         await db.query("INSERT INTO conversations(id,project_id,login,runner) VALUES($1,$2,$3,'pi')", [chat, project.id, actor]);
         const candidate = { filename: 'Tower.glb', bytes: first.glb.length, sha256: first.glbInfo.sha256,
           blendBytes: first.blend.length, blendSha256: first.blendInfo.sha256 };
-        for (const run of [runId,other,localRun]) await db.query("INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,blender_model)"
+        for (const run of [runId,other,localRun,separate]) await db.query("INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,blender_model)"
           + " VALUES($1,$2,'pi','succeeded','build','[]',$3)", [run, chat, candidate]);
         const image = await sharp({ create: { width: 8, height: 8, channels: 4, background: 'white' } }).png().toBuffer();
         const note = await createVisualNote(db, project.id, actor, { width: 8, height: 8, text: 'Shorten the tower', marks: [],
@@ -106,6 +116,33 @@ test('Blender exports editable scene pairs, imports an extensionless project mod
         assert.deepEqual(await files.read(first.blendInfo.sha256), first.blend);
         await save(other, 'Tower copy');
         await assert.rejects(save(other,'Another filename'), /其他文件名/);
+
+        const worker = new AgentWorker(db, files, readConfig({ DATABASE_URL: url.href, GAMESPARKER_DATA_DIR: directory }),
+          settings, error => { throw error; });
+        await mkdir(worker.directory(separate), { recursive: true });
+        await writeFile(join(worker.directory(separate), 'model.glb'), first.glb);
+        await writeFile(join(worker.directory(separate), 'model.blend'), first.blend);
+        const run = await getRun(db, project.id, actor, separate);
+        const source = await worker.saveBlender(run, project, actor, '', 'Editable tower', false, 'blend');
+        assert.deepEqual(Object.keys(source), ['blend']);
+        assert.equal((await db.query('SELECT 1 FROM assets WHERE project_id=$1', [project.id])).rowCount, 5);
+        const fbxSaved = await worker.saveBlender(run, project, actor, '', 'Tower interchange', false, 'fbx');
+        const prepared = await getRun(db, project.id, actor, separate);
+        const fbxBytes = await worker.readBlender(prepared, 'fbx');
+        assert.deepEqual(fbxBytes, await files.read(prepared.blenderModel!.fbx!.sha256));
+        assert.deepEqual(fbxSaved, await worker.saveBlender(prepared, project, actor, '', 'Tower interchange', false, 'fbx'));
+        const glbSave = () => worker.saveBlender(prepared, project, actor, '', 'Tower preview', false, 'glb');
+        const [glbSaved, retried] = await Promise.all([glbSave(), glbSave()]);
+        assert.deepEqual(glbSaved, retried);
+        assert.deepEqual(glbSaved.blend, source.blend);
+        assert.deepEqual(glbSaved.fbx, fbxSaved.fbx);
+        const versions = [glbSaved.glb!.versionId, glbSaved.fbx!.versionId].sort();
+        const attached = await createVisualNote(db, project.id, actor, { width: 8, height: 8, text: 'Use this view', marks: [],
+          source: 'front view', image: 'data:image/png;base64,' + image.toString('base64') }, { runId: separate, kind: 'model' });
+        const linked = await db.query('SELECT version_id FROM comments WHERE visual_note_id=$1 ORDER BY version_id', [attached.id]);
+        assert.deepEqual(linked.rows.map(row => row.version_id), versions);
+        await worker.stop();
+
         await db.query('UPDATE projects SET location=$2 WHERE id=$1', [project.id,
           { host: { kind: 'local' }, directory, svnUrl: null }]);
         // Another window scans the physical GLB during the short interval before the desktop confirms the pair.
@@ -114,7 +151,7 @@ test('Blender exports editable scene pairs, imports an extensionless project mod
         await assert.rejects(save(localRun,'Local'), /桌面客户端/);
         const adopted = await saveBlenderAssets(db, files, project.id, actor, localRun, '', 'Local', first.glb, first.blend, true);
         assert.equal(adopted.glb.versionId, physical.versionId);
-        assert.equal((await db.query('SELECT 1 FROM assets WHERE project_id=$1', [project.id])).rowCount, 6);
+        assert.equal((await db.query('SELECT 1 FROM assets WHERE project_id=$1', [project.id])).rowCount, 9);
       } finally {
         await db.end();
         await admin.query('DROP SCHEMA ' + schema + ' CASCADE');

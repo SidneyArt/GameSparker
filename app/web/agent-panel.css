@@ -1,7 +1,9 @@
 .agent-session-heading { border-bottom: 1px solid var(--line); }
+.agent-composer-status { display: flex; align-items: center; gap: 5px; padding-block-start: 4px; }
+.agent-panel-body > .agent-composer-status { padding: 4px 12px 7px; }
 .agent-execution-host {
-  display: flex; flex: none; align-items: center; gap: 5px; min-width: 0; padding: 4px 14px;
-  border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px;
+  display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 45%;
+  color: var(--muted); font-size: 11px;
 }
 .agent-execution-host .icon { width: 13px; height: 13px; flex: none; }
 .agent-execution-status { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 2px 6px; }
@@ -186,7 +188,7 @@
 .agent-conversation .candidate-preview img { border-radius: 0; height: clamp(128px, 48cqi, 208px); }
 .agent-candidate-info, .agent-candidate-actions { padding: 7px 9px; }
 .agent-candidate-info { display: grid; gap: 2px; }
-.agent-model-preview { height: clamp(144px, 44cqi, 232px); border-radius: 6px; overflow: hidden; }
+.agent-model-preview { height: clamp(188px, 50cqi, 320px); border-radius: 6px; overflow: hidden; }
 .agent-model-pending { display: grid; place-items: center; background: var(--surface); color: var(--muted); }
 .agent-model-view {
   position: relative; display: flex; flex-direction: column; width: 100%; height: 100%;
@@ -198,9 +200,15 @@
   margin: 0; padding: 0; border: 0; overflow: hidden;
 }
 .agent-model-view:popover-open .model-orientation { inset-block-start: 44px; }
-.workspace .agent-model-close { position: absolute; z-index: 4; inset: 8px 8px auto auto; }
+.workspace .agent-model-close {
+  position: absolute; z-index: 4; inset: 8px 8px auto auto; min-height: 28px; padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--muted) 45%, transparent); border-radius: 6px;
+  background: transparent; color: var(--text); font-size: 12px;
+}
 .agent-model-view:has(.visual-note-dialog[open]) > .agent-model-close { visibility: hidden; }
-.model-viewport-actions.agent-model-expand { inset: 8px 8px auto auto; }
+.model-viewport-actions.agent-model-expand { inset: 8px 8px auto auto; display: flex; }
+.agent-model-save { display: grid; gap: 6px; }
+.agent-model-save small { overflow-wrap: anywhere; }
 .agent-candidate-actions { padding-top: 0; }
 .agent-candidate-open { justify-self: start; margin: 0 9px 8px; }
 .workspace .agent-jump-latest {
@@ -212,8 +220,8 @@
 }
 .workspace .agent-history-search input { width: 100%; border: 0; background: transparent; padding: 4px; }
 .agent-metrics {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
-  gap: 2px 5px; padding-block-start: 4px; color: var(--muted); font-variant-numeric: tabular-nums;
+  display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: center; min-width: 0;
+  gap: 2px 5px; color: var(--muted); font-variant-numeric: tabular-nums;
 }
 .workspace .agent-stat {
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; min-height: 23px;

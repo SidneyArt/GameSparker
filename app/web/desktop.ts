@@ -81,6 +81,7 @@ export interface ProjectDirectoryBridge {
   readLocal?(projectId: string, relative: string, digest: string): Promise<Uint8Array<ArrayBuffer>>;
   saveLocalModel?(projectId: string, intent: import('../shared/contracts.ts').BlenderSaveIntent, recover: boolean):
     Promise<{ saved: NonNullable<import('../shared/contracts.ts').BlenderModel['saved']> } | { rejected: string }>;
+  saveLocalModelFile?: NonNullable<ProjectDirectoryBridge['saveLocalModel']>;
   saveLocal?(projectId: string, changes: { relative: string; fileUrl: string; sha256: string; previous: string | null }[]): Promise<{ conflict: string } | undefined>;
   createLocalFolder?(projectId: string, relative: string): Promise<void>;
   localSample?(projectId: string): Promise<ProjectLocation>;
