@@ -118,7 +118,7 @@ export async function createProjectRecord(db: Executor, files: FileObjects, logi
 export async function createProject(pool: pg.Pool, files: FileObjects, login: string, name: string, quota: number,
   tutorial = false, creation: ProjectCreation = {}) {
   return transaction(pool, async db => {
-    const id = creation.id ?? randomUUID();
+    const id = (creation.id ?? randomUUID()).toLowerCase();
     const location = creation.location;
     // A retry with the same ID must finish before a conflicting request can prepare a directory.
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`project-creation:${id}`]);
