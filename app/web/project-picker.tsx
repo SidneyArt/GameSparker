@@ -20,6 +20,7 @@ interface PickerProps {
   choose(id: string): void;
   configureProject?(item: Project): void;
   changeProjectIcon?(item: Project): void;
+  deleteProject?(item: Project): void;
 }
 
 const hostCheckLabel = {
@@ -36,10 +37,11 @@ export function projectHostForCreation(hosts: ProjectHostEntry[], preferences: P
   return hosts.find(host => host.id === preferences.hostIds[0])?.host ?? undefined;
 }
 
-function useProjectContextMenu(configureProject?: (item: Project) => void, changeProjectIcon?: (item: Project) => void) {
+function useProjectContextMenu({ configureProject, changeProjectIcon, deleteProject }:
+  Pick<PickerProps, 'configureProject' | 'changeProjectIcon' | 'deleteProject'>) {
   const [request, setRequest] = useState<MenuPosition & { project: Project }>();
   function projectMenuTrigger(project: Project): ButtonHTMLAttributes<HTMLButtonElement> | undefined {
-    if ((!configureProject && !changeProjectIcon) || project.role !== 'owner') return;
+    if ((!configureProject && !changeProjectIcon && !deleteProject) || project.role !== 'owner') return;
     function open(anchor: HTMLButtonElement, x?: number, y?: number) {
       const bounds = anchor.getBoundingClientRect();
       setRequest({ project, anchor, x: x ?? bounds.left, y: y ?? bounds.bottom });
@@ -60,13 +62,14 @@ function useProjectContextMenu(configureProject?: (item: Project) => void, chang
   const items: AssetMenuItem[] = [];
   if (request && changeProjectIcon) items.push({ label: '更换图标', icon: 'image', run: () => changeProjectIcon(request.project) });
   if (request && configureProject) items.push({ label: '工程设置', icon: 'settings', run: () => configureProject(request.project) });
+  if (request && deleteProject) items.push({ label: '删除工程', icon: 'trash', separator: true, destructive: true, run: () => deleteProject(request.project) });
   const projectMenu = request && items.length > 0 && <ContextMenu name={request.project.name} className="project-context-menu"
     request={request} onClose={() => setRequest(current => current === request ? undefined : current)} items={items} />;
   return { projectMenu, projectMenuTrigger };
 }
 
-export function ProjectRail({ projects, currentId, hosts, preferences, onPreferences, choose, configureProject, changeProjectIcon }: PickerProps) {
-  const { projectMenu, projectMenuTrigger } = useProjectContextMenu(configureProject, changeProjectIcon);
+export function ProjectRail({ projects, currentId, hosts, preferences, onPreferences, choose, ...actions }: PickerProps) {
+  const { projectMenu, projectMenuTrigger } = useProjectContextMenu(actions);
   const dragging = useRef<string>(undefined);
   const [dragId, setDragId] = useState<string>();
   const [drop, setDrop] = useState<{ id: string; after: boolean }>();
@@ -128,9 +131,9 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
   </>;
 }
 
-export function ProjectPicker({ projects, currentId, hosts, preferences, hostChecks, onPreferences, choose, configureProject, changeProjectIcon }: PickerProps) {
+export function ProjectPicker({ projects, currentId, hosts, preferences, hostChecks, onPreferences, choose, ...actions }: PickerProps) {
   const [search, setSearch] = useState('');
-  const { projectMenu, projectMenuTrigger } = useProjectContextMenu(configureProject, changeProjectIcon);
+  const { projectMenu, projectMenuTrigger } = useProjectContextMenu(actions);
   const query = search.trim().normalize('NFC').toLowerCase();
   const known = new Map(hosts.map(item => [item.id, item]));
   const selected = Boolean(preferences.hostIds.length);
@@ -236,7 +239,8 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
       </header>
       {open && <ProjectPicker {...props} choose={id => { close(); props.choose(id); }}
         configureProject={props.configureProject ? item => { close(); props.configureProject?.(item); } : undefined}
-        changeProjectIcon={props.changeProjectIcon ? item => { close(); props.changeProjectIcon?.(item); } : undefined} />}
+        changeProjectIcon={props.changeProjectIcon ? item => { close(); props.changeProjectIcon?.(item); } : undefined}
+        deleteProject={props.deleteProject ? item => { close(); props.deleteProject?.(item); } : undefined} />}
       {create && <footer className="project-picker-footer">
         <button type="button" className="plain" onClick={() => { close(); create(projectHostForCreation(props.hosts, props.preferences)); }}>
           <Icon name="plus" />新建工程
