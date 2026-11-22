@@ -188,6 +188,7 @@ async function openWorkspace(workspace) {
     saveLocalModel: localLibrary.saveModel,
     saveLocalModelFile: (id, intent, recover) => localLibrary.saveModel(id, intent, recover, true),
     createLocalFolder: localLibrary.mkdir,
+    changeLocalEntry: localLibrary.changeEntry,
     localSample,
     svn: (projectId, action, argument) => projectDirectories.svn(projectId, action, argument),
   };

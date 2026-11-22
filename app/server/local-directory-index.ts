@@ -13,7 +13,7 @@ export async function indexLocalPaths(db: Executor, projectId: string, listing: 
   await db.query(`WITH paths AS (
     SELECT a.id, concat_ws('/',nullif(a.folder,''),v.filename) AS relative,
       row_number() OVER (PARTITION BY a.folder,v.filename ORDER BY a.host_missing,a.updated_at DESC,a.id) AS rank
-    FROM assets a JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1
+    FROM assets a JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.deleted_at IS NULL
   ), visibility AS (
     SELECT id,(rank>1 OR NOT(relative=ANY($2::text[]))) AS missing FROM paths
     WHERE $3::boolean OR lower(relative) NOT LIKE '%.canvas'

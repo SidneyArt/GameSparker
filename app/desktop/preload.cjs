@@ -107,6 +107,7 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     saveLocalModelFile: (projectId, intent, recover) => projectDirectory('saveLocalModelFile', projectId, intent, recover),
     saveLocal: (projectId, changes) => projectDirectory('saveLocal', projectId, changes),
     createLocalFolder: (projectId, relative) => projectDirectory('createLocalFolder', projectId, relative),
+    changeLocalEntry: (projectId, change) => projectDirectory('changeLocalEntry', projectId, change),
     localSample: projectId => projectDirectory('localSample', projectId),
     svn: (projectId, action, argument) => action === 'status' ? projectDirectory('svn', projectId, action)
       : chooseProjectDirectory('svn', projectId, action, argument),

@@ -10,6 +10,32 @@ const { localProjectLibrary } = require('../local-project-library.cjs');
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
+test('local entry edits preserve file bytes, refuse collisions, and move whole folders to trash', async t => {
+  const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'gamesparker-entry-test-')));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const project = randomUUID();
+  const library = localProjectLibrary({ link: () => ({ host: { kind: 'local' }, directory }),
+    folders: { withManagedLink: (_id, work) => work() } }, 'https://workspace.example');
+  await library.mkdir(project, '素材/场景');
+  await writeFile(path.join(directory, '素材', '场景', '笔记.md'), '原文');
+  await writeFile(path.join(directory, '素材', '场景', '原始文件.bin'), '未入库文件');
+  const file = { source: '素材/场景/笔记.md', target: '素材/场景/设定.md',
+    file: { sha256: hash('原文') }, operationId: randomUUID() };
+  await assert.rejects(library.changeEntry(project, { ...file, file: { sha256: hash('旧稿') } }), /已有变化/);
+  await library.changeEntry(project, file);
+  await library.changeEntry(project, file);
+  await library.mkdir(project, '占用');
+  await assert.rejects(library.changeEntry(project, { source: '素材', target: '占用', operationId: randomUUID() }), /同名/);
+  await library.changeEntry(project, { source: '素材', target: '美术', operationId: randomUUID() });
+  const remove = { source: '美术', operationId: randomUUID() };
+  await library.changeEntry(project, remove);
+  await library.changeEntry(project, remove);
+  const trashed = path.join(directory, '.gamesparker-trash', remove.operationId, '美术', '场景');
+  assert.equal(await readFile(path.join(trashed, '设定.md'), 'utf8'), '原文');
+  assert.equal(await readFile(path.join(trashed, '原始文件.bin'), 'utf8'), '未入库文件');
+  assert.deepEqual((await library.catalog(project)).files, []);
+});
+
 test('local libraries write and index whiteboards as distinct files and preserve outside edits', async t => {
   const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'gamesparker-whiteboards-')));
   t.after(() => rm(directory, { recursive: true, force: true }));

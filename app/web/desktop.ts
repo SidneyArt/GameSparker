@@ -1,4 +1,4 @@
-import type { AgentPermissionMode, Capabilities, ProjectHost, ProjectLocation, Runner } from '../shared/contracts.ts';
+import type { AgentPermissionMode, Capabilities, LibraryEntryChange, ProjectHost, ProjectLocation, Runner } from '../shared/contracts.ts';
 import type { BrowserAnswer, BrowserCommand, BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
 export type { BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
 
@@ -85,6 +85,7 @@ export interface ProjectDirectoryBridge {
   saveLocalModelFile?: NonNullable<ProjectDirectoryBridge['saveLocalModel']>;
   saveLocal?(projectId: string, changes: { relative: string; fileUrl: string; sha256: string; previous: string | null }[]): Promise<{ conflict: string } | undefined>;
   createLocalFolder?(projectId: string, relative: string): Promise<void>;
+  changeLocalEntry?(projectId: string, change: LibraryEntryChange): Promise<void>;
   localSample?(projectId: string): Promise<ProjectLocation>;
   svn(projectId: string, action: SvnAction, argument?: string): Promise<{ output: string }>;
 }

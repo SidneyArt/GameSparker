@@ -241,6 +241,13 @@ export interface Reference {
   versionId: string;
 }
 
+export interface LibraryEntryChange {
+  operationId: string;
+  source: string;
+  target?: string;
+  file?: Reference & { sha256: string };
+}
+
 export interface ReferenceSnapshot extends Reference {
   name: string;
   version: Version;

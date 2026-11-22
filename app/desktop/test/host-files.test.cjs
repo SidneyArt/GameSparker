@@ -6,6 +6,25 @@ const path = require('node:path');
 const test = require('node:test');
 const { sshOperation } = require('../project-ssh.cjs');
 
+test('SSH library entry edits preserve bytes, reject stale files, and put directory trees in trash', { skip: process.platform !== 'linux' }, async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'gamesparker-ssh-entry-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await mkdir(path.join(directory, '旧目录', '子目录'), { recursive: true });
+  await writeFile(path.join(directory, '旧目录', '子目录', '原文件.md'), '内容');
+  const operationId = '359bb813-a35a-4a2b-9343-2cb457a3e19c';
+  const change = value => sshOperation('localhost', 'changeEntry', { directory, operationId, ...value }, true);
+  const sha256 = createHash('sha256').update('内容').digest('hex');
+  const file = { source: '旧目录/子目录/原文件.md', target: '旧目录/子目录/计划.md', sha256 };
+  await assert.rejects(change({ ...file, sha256: 'a'.repeat(64) }), /已有变化/);
+  await change(file);
+  await change(file);
+  await change({ source: '旧目录', target: '新目录' });
+  await change({ source: '新目录' });
+  await change({ source: '新目录' });
+  assert.equal(await readFile(path.join(directory, '.gamesparker-trash', operationId, '新目录', '子目录', '计划.md'), 'utf8'), '内容');
+  await assert.rejects(stat(path.join(directory, '新目录')), { code: 'ENOENT' });
+});
+
 test('SSH project preparation creates and retries only its own named root', { skip: process.platform !== 'linux' }, async t => {
   const sandbox = await mkdtemp(path.join(tmpdir(), 'gamesparker-project-root-'));
   const directory = path.join(sandbox, 'projects');

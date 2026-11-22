@@ -260,7 +260,7 @@ export async function refreshHostCatalog(pool: pg.Pool, projectId: string) {
     type Row = { id: string; latest_id: string; ordinal: number; sha256: string; relative: string; host_path: string | null; host_missing: boolean };
     const { rows } = await db.query<Row>(`SELECT a.id,a.latest_id,v.ordinal,v.sha256,a.host_path,a.host_missing,
       COALESCE(a.host_path,concat_ws('/',nullif(a.folder,''),v.filename)) AS relative
-      FROM assets a JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1
+      FROM assets a JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.deleted_at IS NULL
       ORDER BY (a.host_path IS NULL),a.created_at,a.id`, [projectId]);
     const byPath = new Map<string, Row>();
     for (const row of rows) if (!byPath.has(row.relative)) byPath.set(row.relative, row);
@@ -332,6 +332,7 @@ export interface Upload {
   createOnly?: boolean;
   preserveFormat?: boolean;
   base?: Reference;
+  copyFrom?: Reference;
   note?: string;
   provenance?: Record<string, string>;
   writeDesktop?: (relative: string, digest: string, previous: string, bytes: Buffer) => Promise<void>;
@@ -406,6 +407,16 @@ export async function saveAsset(pool: pg.Pool, files: FileObjects, input: Upload
   return saveFileVersion(pool, files, input, await inspectMedia(input.bytes, input.filename.trim()));
 }
 
+export async function copyAsset(pool: pg.Pool, files: FileObjects, input: Omit<Upload, 'bytes'>, source: Reference) {
+  const { version } = await loadVersion(pool, input.projectId, source);
+  if (!validProjectNamePart(input.filename) || formatForFilename(input.filename)?.[1] !== version.mime
+    || [input.folder, input.filename].filter(Boolean).join('/').length > maxProjectPath) {
+    throw new AppError(400, '副本名称无效，请保留原文件格式。');
+  }
+  const bytes = await files.read(version.sha256, version.id);
+  return saveFileVersion(pool, files, { ...input, bytes, createOnly: true, copyFrom: source }, version);
+}
+
 // Disk snapshots also preserve boards written by other tools. Only opening a board in the
 // editor requires support for every node type. User uploads and editor saves use saveAsset.
 export async function indexLocalWhiteboard(pool: pg.Pool, files: FileObjects, input: Upload, expectedDigest: string) {
@@ -425,7 +436,8 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
   }
   const autoTag = Boolean(input.autoTag) && imageMimes.includes(object.mime);
   const fingerprint = sha256(JSON.stringify([object.sha256, filename, input.folder, input.base, input.note, input.provenance,
-    ...(input.preservePath ? [true] : []), ...(input.createOnly ? ['createOnly'] : [])]));
+    ...(input.preservePath ? [true] : []), ...(input.createOnly ? ['createOnly'] : []),
+    ...(input.copyFrom ? [input.copyFrom] : [])]));
   return transaction(pool, async db => {
     const project = await requireProject(db, input.projectId, input.actor, 'owner');
     await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [input.projectId]);
@@ -447,6 +459,11 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
           AND (NOT $3::boolean OR (a.folder=$4 AND v.filename=$5)) LIMIT 1`, [input.projectId, object.sha256, preservePath, input.folder, filename, object.mime])).rows[0];
     }
     const deduplicated = Boolean(ref);
+    const requestedPath = [input.folder, filename].filter(Boolean).join('/');
+    if (!input.base && input.copyFrom && (await db.query(`
+      SELECT 1 FROM folders WHERE project_id=$1 AND lower(path)=lower($2)`, [input.projectId, requestedPath])).rowCount) {
+      throw new AppError(409, '目标目录已有同名文件夹。');
+    }
     if (!input.base && preservePath && !ref && (await db.query(`SELECT 1 FROM assets a
       JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.folder=$2 AND NOT a.host_missing
         AND (v.filename=$3 OR ($4::boolean AND lower(v.filename)=lower($3))) LIMIT 1`,
@@ -455,7 +472,6 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
     }
     if (files.trial) await requireTrialVersions(db, input.projectId, deduplicated ? 0 : 1);
     if (!ref) {
-      const requestedPath = [input.folder, filename].filter(Boolean).join('/');
       const absent = location && !input.base ? (await db.query<Reference>(`SELECT id AS "assetId",latest_id AS "versionId"
         FROM assets WHERE project_id=$1 AND host_path=$2 AND host_missing`, [input.projectId, requestedPath])).rows[0] : undefined;
       const base = input.base ?? absent;
@@ -467,7 +483,7 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
         const current = (await db.query<{ id: string; ordinal: number; mime: string; filename: string; relative: string; sha256: string; host_missing: boolean }>(`SELECT v.id,v.ordinal,COALESCE(v.mime,f.mime) AS mime,v.filename,v.sha256,a.host_missing,
           COALESCE(a.host_path,concat_ws('/',nullif(a.folder,''),v.filename)) AS relative FROM assets a
           JOIN asset_versions v ON v.id=a.latest_id JOIN file_objects f ON f.sha256=v.sha256
-          WHERE a.project_id=$1 AND a.id=$2 FOR UPDATE OF a`, [input.projectId, base.assetId])).rows[0];
+          WHERE a.project_id=$1 AND a.id=$2 AND a.deleted_at IS NULL FOR UPDATE OF a`, [input.projectId, base.assetId])).rows[0];
         if (!current) throw new AppError(404, '找不到该素材。');
         if (base.versionId !== current.id) throw new AppError(409, '素材已有更新，请重新打开文件后再保存。');
         if (mediaKind(current.mime) !== mediaKind(object.mime)) throw new AppError(422, '更新文件必须与原素材类型一致。');
@@ -497,6 +513,14 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
       } else {
         ref = await insertInitial(db, input.projectId, input.actor, basename(filename, extname(filename)), input.folder,
           filename, object, autoTag, false, provenance);
+        if (input.copyFrom) {
+          await db.query('UPDATE assets SET description=(SELECT description FROM assets WHERE id=$2) WHERE id=$1',
+            [ref.assetId, input.copyFrom.assetId]);
+          await db.query('INSERT INTO asset_tags(asset_id,tag_id) SELECT $1,tag_id FROM asset_tags WHERE asset_id=$2',
+            [ref.assetId, input.copyFrom.assetId]);
+          await db.query('INSERT INTO model_previews(version_id,views,cover) SELECT $1,views,cover FROM model_previews WHERE version_id=$2',
+            [ref.versionId, input.copyFrom.versionId]);
+        }
       }
       if (location) {
         await db.query('UPDATE assets SET host_path=$2,host_missing=false WHERE id=$1', [ref.assetId, relative]);
@@ -521,7 +545,7 @@ export async function publishDraft(db: Executor, projectId: string, actor: strin
   const project = await requireProject(db, projectId, actor, 'owner');
   if (!projectUsesVersions(project)) throw new AppError(409, '此工程未启用版本管理。');
   const asset = (await db.query<{ latest_id: string; published_id: string | null }>(
-    'SELECT latest_id,published_id FROM assets WHERE project_id=$1 AND id=$2 FOR UPDATE', [projectId, ref.assetId])).rows[0];
+    'SELECT latest_id,published_id FROM assets WHERE project_id=$1 AND id=$2 AND deleted_at IS NULL FOR UPDATE', [projectId, ref.assetId])).rows[0];
   if (!asset) throw new AppError(404, '找不到该素材。');
   if (asset.published_id === ref.versionId) return;
   if (asset.latest_id !== ref.versionId) throw new AppError(409, '当前草稿已变化，请刷新后重试。');
@@ -549,7 +573,7 @@ export async function updateAsset(pool: pg.Pool, projectId: string, assetId: str
       }
     }
     const result = await db.query(`UPDATE assets SET name=COALESCE($3,name),description=COALESCE($4,description),folder=COALESCE($5,folder),updated_at=now()
-      WHERE id=$1 AND project_id=$2`, [assetId, projectId, update.name, update.description, update.folder]);
+      WHERE id=$1 AND project_id=$2 AND deleted_at IS NULL`, [assetId, projectId, update.name, update.description, update.folder]);
     if (!result.rowCount) throw new AppError(404, '找不到该素材。');
   });
 }

@@ -8,7 +8,7 @@ const { assetExtensions } = require('./local-save.cjs');
 const extensions = [...new Set(Object.values(assetExtensions).flat())];
 const maxBytes = 24 * 1024 * 1024;
 const maxEncoded = Math.ceil(maxBytes / 3) * 4;
-const operations = new Set(['browse', 'prepare', 'probe', 'scan', 'catalog', 'read', 'verify', 'revision', 'write', 'save', 'mkdir', 'move', 'svn', 'createFiles']);
+const operations = new Set(['browse', 'prepare', 'probe', 'scan', 'catalog', 'read', 'verify', 'revision', 'write', 'save', 'mkdir', 'move', 'changeEntry', 'svn', 'createFiles']);
 const worker = readFileSync(path.join(__dirname, 'project-ssh-worker.py')).toString('base64');
 // Keep the SSH command fixed and send input as JSON over standard input.
 const bootstrap = "import sys,base64;exec(base64.b64decode(sys.stdin.buffer.readline()))";
