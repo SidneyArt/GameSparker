@@ -280,7 +280,9 @@ export function PixelArtPane({ source: { url, filename: sourceFilename, folder, 
       </div>
       {canSave && <footer className="pixel-art-footer">
         <label>新图片文件名 <input aria-label="新图片文件名" value={filename} maxLength={226} disabled={Boolean(saving)} onChange={event => setFilename(event.target.value)} /><span>.png</span></label>
-        <span className="pixel-art-folder" title={folder || '项目根目录'}><Icon name="folder" />{folder || '项目根目录'}</span>
+        <span className="pixel-art-folder" title={folder || '项目根目录'}>
+          <Icon name="folder" /><span className="truncate">{folder.split('/').at(-1) || '项目根目录'}</span>
+        </span>
         <div className="pixel-art-save-actions">
           <button type="button" disabled={!canOverwrite} title={!overwrite ? '请打开最新版本后再覆盖图片。' : undefined}
             onClick={() => confirm.current?.showModal()}>保存图片</button>
