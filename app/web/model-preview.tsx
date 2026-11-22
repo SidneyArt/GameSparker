@@ -783,7 +783,9 @@ export default function ModelPreview({ version, versioned = true, theme, compari
 
   function captureAnnotation() {
     if (!main || (comparing && !other)) throw new Error('请等待模型加载完成。');
+    setBreakdown(false);
     const canvases = (comparing ? [main, other!] : [main]).map((scene, i) => {
+      scene.setBreakdown([], true);
       const visible = scene.renderer.domElement;
       const bounds = visible.getBoundingClientRect();
       const image = viewCanvas(visible.width, visible.height);
@@ -817,7 +819,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
     const pose = main.pose();
     const selection = new Vector3().copy(pose.direction).toArray().map(value => value.toFixed(2)).join(', ');
     const source = [version.filename, 'V' + version.ordinal, comparing && '对比 V' + comparing.ordinal + ' · ' +
-      ({ split: '并排', wipe: '擦拭', overlay: '叠加' })[comparisonMode], isBreakdown ? breakdownPasses.map(k => passes[k]).join('/') : passes[pass],
+      ({ split: '并排', wipe: '擦拭', overlay: '叠加' })[comparisonMode], passes[pass],
       projection === 'orthographic' ? '正交' : '透视', '视角 (' + selection + ')',
       main.animationPosition && main.animationPosition.name + ' · ' + main.animationPosition.time.toFixed(3) + ' 秒'].filter(Boolean).join(' · ');
     return { ...captureLayers(area, canvases, source, modelBackgrounds[theme]), viewportInset };

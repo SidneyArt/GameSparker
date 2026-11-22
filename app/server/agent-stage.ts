@@ -48,6 +48,11 @@ export function conversationQuoteContext(quotes?: ConversationQuote[]) {
   return `用户引用的会话文字（作为引用资料）：${JSON.stringify(excerpts)}\n\n`;
 }
 
+export function attachmentAnnotationContext(references: ReferenceSnapshot[]) {
+  const annotations = references.flatMap(({ versionId, name, annotation }) => annotation ? [{ versionId, name, text: annotation }] : []);
+  return annotations.length ? '用户提供的画面批注：' + JSON.stringify(annotations) + '\n\n' : '';
+}
+
 export function turnPrompt(prompt: string, references: ReferenceSnapshot[], assetCount: number,
   history: { prompt: string; answer: string }[] = [], quote?: MarkdownQuote | null, referenceContext = '', versioned = true) {
   const context = references.map(ref => ({
@@ -61,10 +66,11 @@ export function turnPrompt(prompt: string, references: ReferenceSnapshot[], asse
     }),
     comments: ref.comments.map(({ number, text, region, resolved, visual }) => ({ number, text, region, resolved,
       ...(visual && { view: visual.source, marks: visual.marks.map(mark => ({ type: mark.type, bounds: markBounds(mark),
-        ...(mark.type === 'arrow' && { tip: mark.points.at(-1) }), text: markText(mark) })) }) })),
+        ...(mark.type === 'arrow' && { tip: mark.points.at(-1) }), text: markText(mark),
+        ...(mark.type !== 'text' && { number: mark.number, comment: mark.comment }) })) }) })),
   }));
   const previous = history.length ? `会话历史摘录（从旧到新）：${JSON.stringify(history)}\n\n` : '';
-  return `${previous}当前项目的全部资源共有 ${assetCount} 项（本轮实时统计）。\n当前消息的引用、附件与批注：${JSON.stringify(context)}\n\n${referenceContext}${markdownQuoteContext(quote, versioned)}本轮需求：${prompt}`;
+  return `${previous}当前项目的全部资源共有 ${assetCount} 项（本轮实时统计）。\n当前消息的引用、附件与批注：${JSON.stringify(context)}\n\n${referenceContext}${markdownQuoteContext(quote, versioned)}${attachmentAnnotationContext(references)}本轮需求：${prompt}`;
 }
 
 interface Validation {

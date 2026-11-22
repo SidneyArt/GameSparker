@@ -79,7 +79,7 @@ test('external attachments keep their original bytes and only images reach the i
   const note = '角色动画约定。'.repeat(700);
   const binary = Buffer.from([0, 1, 2, 255]);
   const inputs = [
-    { id: randomUUID(), filename: 'clipboard.png', data: png.toString('base64') },
+    { id: randomUUID(), filename: 'clipboard.png', data: png.toString('base64'), annotation: '1. 修改方框内的颜色' },
     { id: randomUUID(), filename: 'notes.txt', data: Buffer.from(note).toString('base64') },
     { id: randomUUID(), filename: 'data.bin', data: binary.toString('base64') },
   ];
@@ -87,6 +87,8 @@ test('external attachments keep their original bytes and only images reach the i
   const stage = await AgentStage.prepare(join(root, 'run'), files.map(({ ref }) => ref), new FileObjects(root), undefined,
     undefined, async ref => files.find(file => file.ref === ref)!.bytes);
   assert.deepEqual(await stage.images(), [{ mimeType: 'image/png', data: png.toString('base64') }]);
+  assert.equal(files[0].ref.annotation, inputs[0].annotation);
+  assert.match(turnPrompt('核对批注', files.map(({ ref }) => ref), 3), /1\. 修改方框内的颜色/);
   assert.deepEqual(await stage.source(inputs[2].id), binary);
   assert.deepEqual(await stage.readAttachmentText(inputs[1].id, 4000), { text: note.slice(4000), nextOffset: undefined });
   assert.equal(await stage.readAttachmentText(inputs[2].id), undefined);

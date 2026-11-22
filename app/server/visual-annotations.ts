@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { z } from 'zod';
 import type pg from 'pg';
-import { markCaption, markColorPattern, markInk, markPath, markStroke, maxMarkText } from '../shared/visual-annotations.ts';
+import { markBadge, markBadgeTextColor, markCaption, markColorPattern, markInk, markPath, markStroke, maxMarkComment, maxMarkText } from '../shared/visual-annotations.ts';
 import type { CandidateKind, VisualMark, VisualNote } from '../shared/visual-annotations.ts';
 import { AppError } from './config.ts';
 import { transaction, type Executor } from './database.ts';
@@ -12,10 +12,11 @@ const unit = z.number().min(0).max(1);
 const point = z.object({ x: unit, y: unit });
 const color = z.string().regex(markColorPattern).optional();
 const label = z.string().trim().min(1).max(maxMarkText).regex(/^[^\p{Cc}\uFFFE\uFFFF]+$/u);
+const numbering = { number: z.number().int().min(1).max(100).optional(), comment: z.string().trim().max(maxMarkComment).optional() };
 const mark = z.union([
-  z.object({ type: z.literal('rect'), points: z.array(point).length(2), color, text: label.optional() }),
-  z.object({ type: z.literal('arrow'), points: z.array(point).length(2), color }),
-  z.object({ type: z.literal('pen'), points: z.array(point).min(2).max(4096), color }),
+  z.object({ type: z.literal('rect'), points: z.array(point).length(2), color, text: label.optional(), ...numbering }),
+  z.object({ type: z.literal('arrow'), points: z.array(point).length(2), color, ...numbering }),
+  z.object({ type: z.literal('pen'), points: z.array(point).min(2).max(4096), color, ...numbering }),
   z.object({ type: z.literal('text'), points: z.array(point).length(1), color, text: label }),
 ]);
 export const noteInput = z.object({
@@ -96,8 +97,16 @@ export async function renderMarkedImage(image: Buffer, width: number, height: nu
     const text = caption.text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     return path + `<text fill="${ink}" font-family="sans-serif" font-size="${caption.size}" x="${caption.x}" y="${caption.y + caption.size}">${text}</text>`;
   }).join('');
+  const badges = marks.map(mark => {
+    const badge = markBadge(mark, width, height);
+    if (!badge) return '';
+    const { x, y, radius, number } = badge;
+    return '<circle cx="' + x + '" cy="' + y + '" r="' + radius + '" fill="' + markInk(mark) + '"/>'
+      + '<text x="' + x + '" y="' + (y + radius * .41) + '" text-anchor="middle" font-family="sans-serif" font-weight="600"'
+      + ' font-size="' + radius * 1.2 + '" fill="' + markBadgeTextColor(mark) + '">' + number + '</text>';
+  }).join('');
   const overlay = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><g fill="none"
-    stroke-width="${markStroke(width,height)}" stroke-linejoin="round" stroke-linecap="round">${paths}</g></svg>`);
+    stroke-width="${markStroke(width,height)}" stroke-linejoin="round" stroke-linecap="round">${paths}</g>${badges}</svg>`);
   return sharp(image).composite([{ input: overlay }]).png().toBuffer();
 }
 

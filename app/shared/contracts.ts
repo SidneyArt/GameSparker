@@ -248,9 +248,11 @@ export interface ReferenceSnapshot extends Reference {
   candidateRunId?: string;
   external?: true;
   attachmentRunId?: string;
+  annotation?: string;
 }
 
 export const maxAgentAttachmentBytes = 8 * 1024 ** 2;
+export const maxAgentAttachmentAnnotationChars = 55_000;
 export const maxAgentReferenceBytes = 24 * 1024 ** 2;
 export const maxAgentReferences = 6;
 
