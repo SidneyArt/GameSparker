@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AppError } from './config.ts';
-import { mediaPresets } from '../shared/media-services.ts';
+import { mediaPresets, meshyTextTo3DModels } from '../shared/media-services.ts';
 import type { MediaProvider, MediaUse } from '../shared/media-services.ts';
 
 interface Connection { id: MediaProvider; url: string; key: string; model: string; voice: string }
@@ -124,7 +124,8 @@ export async function generateMedia(connection: Connection, use: MediaUse, promp
   }
   if (id === 'meshy') {
     const path = '/text-to-3d';
-    const created = await json(path, { mode: 'preview', prompt, ai_model: model });
+    const modelType = meshyTextTo3DModels.find(option => option.id === model)?.modelType;
+    const created = await json(path, { mode: 'preview', prompt, ai_model: model, model_type: modelType });
     const task = encodeURIComponent(required(created.result ?? created.id, '任务标识'));
     return poll(async () => {
       const result = await json(path + '/' + task);

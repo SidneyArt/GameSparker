@@ -54,7 +54,9 @@ test('OpenRouter resolves authenticated content without forwarding the key to th
 });
 test('3D providers resolve their own submission, status and GLB protocols', async () => {
   assert.deepEqual(await run('meshy', 'model3d', 'latest', [
-    ['/text-to-3d', { result: 'j' }, 'POST'], ['/text-to-3d/j', { status: 'SUCCEEDED', model_urls: { glb: asset } }, 'GET']]), { url: asset });
+    ['/text-to-3d', { result: 'j' }, 'POST', init => assert.deepEqual(JSON.parse(String(init.body)),
+      { mode: 'preview', prompt: 'example', ai_model: 'latest' })],
+    ['/text-to-3d/j', { status: 'SUCCEEDED', model_urls: { glb: asset } }, 'GET']]), { url: asset });
   assert.deepEqual(await run('tripo', 'model3d', 'm', [
     ['/generation/text-to-model', { code: 0, data: { task_id: 'j' } }, 'POST'],
     ['/tasks/j', { code: 0, data: { status: 'success', output: { model_url: asset } } }, 'GET']]), { url: asset });
@@ -64,6 +66,15 @@ test('3D providers resolve their own submission, status and GLB protocols', asyn
     ['/download', { list: [{ url: asset, name: 'output.glb' }] }, 'POST']]), { url: asset });
   await assert.rejects(run('meshy', 'model3d', 'm', [
     ['/text-to-3d', { result: 'j' }, 'POST'], ['/text-to-3d/j', { status: 'FAILED' }, 'GET']]), /failed/);
+});
+test('Meshy Smart Topology model IDs send the required model type', async () => {
+  for (const model of ['meshy-t2', 'meshy-t2.5']) {
+    assert.deepEqual(await run('meshy', 'model3d', model, [
+      ['/text-to-3d', { result: 'j' }, 'POST', init => assert.deepEqual(JSON.parse(String(init.body)),
+        { mode: 'preview', prompt: 'example', ai_model: model, model_type: 'smart-topology' })],
+      ['/text-to-3d/j', { status: 'SUCCEEDED', model_urls: { glb: asset } }, 'GET'],
+    ]), { url: asset });
+  }
 });
 test('audio uses provider-specific headers, three output types and the Doubao speech stream', async () => {
   for (const [use, path] of [['speech', '/text-to-speech/speaker'], ['sound', '/sound-generation'], ['music', '/music']] as const) {
