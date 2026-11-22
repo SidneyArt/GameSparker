@@ -4,11 +4,29 @@ function pickElement() {
   return new Promise(resolve => {
     const control = new AbortController();
     const root = document.createElement('div');
-    root.style.cssText = 'all:initial;position:fixed;pointer-events:none;z-index:2147483647;display:none;box-sizing:border-box;outline:2px solid #76aafa;background:#76aafa26';
+    root.setAttribute('aria-hidden', 'true');
+    root.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:hidden;display:none';
+    const overlay = root.attachShadow({ mode: 'closed' });
+    const outline = document.createElement('div');
+    outline.style.cssText = 'position:absolute;box-sizing:border-box;outline:2px solid #79adff;background:#79adff26';
+    const badge = document.createElement('div');
+    badge.style.cssText = 'position:absolute;display:flex;align-items:center;gap:8px;box-sizing:border-box;width:max-content;max-width:calc(100vw - 12px);padding:4px 7px;border-radius:5px;background:#20242c;color:#eaf0fb;box-shadow:0 2px 8px #0006;font:11px/16px ui-monospace,Consolas,monospace;white-space:nowrap';
+    const selector = document.createElement('span');
+    selector.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;color:#e5c582';
+    const tag = document.createElement('span');
+    tag.style.color = '#9cc3ff';
+    const qualifiers = document.createElement('span');
+    selector.append(tag, qualifiers);
+    const dimensions = document.createElement('span');
+    dimensions.style.cssText = 'flex:none;color:#c1c9d6';
+    badge.append(selector, dimensions);
+    overlay.append(outline, badge);
     document.documentElement.append(root);
     const listen = { capture: true, signal: control.signal };
+    let pointer, frame = 0;
     function finish(result) {
       control.abort();
+      cancelAnimationFrame(frame);
       root.remove();
       clearTimeout(timer);
       delete globalThis.gameSparkerCancelPick;
@@ -17,11 +35,41 @@ function pickElement() {
     const timer = setTimeout(() => finish(null), 120_000);
     globalThis.gameSparkerCancelPick = () => finish(null);
     const at = event => document.elementFromPoint(event.clientX, event.clientY);
-    window.addEventListener('pointermove', event => {
-      const box = at(event)?.getBoundingClientRect();
-      if (!box) { root.style.display = 'none'; return; }
-      Object.assign(root.style, { display: 'block', left: box.left + 'px', top: box.top + 'px', width: box.width + 'px', height: box.height + 'px' });
+    function refreshHover() {
+      frame = 0;
+      const match = pointer && at(pointer);
+      if (!match) { root.style.display = 'none'; return; }
+      const box = match.getBoundingClientRect();
+      root.style.display = 'block';
+      Object.assign(outline.style, { left: box.left + 'px', top: box.top + 'px', width: box.width + 'px', height: box.height + 'px' });
+      tag.textContent = match.localName;
+      const id = match.id ? '#' + CSS.escape(match.id.slice(0, 64)) : '';
+      const classes = [...match.classList].slice(0, 2).map(name => '.' + CSS.escape(name.slice(0, 64))).join('');
+      qualifiers.textContent = id + classes;
+      dimensions.textContent = Math.round(box.width) + ' × ' + Math.round(box.height);
+      const margin = 6;
+      const above = box.top - badge.offsetHeight - margin;
+      const below = box.bottom + margin;
+      let top = margin;
+      if (above >= margin) top = above;
+      else if (below + badge.offsetHeight <= innerHeight - margin) top = below;
+      badge.style.top = top + 'px';
+      badge.style.left = Math.max(margin, Math.min(box.left, innerWidth - badge.offsetWidth - margin)) + 'px';
+    }
+    function scheduleHover() {
+      if (pointer && !frame) frame = requestAnimationFrame(refreshHover);
+    }
+    window.addEventListener('pointermove', ({ clientX, clientY }) => {
+      pointer = { clientX, clientY };
+      scheduleHover();
     }, listen);
+    window.addEventListener('pointerout', event => {
+      if (event.relatedTarget) return;
+      pointer = undefined;
+      root.style.display = 'none';
+    }, listen);
+    window.addEventListener('scroll', scheduleHover, listen);
+    window.addEventListener('resize', scheduleHover, listen);
     window.addEventListener('pointerdown', event => {
       if (event.button !== 0 || !event.isTrusted) return;
       event.preventDefault();
