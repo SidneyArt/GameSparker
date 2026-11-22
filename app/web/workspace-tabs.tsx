@@ -1,23 +1,24 @@
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { browserTabLabel } from './html-browser.tsx';
 import { useTabStripDrag } from './tab-strip-drag.ts';
 import { Icon, ToolPopover, type IconName } from './workspace-chrome.tsx';
-import type { Side, WorkspaceLayout } from './workspace-layout.ts';
+import { otherSide, type Side, type WorkspaceLayout } from './workspace-layout.ts';
 
 const labels: Record<string, string> = { agent: 'Agent', assets: '资产', versions: '版本管理' };
 const icons: Record<string, IconName> = { agent: 'agent', assets: 'image', versions: 'branch' };
 const dragType = 'application/x-gamesparker-workspace-tab';
-export function WorkspaceTabs({ layout, side, compact, online, focus, select, move, create, createTerminal, close, search }: {
+export function WorkspaceTabs({ layout, side, compact, online, focus, select, move, split, onDragTab, create, createTerminal, close, search }: {
   layout: WorkspaceLayout; side: Side; compact: boolean; online: boolean; search?: ReactNode;
   focus(side: Side): void; select(id: string): void; move(id: string, side: Side, before?: string): void;
+  split?(id: string, side: Side): void; onDragTab(id: string): void;
   create(side: Side): void; createTerminal?(side: Side): void; close(id: string): void;
 }) {
   const drag = useTabStripDrag(dragType, (id, before) => move(id, side, before));
   const { strip, insertion } = drag;
   const group = layout[side], name = side === 'left' ? '左栏' : '右栏';
   const shown = !compact || layout.focus === side;
-  const other = side === 'left' ? 'right' : 'left';
+  const other = otherSide(side);
   useLayoutEffect(() => {
     if (shown) strip.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [shown, group.active, group.ids]);
@@ -33,7 +34,7 @@ export function WorkspaceTabs({ layout, side, compact, online, focus, select, mo
           const closable = Boolean(terminal || browser);
           const icon = terminal ? 'terminal' : icons[id] ?? 'globe';
           return <div key={id} draggable className="workspace-tab tab-item" data-active={group.active === id} data-tab-id={id}
-            onDragStart={event => drag.start(event, id)} onAuxClick={event => {
+            onDragStart={event => { drag.start(event, id); onDragTab(id); }} onAuxClick={event => {
               if (closable && event.button === 1) { event.preventDefault(); close(id); }
             }}>
             <button type="button" aria-current={group.active === id ? 'page' : undefined} title={title} aria-label={title} onClick={() => select(id)}
@@ -41,7 +42,10 @@ export function WorkspaceTabs({ layout, side, compact, online, focus, select, mo
                 if (!event.altKey || !event.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
                 event.preventDefault();
                 const index = group.ids.indexOf(id), left = event.key === 'ArrowLeft';
-                if (left && index === 0 || !left && index === group.ids.length - 1) move(id, other);
+                if (left && index === 0 || !left && index === group.ids.length - 1) {
+                  if (split) split(id, left ? 'left' : 'right');
+                  else move(id, other);
+                }
                 else move(id, side, group.ids[index + (left ? -1 : 2)]);
               }}><Icon name={icon} /><span className="truncate">{title}</span></button>
             {closable && <button type="button" draggable={false} className="tab-close" title={terminal ? '关闭终端' : '关闭浏览器页'}
@@ -57,4 +61,22 @@ export function WorkspaceTabs({ layout, side, compact, online, focus, select, mo
       </div>{search}
     </nav>
   </header>;
+}
+
+export function WorkspaceTabDrop({ side, split, id, onDrop }: { side: Side; split: boolean; id: string; onDrop(): void }) {
+  const [over, setOver] = useState(false);
+  const direction = side === 'left' ? '左' : '右';
+  return <div className="workspace-tab-drop" data-side={side} data-split={split} data-over={over} aria-hidden="true"
+    onDragOver={event => {
+      if (!event.dataTransfer.types.includes(dragType)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      setOver(true);
+    }} onDragLeave={() => setOver(false)} onDrop={event => {
+      if (event.dataTransfer.getData(dragType) !== id) return;
+      event.preventDefault();
+      onDrop();
+    }}>
+    <span><Icon name="split" />{split ? `在${direction}侧分屏` : `移到${direction}栏`}</span>
+  </div>;
 }
