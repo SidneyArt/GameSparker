@@ -101,6 +101,38 @@ function loadFavorites(key: string): string[] {
   } catch { return []; }
 }
 
+function AssetPreviewSteps({ assets, index, disabled, open }: {
+  assets: readonly Asset[]; index: number; disabled: boolean; open(item: Asset): void;
+}) {
+  const [pending, setPending] = useState<{ key: 'ArrowLeft' | 'ArrowRight'; targetId: string }>();
+  const steps = [
+    { key: 'ArrowLeft', label: '上一个资源', arrow: '←', item: assets[index - 1] ?? assets[assets.length - 1], wraps: index === 0,
+      hint: '已到第一个资源，再按一次跳到最后一个。' },
+    { key: 'ArrowRight', label: '下一个资源', arrow: '→', item: assets[index + 1] ?? assets[0], wraps: index === assets.length - 1,
+      hint: '已到最后一个资源，再按一次回到第一个。' },
+  ] as const;
+  const confirmation = steps.find(step => step.wraps && pending?.key === step.key && pending.targetId === step.item.id);
+
+  return <div className="asset-preview-steps" role="group" aria-label={uiText('切换预览资源')}>
+    {steps.map(step => <button key={step.key} type="button" className="asset-preview-step" aria-label={uiText(step.label)}
+      aria-keyshortcuts={step.key} title={`${uiText(step.label)} (${step.arrow})`} disabled={disabled}
+      data-wrap={step.wraps || undefined} data-confirming={confirmation === step || undefined}
+      onKeyDown={event => {
+        if (step.wraps && event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+      }} onClick={() => {
+        if (step.wraps && confirmation !== step) {
+          setPending({ key: step.key, targetId: step.item.id });
+          return;
+        }
+        setPending(undefined);
+        open(step.item);
+      }}>
+      <Icon name="down" />
+    </button>)}
+    {confirmation && <div className="asset-preview-wrap-hint" role="status" data-direction={confirmation.key}>{uiText(confirmation.hint)}</div>}
+  </div>;
+}
+
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
   configureProject, changeProjectIcon, deleteProject, manageHosts, help, settings, appSettings, canCreate, connection, trial, capabilitiesRevision,
   theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled }: Props) {
@@ -995,7 +1027,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         const button = scene?.querySelector<HTMLButtonElement>(`.asset-preview-step[aria-keyshortcuts="${event.key}"]`);
         if (button && !button.disabled && button.getClientRects().length) {
           event.preventDefault();
-          button.click();
+          if (!event.repeat || !button.hasAttribute('data-wrap')) button.click();
         }
         return;
       }
@@ -1191,8 +1223,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   }, [semanticSearch.active, searchableAssets, scopeAssets, searchRanks]);
   const { rows: visible, pending: palettePending, failures: paletteFailures } = useColorFilter(candidates, filters.color, filters.colorAccuracy, trial ? 1 : 4);
   const previewIndex = large && asset ? visible.findIndex(item => item.id === asset.id) : -1;
-  const previousAsset = previewIndex > 0 ? visible[previewIndex - 1] : undefined;
-  const nextAsset = previewIndex >= 0 ? visible[previewIndex + 1] : undefined;
   const childFolders = useMemo(() => folder === null || filesOnly || filtering ? [] : gallery.folders
     .filter(item => item && item.split('/').slice(0, -1).join('/') === folder), [folder, filesOnly, filtering, gallery.folders]);
   const tourSample = tour > 0 ? gallery.assets.find(item => item.latest.filename === exampleAssetFilename)
@@ -1425,16 +1455,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
               saveTrim={canTrim ? saveTrimmedVersion : undefined}
               saveModel={editable && version.id === asset.latest.id && (versioned || version.mime === 'model/gltf-binary') ? saveEditedVersion : undefined}
               onModelPictures={editable ? (item, views) => { void saveModelPictures(item.fileUrl, views).catch(() => {}); } : undefined} />}
-          {!compare && (previousAsset || nextAsset) && <div className="asset-preview-steps" role="group" aria-label={uiText('切换预览资源')}>
-            {([
-              [previousAsset, 'ArrowLeft', '上一个资源', '←'],
-              [nextAsset, 'ArrowRight', '下一个资源', '→'],
-            ] as const).map(([item, key, label, arrow]) => <button
-              key={key} type="button" className="asset-preview-step" aria-label={uiText(label)} aria-keyshortcuts={key} title={`${uiText(label)} (${arrow})`}
-              disabled={busy || !item} onClick={() => item && open({ assetId: item.id, versionId: item.latest.id }, true, 'preview', false)}>
-              <Icon name="down" />
-            </button>)}
-          </div>}
+          {!compare && previewIndex >= 0 && visible.length > 1 && <AssetPreviewSteps key={'asset-steps:' + version.id} assets={visible} index={previewIndex}
+            disabled={busy} open={item => open({ assetId: item.id, versionId: item.latest.id }, true, 'preview', false)} />}
         </div>
       </> : asset ? <p className="empty-note" role="status">{uiText("正在加载素材…")}</p>
         : <div className="host-empty" role="status"><strong>{uiText("工程目录中已找不到此素材")}</strong><button onClick={closePreview}>{uiText("返回资产库")}</button></div>

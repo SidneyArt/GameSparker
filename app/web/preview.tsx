@@ -291,8 +291,8 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
         transform, '--preview-scale': zoom / 100, '--aspect': aspect,
         '--frame-count': frames, '--frame-index': frameIndex,
       } as React.CSSProperties}>
-        {showSequence ? <span className="sequence-clip"><img className="sequence-strip" src={src} alt={version.filename} draggable={false} /></span>
-          : <img src={src} alt={version.filename} draggable={false} />}
+        {showSequence ? <span className="sequence-clip"><img key={version.id} className="sequence-strip" src={src} alt={version.filename} draggable={false} /></span>
+          : <img key={version.id} src={src} alt={version.filename} draggable={false} />}
         {!showSequence && comments.map(comment => comment.region && <button key={comment.id} className="annotation" type="button" data-comment-id={comment.id} style={regionStyle(comment.region)}
           data-highlighted={highlighted === comment.id} data-resolved={comment.resolved} aria-label={uiText("查看区域 {0} 的批注", comment.number)} onClick={() => locate(comment.id)}
           onPointerEnter={() => !drawing && highlight(comment.id)} onPointerLeave={() => highlight(null)} onFocus={() => highlight(comment.id)} onBlur={() => highlight(null)}>
