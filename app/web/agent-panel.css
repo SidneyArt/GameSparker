@@ -61,6 +61,8 @@
 .agent-loading { display: block; padding: 6px 3px; }
 .agent-send-status { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
 .composer-input-wrap { display: grid; min-width: 0; }
+.composer-input-wrap[data-goal-editing] { grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 3px; }
+.composer-goal-token { padding: 2px 0 0 3px; }
 .composer-token-list { display: flex; flex-wrap: wrap; gap: 3px; padding: 1px 4px 4px; }
 .agent-slash-menu {
   position: fixed; inset: var(--menu-top) auto var(--menu-bottom) var(--menu-left); margin: 0;
@@ -142,21 +144,32 @@
   background: var(--active); color: var(--blue); font-size: 11px; font-weight: 600;
 }
 @container (max-width: 345px) { .composer-plan span { display: none; } }
-.workspace .agent-goal-strip {
-  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 27px; margin-block-end: 5px;
-  padding: 3px 7px; border-color: var(--line); background: var(--surface); text-align: start; font-size: 12px;
+.agent-goal-progress {
+  display: grid; min-width: 0; gap: 4px; margin-block-end: 6px; padding: 6px 9px 7px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--surface); font-size: 12px;
 }
-.agent-goal-strip .icon { width: 13px; height: 13px; flex: none; }
-.agent-goal-strip .icon:last-child { margin-inline-start: auto; color: var(--muted); }
-.agent-goal-state { color: var(--blue); white-space: nowrap; }
-.agent-goal-strip[data-paused] .agent-goal-state { color: var(--muted); }
-.agent-goal-dialog { width: min(460px, calc(100% - 24px)); }
-.agent-goal-dialog form { display: grid; gap: 10px; }
-.agent-goal-dialog header { display: flex; align-items: center; gap: 7px; }
-.agent-goal-dialog header .icon { width: 17px; height: 17px; color: var(--blue); }
-.agent-goal-dialog header small { margin-inline-start: auto; }
-.agent-goal-dialog textarea { min-height: 100px; }
-.agent-goal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.agent-goal-heading { display: flex; align-items: center; gap: 6px; min-height: 23px; }
+.agent-goal-heading > .icon, .agent-goal-stages .icon { width: 13px; height: 13px; flex: none; }
+.agent-goal-heading > .icon { color: var(--blue); }
+.agent-goal-heading strong { font-weight: 600; }
+.agent-goal-state { margin-inline-start: auto; color: var(--blue); white-space: nowrap; }
+.agent-goal-state[data-status='paused'] { color: var(--muted); }
+.agent-goal-state[data-status='completed'] { color: var(--green); }
+.workspace .agent-goal-heading .tool-trigger { min-height: 23px; width: 23px; padding: 3px; }
+.agent-goal-objective {
+  margin: 0; max-height: 4.3em; overflow: auto; overscroll-behavior: contain;
+  white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4;
+}
+.agent-goal-stages {
+  margin: 0; padding: 4px 0 0; border-block-start: 1px solid var(--line);
+  max-height: min(112px, 18dvh); overflow: auto; overscroll-behavior: contain; list-style: none;
+}
+.agent-goal-stages li { display: flex; align-items: baseline; gap: 6px; padding: 2px 0; }
+.agent-goal-stages li > .icon { align-self: center; color: var(--muted); }
+.agent-goal-stages li[data-status='in_progress'] > .icon { color: var(--blue); }
+.agent-goal-stages li[data-status='completed'] > .icon { color: var(--green); }
+.agent-goal-stages li > span { min-width: 0; overflow-wrap: anywhere; }
+.agent-goal-stages small { flex: none; margin-inline-start: auto; color: var(--muted); }
 .agent-conversation .run { position: relative; gap: 10px; margin-bottom: 24px; }
 .agent-conversation .run::after {
   content: ''; position: absolute; inset: -4px -5px; border-radius: 9px; opacity: 0; pointer-events: none;
