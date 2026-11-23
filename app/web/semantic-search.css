@@ -52,7 +52,8 @@
   border-color: color-mix(in srgb, var(--text) 16%, var(--line));
   background-image: linear-gradient(115deg, color-mix(in srgb, var(--text) 8%, transparent), transparent 72%);
 }
-.workspace .search-tools .search-box:not([data-semantic]):focus-within {
+.workspace .search-tools .search-box:not([data-semantic]):focus-within,
+.workspace .agent-history-search:focus-within {
   border-color: color-mix(in srgb, var(--text) 31%, var(--search-field-edge));
 }
 .workspace .search-box[data-semantic]:focus-within {

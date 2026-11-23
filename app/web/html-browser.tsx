@@ -540,7 +540,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
                 '--cutout-inset': `${cutoutGeometry.inset}px` }),
             } as CSSProperties}><span /></div>}
         </div>
-      </div> : <div className="html-browser-empty">
+      </div> : <div className="html-browser-empty" data-hint={!state.error && !url || undefined}>
         <Icon name="globe" />
         {state.error ? <><strong>{uiText("网页加载失败")}</strong><p>{uiText(state.error)}</p><button type="button" onClick={() => action('reload')}>{uiText("重试")}</button></>
           : url ? <><strong>{url}</strong><p>{uiText("网页内嵌浏览需要新版 Windows 客户端。")}</p><a href={url} className="button" target="_blank" rel="noopener noreferrer">{uiText("在系统浏览器打开")}</a></>

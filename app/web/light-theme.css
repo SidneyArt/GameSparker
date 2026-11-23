@@ -55,7 +55,7 @@
   :is(.search-box input, .composer textarea)::placeholder { color: var(--muted); }
   .error { color: #9c2923; }
 
-  :is(.utility-rail, .statusbar) { background: var(--chrome); }
+  .utility-rail { background: var(--chrome); }
   :is(.utility-rail, .topbar, .statusbar) { border-color: var(--line); }
   :is(.host-configuration nav, .preview-tools, .trial-entry, .search-box) {
     background: var(--surface); border-color: var(--line);
