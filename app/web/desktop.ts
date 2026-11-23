@@ -15,6 +15,13 @@ export interface BrowserCapture extends BrowserSize {
 }
 export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'cancel-pick' | 'devtools' | 'external';
 type BrowserEvent = { id: string } & ({ type: 'state'; state: BrowserState } | { type: 'open'; url: string } | { type: 'focus' } | { type: 'activate' });
+export interface DesktopLanPreview {
+  url: string;
+  qr: string;
+  address: string;
+  networks: { name: string; address: string }[];
+}
+
 export interface DesktopBrowser {
   supportsDisplayCutout?: true;
   supportsFoldCrease?: true;
@@ -25,6 +32,8 @@ export interface DesktopBrowser {
   control?(id: string, command: BrowserPageCommand): Promise<BrowserAnswer>;
   surface(id: string, surface: BrowserSurface | null): Promise<void>;
   close(id: string): Promise<void>;
+  shareLan?(id: string, previewUrl: string, address?: string): Promise<DesktopLanPreview>;
+  stopLan?(id: string, previewUrl: string): Promise<void>;
   action(id: string, action: BrowserAction): Promise<void>;
   fullscreen?(id: string): Promise<void>;
   capture(id: string): Promise<BrowserCapture>;

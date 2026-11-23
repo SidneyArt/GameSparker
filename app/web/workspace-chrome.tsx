@@ -10,6 +10,7 @@ const paths = {
   bell: 'M5 16.5h14l-2-3V9a5 5 0 0 0-10 0v4.5z M10 20a2.4 2.4 0 0 0 4 0 M12 2v2',
   image: 'M3 3h18v18H3z M3 17l5-6 4 4 4-7 5 9 M8 7h.01',
   camera: 'M3 7h4l2-3h6l2 3h4v13H3z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
+  qrCode: 'M3 3h6v6H3z M15 3h6v6h-6z M3 15h6v6H3z M13 13h4v4h4v4h-4 M21 13v.01 M13 21v.01 M6 6v.01 M18 6v.01 M6 18v.01',
   ruler: 'm3 15 12-12 6 6L9 21z M12 6l3 3 M9 9l2 2 M6 12l3 3',
   home: 'M2.5 11.5 12 3l9.5 8.5 M5.5 9.5V21h5v-6h3v6h5V9.5',
   channelStrips: 'M2 5l8 14 M8 5l8 14 M14 5l8 14',
@@ -126,7 +127,7 @@ function watchViewport(notify: () => void) {
 }
 export function useViewportWidth() { return useSyncExternalStore(watchViewport, () => window.innerWidth); }
 
-export function ToolPopover({ label, title, tooltip, icon, chevron = Boolean(label), selected, placement = 'below', menuWidth, cycle, children }: {
+export function ToolPopover({ label, title, tooltip, icon, chevron = Boolean(label), selected, placement = 'below', menuWidth, cycle, onOpen, children }: {
   label: string;
   title?: string;
   tooltip?: string;
@@ -136,6 +137,7 @@ export function ToolPopover({ label, title, tooltip, icon, chevron = Boolean(lab
   placement?: 'above' | 'below';
   menuWidth?: number;
   cycle?(direction: WheelDirection): void;
+  onOpen?(): void;
   children(close: () => void, open: boolean): ReactNode;
 }) {
   const id = useId();
@@ -157,6 +159,7 @@ export function ToolPopover({ label, title, tooltip, icon, chevron = Boolean(lab
         panel.style.left = Math.max(8, Math.min(anchor.left, innerWidth - (menuWidth ?? 232) - 8)) + 'px';
         if (placement === 'above') panel.style.bottom = (innerHeight - anchor.top + 5) + 'px';
         else panel.style.top = Math.min(anchor.bottom + 5, innerHeight - 168) + 'px';
+        if (!open) onOpen?.();
       }}>{icon && <Icon name={icon} />}{label && <span className="truncate">{label}</span>}{chevron && <Icon name="down" className="chevron" />}</button>
     <div popover="auto" id={id} ref={popup} className="tool-menu" style={menuWidth ? { width: `min(${menuWidth}px, calc(100vw - 16px))` } : undefined}
       onToggle={event => setOpen(event.newState === 'open')}>

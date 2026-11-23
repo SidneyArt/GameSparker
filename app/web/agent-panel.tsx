@@ -14,6 +14,8 @@ import { AgentCopy } from './agent-copy.tsx';
 import { AgentMessageRail } from './agent-message-rail.tsx';
 import { AgentMessageQueue } from './agent-message-queue.tsx';
 import { AgentMetrics } from './agent-metrics.tsx';
+import { groupAgentOutputs, resultFilename } from './agent-output-cards.ts';
+import type { GameOutput } from './agent-output-cards.ts';
 import { AgentModelMenu, englishLabel, selectedExternalModel } from './agent-model-menu.tsx';
 import { AgentGoalDialog, goalShortcut } from './agent-goal.tsx';
 import { AgentSelectionToken, AgentSlashMenu } from './agent-slash-menu.tsx';
@@ -1017,17 +1019,6 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
     }));
   }
 
-  function resultFilename(run: AgentRun, name: string, outputId?: string) {
-    if (!outputId) return name;
-    const index = run.outputs?.findIndex(item => item.id === outputId) ?? -1;
-    const duplicate = index > 0 && run.outputs!.slice(0, index).some(item => {
-      const previous = item.kind === 'image' ? item.image.filename : item.kind === 'game' ? item.game.filename
-        : item.kind === 'file' ? item.file.filename : item.model.filename;
-      return previous?.toLowerCase() === name.toLowerCase();
-    });
-    return duplicate ? name.replace(/(\.[^.]+)$/, '-' + outputId.slice(0, 8) + '$1') : name;
-  }
-
   async function saveImageCandidate(run: AgentRun, image: Candidate, generation: ImageGeneration | undefined, outputId?: string, replace = false) {
     const source = updateSource(run, versioned, image, generation);
     const base = replace && source ? { assetId: source.assetId, versionId: source.versionId } : undefined;
@@ -1141,20 +1132,28 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
     </ImageCandidateCard>;
   }
 
-  function renderGame(run: AgentRun, game: HtmlGame, outputId?: string) {
+  function renderGameActions(run: AgentRun, game: HtmlGame, outputId: string | undefined, primary: boolean) {
     const previewUrl = `/api${endpoint}/runs/${run.id}/html-game${outputQuery(outputId, { revision: game.sha256 })}`;
+    return <div className="row">
+      <button className={primary ? "primary" : undefined} onClick={() => onPreviewGame({ filename: game.filename, previewUrl })}><Icon name="play" />{uiText("试玩")}</button>
+      {game.saved ? <button onClick={() => onPreviewGame({ filename: game.filename, previewUrl: `/api${endpoint}/assets/${game.saved!.assetId}/versions/${game.saved!.versionId}/html-preview` })}>{uiText("查看已保存文件")}</button>
+        : writable && <>
+          <button disabled={busy} onClick={() => void saveGame(run, game, outputId)}>{uiText("保存到资源库")}</button>
+          {game.basedOn && <button disabled={busy} onClick={() => void saveGame(run, game, outputId, game.basedOn)}>{uiText("更新上次保存的游戏")}</button>}
+          {run.references.filter(ref => !ref.external && ref.version.mime === 'text/html' && ref.versionId !== game.basedOn?.versionId).map(ref =>
+            <button key={ref.versionId} disabled={busy} onClick={() => void saveGame(run, game, outputId, ref)}>{uiText("更新") + " "}{ref.version.filename}</button>)}
+        </>}
+    </div>;
+  }
+
+  function renderGame(run: AgentRun, game: HtmlGame, outputId?: string, earlierGames: GameOutput[] = []) {
     return <section className="agent-game-card" aria-label={uiText("HTML 游戏")}>
       <strong><Icon name="code" />{game.filename}</strong>
-      <div className="row">
-        <button className="primary" onClick={() => onPreviewGame({ filename: game.filename, previewUrl })}><Icon name="play" />{uiText("试玩")}</button>
-        {game.saved ? <button onClick={() => onPreviewGame({ filename: game.filename, previewUrl: `/api${endpoint}/assets/${game.saved!.assetId}/versions/${game.saved!.versionId}/html-preview` })}>{uiText("查看已保存文件")}</button>
-          : writable && <>
-            <button disabled={busy} onClick={() => void saveGame(run, game, outputId)}>{uiText("保存到资源库")}</button>
-            {game.basedOn && <button disabled={busy} onClick={() => void saveGame(run, game, outputId, game.basedOn)}>{uiText("更新上次保存的游戏")}</button>}
-            {run.references.filter(ref => !ref.external && ref.version.mime === 'text/html' && ref.versionId !== game.basedOn?.versionId).map(ref =>
-              <button key={ref.versionId} disabled={busy} onClick={() => void saveGame(run, game, outputId, ref)}>{uiText("更新") + " "}{ref.version.filename}</button>)}
-          </>}
-      </div>
+      {renderGameActions(run, game, outputId, true)}
+      {earlierGames.length > 0 && <details className="agent-game-history">
+        <summary>{uiText("本轮早期版本（{0}）", earlierGames.length)}</summary>
+        <ol reversed>{earlierGames.map(output => <li key={output.id}>{renderGameActions(run, output.game, output.id, false)}</li>)}</ol>
+      </details>}
     </section>;
   }
 
@@ -1211,11 +1210,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
     </section>;
   }
 
-  function renderOutput(run: AgentRun, output: AgentOutput) {
+  function renderOutput(run: AgentRun, output: AgentOutput, earlierGames?: GameOutput[]) {
     switch (output.kind) {
       case 'image': return renderImage(run, output.image, output.generation, output.id);
       case 'model': return renderModel(run, output.model, output.id);
-      case 'game': return renderGame(run, output.game, output.id);
+      case 'game': return renderGame(run, output.game, output.id, earlierGames);
       case 'file': return renderResource(run, output);
     }
   }
@@ -1330,7 +1329,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
               <a href={item.original.fileUrl} target="_blank" rel="noreferrer">{uiText('第 {0} 次原图', item.attempt)}</a><small>{uiText(item.error)}</small>
             </li>)}</ul>
           </details>}
-          {run.outputs?.map(output => <Fragment key={output.id}>{renderOutput(run, output)}</Fragment>)}
+          {groupAgentOutputs(run.outputs).map(({ output, earlierGames }) => <Fragment key={output.id}>{renderOutput(run, output, earlierGames)}</Fragment>)}
           {run.htmlGame && renderGame(run, run.htmlGame)}
           {run.blenderModel && renderModel(run, run.blenderModel)}
           {run.candidate && renderImage(run, run.candidate, run.imageGeneration ?? undefined)}

@@ -9,6 +9,7 @@ import { flushSync } from 'react-dom';
 import type { BrowserPageCommand, BrowserSurface } from '../shared/browser-control.ts';
 import { describeError } from './api.ts';
 import type { BrowserWork } from './agent-browser.ts';
+import { BrowserLanPreview } from './browser-lan-preview.tsx';
 import { BrowserViewportMenu, saveCustomViewport } from './browser-viewport-menu.tsx';
 import { deviceFrameLayout, deviceOrientation, resolvePreviewDevice, rotatedViewport, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
 import { desktop } from './desktop.ts';
@@ -455,12 +456,11 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
         <button type="submit" className="plain-icon" aria-label={uiText("访问网址")} title={uiText("访问网址")} disabled={!input.trim()}><Icon name="arrow" /></button>
       </form>
       <div className="html-browser-tools" role="group" aria-label={uiText("网页工具")}>
-        {tab.agent && <span className="browser-agent-status" data-active={Boolean(work)} title={work ? uiText("Agent 正在操作此页") : uiText("此页可由你和 Agent 共同使用")}>
-          <Icon name="semantic" /><span>Agent</span></span>}
         <BrowserViewportMenu current={preset} onChange={selectViewport} showDeviceFrame={showDeviceFrame} onDeviceFrameChange={onDeviceFrameChange}
           supportsCameraPreview={supportsDisplayCutout || Boolean(deviceFrame?.bezelCamera)}
           showDisplayCutout={showDisplayCutout} onDisplayCutoutChange={onDisplayCutoutChange}
           supportsFoldCrease={supportsFoldCrease} showFoldCrease={showFoldCrease} onFoldCreaseChange={onFoldCreaseChange} />
+        {html && canUsePage && bridge?.shareLan && <BrowserLanPreview key={html.previewUrl} id={id} previewUrl={html.previewUrl} />}
         {bridge && <>
           <button type="button" className="plain-icon" aria-label={uiText("开发者工具")} title={uiText("开发者工具")} disabled={!canUsePage} onClick={() => action('devtools')}><Icon name="wrench" /></button>
           <button type="button" className="plain-icon" aria-label={uiText("选择网页元素")} title={uiText("选择网页元素并批注")} disabled={!canUsePage}

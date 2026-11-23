@@ -1,6 +1,12 @@
 // Messages emitted by the project service and desktop bridge, including older clients.
 export const englishMessages: Readonly<Record<string, string>> = {
   // Workspace and connection status
+  '请点击手机预览按钮。': 'Click the phone preview button.',
+  '请先打开可试玩的 HTML 文件。': 'Open a playable HTML file first.',
+  '未找到可用的局域网网卡，请检查电脑的网络连接。': 'No local network adapter is available. Check the computer’s network connection.',
+  '预览页已切换，请重新打开手机预览。': 'The preview changed. Open phone preview again.',
+  '无法载入此 HTML 预览。': 'Could not load this HTML preview.',
+  '无法在所选网卡启动手机预览。': 'Could not start phone preview on the selected network adapter.',
   '此主机已停用该 Agent。': 'This host has disabled this agent.',
   '此主机已停用该智能体。': 'This host has disabled this agent.',
   '语言模型未就绪': 'Language model not ready',
