@@ -1,4 +1,4 @@
-import type { AgentNotificationTarget, AgentPermissionMode, Capabilities, LibraryEntryChange, ProjectHost, ProjectLocation, Reference, Runner } from '../shared/contracts.ts';
+import type { AgentNotificationTarget, AgentPermissionMode, AgentSkill, Capabilities, LibraryEntryChange, ProjectHost, ProjectLocation, Reference, Runner } from '../shared/contracts.ts';
 import type { BrowserAnswer, BrowserCommand, BrowserDocument, BrowserSize, BrowserSurface, BrowserTarget } from '../shared/browser-control.ts';
 import type { Language } from './language.ts';
 export type { BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
@@ -116,6 +116,7 @@ declare global {
     gameSparkerDesktop?: {
       agent?: {
         capabilities(): Promise<Capabilities>;
+        skills?(projectId: string): Promise<AgentSkill[]>;
         blenderInputs?(projectId: string, path?: string, offset?: number): Promise<{ entries: { name: string; directory: boolean }[]; nextOffset?: number }>;
         settings(verb: string, path: string, body?: unknown): Promise<unknown>;
         prepare(projectId: string, runId: string, selection: DesktopAgentSelection): Promise<string>;

@@ -1,4 +1,5 @@
 import { uiText } from './language.ts';
+import type { RefObject } from 'react';
 import { acpRunners, isBuiltinRunner, runnerNames } from '../shared/contracts.ts';
 import type { AcpRunner, BuiltinModelChoice, Capabilities, Capability, Runner } from '../shared/contracts.ts';
 import type { AgentSelection } from './agent-panel.tsx';
@@ -35,12 +36,13 @@ function externalModels(runner: Exclude<Provider, 'pi'>, capability: Capability,
   return selected ? [selected] : [];
 }
 
-export function AgentModelMenu({ caps, models, selected, disabled, trial, onPick }: {
+export function AgentModelMenu({ caps, models, selected, disabled, trial, triggerRef, onPick }: {
   caps?: Capabilities;
   models: BuiltinModelChoice[];
   selected: AgentSelection;
   disabled: boolean;
   trial?: boolean;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
   onPick(runner: Runner, model: Partial<AgentSelection>): void;
 }) {
   const activeProvider = isBuiltinRunner(selected.runner) ? 'pi' : selected.runner;
@@ -70,7 +72,7 @@ export function AgentModelMenu({ caps, models, selected, disabled, trial, onPick
     return [{ ...group, items, detail }];
   });
 
-  return <ComposerMenu label={uiText("模型")} icon="chip" logo={groups.find(group => group.provider === activeProvider)?.logo} emphasis
+  return <ComposerMenu label={uiText("模型")} icon="chip" logo={groups.find(group => group.provider === activeProvider)?.logo} emphasis triggerRef={triggerRef}
     value={modelKey(activeProvider, modelId)} groups={groups} disabled={disabled || !groups.length} onPick={value => {
       const choice = groups.flatMap(group => group.items).find(item => item.value === value && !item.disabled);
       if (choice) onPick(choice.runner, choice.selection);

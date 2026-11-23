@@ -15,7 +15,7 @@ import staticFiles from '@fastify/static';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { protect, requireProject } from './access.ts';
-import { AgentWorker, createConversation, editLatestRun, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
+import { AgentWorker, createConversation, editLatestRun, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation, updateConversationGoal } from './agent.ts';
 import { selectOutput } from './agent-outputs.ts';
 import { agentAttachmentsSchema, readRunAttachment } from './agent-attachments.ts';
 import { browserReply } from './agent-browser.ts';
@@ -49,7 +49,7 @@ import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { agentPermissionModes, blenderFileFormats, builtinPluginIds, exampleProjectName, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
+import { agentPermissionModes, blenderFileFormats, builtinPluginIds, conversationGoalLimit, exampleProjectName, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
 import type { AgentProgress, AgentRun, Capabilities, Capability, Project, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 import { whiteboardMime } from '../shared/whiteboard.ts';
@@ -179,7 +179,7 @@ function checkCapabilities() {
     };
     return {
       builtinModels: builtin.builtinModels.map(({ revision, ...choice }) => choice),
-      pi: status('pi'), 'pi-local': status('pi-local'), codex: provider('codex', codex), vision, godot, localImage, acp,
+      pi: status('pi'), 'pi-local': status('pi-local'), codex: { ...provider('codex', codex), skills: !config.trial && config.codexChat }, vision, godot, localImage, acp,
       blender: { available: blender.available, detail: blender.available ? 'Blender 可以执行后台建模。' : blender.detail },
       codexImage: { available: config.codexImage && codex.available,
         detail: config.codexImage ? (codex.available ? 'Codex 已连接，提交后运行图像工具' : 'Codex 尚未连接') : 'Codex Image 已关闭' },
@@ -225,6 +225,14 @@ app.get('/api/projects/:projectId/capabilities', async (request, reply) => {
   const capabilities = await hostCapabilities(destination);
   return { ...capabilities, agentPermissions: !config.localOnly && request.login === config.owner &&
     (!destination || capabilities.agentPermissions) };
+});
+
+app.get('/api/projects/:projectId/agent-skills', async (request, reply) => {
+  settingsOwner(request);
+  const selected = await project(request, 'owner');
+  if (projectRunsOnDesktop(selected)) throw desktopAgentUnavailable();
+  reply.header('Cache-Control', 'private, no-store');
+  return agents.listSkills(selected);
 });
 
 app.get('/api/hosts/:hostId/capabilities', async (request, reply) => {
@@ -705,17 +713,25 @@ app.get(conversations, async request => listConversations(db, (await project(req
 app.post(conversations, async request => {
   const { id } = await project(request, 'owner');
   const input = z.object({ runner, builtinModel: builtinModel.optional(), builtinLevel, codexModel: codexModel.optional(),
-    codexPreferences: codexPreferences.optional(), acpModel, acpEffort, permissionMode }).parse(request.body);
+    codexPreferences: codexPreferences.optional(), acpModel, acpEffort, permissionMode, planMode: z.boolean().optional() }).parse(request.body);
   if (input.permissionMode && input.permissionMode !== 'default') settingsOwner(request);
   return createConversation(db, id, request.login, input.runner, input.codexModel, input.codexPreferences, input.builtinModel, input.builtinLevel,
-    input.acpModel, input.acpEffort, input.permissionMode);
+    input.acpModel, input.acpEffort, input.permissionMode, input.planMode);
 });
 app.patch(conversations + '/:conversationId', async request => {
   const { id } = await project(request, 'owner');
   const patch = z.object({ runner: runner.optional(), builtinModel: builtinModel.optional(), builtinLevel, codexModel: codexModel.optional(), codexPreferences: codexPreferences.optional(),
-    acpModel, acpEffort, permissionMode, draft: z.string().max(8000).optional(), archived: z.boolean().optional() }).parse(request.body);
+    acpModel, acpEffort, permissionMode, planMode: z.boolean().optional(), draft: z.string().max(8000).optional(), archived: z.boolean().optional() }).parse(request.body);
   if (patch.permissionMode && patch.permissionMode !== 'default') settingsOwner(request);
   return updateConversation(db, id, request.login, idParam(request, 'conversationId'), patch);
+});
+app.patch(conversations + '/:conversationId/goal', async request => {
+  const { id } = await project(request, 'owner');
+  const change = z.union([
+    z.object({ action: z.literal('set'), objective: text(conversationGoalLimit).refine(value => !value.includes('\u0000')) }),
+    z.object({ action: z.enum(['pause', 'resume', 'clear']) }),
+  ]).parse(request.body);
+  return updateConversationGoal(db, id, request.login, idParam(request, 'conversationId'), change);
 });
 app.get(conversations + '/:conversationId/runs', async request => listRuns(db, (await project(request)).id, request.login, idParam(request, 'conversationId')));
 app.post(conversations + '/:conversationId/fork', async (request, reply) => {
@@ -744,13 +760,14 @@ async function submitAgentRun(request: FastifyRequest, selected: Project,
 }
 // A JSON string can use six bytes per UTF-16 code unit when escaped.
 const agentRunBodyLimit = Math.ceil(maxAgentAttachmentBytes / 3) * 4 + maxAgentReferences * maxAgentAttachmentAnnotationChars * 6 + 512 * 1024;
+const agentSkillId = z.string().regex(/^[a-f0-9]{64}$/);
 app.post(conversations + '/:conversationId/runs', { bodyLimit: agentRunBodyLimit }, async (request, reply) => {
   const selected = await project(request, 'owner');
   const candidateReference = z.object({ runId: identifier, outputId: identifier.optional(),
     annotations: z.array(z.object({ text: text(1000), region: regionSchema })).min(1).max(12) });
   const input = z.object({
     id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional(),
-    plugin: z.enum(builtinPluginIds).optional(),
+    plugin: z.enum(builtinPluginIds).optional(), skillId: agentSkillId.optional(),
     candidateReference: candidateReference.optional(), markdownSelection: markdownSelection.optional(), attachments: agentAttachmentsSchema.optional(),
     conversationQuotes: conversationQuotes.optional(), browserKey: identifier.optional(), desktopKey: identifier.optional(),
   }).parse(request.body);
@@ -758,16 +775,16 @@ app.post(conversations + '/:conversationId/runs', { bodyLimit: agentRunBodyLimit
   if (input.imageTask) input.browserKey = undefined;
   return reply.code(202).send(await submitAgentRun(request, selected, input, remote =>
     enqueueRun(db, selected.id, request.login, conversationId, input.id, input.prompt, input.references, input.imageTask,
-      config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes, remote, input.plugin)));
+      config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes, remote, input.plugin, input.skillId)));
 });
 app.post(conversations + '/:conversationId/runs/:runId/edit', async (request, reply) => {
   const selected = await project(request, 'owner');
   const input = z.object({ id: identifier, prompt: text(8000), browserKey: identifier.optional(), desktopKey: identifier.optional(),
-    plugin: z.enum(builtinPluginIds).nullable().optional() }).parse(request.body);
+    plugin: z.enum(builtinPluginIds).nullable().optional(), skillId: agentSkillId.nullable().optional() }).parse(request.body);
   const conversationId = idParam(request, 'conversationId').toLowerCase();
   return reply.code(202).send(await submitAgentRun(request, selected, input, remote =>
     editLatestRun(db, selected.id, request.login, conversationId, idParam(request, 'runId').toLowerCase(),
-      input.id.toLowerCase(), input.prompt, config, agentSettings, remote, input.plugin)));
+      input.id.toLowerCase(), input.prompt, config, agentSettings, remote, input.plugin, input.skillId)));
 });
 const desktopRunPath = '/api/projects/:projectId/desktop-agent/:runId';
 app.get(desktopRunPath, async (request, reply) => {

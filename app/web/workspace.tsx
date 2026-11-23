@@ -1321,6 +1321,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         conversation={agent.conversations.find(item => item.id === session.conversationId)}
         notificationRun={notificationRun?.conversationId === session.conversationId ? notificationRun : undefined}
         createConversation={selection => agent.create(selection, session.id)}
+        openConversation={selection => agent.create(selection)}
         remember={item => agent.remember(item, session.id)}
         onFork={item => { agent.remember(item); agent.openTab(item.id); }}
         refreshConversations={agent.refresh}

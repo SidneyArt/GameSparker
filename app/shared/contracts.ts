@@ -13,6 +13,7 @@ export const runnerNames: Record<Runner, string> = {
 
 export const isAcpRunner = (runner: Runner): runner is AcpRunner => (acpRunners as readonly Runner[]).includes(runner);
 export const isBuiltinRunner = (runner: Runner): runner is BuiltinRunner => runner === 'pi' || runner === 'pi-local';
+export const supportsPlanMode = (runner: Runner) => runner === 'codex' || isBuiltinRunner(runner);
 export const reasoningLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ReasoningLevel = typeof reasoningLevels[number];
 
@@ -36,6 +37,10 @@ export interface AgentConnection extends Omit<AgentConnectionInput, 'key'> { has
 export type AgentConnections = Partial<Record<BuiltinRunner, AgentConnection>>;
 
 export interface CodexPreferences { effort: string | null; serviceTier: string | null }
+export interface AgentSkill { id: string; name: string; description: string; command?: string }
+export const conversationGoalLimit = 2000;
+export interface ConversationGoal { objective: string; status: 'active' | 'paused' }
+export type GoalChange = { action: 'set'; objective: string } | { action: 'pause' | 'resume' | 'clear' };
 export interface AgentModel {
   id: string;
   name: string;
@@ -108,7 +113,7 @@ export interface Capabilities {
   acp?: Partial<Record<AcpRunner, AcpCapability>>;
   pi: Capability;
   'pi-local': Capability;
-  codex: Capability;
+  codex: Capability & { skills?: boolean };
   codexImage: Capability;
   localImage: Capability;
   vision: Capability;
@@ -292,6 +297,8 @@ export interface Conversation {
   acpModel?: string | null;
   acpEffort?: string | null;
   permissionMode?: AgentPermissionMode;
+  planMode?: boolean;
+  goal?: ConversationGoal | null;
   draft: string;
   archived: boolean;
   updatedAt: string;
@@ -416,6 +423,8 @@ export interface AgentRun {
   builtinModel?: string | null;
   builtinLevel?: ReasoningLevel | null;
   permissionMode?: AgentPermissionMode;
+  planMode?: boolean;
+  skillId?: string | null;
   approvals?: AgentApproval[];
   status: JobStatus;
   prompt: string;

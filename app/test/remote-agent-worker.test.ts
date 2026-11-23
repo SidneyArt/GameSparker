@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import type { BuiltinCatalog } from '../shared/builtin-models.ts';
 import type { MediaCatalog, MediaJob } from '../shared/media-services.ts';
 import type { RemoteAgentDescription } from '../server/agent-host.ts';
+import type { AgentSkill } from '../shared/contracts.ts';
 
 type Frame = { id?: string | number; requestId?: string | number; event?: string; value?: unknown; result?: unknown;
   error?: { status: number; message: string }; call?: string; callId?: string; name?: string };
@@ -24,6 +25,7 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   await writeFile(join(codexDirectory, 'app-server'), `
     const { createInterface } = require('node:readline');
     const { writeFileSync } = require('node:fs');
+    const { join } = require('node:path');
     const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
     function finish(delta) {
       const turnId = 'fixture-turn';
@@ -38,18 +40,31 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
       let result = {};
       if (method === 'account/read') result = { account: { type: 'chatgpt' } };
       if (method === 'model/list') result = { data: [{ id: 'fixture-codex', isDefault: true }] };
+      if (method === 'skills/list') result = { data: [{ skills: [
+        { name: 'sprite-review', description: 'Review sprites', path: join(params.cwds[0], 'sprite-review', 'SKILL.md'),
+          enabled: true, interface: { displayName: 'Sprite review' } },
+        { name: 'disabled', description: 'Disabled', path: join(params.cwds[0], 'disabled', 'SKILL.md'), enabled: false },
+        { name: 'plugin-skill', description: 'Managed by a plugin', path: join(params.cwds[0], 'plugin-skill', 'SKILL.md'), enabled: true, pluginId: 'fixture' },
+      ] }] };
       if (method === 'thread/start') {
         writeFileSync('thread.json', JSON.stringify(params));
         result = { thread: { id: 'fixture-thread' }, approvalsReviewer: params.approvalsReviewer,
           sandbox: { type: params.sandbox === 'workspace-write' ? 'workspaceWrite' : 'readOnly' } };
       }
-      if (method === 'turn/start') result = { turn: { id: 'fixture-turn' } };
+      if (method === 'turn/start') {
+        writeFileSync('turn.json', JSON.stringify(params));
+        result = { turn: { id: 'fixture-turn' } };
+      }
       send({ id, result });
       if (method === 'turn/start' && params.approvalPolicy === 'on-request') {
         send({ id: 'approve', method: 'item/commandExecution/requestApproval', params: {
           threadId: 'fixture-thread', turnId: 'fixture-turn', itemId: 'read', command: 'pwd', cwd: params.cwd, availableDecisions: ['accept', 'decline'],
         } });
       } else if (method === 'turn/start') {
+        if (params.collaborationMode?.mode === 'plan') {
+          send({ method: 'item/completed', params: { threadId: 'fixture-thread', turnId: 'fixture-turn',
+            item: { id: 'fixture-plan', type: 'plan', text: '## Verify references' } } });
+        }
         if (params.input[0].text === '生成三张候选图') {
           for (const index of [1, 2, 2, 3]) {
             send({ method: 'item/completed', params: { threadId: 'fixture-thread', turnId: 'fixture-turn', item: {
@@ -210,6 +225,24 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   assert(frames.some(frame => frame.requestId === 'codex-approval' && frame.event === 'text' && frame.value === 'accept'));
   assert.deepEqual(frames.find(frame => frame.requestId === 'codex-approval' && frame.call === 'approval')?.value,
     { title: '运行命令', detail: 'pwd', cwd: projectDirectory });
+
+  const skills = await ask<AgentSkill[]>('codex-skills', 'skills', { projectDirectory });
+  assert.equal(skills.length, 1);
+  assert.deepEqual(skills[0], { id: skills[0].id, name: 'Sprite review', command: 'sprite-review', description: 'Review sprites' });
+  await ask('codex-plan', 'turn', { ...turn, runner: 'codex', requestedModel: 'fixture-codex',
+    planMode: true, skillId: skills[0].id, projectDirectory });
+  const planThread = JSON.parse(await readFile(join(codexDirectory, 'thread.json'), 'utf8'));
+  assert.equal(planThread.cwd, projectDirectory);
+  assert.equal(planThread.sandbox, 'read-only');
+  assert.equal(planThread.approvalPolicy, 'never');
+  assert.equal(planThread.config['features.image_generation'], false);
+  const planTurn = JSON.parse(await readFile(join(codexDirectory, 'turn.json'), 'utf8'));
+  assert.equal(planTurn.collaborationMode.mode, 'plan');
+  assert.equal(planTurn.collaborationMode.settings.developer_instructions, turn.instructions);
+  assert.deepEqual(planTurn.input[1], { type: 'skill', name: 'sprite-review', path: join(projectDirectory, 'sprite-review', 'SKILL.md') });
+  assert(frames.some(frame => frame.requestId === 'codex-plan' && frame.event === 'text' && String(frame.value).includes('Verify references')));
+  await assert.rejects(ask('unknown-skill', 'turn', { ...turn, runner: 'codex', requestedModel: 'fixture-codex',
+    planMode: true, skillId: '0'.repeat(64), projectDirectory }), /所选技能已停用或移除/);
 
   const dshPath = '/acp/deepseek-harness';
   const checkDsh = (id: string) => ask<{ available: boolean; detail: string }>(id, 'settings', {

@@ -1,6 +1,6 @@
 import { getLanguage, uiText } from './language.ts';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
 import type { AgentRun, CodexWeeklyQuota } from '../shared/contracts.ts';
 import { api } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
@@ -41,9 +41,12 @@ function summarize(runs: AgentRun[]) {
     rate: timedMs > 0 ? decimal.format(timedTokens * 1000 / timedMs) + ' tok/s' : '— tok/s' };
 }
 
-function StatPopover({ title, summary, children }: { title: string; summary: ReactNode; children: ReactNode | ((open: boolean) => ReactNode) }) {
+function StatPopover({ title, summary, triggerRef, children }: {
+  title: string; summary: ReactNode; triggerRef?: RefObject<HTMLButtonElement | null>; children: ReactNode | ((open: boolean) => ReactNode);
+}) {
   const id = useId();
-  const button = useRef<HTMLButtonElement>(null);
+  const ownTrigger = useRef<HTMLButtonElement>(null);
+  const button = triggerRef ?? ownTrigger;
   const panel = useRef<HTMLDivElement>(null);
   const pinned = useRef(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -108,7 +111,9 @@ function WeeklyQuota({ open, path }: { open: boolean; path: string }) {
   </section>;
 }
 
-export function AgentMetrics({ runs, codexRevision, codexUsagePath }: { runs: AgentRun[]; codexRevision?: number; codexUsagePath: string }) {
+export function AgentMetrics({ runs, codexRevision, codexUsagePath, contextTrigger }: {
+  runs: AgentRun[]; codexRevision?: number; codexUsagePath: string; contextTrigger?: RefObject<HTMLButtonElement | null>;
+}) {
   const s = useMemo(() => summarize(runs), [runs]);
   const { context } = s;
   const percent = context ? Math.min(100, Math.max(0, Math.round(context.used / context.limit * 100))) : undefined;
@@ -133,7 +138,7 @@ export function AgentMetrics({ runs, codexRevision, codexUsagePath }: { runs: Ag
         <dt>{uiText("输出")}</dt><dd>{s.hasTokens ? number.format(s.output) + ' tok' : '—'}</dd>
       </dl>
     </StatPopover>
-    <StatPopover title={uiText("上下文占用")} summary={<><span className="agent-context-ring" aria-hidden="true"
+    <StatPopover title={uiText("上下文占用")} triggerRef={contextTrigger} summary={<><span className="agent-context-ring" aria-hidden="true"
       style={{ '--context-used': `${percent ?? 0}%` } as CSSProperties} /><span>{percent === undefined ? uiText("上下文 —") : percent + '%'}</span></>}>
       {open => <>
         <header><strong>{uiText("上下文占用")}{percent !== undefined && ` ${percent}%`}</strong>

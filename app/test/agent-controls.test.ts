@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import pg from 'pg';
+import { createConversation, editLatestRun, enqueueRun, forkConversation, listConversations,
+  updateConversation, updateConversationGoal } from '../server/agent.ts';
+import type { RemoteRunProfile } from '../server/agent-host.ts';
+import { AgentSettings } from '../server/agent-settings.ts';
+import { readConfig } from '../server/config.ts';
+import { openDatabase } from '../server/database.ts';
+
+const database = process.env.GAMESPARKER_TEST_DATABASE_URL;
+test('goals belong to one conversation and Plan and skill selections survive a turn and its edit',
+  { skip: !database && 'Set GAMESPARKER_TEST_DATABASE_URL to a dedicated test database' }, async () => {
+    const schema = 'agent_controls_' + randomUUID().replaceAll('-', '');
+    const admin = new pg.Pool({ connectionString: database });
+    const url = new URL(database!);
+    url.searchParams.set('options', '-csearch_path=' + schema);
+    const owner = 'controls-owner';
+    const config = readConfig({ DATABASE_URL: url.href, GAMESPARKER_OWNER: owner });
+    const settings = new AgentSettings(config);
+    const projectId = randomUUID();
+    const remote: RemoteRunProfile = { destination: 'fixture', description: {
+      pi: null, 'pi-local': null, codex: { available: true, skills: true }, agentPermissions: true,
+    } };
+    let db: pg.Pool | undefined;
+    try {
+      await admin.query('CREATE SCHEMA ' + schema);
+      const pool = db = await openDatabase(url.href);
+      await pool.query("INSERT INTO projects(id,name,created_by,quota_bytes) VALUES($1,'Temporary',$2,1048576)", [projectId, owner]);
+      await pool.query("INSERT INTO project_members(project_id,login,role) VALUES($1,$2,'owner')", [projectId, owner]);
+      const { id } = await createConversation(pool, projectId, owner, 'codex');
+      const other = await createConversation(pool, projectId, owner, 'codex');
+      const goal = 'Build a sprite set with three checked sizes';
+      const set = await updateConversationGoal(pool, projectId, owner, id, { action: 'set', objective: goal });
+      assert.deepEqual(set.goal, { objective: goal, status: 'active' });
+      const paused = await updateConversationGoal(pool, projectId, owner, id, { action: 'pause' });
+      assert.deepEqual(paused.goal, { objective: goal, status: 'paused' });
+      assert.equal((await listConversations(pool, projectId, owner)).find(item => item.id === other.id)?.goal, null);
+      await assert.rejects(updateConversationGoal(pool, projectId, 'other-user', id, { action: 'resume' }), { statusCode: 404 });
+      await assert.rejects(updateConversationGoal(pool, projectId, owner, other.id, { action: 'resume' }), { statusCode: 409 });
+      assert.equal((await updateConversationGoal(pool, projectId, owner, id, { action: 'resume' })).goal?.status, 'active');
+      const plan = await updateConversation(pool, projectId, owner, id, { planMode: true, permissionMode: 'full-access' });
+      assert.equal(plan.planMode, true);
+      assert.equal(plan.goal?.objective, goal);
+
+      const skillId = 'a'.repeat(64);
+      const runId = randomUUID();
+      const enqueue = (skill?: string) => enqueueRun(pool, projectId, owner, id, runId, 'Inspect the asset library', [], undefined,
+        config, settings, undefined, undefined, [], [], remote, undefined, skill);
+      const run = await enqueue(skillId);
+      assert.equal(run.planMode, true);
+      assert.equal(run.permissionMode, 'default');
+      assert.equal(run.skillId, skillId);
+      assert.equal((await enqueue(skillId)).id, run.id);
+      await assert.rejects(enqueue('b'.repeat(64)), { statusCode: 409 });
+      await pool.query("UPDATE agent_runs SET state='succeeded',answer='Plan steps' WHERE id=$1", [runId]);
+      const fork = await forkConversation(pool, projectId, owner, id, runId, randomUUID());
+      assert.equal(fork.goal, null);
+      const normal = await updateConversation(pool, projectId, owner, id, { planMode: false });
+      assert.equal(normal.planMode, false);
+      const edit = await editLatestRun(pool, projectId, owner, id, runId, randomUUID(), 'Inspect two folders',
+        config, settings, remote, undefined, null);
+      assert.equal(edit.planMode, true);
+      assert.equal(edit.skillId, null);
+      assert.equal((await updateConversationGoal(pool, projectId, owner, id, { action: 'clear' })).goal, null);
+      await updateConversation(pool, projectId, owner, id, { archived: true });
+      await assert.rejects(updateConversationGoal(pool, projectId, owner, id, { action: 'set', objective: goal }), { statusCode: 409 });
+    } finally {
+      await db?.end();
+      await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE');
+      await admin.end();
+    }
+  });

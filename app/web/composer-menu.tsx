@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import { Icon } from './workspace-chrome.tsx';
 import type { IconName } from './workspace-chrome.tsx';
 import { stepOption, useWheelSelect } from './wheel-select.ts';
@@ -31,6 +31,7 @@ interface Props {
   disabled?: boolean;
   compact?: boolean;
   emphasis?: boolean;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
   onPick(value: string): void;
 }
 
@@ -48,9 +49,10 @@ export function positionComposerMenu(popup: HTMLElement, anchor: DOMRect, prefer
   popup.style.setProperty('--menu-height', `${Math.max(0, upward ? above : below)}px`);
 }
 
-export function ComposerMenu({ label, icon, logo, items = [], groups, value, disabled, compact, emphasis, onPick }: Props) {
+export function ComposerMenu({ label, icon, logo, items = [], groups, value, disabled, compact, emphasis, triggerRef, onPick }: Props) {
   const popupId = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
+  const ownTrigger = useRef<HTMLButtonElement>(null);
+  const trigger = triggerRef ?? ownTrigger;
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const rows = groups ? groups.flatMap(group => group.items) : items;

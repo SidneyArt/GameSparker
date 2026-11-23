@@ -54,7 +54,7 @@ export function PluginManagement({ project, hosts, onHostChanged, updateProject 
       <Icon name="arrow" />{uiText('返回插件列表')}
     </button>
     <header className="plugin-detail-heading">
-      <span className="plugin-mark"><Icon name={active.icon} /></span>
+      <span className="plugin-mark"><img className="icon" alt="" src={active.logo} /></span>
       <div className="plugin-detail-copy">
         <div className="plugin-detail-name"><h3 id={detailTitle}>{active.name}</h3><span className="plugin-source">{uiText('内置')}</span></div>
         <p>{uiText(active.description)}</p>
@@ -99,7 +99,7 @@ export function PluginManagement({ project, hosts, onHostChanged, updateProject 
       {visible.length ? <div className="plugin-grid">
         {visible.map(plugin => <button key={plugin.id} type="button" className="plugin-card" onClick={() => setSelected(plugin.id)}>
           <span className="plugin-card-heading">
-            <span className="plugin-mark"><Icon name={plugin.icon} /></span>
+            <span className="plugin-mark"><img className="icon" alt="" src={plugin.logo} /></span>
             <strong>{plugin.name}</strong>
             <Icon name="down" className="plugin-card-chevron" />
           </span>
