@@ -1,7 +1,7 @@
 .markdown-preview {
   container: markdown-document / inline-size;
   display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0;
-  --md-text-size: clamp(14px, 1.8cqi, 15px);
+  --md-text-size: clamp(var(--content-font-size), 1.8cqi, calc(var(--content-font-size) + 1px));
   --md-page-padding: clamp(14px, 4cqi, 44px);
   --md-measure: 760px;
   --md-leading: 1.7;
@@ -16,14 +16,14 @@
 }
 .workspace .markdown-modes button {
   display: inline-flex; align-items: center; gap: 4px; min-height: var(--toolbar-icon-size); padding: 2px 6px;
-  border-radius: 5px; color: var(--muted); font-size: 12px; white-space: nowrap;
+  border-radius: 5px; color: var(--muted); font-size: calc(var(--content-font-size) - 2px); white-space: nowrap;
 }
 .workspace .markdown-modes button:hover:not(:disabled) { color: var(--text); }
 .workspace .markdown-modes button[aria-pressed='true'] { color: var(--text); background: var(--action-selected); font-weight: 600; }
 .markdown-modes .icon, .markdown-actions .icon { width: 14px; height: 14px; }
 .markdown-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap); margin-inline-start: auto; }
 .markdown-actions:empty { display: none; }
-.markdown-actions button { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.markdown-actions button { display: inline-flex; align-items: center; gap: 5px; font-size: calc(var(--content-font-size) - 2px); }
 .md-document {
   position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
   flex: 1; min-height: 0; min-width: 0; background: var(--base);
@@ -82,7 +82,7 @@
 .md-editor .cm-selectionBackground, .md-editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
   background: color-mix(in srgb, var(--selection-accent) 32%, transparent);
 }
-.md-editor[data-mode='source'] .cm-scroller { font-family: Consolas, monospace; font-size: 13px; }
+.md-editor[data-mode='source'] .cm-scroller { font-family: Consolas, monospace; font-size: calc(var(--content-font-size) - 1px); }
 .md-editor[data-mode='source'] .cm-gutters { border: 0; border-inline-end: 1px solid var(--line); background: var(--panel); color: var(--muted); }
 .md-editor[data-mode='source'] .cm-lineNumbers .cm-gutterElement { padding-inline: 9px; font-variant-numeric: tabular-nums; }
 .md-editor[data-mode='source'] .cm-activeLineGutter { background: var(--active); color: var(--blue); }
@@ -103,10 +103,10 @@
 .md-outline {
   display: flex; flex: 1; flex-direction: column; gap: 8px; min-width: 0; min-height: 0;
   padding: 10px var(--inspector-inset, 14px) 14px; background: var(--panel);
-  font-size: 13px;
+  font-size: calc(var(--content-font-size) - 1px);
 }
 .md-outline header { display: flex; flex: none; align-items: center; gap: 3px; }
-.md-outline header strong { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; font-size: 12px; font-weight: 650; }
+.md-outline header strong { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; font-size: calc(var(--content-font-size) - 2px); font-weight: 650; }
 .md-outline header strong .icon { width: 14px; height: 14px; color: var(--muted); }
 .workspace .md-outline .plain-icon { min-width: 25px; width: 25px; min-height: 26px; height: 26px; color: var(--muted); }
 .workspace .md-outline .plain-icon[aria-pressed='true'] { color: var(--blue); }
@@ -120,7 +120,7 @@
   border: 1px solid var(--line); border-radius: 7px; background: var(--base); color: var(--muted);
 }
 .md-outline-search > .icon { width: 14px; height: 14px; }
-.workspace .md-outline-search input[type='search'] { flex: 1; width: 0; border: 0; background: transparent; padding: 0; color: var(--text); font-size: 12px; }
+.workspace .md-outline-search input[type='search'] { flex: 1; width: 0; border: 0; background: transparent; padding: 0; color: var(--text); font-size: calc(var(--content-font-size) - 2px); }
 .md-outline-search input[type='search']::placeholder { color: var(--muted); }
 .md-outline-search:focus-within { border-color: var(--selection-accent); }
 .workspace .md-outline-search input[type='search']:focus { outline: none; }

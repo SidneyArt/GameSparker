@@ -23,6 +23,7 @@ import { desktop } from './desktop.ts';
 import { setLanguage, useLanguage, uiText } from './language.ts';
 import type { Theme, ThemePreference } from './desktop.ts';
 import { installWheelControls } from './wheel-select.ts';
+import { applyFontPreferences, readFontPreferences } from './font-preferences.ts';
 import './styles.css';
 import './workspace.css';
 import './light-theme.css';
@@ -48,6 +49,8 @@ function App() {
   const [systemTheme, setSystemTheme] = useState<Theme>(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   const [followupMode, setFollowupMode] = useState<AgentFollowupMode>(() =>
     localStorage.getItem('gamesparker-agent-followup') === 'queue' ? 'queue' : 'steer');
+  const [fonts, setFonts] = useState(readFontPreferences);
+  useLayoutEffect(() => applyFontPreferences(fonts), [fonts]);
   useEffect(() => { localStorage.setItem('gamesparker-agent-followup', followupMode); }, [followupMode]);
   const theme = themePreference === 'system' ? systemTheme : themePreference;
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
@@ -266,6 +269,7 @@ function App() {
   const appSettings = () => setHostManagerPage({ initialSection: 'appearance', initialPage: {
     hostId: currentHostId ?? 'service', section: 'overview' } });
   const hostManager = hostManagerPage && <HostManagementDialog hosts={hosts} canManage={Boolean(manageHosts)} language={language} onLanguage={setLanguage}
+    fonts={fonts} onFonts={setFonts}
     followupMode={followupMode} onFollowupMode={setFollowupMode}
     theme={themePreference} onTheme={setThemePreference} initialSection={hostManagerPage.initialSection}
     checks={{ ...hostChecks, ...checks }} check={async host => {

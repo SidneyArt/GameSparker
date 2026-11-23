@@ -93,8 +93,8 @@
 }
 .settings-screen[open] {
   --settings-sidebar-width: clamp(180px, 21vw, 264px);
-  --settings-font-size: 16px;
-  --settings-font-small: 14px;
+  --settings-font-size: calc(var(--content-font-size) + 2px);
+  --settings-font-small: var(--content-font-size);
   display: grid; grid-template-columns: var(--settings-sidebar-width) minmax(0, 1fr);
   grid-template-rows: var(--topbar-height) minmax(0, 1fr);
   font-size: var(--settings-font-size); line-height: 1.4;
@@ -137,6 +137,7 @@
   .host-settings-runtime { padding-inline-start: 16px; border-inline-start: 1px solid var(--line); }
 }
 .settings-section-title { margin: 0 0 7px; padding-inline: 3px; font-size: var(--settings-font-small); font-weight: 400; color: var(--muted); }
+.settings-font-section { margin-block-start: 16px; }
 .settings-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 16px;
   min-height: 50px; padding: 9px 14px; overflow-wrap: anywhere;
@@ -186,7 +187,7 @@
   .settings-content .agent-setting-columns { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
-  .settings-screen[open] { --settings-sidebar-width: 124px; --settings-font-size: 14px; --settings-font-small: 13px; }
+  .settings-screen[open] { --settings-sidebar-width: 124px; --settings-font-size: var(--content-font-size); --settings-font-small: calc(var(--content-font-size) - 1px); }
   .settings-sidebar nav { padding-inline: 4px; }
   .settings-sidebar nav button, .settings-back button { padding-inline: 5px; }
   .settings-nav-group h3, .settings-host-picker { padding-inline: 5px; }

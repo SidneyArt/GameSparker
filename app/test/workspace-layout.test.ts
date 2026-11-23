@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addBrowserTab, addTerminalTab, closeBrowserTab, closeTerminalTab, closeWhiteboardTab, layoutKey, moveTab, openWhiteboardTab, readLayout, selectTab, splitTab } from '../web/workspace-layout.ts';
+import { addBrowserTab, addTerminalTab, closeBrowserTab, closeFixedTab, closeTerminalTab, closeWhiteboardTab, layoutKey, moveTab, openFixedTab, openWhiteboardTab, readLayout, selectTab, splitTab } from '../web/workspace-layout.ts';
 
 const project = 'eb05c920-07bb-4c94-9aa9-21a679b47626';
 const browser = 'aaf060d8-fc03-461e-9d42-0242d014ca99';
@@ -90,4 +90,21 @@ test('whiteboards reopen by file id, preserve their split and close independentl
 test('a saved standalone pixel-art tab falls back to the asset tab', () => {
   const layout = { ...initial(), right: { ids: ['assets', 'versions', 'pixel-art'], active: 'pixel-art' } };
   assert.deepEqual(readLayout(project, { getItem: () => JSON.stringify(layout) }), initial());
+});
+
+test('explicitly closed built-in tabs stay closed after refresh and reopen through normal navigation', () => {
+  const closed = closeFixedTab(closeFixedTab(initial(), 'versions'), 'agent');
+  const restored = readLayout(project, { getItem: () => JSON.stringify({ ...closed, closedFixed: ['versions', 'agent'] }) });
+  assert.deepEqual(restored, closed);
+  assert.equal(closeFixedTab(restored, 'assets'), restored);
+  assert.deepEqual(selectTab(restored, 'agent').left, { ids: ['agent'], active: 'agent' });
+  assert.deepEqual(openFixedTab(restored, 'versions', 'right').right, { ids: ['assets', 'versions'], active: 'versions' });
+});
+
+test('closing the last browser after hiding built-in tabs opens the asset library', () => {
+  const extra = addBrowserTab(initial(), { id: browser }, 'right');
+  const onlyBrowser = ['agent', 'assets', 'versions'].reduce(closeFixedTab, extra);
+  const restored = closeBrowserTab(onlyBrowser, browser);
+  assert.deepEqual(restored.right, { ids: ['assets'], active: 'assets' });
+  assert.equal(restored.focus, 'right');
 });

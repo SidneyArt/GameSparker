@@ -15,7 +15,7 @@ import staticFiles from '@fastify/static';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { protect, requireProject } from './access.ts';
-import { AgentWorker, createConversation, editLatestRun, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
+import { AgentWorker, conversationResumeCommand, createConversation, editLatestRun, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
 import { selectOutput } from './agent-outputs.ts';
 import { agentAttachmentsSchema, readRunAttachment } from './agent-attachments.ts';
 import { browserReply } from './agent-browser.ts';
@@ -49,7 +49,7 @@ import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { agentPermissionModes, blenderFileFormats, builtinPluginIds, conversationGoalLimit, exampleProjectName, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, maxHostSkillBytes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
+import { agentPermissionModes, blenderFileFormats, builtinPluginIds, conversationGoalLimit, conversationTitleLimit, exampleProjectName, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, maxHostSkillBytes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
 import type { AgentProgress, AgentRun, Capabilities, Capability, Project, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 import { whiteboardMime } from '../shared/whiteboard.ts';
@@ -144,8 +144,8 @@ async function godotVersion() {
 }
 
 let capabilities: { until: number; value: Promise<Capabilities> } | undefined;
-function checkCapabilities() {
-  if (capabilities && capabilities.until > Date.now()) return capabilities.value;
+function checkCapabilities(refresh = false) {
+  if (!refresh && capabilities && capabilities.until > Date.now()) return capabilities.value;
   const check = async (probe: (() => Promise<unknown>) | null, confirmed: string, unavailable: string, model?: string): Promise<Capability> => {
     try { if (probe && await probe()) return { available: true, detail: confirmed, model }; } catch { /* Reviewed independently. */ }
     return { available: false, detail: unavailable, model };
@@ -189,15 +189,16 @@ function checkCapabilities() {
   return value;
 }
 app.get('/api/capabilities', async request => ({
-  ...await checkCapabilities(), agentPermissions: !config.localOnly && request.login === config.owner,
+  ...await checkCapabilities(request.login === config.owner && (request.query as { refresh?: string })?.refresh === '1'),
+  agentPermissions: !config.localOnly && request.login === config.owner,
 }));
 
 function settingsOwner(request: FastifyRequest) {
   if (config.trial || request.login !== config.owner) throw new AppError(403, '只有私有工作区管理员可以配置 Agent 接入。');
 }
 
-async function hostCapabilities(destination?: string): Promise<Capabilities> {
-  if (!destination) return checkCapabilities();
+async function hostCapabilities(destination?: string, refresh = false): Promise<Capabilities> {
+  if (!destination) return checkCapabilities(refresh);
   try {
     const remote = await agents.remoteProfile(destination);
     return remoteAgentCapabilities(remote?.description);
@@ -222,7 +223,7 @@ app.get('/api/projects/:projectId/capabilities', async (request, reply) => {
   reply.header('Cache-Control', 'private, no-store');
   if (projectRunsOnDesktop(access)) throw desktopAgentUnavailable();
   const destination = remoteAgentDestination(config, access.location);
-  const capabilities = await hostCapabilities(destination);
+  const capabilities = await hostCapabilities(destination, request.login === config.owner && (request.query as { refresh?: string })?.refresh === '1');
   return { ...capabilities, agentPermissions: !config.localOnly && request.login === config.owner &&
     (!destination || capabilities.agentPermissions) };
 });
@@ -723,9 +724,15 @@ app.post(conversations, async request => {
 app.patch(conversations + '/:conversationId', async request => {
   const { id } = await project(request, 'owner');
   const patch = z.object({ runner: runner.optional(), builtinModel: builtinModel.optional(), builtinLevel, codexModel: codexModel.optional(), codexPreferences: codexPreferences.optional(),
-    acpModel, acpEffort, permissionMode, planMode: z.boolean().optional(), draft: z.string().max(8000).optional(), archived: z.boolean().optional() }).parse(request.body);
+    acpModel, acpEffort, permissionMode, planMode: z.boolean().optional(), draft: z.string().max(8000).optional(), archived: z.boolean().optional(),
+    title: text(conversationTitleLimit).refine(value => !/[\u0000-\u001f\u007f]/.test(value)).optional() }).parse(request.body);
   if (patch.permissionMode && patch.permissionMode !== 'default') settingsOwner(request);
   return updateConversation(db, id, request.login, idParam(request, 'conversationId'), patch);
+});
+app.get(conversations + '/:conversationId/resume-command', async (request, reply) => {
+  const { id } = await project(request);
+  reply.header('Cache-Control', 'private, no-store');
+  return conversationResumeCommand(db, id, request.login, idParam(request, 'conversationId'));
 });
 app.patch(conversations + '/:conversationId/goal', async request => {
   const selected = await project(request, 'owner');

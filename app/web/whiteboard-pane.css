@@ -9,7 +9,7 @@
 }
 :root[data-theme='light'] .wb-pane { --wb-paper: var(--surface); }
 .wb-loading { height: 100%; display: grid; place-items: center; color: var(--wb-paper-muted); }
-.wb-status { position: absolute; top: 12px; right: 14px; z-index: 3; display: flex; align-items: center; flex-wrap: wrap; gap: 5px; max-width: calc(100% - 28px); font-size: 12px; color: var(--wb-paper-muted); pointer-events: none; }
+.wb-status { position: absolute; top: 12px; right: 14px; z-index: 3; display: flex; align-items: center; flex-wrap: wrap; gap: 5px; max-width: calc(100% - 28px); font-size: calc(var(--content-font-size) - 2px); color: var(--wb-paper-muted); pointer-events: none; }
 .wb-status > .icon { width: 14px; height: 14px; }
 .wb-status[data-error='true'] { top: 62px; padding: 6px 9px; border: 1px solid var(--field-border); border-radius: 6px; background: var(--surface); color: var(--text); pointer-events: auto; }
 @container whiteboard (max-width: 600px) {
@@ -18,15 +18,15 @@
 .wb-status button { font-size: inherit; min-height: 24px; }
 .wb-status button:not(.plain-icon) { display: inline-flex; align-items: center; gap: 5px; }
 .wb-file-card { width: 100%; height: 100%; display: flex; flex-direction: column; }
-.wb-file-card > header { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--text); }
+.wb-file-card > header { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-bottom: 1px solid var(--line); font-size: calc(var(--content-font-size) - 2px); color: var(--text); }
 .wb-file-card > header > span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wb-file-card > header .plain-icon { display: inline-grid; place-items: center; min-height: 22px; min-width: 22px; width: 22px; height: 22px; padding: 2px; color: var(--muted); }
 .wb-file-preview { display: grid; place-items: center; flex: 1; min-height: 0; overflow: hidden; }
 .wb-file-preview > img, .wb-file-preview > video { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .wb-file-preview audio { width: calc(100% - 12px); max-height: 48px; }
-.wb-file-type { display: grid; justify-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.wb-file-type { display: grid; justify-items: center; gap: 8px; font-size: calc(var(--content-font-size) - 2px); color: var(--muted); }
 .wb-file-type > .icon { width: 28px; height: 28px; }
-.wb-file-excerpt { align-self: stretch; justify-self: stretch; overflow: hidden; padding: 10px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wb-file-excerpt { align-self: stretch; justify-self: stretch; overflow: hidden; padding: 10px; font-size: calc(var(--content-font-size) - 2px); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .visual-pane-layer > .wb-picker[open] {
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
@@ -45,6 +45,6 @@
 .wb-picker-list > button { display: flex; align-items: center; text-align: left; gap: 6px; padding: 4px 6px; width: 100%; background: transparent; border: 0; }
 .wb-picker-list > button:hover:enabled { background: var(--action-ghost-hover); }
 .wb-picker-list > button span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.wb-picker-list > button small { display: block; color: var(--muted); font-size: 11px; }
+.wb-picker-list > button small { display: block; color: var(--muted); font-size: calc(var(--content-font-size) - 3px); }
 .wb-picker footer { padding-top: 8px; border-top: 1px solid var(--line); }
 .wb-picker footer button { display: inline-flex; align-items: center; gap: 6px; }

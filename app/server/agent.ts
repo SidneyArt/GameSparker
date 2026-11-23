@@ -121,7 +121,7 @@ export async function forkConversation(db: Executor, projectId: string, login: s
 
 export async function updateConversation(db: Executor, projectId: string, login: string, id: string,
   patch: { runner?: Runner; builtinModel?: string | null; builtinLevel?: ReasoningLevel | null; codexModel?: string | null; codexPreferences?: CodexPreferences | null;
-    acpModel?: string | null; acpEffort?: string | null; permissionMode?: AgentPermissionMode; planMode?: boolean; draft?: string; archived?: boolean }) {
+    acpModel?: string | null; acpEffort?: string | null; permissionMode?: AgentPermissionMode; planMode?: boolean; draft?: string; archived?: boolean; title?: string }) {
   let expectedRunner: Runner | undefined;
   if (patch.permissionMode) {
     if (!patch.runner && patch.permissionMode !== 'default') {
@@ -141,15 +141,36 @@ export async function updateConversation(db: Executor, projectId: string, login:
     acp_effort=CASE WHEN $17 THEN $18 WHEN ($15 AND $16 IS DISTINCT FROM acp_model) OR ($4 IS NOT NULL AND $4<>runner) THEN NULL ELSE acp_effort END,
     permission_mode=COALESCE($19,CASE WHEN $4 IS NOT NULL AND $4<>runner THEN 'default' ELSE permission_mode END),
     plan_mode=CASE WHEN COALESCE($4,runner) IN ('codex','pi','pi-local') THEN COALESCE($21,plan_mode) ELSE false END,
-    updated_at=now() WHERE id=$1 AND project_id=$2 AND login=$3 AND ($20::text IS NULL OR runner=$20) RETURNING ${conversationFields}`,
+    title=COALESCE($22,title),updated_at=clock_timestamp() WHERE id=$1 AND project_id=$2 AND login=$3 AND ($20::text IS NULL OR runner=$20) RETURNING ${conversationFields}`,
   [id, projectId, login, patch.runner, patch.draft, patch.archived, patch.codexModel !== undefined, patch.codexModel,
     patch.codexPreferences !== undefined, patch.codexPreferences, patch.builtinModel !== undefined, patch.builtinModel,
     patch.builtinLevel !== undefined, patch.builtinLevel, patch.acpModel !== undefined, patch.acpModel, patch.acpEffort !== undefined, patch.acpEffort,
-    patch.permissionMode, expectedRunner, patch.planMode])).rows[0];
+    patch.permissionMode, expectedRunner, patch.planMode, patch.title])).rows[0];
   if (!next && expectedRunner) throw new AppError(409, '会话的 Agent 已切换，请重新选择权限。');
   if (!next) throw new AppError(404, '找不到该会话。');
   return next;
 }
+
+export async function conversationResumeCommand(db: Executor, projectId: string, login: string, id: string) {
+  const row = (await db.query<{ runner: Runner; threadId: string | null; checkpoint: RunCheckpoint | null }>(`
+    SELECT c.runner,c.codex_thread AS "threadId",
+      (SELECT r.checkpoint FROM agent_runs r WHERE r.conversation_id=c.id AND r.runner=c.runner
+        AND r.state='succeeded' AND r.checkpoint->>'runtime'='acp' AND r.image_task IS NULL
+        ORDER BY r.created_at DESC,r.id DESC LIMIT 1) AS checkpoint
+    FROM conversations c WHERE c.id=$1 AND c.project_id=$2 AND c.login=$3`, [id, projectId, login])).rows[0];
+  if (!row) throw new AppError(404, '找不到该会话。');
+  const sessionId = row.runner === 'codex' ? row.threadId
+    : row.checkpoint?.runtime === 'acp' && row.checkpoint.runner === row.runner ? row.checkpoint.sessionId : null;
+  const command = resumeCommands[row.runner];
+  return { command: command && sessionId && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(sessionId) ? command + ' ' + sessionId : null };
+}
+
+const resumeCommands: Partial<Record<Runner, string>> = {
+  codex: 'codex resume',
+  claude: 'claude --resume',
+  opencode: 'opencode --session',
+  'deepseek-harness': 'dsh --profile tui --resume',
+};
 
 export async function listRuns(db: Executor, projectId: string, login: string, conversationId: string) {
   return (await db.query<AgentRun>(`${conversationHistory} SELECT ${runFields} ${visibleHistoryRuns} ORDER BY r.created_at,r.id`,

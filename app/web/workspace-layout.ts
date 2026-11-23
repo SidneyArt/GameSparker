@@ -57,11 +57,15 @@ export function readLayout(project: string, storage?: Pick<Storage, 'getItem'>):
       const ids: string[] = saved[side].ids.filter((id: unknown) => typeof id === 'string' && known.delete(id));
       result[side] = { ids, active: ids.includes(saved[side].active) ? saved[side].active : ids[0] ?? null };
     }
+    if (Array.isArray(saved.closedFixed)) {
+      for (const id of fixedTabs) if (saved.closedFixed.includes(id)) known.delete(id);
+    }
     for (const id of known) {
       const group = result[id === 'agent' ? 'left' : 'right'];
       group.ids.push(id); group.active ??= id;
     }
     result.focus = saved.focus === 'left' ? 'left' : 'right';
+    if (!result.left.ids.length && !result.right.ids.length) return defaults();
     if (!result[result.focus].ids.length) result.focus = otherSide(result.focus);
     result.width = Number.isFinite(saved.width) && saved.width > 0 ? saved.width : 0;
     return result;
@@ -72,8 +76,14 @@ export function otherSide(side: Side): Side { return side === 'left' ? 'right' :
 export function sideOf(layout: WorkspaceLayout, id: string): Side { return layout.left.ids.includes(id) ? 'left' : 'right'; }
 export function selectTab(layout: WorkspaceLayout, id: string): WorkspaceLayout {
   const side = sideOf(layout, id), group = layout[side];
-  if (!group.ids.includes(id) || layout.focus === side && group.active === id) return layout;
+  if (!group.ids.includes(id)) return openFixedTab(layout, id, id === 'agent' ? 'left' : 'right');
+  if (layout.focus === side && group.active === id) return layout;
   return { ...layout, focus: side, [side]: { ...group, active: id } };
+}
+export function openFixedTab(layout: WorkspaceLayout, id: string, side: Side): WorkspaceLayout {
+  if (!fixedTabs.some(tab => tab === id)) return layout;
+  if (sides.some(name => layout[name].ids.includes(id))) return selectTab(layout, id);
+  return { ...layout, focus: side, [side]: { ids: [...layout[side].ids, id], active: id } };
 }
 function remove(group: Group, id: string): Group {
   const ids = group.ids.filter(value => value !== id);
@@ -96,7 +106,13 @@ export function splitTab(layout: WorkspaceLayout, id: string, to: Side): Workspa
 
 function closeTab(layout: WorkspaceLayout, id: string): WorkspaceLayout {
   const side = sideOf(layout, id), group = remove(layout[side], id);
-  return { ...layout, [side]: group, focus: group.ids.length ? layout.focus : otherSide(side) };
+  const next = { ...layout, [side]: group, focus: group.ids.length ? layout.focus : otherSide(side) };
+  return next.left.ids.length || next.right.ids.length ? next : openFixedTab(next, 'assets', side);
+}
+export function closeFixedTab(layout: WorkspaceLayout, id: string): WorkspaceLayout {
+  if (!fixedTabs.some(tab => tab === id) || !sides.some(side => layout[side].ids.includes(id))
+    || layout.left.ids.length + layout.right.ids.length < 2) return layout;
+  return closeTab(layout, id);
 }
 
 export function addBrowserTab(layout: WorkspaceLayout, browser: BrowserTab, side: Side): WorkspaceLayout {
