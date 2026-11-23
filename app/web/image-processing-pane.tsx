@@ -6,9 +6,10 @@ import { mimeNames } from '../shared/media.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { describeError, operationId } from './api.ts';
 import { ImageBackgroundSelect, type ImageBackground } from './image-background.tsx';
+import { CropFields, CropSource } from './image-crop-controls.tsx';
 import { maxOutlineWidth } from './image-outline.ts';
 import { imageToolNames } from './image-processing.ts';
-import type { ImageConversion, ImageTool, ImageWorkerReply, ImageWorkerRequest, ProcessedImage } from './image-processing.ts';
+import type { ImageConversion, ImageCrop, ImageTool, ImageWorkerReply, ImageWorkerRequest, ProcessedImage } from './image-processing.ts';
 import { pixelArtAlgorithms } from './pixel-art-engine.ts';
 import type { PixelArtAlgorithm, PixelArtPalette } from './pixel-art-engine.ts';
 import { stepOption } from './wheel-select.ts';
@@ -203,6 +204,7 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
   close(): void;
 }) {
   const outline = tool === 'outline';
+  const cropping = tool === 'crop';
   const toolName = uiText(imageToolNames[tool]);
   const nextConversion = useRef(0);
   const saveAttempts = useRef<Partial<Record<SaveAction, SaveAttempt>>>({});
@@ -212,6 +214,7 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
   const [loaded, setLoaded] = useState<LoadedImage>();
   const [converted, setConverted] = useState<Conversion>();
   const [filename, setFilename] = useState('');
+  const [crop, setCrop] = useState<ImageCrop>();
   const [size, setSize] = useState(outline ? defaultOutlineWidth : defaultPixelSize);
   const [outlineColor, setOutlineColor] = useState('#ffffff');
   const [solidOutlineColor, setSolidOutlineColor] = useState(false);
@@ -227,10 +230,12 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
   const [saved, setSaved] = useState<Partial<Record<SaveAction, SaveAttempt>>>({});
   const [saveError, setSaveError] = useState<{ action: SaveAction; attempt: SaveAttempt; message: string }>();
   const image = loaded?.url === url ? loaded : undefined;
-  const conversion = useMemo<ImageConversion>(() => outline
-    ? { tool: 'outline', options: { width: size, color: outlineColor, solidColor: solidOutlineColor, inwardOffset } }
-    : { tool: 'pixel-art', options: { pixelSize: size, palette, dither, algorithm } },
-  [outline, size, outlineColor, solidOutlineColor, inwardOffset, algorithm, palette, dither]);
+  const conversion = useMemo<ImageConversion | undefined>(() => {
+    if (cropping) return crop && { tool: 'crop', options: crop };
+    return outline
+      ? { tool: 'outline', options: { width: size, color: outlineColor, solidColor: solidOutlineColor, inwardOffset } }
+      : { tool: 'pixel-art', options: { pixelSize: size, palette, dither, algorithm } };
+  }, [cropping, crop, outline, size, outlineColor, solidOutlineColor, inwardOffset, algorithm, palette, dither]);
   const settings = JSON.stringify(conversion);
   const preview = converted?.image === image ? converted?.result : undefined;
   const result = converted?.settings === settings ? preview : undefined;
@@ -242,8 +247,9 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
       attempt.mime === (action === 'overwrite' ? mime : 'image/png'));
   const savedNew = matchesResult('new', saved.new) ? saved.new : undefined;
   const requiresPng = outline && mime === 'image/jpeg';
-  const canOverwrite = Boolean(canSave && overwrite && !requiresPng && result && !saving && !matchesResult('overwrite', saved.overwrite));
-  const canSaveAs = Boolean(canSave && result && validName && !saving && !savedNew);
+  const changed = !cropping || Boolean(image && crop && (crop.width !== image.width || crop.height !== image.height));
+  const canOverwrite = Boolean(canSave && overwrite && !requiresPng && changed && result && !saving && !matchesResult('overwrite', saved.overwrite));
+  const canSaveAs = Boolean(canSave && changed && result && validName && !saving && !savedNew);
   const minimum = outline ? 1 : image?.minBlock ?? 1;
   const sliderMax = outline ? maxOutlineWidth : pixelSliderMax;
   const inputMax = outline ? maxOutlineWidth : maxDimension;
@@ -289,7 +295,9 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
         const minBlock = minimumBlock(width, height);
         setLoaded({ url, requestConversion: queueConversion(worker, signal), preview: previewUrl, width, height, minBlock });
         setSize(outline ? defaultOutlineWidth : Math.max(minBlock, defaultPixelSize));
-        setFilename((sourceFilename.replace(supportedImage, '') || '图片').slice(0, 209) + (outline ? '-outline' : '-pixel'));
+        if (cropping) setCrop({ x: 0, y: 0, width, height });
+        const suffix = cropping ? '-crop' : outline ? '-outline' : '-pixel';
+        setFilename((sourceFilename.replace(supportedImage, '') || '图片').slice(0, 209) + suffix);
       } finally { bitmap.close(); }
     }
     void load().catch(error => { if (!signal.aborted) setLoadingError(describeError(error)); });
@@ -298,10 +306,10 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
       worker?.terminate();
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
-  }, [url, sourceFilename, outline]);
+  }, [url, sourceFilename, outline, cropping]);
 
   useEffect(() => {
-    if (!image) return;
+    if (!image || !conversion) return;
     const id = ++nextConversion.current;
     setRenderError('');
     image.requestConversion({ type: 'convert', id, ...conversion }, reply => {
@@ -363,6 +371,9 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
     </header>
     {image ? <>
       <div className="pixel-art-controls" data-tool={tool}>
+        {cropping && crop ? <><CropFields width={image.width} height={image.height} crop={crop} disabled={Boolean(saving)} onChange={setCrop} />
+          <ImageBackgroundSelect value={background} onChange={onBackground} />
+        </> : <>
         {outline ? <label className="image-outline-color">{uiText('描边颜色')}
           <input type="color" aria-label={uiText('描边颜色')} value={outlineColor} disabled={Boolean(saving)} onChange={event => setOutlineColor(event.currentTarget.value)} />
         </label> : <PixelAlgorithmSelect algorithm={algorithm} select={changeAlgorithm} disabled={Boolean(saving)} />}
@@ -387,15 +398,18 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
           <button type="button" aria-pressed={compareMode === 'split'} onClick={() => setCompareMode('split')}>{uiText("并排")}</button>
           <button type="button" aria-pressed={compareMode === 'wipe'} onClick={() => setCompareMode('wipe')}>{uiText("滑动对比")}</button>
         </div>
+        </>}
       </div>
       <div className="pixel-art-comparison" data-mode={compareMode}>
         {compareMode === 'split' ? <>
           <figure>
-            <figcaption><strong>{uiText("原图")}</strong><small>{image.width} × {image.height}</small></figcaption>
-            <div className={splitView}>{fitOutline(originalPreview)}</div>
+            <figcaption><strong>{uiText(cropping ? '拖动框选裁剪范围' : '原图')}</strong><small>{image.width} × {image.height}</small></figcaption>
+            {cropping && crop ? <div className={viewClass + ' pixel-art-fit-stage'}>
+              <CropSource src={image.preview} width={image.width} height={image.height} crop={crop} disabled={Boolean(saving)} onChange={setCrop} />
+            </div> : <div className={splitView}>{fitOutline(originalPreview)}</div>}
           </figure>
           <figure>
-            <figcaption><strong>{uiText("转换结果")}</strong><small>{dimensions}</small></figcaption>
+            <figcaption><strong>{uiText(cropping ? '裁剪结果' : '转换结果')}</strong><small>{dimensions}</small></figcaption>
             <div className={splitView} aria-busy={processing}>
               {fitOutline(<ResultPreview result={preview} />)}
               {progress}

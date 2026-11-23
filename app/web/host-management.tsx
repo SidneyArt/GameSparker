@@ -82,13 +82,14 @@ interface HostEditor {
   destination: string;
 }
 
-export interface HostSettingsPage { hostId: string; section: ModelSection | 'overview' | 'skills' }
-export type AppSettingsSection = 'hosts' | 'appearance' | 'notifications' | 'plugins' | 'agent';
+export interface HostSettingsPage { hostId: string; section: ModelSection | 'overview' | 'skills' | 'plugins' }
+export type AppSettingsSection = 'hosts' | 'appearance' | 'notifications' | 'agent';
 
 const hostSettingsPages = [
   ['overview', 'list', '概览'],
   ['providers', 'agent', '智能体供应商'],
   ['skills', 'spark', '技能管理'],
+  ['plugins', 'plug', '插件管理'],
   ['services', 'chip', '服务模型'],
   ['generation', 'spark', '资源生成模型'],
 ] as const;
@@ -128,14 +129,15 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const search = query.trim().toLocaleLowerCase();
-  const rows = hosts.filter(item => [projectHostName(item), item.name, item.host?.kind === 'ssh' ? item.host.destination : '']
+  const machineName = (entry: ProjectHostEntry) => entry.host?.kind === 'local' ? localHostname : entry.hostname || checks[entry.id]?.hostname;
+  const rows = hosts.filter(item => [machineName(item) ?? '', projectHostName(item), item.name, item.host?.kind === 'ssh' ? item.host.destination : '']
     .some(value => value.toLocaleLowerCase().includes(search)));
   const [page, setPage] = useState(initialPage);
   const [section, setSection] = useState<AppSettingsSection | undefined>(initialSection ?? (initialPage ? undefined : 'hosts'));
   const selected = (page && findProjectHost(hosts, page.hostId)) ?? hosts[0];
-  const localAgent = selected?.host?.kind === 'local' && (!page || ['overview', 'providers', 'skills'].includes(page.section));
+  const localAgent = selected?.host?.kind === 'local' && (!page || ['overview', 'providers', 'skills', 'plugins'].includes(page.section));
   const runtimeHost = localAgent || selected?.host?.kind === 'ssh' ? selected : findProjectHost(hosts, 'service');
-  const runtime = runtimeHost ? projectHostName(runtimeHost) : location.host;
+  const runtime = runtimeHost ? machineName(runtimeHost) || projectHostName(runtimeHost) : location.host;
   const runtimeId = runtimeHost?.id ?? 'service';
   const address = selected?.host?.kind === 'local' ? '本机文件系统' : selected?.host?.destination ?? location.host;
   useLayoutEffect(() => {
@@ -183,9 +185,8 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
   const pageTitle = page?.section !== 'overview' && hostSettingsPages.find(([id]) => id === page?.section)?.[2];
   const title = editor ? uiText(editor.entry ? '编辑主机' : '添加 SSH 主机')
     : section === 'hosts' ? uiText('主机管理') : section === 'appearance' ? uiText('外观') : section === 'notifications' ? uiText('通知')
-    : section === 'plugins' ? uiText('插件管理')
     : section === 'agent' ? uiText('Agent 会话')
-    : pageTitle ? uiText(pageTitle) : selected ? projectHostName(selected) : uiText('主机概览');
+    : pageTitle ? uiText(pageTitle) : selected ? machineName(selected) || projectHostName(selected) : uiText('主机概览');
   const modelPage = !section && !editor && page && page.section !== 'overview';
   const content = <>
     <header className="settings-bar">
@@ -199,8 +200,6 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
           <h3>{uiText("应用")}</h3>
           {([['appearance', 'sun', '外观'], ['notifications', 'bell', '通知'], ['agent', 'agent', 'Agent 会话']] as const).map(([id, icon, label]) =>
             <button key={id} disabled={saving} aria-current={section === id ? 'page' : undefined} onClick={() => go(id)}><Icon name={icon} />{uiText(label)}</button>)}
-          {canManage && <button disabled={saving} aria-current={section === 'plugins' ? 'page' : undefined}
-            onClick={() => go('plugins')}><Icon name="plug" />{uiText('插件管理')}</button>}
           {canManage && <button disabled={saving} aria-current={section === 'hosts' ? 'page' : undefined}
             onClick={() => go('hosts')}><Icon name="hosts" />{uiText("主机管理")}</button>
           }
@@ -212,7 +211,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
               onChange={event => go({ hostId: event.target.value, section: page?.section ?? 'overview' })}>
               {hosts.map(host => {
                 const status = checks[host.id];
-                const hostname = host.host?.kind === 'local' ? localHostname : host.hostname || status?.hostname;
+                const hostname = machineName(host);
                 const label = hostname || (status?.state === 'checking' ? uiText('正在读取主机名…') : uiText('主机名未知'));
                 return <option key={host.id} value={host.id}>{hostname ? label : label + ' · ' + projectHostName(host)}</option>;
               })}</select></label>
@@ -229,9 +228,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
         {modelPage && <div className="host-settings-runtime"><Icon name={localAgent ? 'monitor' : 'hosts'} /><span>{uiText("执行主机")}</span>
           <strong className="truncate" title={runtime}>{runtime}</strong></div>}
       </header>
-    {section === 'plugins' ? <PluginManagement key={project?.id} project={project} updateProject={updateProject}
-      hosts={hosts} onHostChanged={onChanged} />
-      : section === 'agent' ? <section aria-labelledby={`${titleId}-sending`}>
+    {section === 'agent' ? <section aria-labelledby={`${titleId}-sending`}>
         <h3 className="settings-section-title" id={`${titleId}-sending`}>{uiText('发送')}</h3>
         <div className="settings-group">
           <div className="settings-row"><div>
@@ -260,7 +257,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       <div className="settings-group">
         {(['general', 'agent'] as const).map(kind => <div className="settings-row" key={kind}>
           <label htmlFor={'settings-font-' + kind}>{uiText(kind === 'general' ? '常规内容字号' : 'Agent 内容字号')}</label>
-          <select id={'settings-font-' + kind} value={fonts[kind]} onChange={event => {
+          <select id={'settings-font-' + kind} data-wheel-reverse="" value={fonts[kind]} onChange={event => {
             onFonts({ ...fonts, [kind]: Number(event.target.value) });
           }}>
             {fontSizes[kind].map(size => <option key={size} value={size}>
@@ -305,7 +302,9 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
               {checks[selected.id]?.state === 'checking' ? uiText("正在检测…") : checks[selected.id]?.state === 'unreachable' ? uiText("重新检测") : uiText("检测连接")}</button>
             <button type="button" onClick={() => edit(selected)}><Icon name="edit" />{uiText("编辑主机")}</button>
           </div></>}
-        </> : page.section === 'skills' ? <HostSkillsSettings key={runtimeId} hostId={runtimeId} onChanged={onChanged} />
+        </> : page.section === 'plugins' ? <PluginManagement key={selected.id} host={selected} project={project}
+          updateProject={updateProject} onHostChanged={onChanged} onSaving={setSaving} />
+          : page.section === 'skills' ? <HostSkillsSettings key={runtimeId} hostId={runtimeId} onChanged={onChanged} />
           : <HostModelSettings key={runtimeId + ':' + page.section} hostId={runtimeId} section={page.section} onChanged={onChanged} />}
       </section>
      : <div className="host-manager-content">
@@ -325,13 +324,13 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
             : status ? checkLabels[status.state] : connectedBackend ? '已连接' : '未检测';
           const state = host?.kind === 'local' ? (localAvailable ? 'available' : undefined)
             : status?.state ?? (connectedBackend ? 'available' : undefined);
-          const name = projectHostName(entry);
+          const name = machineName(entry) || projectHostName(entry);
           return <section className="host-manager-row" key={entry.id} aria-label={name}>
             <div className="host-manager-identity">
               <Icon name={host?.kind === 'local' ? 'monitor' : 'hosts'} />
               <div className="host-manager-info">
                 <strong className="truncate" title={name}>{name}</strong>
-                {host?.kind === 'ssh' && host.destination !== entry.name && <code className="truncate" title={host.destination}>{host.destination}</code>}
+                {host?.kind === 'ssh' && host.destination !== name && <code className="truncate" title={host.destination}>{host.destination}</code>}
               </div>
             </div>
             <small className="host-manager-status" data-state={state} role="status" aria-atomic="true" title={status?.detail ? uiText(status.detail) : undefined}>

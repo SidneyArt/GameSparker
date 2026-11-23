@@ -37,6 +37,7 @@ export function installWheelControls() {
   }
 
   function cycleNative(select: HTMLSelectElement, direction: WheelDirection) {
+    if (select.hasAttribute('data-wheel-reverse')) direction = direction > 0 ? -1 : 1;
     const selected = select.selectedOptions[0];
     // Some view and material presets return to a disabled prompt after being applied.
     const index = selected?.disabled && appliedOption?.closest('select') === select ? appliedOption.index : select.selectedIndex;

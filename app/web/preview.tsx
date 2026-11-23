@@ -263,6 +263,8 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
               <Icon name="grid" />{uiText(imageToolNames['pixel-art'])}</button>
             <button type="button" onClick={() => { close(); setTool({ id: 'outline', versionId: version.id }); }}>
               <Icon name="square" />{uiText(imageToolNames.outline)}</button>
+            <button type="button" onClick={() => { close(); setTool({ id: 'crop', versionId: version.id }); }}>
+              <Icon name="crop" />{uiText(imageToolNames.crop)}</button>
           </>}</ToolPopover>
         </div>}
         {(aseprite || frameCounts.length > 0) && <button className="outline-control" disabled={drawing || !!region || !!selectedComment} onClick={() => {

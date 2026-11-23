@@ -753,12 +753,16 @@ function NoteEditor({ view: { viewportInset, imageViewport, ...view }, actions, 
           onClick={() => { setTool(id); setSelected(undefined); }}><Icon name={icon} /></button>)}
       <button type="button" className="plain-icon" title={uiText("文字")} aria-label={uiText("文字")} aria-pressed={tool === 'text'}
         disabled={busy} onClick={() => { setTool('text'); setSelected(undefined); }}><span className="visual-note-type-icon" aria-hidden="true">T</span></button>
-      <input type="color" className="visual-note-color" title={uiText("批注颜色")} aria-label={uiText("批注颜色")} disabled={busy} value={currentInk}
-        onChange={event => {
-          const color = event.target.value;
-          if (!selectedMark) setInk(color);
-          else if (color !== currentInk) recordMark({ index: selected, mark: { ...selectedMark, color } });
-        }} />
+      <label className="visual-note-color-picker" title={uiText("批注颜色")}>
+        <span className="visual-note-color-swatch" style={{ backgroundColor: currentInk }} aria-hidden="true" />
+        <Icon name="down" />
+        <input type="color" aria-label={uiText("批注颜色")} disabled={busy} value={currentInk}
+          onChange={event => {
+            const color = event.target.value;
+            if (!selectedMark) setInk(color);
+            else if (color !== currentInk) recordMark({ index: selected, mark: { ...selectedMark, color } });
+          }} />
+      </label>
       <button type="button" className="plain-icon" title={uiText("撤销 (Ctrl+Z)")} aria-label={uiText("撤销")} aria-keyshortcuts="Control+Z Meta+Z"
         disabled={busy || history.index === 0 && !confirmedLabel} onClick={() => stepHistory(-1, true)}><Icon name="undo" /></button>
       <button type="button" className="plain-icon" title={uiText("重做 (Ctrl+Shift+Z / Ctrl+Y)")} aria-label={uiText("重做")}

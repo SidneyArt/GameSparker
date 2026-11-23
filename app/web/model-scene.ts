@@ -26,7 +26,7 @@ export type ModelNavigation = { pan: number; rotate: number; zoom: number; panBu
 export const defaultModelNavigation: ModelNavigation = { pan: 1, rotate: 1, zoom: 1, panButton: 'right', rightButton: true, doubleClick: true };
 export const defaultModelFov = 42;
 const orbitTransitionSeconds = .32;
-export const modelBackgrounds: Record<Theme, string> = { light: '#e8e8e8', dark: '#353535' };
+export const modelBackgrounds: Record<Theme, string> = { light: '#e8e8e8', dark: '#2d2f33' };
 export type ModelMesh = THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>;
 export type MaterialSlot = 'map' | 'normalMap' | 'roughnessMap' | 'metalnessMap' | 'emissiveMap' | 'alphaMap' | 'aoMap'
   | 'clearcoatMap' | 'clearcoatRoughnessMap' | 'clearcoatNormalMap' | 'transmissionMap' | 'thicknessMap' | 'sheenColorMap'
@@ -611,6 +611,10 @@ export class ModelScene {
   setTheme(theme: Theme) {
     if (theme === this.theme) return;
     this.theme = theme;
+    for (const variants of this.variants.values()) {
+      const overlay = variants.get('wire-overlay');
+      if (overlay instanceof THREE.MeshBasicMaterial) overlay.color.setHex(this.wireOverlayColor());
+    }
     this.updateBackground();
   }
 
@@ -835,6 +839,8 @@ export class ModelScene {
     this.selectedMaterial.needsUpdate = true;
   }
 
+  private wireOverlayColor() { return this.theme === 'light' ? 0x000000 : 0xffffff; }
+
   private materialFor(material: THREE.Material, pass: DrawPass) {
     if (pass === 'shaded' && !this.doubleSided) return material;
     let saved = this.variants.get(material);
@@ -850,7 +856,7 @@ export class ModelScene {
       case 'wire-overlay': {
         const lineOpacity = .72;
         variant = new THREE.MeshBasicMaterial({
-          color: 0x517b8b, wireframe: true, transparent: true, opacity: material.opacity * lineOpacity,
+          color: this.wireOverlayColor(), wireframe: true, toneMapped: false, transparent: true, opacity: material.opacity * lineOpacity,
           depthWrite: false, forceSinglePass: true, visible: material.visible,
           map: surface.map, alphaMap: surface.alphaMap, alphaTest: material.alphaTest * lineOpacity,
         });
