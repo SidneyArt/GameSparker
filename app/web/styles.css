@@ -16,7 +16,6 @@
   --action-hover: #5f5f61;
   --action-pressed: #454547;
   --action-text: #f7f7f7;
-  --action-primary-edge: transparent;
   --action-secondary: #353538;
   --action-secondary-hover: #424245;
   --action-selected: #48484b;
@@ -51,7 +50,7 @@ button, .button { background: var(--action-secondary); }
 :is(button, .button):where(:active:not(:disabled)), button:where([aria-pressed='true'], [data-active='true']) { background: var(--action-selected); }
 .version-item[data-active='true'] { background: var(--active); }
 button:disabled { cursor: default; opacity: .5; }
-button.primary { color: var(--action-text); background: var(--action); border-color: var(--action-primary-edge); font-weight: 600; }
+button.primary { color: var(--action-text); background: var(--action); border-color: transparent; font-weight: 600; }
 button.primary:hover:enabled { background: var(--action-hover); }
 button.primary:active:enabled { background: var(--action-pressed); }
 :is(button.danger, button.library-delete) { color: var(--action-danger); }
