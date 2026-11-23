@@ -109,7 +109,7 @@
 .md-outline header strong { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; font-size: calc(var(--content-font-size) - 2px); font-weight: 650; }
 .md-outline header strong .icon { width: 14px; height: 14px; color: var(--muted); }
 .workspace .md-outline .plain-icon { min-width: 25px; width: 25px; min-height: 26px; height: 26px; color: var(--muted); }
-.workspace .md-outline .plain-icon[aria-pressed='true'] { color: var(--blue); }
+.workspace .md-outline .plain-icon[aria-pressed='true'] { color: var(--text); }
 .md-fold-all .icon { grid-area: 1 / 1; width: 12px; height: 12px; }
 .md-fold-all .icon:first-child { translate: 0 -4px; }
 .md-fold-all .icon:last-child { translate: 0 4px; rotate: 180deg; }

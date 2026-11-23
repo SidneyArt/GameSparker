@@ -55,7 +55,7 @@ export function useHostChecks() {
   return { checks, check, verified };
 }
 
-const checkLabels = { checking: '检测中…', available: '上次检测可用', unreachable: '上次检测失败' };
+const checkLabels = { checking: '检测中…', available: '连接成功', unreachable: '连接失败' };
 
 function CheckFeedback({ result, destination }: { result?: HostCheck; destination?: string }) {
   const state = result?.startedAt !== undefined ? result.state : undefined;
@@ -319,7 +319,10 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
                 {host?.kind === 'ssh' && host.destination !== entry.name && <code className="truncate" title={host.destination}>{host.destination}</code>}
               </div>
             </div>
-            <small className="host-manager-status"><i data-state={state} aria-hidden="true" />{uiText(label)}</small>
+            <small className="host-manager-status" role="status" aria-atomic="true" title={status?.detail ? uiText(status.detail) : undefined}>
+              <i data-state={state} aria-hidden="true" />
+              <span>{uiText(label)}{status?.durationMs !== undefined && <> · <span className="host-check-latency">{status.durationMs} ms</span></>}</span>
+            </small>
             <small className="host-manager-count">{entry.projectCount}{" " + uiText("个工程")}</small>
             <div className="host-row-actions">
               {host?.kind === 'ssh' && <button type="button" className="plain-icon" title={uiText("检测连接")} aria-label={uiText("检测 ") + entry.name + uiText(" 的连接")}
@@ -327,8 +330,6 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
               <button type="button" className="plain-icon" title={uiText("主机设置")} aria-label={name + uiText(" 的主机设置")}
                 onClick={() => go({ hostId: entry.id, section: 'overview' })}><Icon name="settings" /></button>
             </div>
-            <CheckFeedback result={status} destination={host?.kind === 'ssh' ? host.destination : undefined} />
-            {status?.startedAt === undefined && status?.detail && <small className="error host-check-detail">{uiText(status.detail)}</small>}
           </section>;
         })}
         {!rows.length && <p className="host-manager-empty" role="status">{uiText("没有匹配的主机。")}</p>}

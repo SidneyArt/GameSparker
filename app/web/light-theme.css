@@ -34,22 +34,6 @@
   --action-overlay-text: #292929;
   scrollbar-color: var(--scrollbar-thumb) transparent;
 
-  :is(.workspace, .settings-screen) {
-    --base: inherit;
-    --panel: inherit;
-    --surface: inherit;
-    --raised: inherit;
-    --line: inherit;
-    --text: inherit;
-    --muted: inherit;
-    --blue: inherit;
-    --active: inherit;
-    --scrollbar-thumb: inherit;
-    --chrome: inherit;
-    --field-fill: inherit;
-    --field-border: inherit;
-  }
-
   :is(.workspace h2, .workspace h3, .asset-card-title strong, .library-crumb, .inspector-heading,
     .preview-identity strong, .version-label b, .directory-scope, .tool-menu,
     .composer-menu, .trial-card) { color: var(--text); }

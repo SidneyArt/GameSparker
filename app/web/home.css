@@ -1,0 +1,76 @@
+.home-screen {
+  color: var(--text); background: var(--base);
+  height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr);
+}
+.home-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 46px; padding: 5px 16px; border-bottom: 1px solid var(--line);
+  background: var(--chrome);
+}
+.home-bar .brand svg { width: 28px; height: 28px; }
+.home-bar .brand strong { font-size: calc(var(--content-font-size) + 1px); letter-spacing: -.015em; }
+:root[data-desktop] .home-bar {
+  app-region: drag;
+  padding-inline-end: calc(12px + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+}
+:root[data-desktop] .home-bar button { app-region: no-drag; }
+.home-screen .icon { width: 16px; height: 16px; flex: none; }
+.home-nav, .home-create { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+.home-nav { background: transparent; min-height: 32px; }
+.home-nav:hover { background: var(--action-ghost-hover); }
+.home-main { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
+.home-content {
+  width: min(1120px, 100%); margin-inline: auto; display: grid; gap: clamp(24px, 4.2vh, 42px);
+  padding: clamp(28px, 6vh, 68px) clamp(16px, 4vw, 42px) 42px;
+}
+.home-intro { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
+.home-intro h1 {
+  margin: 0; font-size: clamp(28px, 3.7vw, 46px); line-height: 1.15; letter-spacing: -.035em; font-weight: 650;
+}
+.home-intro h1:focus { outline: none; }
+.home-intro p { margin: 9px 0 0; color: var(--muted); font-size: calc(var(--content-font-size) + 1px); }
+.home-create {
+  min-height: 36px; padding-inline: 13px; background: var(--action-secondary); border-color: var(--action-edge);
+}
+.home-create:hover { background: var(--action-secondary-hover); }
+.home-content h2 { margin: 0 0 12px; font-size: calc(var(--content-font-size) + 4px); font-weight: 600; }
+.home-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.home-example, .home-tutorial {
+  min-width: 0; color: var(--text); text-align: start;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.home-example:is(:hover, :focus-visible), .home-tutorial:is(:hover, :focus-visible) {
+  background: var(--surface); border-color: color-mix(in srgb, var(--muted) 40%, var(--line));
+}
+.home-example { padding: 0; display: grid; grid-template-rows: auto 1fr; }
+.home-example > img {
+  display: block; width: 100%; height: auto; aspect-ratio: 1.73; object-fit: cover;
+  border-radius: 9px 9px 0 0; background: var(--surface);
+}
+.home-example-label, .home-tutorial { display: flex; align-items: center; gap: 10px; }
+.home-example-label { padding: 11px 13px; }
+.home-example strong, .home-tutorial strong { display: block; font-size: calc(var(--content-font-size) + 1px); font-weight: 600; }
+.home-example small, .home-tutorial small { display: block; margin-top: 3px; font-size: var(--content-font-size); color: var(--muted); }
+.home-example-label > .icon, .home-tutorial > .icon { margin-inline-start: auto; color: var(--muted); }
+.home-tutorial { padding: 10px; min-height: 66px; }
+.home-tutorial-icon {
+  display: grid; place-items: center; width: 34px; height: 34px; flex: none;
+  border-radius: 8px; background: var(--action-ghost-hover);
+}
+.home-entry-dialog { width: min(500px, calc(100% - 24px)); padding: 18px; }
+.home-entry-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.home-entry-dialog h2 { font-size: calc(var(--content-font-size) + 6px); margin: 0; }
+.home-close { display: grid; place-items: center; padding: 0; width: 30px; height: 30px; }
+.home-entry-dialog img { display: block; width: 100%; aspect-ratio: 1.73; object-fit: cover; border-radius: 7px; }
+.home-entry-dialog p { margin: 12px 0 0; }
+.home-entry-availability { color: var(--muted); }
+.home-entry-dialog ol { margin: 0; padding-inline-start: 22px; }
+.home-entry-dialog li + li { margin-top: 8px; }
+@media (max-width: 750px) {
+  .home-tutorial { gap: 7px; }
+  .home-tutorial-icon { width: 27px; height: 27px; }
+}
+@media (max-width: 640px) {
+  .home-grid { grid-template-columns: 1fr; }
+}

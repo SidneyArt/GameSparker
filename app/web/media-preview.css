@@ -111,7 +111,7 @@
 }
 .media-trim-range {
   position: absolute; inset-block: 0; inset-inline: var(--trim-in) calc(100% - var(--trim-out));
-  border-block: 2px solid var(--blue); pointer-events: none;
+  border-block: 2px solid var(--selection-accent); pointer-events: none;
 }
 .media-trim-scrub { appearance: none; width: 100%; height: 100%; margin: 0; z-index: 1; background: transparent; cursor: crosshair; }
 .media-trim-scrub::-webkit-slider-runnable-track { background: transparent; }
@@ -128,12 +128,12 @@
 }
 .workspace .media-trim-grip {
   position: absolute; inset-block: 0; z-index: 3; display: grid; place-items: center;
-  width: 14px; min-height: 0; padding: 0; border: 0; color: var(--base); background: var(--blue);
+  width: 14px; min-height: 0; padding: 0; border: 0; color: var(--base); background: var(--selection-accent);
   cursor: ew-resize; touch-action: none;
 }
 .media-trim-grip[data-edge='start'] { inset-inline-start: var(--trim-in); translate: -100% 0; border-radius: 5px 0 0 5px; }
 .media-trim-grip[data-edge='end'] { inset-inline-start: var(--trim-out); border-radius: 0 5px 5px 0; }
-.workspace .media-trim-grip:is(:hover, :focus-visible):not(:disabled) { background: var(--blue); filter: brightness(1.12); }
+.workspace .media-trim-grip:is(:hover, :focus-visible):not(:disabled) { background: var(--selection-accent); filter: brightness(1.12); }
 .media-trim-grip::after { content: ''; width: 5px; height: 14px; border-inline: 1px solid currentColor; }
 .media-trim-toolbar, .media-trim-boundaries, .media-trim-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .media-trim-toolbar { justify-content: space-between; }

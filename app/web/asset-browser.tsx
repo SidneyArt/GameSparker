@@ -211,8 +211,8 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
       row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       if (locatingFolder) return;
       const highlight = {
-        backgroundColor: 'color-mix(in srgb, var(--blue) 28%, var(--panel))',
-        boxShadow: 'inset 0 0 0 1px var(--blue)',
+        backgroundColor: 'var(--action-selected)',
+        boxShadow: 'inset 0 0 0 1px var(--selection-accent)',
       };
       const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
       animation = row.animate(reducedMotion ? [highlight, highlight] : [{ ...highlight, offset: 0.35 }], 720);
@@ -613,7 +613,7 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
     selectionAnchor.current = location.id;
     item.scrollIntoView({ block: 'center', inline: 'nearest' });
     (item.querySelector<HTMLElement>('.asset-list-name') ?? item).focus({ preventScroll: true });
-    const highlight = { backgroundColor: 'color-mix(in srgb, var(--blue) 32%, var(--panel))', boxShadow: 'inset 0 0 0 2px var(--blue)' };
+    const highlight = { backgroundColor: 'var(--action-selected)', boxShadow: 'inset 0 0 0 2px var(--selection-accent)' };
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const animation = item.animate(reducedMotion ? [highlight, highlight] : [{ ...highlight, offset: .25 }], 800);
     return () => animation.cancel();

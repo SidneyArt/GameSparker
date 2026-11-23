@@ -18,7 +18,7 @@ export const passes = {
   opacity: '不透明度', wireframe: '线框', uv: 'UV 棋盘', id: '材质 ID', glossiness: '光泽度', matcap: 'MatCap', specular: '镜面反射 F0',
 };
 export type ModelPass = keyof typeof passes;
-type DrawPass = ModelPass | 'wire-fill';
+type DrawPass = ModelPass | 'wire-fill' | 'wire-overlay' | 'wire-depth';
 export type ModelPose = { direction: THREE.Vector3; distance: number; target: THREE.Vector3 };
 export type ModelProjection = 'perspective' | 'orthographic';
 export type MeasurementSnap = 'off' | 'vertex' | 'edge' | 'face';
@@ -215,6 +215,7 @@ export class ModelScene {
   private ssrEnabled = false;
   private materialSample?: { scene: THREE.Scene; sphere: THREE.Mesh; camera: THREE.PerspectiveCamera };
   pass: ModelPass = 'shaded';
+  wireOverlay = false;
   private breakdown: ModelPass[] = [];
   onBreakdownChange?: (passes: ModelPass[]) => void;
   selectedSurface?: Surface;
@@ -846,6 +847,28 @@ export class ModelScene {
       case 'shaded': variant = material.clone(); break;
       case 'wire-fill': variant = new THREE.MeshBasicMaterial({ color: 0xb8c8d7, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }); break;
       case 'wireframe': variant = new THREE.MeshBasicMaterial({ color: 0x26374d, wireframe: true }); break;
+      case 'wire-overlay': {
+        const lineOpacity = .72;
+        variant = new THREE.MeshBasicMaterial({
+          color: 0x517b8b, wireframe: true, transparent: true, opacity: material.opacity * lineOpacity,
+          depthWrite: false, forceSinglePass: true, visible: material.visible,
+          map: surface.map, alphaMap: surface.alphaMap, alphaTest: material.alphaTest * lineOpacity,
+        });
+        variant.onBeforeCompile = shader => {
+          // Bias line depth slightly toward the camera so it survives equal-depth testing against the faces.
+          shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
+            '#include <project_vertex>\n gl_Position.z -= 0.000004 * gl_Position.w;');
+          shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
+            '#ifdef USE_MAP\n diffuseColor.a *= texture2D(map, vMapUv).a;\n#endif');
+        };
+        break;
+      }
+      case 'wire-depth':
+        variant = new THREE.MeshDepthMaterial({
+          colorWrite: false, visible: material.visible && material.depthWrite,
+          map: surface.map, alphaMap: surface.alphaMap, alphaTest: material.alphaTest, alphaHash: material.alphaHash, opacity: material.opacity,
+        });
+        break;
       case 'uv': variant = new THREE.MeshBasicMaterial({ map: this.uvTexture }); break;
       case 'id': variant = new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL((this.surfaces.indexOf(surface) * .618 + .12) % 1, .67, .53) }); break;
       case 'base': variant = new THREE.MeshBasicMaterial({ map: surface.map ?? null, color: surface.color ?? 0xffffff, vertexColors: surface.vertexColors }); break;
@@ -917,27 +940,59 @@ export class ModelScene {
     }
   }
 
-  private renderModel(pass: ModelPass, stencil = false) {
-    for (const layer of pass === 'wireframe' ? ['wire-fill', 'wireframe'] as const : [pass]) {
-      this.assignPass(layer);
-      if (!stencil) {
-        this.renderer.render(this.scene, this.camera);
-        continue;
-      }
-      const materials = new Set(this.meshes.flatMap(mesh => mesh.material));
-      const state = [...materials].map(material => ({
-        material, stencilWrite: material.stencilWrite, stencilFunc: material.stencilFunc, stencilRef: material.stencilRef,
-      }));
-      for (const { material } of state) {
-        material.stencilWrite = true;
-        material.stencilFunc = THREE.EqualStencilFunc;
-        material.stencilRef = 1;
-      }
-      try { this.renderer.render(this.scene, this.camera); }
-      finally {
-        for (const { material, ...initial } of state) Object.assign(material, initial);
-      }
+  private renderModelPass(pass: DrawPass, stencil: boolean) {
+    this.assignPass(pass, pass !== 'wire-overlay' && pass !== 'wire-depth');
+    if (!stencil) {
+      this.renderer.render(this.scene, this.camera);
+      return;
     }
+    const materials = new Set(this.meshes.flatMap(mesh => mesh.material));
+    const state = [...materials].map(material => ({
+      material, stencilWrite: material.stencilWrite, stencilFunc: material.stencilFunc, stencilRef: material.stencilRef,
+    }));
+    for (const { material } of state) {
+      material.stencilWrite = true;
+      material.stencilFunc = THREE.EqualStencilFunc;
+      material.stencilRef = 1;
+    }
+    try { this.renderer.render(this.scene, this.camera); }
+    finally {
+      for (const { material, ...initial } of state) Object.assign(material, initial);
+    }
+  }
+
+  private renderWireOverlay(stencil: boolean, rebuildDepth = false) {
+    const { renderer, camera, scene } = this;
+    const { autoClear } = renderer;
+    const { background } = scene;
+    const shadows = renderer.shadowMap.enabled;
+    const cameraMask = camera.layers.mask;
+    const meshMasks = this.meshes.map(mesh => mesh.layers.mask);
+    for (const mesh of this.meshes) if (camera.layers.test(mesh.layers)) mesh.layers.enable(31);
+    camera.layers.set(31);
+    renderer.autoClear = false;
+    renderer.shadowMap.enabled = false;
+    scene.background = null;
+    try {
+      if (rebuildDepth) {
+        // The reflection composer outputs color through a fullscreen quad. Restore model depth for the overlay.
+        renderer.clearDepth();
+        this.renderModelPass('wire-depth', false);
+      }
+      this.renderModelPass('wire-overlay', stencil);
+    } finally {
+      renderer.autoClear = autoClear;
+      renderer.shadowMap.enabled = shadows;
+      scene.background = background;
+      camera.layers.mask = cameraMask;
+      this.meshes.forEach((mesh, index) => { mesh.layers.mask = meshMasks[index]; });
+    }
+  }
+
+  private renderModel(pass: ModelPass, stencil = false) {
+    if (pass === 'wireframe') this.renderModelPass('wire-fill', stencil);
+    this.renderModelPass(pass, stencil);
+    if (this.wireOverlay && pass !== 'wireframe') this.renderWireOverlay(stencil);
   }
 
   private renderSlices(passes: ModelPass[]) {
@@ -998,6 +1053,7 @@ export class ModelScene {
         if (this.ssrEnabled && this.ssr && pass === 'shaded' && this.camera === this.perspectiveCamera) {
           this.assignPass(pass);
           this.ssr.composer.render();
+          if (this.wireOverlay) this.renderWireOverlay(false, true);
         } else if (pass === 'wireframe') this.renderSlices([pass]);
         else this.renderModel(pass);
       }
