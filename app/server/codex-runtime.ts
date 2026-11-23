@@ -28,7 +28,7 @@ export type CodexTurnImage = { bytes: Buffer; providerRef?: string; model: strin
 type TokenCounts = { totalTokens: number; inputTokens: number; cachedInputTokens: number; outputTokens: number };
 type TokenUsage = { total: TokenCounts; last: TokenCounts; modelContextWindow: number | null };
 type Event = { threadId?: string; turnId?: string; turn?: Turn; delta?: string;
-  item?: CodexImageItem & { changes?: { path: string }[] }; tokenUsage?: TokenUsage };
+  item?: CodexImageItem & { changes?: { path: string }[]; processId?: string | null }; tokenUsage?: TokenUsage };
 type ToolCall = { threadId?: string; turnId?: string; tool?: string; callId?: string; arguments?: unknown };
 type PermissionCall = ToolCall & { itemId?: string; cwd?: string; reason?: string; command?: string; grantRoot?: string;
   availableDecisions?: unknown[]; permissions?: { fileSystem?: unknown; network?: unknown }; networkApprovalContext?: unknown; additionalPermissions?: unknown };
@@ -194,8 +194,8 @@ export class CodexRuntime {
     return this.binding();
   }
 
-  private async models(rpc: CodexRpc): Promise<{ current?: string; models: AgentModel[] }> {
-    const { data } = await rpc.request<{ data: Model[] }>('model/list', { limit: 100 });
+  private async models(rpc: CodexRpc, signal?: AbortSignal): Promise<{ current?: string; models: AgentModel[] }> {
+    const { data } = await rpc.request<{ data: Model[] }>('model/list', { limit: 100 }, signal);
     const models = data.filter(model => !model.hidden && model.id);
     return { current: models.find(model => model.isDefault)?.id ?? models[0]?.id,
       models: models.map(model => ({ id: model.id, name: model.displayName || model.id,
@@ -275,10 +275,11 @@ export class CodexRuntime {
       const cwd = await agentWorkingDirectory(directory, permissionMode || planMode ? options.projectDirectory : undefined);
       const rpc = await this.server();
       signal.throwIfAborted();
+      const setup = () => AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
       const preferences = options.preferences;
       let effort: string | undefined;
       if (preferences) {
-        const catalog = await this.models(rpc);
+        const catalog = await this.models(rpc, setup());
         const selected = catalog.models.find(item => item.id === (model ?? catalog.current));
         if (!selected) throw new AppError(400, '所选 Codex 模型已不可用，请重新选择。');
         if (preferences.effort && !selected.efforts?.includes(preferences.effort)) throw new AppError(400, '所选 Codex 模型不支持该推理强度。');
@@ -294,13 +295,13 @@ export class CodexRuntime {
       const workspace = policy || (planMode && options.projectDirectory) ? { cwd, runtimeWorkspaceRoots: [cwd] } : { cwd };
       const settings = { ...workspace, approvalPolicy, sandbox, approvalsReviewer,
         ...(model ? { model } : {}), config: await scopedCodexConfig(rpc, cwd, !planMode && this.config.codexImage,
-          Boolean(policy || (planMode && options.projectDirectory))),
+          Boolean(policy || (planMode && options.projectDirectory)), setup()),
         developerInstructions: instructions };
       const dynamicTools = tools.map(tool => ({ type: 'function', name: prefix + tool.name,
         description: tool.description, inputSchema: tool.schema }));
       let opened: Thread | undefined;
       if (options.threadId) {
-        try { opened = await rpc.request<Thread>('thread/resume', { ...settings, threadId: options.threadId, excludeTurns: true }); }
+        try { opened = await rpc.request<Thread>('thread/resume', { ...settings, threadId: options.threadId, excludeTurns: true }, setup()); }
         catch (error) {
           if (!/thread (?:not found|.*does not exist)|no rollout found|failed to (?:load|find).*rollout|not found.*thread/i.test(String(error))) throw error;
         }
@@ -319,7 +320,7 @@ export class CodexRuntime {
         signal.throwIfAborted();
       }
       const resumed = Boolean(opened);
-      if (!opened) opened = await rpc.request<Thread>('thread/start', { ...settings, dynamicTools });
+      if (!opened) opened = await rpc.request<Thread>('thread/start', { ...settings, dynamicTools }, setup());
       if (permissionMode === 'auto-review' && opened.approvalsReviewer !== 'auto_review' && opened.approvalsReviewer !== 'guardian_subagent') {
         throw new AppError(503, '执行主机的 Codex 无法启用 Auto-review。请检查 Codex 版本和主机策略。');
       }
@@ -342,7 +343,7 @@ export class CodexRuntime {
         input.push({ type: 'skill', name: skill.name, path: skill.path });
       }
       for (const image of await options.stage.images()) input.push({ type: 'image', url: `data:${image.mimeType};base64,${image.data}` });
-      const planModel = planMode ? model ?? opened.model ?? (await this.models(rpc)).current : undefined;
+      const planModel = planMode ? model ?? opened.model ?? (await this.models(rpc, setup())).current : undefined;
       if (planMode && !planModel) throw new AppError(409, '请选择可用的 Codex 模型后再使用计划模式。');
       const finished = Promise.withResolvers<Turn>();
       const ready = Promise.withResolvers<void>();
@@ -352,6 +353,7 @@ export class CodexRuntime {
       let imageFailure = false, streamed = false;
       const calls = new Map<string, Promise<unknown>>();
       const fileChanges = new Map<string, string[]>();
+      const commandProcesses = new Set<string>();
       const measurements = new TurnMeasurements();
       let lastTotals: TokenCounts | undefined;
       let context: AgentTurnMetrics['context'];
@@ -362,8 +364,15 @@ export class CodexRuntime {
         if (event.threadId !== threadId) return;
         if (method === 'turn/started' && !turnId) turnId = event.turn?.id;
         if (turnId && (event.turn?.id ?? event.turnId) && (event.turn?.id ?? event.turnId) !== turnId) return;
+        if (turnId && event.turnId === turnId && event.item?.type === 'commandExecution' && typeof event.item.processId === 'string' && event.item.processId) {
+          if (method === 'item/started') commandProcesses.add(event.item.processId);
+          if (method === 'item/completed' && event.item.status === 'completed') commandProcesses.delete(event.item.processId);
+        }
+        if (method === 'turn/started' || method === 'item/started' || method === 'item/completed' ||
+          method === 'turn/plan/updated' || method === 'item/commandExecution/outputDelta' && event.delta) sink.activity?.();
         if (event.delta && (method === 'item/agentMessage/delta' || method === 'item/reasoning/textDelta' || method === 'item/reasoning/summaryTextDelta')) {
           measurements.outputStarted();
+          sink.activity?.();
         }
         if (method === 'thread/tokenUsage/updated' && event.tokenUsage) {
           const { total, last, modelContextWindow } = event.tokenUsage;
@@ -452,6 +461,7 @@ export class CodexRuntime {
           AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
         if (!started.turn?.id) throw new AppError(502, 'Codex 未返回任务编号。');
         turnId = started.turn.id;
+        sink.activity?.();
         ready.resolve();
         const expectedTurnId = turnId;
         if (!completed) sink.setSteering?.(async (id, prompt) => {
@@ -468,6 +478,7 @@ export class CodexRuntime {
         if (signal.aborted) stop();
         try {
           const turn = await Promise.race([finished.promise, rpc.exited, abort.promise]);
+          if (turn.status === 'interrupted') throw new AppError(499, 'Codex 已停止当前轮次。');
           if (turn.status !== 'completed') throw new AppError(502, 'Codex 未完成本轮请求。');
         } finally { signal.removeEventListener('abort', stop); }
         if (imageFailure && !images.size) throw new AppError(502, 'Codex 图像生成未完成。');
@@ -497,10 +508,17 @@ export class CodexRuntime {
         }
         return { model: selectedModel, checkpoint: { threadId, turnId }, metrics: measurements.snapshot(context), image };
       } catch (error) {
-        if (signal.aborted && turnId && !rpc.closed) {
-          await rpc.request('turn/interrupt', { threadId, turnId }, AbortSignal.timeout(2000)).catch(() => {});
+        const disconnected = rpc.closed && !signal.aborted;
+        if (signal.aborted && !completed && turnId && !rpc.closed) {
+          const interrupted = await rpc.request('turn/interrupt', { threadId, turnId }, AbortSignal.timeout(2000)).then(() => true, () => false);
+          if (interrupted) {
+            const cleanup = AbortSignal.timeout(2000);
+            await Promise.allSettled([...commandProcesses].map(processId =>
+              rpc.request('thread/backgroundTerminals/terminate', { threadId, processId }, cleanup)));
+          }
         }
         rpc.close();
+        if (disconnected && !(error instanceof AppError)) throw new AppError(503, '执行主机上的 Codex 连接已中断，可以重新发送。');
         throw error;
       } finally {
         running = false;

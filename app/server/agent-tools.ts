@@ -21,6 +21,7 @@ export type SteerTurn = (id: string, prompt: string) => Promise<void>;
 export interface TurnSink {
   text(delta: string): void;
   tool(event: ToolEvent): void;
+  activity?(): void;
   approve?(intent: AgentApprovalIntent): Promise<boolean>;
   setSteering?(steer?: SteerTurn): void;
 }

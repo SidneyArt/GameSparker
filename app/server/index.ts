@@ -905,7 +905,7 @@ app.get(runPath + '/events', async (request, reply) => {
   reply.hijack();
   response.writeHead(200, { 'Content-Type': 'text/event-stream;charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
   response.flushHeaders();
-  let answerOffset = 0, toolOffset = 0;
+  let answerOffset = 0, toolOffset = 0, lastWrite = Date.now();
   const running = () => run.status === 'queued' || run.status === 'running';
   function writeProgress(output: Pick<AgentRun, 'answer' | 'tools'>) {
     if (abort.signal.aborted || response.writableNeedDrain || !running()) return;
@@ -913,6 +913,7 @@ app.get(runPath + '/events', async (request, reply) => {
     if (!delta && !tools.length) return;
     const progress: AgentProgress = { answerOffset, delta, toolOffset, tools };
     response.write(`event: progress\ndata: ${JSON.stringify(progress)}\n\n`);
+    lastWrite = Date.now();
     answerOffset = output.answer.length;
     toolOffset = output.tools.length;
   }
@@ -927,15 +928,21 @@ app.get(runPath + '/events', async (request, reply) => {
       const snapshot = JSON.stringify(current);
       if (previous !== snapshot && !response.writableNeedDrain) {
         response.write(`data: ${snapshot}\n\n`);
+        lastWrite = Date.now();
         previous = snapshot;
         answerOffset = current.answer.length;
         toolOffset = current.tools.length;
+      } else if (Date.now() - lastWrite >= 15_000 && !response.writableNeedDrain) {
+        response.write(': keepalive\n\n');
+        lastWrite = Date.now();
       }
       if (!running() && previous === snapshot) break;
       await delay(420, null, { signal: abort.signal });
       run = await getRun(db, id, request.login, run.id);
     }
-  } catch (error) { if (!abort.signal.aborted) report(error); }
+  } catch (error) {
+    if (!abort.signal.aborted && !(error instanceof AppError && error.statusCode === 404)) report(error);
+  }
   finally { unsubscribe(); response.end(); }
 });
 app.post(runPath + '/cancel', async request => {

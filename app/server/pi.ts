@@ -136,6 +136,7 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
   const unsubscribe = session.subscribe(event => {
     if (event.type === 'turn_start') {
       measurements.beginStep();
+      sink.activity?.();
       sink.setSteering?.(async (_id, prompt) => {
         if (signal.aborted || !session.isStreaming || await session.steer(prompt) !== 'queued') {
           throw new AppError(409, '这一轮已结束，请排队或重新发送。');
@@ -147,6 +148,7 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
       const update = event.assistantMessageEvent;
       if (update.type === 'text_delta' || update.type === 'thinking_delta' || update.type === 'toolcall_delta' || update.type === 'toolcall_start') {
         measurements.outputStarted();
+        sink.activity?.();
       }
       if (update.type === 'text_delta') sink.text(update.delta);
     } else if (event.type === 'message_end' && event.message.role === 'assistant') {
@@ -157,6 +159,8 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
     } else if (event.type === 'tool_execution_start') {
       measurements.beginTool(event.toolCallId);
       sink.tool({ name: event.toolName, phase: 'started' });
+    } else if (event.type === 'tool_execution_update') {
+      sink.activity?.();
     } else if (event.type === 'tool_execution_end') {
       measurements.endTool(event.toolCallId);
       const { content, details } = event.result as { content: { type: string }[]; details?: { action?: WorkspaceAction } };

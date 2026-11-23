@@ -225,6 +225,9 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   const codex = await ask<{ model: string; checkpoint: object }>(4, 'turn', { ...turn, runner: 'codex', requestedModel: 'fixture-codex' });
   assert.equal(codex.model, 'fixture-codex');
   assert.deepEqual(codex.checkpoint, { runtime: 'codex', threadId: 'fixture-thread', turnId: 'fixture-turn' });
+  assert(!frames.some(frame => frame.requestId === 4 && frame.event === 'activity'));
+  await ask('turn-activity', 'turn', { ...turn, runner: 'codex', requestedModel: 'fixture-codex', reportActivity: true });
+  assert(frames.some(frame => frame.requestId === 'turn-activity' && frame.event === 'activity' && frame.value === true));
   assert(frames.some(frame => frame.requestId === 4 && frame.event === 'thread' && frame.value === 'fixture-thread'));
   assert(frames.some(frame => frame.requestId === 4 && frame.event === 'text' && frame.value === '远程 Codex 已回复。'));
   const thread = JSON.parse(await readFile(join(codexDirectory, 'thread.json'), 'utf8'));
