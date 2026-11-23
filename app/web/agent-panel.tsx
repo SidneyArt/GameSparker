@@ -164,9 +164,10 @@ function RunActivity({ run }: { run: AgentRun }) {
   const ended = running ? clock : Date.parse(run.updatedAt || run.createdAt);
   const seconds = Math.max(0, Math.floor((ended - Date.parse(run.createdAt)) / 1000));
   const elapsed = (seconds >= 60 ? uiText('{0} 分 ', Math.floor(seconds / 60)) : '') + uiText('{0} 秒', seconds % 60);
-  const status = run.status === 'queued' ? '排队中' : run.status === 'running' ? run.approvals?.length ? '等待批准' : '正在处理'
+  const awaitingApproval = run.status === 'running' && Boolean(run.approvals?.length);
+  const status = run.status === 'queued' ? '排队中' : run.status === 'running' ? awaitingApproval ? '等待批准' : '正在处理'
     : run.status === 'cancelled' ? '已停止' : run.status === 'failed' ? '处理失败' : '本轮已完成';
-  const label = <><span className="agent-activity-dot" data-running={running} /><strong>{uiText(status)}</strong><small>{elapsed}</small></>;
+  const label = <><span className="agent-activity-dot" data-state={awaitingApproval ? 'approval' : run.status} /><strong>{uiText(status)}</strong><small>{elapsed}</small></>;
   if (!run.tools.length && !run.work?.length) return <div className="agent-activity-line">{label}</div>;
   return <details className="agent-activity" onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary>{label}<span className="edge" /><small>{uiText("工作记录")}</small><Icon name="down" /></summary>
@@ -1286,7 +1287,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   function renderGameActions(run: AgentRun, game: HtmlGame, outputId: string | undefined) {
     const previewUrl = `/api${endpoint}/runs/${run.id}/html-game${outputQuery(outputId, { revision: game.sha256 })}`;
     return <div className="row">
-      <button className="agent-game-play" onClick={() => onPreviewGame({ filename: game.filename, previewUrl })}><Icon name="play" />{uiText("试玩")}</button>
+      <button className="primary agent-game-play" onClick={() => onPreviewGame({ filename: game.filename, previewUrl })}><Icon name="play" />{uiText("试玩")}</button>
       {game.saved ? <button onClick={() => onPreviewGame({ filename: game.filename, previewUrl: `/api${endpoint}/assets/${game.saved!.assetId}/versions/${game.saved!.versionId}/html-preview` })}>{uiText("查看已保存文件")}</button>
         : writable && <>
           <button disabled={busy} onClick={() => void saveGame(run, game, outputId)}>{uiText("保存到资源库")}</button>

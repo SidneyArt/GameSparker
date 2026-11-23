@@ -177,7 +177,7 @@ function GenerationTest({ group, endpoint, hostId, catalog }: { group: MediaGrou
       <div className="row"><button className="primary" disabled={busy || job?.state === 'running' || !selectedUse || !prompt.trim()}>{uiText("提交生成测试")}</button>
         <small>{uiText("使用所选服务商的额度")}</small></div>
     </form>
-    {job?.state === 'running' && <p role="status">{uiText("正在等待供应商返回结果…") + " "}{error && <button type="button" onClick={() => setAttempt(n => n + 1)}>{uiText("重新查询")}</button>}</p>}
+    {job?.state === 'running' && <p role="status" className="media-generation-progress">{uiText("正在等待供应商返回结果…") + " "}{error && <button type="button" onClick={() => setAttempt(n => n + 1)}>{uiText("重新查询")}</button>}</p>}
     {job?.state === 'failed' && <p role="alert" className="error">{job.message && uiText(job.message)}</p>}
     {job?.state === 'done' && <p role="status" className="success">{uiText("生成完成") + "　"}{job.url
       ? <a href={job.url} target="_blank" rel="noreferrer" onClick={event => {

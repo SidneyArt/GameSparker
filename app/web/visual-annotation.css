@@ -20,7 +20,7 @@
 }
 .visual-note-append input { margin: 0; accent-color: var(--accent); }
 .visual-note-dialog > header > button { flex: none; }
-.visual-note-toolbar [aria-pressed=true] { color: var(--text); background: var(--action-selected); }
+.visual-note-toolbar [aria-pressed=true] { color: var(--blue); background: var(--action-selected); }
 .visual-note-color-picker {
   position: relative; display: inline-flex; align-items: center; flex: none; gap: 4px;
   height: 28px; padding-inline: 6px; border-radius: 6px;
