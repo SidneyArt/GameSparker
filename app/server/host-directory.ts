@@ -20,7 +20,7 @@ export async function hostDirectoryOperation<T>(location: ProjectLocation, opera
   }
 }
 
-export const probeHostDirectory = (location: ProjectLocation) => hostDirectoryOperation<void>(location, 'probe');
+export const probeHostDirectory = (location: ProjectLocation) => hostDirectoryOperation<{ hostname?: string }>(location, 'probe');
 
 export async function projectHostDirectory(db: Executor, projectId: string) {
   const { rows: [row] } = await db.query<{ location: ProjectLocation | null }>(

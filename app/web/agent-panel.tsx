@@ -94,6 +94,7 @@ interface Props {
   onFork(conversation: Conversation): void;
   refreshConversations(): Promise<unknown>;
   runtime: ReturnType<typeof useAgentRuntime>;
+  hostname?: string;
   hidden: boolean;
   readOnly?: boolean;
   trial?: boolean;
@@ -263,7 +264,7 @@ export function useAgentRuntime(project: Project, readOnly: boolean, trial: bool
     reload: () => refresh(true), retry: () => { void refresh(true).catch(() => {}); } };
 }
 
-export function AgentPanel({ project, defaultRunner, capabilitiesRevision, followupMode, references, markdownQuote, selected, onReference, onRemove, onReferencesSent, onRemoveMarkdownQuote, openPlugins, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, gallery, readGallery, suggestion, attachmentRef, onDropReferences,
+export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevision, followupMode, references, markdownQuote, selected, onReference, onRemove, onReferencesSent, onRemoveMarkdownQuote, openPlugins, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, gallery, readGallery, suggestion, attachmentRef, onDropReferences,
   sessionId, conversation, createConversation, openConversation, remember, onFork, refreshConversations, runtime, hidden, readOnly, trial, showCodexQuota, theme, saveModel, notificationRun }: Props) {
   const [runner, setRunner] = useState(conversation?.runner ?? defaultRunner);
   const [builtinModel, setBuiltinModel] = useState(conversation?.builtinModel ?? null);
@@ -1370,9 +1371,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   }
 
   const showComposer = !readOnly && (!trial || writable);
-  const hostLabel = onDesktop ? uiText('本机') : executionHost;
-  const hostStatus = hostLabel && <div className="agent-execution-host" title={hostLabel}>
-    <Icon name={onDesktop ? 'monitor' : 'hosts'} /><span className="truncate">{uiText("执行主机 ·") + " "}{hostLabel}</span>
+  const hostLabel = hostname || (executionHost && uiText('主机名未知'));
+  const hostStatus = hostLabel && <div className="agent-execution-host" title={uiText("执行主机 ·") + " " + hostLabel}>
+    <Icon name={onDesktop ? 'monitor' : 'hosts'} /><span className="truncate">{hostLabel}</span>
   </div>;
   return <section id={'agent-session-' + sessionId} className="agent-session" role="tabpanel"
     aria-labelledby={'agent-tab-' + sessionId} hidden={hidden} inert={hidden}

@@ -7,7 +7,7 @@ import { fixedTabs, otherSide, type Side, type WorkspaceLayout } from './workspa
 import { ContextMenu } from './asset-context-menu.tsx';
 import { batchTabMenu, opensTabMenu, tabMenuRequest, type TabMenuRequest } from './tab-context-menu.ts';
 
-const labels: Record<string, string> = { agent: 'Agent', assets: '资产', versions: '版本管理' };
+const labels: Record<string, string> = { agent: 'Agent', assets: '资产库', versions: '版本管理' };
 const icons: Record<string, IconName> = { agent: 'agent', assets: 'image', versions: 'branch' };
 const dragType = 'application/x-gamesparker-workspace-tab';
 export function WorkspaceTabs({ layout, side, compact, online, focus, select, move, split, dragging, onDragTab, create, createTerminal, close, reopen }: {

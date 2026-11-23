@@ -562,7 +562,7 @@ def execute(request):
     directory = canonical_directory(payload.get('directory'), require_unchanged=operation != 'prepare')
     with open_root(directory, exclusive=operation in ('prepare', 'write', 'save', 'svn', 'mkdir', 'move', 'changeEntry', 'catalog', 'createFiles')) as root:
         if operation == 'probe':
-            return True
+            return {'hostname': os.uname().nodename}
         if operation == 'catalog':
             return catalog(root, directory, extensions)
         if operation == 'revision':

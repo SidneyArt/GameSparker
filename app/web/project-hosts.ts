@@ -18,6 +18,7 @@ export interface ProjectHostEntry {
   name: string;
   saved: boolean;
   projectCount: number;
+  hostname?: string;
   aliasIds?: string[];
 }
 
@@ -128,9 +129,9 @@ export function projectHostEntries(projects: readonly Project[], registrations: 
     const host = { kind: 'ssh' as const, destination: nativeId.slice(4) };
     for (const id of nativeIds) if (id !== nativeId) entries.delete(id);
     entries.set(nativeId, { id: nativeId, host, name: native?.name ?? host.destination, saved: Boolean(native),
-      projectCount: 0, aliasIds: [serviceHostId, ...nativeIds] });
+      projectCount: 0, hostname: executionHost?.name, aliasIds: [serviceHostId, ...nativeIds] });
   } else if (executionHost) {
-    entries.set(serviceHostId, { id: serviceHostId, host: null, name: executionHost.name || serviceAddress, saved: false, projectCount: 0 });
+    entries.set(serviceHostId, { id: serviceHostId, host: null, name: executionHost.name || serviceAddress, saved: false, projectCount: 0, hostname: executionHost.name });
   }
   for (const project of projects) {
     const host = project.location?.host ?? null;
@@ -138,7 +139,7 @@ export function projectHostEntries(projects: readonly Project[], registrations: 
     const id = nativeId && (source === serviceHostId || nativeIds.has(source)) ? nativeId : source;
     const existing = entries.get(id);
     if (existing) existing.projectCount++;
-    else if (id === serviceHostId) entries.set(id, { id, host: null, name: executionHost?.name || serviceAddress, saved: false, projectCount: 1 });
+    else if (id === serviceHostId) entries.set(id, { id, host: null, name: executionHost?.name || serviceAddress, saved: false, projectCount: 1, hostname: executionHost?.name });
     else if (host?.kind === 'ssh') entries.set(id, { id, host, name: host.destination, saved: false, projectCount: 1 });
   }
   return [...entries.values()];

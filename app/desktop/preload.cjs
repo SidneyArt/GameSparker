@@ -155,6 +155,7 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
       if (references.every(Boolean)) return references;
     },
   },
+  identity: () => ipcRenderer.invoke('desktop:identity'),
   setTheme: theme => ipcRenderer.send('desktop:set-theme', theme),
   setLanguage: language => ipcRenderer.send('desktop:set-language', language),
   fileShortcuts: {
