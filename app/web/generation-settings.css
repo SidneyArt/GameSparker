@@ -5,7 +5,7 @@
 .media-default select { min-width: 0; width: 100%; text-overflow: ellipsis; }
 .media-provider-list {
   border: 1px solid var(--line); border-radius: 9px; overflow: clip;
-  background: color-mix(in srgb, var(--surface) 65%, var(--base));
+  background: var(--section-surface, color-mix(in srgb, var(--surface) 65%, var(--base)));
 }
 .media-provider + .media-provider { border-top: 1px solid var(--line); }
 .media-provider-heading {

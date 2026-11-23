@@ -241,11 +241,14 @@
   .html-browser-toolbar .tool-trigger > .chevron, .browser-address > .icon { display: none; }
   .browser-address { min-width: 62px; gap: 2px; padding-inline-start: 5px; }
 }
-.agent-game-card { display: grid; gap: 8px; padding: 12px; margin-top: 8px; border: 1px solid var(--line); border-radius: 9px; }
+.agent-game-card {
+  display: grid; gap: 8px; padding: 12px; margin-top: 8px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--section-surface, transparent);
+}
 .agent-game-card > strong { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
 .agent-game-card .row { flex-wrap: wrap; }
 .agent-game-card .agent-game-play {
-  color: var(--text); background: color-mix(in srgb, var(--action-secondary) 75%, transparent); border-color: var(--action-edge);
+  color: var(--text); background: var(--action-secondary);
 }
 .agent-game-card .agent-game-play:hover:enabled { background: var(--action-secondary-hover); }
 .agent-game-history { color: var(--muted); font-size: calc(var(--content-font-size) - 2px); }
