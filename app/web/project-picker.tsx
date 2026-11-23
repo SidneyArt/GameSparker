@@ -172,7 +172,7 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
         <input type="search" aria-label={uiText("搜索项目")} placeholder={uiText("搜索项目")} value={search}
           onChange={event => setSearch(event.target.value)} />
       </label>
-      <button type="button" className="project-picker-filter" aria-expanded={filterOpen} aria-controls={filterId} data-filtered={selected || undefined}
+      <button type="button" className="project-picker-filter" aria-expanded={filterOpen} aria-controls={filterId}
         onClick={() => setFilterOpen(value => !value)}>
         <Icon name="hosts" />{uiText("主机")}{selected && <span>{preferences.hostIds.length}</span>}<Icon name="down" />
       </button>

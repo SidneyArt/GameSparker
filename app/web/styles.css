@@ -14,19 +14,18 @@
   --muted: #a6a9af;
   --blue: #8bb1ea;
   --active: var(--action-selected);
-  --selection-accent: var(--blue);
+  --selection-accent: #b6b9bf;
   --scrollbar-thumb: #5a5d62;
   --green: #8ed6bb;
-  --warning: #e7ba77;
   --switch-on: color-mix(in srgb, var(--green) 78%, var(--surface));
   --blender-accent: #f2a26b;
-  --action: #8aaad6;
-  --action-hover: #9ab8e0;
-  --action-pressed: #779ac8;
-  --action-text: #162940;
+  --action: #484b50;
+  --action-hover: #54575c;
+  --action-pressed: #3e4146;
+  --action-text: #f0f1f3;
   --action-secondary: #333539;
   --action-secondary-hover: #3f4246;
-  --action-selected: #334256;
+  --action-selected: #3b3e42;
   --action-ghost-hover: #ffffff11;
   --action-focus: var(--selection-accent);
   --action-danger: #ffb4a8;
@@ -63,8 +62,7 @@ button, .button, select { background: var(--action-secondary); }
 select:hover:enabled { background: var(--action-secondary-hover); }
 .button { display: inline-flex; align-items: center; }
 :is(button, .button):where(:hover:not(:disabled)) { background: var(--action-secondary-hover); }
-:is(button, .button):where(:active:not(:disabled)) { background: var(--action-secondary-hover); }
-button:where([aria-pressed='true'], [data-active='true'], [aria-selected='true']) { background: var(--action-selected); }
+:is(button, .button):where(:active:not(:disabled)), button:where([aria-pressed='true'], [data-active='true']) { background: var(--action-selected); }
 .version-item[data-active='true'] { background: var(--active); }
 button:disabled { cursor: default; opacity: .5; }
 button.primary { color: var(--action-text); background: var(--action); border-color: transparent; font-weight: 500; }

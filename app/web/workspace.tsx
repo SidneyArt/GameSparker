@@ -644,8 +644,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setAssetMenu(undefined); setDetailsDrawer(false);
     setPanes(current => openWhiteboardTab(current, { id, title: filename }));
   }, []);
-  const open = useCallback((ref: Reference, preview = true, details: typeof tab = 'info', revealDetails = true) => {
-    const item = gallery.assets.find(entry => entry.id === ref.assetId);
+  const open = useCallback((ref: Reference, preview = true, details: typeof tab = 'info', revealDetails = true, resource?: Asset) => {
+    const item = resource ?? gallery.assets.find(entry => entry.id === ref.assetId);
     if (preview && item?.latest.mime === whiteboardMime && ref.versionId === item.latest.id && details === 'info') {
       showWhiteboard(item.id, item.latest.filename);
       return;
@@ -985,6 +985,20 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setTab('info');
     select({ assetId: asset.id, versionId: asset.latest.id });
     setAssetLocation({ id: asset.id });
+  }
+  async function showSavedAgentAsset(ref: Reference, preview: boolean) {
+    try {
+      let item = lastGallery.current.assets.find(asset => asset.id === ref.assetId);
+      if (!item) {
+        await refresh();
+        item = lastGallery.current.assets.find(asset => asset.id === ref.assetId);
+      }
+      if (!item) throw new Error('素材已不在当前项目中。');
+      if (preview) open(ref, true, 'info', false, item);
+      else locateAsset(item);
+    } catch (cause) {
+      setError(describeError(cause));
+    }
   }
   function newDialog(next: typeof pane) { setFormText(''); setFormAux(''); setPane(next); }
   function closeDialog() {
@@ -1389,12 +1403,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         onRemoveMarkdownQuote={quote => setMarkdownQuote(current => current?.quote === quote ? undefined : current)}
         onInspect={ref => open(ref, true, 'comments')}
         theme={theme} saveModel={(intent, mutate) => localLibrary ? localLibrary.saveModel(intent) : mutate()}
-        saveFile={saveFile} onPreviewGame={openBrowser} onBrowserRun={agentBrowserEnabled ? browserAgent.start : undefined} onSaved={(ref, gameFilename) => {
-          void refresh().then(() => {
-            if (gameFilename) openBrowser({ filename: gameFilename, previewUrl: `/api${prefix}/assets/${ref.assetId}/versions/${ref.versionId}/html-preview` });
-            else open(ref, true, 'versions');
-          }).catch(cause => setError(describeError(cause)));
-        }} folder={folder ?? ''} gallery={gallery} readGallery={readGallery} suggestion={session.suggestion}
+        saveFile={saveFile} onPreviewGame={openBrowser} onBrowserRun={agentBrowserEnabled ? browserAgent.start : undefined}
+        onSaved={() => void refresh().catch(cause => setError(describeError(cause)))}
+        onPreviewSaved={ref => void showSavedAgentAsset(ref, true)} onLocateSaved={ref => void showSavedAgentAsset(ref, false)}
+        folder={folder ?? ''} gallery={gallery} readGallery={readGallery} suggestion={session.suggestion}
         syncAssets={localLibrary?.gallery}
         onWorkspaceAction={action => {
           if (action.type === 'refreshAssets') void refresh().catch(cause => setError(describeError(cause)));

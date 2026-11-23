@@ -404,13 +404,16 @@ export interface Candidate {
   fileUrl: string;
   source?: Reference & Pick<Version, 'filename' | 'mime'>;
   saved?: Reference;
+  librarySave?: AgentLibrarySave;
 }
 
 export interface CandidateFile extends Pick<Version, 'filename' | 'mime' | 'bytes' | 'sha256' | 'width' | 'height' | 'alpha' | 'fileUrl'> {
   saved?: Reference;
 }
 
-export type AgentOutput = { id: string } & (
+export interface AgentLibrarySave { folder: string; error?: string }
+
+export type AgentOutput = { id: string; librarySave?: AgentLibrarySave } & (
   { kind: 'image'; image: Candidate; generation: ImageGeneration }
   | { kind: 'model'; model: BlenderModel }
   | { kind: 'game'; game: HtmlGame }
