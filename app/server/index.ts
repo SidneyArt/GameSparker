@@ -22,7 +22,7 @@ import { browserReply } from './agent-browser.ts';
 import { desktopAgentUnavailable } from './desktop-agent.ts';
 import { AgentSettings } from './agent-settings.ts';
 import { hostModelSettings } from './host-model-settings.ts';
-import { describeBuiltinModels, remoteAgentCapabilities, remoteAgentDestination, hostAgentDestination } from './agent-host.ts';
+import { codexLoginRequired, describeBuiltinModels, remoteAgentCapabilities, remoteAgentDestination, hostAgentDestination } from './agent-host.ts';
 import type { RemoteRunProfile } from './agent-host.ts';
 import { asepriteImage, asepriteInfo } from './aseprite.ts';
 import { AppError, readConfig } from './config.ts';
@@ -159,7 +159,7 @@ function checkCapabilities() {
     .then(model => ({ available: Boolean(model), detail: model ? '图像模型可用' : '图像模型未就绪', model: model ?? undefined }));
   const codex = (config.codexChat ? agents.probe().catch(() => null) : Promise.resolve(null))
     .then((probe): Capability => ({
-      available: Boolean(probe?.models.length), detail: probe?.models.length ? 'Codex 已连接' : 'Codex 未就绪',
+      available: Boolean(probe?.models.length), detail: probe?.requiresLogin ? codexLoginRequired : probe?.models.length ? 'Codex 已连接' : 'Codex 未就绪',
       model: probe?.current, models: probe?.models,
     }));
   const loaded = agentSettings.load();

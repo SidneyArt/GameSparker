@@ -32,7 +32,7 @@ import type { FileObjects } from './files.ts';
 import { AgentStage, attachmentAnnotationContext, conversationQuoteContext, markdownQuoteContext, stageSize, turnContext, turnPrompt, workspaceInstructions } from './agent-stage.ts';
 import { connectionRevision } from './agent-settings.ts';
 import type { AgentSettings } from './agent-settings.ts';
-import { remoteAgentDestination, remoteAgentRevision, remoteBuiltinModel } from './agent-host.ts';
+import { remoteAgentCapabilities, remoteAgentDestination, remoteAgentRevision, remoteBuiltinModel } from './agent-host.ts';
 import type { RemoteAgentDescription, RemoteRunProfile } from './agent-host.ts';
 import { RemoteAgentTransport } from './remote-agent-transport.ts';
 import { CodexRuntime } from './codex-runtime.ts';
@@ -207,7 +207,9 @@ function runModel(config: Config, settings: AgentSettings, runner: Runner, image
   }
   if (remote) {
     if (runner === 'codex') {
-      if (!remote.description.codex.available) throw new AppError(503, '远程主机的 Codex 尚未就绪。');
+      if (!remote.description.codex.available) {
+        throw new AppError(503, remoteAgentCapabilities(remote.description, undefined, Boolean(remote.transport)).codex.detail);
+      }
       return null;
     }
     const model = remoteBuiltinModel(remote.description, runner, selected);

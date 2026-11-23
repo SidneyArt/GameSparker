@@ -17,6 +17,7 @@ type Tools = ReturnType<typeof workspaceTools>;
 type Model = { id: string; model?: string; displayName?: string; isDefault?: boolean; hidden?: boolean;
   supportedReasoningEfforts?: { reasoningEffort: string }[]; defaultReasoningEffort?: string;
   serviceTiers?: { id: string; name: string }[]; additionalSpeedTiers?: string[]; defaultServiceTier?: string | null };
+type CodexModelCatalog = { current?: string; models: AgentModel[] };
 type CodexSkill = AgentSkill & { path: string; title: string; scope: HostAgentSkill['scope']; enabled: boolean };
 const skillSelection = z.object({ id: z.string().regex(/^[a-f0-9]{64}$/) });
 const skillView = ({ id, title, name, description }: CodexSkill): AgentSkill => ({ id, name: title, command: name, description });
@@ -194,7 +195,7 @@ export class CodexRuntime {
     return this.binding();
   }
 
-  private async models(rpc: CodexRpc, signal?: AbortSignal): Promise<{ current?: string; models: AgentModel[] }> {
+  private async models(rpc: CodexRpc, signal?: AbortSignal): Promise<CodexModelCatalog> {
     const { data } = await rpc.request<{ data: Model[] }>('model/list', { limit: 100 }, signal);
     const models = data.filter(model => !model.hidden && model.id);
     return { current: models.find(model => model.isDefault)?.id ?? models[0]?.id,
@@ -205,13 +206,21 @@ export class CodexRuntime {
           ?.map(({ id, name }) => ({ id, name })) })) };
   }
 
-  async probe() {
+  async probe(): Promise<CodexModelCatalog & { requiresLogin?: boolean }> {
     this.probes++;
     try {
       const rpc = await this.server();
-      const { account } = await rpc.request<{ account: unknown }>('account/read', { refreshToken: false }, AbortSignal.timeout(5000));
-      if (!account) return { models: [] };
-      return this.models(rpc);
+      // Account discovery can time out while this App Server still serves models and turns.
+      const [catalog, binding] = await Promise.allSettled([
+        this.models(rpc),
+        rpc.request<{ account: CodexBinding['account']; requiresOpenaiAuth?: boolean }>(
+          'account/read', { refreshToken: false }, AbortSignal.timeout(5000)),
+      ]);
+      if (binding.status === 'fulfilled' && !binding.value.account && binding.value.requiresOpenaiAuth !== false) {
+        return { models: [], requiresLogin: true };
+      }
+      if (catalog.status === 'rejected') throw catalog.reason;
+      return catalog.value;
     } finally { this.probes--; this.scheduleIdle(); }
   }
 
