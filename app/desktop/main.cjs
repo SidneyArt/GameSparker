@@ -22,8 +22,8 @@ const { desktopLanguage } = require('./language.cjs');
 protocol.registerSchemesAsPrivileged([{ scheme: previewScheme, privileges: { standard: true, secure: true } }]);
 
 const icon = path.join(__dirname, 'gamesparker.ico');
-// Match the workspace header's 35 px content area plus the 1 px top edge.
-const captionHeight = 36;
+// Match the workspace header's 40 px content area plus the 1 px top edge.
+const captionHeight = 41;
 const caption = (light, zoom = 1) => ({
   color: light ? '#f5f5f5' : '#28292d', symbolColor: light ? '#242529' : '#d5d8dd', height: Math.round(captionHeight * zoom),
 });
