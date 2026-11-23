@@ -305,26 +305,42 @@
 .agent-code-block { overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: var(--base); }
 .agent-code-toolbar { display: flex; align-items: center; justify-content: space-between; padding-inline: 8px; background: var(--surface); color: var(--muted); font-size: 11px; }
 .agent-code-block pre { max-height: 280px; overflow: auto; margin: 0; padding: 8px; line-height: 1.5; }
+.agent-game-card:is(.agent-image-card, .agent-model-card) {
+  width: 100%; margin-inline: auto; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px;
+}
+.agent-image-card { max-width: 420px; }
+.agent-model-card { max-width: 520px; }
 .agent-candidate-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
 .agent-candidate-heading strong { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .agent-candidate-heading a { flex: none; color: var(--muted); font-size: 11px; text-decoration: none; }
 .agent-candidate-heading a:hover { color: var(--text); text-decoration: underline; }
 .workspace .agent-image-thumbnail {
-  position: relative; width: 100%; height: clamp(164px, 50cqi, 300px); padding: 8px; overflow: hidden;
+  position: relative; width: 100%; height: clamp(150px, 44cqi, 240px); padding: 6px; overflow: hidden;
   border: 0; border-radius: 6px; background: color-mix(in srgb, var(--surface) 94%, var(--text)); cursor: zoom-in;
 }
 .workspace .agent-image-thumbnail:hover { background: color-mix(in srgb, var(--surface) 90%, var(--text)); }
 .agent-image-thumbnail img { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .agent-image-expand {
-  position: absolute; inset: 8px 8px auto auto; display: grid; place-items: center; width: 30px; height: 30px;
-  color: var(--text); border-radius: 6px; background: color-mix(in srgb, var(--panel) 86%, transparent);
+  position: absolute; inset: 6px 6px auto auto; display: grid; place-items: center; width: 28px; height: 28px;
 }
+.workspace :is(.agent-image-expand, .model-viewport-actions.agent-model-expand .plain-icon) {
+  color: #f3f7ff; background: #182235ed; border: 1px solid #a7b9d9a8; border-radius: 6px;
+}
+.workspace :is(.agent-image-thumbnail:is(:hover, :focus-visible) .agent-image-expand,
+  .model-viewport-actions.agent-model-expand .plain-icon:is(:hover, :focus-visible)) { background: #314768; }
 .agent-image-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 12px; }
+.workspace :is(.agent-image-footer > .row, .agent-model-actions) > button:not(.primary) {
+  background: color-mix(in srgb, var(--blue) 15%, var(--panel));
+  border-color: color-mix(in srgb, var(--blue) 55%, var(--line)); color: var(--text);
+}
+.workspace :is(.agent-image-footer > .row, .agent-model-actions) > button:not(.primary):hover:enabled {
+  background: color-mix(in srgb, var(--blue) 26%, var(--panel));
+}
 .agent-candidate-info { display: flex; flex-wrap: wrap; gap: 2px 6px; }
 .agent-resource-stage { position: relative; display: flex; min-width: 0; height: min(58dvh, 540px); }
 .agent-resource-stage > * { flex: 1; min-width: 0; }
 .agent-resource-dialog .agent-image-content > header { position: relative; }
-.agent-model-preview { height: clamp(188px, 50cqi, 320px); border-radius: 6px; overflow: hidden; }
+.agent-model-preview { height: clamp(164px, 46cqi, 260px); border-radius: 6px; overflow: hidden; }
 .agent-model-pending { display: grid; place-items: center; background: var(--surface); color: var(--muted); }
 .agent-model-mount { height: 100%; }
 .agent-model-mount[data-expanded='true'] { position: absolute; inset: 0; z-index: 5; }
@@ -339,7 +355,8 @@
   background: transparent; color: var(--text); font-size: 12px;
 }
 .agent-model-view:has(.visual-note-dialog[open]) > .agent-model-close { visibility: hidden; }
-.model-viewport-actions.agent-model-expand { inset: 8px 8px auto auto; display: flex; }
+.model-viewport-actions.agent-model-expand { inset: 6px 6px auto auto; display: flex; }
+.workspace .model-viewport-actions.agent-model-expand .plain-icon { width: 28px; height: 28px; padding: 4px; }
 .agent-model-save { display: grid; gap: 6px; }
 .blender-save-dialog { width: min(520px, calc(100% - 24px)); }
 .blender-save-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
