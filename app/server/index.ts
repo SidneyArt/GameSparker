@@ -49,7 +49,7 @@ import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { agentPermissionModes, blenderFileFormats, builtinPluginIds, conversationGoalLimit, exampleProjectName, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
+import { agentPermissionModes, blenderFileFormats, builtinPluginIds, conversationGoalLimit, exampleProjectName, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, maxHostSkillBytes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
 import type { AgentProgress, AgentRun, Capabilities, Capability, Project, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 import { whiteboardMime } from '../shared/whiteboard.ts';
@@ -241,7 +241,7 @@ app.get('/api/hosts/:hostId/capabilities', async (request, reply) => {
   return hostCapabilities(hostAgentDestination(config, (request.params as { hostId: string }).hostId));
 });
 
-async function scopedAgentSettings(request: FastifyRequest, reply: import('fastify').FastifyReply) {
+async function scopedAgentSettings(request: FastifyRequest, reply: import('fastify').FastifyReply, directPath?: string) {
   settingsOwner(request);
   reply.header('Cache-Control', 'private, no-store');
   const { projectId, hostId, '*': suffix } = request.params as { projectId?: string; hostId?: string; '*'?: string };
@@ -249,7 +249,7 @@ async function scopedAgentSettings(request: FastifyRequest, reply: import('fasti
   if (selected && projectRunsOnDesktop(selected)) throw desktopAgentUnavailable();
   const destination = selected ? remoteAgentDestination(config, selected.location)
     : hostAgentDestination(config, hostId ?? 'service');
-  const path = suffix ? '/' + suffix : '';
+  const path = directPath ?? (suffix ? '/' + suffix : '');
   const verb = request.method;
   if (destination) return agents.remoteAgents.request(destination, 'settings', { verb, path, body: request.body });
   const result = await hostModelSettings(agentSettings, agents, verb, path, request.body);
@@ -257,6 +257,8 @@ async function scopedAgentSettings(request: FastifyRequest, reply: import('fasti
   return result;
 }
 
+app.post('/api/hosts/:hostId/agent-settings/skills', { bodyLimit: Math.ceil(maxHostSkillBytes / 3) * 4 + 256 * 1024 },
+  (request, reply) => scopedAgentSettings(request, reply, '/skills'));
 for (const prefix of ['/api/hosts/:hostId', '/api/projects/:projectId', '/api']) {
   app.get(prefix + '/agent-settings', scopedAgentSettings);
   app.route({ url: prefix + '/agent-settings/*', method: ['GET', 'POST', 'PUT', 'DELETE'], handler: scopedAgentSettings });
@@ -767,7 +769,7 @@ app.post(conversations + '/:conversationId/runs', { bodyLimit: agentRunBodyLimit
     annotations: z.array(z.object({ text: text(1000), region: regionSchema })).min(1).max(12) });
   const input = z.object({
     id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional(),
-    plugin: z.enum(builtinPluginIds).optional(), skillId: agentSkillId.optional(),
+    plugin: z.enum(builtinPluginIds).optional(), skillId: agentSkillId.optional(), queue: z.boolean().optional(),
     candidateReference: candidateReference.optional(), markdownSelection: markdownSelection.optional(), attachments: agentAttachmentsSchema.optional(),
     conversationQuotes: conversationQuotes.optional(), browserKey: identifier.optional(), desktopKey: identifier.optional(),
   }).parse(request.body);
@@ -775,7 +777,7 @@ app.post(conversations + '/:conversationId/runs', { bodyLimit: agentRunBodyLimit
   if (input.imageTask) input.browserKey = undefined;
   return reply.code(202).send(await submitAgentRun(request, selected, input, remote =>
     enqueueRun(db, selected.id, request.login, conversationId, input.id, input.prompt, input.references, input.imageTask,
-      config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes, remote, input.plugin, input.skillId)));
+      config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes, remote, input.plugin, input.skillId, input.queue)));
 });
 app.post(conversations + '/:conversationId/runs/:runId/edit', async (request, reply) => {
   const selected = await project(request, 'owner');
@@ -809,6 +811,24 @@ app.post(desktopRunPath, { bodyLimit: 256 * 1024 }, async (request, reply) => {
   return reply.code(204).send();
 });
 const runPath = '/api/projects/:projectId/runs/:runId';
+app.patch(runPath + '/queue', async request => {
+  const { id: projectId } = await project(request, 'owner');
+  const { prompt } = z.object({ prompt: text(8000) }).parse(request.body);
+  return agents.changeQueuedRun({ projectId, login: request.login }, idParam(request, 'runId').toLowerCase(), prompt);
+});
+app.delete(runPath + '/queue', async (request, reply) => {
+  const { id: projectId } = await project(request, 'owner');
+  await agents.changeQueuedRun({ projectId, login: request.login }, idParam(request, 'runId').toLowerCase());
+  return reply.code(204).send();
+});
+app.post(runPath + '/steer', async request => {
+  const { id: projectId } = await project(request, 'owner');
+  const messageId = identifier.transform(id => id.toLowerCase());
+  const input = z.union([
+    z.strictObject({ id: messageId, prompt: text(8000) }), z.strictObject({ queuedRunId: messageId }),
+  ]).parse(request.body);
+  return agents.steer({ projectId, login: request.login }, idParam(request, 'runId').toLowerCase(), input);
+});
 const outputQuerySchema = z.object({ output: identifier.optional() });
 const gameQuery = outputQuerySchema.extend({ revision: z.string().regex(/^[a-f0-9]{64}$/).optional() });
 async function noteCandidate(request: FastifyRequest, write = false) {
@@ -902,7 +922,8 @@ app.get(runPath + '/events', async (request, reply) => {
     while (!abort.signal.aborted) {
       const output = running() ? agents.output(run.id) : undefined;
       if (output && previous) writeProgress(output);
-      const current = output ? { ...run, status: 'running', ...output, approvals: agents.pendingApprovals(run.id) } : run;
+      const current = output ? { ...run, status: 'running', ...output,
+        steerReady: agents.canSteer(run.id), approvals: agents.pendingApprovals(run.id) } : run;
       const snapshot = JSON.stringify(current);
       if (previous !== snapshot && !response.writableNeedDrain) {
         response.write(`data: ${snapshot}\n\n`);

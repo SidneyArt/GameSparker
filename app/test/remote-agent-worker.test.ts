@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import type { BuiltinCatalog } from '../shared/builtin-models.ts';
 import type { MediaCatalog, MediaJob } from '../shared/media-services.ts';
 import type { RemoteAgentDescription } from '../server/agent-host.ts';
-import type { AgentSkill } from '../shared/contracts.ts';
+import type { AgentSkill, HostAgentSkill } from '../shared/contracts.ts';
 
 type Frame = { id?: string | number; requestId?: string | number; event?: string; value?: unknown; result?: unknown;
   error?: { status: number; message: string }; call?: string; callId?: string; name?: string };
@@ -24,8 +24,11 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   await mkdir(codexDirectory);
   await writeFile(join(codexDirectory, 'app-server'), `
     const { createInterface } = require('node:readline');
-    const { writeFileSync } = require('node:fs');
+    const { existsSync, writeFileSync } = require('node:fs');
+    const { homedir } = require('node:os');
     const { join } = require('node:path');
+    const installed = join(homedir(), '.agents', 'skills', 'pack-sprite', 'SKILL.md');
+    let installedEnabled = true;
     const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
     function finish(delta) {
       const turnId = 'fixture-turn';
@@ -42,10 +45,17 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
       if (method === 'model/list') result = { data: [{ id: 'fixture-codex', isDefault: true }] };
       if (method === 'skills/list') result = { data: [{ skills: [
         { name: 'sprite-review', description: 'Review sprites', path: join(params.cwds[0], 'sprite-review', 'SKILL.md'),
-          enabled: true, interface: { displayName: 'Sprite review' } },
+          enabled: true, scope: 'repo', interface: { displayName: 'Sprite review' } },
         { name: 'disabled', description: 'Disabled', path: join(params.cwds[0], 'disabled', 'SKILL.md'), enabled: false },
         { name: 'plugin-skill', description: 'Managed by a plugin', path: join(params.cwds[0], 'plugin-skill', 'SKILL.md'), enabled: true, pluginId: 'fixture' },
+        ...(existsSync(installed)
+          ? [{ name: 'pack-sprite', description: 'Sprite checklist', path: installed, scope: 'user', enabled: installedEnabled }] : []),
       ] }] };
+      if (method === 'skills/config/write') {
+        if (params.path !== installed) return send({ id, error: { code: -32602, message: 'Wrong skill path' } });
+        installedEnabled = params.enabled;
+        result = { effectiveEnabled: installedEnabled };
+      }
       if (method === 'thread/start') {
         writeFileSync('thread.json', JSON.stringify(params));
         result = { thread: { id: 'fixture-thread' }, approvalsReviewer: params.approvalsReviewer,
@@ -55,12 +65,20 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
         writeFileSync('turn.json', JSON.stringify(params));
         result = { turn: { id: 'fixture-turn' } };
       }
+      if (method === 'turn/steer') {
+        if (params.expectedTurnId !== 'fixture-turn' || params.threadId !== 'fixture-thread' || !params.clientUserMessageId) {
+          return send({ id, error: { code: -32602, message: 'Steering must address the active turn' } });
+        }
+        send({ id, result: { turnId: 'fixture-turn' } });
+        return finish(params.input[0].text);
+      }
       send({ id, result });
       if (method === 'turn/start' && params.approvalPolicy === 'on-request') {
         send({ id: 'approve', method: 'item/commandExecution/requestApproval', params: {
           threadId: 'fixture-thread', turnId: 'fixture-turn', itemId: 'read', command: 'pwd', cwd: params.cwd, availableDecisions: ['accept', 'decline'],
         } });
       } else if (method === 'turn/start') {
+        if (params.input[0].text === '等待引导') return;
         if (params.collaborationMode?.mode === 'plan') {
           send({ method: 'item/completed', params: { threadId: 'fixture-thread', turnId: 'fixture-turn',
             item: { id: 'fixture-plan', type: 'plan', text: '## Verify references' } } });
@@ -139,7 +157,8 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   assert(address && typeof address === 'object');
   const url = `http://127.0.0.1:${address.port}/v1`;
   const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GAMESPARKER_')));
-  const env: NodeJS.ProcessEnv = { ...cleanEnv, DATABASE_URL: 'postgres://unused.invalid/unused', GAMESPARKER_DATA_DIR: directory,
+  const env: NodeJS.ProcessEnv = { ...cleanEnv, HOME: directory, USERPROFILE: directory,
+    DATABASE_URL: 'postgres://unused.invalid/unused', GAMESPARKER_DATA_DIR: directory,
     GAMESPARKER_PI_URL: url, GAMESPARKER_PI_MODEL: 'fixture-pi', GAMESPARKER_CODEX_BIN: process.execPath, GAMESPARKER_LOCAL_ONLY: 'false',
     GAMESPARKER_DSH_BIN: dsh, GAMESPARKER_DSH_PROFILE: 'acp' };
   const child = spawn(process.execPath, [fileURLToPath(new URL('../server/remote-agent-worker.ts', import.meta.url))], {
@@ -158,11 +177,13 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   let stderr = '';
   child.stderr.on('data', chunk => { stderr += String(chunk); });
   const frames: Frame[] = [];
+  const steerReady = Promise.withResolvers<void>();
   const responses = new Map<string | number, ReturnType<typeof Promise.withResolvers<Frame>>>();
   const send = (frame: object) => child.stdin.write(JSON.stringify(frame) + '\n');
   createInterface({ input: child.stdout }).on('line', line => {
     const frame = JSON.parse(line) as Frame;
     frames.push(frame);
+    if (frame.requestId === 'steer-turn' && frame.event === 'steerReady' && frame.value === true) steerReady.resolve();
     if (frame.callId) send({ callId: frame.callId, result: frame.call === 'approval' ? true : frame.call === 'tool' ? { value: { matched: true } } : null });
     if (frame.id !== undefined) responses.get(frame.id)?.resolve(frame);
   });
@@ -225,6 +246,13 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   assert(frames.some(frame => frame.requestId === 'codex-approval' && frame.event === 'text' && frame.value === 'accept'));
   assert.deepEqual(frames.find(frame => frame.requestId === 'codex-approval' && frame.call === 'approval')?.value,
     { title: '运行命令', detail: 'pwd', cwd: projectDirectory });
+  const running = ask('steer-turn', 'turn', { ...turn, runner: 'codex', requestedModel: 'fixture-codex', text: '等待引导' });
+  await Promise.all([running, steerReady.promise.then(async () => {
+    await assert.rejects(ask('steer-wrong-turn', 'steer', { conversationId: randomUUID(), id: randomUUID(), prompt: 'Other session' }), /当前轮次/);
+    await ask('steer-message', 'steer', { conversationId, id: randomUUID(), prompt: '正在运行的轮次接收了引导。' });
+  })]);
+  assert(frames.some(frame => frame.requestId === 'steer-turn' && frame.event === 'text' && frame.value === '正在运行的轮次接收了引导。'));
+  await assert.rejects(ask('steer-ended-turn', 'steer', { conversationId, id: randomUUID(), prompt: 'After completion' }), /当前轮次/);
 
   const skills = await ask<AgentSkill[]>('codex-skills', 'skills', { projectDirectory });
   assert.equal(skills.length, 1);
@@ -243,6 +271,22 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   assert(frames.some(frame => frame.requestId === 'codex-plan' && frame.event === 'text' && String(frame.value).includes('Verify references')));
   await assert.rejects(ask('unknown-skill', 'turn', { ...turn, runner: 'codex', requestedModel: 'fixture-codex',
     planMode: true, skillId: '0'.repeat(64), projectDirectory }), /所选技能已停用或移除/);
+
+  const skillFiles = [
+    { path: 'SKILL.md', data: Buffer.from('---\nname: pack-sprite\ndescription: Sprite checklist\n---\nCheck sprite dimensions.\n').toString('base64') },
+    { path: 'references/checklist.txt', data: Buffer.from('Check 16px and 32px.').toString('base64') },
+  ];
+  const changeSkills = (id: string, verb: string, body?: object) => ask<HostAgentSkill[]>(id, 'settings', { verb, path: '/skills', body });
+  await assert.rejects(changeSkills('skill-invalid', 'POST', { files: [...skillFiles, { path: '../outside.txt', data: 'YQ==' }] }), /技能文件路径无效/);
+  const installedSkill = (await changeSkills('skill-install', 'POST', { files: skillFiles })).find(item => item.command === 'pack-sprite');
+  assert(installedSkill?.removable && installedSkill.enabled);
+  assert.equal(await readFile(join(directory, '.agents', 'skills', 'pack-sprite', 'references', 'checklist.txt'), 'utf8'), 'Check 16px and 32px.');
+  await assert.rejects(changeSkills('skill-conflict', 'POST', { files: skillFiles }), /已有同名技能/);
+  await changeSkills('skill-disable', 'PUT', { id: installedSkill.id, enabled: false });
+  assert.equal((await ask<AgentSkill[]>('skills-disabled', 'skills', { projectDirectory })).some(item => item.id === installedSkill.id), false);
+  await changeSkills('skill-enable', 'PUT', { id: installedSkill.id, enabled: true });
+  assert.equal((await ask<AgentSkill[]>('skills-enabled', 'skills', { projectDirectory })).some(item => item.id === installedSkill.id), true);
+  assert.equal((await changeSkills('skill-uninstall', 'DELETE', { id: installedSkill.id })).some(item => item.id === installedSkill.id), false);
 
   const dshPath = '/acp/deepseek-harness';
   const checkDsh = (id: string) => ask<{ available: boolean; detail: string }>(id, 'settings', {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { exampleProjectName } from '../shared/contracts.ts';
-import type { AgentNotificationTarget, Project, ProjectHost, ProjectLocation, Setup, TrialStatus } from '../shared/contracts.ts';
+import type { AgentFollowupMode, AgentNotificationTarget, Project, ProjectHost, ProjectLocation, Setup, TrialStatus } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
 import { Brand } from './brand.tsx';
 import { FirstRun } from './setup.tsx';
@@ -46,6 +46,9 @@ function App() {
     return saved === 'light' || saved === 'system' ? saved : 'dark';
   });
   const [systemTheme, setSystemTheme] = useState<Theme>(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  const [followupMode, setFollowupMode] = useState<AgentFollowupMode>(() =>
+    localStorage.getItem('gamesparker-agent-followup') === 'queue' ? 'queue' : 'steer');
+  useEffect(() => { localStorage.setItem('gamesparker-agent-followup', followupMode); }, [followupMode]);
   const theme = themePreference === 'system' ? systemTheme : themePreference;
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [projectId, setProjectId] = useState(localStorage.getItem('gamesparker-project') ?? '');
@@ -263,6 +266,7 @@ function App() {
   const appSettings = () => setHostManagerPage({ initialSection: 'appearance', initialPage: {
     hostId: currentHostId ?? 'service', section: 'overview' } });
   const hostManager = hostManagerPage && <HostManagementDialog hosts={hosts} canManage={Boolean(manageHosts)} language={language} onLanguage={setLanguage}
+    followupMode={followupMode} onFollowupMode={setFollowupMode}
     theme={themePreference} onTheme={setThemePreference} initialSection={hostManagerPage.initialSection}
     checks={{ ...hostChecks, ...checks }} check={async host => {
     const result = await checkHost(host);
@@ -281,7 +285,7 @@ function App() {
     {hostManager}
   </>;
   return <>
-    {project && projects ? <Workspace key={project.id} project={project} projects={projects} runner={bootstrap.setup.runner} choose={choose}
+    {project && projects ? <Workspace key={project.id} project={project} projects={projects} runner={bootstrap.setup.runner} followupMode={followupMode} choose={choose}
       agentNotification={agentNotification?.projectId === project.id ? agentNotification : undefined} onAgentNotificationHandled={clearAgentNotification}
       hosts={hosts} hostChecks={hostChecks} projectPreferences={projectPreferences} onProjectPreferences={setProjectPreferences} manageHosts={manageHosts}
       create={create} help={setup} appSettings={appSettings} openPlugins={openPlugins} settings={manageHosts ? () => openModelSettings(project) : undefined}

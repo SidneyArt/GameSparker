@@ -38,6 +38,15 @@ export type AgentConnections = Partial<Record<BuiltinRunner, AgentConnection>>;
 
 export interface CodexPreferences { effort: string | null; serviceTier: string | null }
 export interface AgentSkill { id: string; name: string; description: string; command?: string }
+export interface HostAgentSkill extends AgentSkill {
+  scope: 'user' | 'repo' | 'system' | 'admin';
+  enabled: boolean;
+  removable: boolean;
+}
+export const maxHostSkillBytes = 4 * 1024 * 1024;
+export const maxHostSkillFiles = 180;
+export type AgentFollowupMode = 'steer' | 'queue';
+export interface AgentSteering { id: string; text: string; createdAt: string }
 export const conversationGoalLimit = 2000;
 export interface ConversationGoal { objective: string; status: 'active' | 'paused' }
 export type GoalChange = { action: 'set'; objective: string } | { action: 'pause' | 'resume' | 'clear' };
@@ -426,6 +435,9 @@ export interface AgentRun {
   planMode?: boolean;
   skillId?: string | null;
   approvals?: AgentApproval[];
+  queuedByUser?: boolean;
+  steerReady?: boolean;
+  steering?: AgentSteering[];
   status: JobStatus;
   prompt: string;
   plugin?: BuiltinPluginId | null;

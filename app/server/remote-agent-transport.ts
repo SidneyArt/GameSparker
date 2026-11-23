@@ -5,8 +5,8 @@ import { isIP } from 'node:net';
 import type { Readable, Writable } from 'node:stream';
 import { AppError } from './config.ts';
 
-export type AgentHostMethod = 'settings' | 'describe' | 'turn' | 'model' | 'blender' | 'blenderList' | 'skills' | 'writeAsset';
-type TransportEvent = 'text' | 'tool' | 'thread';
+export type AgentHostMethod = 'settings' | 'describe' | 'turn' | 'steer' | 'model' | 'blender' | 'blenderList' | 'skills' | 'writeAsset';
+type TransportEvent = 'text' | 'tool' | 'thread' | 'steerReady';
 type TransportCall = 'tool' | 'validation' | 'candidate' | 'approval' | 'image';
 type Launch = (args: string[]) => ChildProcessWithoutNullStreams;
 
@@ -241,7 +241,7 @@ export class AgentHostConnection {
     }
 
     const event = message.event;
-    if (event !== 'text' && event !== 'tool' && event !== 'thread') throw protocolError();
+    if (event !== 'text' && event !== 'tool' && event !== 'thread' && event !== 'steerReady') throw protocolError();
     if (!request) return;
     if (request.finishing) throw protocolError();
     this.enqueue(id, request, bytes, () => request.options.onEvent?.(event, message.value));

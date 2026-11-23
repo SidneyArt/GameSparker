@@ -12,7 +12,7 @@ import { describeBuiltinModels } from './agent-host.ts';
 import { checkImageWorker } from './image-task.ts';
 import { hostModelSettings } from './host-model-settings.ts';
 import type { AgentStage } from './agent-stage.ts';
-import type { TurnSink, workspaceTools } from './agent-tools.ts';
+import type { SteerTurn, TurnSink, workspaceTools } from './agent-tools.ts';
 import { CodexRuntime } from './codex-runtime.ts';
 import { AcpRuntime } from './acp-runtime.ts';
 import { AppError, readConfig } from './config.ts';
@@ -23,7 +23,8 @@ const frameLimit = 64 * 1024 ** 2;
 const transcriptLimit = 24 * 1024 ** 2;
 const encodedImageLimit = Math.ceil(maxAgentReferenceBytes / 3) * 4;
 const requestId = z.union([z.number().int().nonnegative(), z.string().min(1).max(100)]);
-const request = z.object({ id: requestId, method: z.enum(['settings', 'describe', 'turn', 'model', 'blender', 'blenderList', 'skills']), params: z.unknown().optional() });
+const request = z.object({ id: requestId, method: z.enum(['settings', 'describe', 'turn', 'steer', 'model', 'blender', 'blenderList', 'skills']), params: z.unknown().optional() });
+const steerRequest = z.object({ conversationId: z.uuid(), id: z.uuid(), prompt: z.string().trim().min(1).max(8000) });
 const callback = z.object({ callId: z.string().uuid(), result: z.unknown().optional(), error: z.union([
   z.string().max(1000), z.object({ message: z.string().max(1000), status: z.number().int().optional() }),
 ]).optional() });
@@ -56,6 +57,7 @@ type RequestId = z.infer<typeof requestId>;
 type Tools = ReturnType<typeof workspaceTools>;
 type Call = 'tool' | 'validation' | 'candidate' | 'approval' | 'image';
 type Active = { controller: AbortController; done?: Promise<void> };
+type ActiveTurn = { conversationId: string; steer?: SteerTurn };
 
 function configForWorker() {
   return readConfig({ ...process.env, DATABASE_URL: process.env.DATABASE_URL ?? 'postgres://unused.invalid/remote_agent',
@@ -96,7 +98,7 @@ async function serve() {
   const acp = new AcpRuntime(root, () => settings.deepseekHarnessKey(), config.desktopAgent);
   const active = new Map<RequestId, Active>();
   const callbacks = new Map<string, { resolve(value: unknown): void; reject(error: unknown): void }>();
-  let turning = false;
+  let turning: ActiveTurn | undefined;
 
   function send(message: object) {
     if (!process.stdout.destroyed) process.stdout.write(JSON.stringify(message) + '\n');
@@ -119,7 +121,7 @@ async function serve() {
     const { verb, path, body } = settingsRequest.parse(input);
     return hostModelSettings(settings, { codexBinding: () => codex.binding(), startCodexLogin: () => codex.startLogin(),
       cancelCodexLogin: () => codex.cancelLogin(), codexWeeklyQuota: () => codex.weeklyQuota(),
-      probeAcp: (runner, refresh) => acp.probe(runner, refresh) }, verb, path, body);
+      probeAcp: (runner, refresh) => acp.probe(runner, refresh), hostSkills: (method, value) => codex.hostSkills(method, value) }, verb, path, body);
   }
 
   async function describe() {
@@ -143,7 +145,8 @@ async function serve() {
     if (params.images.reduce((bytes, image) => bytes + Buffer.byteLength(image.data, 'base64'), 0) > maxAgentReferenceBytes) {
       throw new AppError(413, '本轮远程图片引用超出 24 MiB。');
     }
-    turning = true;
+    const current: ActiveTurn = { conversationId: params.conversationId };
+    turning = current;
     let temporary: string | undefined;
     try {
       const tools: Tools = params.tools.map(({ schema, label, ...descriptor }) => ({ ...descriptor, label: label ?? descriptor.name,
@@ -158,6 +161,12 @@ async function serve() {
         },
         tool(value) {
           if (toolEvents++ < 120 && !signal.aborted) send({ requestId: id, event: 'tool', value });
+        },
+        setSteering(steer) {
+          if (Boolean(current.steer) !== Boolean(steer) && !signal.aborted) {
+            send({ requestId: id, event: 'steerReady', value: Boolean(steer) });
+          }
+          current.steer = steer;
         },
         approve: params.permissionMode ? async value => await call<boolean>(id, signal, 'approval', undefined, value) === true : undefined,
       };
@@ -203,8 +212,9 @@ async function serve() {
       return { model: model.model, metrics: result.metrics, transcript: journal,
         checkpoint: journal && result.leaf ? { runtime: 'pi', leaf: result.leaf } : undefined };
     } finally {
+      current.steer = undefined;
       if (temporary) await rm(temporary, { recursive: true, force: true }).catch(() => {});
-      turning = false;
+      turning = undefined;
     }
   }
 
@@ -238,6 +248,13 @@ async function serve() {
       signal.throwIfAborted();
       if (method === 'blender') return runBlender(settings, params, signal);
       if (method === 'blenderList') return listBlenderInputs(settings, params);
+      if (method === 'steer') {
+        const { conversationId, id, prompt } = steerRequest.parse(params);
+        if (turning?.conversationId !== conversationId || !turning.steer) {
+          throw new AppError(409, '当前轮次尚未就绪或已结束，请排队或重试。');
+        }
+        return turning.steer(id, prompt);
+      }
       if (method === 'skills') {
         const { projectDirectory } = z.object({ projectDirectory: z.string().min(1).max(4096).optional() }).parse(params);
         return codex.listSkills(projectDirectory);

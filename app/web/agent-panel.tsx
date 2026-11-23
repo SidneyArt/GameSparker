@@ -4,7 +4,7 @@ import type { KeyboardEvent, Ref } from 'react';
 import { conversationGoalLimit, iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, outputQuery, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes, supportsPlanMode } from '../shared/contracts.ts';
 import type { AgentApproval, AgentNotificationTarget, AgentPermissionMode, AgentProgress, AgentRun, BlenderFileFormat, BlenderSavedFiles, BlenderSaveIntent, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, Gallery, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
 import type { AgentOutput, BlenderModel, Candidate, CandidateFile, HtmlGame, ImageGeneration } from '../shared/contracts.ts';
-import type { AgentSkill, BuiltinPluginId, GoalChange } from '../shared/contracts.ts';
+import type { AgentFollowupMode, AgentSkill, BuiltinPluginId, GoalChange } from '../shared/contracts.ts';
 import { asepriteMime, imageMimes, mediaKind, mimeNames } from '../shared/media.ts';
 import { AttachmentChip, encodeAttachment, isAttachmentImage, SentAttachment } from './agent-attachment.tsx';
 import type { DraftAttachment } from './agent-attachment.tsx';
@@ -12,6 +12,7 @@ import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { assetDropReferences, hasAssetDrag } from './asset-drop.ts';
 import { AgentCopy } from './agent-copy.tsx';
 import { AgentMessageRail } from './agent-message-rail.tsx';
+import { AgentMessageQueue } from './agent-message-queue.tsx';
 import { AgentMetrics } from './agent-metrics.tsx';
 import { AgentModelMenu, englishLabel, selectedExternalModel } from './agent-model-menu.tsx';
 import { AgentGoalDialog, goalShortcut } from './agent-goal.tsx';
@@ -58,6 +59,7 @@ interface Props {
   project: Project;
   defaultRunner: Runner;
   capabilitiesRevision: number;
+  followupMode: AgentFollowupMode;
   references: ComposerReference[];
   markdownQuote?: MarkdownQuote;
   selected: ComposerReference | null;
@@ -97,7 +99,10 @@ interface Props {
 }
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
-type Sending = { id: string; prompt: string; editId?: string; plugin?: BuiltinPluginId };
+const waiting = (run: AgentRun) => run.queuedByUser && run.status === 'queued';
+const queueHasContext = (run: AgentRun) => Boolean(run.references.length || run.markdownQuote || run.conversationQuotes?.length
+  || run.imageTask || run.skillId || run.plugin);
+type Sending = { id: string; prompt: string; editId?: string; plugin?: BuiltinPluginId; mode?: AgentFollowupMode };
 type SlashQuery = { start: number; end: number; query: string; skillsOnly?: boolean; mention?: boolean };
 export type AgentSelection = Pick<Conversation, 'runner' | 'builtinModel' | 'builtinLevel' | 'codexModel' | 'codexPreferences' | 'acpModel' | 'acpEffort' | 'permissionMode' | 'planMode'>;
 function builtinChoices(caps: Capabilities | undefined, trial?: boolean): BuiltinModelChoice[] {
@@ -219,7 +224,7 @@ export function useAgentRuntime(project: Project, readOnly: boolean, trial: bool
   return { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop, retry: () => setAttempt(value => value + 1) };
 }
 
-export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onReferencesSent, onRemoveMarkdownQuote, openPlugins, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, gallery, readGallery, suggestion, attachmentRef, onDropReferences,
+export function AgentPanel({ project, defaultRunner, capabilitiesRevision, followupMode, references, markdownQuote, selected, onReference, onRemove, onReferencesSent, onRemoveMarkdownQuote, openPlugins, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, gallery, readGallery, suggestion, attachmentRef, onDropReferences,
   sessionId, conversation, createConversation, openConversation, remember, onFork, refreshConversations, runtime, hidden, readOnly, trial, showCodexQuota, theme, saveModel, notificationRun }: Props) {
   const [runner, setRunner] = useState(conversation?.runner ?? defaultRunner);
   const [builtinModel, setBuiltinModel] = useState(conversation?.builtinModel ?? null);
@@ -247,11 +252,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const slashId = useId();
   const { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop } = runtime;
   const [runs, setRuns] = useState<AgentRun[]>([]);
+  const [modeOverride, setModeOverride] = useState<{ runId: string; mode: AgentFollowupMode; defaultMode: AgentFollowupMode }>();
   const [loading, setLoading] = useState(Boolean(conversation));
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState<Sending>();
   const submitting = useRef(false);
-  const pendingMessage = sending && !sending.editId ? sending : undefined;
+  const pendingMessage = sending && !sending.editId && !sending.mode ? sending : undefined;
   const [error, setError] = useState('');
   const [jumpVisible, setJumpVisible] = useState(false);
   const [imagePreview, setImagePreview] = useState<CandidatePreview>();
@@ -294,10 +300,13 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }
   const versioned = projectUsesVersions(project);
   const localAgent = onDesktop ? desktop?.agent : undefined;
-  const activeId = runs.find(active)?.id;
+  const queue = runs.filter(waiting);
+  const timeline = runs.filter(run => !waiting(run));
+  const activeTurn = timeline.find(active);
+  const activeId = activeTurn?.id ?? queue[0]?.id;
   const chatVisible = useRef(false);
   chatVisible.current = !hidden;
-  const latestRun = runs.at(-1);
+  const latestRun = timeline.at(-1);
   const templateOpen = imageTask !== null;
   const imageCapability = imageTask?.backend === 'local' ? caps?.localImage : caps?.codexImage;
   const models = builtinChoices(caps, trial);
@@ -349,11 +358,16 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const skillCatalog = loadedSkills?.key === skillKey ? loadedSkills : undefined;
   const outgoingSkill = !imageTask && runner === 'codex' ? skill : undefined;
   const pluginBlocked = Boolean(outgoingPlugin && !pluginAvailable);
+  const plainFollowup = !referenceCount && !markdownQuote && !quotes.length && !outgoingPlugin && !outgoingSkill && !imageTask;
+  const canSteerDraft = Boolean(activeTurn?.steerReady && plainFollowup);
+  const preferredMode = modeOverride && modeOverride.runId === activeId && modeOverride.defaultMode === followupMode ? modeOverride.mode : followupMode;
+  const sendMode = activeId ? canSteerDraft ? preferredMode : 'queue' : undefined;
+  const sendLabel = sendMode === 'steer' ? '引导当前轮次' : sendMode === 'queue' ? '加入队列' : imageTask ? '开始创作' : '发送 Agent 需求';
   const goal = conversation?.goal;
   const goalCommand = !trial && !imageTask ? goalShortcut(draft) : undefined;
   const planCommand = !trial && !imageTask && /^\s*[/／]plan\s*$/i.test(draft);
   const canPlan = supportsPlanMode(runner);
-  const wantsSlash = Boolean(slash && !disabled && !imageTask && !trial && !activeId && !hidden && !editing
+  const wantsSlash = Boolean(slash && !disabled && !imageTask && !trial && !hidden && !editing
     && (!goalCommand || goalCommand === 'open'));
   const canLoadSkills = runner === 'codex' && Boolean(showCodexQuota && caps?.codex.skills);
   const skillStatus = runner !== 'codex' ? uiText('切换到 Codex 以查看主机技能。')
@@ -361,12 +375,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     : skillCatalog ? uiText(skillCatalog.error || '没有已启用的技能。') : uiText('正在读取技能…');
   const groups: SlashGroup[] = [
     { kind: 'commands', label: uiText('命令'), items: [
-      { id: 'plan', label: '/plan', icon: 'checklist', selected: planMode, disabled: !canPlan,
+      { id: 'plan', label: '/plan', icon: 'checklist', selected: planMode, disabled: !canPlan || Boolean(activeId),
         detail: uiText(!canPlan ? '当前 Agent 不支持计划模式。' : planMode ? '关闭计划模式' : '开启计划模式'), run: togglePlan },
       { id: 'goal', label: '/goal', icon: 'target', disabled: goalBusy,
         detail: uiText('设置、暂停、恢复或清除会话目标'), run: openGoal },
       { id: 'new', label: '/new', icon: 'plus', detail: uiText('新建会话'), run: openNewConversation },
-      { id: 'model', label: '/model', icon: 'chip', disabled: !caps,
+      { id: 'model', label: '/model', icon: 'chip', disabled: !caps || Boolean(activeId),
         detail: uiText('选择模型和 Agent'), run: () => modelTrigger.current?.click() },
       { id: 'status', label: '/status', icon: 'gauge',
         detail: uiText('查看上下文用量和额度'), run: () => contextTrigger.current?.click() },
@@ -419,7 +433,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   };
 
   useEffect(() => {
-    if (!wantsSlash || !canLoadSkills || skillCatalog) return;
+    if ((!wantsSlash && !skill) || !canLoadSkills || skillCatalog) return;
     const request = new AbortController();
     const read = onDesktop ? desktop?.agent?.skills?.(project.id) ?? Promise.resolve([])
       : api<AgentSkill[]>(endpoint + '/agent-skills', { signal: request.signal });
@@ -432,7 +446,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       if (!request.signal.aborted) setSkillCatalog({ key: skillKey, items: [], error: describeError(cause) });
     });
     return () => request.abort();
-  }, [wantsSlash, canLoadSkills, skillCatalog, skillHost, skillKey, onDesktop, project.id, endpoint]);
+  }, [wantsSlash, canLoadSkills, skillCatalog, skill, skillHost, skillKey, onDesktop, project.id, endpoint]);
 
   function cancelRunJump() {
     runJump.current?.abort();
@@ -602,6 +616,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       if (planCommand) {
         if (canPlan && !activeId) { clear(); togglePlan(); }
         else if (!canPlan) setError('当前 Agent 不支持计划模式。');
+        else setError('请在本轮结束后切换计划模式。');
       } else if (goalCommand === 'open') {
         clear(); openGoal();
       } else if (goalCommand) {
@@ -679,7 +694,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     }
     source.onmessage = event => {
       const next = JSON.parse(event.data) as AgentRun;
-      setRuns(rows => rows.map(item => item.id === next.id && (active(item) || !active(next)) ? next : item));
+      setRuns(rows => rows.map(item => item.id === next.id && (active(item) || !active(next)) ? {
+        ...next, steering: (item.steering?.length ?? 0) > (next.steering?.length ?? 0) ? item.steering : next.steering,
+      } : item));
       applyTools(next.tools);
       if (!active(next)) {
         finished = true; source.close();
@@ -804,15 +821,66 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       throw cause;
     }
   }
+
+  async function steerTurn(runId: string, input: { id: string; prompt: string } | { queuedRunId: string }) {
+    const path = `${endpoint}/runs/${runId}`;
+    const messageId = 'id' in input ? input.id : input.queuedRunId;
+    let accepted: AgentRun;
+    try {
+      accepted = await api<AgentRun>(path + '/steer', json('POST', input));
+    } catch (cause) {
+      if (!(cause instanceof TypeError || cause instanceof Error && Number(cause.cause) >= 500)) throw cause;
+      const current = await api<AgentRun>(path, { signal: AbortSignal.timeout(5000) }).catch(() => undefined);
+      if (!current?.steering?.some(message => message.id === messageId)) throw cause;
+      accepted = current;
+    }
+    setRuns(rows => rows.filter(row => row.id !== messageId).map(row => row.id === runId &&
+      (row.steering?.length ?? 0) < (accepted.steering?.length ?? 0) ? { ...row, steering: accepted.steering } : row));
+  }
+
+  async function changeQueued(runId: string, prompt?: string) {
+    setError('');
+    try {
+      const path = `${endpoint}/runs/${runId}/queue`;
+      if (prompt === undefined) {
+        await api(path, { method: 'DELETE' });
+        setRuns(rows => rows.filter(row => row.id !== runId));
+      } else {
+        const next = await api<AgentRun>(path, json('PATCH', { prompt }));
+        setRuns(rows => rows.map(row => row.id === runId && waiting(row) ? next : row));
+      }
+      return true;
+    } catch (cause) { setError(describeError(cause)); return false; }
+  }
+
+  async function steerQueued(runId: string) {
+    if (!activeTurn?.steerReady) return false;
+    setError('');
+    try { await steerTurn(activeTurn.id, { queuedRunId: runId }); return true; }
+    catch (cause) { setError(describeError(cause)); return false; }
+  }
+
   async function send() {
     const prompt = outgoingPrompt;
-    if (submitting.current || goalRequest.current || !prompt || editing || disabled || activeId || missingReference || tooManyReferences || sendRuntimeBlocked || pluginBlocked
+    if (submitting.current || goalRequest.current || !prompt || editing || disabled || missingReference || tooManyReferences ||
+      (sendMode !== 'steer' && sendRuntimeBlocked) || pluginBlocked
       || (imageTask && imageCapability?.available === false)) return;
     const id = operationId();
+    if (sendMode === 'steer' && activeTurn) {
+      startSending({ id, prompt, mode: sendMode });
+      setSlash(undefined);
+      try {
+        await steerTurn(activeTurn.id, { id, prompt });
+        setDraft(current => current === draft ? '' : current);
+        jumpToLatest();
+      } catch (cause) { setError(uiText('发送失败。{0}', uiText(describeError(cause)))); }
+      finally { finishSending(); }
+      return;
+    }
     const browserKey = onBrowserRun && !imageTask ? operationId() : undefined;
-    startSending({ id, prompt, plugin: outgoingPlugin });
+    startSending({ id, prompt, plugin: outgoingPlugin, mode: sendMode });
     setSlash(undefined);
-    jumpToLatest();
+    if (sendMode !== 'queue') jumpToLatest();
     try {
       const run = await submitTurn(id, { runner, permissionMode: imageTask || planMode ? 'default' : permissionMode, image: imageTask?.backend }, async signal => {
         const [files] = await Promise.all([Promise.all(outgoingAttachments.map(encodeAttachment)), syncAssets?.(), draftWrites.current.catch(() => {})]);
@@ -823,7 +891,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           startLine: markdownQuote.startLine, endLine: markdownQuote.endLine, truncated: markdownQuote.truncated,
         };
         return { path: `${endpoint}/conversations/${current.id}/runs`, body: {
-          id, prompt, plugin: outgoingPlugin, skillId: outgoingSkill?.id, imageTask: imageTask ?? undefined, browserKey,
+          id, prompt, plugin: outgoingPlugin, skillId: outgoingSkill?.id, imageTask: imageTask ?? undefined, browserKey, queue: sendMode === 'queue',
           references: outgoingRefs.map(({ assetId, versionId }) => ({ assetId, versionId })),
           attachments: files.length ? files : undefined,
           candidateReference: outgoingCandidate && { runId: outgoingCandidate.runId, outputId: outgoingCandidate.outputId, annotations: outgoingCandidate.annotations },
@@ -1149,12 +1217,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     } catch { setError('无法读取这次拖入的素材引用。'); }
   }}>
     <div className="agent-panel-body">
-    <div className="agent-conversation" data-message-rail={runs.length > 0 || undefined}>
+    <div className="agent-conversation" data-message-rail={timeline.length > 0 || undefined}>
       <div className="agent-welcome" aria-hidden="true" data-empty={!loading && !pendingMessage && runs.length === 0}><Brand name /></div>
       <div className="messages" ref={messages} aria-label={uiText("会话消息")} onScroll={event => updateScrollPosition(event.currentTarget)}>
       <div ref={messageRows}>
       {loading && <small className="agent-loading" role="status">{uiText("正在读取会话…")}</small>}
-      {runs.map(run => <article className="run" key={run.id} data-agent-run={run.id}>
+      {timeline.map(run => <article className="run" key={run.id} data-agent-run={run.id}>
         <div className="agent-user-turn">
         <div className="user-message" data-editing={editing?.runId === run.id || undefined}>
           {editing?.runId === run.id ? <form className="agent-message-editor" onSubmit={event => { event.preventDefault(); void resendEdit(); }}>
@@ -1205,6 +1273,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
               onClick={() => editPrompt(run)}><Icon name="edit" /></button>}
         </div>
         </div>
+        {run.steering?.map(message => <div className="agent-user-turn agent-steering-message" key={message.id}>
+          <div className="user-message"><p><small>{uiText('引导')}</small>{message.text}</p></div>
+          <div className="agent-message-actions"><AgentCopy text={message.text} label={uiText('复制')} /></div>
+        </div>)}
         <div className="assistant-message"><header>{run.imageTask ? <Icon name="spark" /> : <AgentProviderLogo runner={run.runner} />}
           <strong>{run.imageTask ? imageBackends[run.imageTask.backend] : runnerNames[run.runner]}</strong>
           {run.planMode && <small className="agent-plan-label">Plan</small>}
@@ -1244,7 +1316,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       </article>}
       </div>
       </div>
-      {runs.length > 0 && <AgentMessageRail key={conversation?.id} runs={runs} scroll={messages} jump={jumpToRun} />}
+      {timeline.length > 0 && <AgentMessageRail key={conversation?.id} runs={timeline} scroll={messages} jump={jumpToRun} />}
       <QuoteSelection scroll={messages} enabled={!disabled && !hidden && Boolean(conversation)} onAdd={addQuote} />
       {jumpVisible && <button className="agent-jump-latest outline-control" onClick={jumpToLatest}><Icon name="down" />{uiText("跳到最新")}</button>}
     </div>
@@ -1278,6 +1350,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         <Icon name="target" /><span className="agent-goal-state">{uiText(goal.status === 'active' ? '目标进行中' : '目标已暂停')}</span>
         <span className="truncate">{goal.objective}</span><Icon name="dots" />
       </button>}
+      <AgentMessageQueue runs={queue} disabled={disabled} canSteer={run => Boolean(activeTurn?.steerReady) && !queueHasContext(run)}
+        change={changeQueued} steer={steerQueued} />
       <div className="composer-surface" ref={composerSurface}>
       {imageTask && <div className="image-task">
         <div className="row"><strong>{uiText(iconTemplate.name)}</strong><small>{iconTemplate.size} × {iconTemplate.size} · RGBA PNG</small>
@@ -1392,17 +1466,28 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           {!trial && !imageTask && <button type="button" className="composer-trigger composer-plan" aria-label={uiText('计划模式')}
             title={uiText(canPlan ? '计划模式' : '当前 Agent 不支持计划模式。')} aria-pressed={planMode} disabled={selectionDisabled || !canPlan}
             onClick={togglePlan}><Icon name="checklist" /><span>Plan</span></button>}
-          {activeId ? <button className="agent-send agent-stop" aria-label={uiText("停止")} title={uiText("停止任务")} onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeId}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}><Icon name="square" /></button>
-            : <button className={imageTask ? 'agent-send agent-create' : 'agent-send'} aria-label={imageTask ? uiText("开始创作") : uiText("发送 Agent 需求")} title={uiText("发送 · Enter")}
+          {activeId && <ComposerMenu label={uiText('运行中发送方式')} icon={sendMode === 'steer' ? 'target' : 'clock'}
+            compact value={sendMode} disabled={disabled}
+            items={[
+              { value: 'steer', label: uiText('引导'), icon: 'target', disabled: !canSteerDraft,
+                detail: !plainFollowup ? '带附件、引用、模板或技能的消息须排队发送。'
+                  : canSteerDraft ? '发送到当前轮次' : '当前轮次尚不能接收引导。' },
+              { value: 'queue', label: uiText('排队'), icon: 'clock', detail: '本轮结束后发送' },
+            ]}
+            onPick={value => setModeOverride({ runId: activeId, mode: value === 'steer' ? 'steer' : 'queue', defaultMode: followupMode })} />}
+          {activeTurn && <button type="button" className="agent-send agent-stop" aria-label={uiText("停止")} title={uiText("停止任务")} disabled={disabled}
+            onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeTurn.id}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}><Icon name="square" /></button>}
+          <button type="button" className={imageTask && !sendMode ? 'agent-send agent-create' : 'agent-send'} aria-label={uiText(sendLabel)}
+              title={uiText(sendMode ? sendLabel : '发送') + ' · Enter'}
               disabled={disabled || goalBusy || Boolean(editing) || (!(goalCommand || planCommand) &&
-                (!outgoingPrompt || missingReference || tooManyReferences || sendRuntimeBlocked || pluginBlocked
+                (!outgoingPrompt || missingReference || tooManyReferences || sendMode !== 'steer' && sendRuntimeBlocked || pluginBlocked
                 || Boolean(imageTask && imageCapability?.available === false)))} onClick={submitDraft}>
-              <Icon name={imageTask ? 'spark' : 'up'} />{imageTask && uiText("开始创作")}
-            </button>}
+              <Icon name={imageTask && !sendMode ? 'spark' : 'up'} />{imageTask && !sendMode && uiText("开始创作")}
+            </button>
       </div>
       </div>
       <div className="agent-composer-status">{hostStatus}
-        <AgentMetrics runs={runs} codexRevision={showCodexQuota ? capabilitiesRevision : undefined} contextTrigger={contextTrigger}
+        <AgentMetrics runs={timeline} codexRevision={showCodexQuota ? capabilitiesRevision : undefined} contextTrigger={contextTrigger}
           codexUsagePath={runtimePrefix + '/agent-settings/codex-usage'} />
       </div>
     </div> : hostStatus && <div className="agent-composer-status">{hostStatus}</div>}

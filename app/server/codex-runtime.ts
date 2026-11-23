@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { hostname } from 'node:os';
+import { z } from 'zod';
 import { CodexRpc, scopedCodexConfig } from './codex-rpc.ts';
 import { agentWorkingDirectory, codexPermission } from './agent-permissions.ts';
 import { imageFromThread, type CodexImageItem } from './codex-image.ts';
@@ -8,14 +9,17 @@ import { AppError, type Config } from './config.ts';
 import { TurnMeasurements } from './agent-metrics.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
-import type { AgentModel, AgentPermissionMode, AgentSkill, AgentTurnMetrics, CodexBinding, CodexPreferences, CodexWeeklyQuota } from '../shared/contracts.ts';
+import { installHostSkill, removableSkillDirectory, uninstallHostSkill } from './host-skills.ts';
+import type { AgentModel, AgentPermissionMode, AgentSkill, AgentTurnMetrics, CodexBinding, CodexPreferences, CodexWeeklyQuota, HostAgentSkill } from '../shared/contracts.ts';
 
 const prefix = 'gamesparker_';
 type Tools = ReturnType<typeof workspaceTools>;
 type Model = { id: string; model?: string; displayName?: string; isDefault?: boolean; hidden?: boolean;
   supportedReasoningEfforts?: { reasoningEffort: string }[]; defaultReasoningEffort?: string;
   serviceTiers?: { id: string; name: string }[]; additionalSpeedTiers?: string[]; defaultServiceTier?: string | null };
-type CodexSkill = AgentSkill & { path: string; title: string };
+type CodexSkill = AgentSkill & { path: string; title: string; scope: HostAgentSkill['scope']; enabled: boolean };
+const skillSelection = z.object({ id: z.string().regex(/^[a-f0-9]{64}$/) });
+const skillView = ({ id, title, name, description }: CodexSkill): AgentSkill => ({ id, name: title, command: name, description });
 type DeviceLogin = NonNullable<CodexBinding['device']> & { loginId: string; rpc: CodexRpc };
 type Thread = { thread: { id: string }; model?: string; sandbox?: { type?: string }; activePermissionProfile?: { id?: string }; approvalsReviewer?: string };
 type Turn = { id: string; status: string; error?: { message?: string } };
@@ -213,14 +217,38 @@ export class CodexRuntime {
 
   private async discoverSkills(rpc: CodexRpc, cwd: string, signal = AbortSignal.timeout(6000)): Promise<CodexSkill[]> {
     const { data } = await rpc.request<{ data: { skills: { name: string; description: string; shortDescription?: string;
-      path: string; enabled: boolean; pluginId?: string | null; interface?: { displayName?: string; shortDescription?: string } }[] }[] }>(
-      'skills/list', { cwds: [cwd] }, signal);
-    return (data[0]?.skills ?? []).filter(skill => skill.enabled && !skill.pluginId && skill.name && skill.path)
+      path: string; scope: HostAgentSkill['scope']; enabled: boolean; pluginId?: string | null;
+      interface?: { displayName?: string; shortDescription?: string } }[] }[] }>(
+      'skills/list', { cwds: [cwd], forceReload: true }, signal);
+    return (data[0]?.skills ?? []).filter(skill => !skill.pluginId && skill.name && skill.path)
       .map(skill => ({
         id: createHash('sha256').update(JSON.stringify([hostname(), this.root, skill.path])).digest('hex'), path: skill.path,
-        name: skill.name, title: skill.interface?.displayName || skill.name,
+        name: skill.name, title: skill.interface?.displayName || skill.name, enabled: skill.enabled, scope: skill.scope,
         description: (skill.interface?.shortDescription || skill.shortDescription || skill.description).slice(0, 320),
       }));
+  }
+
+  async hostSkills(verb: string, body?: unknown): Promise<HostAgentSkill[]> {
+    if (!this.config.codexChat) throw new AppError(409, '此主机未启用 Codex 技能。');
+    this.probes++;
+    try {
+      const [rpc, cwd] = await Promise.all([this.server(), agentWorkingDirectory(this.root)]);
+      if (verb === 'POST') await installHostSkill(body);
+      if (verb === 'PUT' || verb === 'DELETE') {
+        const selection = verb === 'PUT' ? skillSelection.extend({ enabled: z.boolean() }).parse(body) : skillSelection.parse(body);
+        const skill = (await this.discoverSkills(rpc, cwd)).find(item => item.id === selection.id);
+        if (!skill) throw new AppError(404, '找不到这台主机上的技能。');
+        if ('enabled' in selection) {
+          await rpc.request('skills/config/write', { path: skill.path, enabled: selection.enabled }, AbortSignal.timeout(6000));
+        } else {
+          if (skill.scope !== 'user') throw new AppError(409, '此技能需在原来的安装位置管理。');
+          await uninstallHostSkill(skill.path);
+        }
+      }
+      const items = await this.discoverSkills(rpc, cwd);
+      return Promise.all(items.map(async skill => ({ ...skillView(skill), enabled: skill.enabled, scope: skill.scope,
+        removable: skill.scope === 'user' && Boolean(await removableSkillDirectory(skill.path)) })));
+    } finally { this.probes--; this.scheduleIdle(); }
   }
 
   async listSkills(projectDirectory?: string): Promise<AgentSkill[]> {
@@ -228,7 +256,7 @@ export class CodexRuntime {
     this.probes++;
     try {
       const cwd = await agentWorkingDirectory(this.root, projectDirectory);
-      return (await this.discoverSkills(await this.server(), cwd)).map(({ id, title, name, description }) => ({ id, name: title, command: name, description }));
+      return (await this.discoverSkills(await this.server(), cwd)).filter(skill => skill.enabled).map(skillView);
     } finally { this.probes--; this.scheduleIdle(); }
   }
 
@@ -309,7 +337,7 @@ export class CodexRuntime {
       if (options.skillId) {
         const skillCwd = await agentWorkingDirectory(this.root, options.projectDirectory);
         const skills = await this.discoverSkills(rpc, skillCwd, AbortSignal.any([signal, AbortSignal.timeout(6000)]));
-        const skill = skills.find(item => item.id === options.skillId);
+        const skill = skills.find(item => item.enabled && item.id === options.skillId);
         if (!skill) throw new AppError(409, '所选技能已停用或移除，请重新选择。');
         input.push({ type: 'skill', name: skill.name, path: skill.path });
       }
@@ -319,6 +347,7 @@ export class CodexRuntime {
       const finished = Promise.withResolvers<Turn>();
       const ready = Promise.withResolvers<void>();
       let turnId: string | undefined;
+      let completed = false;
       const images = new Map<string | number, CodexImageItem>();
       let imageFailure = false, streamed = false;
       const calls = new Map<string, Promise<unknown>>();
@@ -373,7 +402,11 @@ export class CodexRuntime {
         }
         if (!streamed && method === 'item/completed' && event.item?.type === 'agentMessage' && event.item.text) sink.text(event.item.text);
         if (planMode && method === 'item/completed' && event.item?.type === 'plan' && event.item.text) sink.text('\n\n' + event.item.text);
-        if (method === 'turn/completed' && event.turn) finished.resolve(event.turn);
+        if (method === 'turn/completed' && event.turn) {
+          completed = true;
+          sink.setSteering?.();
+          finished.resolve(event.turn);
+        }
       };
       rpc.handle = async (method, raw) => {
         await ready.promise;
@@ -420,6 +453,15 @@ export class CodexRuntime {
         if (!started.turn?.id) throw new AppError(502, 'Codex 未返回任务编号。');
         turnId = started.turn.id;
         ready.resolve();
+        const expectedTurnId = turnId;
+        if (!completed) sink.setSteering?.(async (id, prompt) => {
+          if (completed || signal.aborted) throw new AppError(409, '这一轮已结束，请排队或重新发送。');
+          try {
+            await rpc.request('turn/steer', { threadId, expectedTurnId, clientUserMessageId: id,
+              input: [{ type: 'text', text: prompt, text_elements: [] }] },
+            AbortSignal.any([signal, AbortSignal.timeout(6500)]));
+          } catch { throw new AppError(409, 'Codex 未接收引导，请排队或重试。'); }
+        });
         const abort = Promise.withResolvers<never>();
         const stop = () => abort.reject(signal.reason);
         signal.addEventListener('abort', stop, { once: true });
@@ -462,6 +504,7 @@ export class CodexRuntime {
         throw error;
       } finally {
         running = false;
+        sink.setSteering?.();
         ready.resolve();
         rpc.notify = undefined;
         rpc.handle = undefined;

@@ -40,6 +40,7 @@ import { AcpRuntime } from './acp-runtime.ts';
 import type { CodexCheckpoint, CodexTurnImage } from './codex-runtime.ts';
 import { decodeImageBytes } from './codex-image.ts';
 import { workspaceTools } from './agent-tools.ts';
+import type { SteerTurn } from './agent-tools.ts';
 import { recordConversationImage, recordImageOutput, runCodexChatImage, runImageTask, runLocalChatImage } from './image-task.ts';
 import { appendOutputs, findOutput, outputDirectory, outputFields, outputFor, readOutputFile, selectOutput, updateOutputField } from './agent-outputs.ts';
 import type { CandidateKind } from '../shared/visual-annotations.ts';
@@ -52,6 +53,7 @@ const conversationFields = `id,title,runner,builtin_model AS "builtinModel",buil
   codex_model AS "codexModel",codex_preferences AS "codexPreferences",acp_model AS "acpModel",acp_effort AS "acpEffort",
   permission_mode AS "permissionMode",plan_mode AS "planMode",goal,draft,archived,updated_at AS "updatedAt"`;
 const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.requested_plugin AS plugin,
+  r.queued_by_user AS "queuedByUser",r.steering,
   r.plan_mode AS "planMode",r.requested_skill AS "skillId",r.references_snapshot AS references,r.markdown_quote AS "markdownQuote",
   r.conversation_quotes AS "conversationQuotes",r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,r.builtin_model AS "builtinModel",r.builtin_level AS "builtinLevel",
   r.permission_mode AS "permissionMode",r.answer,r.tools,r.candidate,r.html_game AS "htmlGame",r.blender_model AS "blenderModel",
@@ -171,9 +173,9 @@ export async function listRuns(db: Executor, projectId: string, login: string, c
     [projectId, login, conversationId])).rows;
 }
 
-export async function getRun(db: Executor, projectId: string, login: string, id: string) {
+export async function getRun(db: Executor, projectId: string, login: string, id: string, lock = false) {
   const run = (await db.query<AgentRun>(`SELECT ${runFields} FROM agent_runs r JOIN conversations c ON c.id=r.conversation_id
-    WHERE c.project_id=$1 AND c.login=$2 AND r.id=$3`, [projectId, login, id])).rows[0];
+    WHERE c.project_id=$1 AND c.login=$2 AND r.id=$3${lock ? ' FOR UPDATE OF r' : ''}`, [projectId, login, id])).rows[0];
   if (!run) throw new AppError(404, '找不到该任务。');
   return run;
 }
@@ -260,7 +262,7 @@ const planInstructions = '你在 GameSparker 的计划模式。先检查已有�
 export async function enqueueRun(pool: pg.Pool, projectId: string, login: string, conversationId: string, id: string,
   prompt: string, references: Reference[], imageTask: ImageTask | undefined, config: Config, settings: AgentSettings,
   candidateReference?: CandidateReference, markdownSelection?: MarkdownSelection, attachmentInput: AttachmentInput = [],
-  conversationQuotes: ConversationQuote[] = [], remote?: RemoteRunProfile, plugin?: BuiltinPluginId, skillId?: string) {
+  conversationQuotes: ConversationQuote[] = [], remote?: RemoteRunProfile, plugin?: BuiltinPluginId, skillId?: string, queue = false) {
   const referenceCount = references.length + attachmentInput.length + Number(Boolean(candidateReference));
   if (referenceCount > maxAgentReferences) throw new AppError(400, '每轮最多添加六个引用或附件。');
   const attachments = await prepareAttachments(attachmentInput, projectId, id, login);
@@ -302,7 +304,8 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       ? remote.description[runner]?.id ?? runner : settings.builtinDefault(runner));
     const level = !isBuiltinRunner(runner) || imageTask ? null : conversation.builtinLevel;
     const model = runModel(config, settings, runner, imageTask, referenceCount, remote, selected, level);
-    if ((await db.query("SELECT 1 FROM agent_runs WHERE conversation_id=$1 AND state IN ('queued','running')", [conversationId])).rowCount) {
+    const pending = (await db.query("SELECT 1 FROM agent_runs WHERE conversation_id=$1 AND state IN ('queued','running') LIMIT 1", [conversationId])).rowCount;
+    if (pending && !queue) {
       throw new AppError(409, '会话中的任务还在执行。');
     }
     const snapshot = await snapshotReferences(db, projectId, references);
@@ -352,11 +355,12 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       }
     }
     await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes,
-      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,builtin_model,builtin_level,requested_acp_effort,permission_mode,desktop_agent,requested_plugin,plan_mode,requested_skill)
-      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,builtin_model,builtin_level,requested_acp_effort,permission_mode,desktop_agent,requested_plugin,plan_mode,requested_skill,queued_by_user,created_at)
+      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,clock_timestamp())`,
     [id, conversationId, conversation.runner, prompt, JSON.stringify(snapshot), imageTask, stageBytes, isAcpRunner(runner) ? conversation.acpModel : conversation.codexModel,
       conversation.codexPreferences, remote ? remoteAgentRevision(remote, runner, selected) : model ? connectionRevision(model) : null,
-      markdownQuote, JSON.stringify(conversationQuotes), selected, level, isAcpRunner(runner) ? conversation.acpEffort : null, permissionMode, Boolean(remote?.transport), plugin, planMode, skillId]);
+      markdownQuote, JSON.stringify(conversationQuotes), selected, level, isAcpRunner(runner) ? conversation.acpEffort : null,
+      permissionMode, Boolean(remote?.transport), plugin, planMode, skillId, Boolean(pending && queue)]);
     for (const { ref, bytes } of attachments) {
       await db.query('INSERT INTO agent_run_attachments (run_id,id,content) VALUES ($1,$2,$3)', [id, ref.versionId, bytes]);
     }
@@ -446,7 +450,15 @@ interface RemoteTurn {
 }
 
 type RunOutput = Pick<AgentRun, 'answer' | 'tools'>;
-type ActiveRun = { controller: AbortController; output: RunOutput; stage?: AgentStage; approvals: TurnApprovals };
+type ActiveRun = { controller: AbortController; output: RunOutput; stage?: AgentStage; approvals: TurnApprovals; steer?: SteerTurn };
+type RunScope = { projectId: string; login: string };
+type SteeringInput = { id: string; prompt: string } | { queuedRunId: string };
+
+async function requireQueuedRun(db: Executor, { projectId, login }: RunScope, id: string) {
+  const run = await getRun(db, projectId, login, id, true);
+  if (run.status !== 'queued' || !run.queuedByUser) throw new AppError(409, '这条消息已离开队列。');
+  return run;
+}
 
 export class AgentWorker {
   readonly db: pg.Pool;
@@ -482,6 +494,59 @@ export class AgentWorker {
   }
   isActive(id: string) { return this.active.has(id); }
   output(id: string) { return this.active.get(id)?.output; }
+  canSteer(id: string) { return Boolean(this.active.get(id)?.steer); }
+  async changeQueuedRun(scope: RunScope, id: string, prompt?: string) {
+    const result = await transaction(this.db, async db => {
+      await requireQueuedRun(db, scope, id);
+      if (prompt === undefined) {
+        await db.query('DELETE FROM agent_runs WHERE id=$1', [id]);
+        return;
+      }
+      await db.query('UPDATE agent_runs SET prompt=$2,updated_at=now() WHERE id=$1', [id, prompt]);
+      return getRun(db, scope.projectId, scope.login, id);
+    });
+    if (!result) {
+      this.desktopAgents.close(id);
+      this.browsers.close(id);
+    }
+    return result;
+  }
+
+  async steer(scope: RunScope, runId: string, input: SteeringInput): Promise<AgentRun> {
+    const source = 'queuedRunId' in input ? input.queuedRunId : undefined;
+    const id = 'id' in input ? input.id : input.queuedRunId;
+    const result = await transaction(this.db, async db => {
+      const run = await getRun(db, scope.projectId, scope.login, runId, true);
+      const previous = run.steering?.find(message => message.id === id);
+      if (previous) {
+        if ('prompt' in input && input.prompt !== previous.text) throw new AppError(409, '消息编号已使用。');
+        return run;
+      }
+      const steer = this.active.get(runId)?.steer;
+      if (!steer || run.status !== 'running') throw new AppError(409, '当前轮次尚未就绪或已结束，请排队或重试。');
+      let prompt: string;
+      if ('prompt' in input) prompt = input.prompt;
+      else {
+        if (source === runId) throw new AppError(409, '这条消息已离开队列。');
+        const queued = await requireQueuedRun(db, scope, input.queuedRunId);
+        if (queued.conversationId !== run.conversationId) throw new AppError(404, '找不到当前会话中的排队消息。');
+        if (queued.imageTask || queued.plugin || queued.skillId || queued.references.length || queued.markdownQuote || queued.conversationQuotes?.length) {
+          throw new AppError(409, '带附件、引用、模板或技能的消息须排队发送。');
+        }
+        prompt = queued.prompt;
+      }
+      await steer(id, prompt);
+      await db.query('UPDATE agent_runs SET steering=steering || $2::jsonb,updated_at=now() WHERE id=$1',
+        [runId, JSON.stringify([{ id, text: prompt, createdAt: new Date().toISOString() }])]);
+      if (source) await db.query('DELETE FROM agent_runs WHERE id=$1', [source]);
+      return getRun(db, scope.projectId, scope.login, runId);
+    });
+    if (source) {
+      this.desktopAgents.close(source);
+      this.browsers.close(source);
+    }
+    return { ...result, steerReady: this.canSteer(runId) };
+  }
   subscribe(id: string, listen: (output: RunOutput) => void) {
     this.progressEvents.on(id, listen);
     return () => { this.progressEvents.off(id, listen); };
@@ -527,6 +592,7 @@ export class AgentWorker {
   }
 
   probe() { return this.codex.probe(); }
+  hostSkills(verb: string, body?: unknown) { return this.codex.hostSkills(verb, body); }
   async listSkills(project: Project) {
     const destination = remoteAgentDestination(this.config, project.location);
     const projectDirectory = projectExecutionPath(project.location, this.config.localMode);
@@ -735,8 +801,10 @@ export class AgentWorker {
       SELECT r.id FROM agent_runs r JOIN conversations c ON c.id=r.conversation_id
       LEFT JOIN trial_workspaces t ON t.project_id=c.project_id
       WHERE r.state='queued' AND (t.id IS NULL OR (t.status='active' AND t.expires_at>clock_timestamp()))
-      ORDER BY r.created_at FOR UPDATE OF r SKIP LOCKED LIMIT 1
-    ) UPDATE agent_runs r SET state='running',updated_at=now() FROM next,
+        AND NOT EXISTS (SELECT 1 FROM agent_runs p WHERE p.conversation_id=r.conversation_id
+          AND (p.state='running' OR p.state='queued' AND (p.created_at,p.id)<(r.created_at,r.id)))
+      ORDER BY r.created_at,r.id FOR UPDATE OF r SKIP LOCKED LIMIT 1
+    ) UPDATE agent_runs r SET state='running',queued_by_user=false,updated_at=now() FROM next,
       conversations c LEFT JOIN trial_workspaces t ON t.project_id=c.project_id
       WHERE r.id=next.id AND c.id=r.conversation_id
       RETURNING ${runFields},r.desktop_agent AS "desktopAgent",c.project_id AS "projectId",c.login,t.expires_at AS "expiresAt",r.stage_bytes::float8 AS "stageBytes",
@@ -798,6 +866,7 @@ export class AgentWorker {
       const sink = {
         text(delta: string) { output.answer = (output.answer + delta).slice(0, 60_000); flush(); },
         tool(event: ToolEvent) { if (output.tools.length < 120) output.tools.push(event); flush(true); },
+        setSteering(steer?: SteerTurn) { running.steer = steer; },
         approve: permissionMode ? (value: unknown) => running.approvals.request(value) : undefined,
       };
       const runUrl = `/api/projects/${item.projectId}/runs/${item.id}`;
@@ -817,11 +886,13 @@ export class AgentWorker {
         const compact = Boolean(model?.maxReferences);
         const images = item.references.filter(ref => imageMimes.includes(ref.version.mime));
         if (model?.maxReferences && images.length > model.maxReferences) throw new AppError(400, localReferenceLimit);
-        const recent = (await this.db.query<{ prompt: string; answer: string; runner: Runner; checkpoint: RunCheckpoint | null }>(`${conversationHistory}
-          SELECT r.prompt,r.answer,r.runner,r.checkpoint ${visibleHistoryRuns} WHERE r.id<>$4 AND (r.id=$5 OR (r.state='succeeded' AND r.image_task IS NULL))
+        const recent = (await this.db.query<{ prompt: string; answer: string; steering: AgentRun['steering']; runner: Runner; checkpoint: RunCheckpoint | null }>(`${conversationHistory}
+          SELECT r.prompt,r.answer,r.steering,r.runner,r.checkpoint ${visibleHistoryRuns} WHERE r.id<>$4 AND (r.id=$5 OR (r.state='succeeded' AND r.image_task IS NULL))
           ORDER BY r.created_at DESC,r.id DESC LIMIT $6`, [item.projectId, item.login, item.conversationId, item.id, item.forkRunId, compact ? 2 : 6])).rows;
         const history = (rows: typeof recent) => [...rows].reverse()
-          .map(entry => ({ prompt: entry.prompt.slice(0, compact ? 600 : 2000), answer: entry.answer.slice(0, compact ? 700 : 2600) }));
+          .map(entry => ({ prompt: entry.prompt.slice(0, compact ? 600 : 2000) +
+            (entry.steering ?? []).map(message => '\n用户引导：' + message.text).join('').slice(0, compact ? 400 : 2000),
+          answer: entry.answer.slice(0, compact ? 700 : 2600) }));
         const nativeImage = !planMode && item.runner === 'codex' && (remote ? Boolean(remote.description.codexImage && remote.description.codex.available) : this.config.codexImage);
         const browser = this.browsers.forTurn(item.id, item);
         const blenderEnabled = item.plugin === 'blender';
@@ -972,6 +1043,9 @@ export class AgentWorker {
               if (event === 'text' && typeof value === 'string') sink.text(value);
               if (event === 'tool' && value && typeof value === 'object') sink.tool(value as ToolEvent);
               if (event === 'thread' && typeof value === 'string' && item.runner === 'codex') await rememberThread(value);
+              if (event === 'steerReady') sink.setSteering(value === true ? (id, prompt) =>
+                transport.request<void>(remote.destination, 'steer', { conversationId: item.conversationId, id, prompt },
+                  { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) }) : undefined);
             },
             onCall: async (call, name, value) => {
               signal.throwIfAborted();
@@ -992,6 +1066,7 @@ export class AgentWorker {
               return tool.execute(value);
             },
           });
+          sink.setSteering();
           signal.throwIfAborted();
           piSession = result.transcript;
           checkpoint = result.checkpoint && result.checkpoint.runtime !== 'pi' ? { ...result.checkpoint, host: remote.destination } : result.checkpoint;
@@ -1073,6 +1148,7 @@ export class AgentWorker {
         cause instanceof AppError ? cause.message : 'Agent 未完成请求。请检查运行状态后重试。';
       if (status === 'failed') this.onError(cause);
     } finally {
+      running.steer = undefined;
       running.approvals.close();
       this.browsers.close(item.id);
       this.desktopAgents.close(item.id);

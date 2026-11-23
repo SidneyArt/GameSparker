@@ -13,13 +13,17 @@ export interface DraftAttachment {
 export const isAttachmentImage = (file: File) => imageMimes.includes(file.type)
   || imageMimes.includes(formatForFilename(file.name)?.[1] ?? '');
 
-export function encodeAttachment({ id, file, annotation }: DraftAttachment) {
-  return new Promise<{ id: string; filename: string; data: string; annotation?: string }>((resolve, reject) => {
+export async function encodeAttachment({ id, file, annotation }: DraftAttachment) {
+  return { id, filename: file.name, data: await readAttachmentData(file), ...(annotation && { annotation }) };
+}
+
+export function readAttachmentData(file: File) {
+  return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       const value = reader.result;
       if (typeof value !== 'string') { reject(new Error(uiText('无法读取附件 {0}', file.name))); return; }
-      resolve({ id, filename: file.name, data: value.slice(value.indexOf(',') + 1), ...(annotation && { annotation }) });
+      resolve(value.slice(value.indexOf(',') + 1));
     };
     reader.onerror = () => reject(new Error(uiText('无法读取附件 {0}', file.name)));
     reader.readAsDataURL(file);

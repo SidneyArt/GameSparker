@@ -144,6 +144,21 @@ form.host-manager-content { max-width: 640px; }
 .settings-acp-actions button { display: inline-flex; align-items: center; gap: 6px; }
 .settings-acp-output { margin: 0; font-size: 12px; }
 .settings-acp-output:not(.error, .success) { color: var(--muted); }
+.host-skill-settings { display: grid; gap: 12px; }
+.host-skill-toolbar, .host-skill-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.host-skill-toolbar { justify-content: space-between; }
+.host-skill-actions button { display: inline-flex; align-items: center; gap: 5px; }
+.host-skill-list { list-style: none; display: grid; gap: 6px; margin: 0; padding: 0; }
+.host-skill-row {
+  display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 11px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+}
+.host-skill-row > .icon { flex: none; color: var(--muted); }
+.host-skill-detail, .host-skill-install > strong { min-width: 0; flex: 1; }
+.host-skill-detail > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.host-skill-detail small, .host-skill-detail p { color: var(--muted); }
+.host-skill-detail p { font-size: 12px; margin: 2px 0 0; overflow-wrap: anywhere; }
+.host-skill-row .host-skill-actions { justify-content: flex-end; flex: 0 1 auto; }
 @media (max-width: 760px) {
   .host-model-heading .host-model-summary { grid-template-columns: 13px 26px minmax(0, 1fr); row-gap: 1px; }
   .host-model-summary > :is(.host-model-chevron, .host-model-mark) { grid-row: span 2; }

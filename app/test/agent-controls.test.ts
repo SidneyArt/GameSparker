@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
-import { createConversation, editLatestRun, enqueueRun, forkConversation, listConversations,
+import { AgentWorker, createConversation, editLatestRun, enqueueRun, forkConversation, listConversations, listRuns,
   updateConversation, updateConversationGoal } from '../server/agent.ts';
 import type { RemoteRunProfile } from '../server/agent-host.ts';
 import { AgentSettings } from '../server/agent-settings.ts';
 import { readConfig } from '../server/config.ts';
 import { openDatabase } from '../server/database.ts';
+import { FileObjects } from '../server/files.ts';
 
 const database = process.env.GAMESPARKER_TEST_DATABASE_URL;
 test('goals belong to one conversation and Plan and skill selections survive a turn and its edit',
@@ -63,6 +64,23 @@ test('goals belong to one conversation and Plan and skill selections survive a t
         config, settings, remote, undefined, null);
       assert.equal(edit.planMode, true);
       assert.equal(edit.skillId, null);
+      const scope = { projectId, login: owner };
+      const worker = new AgentWorker(pool, new FileObjects(config.dataDir), config, settings, () => {});
+      const followup = (prompt: string, queue = false) => enqueueRun(pool, projectId, owner, id, randomUUID(), prompt, [], undefined,
+        config, settings, undefined, undefined, [], [], remote, undefined, undefined, queue);
+      await assert.rejects(followup('Unsolicited parallel turn'), { statusCode: 409 });
+      const queued = await followup('Second turn', true);
+      const last = await followup('Third turn', true);
+      assert.equal(queued.queuedByUser, true);
+      assert.equal(last.queuedByUser, true);
+      await assert.rejects(worker.steer(scope, edit.id, { queuedRunId: queued.id }), { statusCode: 409 });
+      await assert.rejects(worker.changeQueuedRun(scope, edit.id, 'Cannot edit once admitted'), { statusCode: 409 });
+      await assert.rejects(worker.changeQueuedRun({ ...scope, login: 'other-user' }, queued.id), { statusCode: 404 });
+      assert.equal((await worker.changeQueuedRun(scope, queued.id, 'Updated second turn'))?.prompt, 'Updated second turn');
+      const turns = await listRuns(pool, projectId, owner, id);
+      assert.deepEqual(turns.map(item => item.id), [edit.id, queued.id, last.id]);
+      await worker.changeQueuedRun(scope, last.id);
+      assert.deepEqual((await listRuns(pool, projectId, owner, id)).map(item => item.id), [edit.id, queued.id]);
       assert.equal((await updateConversationGoal(pool, projectId, owner, id, { action: 'clear' })).goal, null);
       await updateConversation(pool, projectId, owner, id, { archived: true });
       await assert.rejects(updateConversationGoal(pool, projectId, owner, id, { action: 'set', objective: goal }), { statusCode: 409 });
