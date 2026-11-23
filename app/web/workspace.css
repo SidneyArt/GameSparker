@@ -514,7 +514,6 @@
   display: flex; align-items: center; flex: none; gap: 6px; min-height: var(--library-heading-height); padding: 3px 6px;
 }
 .directory-heading strong { font-weight: 650; }
-.workspace .project-directory-button { flex: 0 0 28px; margin-left: auto; color: var(--muted); }
 .workspace .directory-toggle {
   display: grid; place-items: center; flex: 0 0 var(--toolbar-icon-size); padding: 0; color: var(--muted);
 }

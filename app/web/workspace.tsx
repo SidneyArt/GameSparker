@@ -1410,8 +1410,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           <Icon name={directoryVisible ? 'sidebarClose' : 'sidebarOpen'} />
         </button>
         {directoryVisible && <strong className="truncate" title={project.name}>{project.name}</strong>}
-        {directoryVisible && project.location && editable && <button type="button" className="plain-icon project-directory-button"
-          aria-label={uiText("项目目录")} title={uiText("项目目录")} onClick={() => setVersionFolderDialog({ folder: null })}><Icon name="folderLocate" /></button>}
       </header>
       <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} favoriteFolders={availableFavoriteFolders} recent={recent.length}
         shortcuts={shortcuts} selectedAssetIds={selections.map(ref => ref.assetId)} openAssetShortcut={asset => pick(asset, true)}
