@@ -1183,7 +1183,6 @@
 .detail-tabs {
   display: grid; flex: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
   gap: 2px; padding: 2px var(--inspector-inset);
-  background: var(--sidebar, var(--surface));
 }
 .detail-tabs button {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
@@ -1456,6 +1455,12 @@
     padding-block-end: 0;
   }
   .library-crumb { max-width: 42cqw; }
+}
+@container (min-width: 496px) {
+  .library-toolbar[data-folder] { --library-toolbar-inline-end: var(--gutter); }
+  .library-toolbar[data-folder] .library-view {
+    margin-inline-end: max(0px, calc(var(--workspace-actions-inset, 0px) - var(--gutter)));
+  }
 }
 @container (max-width: 495px) {
   .library-toolbar {
