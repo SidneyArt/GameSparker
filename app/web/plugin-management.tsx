@@ -1,17 +1,21 @@
 import { useId, useRef, useState } from 'react';
+import { projectRunsOnDesktop } from '../shared/contracts.ts';
 import type { BuiltinPluginId, Project } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
+import { BlenderSettings } from './blender-settings.tsx';
 import { builtinPlugins } from './builtin-plugins.ts';
 import { uiText } from './language.ts';
+import { projectHostId } from './project-hosts.ts';
+import type { ProjectHostEntry } from './project-hosts.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './plugin-management.css';
 
 const categories = ['全部', ...new Set(builtinPlugins.map(plugin => plugin.category))];
 
-export function PluginManagement({ project, hostName, configureHost, updateProject }: {
+export function PluginManagement({ project, hosts, onHostChanged, updateProject }: {
   project?: Project;
-  hostName?: string;
-  configureHost(): void;
+  hosts: readonly ProjectHostEntry[];
+  onHostChanged(): void;
   updateProject(project: Project): void;
 }) {
   const [view, setView] = useState<'discover' | 'installed'>('discover');
@@ -42,62 +46,77 @@ export function PluginManagement({ project, hostName, configureHost, updateProje
     finally { savingRequest.current = false; setSaving(false); }
   }
 
-  if (active) return <div className="plugin-management">
+  if (active) return <section className="plugin-detail" aria-labelledby={detailTitle}>
     <button type="button" className="plugin-back" autoFocus onClick={() => {
       setSelected(undefined); setError('');
       requestAnimationFrame(() => searchField.current?.focus());
     }}>
       <Icon name="arrow" />{uiText('返回插件列表')}
     </button>
-    <section className="plugin-detail" aria-labelledby={detailTitle}>
-      <header className="plugin-detail-heading">
-        <span className="plugin-mark"><Icon name={active.icon} /></span>
-        <div><h3 id={detailTitle}>{active.name}</h3><span className="muted">{uiText(active.category)}</span></div>
-        <span className="plugin-source">{uiText('内置')}</span>
-      </header>
-      <p>{uiText(active.description)}</p>
-      <div className="plugin-detail-settings">
-        {project && <div className="plugin-setting-row">
-          <div><strong>{uiText('在当前工程中启用')}</strong><small className="muted" title={project.name}>{project.name}</small></div>
+    <header className="plugin-detail-heading">
+      <span className="plugin-mark"><Icon name={active.icon} /></span>
+      <div className="plugin-detail-copy">
+        <div className="plugin-detail-name"><h3 id={detailTitle}>{active.name}</h3><span className="plugin-source">{uiText('内置')}</span></div>
+        <p>{uiText(active.description)}</p>
+      </div>
+    </header>
+    {project && <div className="plugin-settings-group">
+      <div className="plugin-setting-row">
+        <div className="plugin-setting-copy">
+          <strong>{uiText('在当前工程中启用')}</strong>
+          <small className="truncate" title={project.name}>{project.name}</small>
+        </div>
+        <div className="plugin-setting-control">
+          {saving && <small role="status">{uiText('正在保存…')}</small>}
           <button type="button" role="switch" className="host-provider-switch" aria-label={uiText('在当前工程中启用')}
             aria-checked={enabled} disabled={saving || project.role !== 'owner'}
             onClick={() => void enableBlender(!enabled)}><span /></button>
-        </div>}
-        <div className="plugin-setting-row">
-          <div><strong>{uiText('执行主机')}</strong>{hostName && <small className="muted" title={hostName}>{hostName}</small>}</div>
-          <button type="button" onClick={configureHost}><Icon name="settings" />{uiText('配置 Blender')}</button>
         </div>
       </div>
-      {saving && <small role="status">{uiText('正在保存…')}</small>}
       {error && <p role="alert" className="error">{uiText(error)}</p>}
-    </section>
-  </div>;
+    </div>}
+    <BlenderSettings hosts={hosts} projectHostKey={project && (projectRunsOnDesktop(project) ? 'local' : projectHostId(project.location?.host))}
+      changed={onHostChanged} />
+  </section>;
 
-  return <div className="plugin-management">
+  return <div className="plugin-catalog">
     <div className="plugin-toolbar">
       <div className="plugin-view-switch" role="group" aria-label={uiText('插件视图')}>
         <button type="button" aria-pressed={view === 'discover'} onClick={() => setView('discover')}>{uiText('发现')}</button>
         <button type="button" aria-pressed={view === 'installed'} onClick={() => setView('installed')}>{uiText('已安装')}</button>
       </div>
-      <label className="plugin-search host-manager-search"><Icon name="search" />
+      <label className="plugin-search"><Icon name="search" />
         <input ref={searchField} type="search" aria-label={uiText('搜索插件')} placeholder={uiText('搜索插件…')} value={query}
           onChange={event => setQuery(event.target.value)} />
       </label>
     </div>
-    <div className="plugin-filters" role="group" aria-label={uiText('插件分类')}>
-      {categories.map(item => <button key={item} type="button" aria-pressed={category === item}
-        onClick={() => setCategory(item)}>{uiText(item)}</button>)}
+    <div className="plugin-browser">
+      <div className="plugin-categories" role="group" aria-label={uiText('插件分类')}>
+        <span className="plugin-category-heading">{uiText('分类')}</span>
+        {categories.map(item => <button key={item} type="button" aria-pressed={category === item}
+          onClick={() => setCategory(item)}>{uiText(item === '全部' ? '全部插件' : item)}</button>)}
+      </div>
+      {visible.length ? <div className="plugin-grid">
+        {visible.map(plugin => <button key={plugin.id} type="button" className="plugin-card" onClick={() => setSelected(plugin.id)}>
+          <span className="plugin-card-heading">
+            <span className="plugin-mark"><Icon name={plugin.icon} /></span>
+            <strong>{plugin.name}</strong>
+            <Icon name="down" className="plugin-card-chevron" />
+          </span>
+          <span className="plugin-card-description">{uiText(plugin.description)}</span>
+          <span className="plugin-card-meta">
+            <span>{uiText(plugin.category)}</span>
+            {view === 'installed' && project
+              ? <span className="plugin-project-status" data-enabled={enabled}>{uiText(enabled ? '工程已启用' : '工程已停用')}</span>
+              : <span className="plugin-source">{uiText('内置')}</span>}
+          </span>
+        </button>)}
+      </div> : <div className="plugin-empty">
+        <p className="muted" role="status">{uiText('找不到符合条件的插件。')}</p>
+        <button type="button" onClick={() => { setQuery(''); setCategory('全部'); searchField.current?.focus(); }}>
+          {uiText('清空筛选')}
+        </button>
+      </div>}
     </div>
-    {visible.length ? <div className="plugin-grid">
-      {visible.map(plugin => <button key={plugin.id} type="button" className="plugin-card" onClick={() => setSelected(plugin.id)}>
-        <span className="plugin-mark"><Icon name={plugin.icon} /></span>
-        <span className="plugin-card-text"><strong>{plugin.name}</strong>
-          <span>{uiText(plugin.description)}</span>
-        </span>
-        {view === 'installed' && project
-          ? <span className="plugin-source" data-enabled={enabled}>{uiText(enabled ? '工程已启用' : '工程已停用')}</span>
-          : <span className="plugin-source">{uiText('内置')}</span>}
-      </button>)}
-    </div> : <p className="plugin-empty muted" role="status">{uiText('找不到符合条件的插件。')}</p>}
   </div>;
 }

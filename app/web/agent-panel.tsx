@@ -14,6 +14,8 @@ import { AgentCopy } from './agent-copy.tsx';
 import { AgentMessageRail } from './agent-message-rail.tsx';
 import { AgentMetrics } from './agent-metrics.tsx';
 import { AgentModelMenu, englishLabel, selectedExternalModel } from './agent-model-menu.tsx';
+import { AgentPluginMenu, BlenderToken } from './agent-plugins.tsx';
+import type { PluginOption } from './agent-plugins.tsx';
 import { notifyRun, stopBackgroundCheck, watchBackgroundRun } from './notifications.ts';
 import { Brand } from './brand.tsx';
 import { CandidatePreviewDialog, ImageCandidateCard } from './candidate-preview.tsx';
@@ -21,7 +23,7 @@ import type { CandidatePreview } from './candidate-preview.tsx';
 import type { VisualNote } from '../shared/visual-annotations.ts';
 import { annotationFile, annotationPrompt, useCandidateAnnotations } from './annotation-bindings.tsx';
 import { BlenderInputPicker } from './blender-input-picker.tsx';
-import { builtinPlugins } from './builtin-plugins.ts';
+import { blenderPlugin as blender } from './builtin-plugins.ts';
 import { BlenderSaveDialog } from './blender-save-dialog.tsx';
 import type { BlenderSaveDestination } from './blender-save-dialog.tsx';
 import type { DesktopAgentSelection, Theme } from './desktop.ts';
@@ -258,6 +260,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const openedNotification = useRef<AgentNotificationTarget | undefined>(undefined);
   const runHighlight = useRef<Animation | undefined>(undefined);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const composerSurface = useRef<HTMLDivElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const attachmentPicker = useRef<HTMLInputElement>(null);
   const savedDraft = useRef(conversation?.draft ?? '');
@@ -327,13 +330,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const missingReference = imageTask?.mode === 'edit' && referenceCount !== 1;
   const writable = !readOnly && project.role === 'owner';
   const disabled = loading || busy || !writable || Boolean(conversation?.archived);
-  const blender = builtinPlugins[0];
   const pluginAvailable = project.plugins?.blender !== false && caps?.blender?.available !== false;
   const pluginUnavailable = project.plugins?.blender === false ? uiText('此工程已停用 Blender。')
     : uiText(caps?.blender?.detail || '请在插件设置中配置 Blender。');
   const outgoingPlugin = imageTask ? undefined : plugin;
   const pluginBlocked = Boolean(outgoingPlugin && !pluginAvailable);
-  const slashOpen = Boolean(slash && !disabled && !imageTask && !trial && !activeId && !hidden
+  const slashOpen = Boolean(slash && !disabled && !imageTask && !trial && !activeId && !hidden && !editing
     && blender.name.toLowerCase().startsWith(slash.query));
   const slashOptions = [
     ...(pluginAvailable ? ['blender' as const] : []),
@@ -456,7 +458,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
 
   function updateSlash(input: HTMLTextAreaElement) {
     const end = input.selectionStart;
-    const match = end === input.selectionEnd ? /(?:^|\s)\/([a-z\d-]*)$/i.exec(input.value.slice(0, end)) : null;
+    const match = end === input.selectionEnd ? /(?:^|\s)[/／]([a-z\d-]*)$/i.exec(input.value.slice(0, end)) : null;
     const next = match && { start: end - match[1].length - 1, end, query: match[1].toLowerCase() };
     if (next?.start !== slash?.start || next?.end !== slash?.end || next?.query !== slash?.query) {
       setSlash(next || undefined);
@@ -464,8 +466,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     }
   }
 
-  function pickSlashOption(option: 'blender' | 'manage') {
-    if (!slash) return;
+  function pickSlashOption(option: PluginOption) {
+    if (!slash || option === 'blender' && !pluginAvailable) return;
     const { start, end } = slash;
     setDraft(text => text.slice(0, start) + text.slice(end));
     setSlash(undefined);
@@ -1041,7 +1043,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
               <button type="button" disabled={busy} onClick={cancelEdit}>{uiText("取消")}</button>
               <button type="submit" className="primary" disabled={disabled || editRuntimeBlocked || !editing.prompt.trim()}>{uiText("重新发送")}</button>
             </div>
-          </form> : <p data-quote-role="user">{run.plugin === blender.id && <span className="sent-plugin"><Icon name={blender.icon} />{blender.name}</span>}{run.prompt}</p>}
+          </form> : <p data-quote-role="user">{run.plugin === blender.id && <BlenderToken />}{run.prompt}</p>}
           {run.references.some(ref => !ref.candidateRunId) && <div className="agent-sent-assets">{run.references.filter(ref => !ref.candidateRunId).map(ref =>
             ref.external ? <SentAttachment key={ref.versionId} reference={ref} /> : <button className="plain" key={ref.versionId} title={ref.name} onClick={() => onInspect(ref)}>
               <Icon name={mediaIcon(ref.version.mime)} /><span className="truncate">{ref.name}</span>{versioned && <small>V{ref.version.ordinal}</small>}
@@ -1095,7 +1097,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       </article>)}
       {pendingMessage && <article className="run" data-pending-send={pendingMessage.id}>
         <div className="agent-user-turn">
-          <div className="user-message"><p>{pendingMessage.plugin === blender.id && <span className="sent-plugin"><Icon name={blender.icon} />{blender.name}</span>}{pendingMessage.prompt}</p></div>
+          <div className="user-message"><p>{pendingMessage.plugin === blender.id && <BlenderToken />}{pendingMessage.prompt}</p></div>
           <small className="agent-send-status" role="status">{uiText("正在发送…")}</small>
         </div>
       </article>}
@@ -1130,7 +1132,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       </div>}
       {tooManyReferences && <p role="alert" className="error">{referenceCount > referenceLimit
         ? uiText("当前每轮最多添加 {0} 个引用或附件。", referenceLimit) : uiText("当前每轮最多引用 {0} 张图片。", imageLimit)}</p>}
-      <div className="composer-surface">
+      <div className="composer-surface" ref={composerSurface}>
       {imageTask && <div className="image-task">
         <div className="row"><strong>{uiText(iconTemplate.name)}</strong><small>{iconTemplate.size} × {iconTemplate.size} · RGBA PNG</small>
           <button className="edge" aria-label={uiText("关闭图像模板")} onClick={() => setImageTask(null)}>×</button></div>
@@ -1147,11 +1149,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         {imageTask.mode === 'edit' && <small>{missingReference ? uiText("请引用一张参考图。") : outgoingCandidate
           ? uiText("将使用带临时批注的候选图") : uiText("将使用 {0}", outgoingRefs[0]?.name ?? outgoingAttachments[0]?.file.name)}</small>}
       </div>}
-      {(outgoingPlugin || referenceCount > 0 || markdownQuote || quotes.length > 0) && <div className="reference-list">
-        {outgoingPlugin === blender.id && <div className="reference-chip composer-plugin-chip">
-          <span className="reference-name"><Icon name={blender.icon} />{blender.name}</span>
-          <button type="button" aria-label={uiText('移除 {0}', blender.name)} disabled={busy} onClick={() => setPlugin(undefined)}><Icon name="close" /></button>
-        </div>}
+      {(referenceCount > 0 || markdownQuote || quotes.length > 0) && <div className="reference-list">
         {outgoingRefs.map(ref => <div className="reference-chip" key={ref.versionId}>
         <button className="reference-name" onClick={() => onInspect(ref)} title={ref.name}>
           <span className="reference-media"><MediaThumbnail version={ref.version} /></span>
@@ -1181,7 +1179,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div>}
       </div>}
       {pluginBlocked && <p className="error" role="alert">{pluginUnavailable}</p>}
-      <div className="composer-input-wrap">
+      <div className="composer-input-wrap" data-plugin={outgoingPlugin === blender.id || undefined}>
+        {outgoingPlugin === blender.id && <BlenderToken disabled={busy} remove={() => {
+          setPlugin(undefined); composerInput.current?.focus();
+        }} />}
         <textarea ref={composerInput} aria-label={uiText("Agent 需求")} placeholder={conversation?.archived ? uiText("已归档的会话") : imageTask?.mode === 'generate'
           ? uiText("例如 黄铜提灯，青绿色灯芯，复古像素风") : outgoingPlugin || referenceCount ? uiText("描述想做的修改…")
             : trial || imageTask ? uiText("描述需求，或拖入、粘贴文件…") : uiText("描述需求，输入 / 选择插件…")}
@@ -1190,21 +1191,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           aria-activedescendant={slashOpen && activeOption ? slashId + '-' + activeOption : undefined}
           onChange={event => { setDraft(event.currentTarget.value); updateSlash(event.currentTarget); }}
           onSelect={event => updateSlash(event.currentTarget)} onBlur={() => setSlash(undefined)} onKeyDown={composerKeys} />
-        {slashOpen && <div className="composer-menu composer-plugin-menu">
-          <div className="composer-menu-heading" id={slashId + '-label'}><Icon name="plug" />{uiText('插件')}</div>
-          <div className="composer-menu-items" role="listbox" id={slashId} aria-labelledby={slashId + '-label'}>
-            <button type="button" className="composer-menu-item" tabIndex={-1} role="option" id={slashId + '-blender'}
-              aria-selected={activeOption === 'blender'} disabled={!pluginAvailable} onMouseDown={event => event.preventDefault()}
-              onClick={() => pickSlashOption('blender')}>
-              <Icon name={blender.icon} /><span className="composer-menu-copy"><span>{blender.name}</span>
-                <small>{pluginAvailable ? uiText(blender.description) : pluginUnavailable}</small></span>
-            </button>
-            {openPlugins && <button type="button" className="composer-menu-item" tabIndex={-1} role="option" id={slashId + '-manage'}
-              aria-selected={activeOption === 'manage'} onMouseDown={event => event.preventDefault()} onClick={() => pickSlashOption('manage')}>
-              <Icon name="settings" /><span>{uiText('管理插件')}</span>
-            </button>}
-          </div>
-        </div>}
+        {slashOpen && <AgentPluginMenu id={slashId} anchor={composerSurface} active={activeOption} available={pluginAvailable}
+          detail={pluginAvailable ? uiText(blender.summary) : pluginUnavailable} canManage={Boolean(openPlugins)}
+          onHighlight={option => setActivePluginOption(slashOptions.indexOf(option))} onPick={pickSlashOption} />}
       </div>
       <div className="composer-actions">
         {imageTask?.mode !== 'generate' && <ComposerMenu label={uiText("添加素材或模板")} icon="plus" disabled={disabled} items={[
