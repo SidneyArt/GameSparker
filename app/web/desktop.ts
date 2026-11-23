@@ -4,7 +4,7 @@ import type { Language } from './language.ts';
 export type { BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
 
 export type Theme = 'light' | 'dark';
-export type ThemePreference = Theme | 'navy' | 'system';
+export type ThemePreference = Theme | 'system';
 export interface DesktopIdentity { hostname: string; version: string }
 
 export interface BrowserState { target?: BrowserTarget; title: string; loading: boolean; back: boolean; forward: boolean; error?: string }
@@ -152,7 +152,7 @@ declare global {
         referencesFor?(files: File[]): Reference[] | undefined;
       };
       identity?(): Promise<DesktopIdentity | undefined>;
-      setTheme(preference: Theme | 'system'): void;
+      setTheme(preference: ThemePreference): void;
       setLanguage?(preference: Language): void;
       fileShortcuts?: {
         list(projectId: string): Promise<FileShortcut[]>;

@@ -132,7 +132,7 @@
   display: flex;
   container-type: inline-size;
   min-width: 0;
-  background: var(--chrome);
+  background: var(--topbar-fill);
   border-top: var(--workspace-top-edge-width) solid var(--line);
   border-bottom: var(--workspace-toolbar-divider-width) solid var(--pane-divider, var(--line));
   z-index: 9;
@@ -692,8 +692,8 @@
 .folder-recursion input::before {
   content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--muted);
 }
-.folder-recursion input:checked { background: var(--selection-accent); }
-.folder-recursion input:checked::before { justify-self: end; background: #fff; }
+.folder-recursion input:checked { background: var(--switch-on); }
+.folder-recursion input:checked::before { justify-self: end; background: var(--base); }
 .workspace .tool-trigger {
   display: inline-flex; gap: 3px; align-items: center; justify-content: center; padding: 2px 4px;
   background: transparent; border-color: transparent; color: var(--muted);

@@ -248,8 +248,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       <h3 className="settings-section-title" id={`${titleId}-display`}>{uiText("显示与语言")}</h3>
       <div className="settings-group">
         <div className="settings-row"><label htmlFor="settings-theme">{uiText("颜色主题")}</label><select id="settings-theme" value={theme} onChange={event => onTheme(event.target.value as ThemePreference)}>
-          <option value="system">{uiText("跟随系统")}</option><option value="light">{uiText("浅色")}</option><option value="dark">{uiText("深色")}</option>
-          <option value="navy">{uiText("深蓝")}</option></select></div>
+          <option value="system">{uiText("跟随系统")}</option><option value="light">{uiText("浅色")}</option><option value="dark">{uiText("深色")}</option></select></div>
         <div className="settings-row"><label htmlFor="settings-language">{uiText("语言")}</label>
           <select id="settings-language" value={language} onChange={event => onLanguage(event.target.value === 'en' ? 'en' : 'zh-CN')}>
             <option value="zh-CN" lang="zh-CN">中文</option><option value="en" lang="en">English</option>
@@ -335,8 +334,8 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
                 {host?.kind === 'ssh' && host.destination !== entry.name && <code className="truncate" title={host.destination}>{host.destination}</code>}
               </div>
             </div>
-            <small className="host-manager-status" role="status" aria-atomic="true" title={status?.detail ? uiText(status.detail) : undefined}>
-              <i data-state={state} aria-hidden="true" />
+            <small className="host-manager-status" data-state={state} role="status" aria-atomic="true" title={status?.detail ? uiText(status.detail) : undefined}>
+              <i aria-hidden="true" />
               <span>{uiText(label)}{status?.durationMs !== undefined && <> · <span className="host-check-latency">{status.durationMs} ms</span></>}</span>
             </small>
             <small className="host-manager-count">{entry.projectCount}{" " + uiText("个工程")}</small>

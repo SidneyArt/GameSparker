@@ -1099,8 +1099,6 @@ export const english: Readonly<Record<string, string>> = {
   "深色": "Dark",
   "深色模式": "Dark mode",
   "深色主题": "Dark theme",
-  "深蓝": "Dark blue",
-  "深蓝主题": "Dark blue theme",
   "生成测试": "Generate Test",
   "生成方式": "Generation Method",
   "生成结果下载不完整。": "The download of the result generated is incomplete.",

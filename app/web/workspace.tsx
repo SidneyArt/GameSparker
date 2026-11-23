@@ -92,7 +92,6 @@ const versionLabel = (item: Version) => `V${item.ordinal}`;
 const themeOptions = [
   ['light', 'sun', '浅色主题'],
   ['dark', 'moon', '深色主题'],
-  ['navy', 'moon', '深蓝主题'],
   ['system', 'monitor', '跟随系统'],
 ] as const;
 const loadWidth = (panel: string) => {

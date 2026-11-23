@@ -48,7 +48,7 @@ function App() {
   useEffect(() => { desktop?.setLanguage?.(language); }, [language]);
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => {
     const saved = localStorage.getItem('gamesparker-theme');
-    return saved === 'light' || saved === 'navy' || saved === 'system' ? saved : 'dark';
+    return saved === 'light' || saved === 'system' ? saved : 'dark';
   });
   const [systemTheme, setSystemTheme] = useState<Theme>(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   const [followupMode, setFollowupMode] = useState<AgentFollowupMode>(() =>
@@ -56,8 +56,7 @@ function App() {
   const [fonts, setFonts] = useState(readFontPreferences);
   useLayoutEffect(() => applyFontPreferences(fonts), [fonts]);
   useEffect(() => { localStorage.setItem('gamesparker-agent-followup', followupMode); }, [followupMode]);
-  const palette = themePreference === 'system' ? systemTheme : themePreference;
-  const theme = palette === 'navy' ? 'dark' : palette;
+  const theme = themePreference === 'system' ? systemTheme : themePreference;
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [projectId, setProjectId] = useState(localStorage.getItem('gamesparker-project') ?? '');
   const [homeVisible, setHomeVisible] = useState(false);
@@ -136,9 +135,9 @@ function App() {
   }, [hosts, projects]);
 
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = palette;
+    document.documentElement.dataset.theme = theme;
     document.documentElement.toggleAttribute('data-desktop', Boolean(desktop));
-  }, [palette]);
+  }, [theme]);
   useLayoutEffect(() => {
     if (waitingForBootstrap || !startup?.isConnected) return;
     const dismiss = () => {
@@ -162,7 +161,7 @@ function App() {
   }, []);
   useLayoutEffect(() => {
     localStorage.setItem('gamesparker-theme', themePreference);
-    desktop?.setTheme(themePreference === 'navy' ? 'dark' : themePreference);
+    desktop?.setTheme(themePreference);
   }, [themePreference]);
 
   const [bootstrapAttempt, retryBootstrap] = useState(0);

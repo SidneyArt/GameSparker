@@ -25,9 +25,9 @@ protocol.registerSchemesAsPrivileged([{ scheme: previewScheme, privileges: { sta
 const icon = path.join(__dirname, 'gamesparker.ico');
 // Match the workspace header's 40 px content area plus the 1 px top edge.
 const captionHeight = 41;
-// Keep these background colors in sync with the web theme's --chrome.
+// Keep these background colors in sync with the web theme's --topbar-fill.
 const caption = (light, zoom = 1) => ({
-  color: light ? '#f5f5f5' : '#202124', symbolColor: light ? '#242529' : '#d5d8dd', height: Math.round(captionHeight * zoom),
+  color: light ? '#f9f9f9' : '#232427', symbolColor: light ? '#242529' : '#d5d8dd', height: Math.round(captionHeight * zoom),
 });
 
 function configuredWorkspace() {
