@@ -1,5 +1,5 @@
 import { getLanguage, uiText } from './language.ts';
-import { Fragment, lazy, Suspense, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, Ref } from 'react';
 import { conversationGoalLimit, iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, outputQuery, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes, supportsPlanMode } from '../shared/contracts.ts';
 import type { AgentApproval, AgentNotificationTarget, AgentPermissionMode, AgentProgress, AgentRun, BlenderFileFormat, BlenderSavedFiles, BlenderSaveIntent, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, Gallery, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
@@ -54,6 +54,7 @@ export interface ComposerAttachments {
   add(files: File[], context?: string): boolean;
   busy: boolean;
   saveDraft(): Promise<void>;
+  reloadHistory(): Promise<void>;
   selection: AgentSelection;
 }
 
@@ -229,23 +230,37 @@ export function useAgentRuntime(project: Project, readOnly: boolean, trial: bool
   const [caps, setCaps] = useState<Capabilities>();
   const [capabilitiesError, setCapabilitiesError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const probe = useRef<AbortController>(undefined);
   const onDesktop = !trial && projectRunsOnDesktop(project);
   const sshHost = !trial && project.location?.host.kind === 'ssh' ? project.location.host.destination : undefined;
   const executionHost = onDesktop ? '本机' : sshHost;
   const runtimePrefix = onDesktop ? '/hosts/local' : sshHost ? `/projects/${project.id}` : '';
-  useEffect(() => {
+  const refresh = useCallback(async (force = false) => {
     if (readOnly || project.role !== 'owner') return;
+    probe.current?.abort();
     const controller = new AbortController();
+    probe.current = controller;
     if (executionHost) setCaps(undefined);
     setCapabilitiesError('');
-    void api<Capabilities>(runtimePrefix + '/capabilities', { signal: controller.signal }).then(result => {
-      if (!controller.signal.aborted) setCaps(result);
-    }).catch(cause => {
-      if (!controller.signal.aborted) setCapabilitiesError(describeError(cause));
-    });
-    return () => controller.abort();
-  }, [executionHost, runtimePrefix, project.role, readOnly, revision, attempt]);
-  return { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop, retry: () => setAttempt(value => value + 1) };
+    try {
+      const suffix = force && !onDesktop ? '?refresh=1' : '';
+      const result = await api<Capabilities>(runtimePrefix + '/capabilities' + suffix, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setCaps(result);
+        if (force) setAttempt(value => value + 1);
+      }
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      setCapabilitiesError(describeError(cause));
+      throw cause;
+    }
+  }, [executionHost, runtimePrefix, project.role, readOnly, onDesktop]);
+  useEffect(() => {
+    void refresh().catch(() => {});
+    return () => probe.current?.abort();
+  }, [refresh, revision]);
+  return { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop, attempt,
+    reload: () => refresh(true), retry: () => { void refresh(true).catch(() => {}); } };
 }
 
 export function AgentPanel({ project, defaultRunner, capabilitiesRevision, followupMode, references, markdownQuote, selected, onReference, onRemove, onReferencesSent, onRemoveMarkdownQuote, openPlugins, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, gallery, readGallery, suggestion, attachmentRef, onDropReferences,
@@ -275,6 +290,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   const slashId = useId();
   const { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop } = runtime;
   const [runs, setRuns] = useState<AgentRun[]>([]);
+  const historyRequest = useRef<AbortController>(undefined);
   const [modeOverride, setModeOverride] = useState<{ runId: string; mode: AgentFollowupMode; defaultMode: AgentFollowupMode }>();
   const [loading, setLoading] = useState(Boolean(conversation));
   const [busy, setBusy] = useState(false);
@@ -378,7 +394,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
     : uiText(caps?.blender?.detail || '请在插件设置中配置 Blender。');
   const outgoingPlugin = imageTask ? undefined : plugin;
   const skillHost = JSON.stringify([project.id, onDesktop, executionHost, project.location?.directory]);
-  const skillKey = skillHost + ':' + capabilitiesRevision;
+  const skillKey = skillHost + ':' + capabilitiesRevision + ':' + runtime.attempt;
   const skill = skillSelection?.host === skillHost ? skillSelection.item : undefined;
   const skillCatalog = loadedSkills?.key === skillKey ? loadedSkills : undefined;
   const outgoingSkill = !imageTask && runner === 'codex' ? skill : undefined;
@@ -771,6 +787,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   useEffect(() => {
     if (!conversation) return;
     const controller = new AbortController();
+    historyRequest.current = controller;
     const id = conversation.id;
     void api<AgentRun[]>(`${endpoint}/conversations/${id}/runs`, { signal: controller.signal }).then(rows => {
       if (controller.signal.aborted) return;
@@ -782,8 +799,34 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
     })
       .catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+    return () => historyRequest.current?.abort();
   }, [endpoint, conversation?.id]);
+
+  async function reloadHistory() {
+    if (!conversation) return;
+    historyRequest.current?.abort();
+    const controller = new AbortController();
+    historyRequest.current = controller;
+    const original = new Map(runs.map(run => [run.id, run]));
+    try {
+      const rows = await api<AgentRun[]>(`${endpoint}/conversations/${conversation.id}/runs`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setRuns(current => {
+        const local = new Map(current.map(run => [run.id, run]));
+        const history = rows.flatMap(run => {
+          const updated = local.get(run.id);
+          local.delete(run.id);
+          if (!updated && original.has(run.id)) return [];
+          if (updated && (updated !== original.get(run.id) || (active(run) && active(updated)))) return [updated];
+          return [run];
+        });
+        return [...history, ...[...local.values()].filter(run => !original.has(run.id) || run !== original.get(run.id))];
+      });
+      setError('');
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }
 
   useEffect(() => {
     if (!activeId) return;
@@ -1090,7 +1133,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
     }
     return addAttachments(attachments, true, annotation);
   }
-  useImperativeHandle(attachmentRef, () => ({ add: addWithContext, busy, saveDraft, selection }));
+  useImperativeHandle(attachmentRef, () => ({ add: addWithContext, busy, saveDraft, reloadHistory, selection }));
 
   function addAttachments(files: File[], allOrNothing = false, annotation?: string) {
     if (!canAttach) return false;

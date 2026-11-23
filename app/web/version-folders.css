@@ -11,7 +11,7 @@
 .version-folder-actions, .version-folder-actions button { display: flex; align-items: center; gap: 5px; }
 .version-folder-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0 0; }
 .version-folder-paths > div { display: grid; gap: 2px; min-width: 0; padding: 6px 9px; border: 1px solid var(--line); border-radius: 5px; }
-.version-folder-paths dt { font-size: 11px; color: var(--muted); }
+.version-folder-paths dt { font-size: calc(var(--content-font-size) - 3px); color: var(--muted); }
 .version-folder-paths dd { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 11px/1.65 Consolas, monospace; }
 .project-directory-paths { margin-top: 0; grid-template-columns: 1fr; }
 .project-directory-paths dd { white-space: normal; overflow-wrap: anywhere; }

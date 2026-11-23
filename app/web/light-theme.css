@@ -10,17 +10,18 @@
   --blue: #285fa6;
   --active: #e7e7e8;
   --selection-accent: #636368;
-  --scrollbar-thumb: #b6b6b6;
+  --scrollbar-thumb: #cdcdcf;
   --green: #126a50;
   --blender-accent: #9f4519;
   --brand-mark: #303338;
   --chrome: #f5f5f5;
   --field-fill: #ffffff;
   --field-border: var(--line);
-  --action: #373737;
-  --action-hover: #494949;
-  --action-pressed: #292929;
-  --action-text: #fafafa;
+  --action: #e0e0e2;
+  --action-hover: #d5d5d8;
+  --action-pressed: #cbcbce;
+  --action-text: #29292c;
+  --action-primary-edge: #00000019;
   --action-secondary: #eeeeef;
   --action-secondary-hover: #e3e3e5;
   --action-selected: #dddddf;
@@ -31,6 +32,7 @@
   --action-overlay: #fafafaef;
   --action-overlay-hover: #00000016;
   --action-overlay-text: #292929;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 
   :is(.workspace, .settings-screen) {
     --base: inherit;
@@ -94,6 +96,7 @@
   :is(.directory-scope[data-active='true'] .icon, .intro-symbol, .assistant-message header .icon) { color: var(--selection-accent); }
 
   :is(.asset-card, .folder-card) { background: transparent; border-radius: 10px; }
+  .filter-chip-list { scrollbar-color: var(--scrollbar-thumb) transparent; }
   :is(.asset-card:hover, .asset-gallery .folder-card:hover) { background: var(--surface); }
   .asset-card[data-active='true']:hover { background: var(--active); }
   :is(.thumbnail, .thumbnail.checker) { background: var(--surface); }

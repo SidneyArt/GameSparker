@@ -8,6 +8,7 @@ import { HostSkillsSettings } from './host-skills-settings.tsx';
 import { desktop } from './desktop.ts';
 import type { ThemePreference } from './desktop.ts';
 import type { Language } from './language.ts';
+import { defaultFonts, fontSizes, type FontPreferences } from './font-preferences.ts';
 import { NotificationSettings } from './notification-settings.tsx';
 import { PluginManagement } from './plugin-management.tsx';
 import { findProjectHost, normalizeProjectHostDestination, projectHostId, projectHostName } from './project-hosts.ts';
@@ -92,7 +93,7 @@ const hostSettingsPages = [
 ] as const;
 
 export function HostManagementDialog({ hosts, checks, check, save, remove, initialPage, initialSection, canManage, theme, onTheme, language, onLanguage,
-  followupMode, onFollowupMode, project, updateProject, onChanged, close }: {
+  fonts, onFonts, followupMode, onFollowupMode, project, updateProject, onChanged, close }: {
   hosts: readonly ProjectHostEntry[];
   checks: Readonly<Record<string, HostCheck>>;
   check(host: ProjectHost): Promise<HostCheck>;
@@ -105,6 +106,8 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
   onTheme(value: ThemePreference): void;
   language: Language;
   onLanguage(value: Language): void;
+  fonts: FontPreferences;
+  onFonts(value: FontPreferences): void;
   followupMode: AgentFollowupMode;
   onFollowupMode(value: AgentFollowupMode): void;
   project?: Project;
@@ -226,7 +229,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
           </select></div>
         </div>
       </section>
-      : section === 'notifications' ? <NotificationSettings /> : section === 'appearance' ? <section aria-labelledby={`${titleId}-display`}>
+      : section === 'notifications' ? <NotificationSettings /> : section === 'appearance' ? <><section aria-labelledby={`${titleId}-display`}>
       <h3 className="settings-section-title" id={`${titleId}-display`}>{uiText("显示与语言")}</h3>
       <div className="settings-group">
         <div className="settings-row"><label htmlFor="settings-theme">{uiText("颜色主题")}</label><select id="settings-theme" value={theme} onChange={event => onTheme(event.target.value as ThemePreference)}>
@@ -237,7 +240,21 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
           </select>
         </div>
       </div>
-    </section> : editor ? <form className="host-manager-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
+    </section><section className="settings-font-section" aria-labelledby={`${titleId}-font`}>
+      <h3 className="settings-section-title" id={`${titleId}-font`}>{uiText('字号')}</h3>
+      <div className="settings-group">
+        {(['general', 'agent'] as const).map(kind => <div className="settings-row" key={kind}>
+          <label htmlFor={'settings-font-' + kind}>{uiText(kind === 'general' ? '常规内容字号' : 'Agent 内容字号')}</label>
+          <select id={'settings-font-' + kind} value={fonts[kind]} onChange={event => {
+            onFonts({ ...fonts, [kind]: Number(event.target.value) });
+          }}>
+            {fontSizes[kind].map(size => <option key={size} value={size}>
+              {size === defaultFonts[kind] ? uiText('{0} px（默认）', size) : size + ' px'}
+            </option>)}
+          </select>
+        </div>)}
+      </div>
+    </section></> : editor ? <form className="host-manager-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
       <label className="field">{uiText("主机名称")}<input autoFocus value={editor.name} placeholder={uiText("例如 渲染工作站")} maxLength={80} disabled={saving}
           onChange={event => setEditor({ ...editor, name: event.target.value })} />
       </label>

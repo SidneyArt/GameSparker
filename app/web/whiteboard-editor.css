@@ -55,7 +55,7 @@
 .wb-editor .wb-edge-input { width: 170px; border: 1px solid var(--blue); background: var(--panel); }
 .wb-node {
   --wb-node-border-width: 1px;
-  --md-text-size: 14px;
+  --md-text-size: var(--content-font-size);
   --md-leading: 1.6;
   --md-page-padding: 15px;
   --wb-md-padding: 13px var(--md-page-padding);
@@ -177,7 +177,7 @@
 .workspace .wb-stroke-controls .tool-trigger[aria-expanded='true'] { background: var(--action-selected); }
 .wb-stroke-controls .tool-menu { background: var(--panel); border-color: var(--wb-line); color: var(--text); box-shadow: var(--wb-shadow); }
 .wb-stroke-options { display: grid; gap: 8px; padding: 4px; }
-.wb-stroke-option-label { font-size: 11px; color: var(--muted); }
+.wb-stroke-option-label { font-size: calc(var(--content-font-size) - 3px); color: var(--muted); }
 .wb-stroke-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .workspace .wb-stroke-colors > :is(button, input) {
   appearance: none;
@@ -217,7 +217,7 @@
 }
 .wb-side-tools .wb-tools { flex-direction: column; pointer-events: auto; }
 .wb-side-tools button { width: max(32px, var(--toolbar-icon-size)); font-variant-numeric: tabular-nums; }
-.wb-zoom button.wb-zoom-reset { flex-direction: column; gap: 2px; font-size: 11px; line-height: 1.2; }
+.wb-zoom button.wb-zoom-reset { flex-direction: column; gap: 2px; font-size: calc(var(--content-font-size) - 3px); line-height: 1.2; }
 .wb-zoom button:last-child { border-top: 1px solid var(--line); border-radius: 0 0 4px 4px; }
 .wb-selection-tools { position: absolute; transform: translate(-50%, -100%); }
 .wb-colors { position: absolute; left: 50%; top: calc(100% + 4px); transform: translateX(-50%); padding: 6px; gap: 3px; }
@@ -264,7 +264,7 @@
   transform: scale(var(--wb-header-scale));
   transform-origin: left bottom;
   display: flex; align-items: stretch; gap: 5px; height: 22px;
-  color: var(--wb-paper-muted); font-size: 13px;
+  color: var(--wb-paper-muted); font-size: calc(var(--content-font-size) - 1px);
 }
 .wb-group-header [data-wb-group-title] {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -277,7 +277,7 @@
 .workspace .wb-group-header .plain-icon:hover:not(:disabled) { background: var(--raised); color: var(--text); }
 .wb-group-header button .icon { width: 14px; height: 14px; }
 .wb-editor .wb-group-header input { flex: 1; width: 0; min-width: 0; padding: 0 5px; border-radius: 5px; }
-.wb-group-summary { display: block; padding: 8px 10px; color: var(--wb-paper-muted); font-size: 12px; }
+.wb-group-summary { display: block; padding: 8px 10px; color: var(--wb-paper-muted); font-size: calc(var(--content-font-size) - 2px); }
 .wb-node[data-kind='group'] { background: color-mix(in srgb,var(--wb-object-color,var(--muted)) 8%, transparent); z-index: -1; }
 .wb-node[data-kind='group'][data-selected] { z-index: -1; }
 .wb-node[data-kind='drawing'] { background: transparent; border: 0; border-radius: 2px; box-shadow: none; }

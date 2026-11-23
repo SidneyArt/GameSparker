@@ -23,7 +23,7 @@ export interface AssetMenuRequest extends MenuPosition {
   target: AssetMenuTarget;
 }
 
-export type AssetMenuItem = { label: string; icon: IconName; disabled?: boolean; title?: string; separator?: boolean; destructive?: boolean }
+export type AssetMenuItem = { label: string; icon: IconName; disabled?: boolean; title?: string; hint?: string; separator?: boolean; destructive?: boolean }
   & ({ run(): void } | { href: string });
 
 function menuItems(menu: HTMLDivElement) {
@@ -65,7 +65,7 @@ export function ContextMenu({ name, className, request, items, onClose }: {
     request.anchor.focus({ preventScroll: true });
   }
   return <div className={'tool-menu ' + className} ref={popup} popover="auto" role="menu" tabIndex={-1} aria-label={name + uiText("的操作")}
-    onContextMenu={event => event.preventDefault()}
+    onContextMenu={event => { event.preventDefault(); event.stopPropagation(); }}
     onToggle={event => { if (event.newState === 'closed') onClose(); }}
     onKeyDown={event => {
       if (event.key === 'Escape' || event.key === 'Tab') {
@@ -88,7 +88,7 @@ export function ContextMenu({ name, className, request, items, onClose }: {
       choices[next]?.focus();
     }}>
     {items.map(item => {
-      const content = <><Icon name={item.icon} />{item.label}</>;
+      const content = <><Icon name={item.icon} />{item.label}{item.hint && <small className="menu-item-hint" aria-hidden="true">{item.hint}</small>}</>;
       return <Fragment key={item.label}>
         {item.separator && <hr role="separator" />}
         {'href' in item

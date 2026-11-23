@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from './workspace-chrome.tsx';
 import { uiText } from './language.ts';
 
-async function copyText(text: string) {
+export async function copyText(text: string) {
   if (navigator.clipboard) {
     try { await navigator.clipboard.writeText(text); return; } catch { /* Desktop and private HTTP workspaces may use native copy instead. */ }
   }

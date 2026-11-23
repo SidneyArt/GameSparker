@@ -16,7 +16,7 @@
   border-bottom: 1px solid var(--line);
   background: var(--panel);
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(var(--content-font-size) - 2px);
 }
 .terminal-pane > header strong { color: var(--text); white-space: nowrap; }
 .terminal-pane > header output { margin-inline-start: auto; white-space: nowrap; }

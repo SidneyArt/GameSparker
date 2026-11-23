@@ -16,7 +16,7 @@
 .visual-note-editor > header > :last-child { margin-inline-start: auto; flex-wrap: nowrap; }
 .visual-note-append {
   display: inline-flex; align-items: center; gap: 5px; padding-inline: 4px;
-  white-space: nowrap; font-size: 12px;
+  white-space: nowrap; font-size: calc(var(--content-font-size) - 2px);
 }
 .visual-note-append input { margin: 0; accent-color: var(--accent); }
 .visual-note-dialog > header > button { flex: none; }
@@ -137,7 +137,7 @@
 }
 p.visual-note-mark-card {
   padding: 8px 10px; max-height: clamp(28px, var(--badge-card-room), 120px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
-  font-size: 12px; user-select: text;
+  font-size: calc(var(--content-font-size) - 2px); user-select: text;
 }
 .visual-note-type-icon { font: 600 17px Georgia, serif; }
 .visual-note-dialog .visual-note-frame .visual-note-text-entry {
@@ -159,7 +159,7 @@ p.visual-note-mark-card {
 }
 .image-view-toolbar .preview-view-tools > *, .image-view-actions { pointer-events: auto; }
 .image-view-actions { position: relative; margin-inline-start: auto; }
-.image-view-toolbar label { display: inline-flex; align-items: center; gap: 5px; padding-inline: 7px 3px; font-size: 12px; }
+.image-view-toolbar label { display: inline-flex; align-items: center; gap: 5px; padding-inline: 7px 3px; font-size: calc(var(--content-font-size) - 2px); }
 .image-view-toolbar :is(.preview-zoom, .channel-buttons, label, .preview-view-tools > button, .preview-view-tools > select, .image-view-actions > button) {
   min-height: 30px; border: 1px solid var(--line); border-radius: 7px; background: var(--preview-control-fill); color: var(--text);
 }

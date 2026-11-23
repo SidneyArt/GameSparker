@@ -16,7 +16,7 @@ import { AnnotatedHtmlBrowser, annotationFile, annotationPrompt } from './annota
 import { VisualNoteViewer, type AnnotationActions } from './visual-annotation.tsx';
 import type { VisualNote } from '../shared/visual-annotations.ts';
 import { WorkspaceTabs } from './workspace-tabs.tsx';
-import { addBrowserTab, addTerminalTab, closeBrowserTab, closeTerminalTab, closeWhiteboardTab, layoutKey, moveTab, openWhiteboardTab, readLayout, selectTab, sideOf, sides, splitTab, type Side } from './workspace-layout.ts';
+import { addBrowserTab, addTerminalTab, closeBrowserTab, closeFixedTab, closeTerminalTab, closeWhiteboardTab, fixedTabs, layoutKey, moveTab, openFixedTab, openWhiteboardTab, readLayout, selectTab, sideOf, sides, splitTab, type Side } from './workspace-layout.ts';
 import type { ComposerAttachments, ComposerReference, ComposerReferenceLimits, ComposerSuggestion } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { InlineMediaPreview, MediaPreview } from './media-preview.tsx';
@@ -193,7 +193,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   }, []);
   useEffect(() => {
     const saved = panes.terminals.reduce((layout, tab) => closeTerminalTab(layout, tab.id), panes);
-    try { localStorage.setItem(layoutKey(project.id), JSON.stringify(saved)); } catch {}
+    const closedFixed = fixedTabs.filter(id => !saved.left.ids.includes(id) && !saved.right.ids.includes(id));
+    try { localStorage.setItem(layoutKey(project.id), JSON.stringify({ ...saved, closedFixed })); } catch {}
   }, [project.id, panes]);
   const activate = useCallback((id: string) => setPanes(current => selectTab(current, id)), []);
   const focusSide = (side: Side) => setPanes(current => current.focus === side ? current : { ...current, focus: side });
@@ -499,17 +500,28 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     const sessionId = activeAgentTab.current;
     agent.updateTabs(tab => tab.id === sessionId ? { ...tab, suggestion } : tab);
   }
-  async function closeAgentTab(id: string) {
-    const composer = composerAttachments.current.get(id);
-    if (composer?.busy) return;
-    const focused = document.getElementById('agent-tab-' + id)?.parentElement?.contains(document.activeElement);
-    try {
+  async function closeAgentTabs(ids: string[]) {
+    const focused = ids.some(id => document.getElementById('agent-tab-' + id)?.parentElement?.contains(document.activeElement));
+    const results = await Promise.allSettled(ids.map(async id => {
+      const composer = composerAttachments.current.get(id);
+      if (composer?.busy) throw new Error('有会话正在提交，请稍后再关闭。');
       await composer?.saveDraft();
-      agent.closeTab(id);
-      if (focused) requestAnimationFrame(() => {
-        if (document.activeElement === document.body) document.querySelector<HTMLElement>('#agent-panel [role="tab"][tabindex="0"]')?.focus();
-      });
-    } catch (cause) { setError(describeError(cause)); }
+      if (composerAttachments.current.get(id)?.busy) throw new Error('有会话正在提交，请稍后再关闭。');
+      return id;
+    }));
+    agent.closeTabs(results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []));
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed) setError(describeError(failed.reason));
+    if (focused) requestAnimationFrame(() => {
+      if (document.activeElement === document.body) document.querySelector<HTMLElement>('#agent-panel [role="tab"][tabindex="0"]')?.focus();
+    });
+  }
+  async function reloadAgentTab(id: string) {
+    const composer = composerAttachments.current.get(id);
+    if (!composer) return;
+    await Promise.all([composer.reloadHistory(), agentRuntime.reload(), agent.refresh().then(rows => {
+      if (!rows) throw new Error('无法重新读取会话。');
+    })]);
   }
   const showDetails = useCallback(() => {
     toggleDetail(false);
@@ -593,19 +605,26 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     terminals.current.set(id, startup);
     setPanes(current => addTerminalTab(current, { id, title: uiText("终端") }, side));
   }
-  function closeWorkspaceTab(id: string) {
-    if (panes.whiteboards.some(tab => tab.id === id)) {
-      void Promise.resolve(boardEditors.current.get(id)?.flush()).then(() => setPanes(current => closeWhiteboardTab(current, id)))
-        .catch(() => activate(id));
-      return;
+  async function closeWorkspaceTabs(ids: string[]) {
+    const results = await Promise.allSettled(ids.map(async id => {
+      await boardEditors.current.get(id)?.flush();
+      if (terminals.current.delete(id)) void terminalBridge?.close(id).catch(() => {});
+      if (panes.browsers.some(tab => tab.id === id)) browserAgent.close(id);
+      return id;
+    }));
+    const closed = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+    setPanes(current => closed.reduce((layout, id) => {
+      if (layout.whiteboards.some(tab => tab.id === id)) return closeWhiteboardTab(layout, id);
+      if (layout.terminals.some(tab => tab.id === id)) return closeTerminalTab(layout, id);
+      if (layout.browsers.some(tab => tab.id === id)) return closeBrowserTab(layout, id);
+      return closeFixedTab(layout, id);
+    }, current));
+    const failure = results.findIndex(result => result.status === 'rejected');
+    if (failure >= 0) {
+      const result = results[failure];
+      if (result.status === 'rejected') setError(describeError(result.reason));
+      activate(ids[failure]);
     }
-    if (terminals.current.delete(id)) {
-      void terminalBridge?.close(id).catch(() => {});
-      setPanes(current => closeTerminalTab(current, id));
-      return;
-    }
-    browserAgent.close(id);
-    setPanes(current => closeBrowserTab(current, id));
   }
   const showWhiteboard = useCallback((id: string, filename: string) => {
     if (assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
@@ -1316,12 +1335,13 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     {sides.map(side => panes[side].ids.length > 0 && <WorkspaceTabs key={side} layout={panes} side={side} compact={compact} online={online}
       focus={focusSide} select={activate} move={moveWorkspaceTab} split={split ? undefined : splitWorkspaceTab}
       dragging={draggingTab} onDragTab={() => setDraggingTab(true)}
-      create={dest => addBrowser(undefined, dest)} close={closeWorkspaceTab}
+      create={dest => addBrowser(undefined, dest)} close={ids => void closeWorkspaceTabs(ids)}
+      reopen={(id, dest) => setPanes(current => openFixedTab(current, id, dest))}
       createTerminal={terminalBridge && editable && !trial && project.location ? createTerminal : undefined} />)}
     {!singlePane && <PanelResize side="panes" size={leftWidth} min={240} max={maxLeft}
       commit={width => { if (desktop) storeWidth('split:' + project.id, width); setPanes(current => ({ ...current, width })); }} />}
     <aside id="agent-panel" className="pane-content assistant-panel" data-side={agentSide} hidden={!agentVisible} aria-label={uiText("Agent 对话")}>
-      <AgentSessionTabs sessions={agent} visible={agentVisible} onClose={id => void closeAgentTab(id)}
+      <AgentSessionTabs sessions={agent} visible={agentVisible} writable={editable} onClose={ids => void closeAgentTabs(ids)} onReload={reloadAgentTab}
         onNew={editable ? () => agent.create((agent.active && composerAttachments.current.get(agent.active)?.selection) || { runner }) : undefined} />
       {agent.history && <AgentHistory sessions={agent} writable={editable} />}
       {!agent.history && !agent.tabs.length && <div className="empty-note">
@@ -1399,7 +1419,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           <strong>{online ? libraryError || uiText("正在读取工程目录…") : uiText("工程主机未连接")}</strong>
           <button type="button" onClick={() => online ? void refresh().catch(() => {}) : connection.retry()}><Icon name="refresh" />{uiText("重试")}</button>
         </div> : !board && <div className="host-empty"><strong>{uiText("工程目录中已找不到这份白板")}</strong>
-          <button type="button" onClick={() => closeWorkspaceTab(tab.id)}><Icon name="close" />{uiText("关闭白板")}</button></div>}
+          <button type="button" onClick={() => void closeWorkspaceTabs([tab.id])}><Icon name="close" />{uiText("关闭白板")}</button></div>}
       </section>;
     })}
     {terminalBridge && panes.terminals.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}
