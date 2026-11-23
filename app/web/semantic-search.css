@@ -184,16 +184,16 @@
   max-width: 260px;
   min-height: 27px;
   padding: 2px 6px;
-  border: 1px solid color-mix(in srgb, var(--blue) 34%, var(--line));
+  border: 1px solid color-mix(in srgb, var(--selection-accent) 34%, var(--line));
   border-radius: 6px;
-  background: color-mix(in srgb, var(--blue) 13%, var(--panel));
+  background: color-mix(in srgb, var(--selection-accent) 13%, var(--panel));
   color: var(--text);
   font-size: 12px;
 }
-.workspace .semantic-criterion:hover { border-color: var(--blue); }
+.workspace .semantic-criterion:hover { border-color: var(--selection-accent); }
 .semantic-criterion img { width: 22px; height: 22px; object-fit: cover; border-radius: 3px; }
 .semantic-criterion .icon { flex: none; width: 12px; height: 12px; color: var(--muted); }
-.semantic-criterion .semantic-criterion-icon { color: var(--blue); }
+.semantic-criterion .semantic-criterion-icon { color: var(--selection-accent); }
 .workspace .semantic-image-criterion { gap: 0; padding: 0; }
 .semantic-image-criterion button {
   display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 25px; padding: 1px 5px;
@@ -202,7 +202,7 @@
 .semantic-image-open { cursor: zoom-in; }
 .semantic-image-open img, .semantic-image-remove { flex: none; }
 .workspace .semantic-image-criterion:is(:hover, :focus-within) {
-  background: color-mix(in srgb, var(--blue) 20%, var(--panel));
+  background: color-mix(in srgb, var(--selection-accent) 20%, var(--panel));
 }
 .workspace .semantic-image-criterion button:hover:not(:disabled) { background: transparent; }
 .semantic-image-remove:is(:hover, :focus-visible) > .icon { color: var(--text); stroke-width: 2.35; }

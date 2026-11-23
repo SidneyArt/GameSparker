@@ -85,7 +85,7 @@
 .host-provider-switch { width: 34px; height: 18px; min-height: 0; padding: 2px; flex: none; border: 1px solid var(--field-border); border-radius: 10px; background: var(--surface); }
 .host-model-heading .host-provider-switch { margin-inline: 7px 12px; }
 .host-provider-switch span { display: block; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
-.host-provider-switch[aria-checked="true"] { background: var(--blue); border-color: var(--blue); }
+.host-provider-switch[aria-checked="true"] { background: var(--selection-accent); border-color: var(--selection-accent); }
 .host-provider-switch[aria-checked="true"] span { margin-left: auto; background: var(--base); }
 .agent-settings-dialog.settings-screen {
   position: fixed; inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none;
@@ -109,7 +109,7 @@
   border-inline-end: 1px solid var(--line); border-bottom: 1px solid var(--line);
 }
 .settings-screen :is(.settings-back, .settings-sidebar, .host-row-actions) button { background: transparent; }
-.settings-screen :is(.settings-back, .settings-sidebar, .host-row-actions) button:hover:not(:disabled) { background: var(--raised); color: var(--text); }
+.settings-screen :is(.settings-back, .settings-sidebar, .host-row-actions) button:where(:hover:enabled) { background: var(--action-ghost-hover); color: var(--text); }
 .settings-back button, .settings-sidebar nav button {
   display: flex; align-items: center; gap: 6px; min-height: var(--control-height); text-align: left; border-radius: 6px;
 }
@@ -122,7 +122,7 @@
 .settings-nav-group h3 { padding: 3px 8px; margin: 0 0 2px; font-size: inherit; font-weight: 400; color: var(--muted); }
 .settings-host-nav { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line); }
 .settings-sidebar nav button { width: 100%; min-width: 0; overflow-wrap: anywhere; }
-.settings-sidebar nav button[aria-current] { background: var(--active); }
+.settings-screen .settings-sidebar nav button[aria-current] { background: var(--action-selected); }
 .settings-host-picker { display: flex; align-items: center; gap: 6px; padding: 2px 7px; margin-bottom: 3px; }
 .settings-host-picker .icon { color: var(--muted); }
 .settings-host-picker select { flex: 1; width: 0; }
