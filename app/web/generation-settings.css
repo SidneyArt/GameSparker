@@ -14,6 +14,10 @@
 .media-provider-heading small { margin-left: auto; white-space: nowrap; }
 .media-provider-heading .icon { color: var(--muted); transform: rotate(-90deg); }
 .media-provider-heading[aria-expanded="true"] .icon { transform: none; }
+.media-provider-logo { width: 20px; height: 20px; flex: none; }
+.media-provider-logo img { width: 100%; height: 100%; display: block; object-fit: contain; }
+.media-provider-logo .logo-on-light, :root[data-theme="light"] .media-provider-logo .logo-on-dark { display: none; }
+:root[data-theme="light"] .media-provider-logo .logo-on-light { display: block; }
 .media-provider-form { max-width: 720px; padding: 8px 6px 14px; }
 .media-generation-test { border-top: 1px solid var(--line); padding-top: 10px; }
 .media-generation-test summary { cursor: pointer; }

@@ -3,10 +3,12 @@ import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import pg from 'pg';
 import { Mesh, MeshPhongMaterial } from 'three';
-import { AgentWorker, getRun } from '../server/agent.ts';
+import { AgentWorker, editLatestRun, enqueueRun, getRun } from '../server/agent.ts';
+import { requireProject } from '../server/access.ts';
+import { remoteAgentCapabilities, type RemoteRunProfile } from '../server/agent-host.ts';
 import { openDatabase } from '../server/database.ts';
 import { FileObjects } from '../server/files.ts';
-import { createProject, saveAsset, saveBlenderAssets, saveBlenderFiles } from '../server/library.ts';
+import { createProject, saveAsset, saveBlenderAssets, saveBlenderFiles, updateProjectSettings } from '../server/library.ts';
 import { createVisualNote } from '../server/visual-annotations.ts';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -16,6 +18,7 @@ import { AgentSettings } from '../server/agent-settings.ts';
 import { decodeBlenderResult, listBlenderInputs, probeBlender, runBlender } from '../server/blender.ts';
 import { inspectMedia, modelSceneTerms } from '../server/media.ts';
 import { readConfig } from '../server/config.ts';
+import { projectSettingsUpdate } from '../server/project-location.ts';
 import { loadModel, previewPhongMaterial } from '../web/model-scene.ts';
 
 async function host(directory: string) {
@@ -23,6 +26,59 @@ async function host(directory: string) {
   await settings.load();
   return settings;
 }
+
+test('Blender project settings accept built-in switches and describe remote host readiness', () => {
+  assert.deepEqual(projectSettingsUpdate.parse({ plugins: { blender: false } }), { plugins: { blender: false } });
+  assert.equal(projectSettingsUpdate.safeParse({ plugins: { custom: true } }).success, false);
+  const description = { pi: null, 'pi-local': null, codex: { available: true } };
+  assert.equal(remoteAgentCapabilities(description).blender?.available, false);
+  assert.equal(remoteAgentCapabilities({ ...description, blender: true }).blender?.available, true);
+});
+
+const pluginTestDatabase = process.env.GAMESPARKER_TEST_DATABASE_URL;
+test('explicit Blender selection persists through replay and editing and respects project and host availability',
+  { skip: !pluginTestDatabase && 'Set GAMESPARKER_TEST_DATABASE_URL to a dedicated test database' }, async () => {
+    const schema = 'blender_plugin_test_' + randomUUID().replaceAll('-', '');
+    const admin = new pg.Pool({ connectionString: pluginTestDatabase });
+    const url = new URL(pluginTestDatabase!);
+    url.searchParams.set('options', '-csearch_path=' + schema);
+    const config = readConfig({ DATABASE_URL: url.href });
+    const settings = new AgentSettings(config);
+    const projectId = randomUUID(), conversationId = randomUUID(), runId = randomUUID();
+    const owner = 'blender-plugin-owner';
+    const remote: RemoteRunProfile = { destination: 'test', description: {
+      blender: true, pi: null, 'pi-local': null, codex: { available: true },
+    } };
+    let db: pg.Pool | undefined;
+    try {
+      await admin.query('CREATE SCHEMA ' + schema);
+      const pool = db = await openDatabase(url.href);
+      await pool.query("INSERT INTO projects(id,name,created_by,quota_bytes) VALUES($1,'Temporary',$2,1048576)", [projectId, owner]);
+      await pool.query("INSERT INTO project_members(project_id,login,role) VALUES($1,$2,'owner')", [projectId, owner]);
+      await pool.query("INSERT INTO conversations(id,project_id,login,runner) VALUES($1,$2,$3,'codex')", [conversationId, projectId, owner]);
+      const enqueue = (id: string, profile: RemoteRunProfile, plugin?: 'blender') => enqueueRun(pool, projectId, owner, conversationId,
+        id, 'Model a stool', [], undefined, config, settings, undefined, undefined, [], [], profile, plugin);
+      assert.deepEqual((await requireProject(pool, projectId, owner)).plugins, { blender: true });
+      await assert.rejects(enqueue(runId, { ...remote, description: { ...remote.description, blender: false } }, 'blender'), { statusCode: 503 });
+      assert.equal((await enqueue(runId, remote, 'blender')).plugin, 'blender');
+      assert.equal((await enqueue(runId, remote, 'blender')).id, runId);
+      await assert.rejects(enqueue(runId, remote), /任务编号已使用/);
+      await pool.query("UPDATE agent_runs SET state='succeeded' WHERE id=$1", [runId]);
+      const edit = (source: string, plugin?: 'blender' | null) => editLatestRun(pool, projectId, owner, conversationId, source,
+        randomUUID(), 'Raise the seat', config, settings, remote, plugin);
+      const inherited = await edit(runId);
+      assert.equal(inherited.plugin, 'blender');
+      await pool.query("UPDATE agent_runs SET state='succeeded' WHERE id=$1", [inherited.id]);
+      assert.deepEqual((await updateProjectSettings(pool, projectId, owner, { plugins: { blender: false } })).plugins, { blender: false });
+      await assert.rejects(enqueue(randomUUID(), remote, 'blender'), { statusCode: 409 });
+      await assert.rejects(edit(inherited.id), { statusCode: 409 });
+      assert.equal((await edit(inherited.id, null)).plugin, null);
+    } finally {
+      await db?.end();
+      await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE');
+      await admin.end();
+    }
+  });
 
 test('Blender host settings default off, survive reload and confine browsing to the project', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'gamesparker-blender-test-'));

@@ -13,7 +13,8 @@ export const projectSettingsUpdate = z.strictObject({
   name: z.string().trim().min(1).max(80).optional(),
   svnUrl: svnUrl.nullable().optional(),
   expectedSvnUrl: svnUrl.nullable().optional(),
-}).refine(input => input.name !== undefined || input.svnUrl !== undefined, '请选择要更新的工程设置。')
+  plugins: z.strictObject({ blender: z.boolean() }).optional(),
+}).refine(input => input.name !== undefined || input.svnUrl !== undefined || input.plugins !== undefined, '请选择要更新的工程设置。')
   .refine(input => (input.svnUrl === undefined) === (input.expectedSvnUrl === undefined), '修改 SVN 设置时需要提供原地址。');
 
 export type ProjectSettingsUpdate = z.infer<typeof projectSettingsUpdate>;

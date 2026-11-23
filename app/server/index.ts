@@ -1,4 +1,4 @@
-import { blenderFileData, blenderFileLimit, listBlenderInputs } from './blender.ts';
+import { blenderFileData, blenderFileLimit, listBlenderInputs, probeBlender } from './blender.ts';
 import { projectExecutionPath } from './agent-permissions.ts';
 import { createReadStream } from 'node:fs';
 import { candidateKind, candidateNotes, createVisualNote, noteBodyLimit, visualImage } from './visual-annotations.ts';
@@ -49,7 +49,7 @@ import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { agentPermissionModes, blenderFileFormats, exampleProjectName, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
+import { agentPermissionModes, blenderFileFormats, builtinPluginIds, exampleProjectName, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
 import type { AgentProgress, AgentRun, Capabilities, Capability, Project, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 import { whiteboardMime } from '../shared/whiteboard.ts';
@@ -170,7 +170,8 @@ function checkCapabilities() {
     check(godotVersion, 'Godot 可以执行导入验证', '尚未找到可用的 Godot'),
     localImage,
     loaded.then(() => agents.acp.capabilities(agentSettings)),
-  ]).then(([builtin, codex, vision, godot, localImage, acp]) => {
+    loaded.then(() => config.trial ? { available: false, detail: '试用工程不支持 Blender 插件。' } : probeBlender(agentSettings.blender())),
+  ]).then(([builtin, codex, vision, godot, localImage, acp, blender]) => {
     const status = (runner: 'pi' | 'pi-local') => {
       const available = runner === 'pi' ? builtin.builtinModels.some(choice => choice.available) : Boolean(builtin[runner]?.available);
       return provider(runner, { available, defaultBuiltinModel: builtin[runner]?.id, model: builtin[runner]?.model,
@@ -179,6 +180,7 @@ function checkCapabilities() {
     return {
       builtinModels: builtin.builtinModels.map(({ revision, ...choice }) => choice),
       pi: status('pi'), 'pi-local': status('pi-local'), codex: provider('codex', codex), vision, godot, localImage, acp,
+      blender: { available: blender.available, detail: blender.available ? 'Blender 可以执行后台建模。' : blender.detail },
       codexImage: { available: config.codexImage && codex.available,
         detail: config.codexImage ? (codex.available ? 'Codex 已连接，提交后运行图像工具' : 'Codex 尚未连接') : 'Codex Image 已关闭' },
     };
@@ -206,6 +208,7 @@ async function hostCapabilities(destination?: string): Promise<Capabilities> {
 
 app.get('/api/projects/:projectId/blender-inputs', async (request, reply) => {
   const selected = await project(request, 'owner');
+  if (config.trial || selected.plugins?.blender === false) throw new AppError(409, '此工程未启用 Blender 插件。');
   if (projectRunsOnDesktop(selected)) throw desktopAgentUnavailable();
   const query = z.object({ path: z.string().max(1024).default(''), offset: z.coerce.number().int().min(0).max(1_000_000).default(0) }).parse(request.query);
   const params = { ...query, projectDirectory: projectExecutionPath(selected.location, config.localMode) };
@@ -295,6 +298,7 @@ app.delete('/api/projects/:projectId', async (request, reply) => {
 app.patch('/api/projects/:projectId/settings', async (request, reply) => {
   const { id, location } = await project(request, 'owner');
   const update = projectSettingsUpdate.parse(request.body);
+  if (config.trial && update.plugins) throw new AppError(403, '试用工程不支持插件设置。');
   if (update.svnUrl !== undefined && !location) throw new AppError(409, '工程未绑定主机目录，无法配置 SVN。');
   if (update.svnUrl !== undefined && location?.host.kind === 'ssh') {
     if (location.svnUrl !== update.expectedSvnUrl && location.svnUrl !== update.svnUrl) throw new AppError(409, '工程设置已变化，请重新打开设置。');
@@ -746,6 +750,7 @@ app.post(conversations + '/:conversationId/runs', { bodyLimit: agentRunBodyLimit
     annotations: z.array(z.object({ text: text(1000), region: regionSchema })).min(1).max(12) });
   const input = z.object({
     id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional(),
+    plugin: z.enum(builtinPluginIds).optional(),
     candidateReference: candidateReference.optional(), markdownSelection: markdownSelection.optional(), attachments: agentAttachmentsSchema.optional(),
     conversationQuotes: conversationQuotes.optional(), browserKey: identifier.optional(), desktopKey: identifier.optional(),
   }).parse(request.body);
@@ -753,15 +758,16 @@ app.post(conversations + '/:conversationId/runs', { bodyLimit: agentRunBodyLimit
   if (input.imageTask) input.browserKey = undefined;
   return reply.code(202).send(await submitAgentRun(request, selected, input, remote =>
     enqueueRun(db, selected.id, request.login, conversationId, input.id, input.prompt, input.references, input.imageTask,
-      config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes, remote)));
+      config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes, remote, input.plugin)));
 });
 app.post(conversations + '/:conversationId/runs/:runId/edit', async (request, reply) => {
   const selected = await project(request, 'owner');
-  const input = z.object({ id: identifier, prompt: text(8000), browserKey: identifier.optional(), desktopKey: identifier.optional() }).parse(request.body);
+  const input = z.object({ id: identifier, prompt: text(8000), browserKey: identifier.optional(), desktopKey: identifier.optional(),
+    plugin: z.enum(builtinPluginIds).nullable().optional() }).parse(request.body);
   const conversationId = idParam(request, 'conversationId').toLowerCase();
   return reply.code(202).send(await submitAgentRun(request, selected, input, remote =>
     editLatestRun(db, selected.id, request.login, conversationId, idParam(request, 'runId').toLowerCase(),
-      input.id.toLowerCase(), input.prompt, config, agentSettings, remote)));
+      input.id.toLowerCase(), input.prompt, config, agentSettings, remote, input.plugin)));
 });
 const desktopRunPath = '/api/projects/:projectId/desktop-agent/:runId';
 app.get(desktopRunPath, async (request, reply) => {

@@ -10,7 +10,7 @@ import { asepriteMime, formatForFilename, imageMimes, mediaKind } from '../share
 import { maxWhiteboardBytes, whiteboardMime } from '../shared/whiteboard.ts';
 import { hostDirectoryOperation, projectHostDirectory } from './host-directory.ts';
 import type { HostCatalog } from './host-directory.ts';
-import { ownedProjects, projectVersionMode, requireProject } from './access.ts';
+import { ownedProjects, projectPlugins, projectVersionMode, requireProject } from './access.ts';
 import { AppError } from './config.ts';
 import { transaction } from './database.ts';
 import type { Executor } from './database.ts';
@@ -60,14 +60,15 @@ export async function updateProjectSettings(db: Executor, id: string, login: str
   const changeSvn = update.svnUrl !== undefined;
   const { rows: [saved] } = await db.query<Project>(`UPDATE projects AS p
     SET name=COALESCE($3::text,p.name),
-      location=CASE WHEN $4::boolean THEN p.location || jsonb_build_object('svnUrl',$5::text) ELSE p.location END
+      location=CASE WHEN $4::boolean THEN p.location || jsonb_build_object('svnUrl',$5::text) ELSE p.location END,
+      blender_enabled=COALESCE($7::boolean,p.blender_enabled)
     WHERE p.id=$1 AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id=p.id AND m.login=$2 AND m.role='owner')
       AND (NOT $4::boolean OR (p.location IS NOT NULL AND (
         p.location->>'svnUrl' IS NOT DISTINCT FROM $6::text OR
         (p.location->>'svnUrl' IS NOT DISTINCT FROM $5::text AND ($3::text IS NULL OR p.name=$3::text))
       )))
-    RETURNING p.id, p.name, p.tutorial, 'owner' AS role, p.created_at AS "createdAt", p.location, p.local_sample AS "localSample", md5(p.icon) AS "iconRevision", ${projectVersionMode}`,
-  [id, login, update.name ?? null, changeSvn, update.svnUrl ?? null, update.expectedSvnUrl ?? null]);
+    RETURNING p.id, p.name, p.tutorial, 'owner' AS role, p.created_at AS "createdAt", p.location, p.local_sample AS "localSample", md5(p.icon) AS "iconRevision", ${projectVersionMode}, ${projectPlugins}`,
+  [id, login, update.name ?? null, changeSvn, update.svnUrl ?? null, update.expectedSvnUrl ?? null, update.plugins?.blender ?? null]);
   if (!saved) throw new AppError(409, '工程设置已变化，请重新打开设置后再试。');
   return saved;
 }

@@ -60,6 +60,19 @@
 @media (prefers-reduced-motion: reduce) { .agent-message-ticks button span { transition: none; } }
 .agent-loading { display: block; padding: 6px 3px; }
 .agent-send-status { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
+.composer-input-wrap { display: grid; position: relative; min-width: 0; }
+.composer-plugin-menu {
+  position: absolute; inset: auto 0 calc(100% + 12px); z-index: 3;
+  width: auto; max-height: min(240px, 35dvh);
+}
+.workspace .composer-plugin-menu [aria-selected='true'] { background: var(--raised); color: var(--text); }
+.composer-plugin-chip .reference-name, .sent-plugin { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.composer-plugin-chip .reference-name { padding-inline: 7px 2px; }
+.sent-plugin {
+  padding: 1px 6px; margin-inline-end: 6px; border-radius: 5px; vertical-align: middle;
+  border: 1px solid var(--line); color: var(--text); background: var(--panel);
+}
+.sent-plugin .icon { width: 13px; height: 13px; }
 .agent-conversation .run { position: relative; gap: 10px; margin-bottom: 24px; }
 .agent-conversation .run::after {
   content: ''; position: absolute; inset: -4px -5px; border-radius: 9px; opacity: 0; pointer-events: none;
@@ -79,6 +92,7 @@
   border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; background: var(--panel); color: var(--text); font: inherit;
 }
 .agent-message-editor .error { margin-top: 6px; }
+.agent-edit-plugin { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .agent-edit-actions { justify-content: flex-end; margin-top: 7px; }
 .agent-sent-assets { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .agent-sent-assets > :is(button, .attachment-download) {
