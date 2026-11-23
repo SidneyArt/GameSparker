@@ -15,6 +15,7 @@ export const englishMessages: Readonly<Record<string, string>> = {
   '远程主机的 Codex 已连接': 'Remote Codex connected',
   '远程主机的 Codex 未就绪': 'Remote Codex not ready',
   'Codex 尚未连接': 'Codex is disconnected',
+  '请在执行主机的智能体供应商设置中登录 Codex。': 'Sign in to Codex in the agent provider settings for the host running the session.',
   'Codex Image 已关闭': 'Codex Image is disabled',
   'Codex 已连接，提交后运行图像工具': 'Codex is connected. Submit to run the image tool.',
   '使用主机的 Codex Image': 'Use Codex Image on the host',

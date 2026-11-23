@@ -24,7 +24,7 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   await mkdir(codexDirectory);
   await writeFile(join(codexDirectory, 'app-server'), `
     const { createInterface } = require('node:readline');
-    const { existsSync, writeFileSync } = require('node:fs');
+    const { existsSync, readFileSync, writeFileSync } = require('node:fs');
     const { homedir } = require('node:os');
     const { join } = require('node:path');
     const installed = join(homedir(), '.agents', 'skills', 'pack-sprite', 'SKILL.md');
@@ -41,7 +41,11 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
       if (id === 'approve') { finish(decision.decision); return; }
       if (!id) return;
       let result = {};
-      if (method === 'account/read') result = { account: { type: 'chatgpt' } };
+      if (method === 'account/read') {
+        const state = existsSync('account-state') ? readFileSync('account-state', 'utf8') : 'signed-in';
+        if (state === 'routing-error') return send({ id, error: { code: -32603, message: 'workspace routing discovery timed out' } });
+        result = { account: state === 'signed-out' ? null : { type: 'chatgpt' }, requiresOpenaiAuth: true };
+      }
       if (method === 'model/list') result = { data: [{ id: 'fixture-codex', isDefault: true }] };
       if (method === 'skills/list') result = { data: [{ skills: [
         { name: 'sprite-review', description: 'Review sprites', path: join(params.cwds[0], 'sprite-review', 'SKILL.md'),
@@ -205,9 +209,17 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   assert.deepEqual([settings.pi.model, settings.pi.hasKey], ['fixture-pi', true]);
   assert(!JSON.stringify(settings).includes(key));
   assert.equal(JSON.parse(await readFile(join(directory, 'agent-connections.json'), 'utf8')).pi.key, key);
-  const status = await ask<{ pi: { available: boolean; revision: string }; codex: { available: boolean } }>('describe', 'describe', {});
-  assert.equal(status.pi.available, true);
+  const accountState = join(codexDirectory, 'account-state');
+  await writeFile(accountState, 'signed-out');
+  const signedOut = await ask<RemoteAgentDescription>('signed-out', 'describe', {});
+  assert.equal(signedOut.codex.available, false);
+  assert.equal(signedOut.codex.requiresLogin, true);
+
+  await writeFile(accountState, 'routing-error');
+  const status = await ask<RemoteAgentDescription>('describe', 'describe', {});
+  assert(status.pi?.available);
   assert.equal(status.codex.available, true);
+  assert.equal(status.codex.model, 'fixture-codex');
 
   const conversationId = randomUUID();
   const turn = { conversationId, instructions: '仅检查项目素材。', text: '查询这个 sprite。', resumeText: '继续项目。', images: [],

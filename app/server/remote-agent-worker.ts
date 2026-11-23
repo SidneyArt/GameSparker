@@ -132,7 +132,7 @@ async function serve() {
       config.codexChat ? codex.probe().catch(() => null) : null, vision ? checkModel(vision).catch(() => false) : false,
       image.url ? checkImageWorker(image.url).catch(() => null) : null, acp.capabilities(settings)]);
     return { ...builtin, blender: settings.blender().enabled && (await probeBlender(settings.blender())).available, agentPermissions: !config.localOnly, disabledProviders: (['pi', 'pi-local', 'codex'] as const).filter(id => !settings.providerEnabled(id)),
-      codex: { available: Boolean(probe?.models.length), model: probe?.current, models: probe?.models, skills: config.codexChat },
+      codex: { available: Boolean(probe?.models.length), model: probe?.current, models: probe?.models, skills: config.codexChat, requiresLogin: probe?.requiresLogin },
       codexImage: config.codexImage, vision: { available: visionReady, model: vision?.model },
       localImage: { available: Boolean(imageModel), model: imageModel ?? undefined }, acp: external };
   }
