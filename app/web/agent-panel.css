@@ -61,8 +61,10 @@
 .agent-loading { display: block; padding: 6px 3px; }
 .agent-send-status { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
 .composer-input-wrap { display: grid; min-width: 0; }
-.composer-input-wrap[data-goal-editing] { grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 3px; }
-.composer-goal-token { padding: 2px 0 0 3px; }
+.composer-input-wrap[data-goal-editing] { position: relative; overflow: clip; }
+.composer-input-wrap[data-goal-editing] textarea { min-width: 0; text-indent: calc(var(--goal-token-width, 0px) + 6px); }
+.composer-goal-token { position: absolute; inset-block-start: 3px; inset-inline-start: 5px; display: flex; z-index: 1; }
+.workspace .composer-goal-token .agent-plugin-token button { width: 18px; min-height: 18px; }
 .composer-token-list { display: flex; flex-wrap: wrap; gap: 3px; padding: 1px 4px 4px; }
 .agent-slash-menu {
   position: fixed; inset: var(--menu-top) auto var(--menu-bottom) var(--menu-left); margin: 0;

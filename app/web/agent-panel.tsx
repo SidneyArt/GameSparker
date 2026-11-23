@@ -276,6 +276,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   const openedNotification = useRef<AgentNotificationTarget | undefined>(undefined);
   const runHighlight = useRef<Animation | undefined>(undefined);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const composerGoalToken = useRef<HTMLDivElement>(null);
   const composerSurface = useRef<HTMLDivElement>(null);
   const modelTrigger = useRef<HTMLButtonElement>(null);
   const contextTrigger = useRef<HTMLButtonElement>(null);
@@ -527,6 +528,22 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
     resize.observe(box); resize.observe(rows);
     return () => { resize.disconnect(); cancelRunJump(); runHighlight.current?.cancel(); };
   }, [hidden]);
+  useLayoutEffect(() => {
+    const input = composerInput.current, token = composerGoalToken.current;
+    if (!goalEditing || !input || !token) return;
+    const measure = () => input.style.setProperty('--goal-token-width', `${token.offsetWidth}px`);
+    const scroll = () => { token.style.translate = `0 ${-input.scrollTop}px`; };
+    measure();
+    scroll();
+    const resize = new ResizeObserver(measure);
+    resize.observe(token);
+    input.addEventListener('scroll', scroll);
+    return () => {
+      resize.disconnect();
+      input.removeEventListener('scroll', scroll);
+      input.style.removeProperty('--goal-token-width');
+    };
+  }, [goalEditing]);
   useEffect(() => {
     if (!notificationRun || hidden || loading || openedNotification.current === notificationRun
         || !runs.some(run => run.id === notificationRun.runId)) return;
@@ -1464,7 +1481,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
       </div>}
       {pluginBlocked && !goalEditing && <p className="error" role="alert">{pluginUnavailable}</p>}
       <div className="composer-input-wrap" data-goal-editing={goalEditing || undefined}>
-        {goalEditing && <div className="composer-goal-token">
+        {goalEditing && <div ref={composerGoalToken} className="composer-goal-token">
           <AgentSelectionToken label={uiText('目标')} icon="target" disabled={goalBusy} remove={closeGoal} />
         </div>}
         {!goalEditing && (outgoingPlugin || outgoingSkill) && <div className="composer-token-list">
