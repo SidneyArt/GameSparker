@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Brand } from './brand.tsx';
 import { uiText } from './language.ts';
 import { Icon } from './workspace-chrome.tsx';
 import pixelFarm from './home-art/pixel-farm.webp';
@@ -79,17 +78,14 @@ function EntryDetails({ entry, onClose }: { entry: HomeEntry; onClose(): void })
   </dialog>;
 }
 
-export function HomeScreen({ create, returnToWorkspace }: { create?: () => void; returnToWorkspace(): void }) {
+export function HomeScreen({ create }: { create?: () => void }) {
   const [entry, setEntry] = useState<HomeEntry>();
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
 
   return <div className="home-screen">
     <header className="home-bar">
-      <Brand name />
-      <button type="button" className="home-nav" onClick={returnToWorkspace}>
-        <Icon name="arrow" className="back-arrow" />{uiText('返回工作区')}
-      </button>
+      <strong className="home-bar-title">{uiText('主页')}</strong>
     </header>
     <main className="home-main">
       <div className="home-content">

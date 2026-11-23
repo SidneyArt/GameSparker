@@ -1,6 +1,6 @@
 import { getLanguage, uiText } from './language.ts';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { AgentFollowupMode, AgentNotificationTarget, Asset, Comment, Gallery, LibraryEntryChange, MarkdownExcerpt, MarkdownQuote, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename, maxAgentReferences, projectUsesVersions } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, matchesSemanticKind, mediaAccept, mediaKind, mimeNames, semanticAssetMetadata } from '../shared/media.ts';
@@ -68,7 +68,7 @@ interface Props {
   settings?: () => void;
   openPlugins?: () => void;
   appSettings(): void;
-  homeVisible: boolean;
+  home?: ReactNode;
   showHome(): void;
   capabilitiesRevision: number;
   followupMode: AgentFollowupMode;
@@ -143,7 +143,8 @@ function AssetPreviewSteps({ assets, index, disabled, open }: {
 
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
   configureProject, changeProjectIcon, deleteProject, manageHosts, help, settings, openPlugins, appSettings, canCreate, connection, trial, capabilitiesRevision, followupMode,
-  theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled, homeVisible, showHome }: Props) {
+  theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled, home, showHome }: Props) {
+  const homeVisible = Boolean(home);
   const versioned = projectUsesVersions(project);
   const online = connection.state === 'connected';
   const [loaded, setLoaded] = useState<{ revision: number; gallery: Gallery }>();
@@ -252,12 +253,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [detailWidth, setDetailWidth] = useState(() => loadWidth('details'));
   const [pane, setPane] = useState<'projects' | 'tags' | null>(null);
   const workspaceDialog = useRef<HTMLDialogElement>(null);
-  const homeButton = useRef<HTMLButtonElement>(null);
-  const wasHomeVisible = useRef(false);
-  useLayoutEffect(() => {
-    if (wasHomeVisible.current && !homeVisible) homeButton.current?.focus({ preventScroll: true });
-    wasHomeVisible.current = homeVisible;
-  }, [homeVisible]);
   const [versionFolderDialog, setVersionFolderDialog] = useState<{ folder: string | null; connect?: boolean }>();
   const [assetMenu, setAssetMenu] = useState<AssetMenuRequest>();
   const [entryDialog, setEntryDialog] = useState<{ target: LibraryEntryTarget; action: LibraryEntryAction }>();
@@ -1307,13 +1302,14 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setDraggingTab(false);
     setPanes(current => splitTab(current, id, side));
   }
-  return <div className={shellClasses} hidden={homeVisible} data-tab-dragging={draggingTab || undefined} onFocusCapture={event => focusContent(event.target)}
+  return <div className={shellClasses} data-screen={homeVisible ? 'home' : undefined} data-tab-dragging={draggingTab || undefined} onFocusCapture={event => focusContent(event.target)}
     onPointerDownCapture={event => focusContent(event.target)} style={{
     '--left-pane': leftWidth + 'px', '--directory-width': directorySize + 'px', '--detail-panel': detailSize + 'px',
     '--directory-rail-width': directoryRailWidth + 'px',
   } as CSSProperties}>
     <aside className="utility-rail" aria-label={uiText("快捷栏")}>
-      <button ref={homeButton} type="button" className="logo-button" aria-label={uiText("打开主页")} title={uiText("打开主页")} onClick={showHome}>
+      <button type="button" className="logo-button" aria-label={uiText("打开主页")} title={uiText("打开主页")}
+        aria-current={homeVisible ? 'page' : undefined} onClick={showHome}>
         <Brand />
       </button>
       <ProjectPickerPopover {...picker} create={canCreate ? create : undefined} manageHosts={manageHosts} />
@@ -1340,6 +1336,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           onClick={() => newDialog('projects')}>{trial ? uiText("访") : uiText("我")}</button>
       </div>
     </aside>
+    {home}
     {sides.map(side => panes[side].ids.length > 0 && <WorkspaceTabs key={side} layout={panes} side={side} compact={compact} online={online}
       focus={focusSide} select={activate} move={moveWorkspaceTab} split={split ? undefined : splitWorkspaceTab}
       dragging={draggingTab} onDragTab={() => setDraggingTab(true)}

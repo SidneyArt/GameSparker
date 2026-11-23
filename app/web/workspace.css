@@ -30,7 +30,8 @@
   color: var(--text);
   font-size: calc(var(--content-font-size) - 1px);
 }
-.workspace[hidden] { display: none; }
+.workspace[data-screen='home'] { grid-template-columns: var(--rail-width) minmax(0, 1fr); }
+.workspace[data-screen='home'] > :is([data-side], .resizer-panes, .host-reconnecting) { display: none; }
 .workspace.library-open { --directory-track: var(--directory-rail-width); }
 .workspace.directory-docked { --directory-track: var(--directory-width); }
 .workspace.details-docked { --detail-track: var(--detail-panel); }

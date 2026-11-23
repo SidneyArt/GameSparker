@@ -1,24 +1,16 @@
 .home-screen {
-  color: var(--text); background: var(--base);
-  height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr);
+  grid-area: 1 / 2 / 3 / -1; display: grid; grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0; min-height: 0; font-size: var(--ui-font-size); color: var(--text); background: var(--base);
 }
 .home-bar {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; align-items: center;
   min-height: 46px; padding: 5px 16px; border-bottom: 1px solid var(--line);
   background: var(--chrome);
 }
-.home-bar .brand svg { width: 28px; height: 28px; }
-.home-bar .brand strong { font-size: calc(var(--content-font-size) + 1px); letter-spacing: -.015em; }
-:root[data-desktop] .home-bar {
-  app-region: drag;
-  padding-inline-end: calc(12px + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
-}
-:root[data-desktop] .home-bar button { app-region: no-drag; }
+.home-bar-title { font-size: calc(var(--content-font-size) + 1px); font-weight: 550; }
+:root[data-desktop] .home-bar { app-region: drag; }
 .home-screen .icon { width: 16px; height: 16px; flex: none; }
-.home-nav, .home-create { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
-.home-nav { background: transparent; min-height: 32px; }
-.home-nav:hover { background: var(--action-ghost-hover); }
-.home-main { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
+.home-main { container-type: inline-size; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
 .home-content {
   width: min(1120px, 100%); margin-inline: auto; display: grid; gap: clamp(24px, 4.2vh, 42px);
   padding: clamp(28px, 6vh, 68px) clamp(16px, 4vw, 42px) 42px;
@@ -30,10 +22,11 @@
 .home-intro h1:focus { outline: none; }
 .home-intro p { margin: 9px 0 0; color: var(--muted); font-size: calc(var(--content-font-size) + 1px); }
 .home-create {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
   min-height: 36px; padding-inline: 13px; background: var(--action-secondary);
 }
 .home-create:hover { background: var(--action-secondary-hover); }
-.home-content h2 { margin: 0 0 12px; font-size: calc(var(--content-font-size) + 4px); font-weight: 600; }
+.home-content section h2 { margin: 0 0 12px; font-size: calc(var(--content-font-size) + 4px); font-weight: 600; }
 .home-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .home-example, .home-tutorial {
   min-width: 0; color: var(--text); text-align: start;
@@ -60,17 +53,17 @@
 }
 .home-entry-dialog { width: min(500px, calc(100% - 24px)); padding: 18px; }
 .home-entry-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
-.home-entry-dialog h2 { font-size: calc(var(--content-font-size) + 6px); margin: 0; }
+.home-entry-dialog header h2 { font-size: calc(var(--content-font-size) + 6px); margin: 0; }
 .home-close { display: grid; place-items: center; padding: 0; width: 30px; height: 30px; }
 .home-entry-dialog img { display: block; width: 100%; aspect-ratio: 1.73; object-fit: cover; border-radius: 7px; }
 .home-entry-dialog p { margin: 12px 0 0; }
 .home-entry-availability { color: var(--muted); }
 .home-entry-dialog ol { margin: 0; padding-inline-start: 22px; }
 .home-entry-dialog li + li { margin-top: 8px; }
-@media (max-width: 750px) {
+@container (max-width: 750px) {
   .home-tutorial { gap: 7px; }
   .home-tutorial-icon { width: 27px; height: 27px; }
 }
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .home-grid { grid-template-columns: 1fr; }
 }

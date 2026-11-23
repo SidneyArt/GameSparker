@@ -301,7 +301,8 @@ function App() {
       deleteProject={!bootstrap.trial ? setProjectToDelete : undefined}
       canCreate={bootstrap.canCreate} connection={connection} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
       theme={theme} themePreference={themePreference} onTheme={setThemePreference}
-      homeVisible={homeVisible} showHome={() => setHomeVisible(true)} /> :
+      showHome={() => setHomeVisible(true)}
+      home={homeVisible ? <HomeScreen create={bootstrap.canCreate ? () => create() : undefined} /> : undefined} /> :
       <main className="splash"><Brand name /><p>{uiText("暂无可打开的项目。")}</p><div className="row">
         {bootstrap.canCreate && <button className="primary" onClick={() => create()}>{uiText("新建工程")}</button>}
         {manageHosts && <button onClick={manageHosts}>{uiText("主机管理")}</button>}
@@ -309,7 +310,6 @@ function App() {
         <button onClick={appSettings}>{uiText("应用设置")}</button>
         <button onClick={setup}>{uiText("首次设置")}</button>
       </div></main>}
-    {homeVisible && project && <HomeScreen create={bootstrap.canCreate ? () => create() : undefined} returnToWorkspace={() => setHomeVisible(false)} />}
     {sampleId && project?.id === sampleId && sample?.id === sampleId && sample.state !== 'ready' &&
       <div className="sample-setup-notice" role={sample.state === 'failed' ? 'alert' : 'status'}>
         {sample.state === 'failed' ? <>
