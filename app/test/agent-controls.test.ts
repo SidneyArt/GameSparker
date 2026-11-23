@@ -109,6 +109,37 @@ test('goals belong to one conversation and Plan and skill selections survive a t
       await assert.rejects(updateGoalProgress(pool, progressRun, stages, false), { statusCode: 409 });
       await updateConversation(pool, projectId, owner, id, { archived: true });
       await assert.rejects(updateConversationGoal(pool, projectId, owner, id, { action: 'set', objective: goal }), { statusCode: 409 });
+
+      const draft = 'Keep the unsent draft';
+      await pool.query('UPDATE conversations SET goal=$2,draft=$3 WHERE id=$1',
+        [other.id, { objective: goal, status: 'active' }, draft]);
+      const legacy = await updateConversationGoal(pool, projectId, owner, other.id, { action: 'resume' });
+      assert(legacy.goal?.id);
+      const goalId = legacy.goal.id;
+      const enqueueGoal = (id: string, target = goalId, prompt = goal) => enqueueRun(pool, projectId, owner, other.id, id,
+        prompt, [], undefined, config, settings, undefined, undefined, [], [], remote, undefined, undefined, true, target);
+      await assert.rejects(enqueueGoal(randomUUID(), randomUUID()), { statusCode: 409 });
+      await assert.rejects(enqueueGoal(randomUUID(), goalId, 'Old objective'), { statusCode: 409 });
+      await updateConversation(pool, projectId, owner, other.id, { planMode: true });
+      await assert.rejects(enqueueGoal(randomUUID()), { statusCode: 409 });
+      await updateConversation(pool, projectId, owner, other.id, { planMode: false });
+      const preceding = await enqueueRun(pool, projectId, owner, other.id, randomUUID(), 'Finish this turn first', [], undefined,
+        config, settings, undefined, undefined, [], [], remote);
+      await updateConversation(pool, projectId, owner, other.id, { draft });
+      const linked = await enqueueGoal(randomUUID());
+      assert.equal(linked.goalId, goalId);
+      assert.equal(linked.queuedByUser, true);
+      assert.equal((await enqueueGoal(linked.id)).id, linked.id);
+      await assert.rejects(enqueueGoal(randomUUID()), { statusCode: 409 });
+      await assert.rejects(worker.changeQueuedRun(scope, linked.id, 'Rewrite the queued objective'), { statusCode: 409 });
+      assert.equal((await listConversations(pool, projectId, owner)).find(item => item.id === other.id)?.draft, draft);
+      await updateConversationGoal(pool, projectId, owner, other.id, { action: 'pause' });
+      await worker.stopInactiveGoalRuns(scope, other.id);
+      assert.deepEqual((await listRuns(pool, projectId, owner, other.id)).map(run => [run.id, run.status]),
+        [[preceding.id, 'queued'], [linked.id, 'cancelled']]);
+      await assert.rejects(enqueueGoal(randomUUID()), { statusCode: 409 });
+      await updateConversationGoal(pool, projectId, owner, other.id, { action: 'resume' });
+      assert.equal((await enqueueGoal(randomUUID())).goalId, goalId);
     } finally {
       await db?.end();
       await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE');

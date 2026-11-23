@@ -41,11 +41,13 @@ export function AgentMessageQueue({ runs, disabled, canSteer, change, steer }: P
         </form> : <>
           <span className="truncate" title={run.prompt}>{run.prompt}</span>
           <div className="agent-queue-actions">
-            <button type="button" className="queue-steer" disabled={locked || !canSteer(run)}
-              title={uiText(canSteer(run) ? '引导当前轮次' : '此消息当前只能排队发送。')}
-              onClick={() => void act(() => steer(run.id))}><Icon name="target" />{uiText('引导')}</button>
-            <button type="button" className="plain-icon" disabled={locked} aria-label={uiText('编辑排队消息')} title={uiText('编辑排队消息')}
-              onClick={() => setEditing({ id: run.id, prompt: run.prompt })}><Icon name="edit" /></button>
+            {!run.goalId && <>
+              <button type="button" className="queue-steer" disabled={locked || !canSteer(run)}
+                title={uiText(canSteer(run) ? '引导当前轮次' : '此消息当前只能排队发送。')}
+                onClick={() => void act(() => steer(run.id))}><Icon name="target" />{uiText('引导')}</button>
+              <button type="button" className="plain-icon" disabled={locked} aria-label={uiText('编辑排队消息')} title={uiText('编辑排队消息')}
+                onClick={() => setEditing({ id: run.id, prompt: run.prompt })}><Icon name="edit" /></button>
+            </>}
             <button type="button" className="plain-icon" disabled={locked} aria-label={uiText('移出队列')} title={uiText('移出队列')}
               onClick={() => void act(() => change(run.id))}><Icon name="close" /></button>
           </div>

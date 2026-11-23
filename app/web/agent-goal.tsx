@@ -1,4 +1,4 @@
-import type { ConversationGoal, GoalChange } from '../shared/contracts.ts';
+import type { AgentRun, ConversationGoal, GoalChange } from '../shared/contracts.ts';
 import { uiText } from './language.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 
@@ -12,20 +12,33 @@ export function goalShortcut(draft: string): 'open' | GoalChange | undefined {
   return { action: 'set', objective };
 }
 
-export function AgentGoalProgress({ goal, running, busy, edit, change }: {
+export function AgentGoalProgress({ goal, runStatus, starting, planMode, busy, edit, change }: {
   goal: ConversationGoal;
-  running: boolean;
+  runStatus?: AgentRun['status'];
+  starting: boolean;
+  planMode: boolean;
   busy: boolean;
   edit?: () => void;
   change(value: GoalChange): void;
 }) {
   const stages = goal.stages ?? [];
-  const state = goal.status === 'completed' ? '目标已完成' : goal.status === 'paused' ? '目标已暂停'
-    : !stages.length ? running ? '正在拆分目标阶段' : '目标待拆分' : running ? '目标进行中' : '目标待继续';
+  const running = runStatus === 'running';
+  const queued = runStatus === 'queued';
+  let state = '目标尚未开始';
+  if (goal.status === 'completed') state = '目标已完成';
+  else if (goal.status === 'paused') state = '目标已暂停';
+  else if (queued) state = '目标已排队';
+  else if (running) state = stages.length ? '目标进行中' : '正在拆分目标阶段';
+  else if (starting) state = '正在启动目标…';
+  else if (planMode) state = '请关闭计划模式后启动目标。';
+  else if (runStatus === 'failed') state = '目标运行失败';
+  else if (stages.length) state = '目标待继续';
+  else if (runStatus === 'succeeded') state = '本轮未报告目标阶段';
+  const startLabel = runStatus === 'failed' ? '重试目标' : stages.length || runStatus ? '继续目标' : '开始目标';
   return <section className="agent-goal-progress" aria-label={uiText('会话目标')}>
     <div className="agent-goal-heading">
       <Icon name="target" /><strong>{uiText('会话目标')}</strong>
-      <small className="agent-goal-state" role="status" data-status={goal.status}>{uiText(state)}</small>
+      <small className="agent-goal-state truncate" role="status" title={uiText(state)} data-status={goal.status}>{uiText(state)}</small>
       {edit && <ToolPopover label="" title={uiText('目标操作')} tooltip={uiText('目标操作')} icon="dots" placement="above" menuWidth={140}>
         {close => <>
           <button type="button" disabled={busy} onClick={() => { close(); edit(); }}>{uiText('编辑目标')}</button>
@@ -45,5 +58,9 @@ export function AgentGoalProgress({ goal, running, busy, edit, change }: {
           : goal.status === 'paused' ? '已暂停' : running ? '进行中' : '待继续')}</small>
       </li>)}
     </ol>}
+    {edit && goal.status === 'active' && !running && !queued && !starting && !planMode &&
+      <button type="button" className="plain agent-goal-start" disabled={busy} onClick={() => change({ action: 'resume' })}>
+        <Icon name="play" />{uiText(startLabel)}
+      </button>}
   </section>;
 }

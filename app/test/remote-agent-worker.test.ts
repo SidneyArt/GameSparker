@@ -83,6 +83,20 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
         } });
       } else if (method === 'turn/start') {
         if (params.input[0].text === '等待引导') return;
+        if (params.input[0].text === '检查工作记录') {
+          const current = { threadId: 'fixture-thread', turnId: 'fixture-turn' };
+          const item = (method, item) => send({ method, params: { ...current, item } });
+          item('item/started', { id: 'note', type: 'agentMessage', text: '' });
+          send({ method: 'item/agentMessage/delta', params: { ...current, itemId: 'note', delta: '先检查现有素材。' } });
+          item('item/completed', { id: 'note', type: 'agentMessage', phase: 'commentary', text: '先检查现有素材。' });
+          item('item/started', { id: 'thought', type: 'reasoning' });
+          send({ method: 'item/reasoning/textDelta', params: { ...current, itemId: 'thought', delta: 'private fixture reasoning' } });
+          send({ method: 'item/agentMessage/delta', params: { ...current, itemId: 'legacy-note', delta: '开始验证。' } });
+          item('item/started', { id: 'shell', type: 'commandExecution', command: 'pwd', status: 'inProgress' });
+          item('item/completed', { id: 'shell', type: 'commandExecution', command: 'pwd', status: 'completed' });
+          item('item/completed', { id: 'answer', type: 'agentMessage', phase: 'final_answer', text: '素材已检查。' });
+          return send({ method: 'turn/completed', params: { ...current, turn: { id: 'fixture-turn', status: 'completed' } } });
+        }
         if (params.collaborationMode?.mode === 'plan') {
           send({ method: 'item/completed', params: { threadId: 'fixture-thread', turnId: 'fixture-turn',
             item: { id: 'fixture-plan', type: 'plan', text: '## Verify references' } } });
@@ -147,7 +161,7 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
     }
     requests.push({ path: request.url, authorization: request.headers.authorization, body });
     const tool = !body.messages.some(item => item.role === 'tool');
-    const delta = tool ? { role: 'assistant', tool_calls: [{ index: 0, id: 'fixture-call', type: 'function',
+    const delta = tool ? { role: 'assistant', content: '先搜索素材。', tool_calls: [{ index: 0, id: 'fixture-call', type: 'function',
       function: { name: 'find_assets', arguments: '{"query":"sprite"}' } }] } : { role: 'assistant', content: '远程 Pi 已回复。' };
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
     for (const [content, finishReason] of [[delta, null], [{}, tool ? 'tool_calls' : 'stop']]) {
@@ -225,7 +239,7 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   const turn = { conversationId, instructions: '仅检查项目素材。', text: '查询这个 sprite。', resumeText: '继续项目。', images: [],
     tools: [{ name: 'find_assets', label: '搜索项目', description: 'Inspect named assets.',
       schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } }] };
-  const pi = await ask<{ model: string; transcript: string }>('pi-turn', 'turn', { ...turn, runner: 'pi', requestedConnection: status.pi.revision });
+  const pi = await ask<{ model: string; transcript: string }>('pi-turn', 'turn', { ...turn, runner: 'pi', requestedConnection: status.pi.revision, reportWork: true });
   assert.equal(pi.model, 'fixture-pi');
   assert.match(pi.transcript, /远程 Pi 已回复/);
   assert.equal(requests[0].authorization, 'Bearer ' + key);
@@ -233,6 +247,7 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   assert.deepEqual(frames.filter(frame => frame.requestId === 'pi-turn' && frame.call).map(frame => frame.call), ['tool', 'validation', 'candidate']);
   assert(frames.some(frame => frame.requestId === 'pi-turn' && frame.name === 'find_assets' && (frame.value as { query: string }).query === 'sprite'));
   assert(frames.some(frame => frame.requestId === 'pi-turn' && frame.event === 'text' && String(frame.value).includes('远程 Pi 已回复')));
+  assert.deepEqual(frames.filter(frame => frame.requestId === 'pi-turn' && frame.event === 'commentary').map(frame => frame.value), ['先搜索素材。']);
 
   const codex = await ask<{ model: string; checkpoint: object }>(4, 'turn', { ...turn, runner: 'codex', requestedModel: 'fixture-codex' });
   assert.equal(codex.model, 'fixture-codex');
@@ -245,6 +260,20 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   const thread = JSON.parse(await readFile(join(codexDirectory, 'thread.json'), 'utf8'));
   assert.equal(thread.cwd, join(codexDirectory, conversationId));
   assert.equal(thread.sandbox, 'read-only');
+
+  const work = { ...turn, text: '检查工作记录', runner: 'codex', requestedModel: 'fixture-codex' };
+  await ask('codex-work', 'turn', { ...work, reportWork: true });
+  const updates = frames.filter(frame => frame.requestId === 'codex-work');
+  assert.deepEqual(updates.filter(frame => frame.event === 'commentary' || frame.event === 'thinking' || frame.event === 'text')
+    .map(frame => [frame.event, frame.value]), [
+    ['commentary', '先检查现有素材。'], ['thinking', true], ['commentary', '开始验证。'], ['text', '素材已检查。'],
+  ]);
+  assert(updates.some(frame => frame.event === 'tool' && (frame.value as { detail?: string }).detail === 'pwd'));
+  assert(!JSON.stringify(updates).includes('private fixture reasoning'));
+  await ask('legacy-work', 'turn', work);
+  const legacy = frames.filter(frame => frame.requestId === 'legacy-work');
+  assert(!legacy.some(frame => frame.event === 'commentary' || frame.event === 'thinking'));
+  assert.equal(legacy.filter(frame => frame.event === 'text').map(frame => frame.value).join(''), '先检查现有素材。开始验证。素材已检查。');
 
   const multiImage = { ...turn, text: '生成三张候选图', runner: 'codex', requestedModel: 'fixture-codex' };
   const streamedImages = await ask<{ image?: object }>('codex-images', 'turn', { ...multiImage, streamImages: true });

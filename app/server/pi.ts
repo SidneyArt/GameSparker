@@ -9,6 +9,7 @@ import { providerBaseUrl } from './model.ts';
 import { retryProviderStream } from './provider-retry.ts';
 import { TurnMeasurements } from './agent-metrics.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
+import { bufferTurnText } from './agent-turn-text.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { ModelConfig } from './config.ts';
 import type { ChargeModel } from './trial-budget.ts';
@@ -134,6 +135,7 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
   const abort = () => { void session.abort().catch(() => {}); };
   signal.addEventListener('abort', abort, { once: true });
   const measurements = new TurnMeasurements();
+  const assistantText = bufferTurnText(sink);
   const unsubscribe = session.subscribe(event => {
     if (event.type === 'turn_start') {
       measurements.beginStep();
@@ -151,9 +153,14 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
         measurements.outputStarted();
         sink.activity?.();
       }
-      if (update.type === 'text_delta') sink.text(update.delta);
+      if (update.type === 'text_delta') assistantText.append(update.delta);
+      if (update.type === 'thinking_start') {
+        assistantText.flush('commentary');
+        sink.thinking?.();
+      }
     } else if (event.type === 'message_end' && event.message.role === 'assistant') {
       const { usage, stopReason } = event.message;
+      assistantText.flush(stopReason === 'stop' || stopReason === 'length' ? 'answer' : 'commentary');
       if (stopReason !== 'aborted' && stopReason !== 'error') measurements.endStep(usage.totalTokens > 0 ? {
         uncachedInput: usage.input + usage.cacheWrite, cachedInput: usage.cacheRead, output: usage.output,
       } : undefined);
@@ -165,7 +172,8 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
     } else if (event.type === 'tool_execution_end') {
       measurements.endTool(event.toolCallId);
       const { content, details } = event.result as { content: { type: string }[]; details?: { action?: WorkspaceAction } };
-      sink.tool({ name: event.toolName, phase: 'finished', detail: JSON.stringify(content.filter(block => block.type === 'text')).slice(0, 1800), action: details?.action });
+      sink.tool({ name: event.toolName, phase: 'finished', detail: JSON.stringify(content.filter(block => block.type === 'text')).slice(0, 1800),
+        failed: event.isError || undefined, action: details?.action });
     }
   });
   try {
@@ -194,6 +202,7 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
     });
     return { transcript: singleImage || captured ? withoutImageHistory(updated, singleImage) : updated, leaf: session.sessionManager.getLeafId(), metrics };
   } finally {
+    assistantText.flush('commentary');
     sink.setSteering?.();
     signal.removeEventListener('abort', abort);
     unsubscribe();
