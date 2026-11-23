@@ -25,7 +25,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  padding: 12px;
+  padding: 8px;
   border: 1px solid var(--line);
   border-radius: 11px;
   background: var(--panel);
@@ -36,7 +36,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  margin-bottom: 9px;
+  margin-bottom: 6px;
 }
 .project-picker-heading h2 { margin-right: auto; padding-left: 2px; }
 .project-picker-heading .plain, .project-picker-footer .plain {
@@ -45,7 +45,7 @@
   gap: 6px;
   color: var(--muted);
 }
-.project-picker-content { display: grid; gap: 8px; min-width: 0; }
+.project-picker-content { display: grid; gap: 6px; min-width: 0; }
 .project-picker-search { position: relative; display: block; }
 .project-picker-search > .icon {
   position: absolute;
@@ -61,8 +61,8 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  min-height: 33px;
-  padding: 4px 8px;
+  min-height: var(--control-height);
+  padding: 3px 7px;
   list-style: none;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -124,7 +124,7 @@
 .project-picker-row {
   display: grid;
   width: 100%;
-  min-height: 36px;
+  min-height: max(30px, var(--control-height));
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
