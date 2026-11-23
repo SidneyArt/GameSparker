@@ -19,7 +19,9 @@
   --topbar-height: 46px;
 }
 .workspace {
-  --workspace-toolbar-height: 35px;
+  --workspace-toolbar-content-height: 35px;
+  --workspace-toolbar-divider-width: 1px;
+  --workspace-toolbar-height: calc(var(--workspace-toolbar-content-height) + var(--workspace-toolbar-divider-width));
   --topbar-height: var(--workspace-toolbar-height);
   --rail-width: 52px;
   --status-height: 28px;
@@ -146,7 +148,7 @@
   container-type: inline-size;
   min-width: 0;
   background: var(--panel);
-  border-bottom: 1px solid var(--line);
+  border-bottom: var(--workspace-toolbar-divider-width) solid var(--line);
   z-index: 9;
 }
 .workspace-tabs { display: flex; align-items: center; flex: 1; gap: 4px; min-width: 0; padding-right: 12px; }
@@ -284,7 +286,7 @@
 .agent-session-heading .icon { color: var(--muted); }
 .agent-session { position: relative; isolation: isolate; flex: 1; min-height: 0; min-width: 0; }
 .agent-session-tab-area { display: flex; flex: 1; align-items: center; gap: 4px; min-width: 0; position: relative; }
-.agent-session-tabs { padding-inline: 8px 3px; padding-block: 2px; }
+.agent-session-tabs { padding-inline-end: 3px; padding-block: 2px; }
 .agent-session-tab {
   position: relative; display: flex; align-items: center; flex: none; max-width: 160px; border-radius: 6px;
 }
