@@ -30,6 +30,8 @@ import './workspace.css';
 import './light-theme.css';
 
 interface Bootstrap { setup: Setup; projects: Project[]; canCreate: boolean; executionHost?: ExecutionHost; trial?: TrialStatus }
+type SettingsTarget = { initialPage?: HostSettingsPage; initialSection?: AppSettingsSection };
+
 type SampleSetup = { id: string; state: 'preparing' }
   | { id: string; state: 'ready'; location: ProjectLocation }
   | { id: string; state: 'failed'; error: string };
@@ -67,7 +69,7 @@ function App() {
   const [projectIcon, setProjectIcon] = useState<Project>();
   const [projectToDelete, setProjectToDelete] = useState<Project>();
   const configuringProject = projectSettings?.project;
-  const [hostManagerPage, setHostManagerPage] = useState<{ initialPage?: HostSettingsPage; initialSection?: AppSettingsSection }>();
+  const [hostManagerPage, setHostManagerPage] = useState<SettingsTarget & { revision: number }>();
   const [hostRegistrations, setHostRegistrations] = useState(() => loadProjectHosts());
   const [projectPreferences, setProjectPreferences] = useState(() => loadProjectListPreferences());
   const [capabilitiesRevision, setCapabilitiesRevision] = useState(0);
@@ -198,6 +200,7 @@ function App() {
   }
   const choose = useCallback((id: string) => {
     setHomeVisible(false);
+    setHostManagerPage(undefined);
     setProjectId(id);
     localStorage.setItem('gamesparker-project', id);
   }, []);
@@ -216,7 +219,6 @@ function App() {
       clearAgentNotification(agentNotification, '找不到这条通知对应的工程。');
       return;
     }
-    setHostManagerPage(undefined);
     choose(notificationProjectId);
   }, [agentNotification, notificationProjectId, setupStatus, choose, clearAgentNotification]);
   async function saveSetup(setup: Setup) {
@@ -246,7 +248,9 @@ function App() {
     await saveSetup(setup);
   }
   function setup() {
-    if (bootstrap) void saveSetup({ ...bootstrap.setup, status: 'pending', step: 'welcome' }).catch(cause => setError(describeError(cause)));
+    if (!bootstrap) return;
+    setHostManagerPage(undefined);
+    void saveSetup({ ...bootstrap.setup, status: 'pending', step: 'welcome' }).catch(cause => setError(describeError(cause)));
   }
   function create(host?: ProjectHost) { setCreating({ host }); }
   function saveHost(destination: string, name: string, replacingId?: string) {
@@ -258,20 +262,26 @@ function App() {
       ...current, hostIds: [...new Set(current.hostIds.map(host => host === replacingId ? id : host))],
     }));
   }
+  function openSettings(target: SettingsTarget = {}) {
+    setHostManagerPage(current => ({ ...target, revision: (current?.revision ?? 0) + 1 }));
+  }
   function openModelSettings(target?: Project) {
     const id = target?.location?.host.kind === 'ssh' ? projectHostId(target.location.host) : 'service';
-    setHostManagerPage({ initialPage: { hostId: findProjectHost(hosts, id)?.id ?? id, section: 'providers' } });
+    openSettings({ initialPage: { hostId: findProjectHost(hosts, id)?.id ?? id, section: 'providers' } });
   }
 
   if (waitingForBootstrap && startup?.isConnected) return null;
   if (!bootstrap) return <main className="splash"><Brand name />{error ? <><p role="status">{uiText("正在重新连接项目服务…")}</p><small>{uiText(error)}</small><button onClick={() => retryBootstrap(value => value + 1)}>{uiText("立即重试")}</button></> : <p role="status">{uiText("正在打开工作区")}</p>}</main>;
-  const manageHosts = bootstrap.canCreate && !bootstrap.trial ? () => setHostManagerPage({}) : undefined;
-  const openPlugins = manageHosts ? () => setHostManagerPage({ initialSection: 'plugins', initialPage: {
+  const manageHosts = bootstrap.canCreate && !bootstrap.trial ? () => openSettings() : undefined;
+  const openPlugins = manageHosts ? () => openSettings({ initialSection: 'plugins', initialPage: {
     hostId: currentHostId ?? 'service', section: 'overview',
   } }) : undefined;
-  const appSettings = () => setHostManagerPage({ initialSection: 'appearance', initialPage: {
+  const appSettings = () => openSettings({ initialSection: 'appearance', initialPage: {
     hostId: currentHostId ?? 'service', section: 'overview' } });
-  const hostManager = hostManagerPage && <HostManagementDialog hosts={hosts} canManage={Boolean(manageHosts)} language={language} onLanguage={setLanguage}
+  const settingsInWorkspace = Boolean(project && bootstrap.setup.status !== 'pending');
+  const hostManager = hostManagerPage && <HostManagementDialog key={hostManagerPage.revision}
+    embedded={settingsInWorkspace} backLabel={uiText(settingsInWorkspace && homeVisible ? '返回主页' : '返回工作区')}
+    hosts={hosts} canManage={Boolean(manageHosts)} language={language} onLanguage={setLanguage}
     fonts={fonts} onFonts={setFonts}
     followupMode={followupMode} onFollowupMode={setFollowupMode}
     theme={themePreference} onTheme={setThemePreference} initialSection={hostManagerPage.initialSection}
@@ -301,7 +311,7 @@ function App() {
       deleteProject={!bootstrap.trial ? setProjectToDelete : undefined}
       canCreate={bootstrap.canCreate} connection={connection} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
       theme={theme} themePreference={themePreference} onTheme={setThemePreference}
-      showHome={() => setHomeVisible(true)}
+      showHome={() => { setHostManagerPage(undefined); setHomeVisible(true); }} settingsPanel={hostManager}
       home={homeVisible ? <HomeScreen create={bootstrap.canCreate ? () => create() : undefined} /> : undefined} /> :
       <main className="splash"><Brand name /><p>{uiText("暂无可打开的项目。")}</p><div className="row">
         {bootstrap.canCreate && <button className="primary" onClick={() => create()}>{uiText("新建工程")}</button>}
@@ -317,7 +327,7 @@ function App() {
           <button type="button" onClick={() => prepareSample(sampleId)}>{uiText("重试")}</button>
         </> : <span>{uiText("正在将示例素材保存到本机…")}</span>}
       </div>}
-    {hostManager}
+    {!settingsInWorkspace && hostManager}
     {projectIcon && <ProjectIconDialog project={projectIcon} close={() => setProjectIcon(undefined)} saved={updateProject} />}
     {projectToDelete && <ProjectDeleteDialog key={'delete-' + projectToDelete.id} project={projectToDelete}
       close={() => setProjectToDelete(undefined)} removed={projectRemoved} />}

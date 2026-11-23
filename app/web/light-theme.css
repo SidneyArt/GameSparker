@@ -71,27 +71,25 @@
   :is(.user-message, .main-alert, .tour) { background: var(--surface); }
 
   :is(.conversation-row:hover, .directory-row:hover,
-    .reference-chip:is(:hover, :focus-within), .asset-table tr:is([data-active], .folder-list-row):hover) { background: var(--raised); }
-  :is(.directory-row[data-active='true']:hover, .conversation-row[data-active='true'],
-    .asset-card[data-active='true'], .asset-table tr[data-active='true']) {
+    .reference-chip:is(:hover, :focus-within)) { background: var(--raised); }
+  :is(.directory-row[data-active='true']:hover, .conversation-row[data-active='true']) {
     background: var(--active); color: var(--text);
   }
   :is(.directory-scope[data-active='true'] .icon, .intro-symbol, .assistant-message header .icon) { color: var(--selection-accent); }
 
-  :is(.asset-card, .folder-card) { background: transparent; border-radius: 10px; }
+  :is(.asset-card, .folder-card) { background: var(--asset-item-fill, transparent); border-radius: 10px; }
   .filter-chip-list { scrollbar-color: var(--scrollbar-thumb) transparent; }
-  :is(.asset-card:hover, .asset-gallery .folder-card:hover) { background: var(--surface); }
-  .asset-card[data-active='true']:hover { background: var(--active); }
-  :is(.thumbnail, .thumbnail.checker) { background: var(--surface); }
+  :is(.asset-card:hover, .asset-gallery .folder-card:hover) { background: var(--asset-item-fill, var(--surface)); }
+  :is(.thumbnail, .thumbnail.checker) { background: var(--asset-item-fill, var(--surface)); }
   :is(.thumbnail, .table-thumb, .detail-preview):has(> img.model-thumbnail),
-  .version-item img.model-thumbnail { background: #e6e9ee; }
+  .version-item img.model-thumbnail { background: var(--asset-item-fill, #e6e9ee); }
   .thumbnail { border-radius: 9px; }
   .checker { background: repeating-conic-gradient(#f7f7f7 0% 25%, #e9e9e9 0% 50%) 0 0 / 18px 18px; }
   .preview-canvas.checker { --image-boundary: #24252940; }
   .thumbnail small {
     background: #ffffffe8; color: var(--muted);
   }
-  .asset-table tr[data-active='true']:hover { background: var(--active); }
+  .asset-table tr:is([data-active], .folder-list-row):hover { background: var(--asset-item-fill, var(--raised)); }
   .detail-scroll .tag-chip:not(:where(.asset-tag > .tag-chip)) { background: var(--surface); }
   .detail-scroll .tag-chip:not(:where(.asset-tag > .tag-chip)):hover { background: var(--raised); }
   .tag-picker-actions .tag-new:hover { color: var(--text); }

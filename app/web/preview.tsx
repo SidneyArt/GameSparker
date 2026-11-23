@@ -306,7 +306,7 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
     {showSequence ? <SequenceControls frames={frames} counts={frameCounts} fps={fps} playing={playing} frame={frameIndex}
       setPlaying={setPlaying} setFrames={count => { setFrameIndex(0); setFrameCount(count); }} setFps={setFps}
       seek={index => { setPlaying(false); setFrameIndex(index); }} />
-      : <footer className="preview-foot">{version.width} × {version.height} <span>{uiText("滚轮缩放 · 拖动平移")}</span></footer>}
+      : <footer className="preview-foot">{uiText("滚轮缩放 · 拖动平移")}</footer>}
     {asepriteOpen && <AsepritePreview version={version} backdrop={backdrop} onBackdrop={setBackdrop}
       annotationActions={readOnly ? undefined : annotationActions} close={() => setAsepriteOpen(false)} />}
   </>;

@@ -1,5 +1,5 @@
 import { getLanguage, uiText } from './language.ts';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { AgentFollowupMode, Project, ProjectHost } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
 import { HostModelSettings } from './agent-settings.tsx';
@@ -93,7 +93,7 @@ const hostSettingsPages = [
 ] as const;
 
 export function HostManagementDialog({ hosts, checks, check, save, remove, initialPage, initialSection, canManage, theme, onTheme, language, onLanguage,
-  fonts, onFonts, followupMode, onFollowupMode, project, updateProject, onChanged, close }: {
+  fonts, onFonts, followupMode, onFollowupMode, project, updateProject, onChanged, embedded, backLabel, close }: {
   hosts: readonly ProjectHostEntry[];
   checks: Readonly<Record<string, HostCheck>>;
   check(host: ProjectHost): Promise<HostCheck>;
@@ -113,10 +113,13 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
   project?: Project;
   updateProject(project: Project): void;
   onChanged(): void;
+  embedded: boolean;
+  backLabel: string;
   close(): void;
 }) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const settingsPage = useRef<HTMLElement>(null);
   const localAvailable = Boolean(desktop?.projectDirectories);
   const [query, setQuery] = useState('');
   const [editor, setEditor] = useState<HostEditor>();
@@ -133,7 +136,16 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
   const runtime = runtimeHost ? projectHostName(runtimeHost) : location.host;
   const runtimeId = runtimeHost?.id ?? 'service';
   const address = selected?.host?.kind === 'local' ? '本机文件系统' : selected?.host?.destination ?? location.host;
-  useEffect(() => { dialog.current?.showModal(); }, []);
+  useLayoutEffect(() => {
+    if (embedded) settingsPage.current?.focus({ preventScroll: true });
+    else dialog.current?.showModal();
+  }, [embedded]);
+
+  function dismiss() {
+    if (saving) return;
+    if (editor) setEditor(undefined);
+    else close();
+  }
 
   function go(next: AppSettingsSection | HostSettingsPage) {
     setEditor(undefined); setError('');
@@ -173,14 +185,10 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
     : section === 'agent' ? uiText('Agent 会话')
     : pageTitle ? uiText(pageTitle) : selected ? projectHostName(selected) : uiText('主机概览');
   const modelPage = !section && !editor && page && page.section !== 'overview';
-  return <dialog ref={dialog} className="agent-settings-dialog host-management-dialog settings-screen" aria-labelledby={titleId}
-    onCancel={event => {
-      event.preventDefault();
-      if (!saving) { if (editor) setEditor(undefined); else close(); }
-    }}>
+  const content = <>
     <header className="settings-bar">
-      <div className="settings-back"><button type="button" disabled={saving} title={uiText("返回工作区")} onClick={close}>
-        <Icon name="arrow" /><span className="truncate">{uiText("返回工作区")}</span>
+      <div className="settings-back"><button type="button" disabled={saving} title={backLabel} onClick={close}>
+        <Icon name="arrow" /><span className="truncate">{backLabel}</span>
       </button></div>
     </header>
     <aside className="settings-sidebar">
@@ -335,5 +343,15 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
         {!rows.length && <p className="host-manager-empty" role="status">{uiText("没有匹配的主机。")}</p>}
       </div>
     </div>}</div></section>
-  </dialog>;
+  </>;
+
+  return embedded
+    ? <section ref={settingsPage} tabIndex={-1} className="host-management-dialog settings-screen settings-page" aria-labelledby={titleId}
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || document.querySelector('dialog[open], :popover-open')) return;
+        event.preventDefault();
+        dismiss();
+      }}>{content}</section>
+    : <dialog ref={dialog} className="agent-settings-dialog host-management-dialog settings-screen" aria-labelledby={titleId}
+      onCancel={event => { event.preventDefault(); dismiss(); }}>{content}</dialog>;
 }

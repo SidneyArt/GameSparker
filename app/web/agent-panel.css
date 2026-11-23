@@ -1,5 +1,5 @@
 .agent-session-heading {
-  background: var(--sidebar, transparent);
+  background: var(--workspace-toolbar-fill, transparent);
   border-bottom: var(--workspace-toolbar-divider-width) solid var(--pane-divider, var(--line));
 }
 .agent-composer-status { display: flex; align-items: center; gap: 5px; padding-block-start: 4px; }
