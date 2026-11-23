@@ -1,6 +1,7 @@
 export const english: Readonly<Record<string, string>> = {
   '打开主页': 'Open home',
   '主页': 'Home',
+  '返回主页': 'Back to home',
   '从示例开始创作': 'Start with an example',
   '浏览不同风格的示例，或跟着教程熟悉工作区。': 'Explore different game styles or follow a tutorial to learn the workspace.',
   '示例工程': 'Example projects',

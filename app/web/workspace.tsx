@@ -69,6 +69,7 @@ interface Props {
   openPlugins?: () => void;
   appSettings(): void;
   home?: ReactNode;
+  settingsPanel?: ReactNode;
   showHome(): void;
   capabilitiesRevision: number;
   followupMode: AgentFollowupMode;
@@ -143,8 +144,8 @@ function AssetPreviewSteps({ assets, index, disabled, open }: {
 
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
   configureProject, changeProjectIcon, deleteProject, manageHosts, help, settings, openPlugins, appSettings, canCreate, connection, trial, capabilitiesRevision, followupMode,
-  theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled, home, showHome }: Props) {
-  const homeVisible = Boolean(home);
+  theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled, home, settingsPanel, showHome }: Props) {
+  const screen = settingsPanel ? 'settings' : home ? 'home' : undefined;
   const versioned = projectUsesVersions(project);
   const online = connection.state === 'connected';
   const [loaded, setLoaded] = useState<{ revision: number; gallery: Gallery }>();
@@ -1039,7 +1040,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   }
 
   useEffect(() => {
-    if (homeVisible) return;
+    if (screen) return;
     function shortcuts(event: KeyboardEvent) {
       if (event.target instanceof Element && event.target.closest('.terminal-pane')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && online && !event.defaultPrevented
@@ -1302,14 +1303,14 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setDraggingTab(false);
     setPanes(current => splitTab(current, id, side));
   }
-  return <div className={shellClasses} data-screen={homeVisible ? 'home' : undefined} data-tab-dragging={draggingTab || undefined} onFocusCapture={event => focusContent(event.target)}
+  return <div className={shellClasses} data-screen={screen} data-tab-dragging={draggingTab || undefined} onFocusCapture={event => focusContent(event.target)}
     onPointerDownCapture={event => focusContent(event.target)} style={{
     '--left-pane': leftWidth + 'px', '--directory-width': directorySize + 'px', '--detail-panel': detailSize + 'px',
     '--directory-rail-width': directoryRailWidth + 'px',
   } as CSSProperties}>
     <aside className="utility-rail" aria-label={uiText("快捷栏")}>
       <button type="button" className="logo-button" aria-label={uiText("打开主页")} title={uiText("打开主页")}
-        aria-current={homeVisible ? 'page' : undefined} onClick={showHome}>
+        aria-current={screen === 'home' ? 'page' : undefined} onClick={showHome}>
         <Brand />
       </button>
       <ProjectPickerPopover {...picker} create={canCreate ? create : undefined} manageHosts={manageHosts} />
@@ -1329,14 +1330,15 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           </div>}
         </ToolPopover>
         {openPlugins && <button className="plain-icon" type="button" aria-label={uiText('插件管理')} title={uiText('插件管理')}
-          aria-haspopup="dialog" onClick={openPlugins}><Icon name="plug" /></button>}
-        <button className="plain-icon" aria-label={uiText("应用设置")} title={uiText("应用设置")} aria-haspopup="dialog" onClick={appSettings}><Icon name="settings" /></button>
-        {manageHosts && <button className="plain-icon" aria-label={uiText("主机管理")} title={uiText("主机管理")} aria-haspopup="dialog" onClick={manageHosts}><Icon name="hosts" /></button>}
+          onClick={openPlugins}><Icon name="plug" /></button>}
+        <button className="plain-icon" aria-label={uiText("应用设置")} title={uiText("应用设置")} onClick={appSettings}><Icon name="settings" /></button>
+        {manageHosts && <button className="plain-icon" aria-label={uiText("主机管理")} title={uiText("主机管理")} onClick={manageHosts}><Icon name="hosts" /></button>}
         <button className="account-avatar" aria-label={uiText("当前工程")} title={uiText("当前工程")} aria-haspopup="dialog"
           onClick={() => newDialog('projects')}>{trial ? uiText("访") : uiText("我")}</button>
       </div>
     </aside>
     {home}
+    {settingsPanel}
     {sides.map(side => panes[side].ids.length > 0 && <WorkspaceTabs key={side} layout={panes} side={side} compact={compact} online={online}
       focus={focusSide} select={activate} move={moveWorkspaceTab} split={split ? undefined : splitWorkspaceTab}
       dragging={draggingTab} onDragTab={() => setDraggingTab(true)}
@@ -1401,7 +1403,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     </section>
     {browserTabs.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}
       hidden={!visibleTab(tab.id)} aria-label={uiText("浏览器页")}>
-      <AnnotatedHtmlBrowser projectId={project.id} attachNote={note => attachNote(note)} tab={tab} visible={!homeVisible && visibleTab(tab.id)} focused={!homeVisible && panes[panes.focus].active === tab.id}
+      <AnnotatedHtmlBrowser projectId={project.id} attachNote={note => attachNote(note)} tab={tab} visible={!screen && visibleTab(tab.id)} focused={!screen && panes[panes.focus].active === tab.id}
         showDeviceFrame={showDeviceFrame} onDeviceFrameChange={changeDeviceFrame}
         showDisplayCutout={showDisplayCutout} onDisplayCutoutChange={changeDisplayCutout}
         showFoldCrease={showFoldCrease} onFoldCreaseChange={changeFoldCrease}
@@ -1431,7 +1433,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       hidden={!visibleTab(tab.id)} aria-label={uiText("工程终端")}>
       <Suspense fallback={<p className="empty-note">{uiText("正在启动终端…")}</p>}>
         <TerminalPane id={tab.id} bridge={terminalBridge} startup={terminals.current.get(tab.id)!}
-          focused={!homeVisible && visibleTab(tab.id) && panes[panes.focus].active === tab.id} theme={theme} />
+          focused={!screen && visibleTab(tab.id) && panes[panes.focus].active === tab.id} theme={theme} />
       </Suspense>
     </section>)}
     <section className="studio-workspace pane-content" id="project-workspace" data-side={assetSide} data-preview-kind={previewKind}
@@ -1480,6 +1482,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           <div className="preview-identity"><strong className="truncate" title={version.filename}>{version.filename}</strong>
             {versioned && <span className="badge version-label">{compare ? uiText("版本对比") : <>{uiText("查看版本") + " "}<b>{versionLabel(version)}</b></>}</span>}
             {(remoteProject || !versioned) && version.id !== asset.latest.id && <button className="plain" onClick={() => open({assetId: asset.id, versionId: asset.latest.id}, true, tab, false)}>{versioned ? uiText("查看最新版本 ") + versionLabel(asset.latest) : uiText("查看当前文件")}</button>}</div>
+          {isImage && !compare && <small className="preview-dimensions" title={uiText("尺寸")}>{version.width} × {version.height}</small>}
         </header>
         <div className="asset-preview-view">
           {isImage ? <Preview annotationActions={annotationActions}
@@ -1564,8 +1567,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             ['info', '信息', 'document'], ['comments', '批注', 'chat'], ['versions', versioned && '版本', 'layers'],
             ['preview', previewTabTitle, previewKind === 'markdown' ? 'list' : 'box'],
           ] as const).map(([item, label, icon]) => label &&
-            <button key={item} type="button" aria-pressed={detailTab === item} data-active={detailTab === item}
-              onClick={() => setTab(item)}><Icon name={icon} />{uiText(label)}</button>)}
+            <button key={item} type="button" title={uiText(label)} aria-pressed={detailTab === item} data-active={detailTab === item}
+              onClick={() => setTab(item)}><Icon name={icon} /><span className="truncate">{uiText(label)}</span></button>)}
         </nav>
         {previewTabTitle && <div className="inspector-format" hidden={detailTab !== 'preview'} ref={setPreviewInspector} />}
         {detailTab !== 'preview' && <div className="detail-scroll" key={detailTab}>

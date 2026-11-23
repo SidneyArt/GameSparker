@@ -1,7 +1,7 @@
 :root {
   color-scheme: dark;
   --base: #202123;
-  --chrome: #28292d;
+  --chrome: #242528;
   --panel: #27292c;
   --surface: #303236;
   --raised: #3c3e42;
@@ -43,6 +43,7 @@
 }
 :root:not([data-theme='light']) {
   --sidebar: #242528;
+  --workspace-toolbar-fill: #28292d;
   --section-surface: color-mix(in srgb, var(--panel) 62%, var(--surface));
   --pane-divider: #383b3f;
 }

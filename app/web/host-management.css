@@ -90,7 +90,11 @@
   position: fixed; inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none;
   margin: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: var(--base);
 }
-.settings-screen[open] {
+.settings-page {
+  grid-area: 1 / 2 / 3 / -1; min-width: 0; min-height: 0; overflow: hidden; background: var(--base);
+}
+.settings-page:focus { outline: none; }
+.settings-screen:is([open], .settings-page) {
   --settings-sidebar-width: clamp(180px, 21vw, 264px);
   --settings-font-size: calc(var(--content-font-size) + 2px);
   --settings-font-small: var(--content-font-size);
@@ -190,7 +194,7 @@
   .settings-content .agent-setting-columns { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
-  .settings-screen[open] { --settings-sidebar-width: 124px; --settings-font-size: var(--content-font-size); --settings-font-small: calc(var(--content-font-size) - 1px); }
+  .settings-screen:is([open], .settings-page) { --settings-sidebar-width: 124px; --settings-font-size: var(--content-font-size); --settings-font-small: calc(var(--content-font-size) - 1px); }
   .settings-sidebar nav { padding-inline: 4px; }
   .settings-sidebar nav button, .settings-back button { padding-inline: 5px; }
   .settings-nav-group h3, .settings-host-picker { padding-inline: 5px; }
