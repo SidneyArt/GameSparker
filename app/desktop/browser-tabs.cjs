@@ -4,6 +4,8 @@ const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const { pickElement } = require('./browser-picker.cjs');
 const { controlPage } = require('./browser-control.cjs');
+const { lanNetworks, startHtmlPreview } = require('./lan-html-preview.cjs');
+const { responseBytes } = require('./version-folders.cjs');
 const { displayOverlay, paintDisplayOverlay } = require('./browser-display-overlay.cjs');
 
 const previewScheme = 'gamesparker-preview';
@@ -15,6 +17,12 @@ const gameQuery = `(?:\\?(?:${revision}(?:&${output})?|${output}(?:&${revision})
 const previewRoute = new RegExp(`^/api/projects/${idPattern}/(?:assets/${idPattern}/versions/${idPattern}/html-preview|(?:conversations/${idPattern}/)?runs/${idPattern}/html-game${gameQuery})$`, 'i');
 const assetPreviewRoute = new RegExp(`^(/api/projects/${idPattern}/assets/${idPattern})/versions/${idPattern}/html-preview$`, 'i');
 const maxPngLength = 8 * 1024 * 1024;
+const maxHtmlLength = 4 * 1024 * 1024;
+
+function previewPolicy(response) {
+  const policy = response.headers.get('content-security-policy');
+  if (policy?.startsWith('sandbox allow-scripts;') && response.headers.get('content-type')?.startsWith('text/html')) return policy;
+}
 
 function browserUrl(value) {
   if (typeof value !== 'string' || value.length > 8192) return undefined;
@@ -44,8 +52,8 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
       if (entry?.partition !== partition || request.method !== 'GET') return new Response(null, { status: 404 });
       try {
         const response = await fetchAsset(new URL(entry.document.previewUrl, workspace.origin).href);
-        const policy = response.headers.get('content-security-policy');
-        if (!response.ok || !policy?.startsWith('sandbox allow-scripts;') || !response.headers.get('content-type')?.startsWith('text/html')) {
+        const policy = previewPolicy(response);
+        if (!response.ok || !policy) {
           return new Response(null, { status: response.ok ? 403 : response.status });
         }
         return new Response(response.body, { headers: {
@@ -68,6 +76,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     if (contents.isDestroyed()) return;
     const current = page.pending ?? contents.getURL();
     const document = previewFor(current)?.document;
+    if (page.lan && (page.lan.previewUrl !== document?.previewUrl || page.error)) stopLan(page);
     const target = document ? { kind: 'document', document } : browserUrl(current) ? { kind: 'url', url: current } : page.target;
     send(page.id, { type: 'state', state: { target, title: document?.filename || contents.getTitle().slice(0, 240),
       loading: contents.isLoadingMainFrame(), back: contents.navigationHistory.canGoBack(), forward: contents.navigationHistory.canGoForward(), error: page.error } });
@@ -145,10 +154,55 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     if (action === 'forward' && history.canGoForward()) history.goForward();
   }
 
+  function stopLan(page) {
+    page.lan?.preview?.close();
+    page.lan = undefined;
+  }
+
+  async function shareLan(id, previewUrl, address) {
+    const page = pages.get(id);
+    const current = page && !page.contents.isDestroyed() && page.contents.getURL().split('#', 1)[0];
+    const document = current && page.previewUrls.has(current) && previewFor(current)?.document;
+    if (!document || document.previewUrl !== previewUrl || page.pending || page.error || page.contents.isLoadingMainFrame()) {
+      throw new Error('请先打开可试玩的 HTML 文件。');
+    }
+    const networks = lanNetworks();
+    const selected = address === undefined ? networks[0] : networks.find(network => network.address === address);
+    if (!selected) throw new Error('未找到可用的局域网网卡，请检查电脑的网络连接。');
+    const list = networks.map(({ name, address }) => ({ name, address }));
+    const previous = page.lan;
+    if (previous?.previewUrl === previewUrl && previous.address === selected.address && previous.preview) {
+      return { url: previous.preview.url, qr: previous.preview.qr, address: selected.address, networks: list };
+    }
+
+    stopLan(page);
+    const sharing = { previewUrl, address: selected.address, preview: undefined };
+    page.lan = sharing;
+    const changed = () => new Error('预览页已切换，请重新打开手机预览。');
+    try {
+      const response = await fetchAsset(new URL(document.previewUrl, workspace.origin).href);
+      const policy = previewPolicy(response);
+      if (!response.ok || !policy) throw new Error('无法载入此 HTML 预览。');
+      const bytes = await responseBytes(response, maxHtmlLength);
+      if (page.lan !== sharing) throw changed();
+      const preview = await startHtmlPreview(selected, bytes, policy, response.headers.get('permissions-policy'));
+      if (page.lan !== sharing) {
+        preview.close();
+        throw changed();
+      }
+      sharing.preview = preview;
+      return { url: preview.url, qr: preview.qr, address: selected.address, networks: list };
+    } catch (error) {
+      if (page.lan === sharing) stopLan(page);
+      throw error;
+    }
+  }
+
   function close(id) {
     const page = pages.get(id);
     if (!page) return;
     page.visible = false;
+    stopLan(page);
     pages.delete(id);
     if (fullscreenPage === page) leaveFullscreen();
     for (const url of page.previewUrls) previews.delete(url);
@@ -349,6 +403,11 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     },
     fullscreen: id => enterFullscreen(pages.get(id)),
     close,
+    shareLan,
+    stopLan: (id, previewUrl) => {
+      const page = pages.get(id);
+      if (page?.lan && page.lan.previewUrl === previewUrl) stopLan(page);
+    },
     action: (id, action) => {
       const page = pages.get(id);
       if (!page) return;

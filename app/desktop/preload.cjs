@@ -73,6 +73,9 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     control: (id, command) => browser('control', id, command),
     surface: (id, surface) => browser('surface', id, surface),
     close: id => browser('close', id),
+    shareLan: (id, previewUrl, address) => navigator.userActivation.isActive
+      ? browser('shareLan', id, previewUrl, address) : Promise.reject(new Error('请点击手机预览按钮。')),
+    stopLan: (id, previewUrl) => browser('stopLan', id, previewUrl),
     action: (id, action) => browser('action', id, action),
     fullscreen: id => navigator.userActivation.isActive
       ? browser('fullscreen', id) : Promise.reject(new Error('请点击网页工具栏的全屏按钮。')),
