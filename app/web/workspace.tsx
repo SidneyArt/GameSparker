@@ -85,8 +85,12 @@ const tagStatus = { queued: '等待匹配标签', running: '正在识别图片',
 const spritePrompt = '用引用素材制作一张 128 × 128 的透明 PNG 道具图标，保留像素边缘，检查实际尺寸和透明区域。';
 const versionLabel = (item: Version) => `V${item.ordinal}`;
 const themeOptions = [['light', 'sun', '浅色主题'], ['dark', 'moon', '深色主题'], ['system', 'monitor', '跟随系统']] as const;
-const loadWidth = (panel: string) => Number(localStorage.getItem('gamesparker-ui-width:' + panel)) || 0;
-const storeWidth = (panel: string, width: number) => localStorage.setItem('gamesparker-ui-width:' + panel, String(width));
+const loadWidth = (panel: string) => {
+  try { return Number((desktop ? sessionStorage : localStorage).getItem('gamesparker-ui-width:' + panel)) || 0; } catch { return 0; }
+};
+const storeWidth = (panel: string, width: number) => {
+  try { (desktop ? sessionStorage : localStorage).setItem('gamesparker-ui-width:' + panel, String(width)); } catch {}
+};
 const fitWidth = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const directoryRailWidth = 44;
 const deviceFrameKey = 'gamesparker-browser-phone-frame';
@@ -144,7 +148,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const ready = online && loaded?.revision === connection.revision;
   const gallery = ready ? loaded.gallery : empty;
   const [libraryError, setLibraryError] = useState('');
-  const [panes, setPanes] = useState(() => readLayout(project.id));
+  const [panes, setPanes] = useState(() => {
+    const layout = readLayout(project.id);
+    if (desktop) layout.width = loadWidth('split:' + project.id);
+    return layout;
+  });
   const [draggingTab, setDraggingTab] = useState(false);
   useEffect(() => {
     const endDrag = () => setDraggingTab(false);
@@ -298,9 +306,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const versionsVisible = visibleTab('versions');
   const [openedVersions, setOpenedVersions] = useState(versionsVisible);
   useEffect(() => { if (versionsVisible) setOpenedVersions(true); }, [versionsVisible]);
-  const railWidth = viewportWidth <= 760 ? 44 : 52;
+  const railWidth = viewportWidth <= 760 ? 44 : 48;
   const maxLeft = Math.max(240, viewportWidth - railWidth - 260);
-  const leftWidth = fitWidth(panes.width || (viewportWidth >= 1750 ? 360 : viewportWidth < 1440 ? 300 : 320), 240, maxLeft);
+  const defaultLeftWidth = desktop ? Math.min(480, Math.round((viewportWidth - railWidth) * 480 / 1392))
+    : viewportWidth >= 1750 ? 360 : viewportWidth < 1440 ? 300 : 320;
+  const leftWidth = fitWidth(panes.width || defaultLeftWidth, 240, maxLeft);
   const assetWidth = singlePane ? viewportWidth - railWidth : assetSide === 'left' ? leftWidth : viewportWidth - railWidth - leftWidth;
   const detailCompact = assetWidth < 650;
   const wide = viewportWidth >= 1750;
@@ -320,7 +330,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const preferredDetail = fitWidth(detailWidth || (wide ? 340 : 320), detailMinimum, 520);
   const directoryMinimum = assetWidth <= 550 ? Math.min(140, Math.max(44, directoryBudget)) : 180;
   const maxDirectory = fitWidth(directoryBudget - (detailsDocked ? preferredDetail : 0), directoryMinimum, 360);
-  const directorySize = fitWidth(directoryWidth || (wide ? 200 : viewportWidth < 1440 ? 180 : 188), directoryMinimum, maxDirectory);
+  const directorySize = fitWidth(directoryWidth || (desktop ? 180 : wide ? 200 : viewportWidth < 1440 ? 180 : 188), directoryMinimum, maxDirectory);
   const maxDetail = fitWidth(panelBudget - (directoryVisible ? directorySize : isLibrary ? directoryRailWidth : 0), detailMinimum, 520);
   const detailSize = fitWidth(preferredDetail, detailMinimum, maxDetail);
   const prefix = `/projects/${project.id}`;
@@ -1309,7 +1319,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       create={dest => addBrowser(undefined, dest)} close={closeWorkspaceTab}
       createTerminal={terminalBridge && editable && !trial && project.location ? createTerminal : undefined} />)}
     {!singlePane && <PanelResize side="panes" size={leftWidth} min={240} max={maxLeft}
-      commit={width => setPanes(current => ({ ...current, width }))} />}
+      commit={width => { if (desktop) storeWidth('split:' + project.id, width); setPanes(current => ({ ...current, width })); }} />}
     <aside id="agent-panel" className="pane-content assistant-panel" data-side={agentSide} hidden={!agentVisible} aria-label={uiText("Agent 对话")}>
       <AgentSessionTabs sessions={agent} visible={agentVisible} onClose={id => void closeAgentTab(id)}
         onNew={editable ? () => agent.create((agent.active && composerAttachments.current.get(agent.active)?.selection) || { runner }) : undefined} />
