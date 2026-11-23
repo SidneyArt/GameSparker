@@ -3,7 +3,7 @@ export const fontSizes = {
   agent: [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22],
 };
 export type FontPreferences = Record<keyof typeof fontSizes, number>;
-export const defaultFonts: FontPreferences = { general: 14, agent: 15 };
+export const defaultFonts: FontPreferences = { general: 14, agent: 14 };
 const storageKey = 'gamesparker-font-sizes';
 
 export function readFontPreferences(): FontPreferences {
