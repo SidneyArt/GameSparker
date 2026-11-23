@@ -15,7 +15,7 @@
 .workspace .semantic-toggle .icon { width: 13px; height: 13px; }
 .workspace .semantic-toggle:hover { background: color-mix(in srgb, var(--muted) 14%, var(--panel)); }
 .workspace .semantic-toggle[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--search-mode-accent) 12%, var(--panel));
+  background: color-mix(in srgb, var(--search-mode-accent) 12%, var(--panel)); color: var(--search-mode-accent);
 }
 .workspace .semantic-toggle[aria-pressed='true'] .icon { color: var(--search-mode-accent); }
 .workspace .semantic-toggle[aria-pressed='true']:hover {
@@ -186,14 +186,14 @@
   min-height: 27px;
   padding: 2px 6px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--selection-accent) 13%, var(--panel));
+  background: color-mix(in srgb, var(--search-mode-accent) 13%, var(--panel));
   color: var(--text);
   font-size: calc(var(--content-font-size) - 2px);
 }
-.workspace .semantic-criterion:hover { background: color-mix(in srgb, var(--selection-accent) 20%, var(--panel)); }
+.workspace .semantic-criterion:hover { background: color-mix(in srgb, var(--search-mode-accent) 20%, var(--panel)); }
 .semantic-criterion img { width: 22px; height: 22px; object-fit: cover; border-radius: 3px; }
 .semantic-criterion .icon { flex: none; width: 12px; height: 12px; color: var(--muted); }
-.semantic-criterion .semantic-criterion-icon { color: var(--selection-accent); }
+.semantic-criterion .semantic-criterion-icon { color: var(--search-mode-accent); }
 .workspace .semantic-image-criterion { gap: 0; padding: 0; }
 .semantic-image-criterion button {
   display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 25px; padding: 1px 5px;
@@ -202,7 +202,7 @@
 .semantic-image-open { cursor: zoom-in; }
 .semantic-image-open img, .semantic-image-remove { flex: none; }
 .workspace .semantic-image-criterion:is(:hover, :focus-within) {
-  background: color-mix(in srgb, var(--selection-accent) 20%, var(--panel));
+  background: color-mix(in srgb, var(--search-mode-accent) 20%, var(--panel));
 }
 .workspace .semantic-image-criterion button:hover:not(:disabled) { background: transparent; }
 .semantic-image-remove:is(:hover, :focus-visible) > .icon { color: var(--text); stroke-width: 2.35; }
