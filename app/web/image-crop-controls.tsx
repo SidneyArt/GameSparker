@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { CSSProperties, PointerEvent } from 'react';
 import type { ImageCrop } from './image-processing.ts';
 import { uiText } from './language.ts';
@@ -37,48 +38,138 @@ export function CropFields({ width, height, crop, disabled, onChange }: CropProp
   </div>;
 }
 
+type CropAction = 'draw' | 'move' | 'top' | 'bottom' | 'left' | 'right';
+type Point = { x: number; y: number };
+type CropDrag = { id: number; start: Point; crop: ImageCrop; action: CropAction };
+
+const edges = ['top', 'bottom', 'left', 'right'] as const;
+const arrowOffsets: Partial<Record<string, Point>> = {
+  ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
+};
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+function moveCrop(crop: ImageCrop, dx: number, dy: number, width: number, height: number): ImageCrop {
+  return { ...crop, x: clamp(crop.x + dx, 0, width - crop.width), y: clamp(crop.y + dy, 0, height - crop.height) };
+}
+
+function dragCrop({ start, action, crop }: CropDrag, point: Point, width: number, height: number): ImageCrop {
+  const dx = Math.round(point.x - start.x), dy = Math.round(point.y - start.y);
+  const right = crop.x + crop.width, bottom = crop.y + crop.height;
+  switch (action) {
+    case 'move': return moveCrop(crop, dx, dy, width, height);
+    case 'top': {
+      const y = clamp(crop.y + dy, 0, bottom - 1);
+      return { ...crop, y, height: bottom - y };
+    }
+    case 'bottom': return { ...crop, height: clamp(crop.height + dy, 1, height - crop.y) };
+    case 'left': {
+      const x = clamp(crop.x + dx, 0, right - 1);
+      return { ...crop, x, width: right - x };
+    }
+    case 'right': return { ...crop, width: clamp(crop.width + dx, 1, width - crop.x) };
+    case 'draw': {
+      const left = Math.round(Math.min(start.x, point.x)), top = Math.round(Math.min(start.y, point.y));
+      const x = Math.min(width - 1, left), y = Math.min(height - 1, top);
+      return {
+        x, y,
+        width: Math.max(1, Math.round(Math.max(start.x, point.x)) - x),
+        height: Math.max(1, Math.round(Math.max(start.y, point.y)) - y),
+      };
+    }
+  }
+}
+
+const lensSize = 15;
+type LensSample = { pixel: Point; cursor: Point };
+
+function CropMagnifier({ image, pixel, cursor }: LensSample & { image: HTMLImageElement | null }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    if (!image?.complete || !image.naturalWidth) return;
+    const ctx = canvas.current?.getContext('2d');
+    if (!ctx) return;
+    const center = Math.floor(lensSize / 2);
+    ctx.clearRect(0, 0, lensSize, lensSize);
+    ctx.drawImage(image, center - pixel.x, center - pixel.y);
+  }, [image, pixel.x, pixel.y]);
+  const left = cursor.x + 146 <= innerWidth ? cursor.x + 14 : Math.max(4, cursor.x - 146);
+  const top = cursor.y + 169 <= innerHeight ? cursor.y + 14 : Math.max(4, cursor.y - 169);
+  return createPortal(<div className="image-crop-magnifier" style={{ left, top }} aria-hidden="true">
+    <div className="image-crop-magnifier-pixels">
+      <canvas ref={canvas} width={lensSize} height={lensSize} />
+    </div>
+    <span>{pixel.x}, {pixel.y} px</span>
+  </div>, document.body);
+}
+
 export function CropSource({ src, width, height, crop, disabled, onChange }: CropProps & { src: string }) {
-  const start = useRef<{ id: number; x: number; y: number }>(undefined);
-  const [draft, setDraft] = useState<ImageCrop>();
-  const box = draft ?? crop;
-  function point(event: PointerEvent<HTMLDivElement>) {
+  const image = useRef<HTMLImageElement>(null);
+  const drag = useRef<CropDrag>(undefined);
+  const [interaction, setInteraction] = useState<{ box: ImageCrop; lens: LensSample }>();
+  const box = interaction?.box ?? crop;
+  const movable = box.width < width || box.height < height;
+
+  function toImagePoint(event: PointerEvent<HTMLDivElement>): Point {
     const rect = event.currentTarget.getBoundingClientRect();
     return {
-      x: Math.min(width, Math.max(0, Math.round((event.clientX - rect.left) * width / rect.width))),
-      y: Math.min(height, Math.max(0, Math.round((event.clientY - rect.top) * height / rect.height))),
+      x: clamp((event.clientX - rect.left) * width / rect.width, 0, width),
+      y: clamp((event.clientY - rect.top) * height / rect.height, 0, height),
     };
   }
-  function bounds(event: PointerEvent<HTMLDivElement>) {
-    const from = start.current;
-    if (from?.id !== event.pointerId) return;
-    const to = point(event);
-    if (from.x === to.x && from.y === to.y) return;
-    const x = Math.min(width - 1, from.x, to.x);
-    const y = Math.min(height - 1, from.y, to.y);
-    return { x, y, width: Math.max(1, Math.max(from.x, to.x) - x), height: Math.max(1, Math.max(from.y, to.y) - y) };
+
+  function preview(event: PointerEvent<HTMLDivElement>, box: ImageCrop, point: Point) {
+    setInteraction({ box, lens: {
+      cursor: { x: event.clientX, y: event.clientY },
+      pixel: { x: Math.min(width - 1, Math.floor(point.x)), y: Math.min(height - 1, Math.floor(point.y)) },
+    } });
   }
-  function cancel(event: PointerEvent<HTMLDivElement>) {
-    if (start.current?.id !== event.pointerId) return;
-    start.current = undefined;
-    setDraft(undefined);
+
+  function cancel(pointerId: number) {
+    if (drag.current?.id !== pointerId) return;
+    drag.current = undefined;
+    setInteraction(undefined);
   }
 
   return <div className="pixel-art-fit-frame image-crop-source" style={{ '--pixel-art-aspect': width / height } as CSSProperties}
-    data-disabled={disabled || undefined} onPointerDown={event => {
-      if (disabled || event.button !== 0 || !event.isPrimary || start.current) return;
-      start.current = { id: event.pointerId, ...point(event) };
+    data-disabled={disabled || undefined} tabIndex={disabled ? -1 : 0} role="region"
+    aria-label={uiText('裁剪框，方向键每次移动 1 像素')} aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+    onKeyDown={event => {
+      const offset = arrowOffsets[event.key];
+      if (disabled || !offset || drag.current || event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const next = moveCrop(crop, offset.x, offset.y, width, height);
+      if (next.x !== crop.x || next.y !== crop.y) onChange(next);
+    }} onPointerDown={event => {
+      if (disabled || event.button !== 0 || !event.isPrimary || drag.current) return;
+      event.preventDefault();
+      const action = (event.target as HTMLElement).dataset.cropAction as CropAction | undefined;
+      const start = toImagePoint(event);
+      drag.current = { id: event.pointerId, action: action ?? 'draw', start, crop };
+      event.currentTarget.focus({ preventScroll: true });
       event.currentTarget.setPointerCapture(event.pointerId);
+      preview(event, crop, start);
     }} onPointerMove={event => {
-      if (start.current?.id === event.pointerId) setDraft(bounds(event));
+      if (drag.current?.id !== event.pointerId || disabled) return;
+      const point = toImagePoint(event);
+      preview(event, dragCrop(drag.current, point, width, height), point);
     }} onPointerUp={event => {
-      const next = bounds(event);
-      cancel(event);
-      if (next && !disabled) onChange(next);
-    }} onLostPointerCapture={cancel} onPointerCancel={cancel}>
-    <img src={src} alt={uiText('原图预览')} draggable={false} />
-    <div className="image-crop-box" aria-hidden="true" style={{
+      const active = drag.current;
+      if (active?.id !== event.pointerId) return;
+      const point = toImagePoint(event);
+      cancel(event.pointerId);
+      const stationary = active.action === 'draw'
+        && Math.round(active.start.x) === Math.round(point.x) && Math.round(active.start.y) === Math.round(point.y);
+      if (!disabled && !stationary) onChange(dragCrop(active, point, width, height));
+    }} onLostPointerCapture={event => cancel(event.pointerId)} onPointerCancel={event => cancel(event.pointerId)}>
+    <img ref={image} src={src} alt={uiText('原图预览')} draggable={false} />
+    <div className="image-crop-box" data-crop-action={movable ? 'move' : undefined} aria-hidden="true" style={{
       left: box.x / width * 100 + '%', top: box.y / height * 100 + '%',
       width: box.width / width * 100 + '%', height: box.height / height * 100 + '%',
-    }} />
+    }}>
+      {edges.map(edge => <span key={edge} className="image-crop-edge" data-crop-action={edge} />)}
+    </div>
+    {interaction && !disabled && <CropMagnifier image={image.current} {...interaction.lens} />}
   </div>;
 }

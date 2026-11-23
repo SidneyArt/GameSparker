@@ -410,8 +410,12 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
           </figure>
           <figure>
             <figcaption><strong>{uiText(cropping ? '裁剪结果' : '转换结果')}</strong><small>{dimensions}</small></figcaption>
-            <div className={splitView} aria-busy={processing}>
-              {fitOutline(<ResultPreview result={preview} />)}
+            <div className={cropping ? viewClass + ' pixel-art-fit-stage' : splitView} aria-busy={processing}>
+              {cropping && preview
+                ? <div className="pixel-art-fit-frame image-crop-result" style={{ '--pixel-art-aspect': preview.width / preview.height } as CSSProperties}>
+                  <ResultPreview result={preview} />
+                </div>
+                : fitOutline(<ResultPreview result={preview} />)}
               {progress}
             </div>
           </figure>

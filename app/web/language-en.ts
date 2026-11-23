@@ -1425,6 +1425,7 @@ export const english: Readonly<Record<string, string>> = {
   "拖动框选裁剪范围": "Drag to select a crop",
   "裁剪结果": "Cropped image",
   "裁剪范围": "Crop region",
+  "裁剪框，方向键每次移动 1 像素": "Crop box, use arrow keys to move one pixel at a time",
   "描边扩边工具": "Outline editor",
   "描边颜色": "Outline color",
   "描边宽度": "Outline width",
