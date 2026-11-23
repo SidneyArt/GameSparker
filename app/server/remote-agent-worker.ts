@@ -23,7 +23,7 @@ const frameLimit = 64 * 1024 ** 2;
 const transcriptLimit = 24 * 1024 ** 2;
 const encodedImageLimit = Math.ceil(maxAgentReferenceBytes / 3) * 4;
 const requestId = z.union([z.number().int().nonnegative(), z.string().min(1).max(100)]);
-const request = z.object({ id: requestId, method: z.enum(['settings', 'describe', 'turn', 'model', 'blender', 'blenderList']), params: z.unknown().optional() });
+const request = z.object({ id: requestId, method: z.enum(['settings', 'describe', 'turn', 'model', 'blender', 'blenderList', 'skills']), params: z.unknown().optional() });
 const callback = z.object({ callId: z.string().uuid(), result: z.unknown().optional(), error: z.union([
   z.string().max(1000), z.object({ message: z.string().max(1000), status: z.number().int().optional() }),
 ]).optional() });
@@ -45,6 +45,8 @@ const turnRequest = z.object({
   acpSessionId: z.string().min(1).max(512).nullish(),
   acpEffort: z.string().max(80).nullish(),
   permissionMode: z.enum(agentPermissionModes).optional(),
+  planMode: z.boolean().optional(),
+  skillId: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   projectDirectory: z.string().min(1).max(4096).optional(),
   fork: z.object({ threadId: codexId, turnId: codexId }).nullish(), transcript: z.string().max(transcriptLimit).nullish(),
   requestedConnection: z.string().regex(/^[a-f0-9]{64}$/).nullish(),
@@ -127,7 +129,7 @@ async function serve() {
       config.codexChat ? codex.probe().catch(() => null) : null, vision ? checkModel(vision).catch(() => false) : false,
       image.url ? checkImageWorker(image.url).catch(() => null) : null, acp.capabilities(settings)]);
     return { ...builtin, blender: settings.blender().enabled && (await probeBlender(settings.blender())).available, agentPermissions: !config.localOnly, disabledProviders: (['pi', 'pi-local', 'codex'] as const).filter(id => !settings.providerEnabled(id)),
-      codex: { available: Boolean(probe?.models.length), model: probe?.current, models: probe?.models },
+      codex: { available: Boolean(probe?.models.length), model: probe?.current, models: probe?.models, skills: config.codexChat },
       codexImage: config.codexImage, vision: { available: visionReady, model: vision?.model },
       localImage: { available: Boolean(imageModel), model: imageModel ?? undefined }, acp: external };
   }
@@ -171,7 +173,7 @@ async function serve() {
       if (params.runner === 'codex') {
         if (!config.codexChat) throw new AppError(503, '远程主机未启用 Codex。');
         const result = await codex.run({ directory: join(root, params.conversationId), stage, signal, sink, tools,
-          permissionMode: params.permissionMode, projectDirectory: params.projectDirectory,
+          permissionMode: params.permissionMode, projectDirectory: params.projectDirectory, planMode: params.planMode, skillId: params.skillId,
           model: params.requestedModel ?? null, preferences: params.preferences, threadId: params.threadId, fork: params.fork ?? undefined,
           instructions: params.instructions, text: params.text, resumeText: params.resumeText,
           userText: params.userText, context: params.context, resumeContext: params.resumeContext,
@@ -236,6 +238,10 @@ async function serve() {
       signal.throwIfAborted();
       if (method === 'blender') return runBlender(settings, params, signal);
       if (method === 'blenderList') return listBlenderInputs(settings, params);
+      if (method === 'skills') {
+        const { projectDirectory } = z.object({ projectDirectory: z.string().min(1).max(4096).optional() }).parse(params);
+        return codex.listSkills(projectDirectory);
+      }
       return method === 'turn' ? turn(id, params, signal) : method === 'model' ? runHostModel(config, settings, params, signal)
         : method === 'settings' ? changeSettings(params) : describe();
     }).then(result => {

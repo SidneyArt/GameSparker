@@ -186,6 +186,12 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
   }
 
   const handlers = {
+    skills: async projectId => {
+      if (!uuid.test(projectId)) throw new Error('工程无效。');
+      const projectDirectory = await directoryFor(projectId);
+      if (!projectDirectory) throw new Error('请先在这台设备上绑定工程目录。');
+      return (await local()).request('skills', { projectDirectory });
+    },
     blenderInputs: async (projectId, path = '', offset = 0) => {
       if (!uuid.test(projectId)) throw new Error('工程无效。');
       const projectDirectory = await directoryFor(projectId);

@@ -11,8 +11,8 @@ import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type pg from 'pg';
-import { isAcpRunner, isBuiltinRunner, maxAgentReferenceBytes, maxAgentReferences, outputQuery, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
-import type { AcpRunner, AgentPermissionMode, ReasoningLevel } from '../shared/contracts.ts';
+import { isAcpRunner, isBuiltinRunner, maxAgentReferenceBytes, maxAgentReferences, outputQuery, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes, supportsPlanMode } from '../shared/contracts.ts';
+import type { AcpRunner, AgentPermissionMode, ConversationGoal, GoalChange, ReasoningLevel } from '../shared/contracts.ts';
 import { modelLevels } from '../shared/builtin-models.ts';
 import type { AgentRun, AgentTurnMetrics, Candidate, CandidateReference, CodexPreferences, Conversation, ConversationQuote, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
@@ -50,8 +50,9 @@ import type { ModelCallKind } from './trial-budget.ts';
 const localReferenceLimit = '所选模型每轮支持一张原图引用。';
 const conversationFields = `id,title,runner,builtin_model AS "builtinModel",builtin_level AS "builtinLevel",
   codex_model AS "codexModel",codex_preferences AS "codexPreferences",acp_model AS "acpModel",acp_effort AS "acpEffort",
-  permission_mode AS "permissionMode",draft,archived,updated_at AS "updatedAt"`;
-const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.requested_plugin AS plugin,r.references_snapshot AS references,r.markdown_quote AS "markdownQuote",
+  permission_mode AS "permissionMode",plan_mode AS "planMode",goal,draft,archived,updated_at AS "updatedAt"`;
+const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.requested_plugin AS plugin,
+  r.plan_mode AS "planMode",r.requested_skill AS "skillId",r.references_snapshot AS references,r.markdown_quote AS "markdownQuote",
   r.conversation_quotes AS "conversationQuotes",r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,r.builtin_model AS "builtinModel",r.builtin_level AS "builtinLevel",
   r.permission_mode AS "permissionMode",r.answer,r.tools,r.candidate,r.html_game AS "htmlGame",r.blender_model AS "blenderModel",
   r.error,r.metrics,r.created_at AS "createdAt",r.updated_at AS "updatedAt",${outputFields}`;
@@ -92,11 +93,11 @@ export async function listConversations(db: Executor, projectId: string, login: 
 
 export async function createConversation(db: Executor, projectId: string, login: string, runner: Runner, codexModel?: string | null,
   codexPreferences?: CodexPreferences | null, builtinModel?: string | null, builtinLevel?: ReasoningLevel | null,
-  acpModel?: string | null, acpEffort?: string | null, permissionMode: AgentPermissionMode = 'default') {
+  acpModel?: string | null, acpEffort?: string | null, permissionMode: AgentPermissionMode = 'default', planMode = false) {
   checkRunnerPermission(runner, permissionMode);
-  return (await db.query<Conversation>(`INSERT INTO conversations(id,project_id,login,runner,codex_model,codex_preferences,builtin_model,builtin_level,acp_model,acp_effort,permission_mode)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING ${conversationFields}`,
-  [randomUUID(), projectId, login, runner, codexModel, codexPreferences, builtinModel, builtinLevel, acpModel, acpEffort, permissionMode])).rows[0];
+  return (await db.query<Conversation>(`INSERT INTO conversations(id,project_id,login,runner,codex_model,codex_preferences,builtin_model,builtin_level,acp_model,acp_effort,permission_mode,plan_mode)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING ${conversationFields}`,
+  [randomUUID(), projectId, login, runner, codexModel, codexPreferences, builtinModel, builtinLevel, acpModel, acpEffort, permissionMode, planMode && supportsPlanMode(runner)])).rows[0];
 }
 
 export async function forkConversation(db: Executor, projectId: string, login: string, conversationId: string, runId: string, id: string) {
@@ -117,7 +118,7 @@ export async function forkConversation(db: Executor, projectId: string, login: s
 
 export async function updateConversation(db: Executor, projectId: string, login: string, id: string,
   patch: { runner?: Runner; builtinModel?: string | null; builtinLevel?: ReasoningLevel | null; codexModel?: string | null; codexPreferences?: CodexPreferences | null;
-    acpModel?: string | null; acpEffort?: string | null; permissionMode?: AgentPermissionMode; draft?: string; archived?: boolean }) {
+    acpModel?: string | null; acpEffort?: string | null; permissionMode?: AgentPermissionMode; planMode?: boolean; draft?: string; archived?: boolean }) {
   let expectedRunner: Runner | undefined;
   if (patch.permissionMode) {
     if (!patch.runner && patch.permissionMode !== 'default') {
@@ -136,14 +137,33 @@ export async function updateConversation(db: Executor, projectId: string, login:
     acp_model=CASE WHEN $15 THEN $16 WHEN $4 IS NOT NULL AND $4<>runner THEN NULL ELSE acp_model END,
     acp_effort=CASE WHEN $17 THEN $18 WHEN ($15 AND $16 IS DISTINCT FROM acp_model) OR ($4 IS NOT NULL AND $4<>runner) THEN NULL ELSE acp_effort END,
     permission_mode=COALESCE($19,CASE WHEN $4 IS NOT NULL AND $4<>runner THEN 'default' ELSE permission_mode END),
+    plan_mode=CASE WHEN COALESCE($4,runner) IN ('codex','pi','pi-local') THEN COALESCE($21,plan_mode) ELSE false END,
     updated_at=now() WHERE id=$1 AND project_id=$2 AND login=$3 AND ($20::text IS NULL OR runner=$20) RETURNING ${conversationFields}`,
   [id, projectId, login, patch.runner, patch.draft, patch.archived, patch.codexModel !== undefined, patch.codexModel,
     patch.codexPreferences !== undefined, patch.codexPreferences, patch.builtinModel !== undefined, patch.builtinModel,
     patch.builtinLevel !== undefined, patch.builtinLevel, patch.acpModel !== undefined, patch.acpModel, patch.acpEffort !== undefined, patch.acpEffort,
-    patch.permissionMode, expectedRunner])).rows[0];
+    patch.permissionMode, expectedRunner, patch.planMode])).rows[0];
   if (!next && expectedRunner) throw new AppError(409, '会话的 Agent 已切换，请重新选择权限。');
   if (!next) throw new AppError(404, '找不到该会话。');
   return next;
+}
+
+export async function updateConversationGoal(pool: pg.Pool, projectId: string, login: string, id: string, change: GoalChange) {
+  return transaction(pool, async db => {
+    const current = (await db.query<Pick<Conversation, 'goal' | 'archived'>>(
+      'SELECT goal,archived FROM conversations WHERE id=$1 AND project_id=$2 AND login=$3 FOR UPDATE', [id, projectId, login])).rows[0];
+    if (!current) throw new AppError(404, '找不到该会话。');
+    if (current.archived) throw new AppError(409, '请先恢复会话。');
+    let goal: ConversationGoal | null;
+    if (change.action === 'set') goal = { objective: change.objective, status: 'active' };
+    else if (change.action === 'clear') goal = null;
+    else {
+      if (!current.goal) throw new AppError(409, '当前会话还没有目标。');
+      goal = { ...current.goal, status: change.action === 'pause' ? 'paused' : 'active' };
+    }
+    return (await db.query<Conversation>(`UPDATE conversations SET goal=$2,updated_at=clock_timestamp() WHERE id=$1 RETURNING ${conversationFields}`,
+      [id, goal])).rows[0];
+  });
 }
 
 export async function listRuns(db: Executor, projectId: string, login: string, conversationId: string) {
@@ -226,10 +246,21 @@ async function validateRunPlugin(plugin: BuiltinPluginId, project: Project, conf
   }
 }
 
+function validateRunSkill(config: Config, login: string, runner: Runner, imageTask?: ImageTask | null, remote?: RemoteRunProfile) {
+  if (config.trial || login !== config.owner) throw new AppError(403, '只有私有工作区管理员可以使用主机技能。');
+  if (runner !== 'codex' || imageTask) throw new AppError(409, '此技能需要在 Codex 会话中使用。');
+  if (remote && !remote.description.codex.skills) throw new AppError(409, '请更新执行主机上的 GameSparker 后使用技能。');
+}
+
+const planTools = new Set(['find_assets', 'open_asset', 'get_asset_version', 'read_attachment', 'read_previous_game',
+  'list_project_tags', 'list_asset_versions', 'list_model_files', 'browser_snapshot', 'browser_screenshot']);
+const planInstructions = '你在 GameSparker 的计划模式。先检查已有资料与相关文件，再用 Markdown 给出实施步骤和验证方式。'
+  + '工具仅用于读取。不要编辑文件、生成资源、启动工作流或改变外部状态。缺少关键信息时在回复中直接提问，等用户继续。';
+
 export async function enqueueRun(pool: pg.Pool, projectId: string, login: string, conversationId: string, id: string,
   prompt: string, references: Reference[], imageTask: ImageTask | undefined, config: Config, settings: AgentSettings,
   candidateReference?: CandidateReference, markdownSelection?: MarkdownSelection, attachmentInput: AttachmentInput = [],
-  conversationQuotes: ConversationQuote[] = [], remote?: RemoteRunProfile, plugin?: BuiltinPluginId) {
+  conversationQuotes: ConversationQuote[] = [], remote?: RemoteRunProfile, plugin?: BuiltinPluginId, skillId?: string) {
   const referenceCount = references.length + attachmentInput.length + Number(Boolean(candidateReference));
   if (referenceCount > maxAgentReferences) throw new AppError(400, '每轮最多添加六个引用或附件。');
   const attachments = await prepareAttachments(attachmentInput, projectId, id, login);
@@ -240,8 +271,8 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
     if (!conversation) throw new AppError(404, '找不到该会话。');
     if (conversation.archived) throw new AppError(409, '请先恢复会话。');
     const replay = (await db.query<{ conversation_id: string; supersedes_run_id: string | null; prompt: string; references_snapshot: ReferenceSnapshot[]; image_task: ImageTask | null;
-      markdown_quote: MarkdownQuote | null; conversation_quotes: ConversationQuote[]; requested_plugin: BuiltinPluginId | null }>(
-      'SELECT conversation_id,supersedes_run_id,prompt,references_snapshot,image_task,markdown_quote,conversation_quotes,requested_plugin FROM agent_runs WHERE id=$1', [id])).rows[0];
+      markdown_quote: MarkdownQuote | null; conversation_quotes: ConversationQuote[]; requested_plugin: BuiltinPluginId | null; requested_skill: string | null }>(
+      'SELECT conversation_id,supersedes_run_id,prompt,references_snapshot,image_task,markdown_quote,conversation_quotes,requested_plugin,requested_skill FROM agent_runs WHERE id=$1', [id])).rows[0];
     if (replay) {
       const previous = replay.references_snapshot.filter(ref => !ref.candidateRunId && !ref.external).map(({ assetId, versionId }) => ({ assetId, versionId }));
       const attachmentKey = ({ versionId, version, annotation }: ReferenceSnapshot) => [versionId, version.filename, version.sha256, annotation];
@@ -256,14 +287,17 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       const { filename: _filename, ordinal: _ordinal, ...previousSelection } = replay.markdown_quote ?? {};
       const sameQuote = isDeepStrictEqual(replay.markdown_quote ? previousSelection : undefined, markdownSelection);
       if (replay.supersedes_run_id || replay.conversation_id !== conversationId || replay.prompt !== prompt || replay.requested_plugin !== (plugin ?? null) || !isDeepStrictEqual(previous, references)
-        || !sameTask || !sameCandidate || !sameQuote || !sameAttachments || !isDeepStrictEqual(replay.conversation_quotes, conversationQuotes)) {
+        || replay.requested_skill !== (skillId ?? null) || !sameTask || !sameCandidate || !sameQuote || !sameAttachments || !isDeepStrictEqual(replay.conversation_quotes, conversationQuotes)) {
         throw new AppError(409, '任务编号已使用。');
       }
       return getRun(db, projectId, login, id);
     }
     if (plugin) await validateRunPlugin(plugin, await requireProject(db, projectId, login, 'owner'), config, settings, remote, imageTask);
     const { runner } = conversation;
-    const permissionMode = imageTask ? 'default' : executionPermission(config, login, runner, conversation.permissionMode, remote) ?? 'default';
+    const planMode = conversation.planMode === true;
+    if (planMode && imageTask) throw new AppError(409, '请关闭计划模式后使用图像模板。');
+    if (skillId) validateRunSkill(config, login, runner, imageTask, remote);
+    const permissionMode = imageTask || planMode ? 'default' : executionPermission(config, login, runner, conversation.permissionMode, remote) ?? 'default';
     const selected = !isBuiltinRunner(runner) ? null : conversation.builtinModel ?? (remote
       ? remote.description[runner]?.id ?? runner : settings.builtinDefault(runner));
     const level = !isBuiltinRunner(runner) || imageTask ? null : conversation.builtinLevel;
@@ -318,11 +352,11 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       }
     }
     await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes,
-      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,builtin_model,builtin_level,requested_acp_effort,permission_mode,desktop_agent,requested_plugin)
-      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,builtin_model,builtin_level,requested_acp_effort,permission_mode,desktop_agent,requested_plugin,plan_mode,requested_skill)
+      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
     [id, conversationId, conversation.runner, prompt, JSON.stringify(snapshot), imageTask, stageBytes, isAcpRunner(runner) ? conversation.acpModel : conversation.codexModel,
       conversation.codexPreferences, remote ? remoteAgentRevision(remote, runner, selected) : model ? connectionRevision(model) : null,
-      markdownQuote, JSON.stringify(conversationQuotes), selected, level, isAcpRunner(runner) ? conversation.acpEffort : null, permissionMode, Boolean(remote?.transport), plugin]);
+      markdownQuote, JSON.stringify(conversationQuotes), selected, level, isAcpRunner(runner) ? conversation.acpEffort : null, permissionMode, Boolean(remote?.transport), plugin, planMode, skillId]);
     for (const { ref, bytes } of attachments) {
       await db.query('INSERT INTO agent_run_attachments (run_id,id,content) VALUES ($1,$2,$3)', [id, ref.versionId, bytes]);
     }
@@ -333,7 +367,7 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
 }
 
 export async function editLatestRun(pool: pg.Pool, projectId: string, login: string, conversationId: string, sourceId: string, id: string,
-  prompt: string, config: Config, settings: AgentSettings, remote?: RemoteRunProfile, pluginOverride?: BuiltinPluginId | null) {
+  prompt: string, config: Config, settings: AgentSettings, remote?: RemoteRunProfile, pluginOverride?: BuiltinPluginId | null, skillOverride?: string | null) {
   return transaction(pool, async db => {
     if (config.trial) await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
     const conversation = (await db.query<Pick<Conversation, 'runner' | 'archived' | 'permissionMode'> & { piSession: string | null; piConnection: string | null }>(`
@@ -341,11 +375,12 @@ export async function editLatestRun(pool: pg.Pool, projectId: string, login: str
       WHERE id=$1 AND login=$2 AND project_id=$3 FOR UPDATE`, [conversationId, login, projectId])).rows[0];
     if (!conversation) throw new AppError(404, '找不到该会话。');
     if (conversation.archived) throw new AppError(409, '请先恢复会话。');
-    const replay = (await db.query<{ conversation_id: string; supersedes_run_id: string | null; prompt: string; requested_plugin: BuiltinPluginId | null }>(
-      'SELECT conversation_id,supersedes_run_id,prompt,requested_plugin FROM agent_runs WHERE id=$1', [id])).rows[0];
+    const replay = (await db.query<{ conversation_id: string; supersedes_run_id: string | null; prompt: string; requested_plugin: BuiltinPluginId | null; requested_skill: string | null }>(
+      'SELECT conversation_id,supersedes_run_id,prompt,requested_plugin,requested_skill FROM agent_runs WHERE id=$1', [id])).rows[0];
     if (replay) {
       if (replay.conversation_id !== conversationId || replay.supersedes_run_id !== sourceId || replay.prompt !== prompt
-        || (pluginOverride !== undefined && replay.requested_plugin !== pluginOverride)) {
+        || (pluginOverride !== undefined && replay.requested_plugin !== pluginOverride)
+        || (skillOverride !== undefined && replay.requested_skill !== skillOverride)) {
         throw new AppError(409, '任务编号已使用。');
       }
       return getRun(db, projectId, login, id);
@@ -358,8 +393,10 @@ export async function editLatestRun(pool: pg.Pool, projectId: string, login: str
     if (source.status === 'queued' || source.status === 'running') throw new AppError(409, '请等当前任务完成，或停止后再编辑。');
     const plugin = pluginOverride === undefined ? source.plugin : pluginOverride;
     if (plugin) await validateRunPlugin(plugin, await requireProject(db, projectId, login, 'owner'), config, settings, remote, source.imageTask);
+    const skillId = skillOverride === undefined ? source.skillId : skillOverride;
+    if (skillId) validateRunSkill(config, login, source.runner, source.imageTask, remote);
     const snapshot = source.references.map(ref => ref.external ? { ...ref, attachmentRunId: ref.attachmentRunId ?? source.id } : ref);
-    const permissionMode = source.imageTask || source.runner !== conversation.runner ? 'default'
+    const permissionMode = source.imageTask || source.planMode || source.runner !== conversation.runner ? 'default'
       : executionPermission(config, login, source.runner, conversation.permissionMode, remote) ?? 'default';
     const model = runModel(config, settings, source.runner, source.imageTask, snapshot.length, remote, source.builtinModel, source.builtinLevel);
     checkReferenceLimits(snapshot, source.imageTask, model);
@@ -368,10 +405,10 @@ export async function editLatestRun(pool: pg.Pool, projectId: string, login: str
 
     // Keep the original run for existing forks, attachments and generated assets.
     await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes,
-      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,supersedes_run_id,builtin_model,builtin_level,requested_acp_effort,permission_mode,desktop_agent,requested_plugin,created_at)
-      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,clock_timestamp())`,
+      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,supersedes_run_id,builtin_model,builtin_level,requested_acp_effort,permission_mode,desktop_agent,requested_plugin,plan_mode,requested_skill,created_at)
+      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,clock_timestamp())`,
     [id, conversationId, source.runner, prompt, JSON.stringify(snapshot), source.imageTask, stageBytes, source.requestedModel,
-    source.requestedPreferences, revision, source.markdownQuote, JSON.stringify(source.conversationQuotes ?? []), source.id, source.builtinModel, source.builtinLevel, source.requestedAcpEffort, permissionMode, Boolean(remote?.transport), plugin]);
+    source.requestedPreferences, revision, source.markdownQuote, JSON.stringify(source.conversationQuotes ?? []), source.id, source.builtinModel, source.builtinLevel, source.requestedAcpEffort, permissionMode, Boolean(remote?.transport), plugin, source.planMode === true, skillId]);
     let transcript: string | undefined;
     if (model && conversation.piSession && (!conversation.piConnection || conversation.piConnection === revision)) {
       const previous = (await db.query<{ checkpoint: RunCheckpoint }>(`${conversationHistory}
@@ -397,6 +434,7 @@ interface WorkItem extends AgentRun {
   requestedAcpEffort: string | null;
   supersedesRunId: string | null;
   forkRunId: string | null;
+  goal: ConversationGoal | null;
 }
 
 interface RemoteTurn {
@@ -489,6 +527,15 @@ export class AgentWorker {
   }
 
   probe() { return this.codex.probe(); }
+  async listSkills(project: Project) {
+    const destination = remoteAgentDestination(this.config, project.location);
+    const projectDirectory = projectExecutionPath(project.location, this.config.localMode);
+    if (!destination) return this.codex.listSkills(projectDirectory);
+    const signal = AbortSignal.timeout(10_000);
+    const remote = await this.remoteProfile(destination, signal);
+    if (!remote?.description.codex.skills) return [];
+    return this.remoteAgents.request<Awaited<ReturnType<CodexRuntime['listSkills']>>>(destination, 'skills', { projectDirectory }, { signal });
+  }
   probeAcp(runner: AcpRunner, refresh = false) { return this.acp.probe(runner, refresh); }
   codexBinding() { return this.codex.binding(); }
   codexWeeklyQuota() { return this.codex.weeklyQuota(); }
@@ -696,7 +743,7 @@ export class AgentWorker {
         r.requested_model AS "requestedModel",r.requested_codex_preferences AS "requestedCodexPreferences",
         r.requested_acp_effort AS "requestedAcpEffort",r.supersedes_run_id AS "supersedesRunId",
         r.requested_connection AS "requestedConnection",c.pi_session AS "piSession",c.pi_connection AS "piConnection",
-        c.codex_thread AS "codexThread",c.codex_host AS "codexHost",c.codex_tools_revision AS "codexToolsRevision",c.fork_run_id AS "forkRunId"`)).rows[0];
+        c.codex_thread AS "codexThread",c.codex_host AS "codexHost",c.codex_tools_revision AS "codexToolsRevision",c.fork_run_id AS "forkRunId",c.goal`)).rows[0];
     if (!item) return;
     const controller = new AbortController();
     const output: RunOutput = { answer: '', tools: [] };
@@ -736,10 +783,13 @@ export class AgentWorker {
       const remote = desktop ? await desktop.profile()
         : await this.remoteProfile(remoteAgentDestination(this.config, project.location), signal);
       if (item.plugin) await validateRunPlugin(item.plugin, project, this.config, this.settings, remote, item.imageTask);
+      if (item.skillId) validateRunSkill(this.config, item.login, item.runner, item.imageTask, remote);
+      const planMode = item.planMode === true;
       const transport = remote?.transport ?? this.remoteAgents;
-      const permissionMode = item.imageTask ? undefined : executionPermission(this.config, item.login, item.runner, item.permissionMode, remote);
-      const projectDirectory = permissionMode ? projectExecutionPath(project.location, this.config.localMode) : undefined;
-      const canGenerate = remote ? Boolean(remote.description.localImage?.available || remote.description.codexImage && remote.description.codex.available) : workspaceCanGenerate;
+      const permissionMode = item.imageTask || planMode ? undefined : executionPermission(this.config, item.login, item.runner, item.permissionMode, remote);
+      const projectDirectory = permissionMode || ((planMode || item.skillId) && item.login === this.config.owner)
+        ? projectExecutionPath(project.location, this.config.localMode) : undefined;
+      const canGenerate = !planMode && (remote ? Boolean(remote.description.localImage?.available || remote.description.codexImage && remote.description.codex.available) : workspaceCanGenerate);
       const imageHost = remote && remoteImageService(transport, remote.destination);
       const stage = await AgentStage.prepare(this.directory(item.id), item.references, this.files, this.config.trial ? item.stageBytes : undefined,
         async (id, outputId) => this.readCandidate(await getRun(this.db, item.projectId, item.login, id), outputId),
@@ -772,11 +822,14 @@ export class AgentWorker {
           ORDER BY r.created_at DESC,r.id DESC LIMIT $6`, [item.projectId, item.login, item.conversationId, item.id, item.forkRunId, compact ? 2 : 6])).rows;
         const history = (rows: typeof recent) => [...rows].reverse()
           .map(entry => ({ prompt: entry.prompt.slice(0, compact ? 600 : 2000), answer: entry.answer.slice(0, compact ? 700 : 2600) }));
-        const nativeImage = item.runner === 'codex' && (remote ? Boolean(remote.description.codexImage && remote.description.codex.available) : this.config.codexImage);
+        const nativeImage = !planMode && item.runner === 'codex' && (remote ? Boolean(remote.description.codexImage && remote.description.codex.available) : this.config.codexImage);
         const browser = this.browsers.forTurn(item.id, item);
         const blenderEnabled = item.plugin === 'blender';
-        const instructions = workspaceInstructions(canGenerate, nativeImage, true, versioned, Boolean(browser), Boolean(permissionMode))
-          + (blenderEnabled ? '\n用户本轮明确选择了 Blender 插件。使用 blender_model 在当前工程主机上运行 Blender 并完成本轮建模任务。用 list_model_files 查找工程里的原始模型和依赖，继续修改会话候选时使用 previous 或 previousRunId。完成后提供 GLB 预览和可编辑的 Blender 工程供用户保存。' : '');
+        const activeGoal = item.goal?.status === 'active' ? item.goal.objective : undefined;
+        const instructions = (planMode ? planInstructions :
+          workspaceInstructions(canGenerate, nativeImage, true, versioned, Boolean(browser), Boolean(permissionMode))
+            + (blenderEnabled ? '\n用户本轮明确选择了 Blender 插件。使用 blender_model 在当前工程主机上运行 Blender 并完成本轮建模任务。用 list_model_files 查找工程里的原始模型和依赖，继续修改会话候选时使用 previous 或 previousRunId。完成后提供 GLB 预览和可编辑的 Blender 工程供用户保存。' : ''))
+          + '\n会话目标以本轮提供的状态为准。目标启用时，在当前用户请求范围内推进目标，并按可核实的结果汇报。';
         const previousOutput = async (kind: 'game' | 'model', outputId?: string, runId?: string) => {
           const legacy = kind === 'game' ? 'html_game' : 'blender_model';
           return (await this.db.query<AgentRun>(`${conversationHistory} SELECT ${runFields} ${visibleHistoryRuns}
@@ -785,7 +838,7 @@ export class AgentWorker {
             ORDER BY r.created_at DESC,r.id DESC LIMIT 1`,
           [item.projectId, item.login, item.conversationId, runId ?? null, outputId ?? null, kind])).rows[0];
         };
-        const tools = workspaceTools(this.db, this.files, item.projectId, item.login, stage, signal, canGenerate, versioned, async (offset, outputId) => {
+        const availableTools = workspaceTools(this.db, this.files, item.projectId, item.login, stage, signal, canGenerate, versioned, async (offset, outputId) => {
           const previous = await previousOutput('game', outputId);
           if (!previous) return { found: false };
           const prior = selectOutput(previous, 'game', outputId);
@@ -840,6 +893,7 @@ export class AgentWorker {
             },
           },
         });
+        const tools = planMode ? availableTools.filter(tool => planTools.has(tool.name)) : availableTools;
         const toolDefinitions = tools.map(({ name, label, description, schema }) => ({ name, label, description, schema }));
         // Codex registers dynamic tools only at thread/start.
         const toolsRevision = sha256(JSON.stringify(toolDefinitions));
@@ -852,7 +906,8 @@ export class AgentWorker {
         const transfer = history(handoff === -1 ? recent : recent.slice(0, handoff));
         await refreshHostCatalog(this.db, item.projectId);
         const assetCount = await projectAssetCount(this.db, item.projectId);
-        const referenceContext = (blenderEnabled ? '本轮使用 Blender 插件，请调用 blender_model 完成建模。\n\n' : '')
+        const referenceContext = (blenderEnabled ? (planMode ? '用户希望使用 Blender 实施计划。\n\n' : '本轮使用 Blender 插件，请调用 blender_model 完成建模。\n\n') : '')
+          + (activeGoal ? '当前会话目标：' + JSON.stringify(activeGoal) + '\n\n' : '当前会话没有启用的目标。\n\n')
           + await stage.attachmentContext() + conversationContext;
         const promptWith = (messages: ReturnType<typeof history>) =>
           turnPrompt(item.prompt, item.references, assetCount, messages, item.markdownQuote, referenceContext, versioned);
@@ -905,7 +960,7 @@ export class AgentWorker {
             tools: toolDefinitions,
             instructions, requestedModel: item.requestedModel, preferences: item.requestedCodexPreferences,
             threadId: codexThread, fork: codexSource?.checkpoint, transcript, acpSessionId, acpEffort: item.requestedAcpEffort,
-            permissionMode, projectDirectory,
+            permissionMode, projectDirectory, planMode: planMode || undefined, skillId: item.skillId ?? undefined,
             requestedConnection: remoteBuiltinModel(remote.description, item.runner, item.builtinModel)?.revision,
             text: promptWith(transcript ? transfer : history(recent)),
             resumeText: promptWith(transfer),
@@ -967,6 +1022,7 @@ export class AgentWorker {
           if (!this.config.codexChat) throw new AppError(503, '当前工作区未启用 Codex。');
           const result = await this.codex.run({
             directory: join(this.config.dataDir, 'agent-sessions', item.conversationId), stage, permissionMode, projectDirectory,
+            planMode, skillId: item.skillId ?? undefined,
             threadId: codexThread, model: item.requestedModel, preferences: item.requestedCodexPreferences, signal, sink, tools, instructions,
             fork: codexSource?.checkpoint?.runtime === 'codex' ? codexSource.checkpoint : undefined,
             text: promptWith(history(recent)), resumeText: promptWith(transfer),

@@ -53,6 +53,7 @@ if (workspacePage) ipcRenderer.on('desktop:terminal-event', (_event, data) => {
 if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
   agent: {
     capabilities: () => ipcRenderer.invoke('desktop:agent:capabilities'),
+    skills: projectId => ipcRenderer.invoke('desktop:agent:skills', projectId),
     blenderInputs: (projectId, path, offset) => ipcRenderer.invoke('desktop:agent:blenderInputs', projectId, path, offset),
     settings: (verb, path, body) => verb === 'GET' || navigator.userActivation.isActive
       ? ipcRenderer.invoke('desktop:agent:settings', verb, path, body)

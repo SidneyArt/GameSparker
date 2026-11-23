@@ -217,6 +217,8 @@ CREATE TABLE IF NOT EXISTS agent_run_attachments (
 
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_task jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_plugin text CHECK (requested_plugin IN ('blender'));
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_skill text CHECK (requested_skill ~ '^[a-f0-9]{64}$');
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS plan_mode boolean NOT NULL DEFAULT false;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS markdown_quote jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS conversation_quotes jsonb NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_generation jsonb;
@@ -224,6 +226,8 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS html_game jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS blender_model jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_model text;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS plan_mode boolean NOT NULL DEFAULT false;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS goal jsonb;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_preferences jsonb;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS acp_model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS acp_effort text;

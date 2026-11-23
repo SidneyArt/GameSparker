@@ -38,7 +38,7 @@
   display: grid; flex: none; place-items: center; width: 37px; height: 37px; border-radius: 9px;
   background: color-mix(in srgb, var(--blender-accent) 13%, var(--surface)); color: var(--blender-accent);
 }
-.host-management-dialog .plugin-mark .icon { width: 20px; height: 20px; }
+.host-management-dialog .plugin-mark .icon { width: 22px; height: 22px; object-fit: contain; }
 .plugin-card-description { color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .plugin-card-meta {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px;

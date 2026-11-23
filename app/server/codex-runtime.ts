@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { CodexRpc, scopedCodexConfig } from './codex-rpc.ts';
 import { agentWorkingDirectory, codexPermission } from './agent-permissions.ts';
 import { imageFromThread, type CodexImageItem } from './codex-image.ts';
@@ -6,13 +8,14 @@ import { AppError, type Config } from './config.ts';
 import { TurnMeasurements } from './agent-metrics.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
-import type { AgentModel, AgentPermissionMode, AgentTurnMetrics, CodexBinding, CodexPreferences, CodexWeeklyQuota } from '../shared/contracts.ts';
+import type { AgentModel, AgentPermissionMode, AgentSkill, AgentTurnMetrics, CodexBinding, CodexPreferences, CodexWeeklyQuota } from '../shared/contracts.ts';
 
 const prefix = 'gamesparker_';
 type Tools = ReturnType<typeof workspaceTools>;
 type Model = { id: string; model?: string; displayName?: string; isDefault?: boolean; hidden?: boolean;
   supportedReasoningEfforts?: { reasoningEffort: string }[]; defaultReasoningEffort?: string;
   serviceTiers?: { id: string; name: string }[]; additionalSpeedTiers?: string[]; defaultServiceTier?: string | null };
+type CodexSkill = AgentSkill & { path: string; title: string };
 type DeviceLogin = NonNullable<CodexBinding['device']> & { loginId: string; rpc: CodexRpc };
 type Thread = { thread: { id: string }; model?: string; sandbox?: { type?: string }; activePermissionProfile?: { id?: string }; approvalsReviewer?: string };
 type Turn = { id: string; status: string; error?: { message?: string } };
@@ -208,18 +211,40 @@ export class CodexRuntime {
     } finally { this.probes--; this.scheduleIdle(); }
   }
 
+  private async discoverSkills(rpc: CodexRpc, cwd: string, signal = AbortSignal.timeout(6000)): Promise<CodexSkill[]> {
+    const { data } = await rpc.request<{ data: { skills: { name: string; description: string; shortDescription?: string;
+      path: string; enabled: boolean; pluginId?: string | null; interface?: { displayName?: string; shortDescription?: string } }[] }[] }>(
+      'skills/list', { cwds: [cwd] }, signal);
+    return (data[0]?.skills ?? []).filter(skill => skill.enabled && !skill.pluginId && skill.name && skill.path)
+      .map(skill => ({
+        id: createHash('sha256').update(JSON.stringify([hostname(), this.root, skill.path])).digest('hex'), path: skill.path,
+        name: skill.name, title: skill.interface?.displayName || skill.name,
+        description: (skill.interface?.shortDescription || skill.shortDescription || skill.description).slice(0, 320),
+      }));
+  }
+
+  async listSkills(projectDirectory?: string): Promise<AgentSkill[]> {
+    if (!this.config.codexChat) return [];
+    this.probes++;
+    try {
+      const cwd = await agentWorkingDirectory(this.root, projectDirectory);
+      return (await this.discoverSkills(await this.server(), cwd)).map(({ id, title, name, description }) => ({ id, name: title, command: name, description }));
+    } finally { this.probes--; this.scheduleIdle(); }
+  }
+
   async run(options: { directory: string; stage: Pick<AgentStage, 'images'>; threadId?: string | null; model: string | null; preferences?: CodexPreferences | null;
-    projectDirectory?: string; permissionMode?: AgentPermissionMode;
+    projectDirectory?: string; permissionMode?: AgentPermissionMode; planMode?: boolean; skillId?: string;
     fork?: CodexCheckpoint;
     text: string; resumeText: string; instructions: string; tools: Tools; signal: AbortSignal; sink: TurnSink;
     userText?: string; context?: string; resumeContext?: string;
     publishImage?(image: CodexTurnImage): Promise<void>;
     rememberThread(id: string): Promise<void> }) {
-    const { directory, text, resumeText, instructions, model, tools, signal, sink, permissionMode } = options;
+    const { directory, text, resumeText, instructions, model, tools, signal, sink, planMode } = options;
+    const permissionMode = planMode ? undefined : options.permissionMode;
     if (this.device || this.starting) throw new AppError(409, '请先完成或取消 Codex 绑定。');
     this.active = true;
     try {
-      const cwd = await agentWorkingDirectory(directory, permissionMode ? options.projectDirectory : undefined);
+      const cwd = await agentWorkingDirectory(directory, permissionMode || planMode ? options.projectDirectory : undefined);
       const rpc = await this.server();
       signal.throwIfAborted();
       const preferences = options.preferences;
@@ -238,9 +263,10 @@ export class CodexRuntime {
       const { approvalPolicy, sandbox, approvalsReviewer, sandboxPolicy } = policy || {
         approvalPolicy: 'never', sandbox: 'read-only', approvalsReviewer: undefined, sandboxPolicy: undefined,
       };
-      const workspace = policy ? { cwd, runtimeWorkspaceRoots: [cwd] } : { cwd };
+      const workspace = policy || (planMode && options.projectDirectory) ? { cwd, runtimeWorkspaceRoots: [cwd] } : { cwd };
       const settings = { ...workspace, approvalPolicy, sandbox, approvalsReviewer,
-        ...(model ? { model } : {}), config: await scopedCodexConfig(rpc, cwd, this.config.codexImage, Boolean(policy)),
+        ...(model ? { model } : {}), config: await scopedCodexConfig(rpc, cwd, !planMode && this.config.codexImage,
+          Boolean(policy || (planMode && options.projectDirectory))),
         developerInstructions: instructions };
       const dynamicTools = tools.map(tool => ({ type: 'function', name: prefix + tool.name,
         description: tool.description, inputSchema: tool.schema }));
@@ -280,7 +306,16 @@ export class CodexRuntime {
       const input: Array<Record<string, unknown>> = [{
         type: 'text', text: userText ?? (resumed ? resumeText : text), text_elements: [],
       }];
+      if (options.skillId) {
+        const skillCwd = await agentWorkingDirectory(this.root, options.projectDirectory);
+        const skills = await this.discoverSkills(rpc, skillCwd, AbortSignal.any([signal, AbortSignal.timeout(6000)]));
+        const skill = skills.find(item => item.id === options.skillId);
+        if (!skill) throw new AppError(409, '所选技能已停用或移除，请重新选择。');
+        input.push({ type: 'skill', name: skill.name, path: skill.path });
+      }
       for (const image of await options.stage.images()) input.push({ type: 'image', url: `data:${image.mimeType};base64,${image.data}` });
+      const planModel = planMode ? model ?? opened.model ?? (await this.models(rpc)).current : undefined;
+      if (planMode && !planModel) throw new AppError(409, '请选择可用的 Codex 模型后再使用计划模式。');
       const finished = Promise.withResolvers<Turn>();
       const ready = Promise.withResolvers<void>();
       let turnId: string | undefined;
@@ -328,7 +363,7 @@ export class CodexRuntime {
         if (method === 'item/started' && event.item?.type === 'fileChange' && event.item.id && event.item.changes) {
           fileChanges.set(event.item.id, event.item.changes.map(change => change.path));
         }
-        if (method === 'item/completed' && event.item?.type === 'imageGeneration') {
+        if (!planMode && method === 'item/completed' && event.item?.type === 'imageGeneration') {
           measurements.endTool('image:' + event.item.id);
           if (event.item.status === 'completed' && !event.item.failure) images.set(event.item.id ?? images.size, event.item);
           else {
@@ -337,6 +372,7 @@ export class CodexRuntime {
           }
         }
         if (!streamed && method === 'item/completed' && event.item?.type === 'agentMessage' && event.item.text) sink.text(event.item.text);
+        if (planMode && method === 'item/completed' && event.item?.type === 'plan' && event.item.text) sink.text('\n\n' + event.item.text);
         if (method === 'turn/completed' && event.turn) finished.resolve(event.turn);
       };
       rpc.handle = async (method, raw) => {
@@ -375,6 +411,8 @@ export class CodexRuntime {
       try {
         measurements.beginStep();
         const started = await rpc.request<{ turn: Turn }>('turn/start', { threadId, input, ...(model ? { model } : {}), effort,
+          ...(planModel ? { collaborationMode: { mode: 'plan', settings: { model: planModel,
+            reasoning_effort: effort ?? null, developer_instructions: instructions } } } : {}),
           ...(userText !== undefined && turnContext ? { additionalContext: { gamesparker: { kind: 'untrusted', value: turnContext } } } : {}),
           ...(policy ? { ...workspace, approvalPolicy, approvalsReviewer, sandboxPolicy } : {}),
           serviceTierForTurn: preferences?.serviceTier ?? undefined },
