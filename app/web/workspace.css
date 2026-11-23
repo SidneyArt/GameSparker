@@ -85,6 +85,7 @@
   border-right: 1px solid var(--pane-divider, var(--line));
   z-index: 10;
 }
+:root[data-theme='dark'] .utility-rail { background: #1e1f21; }
 .utility-rail .logo-button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; background: transparent; border-color: transparent; }
 .utility-rail .logo-button:hover { background: var(--action-ghost-hover); }
 .logo-button .brand svg { width: 30px; height: 30px; }
