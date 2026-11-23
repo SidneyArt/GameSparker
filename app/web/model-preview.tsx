@@ -891,7 +891,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
         <button className="plain-icon" disabled={!main} aria-label={uiText("两点测量")} title={uiText("两点测量")} aria-pressed={measuring}
           onClick={() => setMeasuring(active => !active)}><Icon name="ruler" /></button>
         <button type="button" className="plain-icon" disabled={!main} aria-label={uiText("地面网格")} title={grid ? uiText("隐藏地面网格") : uiText("显示地面网格")}
-          aria-pressed={grid} onClick={() => setGrid(visible => !visible)}><Icon name="grid" /></button>
+          aria-pressed={grid} onClick={() => setGrid(visible => !visible)}><Icon name="groundGrid" /></button>
       </div>
       {main && <ModelOrientation scene={main} stopRotation={() => setRotating(false)} resetCamera={() => camera('perspective')} />}
         {settingsOpen && <div ref={settingsPanel} className="model-settings model-viewport-settings" role="region" aria-label={uiText("视图设置")}>
