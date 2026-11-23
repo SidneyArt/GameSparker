@@ -3,6 +3,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, pro
 const { createHash } = require('node:crypto');
 const { mkdtempSync, readFileSync } = require('node:fs');
 const { mkdir, realpath, rmdir, unlink } = require('node:fs/promises');
+const { hostname } = require('node:os');
 const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const { assetDownloadUrl, isAssetDownload, matchesLocalAsset, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset } = require('./local-save.cjs');
@@ -26,7 +27,7 @@ const icon = path.join(__dirname, 'gamesparker.ico');
 const captionHeight = 41;
 // Keep these background colors in sync with the web theme's --chrome.
 const caption = (light, zoom = 1) => ({
-  color: light ? '#f5f5f5' : '#242528', symbolColor: light ? '#242529' : '#d5d8dd', height: Math.round(captionHeight * zoom),
+  color: light ? '#f5f5f5' : '#202124', symbolColor: light ? '#242529' : '#d5d8dd', height: Math.round(captionHeight * zoom),
 });
 
 function configuredWorkspace() {
@@ -111,6 +112,7 @@ async function openWorkspace(workspace) {
     return event.sender === workspaceContents && frame === workspaceContents.mainFrame
       && frame && URL.canParse(frame.url) && new URL(frame.url).origin === workspace.origin;
   }
+  ipcMain.handle('desktop:identity', event => fromWorkspace(event) ? { hostname: hostname(), version: app.getVersion() } : undefined);
   const dragFiles = fileDragCache({ tempRoot: app.getPath('temp'), origin: workspace.origin, fetchAsset });
   const dragIcon = nativeImage.createFromPath(icon).resize({ width: 24 });
   let fileDragActive = false;

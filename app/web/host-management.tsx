@@ -19,6 +19,7 @@ import './host-management.css';
 export interface HostCheck {
   state: 'checking' | 'available' | 'unreachable';
   detail?: string;
+  hostname?: string;
   startedAt?: number;
   finishedAt?: number;
   durationMs?: number;
@@ -28,7 +29,7 @@ export function useHostChecks() {
   const [checks, setChecks] = useState<Record<string, HostCheck>>({});
   const pending = useRef(new Map<string, Promise<HostCheck>>());
   const verified = useCallback((host: ProjectHost) => {
-    setChecks(previous => ({ ...previous, [projectHostId(host)]: { state: 'available' } }));
+    setChecks(previous => ({ ...previous, [projectHostId(host)]: { ...previous[projectHostId(host)], state: 'available' } }));
   }, []);
   const check = useCallback((host: ProjectHost): Promise<HostCheck> => {
     if (host.kind === 'local') return Promise.resolve(desktop?.projectDirectories ? { state: 'available' }
@@ -38,14 +39,14 @@ export function useHostChecks() {
     if (active) return active;
     const startedAt = Date.now();
     const start = performance.now();
-    setChecks(previous => ({ ...previous, [id]: { state: 'checking', startedAt } }));
-    const probe = api('/hosts/check', { ...json('POST', { destination: host.destination }), signal: AbortSignal.timeout(18_000) })
-      .then<HostCheck>(() => ({ state: 'available' })).catch((cause: unknown): HostCheck => ({
+    setChecks(previous => ({ ...previous, [id]: { ...previous[id], state: 'checking', startedAt } }));
+    const probe = api<{ hostname?: string }>('/hosts/check', { ...json('POST', { destination: host.destination }), signal: AbortSignal.timeout(18_000) })
+      .then<HostCheck>(({ hostname }) => ({ state: 'available', hostname })).catch((cause: unknown): HostCheck => ({
       state: 'unreachable', detail: cause instanceof DOMException && cause.name === 'TimeoutError'
         ? '18 秒内未收到主机响应。' : describeError(cause),
     })).then(result => {
       const measured = { ...result, startedAt, finishedAt: Date.now(), durationMs: Math.round(performance.now() - start) };
-      setChecks(previous => ({ ...previous, [id]: measured }));
+      setChecks(previous => ({ ...previous, [id]: { ...measured, hostname: measured.hostname ?? previous[id]?.hostname } }));
       pending.current.delete(id);
       return measured;
     });
@@ -93,7 +94,7 @@ const hostSettingsPages = [
 ] as const;
 
 export function HostManagementDialog({ hosts, checks, check, save, remove, initialPage, initialSection, canManage, theme, onTheme, language, onLanguage,
-  fonts, onFonts, followupMode, onFollowupMode, project, updateProject, onChanged, embedded, backLabel, close }: {
+  fonts, onFonts, followupMode, onFollowupMode, project, updateProject, onChanged, embedded, backLabel, localHostname, close }: {
   hosts: readonly ProjectHostEntry[];
   checks: Readonly<Record<string, HostCheck>>;
   check(host: ProjectHost): Promise<HostCheck>;
@@ -115,6 +116,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
   onChanged(): void;
   embedded: boolean;
   backLabel: string;
+  localHostname?: string;
   close(): void;
 }) {
   const titleId = useId();
@@ -208,7 +210,12 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
           <label className="settings-host-picker"><Icon name={selected.host?.kind === 'local' ? 'monitor' : 'hosts'} />
             <select aria-label={uiText("配置主机")} value={selected.id} disabled={saving}
               onChange={event => go({ hostId: event.target.value, section: page?.section ?? 'overview' })}>
-              {hosts.map(host => <option key={host.id} value={host.id}>{projectHostName(host)}</option>)}</select></label>
+              {hosts.map(host => {
+                const status = checks[host.id];
+                const hostname = host.host?.kind === 'local' ? localHostname : host.hostname || status?.hostname;
+                const label = hostname || (status?.state === 'checking' ? uiText('正在读取主机名…') : uiText('主机名未知'));
+                return <option key={host.id} value={host.id}>{hostname ? label : label + ' · ' + projectHostName(host)}</option>;
+              })}</select></label>
           {hostSettingsPages.map(([tab, icon, label]) =>
             <button key={tab} disabled={saving} aria-current={!section && !editor && page?.section === tab ? 'page' : undefined}
               onClick={() => go({ hostId: selected.id, section: tab })}><Icon name={icon} />{uiText(label)}</button>)}
@@ -241,7 +248,8 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       <h3 className="settings-section-title" id={`${titleId}-display`}>{uiText("显示与语言")}</h3>
       <div className="settings-group">
         <div className="settings-row"><label htmlFor="settings-theme">{uiText("颜色主题")}</label><select id="settings-theme" value={theme} onChange={event => onTheme(event.target.value as ThemePreference)}>
-          <option value="system">{uiText("跟随系统")}</option><option value="light">{uiText("浅色")}</option><option value="dark">{uiText("深色")}</option></select></div>
+          <option value="system">{uiText("跟随系统")}</option><option value="light">{uiText("浅色")}</option><option value="dark">{uiText("深色")}</option>
+          <option value="navy">{uiText("深蓝")}</option></select></div>
         <div className="settings-row"><label htmlFor="settings-language">{uiText("语言")}</label>
           <select id="settings-language" value={language} onChange={event => onLanguage(event.target.value === 'en' ? 'en' : 'zh-CN')}>
             <option value="zh-CN" lang="zh-CN">中文</option><option value="en" lang="en">English</option>

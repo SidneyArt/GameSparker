@@ -65,8 +65,10 @@
   :is(.tool-menu, .composer-menu, .annotation-tip) { box-shadow: 0 8px 24px #00000014; }
   .composer-surface { box-shadow: 0 2px 10px #00000008; }
   .composer-surface:focus-within { border-color: var(--selection-accent); box-shadow: 0 0 0 2px #00000012; }
-  :is(.account-avatar, .channel-buttons, .workspace .badge,
+  :is(.channel-buttons, .workspace .badge,
     .reference-chip, .image-task, .intro-symbol) { background: var(--surface); }
+  .utility-rail .account-avatar { background: var(--action-selected); }
+  .utility-rail .account-avatar:hover:enabled { background: var(--action-hover); }
   :is(.composer-actions, .composer-menu-heading, .utility-rail) { border-color: var(--line); }
   :is(.user-message, .main-alert, .tour) { background: var(--surface); }
 

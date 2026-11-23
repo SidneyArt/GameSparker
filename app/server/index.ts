@@ -330,9 +330,9 @@ app.get('/api/projects/:projectId/location', async (request, reply) => {
 app.post('/api/hosts/check', async (request, reply) => {
   if (config.trial || request.login !== config.owner) throw new AppError(403, '只有管理员可以检测主机。');
   const { destination } = z.strictObject({ destination: z.string().min(1).max(512) }).parse(request.body);
-  await probeHostDirectory({ host: { kind: 'ssh', destination }, directory: '/', svnUrl: null });
+  const { hostname } = await probeHostDirectory({ host: { kind: 'ssh', destination }, directory: '/', svnUrl: null });
   reply.header('Cache-Control', 'private, no-store');
-  return { state: 'available' };
+  return { state: 'available', hostname };
 });
 
 app.put('/api/projects/:projectId/local-directory/sample', async (request, reply) => {

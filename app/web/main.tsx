@@ -22,7 +22,8 @@ import { onAgentNotificationOpen } from './notifications.ts';
 import { TrialEntry } from './trial.tsx';
 import { desktop } from './desktop.ts';
 import { setLanguage, useLanguage, uiText } from './language.ts';
-import type { Theme, ThemePreference } from './desktop.ts';
+import type { DesktopIdentity, Theme, ThemePreference } from './desktop.ts';
+import workspacePackage from '../package.json' with { type: 'json' };
 import { installWheelControls } from './wheel-select.ts';
 import { applyFontPreferences, readFontPreferences } from './font-preferences.ts';
 import './styles.css';
@@ -47,7 +48,7 @@ function App() {
   useEffect(() => { desktop?.setLanguage?.(language); }, [language]);
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => {
     const saved = localStorage.getItem('gamesparker-theme');
-    return saved === 'light' || saved === 'system' ? saved : 'dark';
+    return saved === 'light' || saved === 'navy' || saved === 'system' ? saved : 'dark';
   });
   const [systemTheme, setSystemTheme] = useState<Theme>(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   const [followupMode, setFollowupMode] = useState<AgentFollowupMode>(() =>
@@ -55,7 +56,8 @@ function App() {
   const [fonts, setFonts] = useState(readFontPreferences);
   useLayoutEffect(() => applyFontPreferences(fonts), [fonts]);
   useEffect(() => { localStorage.setItem('gamesparker-agent-followup', followupMode); }, [followupMode]);
-  const theme = themePreference === 'system' ? systemTheme : themePreference;
+  const palette = themePreference === 'system' ? systemTheme : themePreference;
+  const theme = palette === 'navy' ? 'dark' : palette;
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [projectId, setProjectId] = useState(localStorage.getItem('gamesparker-project') ?? '');
   const [homeVisible, setHomeVisible] = useState(false);
@@ -98,10 +100,22 @@ function App() {
   const executionHost = bootstrap?.executionHost;
   const hosts = useMemo(() => projectHostEntries(projects ?? [], hostRegistrations, location.host, executionHost), [projects, hostRegistrations, executionHost]);
   const { checks, check: checkHost, verified: hostVerified } = useHostChecks();
+  const [desktopIdentity, setDesktopIdentity] = useState<DesktopIdentity>();
+  useEffect(() => {
+    desktop?.identity?.().then(setDesktopIdentity).catch(() => {});
+  }, []);
   const preparingSample = Boolean(desktop?.projectDirectories?.localSample && project && project.id === sampleId && sample?.state !== 'ready');
   const connection = useProjectConnection(preparingSample ? undefined : project);
   const currentHostId = findProjectHost(hosts, projectHostId(project?.location?.host))?.id;
+  useEffect(() => {
+    if (!bootstrap?.canCreate || bootstrap.trial) return;
+    for (const { id, host, hostname } of hosts) {
+      if (!(hostManagerPage || id === currentHostId)) continue;
+      if (host?.kind === 'ssh' && !hostname && !checks[id]?.finishedAt && checks[id]?.state !== 'checking') void checkHost(host);
+    }
+  }, [currentHostId, hostManagerPage, bootstrap, hosts, checks, checkHost]);
   const hostChecks = project && currentHostId && checks[currentHostId]?.state !== 'checking' ? { ...checks, [currentHostId]: {
+    ...checks[currentHostId],
     state: connection.state === 'connecting' ? 'checking' as const : connection.state === 'reconnecting' ? 'unreachable' as const : 'available' as const,
     detail: connection.detail,
   } } : checks;
@@ -122,9 +136,9 @@ function App() {
   }, [hosts, projects]);
 
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.theme = palette;
     document.documentElement.toggleAttribute('data-desktop', Boolean(desktop));
-  }, [theme]);
+  }, [palette]);
   useLayoutEffect(() => {
     if (waitingForBootstrap || !startup?.isConnected) return;
     const dismiss = () => {
@@ -148,7 +162,7 @@ function App() {
   }, []);
   useLayoutEffect(() => {
     localStorage.setItem('gamesparker-theme', themePreference);
-    desktop?.setTheme(themePreference);
+    desktop?.setTheme(themePreference === 'navy' ? 'dark' : themePreference);
   }, [themePreference]);
 
   const [bootstrapAttempt, retryBootstrap] = useState(0);
@@ -280,7 +294,7 @@ function App() {
     hostId: currentHostId ?? 'service', section: 'overview' } });
   const settingsInWorkspace = Boolean(project && bootstrap.setup.status !== 'pending');
   const hostManager = hostManagerPage && <HostManagementDialog key={hostManagerPage.revision}
-    embedded={settingsInWorkspace} backLabel={uiText(settingsInWorkspace && homeVisible ? '返回主页' : '返回工作区')}
+    embedded={settingsInWorkspace} backLabel={uiText(settingsInWorkspace && homeVisible ? '返回主页' : '返回工作区')} localHostname={desktopIdentity?.hostname}
     hosts={hosts} canManage={Boolean(manageHosts)} language={language} onLanguage={setLanguage}
     fonts={fonts} onFonts={setFonts}
     followupMode={followupMode} onFollowupMode={setFollowupMode}
@@ -312,6 +326,7 @@ function App() {
       canCreate={bootstrap.canCreate} connection={connection} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
       theme={theme} themePreference={themePreference} onTheme={setThemePreference}
       showHome={() => { setHostManagerPage(undefined); setHomeVisible(true); }} settingsPanel={hostManager}
+      localHostname={desktopIdentity?.hostname} clientVersion={desktopIdentity?.version ?? workspacePackage.version}
       home={homeVisible ? <HomeScreen create={bootstrap.canCreate ? () => create() : undefined} /> : undefined} /> :
       <main className="splash"><Brand name /><p>{uiText("暂无可打开的项目。")}</p><div className="row">
         {bootstrap.canCreate && <button className="primary" onClick={() => create()}>{uiText("新建工程")}</button>}

@@ -27,7 +27,7 @@ import { VersionFoldersDialog } from './version-folders.tsx';
 import { localProjectLibrary } from './local-project-library.ts';
 import { VersionManagement } from './version-management.tsx';
 import { ProjectPicker, ProjectPickerPopover, ProjectRail, projectHostForCreation } from './project-picker.tsx';
-import { findProjectHost } from './project-hosts.ts';
+import { findProjectHost, projectHostId } from './project-hosts.ts';
 import type { ProjectHostEntry, ProjectListPreferences } from './project-hosts.ts';
 import type { HostCheck } from './host-management.tsx';
 import { Brand } from './brand.tsx';
@@ -55,6 +55,8 @@ interface Props {
   projects: Project[];
   hosts: ProjectHostEntry[];
   hostChecks?: Readonly<Record<string, HostCheck>>;
+  localHostname?: string;
+  clientVersion: string;
   projectPreferences: ProjectListPreferences;
   onProjectPreferences(preferences: ProjectListPreferences): void;
   runner: Runner;
@@ -87,7 +89,12 @@ const empty: Gallery = { assets: [], tags: [], folders: [], quota: { limit: 1, u
 const tagStatus = { queued: '等待匹配标签', running: '正在识别图片', matched: '已匹配项目标签', empty: '没有匹配的标签', failed: '标签匹配失败', superseded: '已保留手动标签' };
 const spritePrompt = '用引用素材制作一张 128 × 128 的透明 PNG 道具图标，保留像素边缘，检查实际尺寸和透明区域。';
 const versionLabel = (item: Version) => `V${item.ordinal}`;
-const themeOptions = [['light', 'sun', '浅色主题'], ['dark', 'moon', '深色主题'], ['system', 'monitor', '跟随系统']] as const;
+const themeOptions = [
+  ['light', 'sun', '浅色主题'],
+  ['dark', 'moon', '深色主题'],
+  ['navy', 'moon', '深蓝主题'],
+  ['system', 'monitor', '跟随系统'],
+] as const;
 const loadWidth = (panel: string) => {
   try { return Number((desktop ? sessionStorage : localStorage).getItem('gamesparker-ui-width:' + panel)) || 0; } catch { return 0; }
 };
@@ -144,7 +151,7 @@ function AssetPreviewSteps({ assets, index, disabled, open }: {
 
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
   configureProject, changeProjectIcon, deleteProject, manageHosts, help, settings, openPlugins, appSettings, canCreate, connection, trial, capabilitiesRevision, followupMode,
-  theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled, home, settingsPanel, showHome }: Props) {
+  theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled, home, settingsPanel, showHome, localHostname, clientVersion }: Props) {
   const screen = settingsPanel ? 'settings' : home ? 'home' : undefined;
   const versioned = projectUsesVersions(project);
   const online = connection.state === 'connected';
@@ -341,6 +348,9 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const prefix = `/projects/${project.id}`;
   const readOnly = !online || Boolean(trial && trial.state !== 'active');
   const agentRuntime = useAgentRuntime(project, readOnly, Boolean(trial), capabilitiesRevision + connection.revision);
+  const executionHost = findProjectHost(hosts, project.location?.host.kind === 'ssh' && !trial ? projectHostId(project.location.host) : 'service');
+  const executionHostname = agentRuntime.onDesktop ? localHostname
+    : executionHost?.hostname || (executionHost && hostChecks?.[executionHost.id]?.hostname);
   const asset = gallery.assets.find(item => item.id === picked?.assetId);
   const pinnedFile = picked && markdownDrafts.current.has(picked.versionId);
   const selection = !versioned && !pinnedFile && asset && picked?.versionId !== asset.latest.id
@@ -1329,13 +1339,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             </button>)}
           </div>}
         </ToolPopover>
-        {openPlugins && <button className="plain-icon" type="button" aria-label={uiText('插件管理')} title={uiText('插件管理')}
-          onClick={openPlugins}><Icon name="plug" /></button>}
-        <button className="plain-icon" aria-label={uiText("应用设置")} title={uiText("应用设置")} onClick={appSettings}><Icon name="settings" /></button>
-        {manageHosts && <button className="plain-icon" aria-label={uiText("主机管理")} title={uiText("主机管理")} onClick={manageHosts}><Icon name="hosts" /></button>}
-        <button className="account-avatar" aria-label={uiText("当前工程")} title={uiText("当前工程")} aria-haspopup="dialog"
-          onClick={() => newDialog('projects')}>{trial ? uiText("访") : uiText("我")}</button>
+        {manageHosts && <button className="plain-icon" type="button" aria-label={uiText("主机配置")} title={uiText("主机配置")} onClick={manageHosts}><Icon name="hosts" /></button>}
+        <button className="plain-icon" type="button" aria-label={uiText("应用设置")} title={uiText("应用设置")} onClick={appSettings}><Icon name="settings" /></button>
       </div>
+      <button className="account-avatar" type="button" aria-label={uiText("当前工程")} title={uiText("当前工程")} aria-haspopup="dialog"
+        onClick={() => newDialog('projects')}>{trial ? uiText("访") : uiText("我")}</button>
     </aside>
     {home}
     {settingsPanel}
@@ -1355,7 +1363,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         {agent.loading ? <span role="status">{uiText("正在读取会话…")}</span> : <><p role="alert" className="error">{uiText(agent.error)}</p>
           <button type="button" onClick={() => void agent.refresh()}>{uiText("重试")}</button></>}
       </div>}
-      {agent.tabs.map(session => <AgentPanel key={session.id} sessionId={session.id} runtime={agentRuntime}
+      {agent.tabs.map(session => <AgentPanel key={session.id} sessionId={session.id} runtime={agentRuntime} hostname={executionHostname}
         conversation={agent.conversations.find(item => item.id === session.conversationId)}
         notificationRun={notificationRun?.conversationId === session.conversationId ? notificationRun : undefined}
         createConversation={selection => agent.create(selection, session.id)}
@@ -1460,7 +1468,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       {directoryVisible && <PanelResize side="directory" size={directorySize} min={directoryMinimum} max={maxDirectory}
         commit={width => { setDirectoryWidth(width); storeWidth('directory', width); }} collapse={collapseDirectory} />}
     </aside>
-    <main className="workspace-main" aria-label={uiText("资产")} onDragOver={event => {
+    <main className="workspace-main" aria-label={uiText("资产库")} onDragOver={event => {
       if (!event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
       if (hasAssetDrag(event.dataTransfer)) event.dataTransfer.dropEffect = 'none';
@@ -1706,10 +1714,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     </section>
     {connection.state === 'reconnecting' && <div className="host-reconnecting" role="status"><i aria-hidden="true" />{uiText("正在重新连接")}</div>}
     <footer className="statusbar">{trial ? <TrialFooter trial={trial} projectId={project.id} /> : <>
-      <span title={uiText("项目服务 {0}", location.origin)}>{uiText("私有工作区")}</span>
-      {project.role === 'owner' && <span className="truncate" title={project.location?.directory}>
-        {project.location?.host.kind === 'ssh' ? `SSH · ${project.location.host.destination}` : project.location ? uiText("本机目录") : findProjectHost(hosts, 'service')?.name}
-      </span>}
+      <span className="app-version" title={uiText("当前版本")}>v{clientVersion}</span>
       <span className="edge">{ready && `${fileSize(gallery.quota.used)} / ${fileSize(gallery.quota.limit)}`}</span>
       <button onClick={help}>{uiText("首次设置与帮助")}</button>
     </>}</footer>
