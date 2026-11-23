@@ -5,16 +5,18 @@
 .browser-visual-notes { padding: 4px 10px; border-bottom: 1px solid var(--line); }
 .browser-visual-notes summary { width: fit-content; font-size: 12px; color: var(--muted); cursor: pointer; }
 .html-browser-toolbar {
-  display: flex; align-items: center; flex: none; gap: 6px; height: var(--workspace-toolbar-height); padding-inline: 8px;
+  display: flex; align-items: center; flex: none; gap: var(--control-gap); height: var(--workspace-toolbar-height); padding-inline: 6px;
   border-bottom: var(--workspace-toolbar-divider-width) solid var(--line); color: var(--muted); background: var(--panel);
 }
 .browser-navigation, .html-browser-tools { display: flex; align-items: center; flex: none; gap: 2px; }
 .browser-back .icon { transform: rotate(180deg); }
-.workspace .html-browser-toolbar :is(.plain-icon, .tool-trigger) { width: 28px; min-width: 28px; height: 30px; min-height: 30px; }
-.workspace .html-browser-toolbar .tool-trigger:has(> .chevron) { width: 36px; min-width: 36px; }
+.workspace .html-browser-toolbar :is(.plain-icon, .tool-trigger) {
+  width: var(--toolbar-icon-size); min-width: var(--toolbar-icon-size); height: var(--toolbar-icon-size); min-height: var(--toolbar-icon-size);
+}
+.workspace .html-browser-toolbar .tool-trigger:has(> .chevron) { width: auto; min-width: calc(var(--toolbar-icon-size) + 6px); }
 .html-browser-toolbar .tool-trigger > .chevron { width: 10px; height: 10px; flex: none; color: var(--muted); }
 .browser-address {
-  display: flex; align-items: center; flex: 1; gap: 6px; min-width: 0; height: 31px;
+  display: flex; align-items: center; flex: 1; gap: 6px; min-width: 0; height: var(--control-height);
   padding-inline-start: 8px; border: 1px solid var(--field-border); border-radius: 6px; background: var(--field-fill);
 }
 .browser-address:focus-within { border-color: var(--blue); }
@@ -22,7 +24,7 @@
 .workspace .browser-address input {
   flex: 1; min-width: 0; min-height: 0; padding: 0; color: var(--text); background: transparent; border: 0; border-radius: 0; outline: none;
 }
-.workspace .browser-address button { height: 27px; min-height: 27px; margin-inline-end: 2px; }
+.workspace .browser-address button { height: calc(var(--control-height) - 4px); min-height: calc(var(--control-height) - 4px); margin-inline-end: 2px; }
 .html-browser-tools .tool-menu { width: min(232px, calc(100vw - 16px)); }
 .html-browser-tools .tool-menu small { margin-inline-start: auto; flex: none; }
 .browser-lan-preview { display: grid; gap: 5px; padding: 2px; }

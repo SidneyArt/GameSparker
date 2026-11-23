@@ -151,7 +151,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 4px;
+  padding: 3px;
   border: 1px solid var(--wb-line);
   border-radius: 9px;
   background: var(--panel);
@@ -162,9 +162,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 30px;
-  min-height: 30px;
-  padding: 4px;
+  min-width: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
+  padding: 3px;
   border: 0;
   border-radius: 5px;
   background: transparent;
@@ -172,7 +172,7 @@
 }
 .wb-tools button:hover, .wb-menu button:hover { color: var(--text); }
 .wb-tools button[aria-pressed=true] { background: var(--active); color: var(--blue); }
-.wb-tools i { width: 1px; height: 18px; margin: 0 3px; background: var(--line); }
+.wb-tools i { width: 1px; height: 16px; margin: 0 2px; background: var(--line); }
 .workspace .wb-stroke-controls .tool-trigger { padding: 0; color: var(--muted); }
 .workspace .wb-stroke-controls .tool-trigger:is(:hover, [aria-expanded='true']) { background: var(--active); color: var(--text); }
 .wb-stroke-controls .tool-menu { background: var(--panel); border-color: var(--wb-line); color: var(--text); box-shadow: var(--wb-shadow); }
@@ -216,7 +216,7 @@
   pointer-events: none;
 }
 .wb-side-tools .wb-tools { flex-direction: column; pointer-events: auto; }
-.wb-side-tools button { width: 37px; font-variant-numeric: tabular-nums; }
+.wb-side-tools button { width: max(32px, var(--toolbar-icon-size)); font-variant-numeric: tabular-nums; }
 .wb-zoom button.wb-zoom-reset { flex-direction: column; gap: 2px; font-size: 11px; line-height: 1.2; }
 .wb-zoom button:last-child { border-top: 1px solid var(--line); border-radius: 0 0 4px 4px; }
 .wb-selection-tools { position: absolute; transform: translate(-50%, -100%); }

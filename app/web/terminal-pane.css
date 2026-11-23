@@ -8,11 +8,11 @@
   background: var(--base);
 }
 .terminal-pane > header {
-  min-height: 36px;
+  min-height: var(--workspace-toolbar-height);
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-inline: 12px;
+  gap: 6px;
+  padding-inline: 8px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
   color: var(--muted);

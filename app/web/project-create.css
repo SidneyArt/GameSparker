@@ -1,9 +1,9 @@
 .agent-settings-dialog.project-create-dialog { width: min(500px, calc(100% - 24px)); }
-.project-create-content { display: grid; gap: 12px; padding: 18px; }
+.project-create-content { display: grid; gap: 8px; padding: 12px; }
 .project-create-content fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .project-create-content fieldset > small { display: block; padding-bottom: 5px; }
 .project-settings-dialog h2 { display: flex; align-items: center; gap: 8px; }
-.project-settings-location { display: grid; gap: 6px; margin: 8px 0; padding: 9px 11px; background: var(--surface); border: 1px solid var(--line); border-radius: 7px; }
+.project-settings-location { display: grid; gap: 5px; margin: 6px 0; padding: 6px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 7px; }
 .project-settings-location > div { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 8px; }
 .project-settings-location dt { color: var(--muted); }
 .project-settings-location dd { margin: 0; overflow-wrap: anywhere; }

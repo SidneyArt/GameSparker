@@ -30,10 +30,10 @@
 .visual-pane-layer > .wb-picker[open] {
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
-  gap: 10px;
+  gap: 8px;
   width: min(380px, calc(100% - 24px));
   max-height: min(480px, calc(100% - 24px));
-  padding: 14px;
+  padding: 10px;
   overflow: hidden;
   border: 1px solid var(--field-border);
   border-radius: 10px;
@@ -42,7 +42,7 @@
 }
 .wb-picker header, .wb-picker footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .wb-picker-list { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
-.wb-picker-list > button { display: flex; align-items: center; text-align: left; gap: 8px; padding: 6px 8px; width: 100%; background: transparent; border: 0; }
+.wb-picker-list > button { display: flex; align-items: center; text-align: left; gap: 6px; padding: 4px 6px; width: 100%; background: transparent; border: 0; }
 .wb-picker-list > button:hover { background: var(--active); }
 .wb-picker-list > button span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wb-picker-list > button small { display: block; color: var(--muted); font-size: 11px; }
