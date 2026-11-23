@@ -162,8 +162,8 @@
 .workspace .tab-close:is(:hover, :focus-visible) > .icon,
 .workspace .reference-chip > button:last-child:is(:hover, :focus-visible) > .icon,
 .workspace .directory-shortcut-remove:is(:hover, :focus-visible) > .icon { color: var(--text); stroke-width: 2.35; }
-.workspace-tab > button:first-child { max-width: 150px; }
-.workspace-tab .tab-close { min-width: 21px; width: 21px; padding: 2px; height: 24px; justify-content: center; }
+.workspace-tab > button:first-child { max-width: 150px; height: 28px; min-height: 28px; }
+.workspace-tab .tab-close { min-width: 21px; width: 21px; padding: 2px; height: 24px; min-height: 24px; justify-content: center; }
 .workspace-tab .tab-close .icon { width: 11px; height: 11px; }
 .search-box {
   display: flex;
