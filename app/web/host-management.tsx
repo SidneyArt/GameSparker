@@ -170,7 +170,6 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
     : section === 'agent' ? uiText('Agent 会话')
     : pageTitle ? uiText(pageTitle) : selected ? projectHostName(selected) : uiText('主机概览');
   const modelPage = !section && !editor && page && page.section !== 'overview';
-  const widePage = !editor && (section === 'hosts' || section === 'plugins' || Boolean(modelPage));
   return <dialog ref={dialog} className="agent-settings-dialog host-management-dialog settings-screen" aria-labelledby={titleId}
     onCancel={event => {
       event.preventDefault();
@@ -206,7 +205,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       </nav>
     </aside>
     <section className="settings-scroll" key={editor ? 'editor' : section ?? page?.section}>
-      <div className="settings-content" data-wide={widePage || undefined}>
+      <div className="settings-content">
       <header className="settings-page-heading">
         <h2 id={titleId}>{title}</h2>
         {modelPage && <div className="host-settings-runtime"><Icon name={localAgent ? 'monitor' : 'hosts'} /><span>{uiText("执行主机")}</span>

@@ -1,5 +1,4 @@
 .host-manager-content { display: grid; gap: 8px; }
-form.host-manager-content { max-width: 640px; }
 .host-manager-content :is(h3, p) { margin: 0; }
 .host-manager-content .field { margin: 0; }
 .host-management-dialog .icon { width: 15px; height: 15px; flex: none; }
@@ -81,8 +80,7 @@ form.host-manager-content { max-width: 640px; }
 .host-model-status i[data-state="unavailable"] { color: #c26f62; }
 .host-management-dialog .host-model-chevron { width: 13px; height: 13px; color: var(--muted); transform: rotate(-90deg); }
 .host-model-summary[aria-expanded="true"] .host-model-chevron { transform: none; }
-.host-model-editor { padding: 10px 12px 12px 73px; border-top: 1px solid var(--line); }
-.host-model-editor > :is(.connection-form, .settings-acp) { max-width: 720px; }
+.host-model-editor { padding: 10px 14px 12px; border-top: 1px solid var(--line); }
 .host-model-error { display: grid; gap: 8px; justify-items: start; }
 .host-provider-switch { width: 34px; height: 18px; min-height: 0; padding: 2px; flex: none; border: 1px solid var(--field-border); border-radius: 10px; background: var(--surface); }
 .host-model-heading .host-provider-switch { margin-inline: 7px 12px; }
@@ -128,9 +126,8 @@ form.host-manager-content { max-width: 640px; }
 .settings-host-picker { display: flex; align-items: center; gap: 6px; padding: 2px 7px; margin-bottom: 3px; }
 .settings-host-picker .icon { color: var(--muted); }
 .settings-host-picker select { flex: 1; width: 0; }
-.settings-scroll { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.settings-content { max-width: 748px; margin-inline: auto; padding: 22px clamp(12px, 2.5vw, 24px) 28px; }
-.settings-content[data-wide='true'] { max-width: 984px; }
+.settings-scroll { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-inline: clamp(12px, 2.5vw, 24px); }
+.settings-content { container: settings-content / inline-size; max-width: 688px; margin-inline: auto; padding-block: 22px 28px; }
 .settings-page-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 16px; }
 .settings-page-heading h2 { font-size: 30px; font-weight: 500; line-height: 1.25; overflow-wrap: anywhere; }
 .host-settings-runtime { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted); font-size: var(--settings-font-small); }
@@ -174,10 +171,19 @@ form.host-manager-content { max-width: 640px; }
 .host-skill-detail small, .host-skill-detail p { color: var(--muted); }
 .host-skill-detail p { font-size: var(--settings-font-small); margin: 2px 0 0; overflow-wrap: anywhere; }
 .host-skill-row .host-skill-actions { justify-content: flex-end; flex: 0 1 auto; }
-@media (max-width: 760px) {
+@container settings-content (max-width: 520px) {
   .host-model-heading .host-model-summary { grid-template-columns: 13px 26px minmax(0, 1fr); row-gap: 1px; }
   .host-model-summary > :is(.host-model-chevron, .host-model-mark) { grid-row: span 2; }
   .host-model-status { grid-column: 3; justify-content: flex-start; }
+  .host-manager-columns { display: none; }
+  .host-manager-row { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; padding-inline: 8px; }
+  .host-manager-status { padding-inline-start: 29px; }
+  .host-manager-count { justify-self: end; }
+  .host-row-actions { grid-row: 1; grid-column: 2; }
+  .host-model-heading .host-model-summary { padding-inline: 6px; column-gap: 5px; }
+  .host-model-heading .host-provider-switch { margin-inline: 4px; }
+  .host-model-editor { padding-inline: 8px; }
+  .settings-content .agent-setting-columns { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
   .settings-screen[open] { --settings-sidebar-width: 124px; --settings-font-size: 14px; --settings-font-small: 13px; }
@@ -188,13 +194,4 @@ form.host-manager-content { max-width: 640px; }
   .settings-page-heading { margin-bottom: 12px; }
   .settings-page-heading h2 { font-size: 26px; }
   .settings-row { gap: 8px; padding-inline: 9px; }
-  .host-manager-columns { display: none; }
-  .host-manager-row { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; padding-inline: 4px; }
-  .host-manager-status { padding-inline-start: 29px; }
-  .host-manager-count { justify-self: end; }
-  .host-row-actions { grid-row: 1; grid-column: 2; }
-  .host-model-heading .host-model-summary { padding-inline: 4px; column-gap: 5px; }
-  .host-model-heading .host-provider-switch { margin-inline: 4px; }
-  .host-model-editor { padding: 10px 6px 14px; }
-  .settings-content .agent-setting-columns { grid-template-columns: 1fr; }
 }

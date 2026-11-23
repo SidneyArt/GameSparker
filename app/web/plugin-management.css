@@ -1,5 +1,5 @@
 .plugin-catalog {
-  display: grid; align-content: start; gap: 12px; max-width: 980px; container-type: inline-size;
+  display: grid; align-content: start; gap: 12px;
 }
 .plugin-toolbar {
   display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 10px;
@@ -15,14 +15,13 @@
 .plugin-search > .icon { position: absolute; inset-inline-start: 10px; top: 50%; translate: 0 -50%; pointer-events: none; color: var(--muted); }
 .settings-screen .plugin-search input { width: 100%; min-height: var(--control-height); padding-inline-start: 30px; }
 .plugin-search input::placeholder { color: var(--muted); }
-.plugin-browser { display: grid; align-items: start; grid-template-columns: 132px minmax(0, 1fr); gap: 12px; }
-.plugin-categories { display: grid; gap: 2px; padding-inline-end: 8px; border-inline-end: 1px solid var(--line); }
-.plugin-category-heading { padding: 4px 9px 5px; color: var(--muted); font-size: var(--settings-font-small); }
+.plugin-browser { display: grid; gap: 8px; }
+.plugin-categories { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
 .plugin-categories button { text-align: start; }
-.plugin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 8px; }
+.plugin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 8px; }
 .plugin-card {
   display: grid; grid-template-rows: auto 1fr auto; align-content: start; gap: 6px;
-  max-width: 430px; min-width: 0; padding: 9px 10px 8px;
+  min-width: 0; padding: 9px 10px 8px;
   border: 1px solid var(--line); border-radius: 9px;
   background: color-mix(in srgb, var(--surface) 52%, var(--panel)); text-align: start;
   transition: border-color 140ms ease, background-color 140ms ease;
@@ -52,7 +51,7 @@
 .plugin-project-status[data-enabled='true']::before, .plugin-host-status > span[data-ready='true'] { background: var(--green); }
 .plugin-empty { display: grid; justify-items: start; gap: 8px; padding: 10px 0; }
 
-.plugin-detail { display: grid; align-content: start; gap: 10px; max-width: 700px; }
+.plugin-detail { display: grid; align-content: start; gap: 10px; }
 .plugin-back {
   display: inline-flex; align-items: center; justify-self: start; gap: 6px;
   padding-inline: 6px; background: transparent; color: var(--muted);
@@ -87,9 +86,4 @@
 .plugin-settings-group .error { font-size: var(--settings-font-small); overflow-wrap: anywhere; }
 .plugin-settings-group > .error { padding: 0 13px 10px; }
 
-@container (max-width: 575px) {
-  .plugin-browser { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .plugin-categories { display: flex; flex-wrap: wrap; align-items: center; padding: 0; border: 0; }
-  .plugin-category-heading { display: none; }
-}
 @media (prefers-reduced-motion: reduce) { .plugin-card { transition: none; } }
