@@ -392,7 +392,7 @@
   display: flex; align-items: center; gap: 6px; position: sticky; top: 0; z-index: 1; margin-block: 5px 8px;
   background: var(--base); color: var(--muted); border: 1px solid var(--line); border-radius: 7px; padding: 2px 6px;
 }
-.workspace .agent-history-search input { width: 100%; border: 0; background: transparent; padding: 4px; }
+.workspace .agent-history-search input { width: 100%; border: 0; outline: none; background: transparent; padding: 4px; }
 .agent-metrics {
   display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: center; min-width: 0;
   gap: 2px 5px; color: var(--muted); font-variant-numeric: tabular-nums;

@@ -23,9 +23,10 @@
 .host-manager-status { display: flex; align-items: center; gap: 6px; }
 .host-check-latency { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .host-manager-status i { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--muted); }
-.host-manager-status i[data-state="available"] { background: var(--green); }
-.host-manager-status i[data-state="unreachable"] { background: #bc6658; }
-.host-manager-status i[data-state="checking"] { background: var(--blue); }
+.host-manager-status[data-state="available"] { color: var(--green); }
+.host-manager-status[data-state="available"] i { background: currentColor; }
+.host-manager-status[data-state="unreachable"] i { background: #bc6658; }
+.host-manager-status[data-state="checking"] i { background: var(--blue); }
 .host-row-actions, .host-manager-actions { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
 .host-row-actions button { display: grid; place-items: center; width: var(--toolbar-icon-size); min-height: var(--toolbar-icon-size); padding: 0; color: var(--muted); }
 .host-manager-actions { flex-wrap: wrap; }
@@ -84,7 +85,7 @@
 .host-provider-switch { width: 34px; height: 18px; min-height: 0; padding: 2px; flex: none; border-radius: 10px; background: var(--action-secondary); }
 .host-model-heading .host-provider-switch { margin-inline: 7px 12px; }
 .host-provider-switch span { display: block; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
-.host-provider-switch[aria-checked="true"] { background: var(--selection-accent); }
+.host-provider-switch[aria-checked="true"] { background: var(--switch-on); }
 .host-provider-switch[aria-checked="true"] span { margin-left: auto; background: var(--base); }
 .agent-settings-dialog.settings-screen {
   position: fixed; inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none;
@@ -105,7 +106,7 @@
 .settings-screen small { font-size: var(--settings-font-small); }
 .settings-bar {
   grid-column: 1 / -1; display: grid; grid-template-columns: var(--settings-sidebar-width) minmax(0, 1fr); align-items: center;
-  background: var(--chrome);
+  background: var(--topbar-fill);
   box-shadow: inset 0 -1px var(--pane-divider, transparent);
 }
 .settings-back {

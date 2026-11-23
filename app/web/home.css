@@ -5,7 +5,7 @@
 .home-bar {
   display: flex; align-items: center;
   min-height: 46px; padding: 5px 16px; border-bottom: 1px solid var(--line);
-  background: var(--chrome);
+  background: var(--topbar-fill);
 }
 .home-bar-title { font-size: calc(var(--content-font-size) + 1px); font-weight: 550; }
 :root[data-desktop] .home-bar { app-region: drag; }

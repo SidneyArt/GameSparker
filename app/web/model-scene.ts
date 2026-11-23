@@ -26,7 +26,7 @@ export type ModelNavigation = { pan: number; rotate: number; zoom: number; panBu
 export const defaultModelNavigation: ModelNavigation = { pan: 1, rotate: 1, zoom: 1, panButton: 'right', rightButton: true, doubleClick: true };
 export const defaultModelFov = 42;
 const orbitTransitionSeconds = .32;
-export const modelBackgrounds: Record<Theme, string> = { light: '#e6e9ee', dark: '#313641' };
+export const modelBackgrounds: Record<Theme, string> = { light: '#e8e8e8', dark: '#353535' };
 export type ModelMesh = THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>;
 export type MaterialSlot = 'map' | 'normalMap' | 'roughnessMap' | 'metalnessMap' | 'emissiveMap' | 'alphaMap' | 'aoMap'
   | 'clearcoatMap' | 'clearcoatRoughnessMap' | 'clearcoatNormalMap' | 'transmissionMap' | 'thicknessMap' | 'sheenColorMap'
@@ -252,7 +252,7 @@ export class ModelScene {
     this.bounds = box;
     this.center = box.getCenter(new THREE.Vector3());
     this.size = Math.max(box.getSize(new THREE.Vector3()).length(), .001);
-    this.grid = new THREE.GridHelper(this.size * 2, 16, 0x7788a3, 0x536074);
+    this.grid = new THREE.GridHelper(this.size * 2, 16);
     this.grid.position.set(this.center.x, box.min.y, this.center.z);
     this.shadowFloor = new THREE.Mesh(new THREE.PlaneGeometry(this.size * 4, this.size * 4), new THREE.ShadowMaterial({ opacity: .16 }));
     this.shadowFloor.rotation.x = -Math.PI / 2;
@@ -639,8 +639,8 @@ export class ModelScene {
     this.solidBackground.set(this.backdrop === 'theme' ? modelBackgrounds[this.theme] : this.backdrop);
     const { r, g, b } = this.solidBackground;
     const light = r * .2126 + g * .7152 + b * .0722 > .4;
-    const line = new THREE.Color(light ? 0xbfc7d2 : 0x536074);
-    const axes = new THREE.Color(light ? 0x949fb0 : 0x7788a3);
+    const line = new THREE.Color(light ? 0xc1c1c1 : 0x5c5c5c);
+    const axes = new THREE.Color(light ? 0x9c9c9c : 0x838383);
     const colors = this.grid.geometry.getAttribute('color');
     const axisStart = (colors.count - 4) / 2;
     for (let index = 0; index < colors.count; index++) {
