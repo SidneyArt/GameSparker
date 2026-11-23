@@ -10,10 +10,11 @@ import { AppError } from './config.ts';
 import { listModels } from './model.ts';
 import { checkEmbedding } from './semantic-search.ts';
 
-type AgentRuntimeSettings = Pick<AgentWorker, 'codexBinding' | 'startCodexLogin' | 'cancelCodexLogin' | 'codexWeeklyQuota' | 'probeAcp'>;
+type AgentRuntimeSettings = Pick<AgentWorker, 'codexBinding' | 'startCodexLogin' | 'cancelCodexLogin' | 'codexWeeklyQuota' | 'probeAcp' | 'hostSkills'>;
 
 export async function hostModelSettings(settings: AgentSettings, runtime: AgentRuntimeSettings, verb: string, path: string, body?: unknown) {
   if (path === '/media-jobs' || path.startsWith('/media-jobs/')) return mediaJobs(settings, verb, path, body);
+  if (path === '/skills') return runtime.hostSkills(verb, body);
   if (verb === 'GET' || verb === 'POST' && path.endsWith('/models')) await settings.load();
   if (path === '/blender' && (verb === 'GET' || verb === 'PUT')) {
     if (verb === 'PUT') {

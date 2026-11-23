@@ -16,10 +16,13 @@ import type { AgentApprovalIntent, Reference, ReferenceSnapshot, ToolEvent, Work
 import type { BrowserCommand, BrowserDocument, BrowserToolImage } from '../shared/browser-control.ts';
 import { imageMimes, maxHtmlBytes, mediaKind } from '../shared/media.ts';
 
+export type SteerTurn = (id: string, prompt: string) => Promise<void>;
+
 export interface TurnSink {
   text(delta: string): void;
   tool(event: ToolEvent): void;
   approve?(intent: AgentApprovalIntent): Promise<boolean>;
+  setSteering?(steer?: SteerTurn): void;
 }
 
 interface ToolResult {

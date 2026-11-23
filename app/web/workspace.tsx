@@ -1,7 +1,7 @@
 import { getLanguage, uiText } from './language.ts';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { AgentNotificationTarget, Asset, Comment, Gallery, LibraryEntryChange, MarkdownExcerpt, MarkdownQuote, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
+import type { AgentFollowupMode, AgentNotificationTarget, Asset, Comment, Gallery, LibraryEntryChange, MarkdownExcerpt, MarkdownQuote, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename, maxAgentReferences, projectUsesVersions } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, matchesSemanticKind, mediaAccept, mediaKind, mimeNames, semanticAssetMetadata } from '../shared/media.ts';
 import { whiteboardMime } from '../shared/whiteboard.ts';
@@ -69,6 +69,7 @@ interface Props {
   openPlugins?: () => void;
   appSettings(): void;
   capabilitiesRevision: number;
+  followupMode: AgentFollowupMode;
   theme: Theme;
   themePreference: ThemePreference;
   onTheme(preference: ThemePreference): void;
@@ -135,7 +136,7 @@ function AssetPreviewSteps({ assets, index, disabled, open }: {
 }
 
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
-  configureProject, changeProjectIcon, deleteProject, manageHosts, help, settings, openPlugins, appSettings, canCreate, connection, trial, capabilitiesRevision,
+  configureProject, changeProjectIcon, deleteProject, manageHosts, help, settings, openPlugins, appSettings, canCreate, connection, trial, capabilitiesRevision, followupMode,
   theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled }: Props) {
   const versioned = projectUsesVersions(project);
   const online = connection.state === 'connected';
@@ -1325,7 +1326,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         remember={item => agent.remember(item, session.id)}
         onFork={item => { agent.remember(item); agent.openTab(item.id); }}
         refreshConversations={agent.refresh}
-        project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision + connection.revision}
+        project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision + connection.revision} followupMode={followupMode}
         references={session.references} markdownQuote={markdownQuote?.sessionId === session.id ? markdownQuote.quote : undefined}
         selected={selected} onReference={ref => void attachReferences([ref], undefined, session.id)}
         attachmentRef={handle => {

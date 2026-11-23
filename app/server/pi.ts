@@ -136,6 +136,13 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
   const unsubscribe = session.subscribe(event => {
     if (event.type === 'turn_start') {
       measurements.beginStep();
+      sink.setSteering?.(async (_id, prompt) => {
+        if (signal.aborted || !session.isStreaming || await session.steer(prompt) !== 'queued') {
+          throw new AppError(409, '这一轮已结束，请排队或重新发送。');
+        }
+      });
+    } else if (event.type === 'agent_end') {
+      sink.setSteering?.();
     } else if (event.type === 'message_update') {
       const update = event.assistantMessageEvent;
       if (update.type === 'text_delta' || update.type === 'thinking_delta' || update.type === 'toolcall_delta' || update.type === 'toolcall_start') {
@@ -182,6 +189,7 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
     });
     return { transcript: singleImage || captured ? withoutImageHistory(updated, singleImage) : updated, leaf: session.sessionManager.getLeafId(), metrics };
   } finally {
+    sink.setSteering?.();
     signal.removeEventListener('abort', abort);
     unsubscribe();
     session.dispose();

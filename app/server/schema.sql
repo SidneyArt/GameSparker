@@ -205,9 +205,6 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS one_active_run_per_conversation ON agent_runs(conversation_id)
-  WHERE state IN ('queued', 'running');
-
 CREATE TABLE IF NOT EXISTS agent_run_attachments (
   run_id uuid NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
   id uuid NOT NULL,
@@ -218,6 +215,13 @@ CREATE TABLE IF NOT EXISTS agent_run_attachments (
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_task jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_plugin text CHECK (requested_plugin IN ('blender'));
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_skill text CHECK (requested_skill ~ '^[a-f0-9]{64}$');
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS queued_by_user boolean NOT NULL DEFAULT false;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS steering jsonb NOT NULL DEFAULT '[]'::jsonb;
+CREATE UNIQUE INDEX IF NOT EXISTS one_executing_run_per_conversation ON agent_runs(conversation_id)
+  WHERE state IN ('queued', 'running') AND NOT queued_by_user;
+DROP INDEX IF EXISTS one_active_run_per_conversation;
+CREATE INDEX IF NOT EXISTS agent_run_queue_order ON agent_runs(conversation_id,created_at,id)
+  WHERE state IN ('queued', 'running');
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS plan_mode boolean NOT NULL DEFAULT false;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS markdown_quote jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS conversation_quotes jsonb NOT NULL DEFAULT '[]'::jsonb;

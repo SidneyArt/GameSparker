@@ -14,6 +14,7 @@ const maxFrame = 64 * 1024 ** 2;
 const postChunk = 128 * 1024;
 const settingsPaths = new Map([
   ['/blender', ['GET', 'PUT']], ['/blender/check', ['POST']],
+  ['/skills', ['GET', 'POST', 'PUT', 'DELETE']],
   ['/providers', ['GET', 'PUT']], ['/builtin', ['GET', 'PUT']], ['/builtin/models', ['POST']],
   ['/acp/check', ['POST']], ['/codex-login', ['GET', 'POST', 'DELETE']], ['/codex-usage', ['GET']],
 ]);
@@ -69,7 +70,7 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
   }
 
   async function sendToWorker(response, worker, post, { projectId, selection, directory, signal }) {
-    let turned = false;
+    let turned = false, conversationId;
     const lines = createInterface({ input: Readable.fromWeb(response.body), crlfDelay: Infinity });
     for await (const line of lines) {
       signal.throwIfAborted();
@@ -82,7 +83,12 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
           throw new Error('本机 Agent 请求与当前会话设置不符。');
         }
         turned = true;
+        conversationId = packet.params.conversationId;
         packet.params.projectDirectory = directory;
+      } else if (packet.method === 'steer') {
+        if (!turned || !uuid.test(conversationId) || packet.params?.conversationId !== conversationId) {
+          throw new Error('本机 Agent 引导请求与当前会话不符。');
+        }
       } else if (packet.method === 'writeAsset') {
         if (!turned || !uuid.test(packet.id)) throw new Error('本机 Agent 写入请求无效。');
         let reply;
