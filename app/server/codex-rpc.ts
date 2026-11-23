@@ -108,9 +108,12 @@ export class StdioRpc {
 
 export class CodexRpc extends StdioRpc {
   supportsTurnContext = false;
+  supportsGoals = false;
+  private readonly goals: boolean;
 
-  constructor(config: Config, cwd: string) {
-    super(config.codexBin, ['app-server', '--listen', 'stdio://'], cwd, codexEnvironment(), 'Codex App Server');
+  constructor(config: Config, cwd: string, goals = false) {
+    super(config.codexBin, ['app-server', '--listen', 'stdio://', ...(goals ? ['--enable', 'goals'] : [])], cwd, codexEnvironment(), 'Codex App Server');
+    this.goals = goals;
   }
 
   async initialize(name: string) {
@@ -120,6 +123,7 @@ export class CodexRpc extends StdioRpc {
     // App Server first exposed turn/start.additionalContext in Codex 0.135.
     const version = userAgent?.match(/^[^\s/]+\/(\d+)\.(\d+)\.\d+/);
     this.supportsTurnContext = Boolean(version && (Number(version[1]) > 0 || Number(version[2]) >= 135));
+    this.supportsGoals = this.goals && Boolean(version && (Number(version[1]) > 0 || Number(version[2]) >= 128));
     this.send({ method: 'initialized', params: {} });
   }
 }

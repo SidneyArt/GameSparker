@@ -11,7 +11,7 @@ import type { AgentStage } from './agent-stage.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
 import { bufferTurnText } from './agent-turn-text.ts';
 import { installHostSkill, removableSkillDirectory, uninstallHostSkill } from './host-skills.ts';
-import type { AgentModel, AgentPermissionMode, AgentSkill, AgentTurnMetrics, CodexBinding, CodexPreferences, CodexWeeklyQuota, HostAgentSkill } from '../shared/contracts.ts';
+import type { AgentModel, AgentPermissionMode, AgentSkill, AgentTurnMetrics, CodexBinding, CodexGoal, CodexPreferences, CodexWeeklyQuota, GoalChange, HostAgentSkill } from '../shared/contracts.ts';
 
 const prefix = 'gamesparker_';
 type Tools = ReturnType<typeof workspaceTools>;
@@ -38,6 +38,32 @@ type PermissionCall = ToolCall & { itemId?: string; cwd?: string; reason?: strin
   availableDecisions?: unknown[]; permissions?: { fileSystem?: unknown; network?: unknown }; networkApprovalContext?: unknown; additionalPermissions?: unknown };
 type RateLimitWindow = { usedPercent: number; windowDurationMins: number | null; resetsAt: number | null };
 type RateLimitBucket = { limitId?: string | null; primary?: RateLimitWindow | null; secondary?: RateLimitWindow | null };
+
+export const codexGoalSchema = z.object({
+  threadId: z.string().min(1).max(128), objective: z.string().min(1).max(4000),
+  status: z.enum(['active', 'paused', 'blocked', 'usageLimited', 'budgetLimited', 'complete']),
+  tokensUsed: z.number().int().nonnegative(), timeUsedSeconds: z.number().int().nonnegative(),
+  tokenBudget: z.number().int().nonnegative().nullish().transform(value => value ?? null),
+});
+
+async function threadGoal(rpc: CodexRpc, threadId: string, change: GoalChange | undefined, signal: AbortSignal,
+  origin: 'user' | 'automatic' = 'user'): Promise<CodexGoal | null> {
+  if (!rpc.supportsGoals) throw new AppError(409, '执行主机的 Codex 版本不支持原生目标。');
+  if (!change) {
+    const result = await rpc.request<{ goal: unknown }>('thread/goal/get', { threadId }, signal);
+    return result.goal ? codexGoalSchema.parse(result.goal) : null;
+  }
+  if (change.action === 'clear') {
+    await rpc.request('thread/goal/clear', { threadId, origin }, signal);
+    return null;
+  }
+  const result = await rpc.request<{ goal: unknown }>('thread/goal/set', {
+    threadId, origin,
+    ...('objective' in change && { objective: change.objective }),
+    status: change.action === 'pause' ? 'paused' : change.action === 'edit' ? undefined : 'active',
+  }, signal);
+  return codexGoalSchema.parse(result.goal);
+}
 
 function nativeTool(item: TurnItem) {
   switch (item.type) {
@@ -90,7 +116,12 @@ export class CodexRuntime {
 
   private async start() {
     await mkdir(this.root, { recursive: true, mode: 0o700 });
-    const rpc = new CodexRpc(this.config, this.root);
+    const connect = async (goals: boolean) => {
+      const rpc = new CodexRpc(this.config, this.root, goals);
+      try { await rpc.initialize('gamesparker'); return rpc; }
+      catch (error) { rpc.close(); throw error; }
+    };
+    const rpc = await connect(true).catch(() => connect(false));
     rpc.observe = (method, raw) => {
       if (method !== 'account/login/completed' || !raw || typeof raw !== 'object') return;
       const event = raw as { loginId?: string; success?: boolean };
@@ -99,9 +130,13 @@ export class CodexRuntime {
         this.scheduleIdle();
       }
     };
-    try { await rpc.initialize('gamesparker'); }
-    catch (error) { rpc.close(); throw error; }
     return rpc;
+  }
+
+  async goal(threadId: string, change: GoalChange | undefined, signal: AbortSignal) {
+    this.probes++;
+    try { return await threadGoal(await this.server(), threadId, change, signal); }
+    finally { this.probes--; this.scheduleIdle(); }
   }
 
   private async server(): Promise<CodexRpc> {
@@ -218,7 +253,7 @@ export class CodexRuntime {
           ?.map(({ id, name }) => ({ id, name })) })) };
   }
 
-  async probe(): Promise<CodexModelCatalog & { requiresLogin?: boolean }> {
+  async probe(): Promise<CodexModelCatalog & { requiresLogin?: boolean; goals?: boolean }> {
     this.probes++;
     try {
       const rpc = await this.server();
@@ -232,7 +267,7 @@ export class CodexRuntime {
         return { models: [], requiresLogin: true };
       }
       if (catalog.status === 'rejected') throw catalog.reason;
-      return catalog.value;
+      return { ...catalog.value, goals: rpc.supportsGoals };
     } finally { this.probes--; this.scheduleIdle(); }
   }
 
@@ -283,6 +318,9 @@ export class CodexRuntime {
 
   async run(options: { directory: string; stage: Pick<AgentStage, 'images'>; threadId?: string | null; model: string | null; preferences?: CodexPreferences | null;
     projectDirectory?: string; permissionMode?: AgentPermissionMode; planMode?: boolean; skillId?: string;
+    goalAction?: 'set' | 'resume';
+    onGoal?(goal: CodexGoal | null): void;
+    setGoalControl?(control?: (change: GoalChange) => Promise<CodexGoal | null>): void;
     fork?: CodexCheckpoint;
     text: string; resumeText: string; instructions: string; tools: Tools; signal: AbortSignal; sink: TurnSink;
     userText?: string; context?: string; resumeContext?: string;
@@ -297,6 +335,8 @@ export class CodexRuntime {
       const rpc = await this.server();
       signal.throwIfAborted();
       const setup = () => AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
+      const goalAction = options.goalAction;
+      if (goalAction && (!rpc.supportsGoals || planMode)) throw new AppError(409, '当前 Codex 会话无法启动原生目标。');
       const preferences = options.preferences;
       let effort: string | undefined;
       if (preferences) {
@@ -318,11 +358,19 @@ export class CodexRuntime {
         ...(model ? { model } : {}), config: await scopedCodexConfig(rpc, cwd, !planMode && this.config.codexImage,
           Boolean(policy || (planMode && options.projectDirectory)), setup()),
         developerInstructions: instructions };
+      if (goalAction && effort) settings.config.model_reasoning_effort = effort;
+      if (goalAction && preferences?.serviceTier) Object.assign(settings, { serviceTier: preferences.serviceTier });
       const dynamicTools = tools.map(tool => ({ type: 'function', name: prefix + tool.name,
         description: tool.description, inputSchema: tool.schema }));
       let opened: Thread | undefined;
       if (options.threadId) {
-        try { opened = await rpc.request<Thread>('thread/resume', { ...settings, threadId: options.threadId, excludeTurns: true }, setup()); }
+        try {
+          // Reattaching to an active native goal can start a turn before handlers are installed.
+          if (goalAction && (await threadGoal(rpc, options.threadId, undefined, setup()))?.status === 'active') {
+            await threadGoal(rpc, options.threadId, { action: 'pause' }, setup(), 'automatic');
+          }
+          opened = await rpc.request<Thread>('thread/resume', { ...settings, threadId: options.threadId, excludeTurns: true }, setup());
+        }
         catch (error) {
           if (!/thread (?:not found|.*does not exist)|no rollout found|failed to (?:load|find).*rollout|not found.*thread/i.test(String(error))) throw error;
         }
@@ -341,6 +389,7 @@ export class CodexRuntime {
         signal.throwIfAborted();
       }
       const resumed = Boolean(opened);
+      if (goalAction === 'resume' && !opened) throw new AppError(409, '在当前执行主机找不到可恢复的 Codex 目标。');
       if (!opened) opened = await rpc.request<Thread>('thread/start', { ...settings, dynamicTools }, setup());
       if (permissionMode === 'auto-review' && opened.approvalsReviewer !== 'auto_review' && opened.approvalsReviewer !== 'guardian_subagent') {
         throw new AppError(503, '执行主机的 Codex 无法启用 Auto-review。请检查 Codex 版本和主机策略。');
@@ -370,9 +419,17 @@ export class CodexRuntime {
       const ready = Promise.withResolvers<void>();
       let turnId: string | undefined;
       let completed = false;
+      let lastTurn: Turn | undefined;
+      let goal: CodexGoal | null | undefined;
+      let goalSubmitted = false;
       const images = new Map<string | number, CodexImageItem>();
       let imageFailure = false, legacyStreamed = false;
-      const pendingText = bufferTurnText(sink);
+      let separateAnswer = false;
+      const answerText = (text: string) => {
+        if (separateAnswer) { sink.text('\n\n'); separateAnswer = false; }
+        sink.text(text);
+      };
+      const pendingText = bufferTurnText({ ...sink, text: answerText });
       let message: { id: string; phase?: MessagePhase | null; hasText: boolean } | undefined;
       let thoughtId: string | undefined;
       function messageState(id: string, phase?: MessagePhase | null) {
@@ -388,7 +445,7 @@ export class CodexRuntime {
       function messageText(state: ReturnType<typeof messageState>, text: string) {
         state.hasText = true;
         if (state.phase === 'commentary' && sink.commentary) sink.commentary(text);
-        else if (state.phase) sink.text(text);
+        else if (state.phase) answerText(text);
         else pendingText.append(text);
       }
       function think(id: string | undefined) {
@@ -404,11 +461,53 @@ export class CodexRuntime {
       let lastTotals: TokenCounts | undefined;
       let context: AgentTurnMetrics['context'];
       let running = true;
+      function finishGoalIfIdle() {
+        if (!goalSubmitted || turnId || goal?.status === 'active') return;
+        completed = true;
+        finished.resolve(lastTurn ?? { id: '', status: 'completed' });
+      }
+      function receiveGoal(next: CodexGoal | null) {
+        goal = next;
+        options.onGoal?.(next);
+        sink.activity?.();
+        finishGoalIfIdle();
+      }
+      const controlGoal = async (change: GoalChange) => {
+        const next = await threadGoal(rpc, threadId, change, setup());
+        receiveGoal(next);
+        return next;
+      };
+      function enableSteering() {
+        const expectedTurnId = turnId;
+        if (!expectedTurnId || completed) return;
+        sink.setSteering?.(async (id, prompt) => {
+          if (completed || signal.aborted || expectedTurnId !== turnId) throw new AppError(409, '这一轮已结束，请排队或重新发送。');
+          try {
+            await rpc.request('turn/steer', { threadId, expectedTurnId, clientUserMessageId: id,
+              input: [{ type: 'text', text: prompt, text_elements: [] }] }, AbortSignal.any([signal, AbortSignal.timeout(6500)]));
+          } catch { throw new AppError(409, 'Codex 未接收引导，请排队或重试。'); }
+        });
+      }
       rpc.notify = (method, raw) => {
         if (!raw || typeof raw !== 'object') return;
         const event = raw as Event;
         if (event.threadId !== threadId) return;
-        if (method === 'turn/started' && !turnId) turnId = event.turn?.id;
+        if (goalAction && method === 'thread/goal/updated') {
+          const parsed = codexGoalSchema.safeParse((raw as { goal?: unknown }).goal);
+          if (parsed.success) receiveGoal(parsed.data);
+          return;
+        }
+        if (goalAction && method === 'thread/goal/cleared') { receiveGoal(null); return; }
+        if (method === 'turn/started' && !turnId) {
+          turnId = event.turn?.id;
+          if (goalAction) {
+            separateAnswer = Boolean(lastTurn);
+            message = undefined;
+            legacyStreamed = false;
+            thoughtId = undefined;
+            enableSteering();
+          }
+        }
         if (turnId && (event.turn?.id ?? event.turnId) && (event.turn?.id ?? event.turnId) !== turnId) return;
         if (turnId && event.turnId === turnId && event.item?.type === 'commandExecution' && typeof event.item.processId === 'string' && event.item.processId) {
           if (method === 'item/started') commandProcesses.add(event.item.processId);
@@ -443,13 +542,13 @@ export class CodexRuntime {
         if (method === 'item/agentMessage/delta' && event.delta) {
           const id = event.itemId ?? message?.id;
           if (id) messageText(messageState(id), event.delta);
-          else { legacyStreamed = true; sink.text(event.delta); }
+          else { legacyStreamed = true; answerText(event.delta); }
         }
         if (item?.type === 'agentMessage' && (method === 'item/started' || method === 'item/completed')) {
           if (item.id) {
             const state = messageState(item.id, item.phase);
             if (method === 'item/completed' && !state.hasText && !legacyStreamed && item.text) messageText(state, item.text);
-          } else if (method === 'item/completed' && !legacyStreamed && item.text) sink.text(item.text);
+          } else if (method === 'item/completed' && !legacyStreamed && item.text) answerText(item.text);
           if (method === 'item/completed') legacyStreamed = false;
         }
         if (item?.type === 'reasoning' && method === 'item/started') think(item.id);
@@ -484,10 +583,16 @@ export class CodexRuntime {
           sink.text('\n\n' + item.text);
         }
         if (method === 'turn/completed' && event.turn) {
-          completed = true;
           pendingText.flush(event.turn.status === 'completed' ? 'answer' : 'commentary');
           sink.setSteering?.();
-          finished.resolve(event.turn);
+          lastTurn = event.turn;
+          if (goalAction && event.turn.status === 'completed') {
+            turnId = undefined;
+            finishGoalIfIdle();
+          } else {
+            completed = true;
+            finished.resolve(event.turn);
+          }
         }
       };
       rpc.handle = async (method, raw) => {
@@ -526,26 +631,26 @@ export class CodexRuntime {
       };
       try {
         measurements.beginStep();
-        const started = await rpc.request<{ turn: Turn }>('turn/start', { threadId, input, ...(model ? { model } : {}), effort,
+        if (goalAction) {
+          options.setGoalControl?.(controlGoal);
+          ready.resolve();
+          await controlGoal(goalAction === 'resume' ? { action: 'resume' } : { action: 'set', objective: options.userText ?? text });
+          goalSubmitted = true;
+          finishGoalIfIdle();
+        } else {
+          const started = await rpc.request<{ turn: Turn }>('turn/start', { threadId, input, ...(model ? { model } : {}), effort,
           ...(planModel ? { collaborationMode: { mode: 'plan', settings: { model: planModel,
             reasoning_effort: effort ?? null, developer_instructions: instructions } } } : {}),
           ...(userText !== undefined && turnContext ? { additionalContext: { gamesparker: { kind: 'untrusted', value: turnContext } } } : {}),
           ...(policy ? { ...workspace, approvalPolicy, approvalsReviewer, sandboxPolicy } : {}),
           serviceTierForTurn: preferences?.serviceTier ?? undefined },
           AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
-        if (!started.turn?.id) throw new AppError(502, 'Codex 未返回任务编号。');
-        turnId = started.turn.id;
-        sink.activity?.();
-        ready.resolve();
-        const expectedTurnId = turnId;
-        if (!completed) sink.setSteering?.(async (id, prompt) => {
-          if (completed || signal.aborted) throw new AppError(409, '这一轮已结束，请排队或重新发送。');
-          try {
-            await rpc.request('turn/steer', { threadId, expectedTurnId, clientUserMessageId: id,
-              input: [{ type: 'text', text: prompt, text_elements: [] }] },
-            AbortSignal.any([signal, AbortSignal.timeout(6500)]));
-          } catch { throw new AppError(409, 'Codex 未接收引导，请排队或重试。'); }
-        });
+          if (!started.turn?.id) throw new AppError(502, 'Codex 未返回任务编号。');
+          turnId = started.turn.id;
+          sink.activity?.();
+          ready.resolve();
+          enableSteering();
+        }
         const abort = Promise.withResolvers<never>();
         const stop = () => abort.reject(signal.reason);
         signal.addEventListener('abort', stop, { once: true });
@@ -580,9 +685,12 @@ export class CodexRuntime {
           }
           if (!published) throw failure;
         }
-        return { model: selectedModel, checkpoint: { threadId, turnId }, metrics: measurements.snapshot(context), image };
+        return { model: selectedModel, checkpoint: { threadId, turnId: lastTurn?.id || turnId || '' }, metrics: measurements.snapshot(context), image };
       } catch (error) {
         const disconnected = rpc.closed && !signal.aborted;
+        if (goalAction && goal?.status === 'active' && !rpc.closed) {
+          await threadGoal(rpc, threadId, { action: 'pause' }, AbortSignal.timeout(3000), 'automatic').then(receiveGoal, () => {});
+        }
         if (signal.aborted && !completed && turnId && !rpc.closed) {
           const interrupted = await rpc.request('turn/interrupt', { threadId, turnId }, AbortSignal.timeout(2000)).then(() => true, () => false);
           if (interrupted) {
@@ -596,6 +704,7 @@ export class CodexRuntime {
         throw error;
       } finally {
         running = false;
+        options.setGoalControl?.();
         pendingText.flush('commentary');
         sink.setSteering?.();
         ready.resolve();

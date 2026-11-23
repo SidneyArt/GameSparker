@@ -6,8 +6,8 @@ import type { Readable, Writable } from 'node:stream';
 import { AppError } from './config.ts';
 import { imageTaskTimeout, interactiveTurnStopTimeout, interactiveTurnTimeout } from './agent-deadline.ts';
 
-export type AgentHostMethod = 'settings' | 'describe' | 'turn' | 'steer' | 'model' | 'blender' | 'blenderList' | 'skills' | 'writeAsset';
-type TransportEvent = 'text' | 'commentary' | 'thinking' | 'tool' | 'thread' | 'steerReady' | 'activity';
+export type AgentHostMethod = 'settings' | 'describe' | 'turn' | 'steer' | 'goal' | 'model' | 'blender' | 'blenderList' | 'skills' | 'writeAsset';
+type TransportEvent = 'text' | 'commentary' | 'thinking' | 'tool' | 'thread' | 'steerReady' | 'activity' | 'goal' | 'goalReady';
 type TransportCall = 'tool' | 'validation' | 'candidate' | 'approval' | 'image';
 type Launch = (args: string[]) => ChildProcessWithoutNullStreams;
 
@@ -261,7 +261,7 @@ export class AgentHostConnection {
 
     const event = message.event;
     if (event !== 'text' && event !== 'commentary' && event !== 'thinking' && event !== 'tool'
-      && event !== 'thread' && event !== 'steerReady' && event !== 'activity') throw protocolError();
+      && event !== 'thread' && event !== 'steerReady' && event !== 'activity' && event !== 'goal' && event !== 'goalReady') throw protocolError();
     if (!request) return;
     if (request.finishing) throw protocolError();
     if (!request.cancellation) this.enqueue(id, request, bytes, () => {
@@ -308,7 +308,7 @@ export class RemoteAgentTransport implements AgentHostTransport {
     options.signal?.throwIfAborted();
     if (this.closed) throw closedError();
     if (method !== 'settings' && method !== 'describe' && method !== 'turn' && method !== 'steer' && method !== 'model' &&
-      method !== 'blender' && method !== 'blenderList' && method !== 'skills') throw new AppError(400, '远程 Agent 操作无效。');
+      method !== 'blender' && method !== 'blenderList' && method !== 'skills' && method !== 'goal') throw new AppError(400, '远程 Agent 操作无效。');
     const { key, args } = target(destination);
     if (this.active >= maxConcurrent) throw new AppError(503, '远程 Agent 请求过多，请稍后重试。');
     let connection = this.connections.get(key);

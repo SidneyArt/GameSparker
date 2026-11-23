@@ -14,6 +14,7 @@ import { hostModelSettings } from './host-model-settings.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { SteerTurn, TurnSink, workspaceTools } from './agent-tools.ts';
 import { CodexRuntime } from './codex-runtime.ts';
+import type { CodexGoal, GoalChange } from '../shared/contracts.ts';
 import { AcpRuntime } from './acp-runtime.ts';
 import { AppError, readConfig } from './config.ts';
 import { checkModel } from './model.ts';
@@ -24,7 +25,7 @@ const frameLimit = 64 * 1024 ** 2;
 const transcriptLimit = 24 * 1024 ** 2;
 const encodedImageLimit = Math.ceil(maxAgentReferenceBytes / 3) * 4;
 const requestId = z.union([z.number().int().nonnegative(), z.string().min(1).max(100)]);
-const request = z.object({ id: requestId, method: z.enum(['settings', 'describe', 'turn', 'steer', 'model', 'blender', 'blenderList', 'skills']), params: z.unknown().optional() });
+const request = z.object({ id: requestId, method: z.enum(['settings', 'describe', 'turn', 'steer', 'goal', 'model', 'blender', 'blenderList', 'skills']), params: z.unknown().optional() });
 const steerRequest = z.object({ conversationId: z.uuid(), id: z.uuid(), prompt: z.string().trim().min(1).max(8000) });
 const callback = z.object({ callId: z.string().uuid(), result: z.unknown().optional(), error: z.union([
   z.string().max(1000), z.object({ message: z.string().max(1000), status: z.number().int().optional() }),
@@ -32,6 +33,10 @@ const callback = z.object({ callId: z.string().uuid(), result: z.unknown().optio
 const settingsRequest = z.object({ verb: z.enum(['GET', 'POST', 'PUT', 'DELETE']), path: z.string().max(80), body: z.unknown().optional() });
 const text = z.string().max(256 * 1024);
 const codexId = z.string().regex(/^[a-z0-9-]{1,128}$/i);
+const goalRequest = z.object({ conversationId: z.uuid(), threadId: codexId.optional(), change: z.union([
+  z.object({ action: z.enum(['pause', 'resume', 'clear']) }),
+  z.object({ action: z.literal('edit'), objective: z.string().trim().min(1).max(4000) }),
+]).optional() });
 const preferences = z.object({ effort: z.string().max(50).nullable(), serviceTier: z.string().max(50).nullable() });
 const toolDescriptor = z.object({ name: z.string().regex(/^[a-z_]{1,64}$/), label: z.string().max(100).optional(),
   description: z.string().max(4000), schema: z.record(z.string(), z.unknown()) });
@@ -42,6 +47,7 @@ const turnRequest = z.object({
   tools: z.array(toolDescriptor).max(40), instructions: text, text, resumeText: text,
   userText: text.optional(), context: text.optional(), resumeContext: text.optional(),
   streamImages: z.boolean().optional(), reportActivity: z.boolean().optional(), reportWork: z.boolean().optional(),
+  goalAction: z.enum(['set', 'resume']).optional(),
   requestedModel: z.string().max(240).nullish(), builtinModel: z.string().min(1).max(160).nullish(), preferences: preferences.nullish(), threadId: codexId.nullish(),
   builtinLevel: z.enum(reasoningLevels).nullish(),
   acpSessionId: z.string().min(1).max(512).nullish(),
@@ -58,7 +64,7 @@ type RequestId = z.infer<typeof requestId>;
 type Tools = ReturnType<typeof workspaceTools>;
 type Call = 'tool' | 'validation' | 'candidate' | 'approval' | 'image';
 type Active = { controller: AbortController; done?: Promise<void> };
-type ActiveTurn = { conversationId: string; steer?: SteerTurn };
+type ActiveTurn = { conversationId: string; steer?: SteerTurn; goal?: (change: GoalChange) => Promise<CodexGoal | null> };
 
 function configForWorker() {
   return readConfig({ ...process.env, DATABASE_URL: process.env.DATABASE_URL ?? 'postgres://unused.invalid/remote_agent',
@@ -132,7 +138,7 @@ async function serve() {
       config.codexChat ? codex.probe().catch(() => null) : null, vision ? checkModel(vision).catch(() => false) : false,
       image.url ? checkImageWorker(image.url).catch(() => null) : null, acp.capabilities(settings)]);
     return { ...builtin, blender: settings.blender().enabled && (await probeBlender(settings.blender())).available, agentPermissions: !config.localOnly, disabledProviders: (['pi', 'pi-local', 'codex'] as const).filter(id => !settings.providerEnabled(id)),
-      codex: { available: Boolean(probe?.models.length), model: probe?.current, models: probe?.models, skills: config.codexChat, requiresLogin: probe?.requiresLogin },
+      codex: { available: Boolean(probe?.models.length), model: probe?.current, models: probe?.models, skills: config.codexChat, goals: probe?.goals, requiresLogin: probe?.requiresLogin },
       codexImage: config.codexImage, vision: { available: visionReady, model: vision?.model },
       localImage: { available: Boolean(imageModel), model: imageModel ?? undefined }, acp: external };
   }
@@ -207,6 +213,11 @@ async function serve() {
           model: params.requestedModel ?? null, preferences: params.preferences, threadId: params.threadId, fork: params.fork ?? undefined,
           instructions: params.instructions, text: params.text, resumeText: params.resumeText,
           userText: params.userText, context: params.context, resumeContext: params.resumeContext,
+          goalAction: params.goalAction, onGoal: value => send({ requestId: id, event: 'goal', value }),
+          setGoalControl: control => {
+            if (Boolean(current.goal) !== Boolean(control)) send({ requestId: id, event: 'goalReady', value: Boolean(control) });
+            current.goal = control;
+          },
           publishImage: params.streamImages ? async image => {
             await call(id, signal, 'image', undefined, { ...image, bytes: image.bytes.toString('base64') });
           } : undefined,
@@ -277,6 +288,12 @@ async function serve() {
           throw new AppError(409, '当前轮次尚未就绪或已结束，请排队或重试。');
         }
         return turning.steer(id, prompt);
+      }
+      if (method === 'goal') {
+        const { conversationId, threadId, change } = goalRequest.parse(params);
+        if (turning?.conversationId === conversationId && turning.goal && change) return turning.goal(change);
+        if (!threadId || change?.action === 'resume') throw new AppError(409, '当前 Codex 目标连接尚未就绪，请重试。');
+        return codex.goal(threadId, change, signal);
       }
       if (method === 'skills') {
         const { projectDirectory } = z.object({ projectDirectory: z.string().min(1).max(4096).optional() }).parse(params);

@@ -217,7 +217,7 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_plugin text CHECK (req
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_skill text CHECK (requested_skill ~ '^[a-f0-9]{64}$');
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS queued_by_user boolean NOT NULL DEFAULT false;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS steering jsonb NOT NULL DEFAULT '[]'::jsonb;
-ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS goal_id uuid;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS codex_goal_action text CHECK (codex_goal_action IN ('set','resume'));
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS work jsonb NOT NULL DEFAULT '[]'::jsonb;
 CREATE UNIQUE INDEX IF NOT EXISTS one_executing_run_per_conversation ON agent_runs(conversation_id)
   WHERE state IN ('queued', 'running') AND NOT queued_by_user;
@@ -233,7 +233,7 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS blender_model jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS plan_mode boolean NOT NULL DEFAULT false;
-ALTER TABLE conversations ADD COLUMN IF NOT EXISTS goal jsonb;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_goal jsonb;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS codex_preferences jsonb;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS acp_model text;
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS acp_effort text;

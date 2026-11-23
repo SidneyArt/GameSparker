@@ -22,7 +22,9 @@ const { desktopLanguage } = require('./language.cjs');
 protocol.registerSchemesAsPrivileged([{ scheme: previewScheme, privileges: { standard: true, secure: true } }]);
 
 const icon = path.join(__dirname, 'gamesparker.ico');
-const caption = light => ({ color: light ? '#f5f5f5' : '#28292d', symbolColor: light ? '#242529' : '#d5d8dd', height: 46 });
+const caption = (light, zoom = 1) => ({
+  color: light ? '#f5f5f5' : '#28292d', symbolColor: light ? '#242529' : '#d5d8dd', height: Math.round(35 * zoom),
+});
 
 function configuredWorkspace() {
   if (process.env.GAMESPARKER_DESKTOP_URL) return parseWorkspaceUrl(process.env.GAMESPARKER_DESKTOP_URL);
@@ -124,7 +126,8 @@ async function openWorkspace(workspace) {
       if (!workspaceContents.isDestroyed()) workspaceContents.send('desktop:file-drag:end', token);
     }
   });
-  const exitBrowserFullscreen = registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset, uiText: language.text });
+  const exitBrowserFullscreen = registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset,
+    uiText: language.text, zoomWorkspace });
   const localAgent = registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, directoryFor: id => projectDirectories.probeLocal(id),
     writeAsset: localLibrary.writeExisting,
     request: (url, options) => browserSession.fetch(url, { ...options, credentials: 'include', redirect: 'error' }) });
@@ -286,8 +289,22 @@ async function openWorkspace(workspace) {
     if (window.isDestroyed()) return;
     const light = !nativeTheme.shouldUseDarkColors;
     window.setBackgroundColor(light ? '#ffffff' : '#202124');
-    window.setTitleBarOverlay(caption(light));
+    window.setTitleBarOverlay(caption(light, workspaceContents.getZoomFactor()));
   }
+  function zoomWorkspace(event, input) {
+    if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return false;
+    const current = workspaceContents.getZoomLevel();
+    let level;
+    if (['+', '=', 'Add'].includes(input.key) || input.code === 'NumpadAdd') level = current + 0.5;
+    else if (['-', 'Subtract'].includes(input.key) || input.code === 'NumpadSubtract') level = current - 0.5;
+    else if (input.key === '0') level = 0;
+    else return false;
+    event.preventDefault();
+    workspaceContents.setZoomLevel(Math.max(-3, Math.min(4, level)));
+    updateWindowTheme();
+    return true;
+  }
+  workspaceContents.on('did-finish-load', updateWindowTheme);
   nativeTheme.on('updated', updateWindowTheme);
   window.once('closed', () => nativeTheme.off('updated', updateWindowTheme));
   ipcMain.on('desktop:set-theme', (event, preference) => {
@@ -299,6 +316,7 @@ async function openWorkspace(workspace) {
     if (fromWorkspace(event)) language.update(preference);
   });
   workspaceContents.on('before-input-event', (event, input) => {
+    if (zoomWorkspace(event, input)) return;
     if (terminals.focused() || input.type !== 'keyDown' || input.isAutoRepeat || !input.control || input.alt || input.meta) return;
     if (input.shift && input.key.toLowerCase() === 's') {
       event.preventDefault();

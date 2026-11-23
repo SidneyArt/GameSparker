@@ -17,7 +17,7 @@ import { AgentMetrics } from './agent-metrics.tsx';
 import { groupAgentOutputs, resultFilename } from './agent-output-cards.ts';
 import type { GameOutput } from './agent-output-cards.ts';
 import { AgentModelMenu, englishLabel, selectedExternalModel } from './agent-model-menu.tsx';
-import { AgentGoalProgress, goalShortcut } from './agent-goal.tsx';
+import { AgentGoalBar, goalShortcut } from './agent-goal.tsx';
 import { AgentSelectionToken, AgentSlashMenu } from './agent-slash-menu.tsx';
 import type { SlashGroup, SlashItem } from './agent-slash-menu.tsx';
 import { notifyRun, stopBackgroundCheck, watchBackgroundRun } from './notifications.ts';
@@ -102,7 +102,7 @@ interface Props {
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
 const waiting = (run: AgentRun) => run.queuedByUser && run.status === 'queued';
-const queueHasContext = (run: AgentRun) => Boolean(run.goalId || run.references.length || run.markdownQuote || run.conversationQuotes?.length
+const queueHasContext = (run: AgentRun) => Boolean(run.goalAction || run.references.length || run.markdownQuote || run.conversationQuotes?.length
   || run.imageTask || run.skillId || run.plugin);
 type Sending = { id: string; prompt: string; editId?: string; plugin?: BuiltinPluginId; mode?: AgentFollowupMode };
 type SlashQuery = { start: number; end: number; query: string; skillsOnly?: boolean; mention?: boolean };
@@ -145,7 +145,7 @@ const quoteLines = (quote: MarkdownQuote) => quote.startLine === quote.endLine
 const toolNames: Readonly<Record<string, string>> = {
   find_assets: '查找素材', get_asset_version: '读取素材详情', read_attachment: '读取原文件', list_comments: '读取批注',
   run_action: '处理素材', validate_candidate: '验证候选', generate_image: '生成图像', open_asset: '读取素材预览', save_asset_edit: '保存素材修改',
-  create_html_game: '制作 HTML 游戏', read_previous_game: '读取上次游戏', update_goal_progress: '更新目标阶段',
+  create_html_game: '制作 HTML 游戏', read_previous_game: '读取上次游戏',
   browser_open: '打开网页', browser_open_game: '打开游戏试玩', browser_snapshot: '读取网页',
   browser_list_devices: '查看设备预设', browser_set_device: '切换预览设备', browser_check_layout: '检查设备布局',
   browser_click: '点击网页', browser_type: '在网页输入', browser_press: '在网页按键', browser_screenshot: '截取网页',
@@ -271,7 +271,6 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   const [highlighted, highlight] = useState<string>();
   const [goalDraft, setGoalDraft] = useState<string>();
   const [goalBusy, setGoalBusy] = useState(false);
-  const [goalStarting, setGoalStarting] = useState(false);
   const goalRequest = useRef(false);
   const slashId = useId();
   const { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop } = runtime;
@@ -390,10 +389,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   const preferredMode = modeOverride && modeOverride.runId === activeId && modeOverride.defaultMode === followupMode ? modeOverride.mode : followupMode;
   const sendMode = activeId ? canSteerDraft ? preferredMode : 'queue' : undefined;
   const sendLabel = sendMode === 'steer' ? '引导当前轮次' : sendMode === 'queue' ? '加入队列' : imageTask ? '开始创作' : '发送 Agent 需求';
-  const goal = conversation?.goal;
-  const goalRun = goal?.id ? runs.findLast(run => run.goalId === goal.id) : undefined;
-  const goalRunStatus = goalRun && active(goalRun) ? goalRun.status
-    : activeTurn?.goalProgressRevision && !activeTurn.goalId ? activeTurn.status : goalRun?.status;
+  const goal = runner === 'codex' ? conversation?.goal : undefined;
+  const goalRun = runs.findLast(run => run.goalAction && active(run));
+  const goalAvailable = runner === 'codex' && caps?.codex.goals === true && !trial && !imageTask;
   const goalEditing = goalDraft !== undefined;
   const goalCommand = !goalEditing && !trial && !imageTask ? goalShortcut(draft) : undefined;
   const planCommand = !goalEditing && !trial && !imageTask && /^\s*[/／]plan\s*$/i.test(draft);
@@ -408,8 +406,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
     { kind: 'commands', label: uiText('命令'), items: [
       { id: 'plan', label: '/plan', icon: 'checklist', selected: planMode, disabled: !canPlan || Boolean(activeId),
         detail: uiText(!canPlan ? '当前 Agent 不支持计划模式。' : planMode ? '关闭计划模式' : '开启计划模式'), run: togglePlan },
-      { id: 'goal', label: '/goal', icon: 'target', disabled: goalBusy || Boolean(sending || editing),
-        detail: uiText('设置、暂停、恢复或清除会话目标'), run: openGoal },
+      ...(runner === 'codex' ? [{ id: 'goal', label: '/goal', icon: 'target' as const, disabled: !goalAvailable || goalBusy || Boolean(sending || editing),
+        detail: uiText(goalAvailable ? '设置、暂停、恢复或清除会话目标' : '执行主机的 Codex 版本不支持原生目标。'), run: openGoal }] : []),
       { id: 'new', label: '/new', icon: 'plus', detail: uiText('新建会话'), run: openNewConversation },
       { id: 'model', label: '/model', icon: 'chip', disabled: !caps || Boolean(activeId),
         detail: uiText('选择模型和 Agent'), run: () => modelTrigger.current?.click() },
@@ -636,6 +634,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
     if (disabled || goalRequest.current || submitting.current || editing || trial || imageTask) return;
     setError('');
     setSlash(undefined);
+    if (!goalAvailable) { setError('执行主机的 Codex 版本不支持原生目标。'); return; }
     setGoalDraft(goal?.objective ?? '');
     requestAnimationFrame(() => {
       const input = composerInput.current;
@@ -652,23 +651,37 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   }
 
   async function changeGoal(change: GoalChange) {
-    if (disabled || goalRequest.current || submitting.current || (change.action === 'set' && !change.objective)) return false;
+    if (disabled || goalRequest.current || submitting.current) return false;
     goalRequest.current = true;
     setGoalBusy(true); setError('');
     try {
-      if (change.action === 'set' && change.objective.length > conversationGoalLimit) throw new Error(uiText('会话目标最多 {0} 个字符。', conversationGoalLimit));
-      if (!conversation && change.action !== 'set') throw new Error('当前会话还没有目标。');
-      const current = conversation ?? await createConversation(selection);
-      const updated = await api<Conversation>(`${endpoint}/conversations/${current.id}/goal`, json('PATCH', change));
-      remember(updated);
+      if (!goalAvailable) throw new Error('执行主机的 Codex 版本不支持原生目标。');
+      if ('objective' in change && (!change.objective || change.objective.length > conversationGoalLimit)) {
+        throw new Error(uiText('会话目标最多 {0} 个字符。', conversationGoalLimit));
+      }
+      const start = change.action === 'set' && !goalRun && goal?.status !== 'paused' || change.action === 'resume' && !goalRun;
+      if (start && planMode) throw new Error('请关闭计划模式后启动目标。');
+      const current = start ? await conversationForRun() : conversation;
+      if (!current) throw new Error('当前会话还没有目标。');
+      if (start) {
+        const prompt = 'objective' in change ? change.objective : goal?.objective;
+        if (!prompt) throw new Error('当前会话还没有目标。');
+        await startGoal(current, prompt, change.action === 'resume' ? 'resume' : 'set');
+      } else {
+        const action = change.action === 'set' ? { action: 'edit', objective: change.objective } : change;
+        const id = operationId();
+        const connection = onDesktop && !goalRun ? localAgent?.prepare(project.id, id, { runner: 'codex', permissionMode }) : undefined;
+        try {
+          const key = await connection;
+          const updated = await api<Conversation>(`${endpoint}/conversations/${current.id}/goal`,
+            json('PATCH', { change: action, desktop: key && { id, key } }));
+          remember(updated);
+        } finally {
+          if (connection) void connection.then(() => localAgent?.release(id)).catch(() => {});
+        }
+      }
       setGoalDraft(undefined);
       requestAnimationFrame(() => composerInput.current?.focus());
-      const nextGoal = updated.goal;
-      if ((change.action === 'set' || change.action === 'resume') && nextGoal?.status === 'active' && !updated.planMode
-        && !runs.some(run => run.goalId === nextGoal.id && active(run))) {
-        try { await startGoal(updated, nextGoal); }
-        catch (cause) { setError(uiText('目标已保存，启动失败。{0}', uiText(describeError(cause)))); }
-      }
       return true;
     } catch (cause) {
       setError(describeError(cause));
@@ -676,24 +689,20 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
     } finally { goalRequest.current = false; setGoalBusy(false); }
   }
 
-  async function startGoal(current: Conversation, goal: NonNullable<Conversation['goal']>) {
+  async function startGoal(current: Conversation, prompt: string, goalAction: 'set' | 'resume') {
     const id = operationId();
     const browserKey = onBrowserRun ? operationId() : undefined;
-    setGoalStarting(true);
     jumpToLatest();
-    try {
-      const run = await submitTurn(id, { runner: current.runner, permissionMode: current.permissionMode ?? 'default' }, async signal => {
-        await Promise.all([syncAssets?.(), draftWrites.current.catch(() => {})]);
-        signal.throwIfAborted();
-        await conversationForRun(current);
-        return { path: `${endpoint}/conversations/${current.id}/runs`, body: {
-          id, prompt: goal.objective, references: [], browserKey, queue: true, goalId: goal.id,
-        } };
-      });
-      setRuns(previous => previous.some(item => item.id === run.id) ? previous : [...previous, run]);
-      if (browserKey) onBrowserRun?.(run, browserKey);
-      void refreshConversations();
-    } finally { setGoalStarting(false); }
+    const run = await submitTurn(id, { runner: 'codex', permissionMode: current.permissionMode ?? 'default' }, async signal => {
+      await Promise.all([syncAssets?.(), draftWrites.current.catch(() => {})]);
+      signal.throwIfAborted();
+      return { path: `${endpoint}/conversations/${current.id}/runs`, body: {
+        id, prompt, references: [], browserKey, queue: true, goalAction,
+      } };
+    });
+    setRuns(previous => previous.some(item => item.id === run.id) ? previous : [...previous, run]);
+    if (browserKey) onBrowserRun?.(run, browserKey);
+    void refreshConversations();
   }
 
   function submitDraft() {
@@ -804,7 +813,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
       }
       if (!active(next)) {
         finished = true; source.close();
-        if (next.goalId || conversation?.goal) workspaceAction.current({ type: 'refreshGoal' });
+        if (next.goalAction || conversation?.goal) workspaceAction.current({ type: 'refreshGoal' });
         void notifyRun(next, project, chatVisible.current && !document.querySelector('dialog[open]')).catch(() => {});
       }
     }
@@ -1386,7 +1395,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
               <button type="submit" className="primary" disabled={disabled || editRuntimeBlocked || !editing.prompt.trim()}>{uiText("重新发送")}</button>
             </div>
           </form> : <p data-quote-role="user">{run.plugin === blender.id && <AgentSelectionToken label={blender.name} logo={blender.logo} />}
-            {run.goalId && <AgentSelectionToken label={uiText('目标')} icon="target" />}{run.prompt}</p>}
+            {run.goalAction && <AgentSelectionToken label={uiText('目标')} icon="target" />}{run.prompt}</p>}
           {run.references.some(ref => !ref.candidateRunId) && <div className="agent-sent-assets">{run.references.filter(ref => !ref.candidateRunId).map(ref =>
             ref.external ? <SentAttachment key={ref.versionId} reference={ref} /> : <button className="plain" key={ref.versionId} title={ref.name} onClick={() => onInspect(ref)}>
               <Icon name={mediaIcon(ref.version.mime)} /><span className="truncate">{ref.name}</span>{versioned && <small>V{ref.version.ordinal}</small>}
@@ -1403,7 +1412,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
         </div>
         <div className="agent-message-actions">
           <AgentCopy text={run.prompt} label={uiText("复制")} />
-          {run === latestRun && !run.goalId && run.conversationId === conversation?.id && writable && !conversation.archived && !editing &&
+          {run === latestRun && !run.goalAction && run.conversationId === conversation?.id && writable && !conversation.archived && !editing &&
             <button ref={editButton} type="button" className="plain-icon" aria-label={uiText("编辑")} title={uiText("编辑")} disabled={disabled || Boolean(activeId)}
               onClick={() => editPrompt(run)}><Icon name="edit" /></button>}
         </div>
@@ -1482,9 +1491,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
         ? uiText("当前每轮最多添加 {0} 个引用或附件。", referenceLimit) : uiText("当前每轮最多引用 {0} 张图片。", imageLimit)}</p>}
       <AgentMessageQueue runs={queue} disabled={disabled} canSteer={run => steerReady && !queueHasContext(run)}
         change={changeQueued} steer={steerQueued} />
-      {goal && !goalEditing && <AgentGoalProgress goal={goal}
-        runStatus={goalRunStatus} starting={goalStarting} planMode={planMode} busy={goalBusy}
-        edit={disabled || sending || editing || imageTask || trial ? undefined : openGoal} change={value => void changeGoal(value)} />}
+      {goal && !goalEditing && <AgentGoalBar goal={goal}
+        running={goalRun?.status === 'running'} busy={goalBusy}
+        edit={disabled || sending || editing || !goalAvailable ? undefined : openGoal} change={value => void changeGoal(value)} />}
       <div className="composer-surface" ref={composerSurface}>
       {imageTask && <div className="image-task">
         <div className="row"><strong>{uiText(iconTemplate.name)}</strong><small>{iconTemplate.size} × {iconTemplate.size} · RGBA PNG</small>

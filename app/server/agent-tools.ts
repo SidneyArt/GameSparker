@@ -12,7 +12,7 @@ import { AppError } from './config.ts';
 import { sha256, type FileObjects } from './files.ts';
 import { commentsFor, gallery, refreshHostCatalog, listTags, loadVersion, replaceTags, saveAsset, updateAsset, versionsFor, type Upload } from './library.ts';
 import { maxAgentReferenceBytes, outputQuery } from '../shared/contracts.ts';
-import type { AgentApprovalIntent, ConversationGoal, GoalStage, Reference, ReferenceSnapshot, ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
+import type { AgentApprovalIntent, Reference, ReferenceSnapshot, ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
 import type { BrowserCommand, BrowserDocument, BrowserToolImage } from '../shared/browser-control.ts';
 import { imageMimes, maxHtmlBytes, mediaKind } from '../shared/media.ts';
 
@@ -54,7 +54,6 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
   signal: AbortSignal, canGenerate: boolean, versioned: boolean, readPreviousGame: (offset: number, outputId?: string) => Promise<unknown>, options: {
     browser?: { run(command: BrowserCommand): Promise<ToolResult>; game(outputId?: string): Promise<BrowserDocument> };
     gameSource?(): Reference | undefined;
-    updateGoal?(stages: GoalStage[], complete: boolean): Promise<ConversationGoal>;
     blender?: {
       list?(input: Static<typeof blenderListSchema>): Promise<unknown>;
       build(input: BlenderToolInput, source?: { filename: string; data: string }): Promise<unknown>;
@@ -248,18 +247,6 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
         return { value, terminate: value.matched };
       }),
   ];
-  const updateGoal = options.updateGoal;
-  if (updateGoal) tools.push(tool('update_goal_progress', '更新目标阶段',
-    'Update the current active conversation goal. Send all stages in order, including pending work. Use at most one in_progress stage. Set complete to true only after verifying the full objective, with every stage completed.',
-    Type.Object({ stages: Type.Array(Type.Object({
-      step: Type.String({ minLength: 1, maxLength: 160, pattern: '\\S' }),
-      status: Type.Union([Type.Literal('pending'), Type.Literal('in_progress'), Type.Literal('completed')]),
-    }, object), { minItems: 1, maxItems: 10 }), complete: Type.Optional(Type.Boolean()) }, object),
-    async ({ stages, complete }) => {
-      const goal = await updateGoal(stages.map(stage => ({ ...stage, step: stage.step.trim() })), complete === true);
-      return { value: { status: goal.status, stages: goal.stages } };
-    }));
-
   const blender = options.blender;
   if (blender) {
     if (blender.list) tools.push(tool('list_model_files', '查看工程建模文件', 'List ordinary files and directories on the project host for Blender import, including unindexed inputs. Use offset for more entries.',

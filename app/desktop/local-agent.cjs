@@ -89,6 +89,11 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
         if (!turned || !uuid.test(conversationId) || packet.params?.conversationId !== conversationId) {
           throw new Error('本机 Agent 引导请求与当前会话不符。');
         }
+      } else if (packet.method === 'goal') {
+        if (selection.image || selection.runner !== 'codex' || !uuid.test(packet.params?.conversationId) ||
+            (turned ? packet.params.conversationId !== conversationId : !packet.params.threadId)) {
+          throw new Error('本机 Codex 目标请求无效。');
+        }
       } else if (packet.method === 'writeAsset') {
         if (!turned || !uuid.test(packet.id)) throw new Error('本机 Agent 写入请求无效。');
         let reply;

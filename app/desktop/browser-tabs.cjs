@@ -30,7 +30,7 @@ function browserUrl(value) {
   if (url && ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
 }
 
-function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset, uiText = text => text }) {
+function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset, uiText = text => text, zoomWorkspace }) {
   const { BrowserWindow, ClipboardItem, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, session, shell } = electron;
   const appContents = window.webContents;
   const browserSession = session.fromPartition('persist:gamesparker-browser-' + workspaceKey);
@@ -137,6 +137,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
       if (fullscreenPage === page && ['escape', 'f11'].includes(key)) {
         event.preventDefault(); leaveFullscreen(); return;
       }
+      if (fullscreenPage !== page && zoomWorkspace?.(event, input)) return;
       if (input.control && !input.shift && key === 'l') {
         event.preventDefault(); leaveFullscreen(); appContents.focus(); send(id, { type: 'focus' });
       } else if (input.control && key === 'r') {

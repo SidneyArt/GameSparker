@@ -15,7 +15,7 @@ import staticFiles from '@fastify/static';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { protect, requireProject } from './access.ts';
-import { AgentWorker, createConversation, editLatestRun, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation, updateConversationGoal } from './agent.ts';
+import { AgentWorker, createConversation, editLatestRun, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
 import { selectOutput } from './agent-outputs.ts';
 import { agentAttachmentsSchema, readRunAttachment } from './agent-attachments.ts';
 import { browserReply } from './agent-browser.ts';
@@ -158,9 +158,9 @@ function checkCapabilities() {
   const localImage = (imageModel ? checkImageWorker(imageModel).catch(() => null) : Promise.resolve(null))
     .then(model => ({ available: Boolean(model), detail: model ? '图像模型可用' : '图像模型未就绪', model: model ?? undefined }));
   const codex = (config.codexChat ? agents.probe().catch(() => null) : Promise.resolve(null))
-    .then((probe): Capability => ({
+    .then((probe): Capabilities['codex'] => ({
       available: Boolean(probe?.models.length), detail: probe?.requiresLogin ? codexLoginRequired : probe?.models.length ? 'Codex 已连接' : 'Codex 未就绪',
-      model: probe?.current, models: probe?.models,
+      model: probe?.current, models: probe?.models, goals: probe?.goals,
     }));
   const loaded = agentSettings.load();
   const value = Promise.all([
@@ -179,7 +179,7 @@ function checkCapabilities() {
     };
     return {
       builtinModels: builtin.builtinModels.map(({ revision, ...choice }) => choice),
-      pi: status('pi'), 'pi-local': status('pi-local'), codex: { ...provider('codex', codex), skills: !config.trial && config.codexChat }, vision, godot, localImage, acp,
+      pi: status('pi'), 'pi-local': status('pi-local'), codex: { ...provider('codex', codex), skills: !config.trial && config.codexChat, goals: !config.trial && codex.goals }, vision, godot, localImage, acp,
       blender: { available: blender.available, detail: blender.available ? 'Blender 可以执行后台建模。' : blender.detail },
       codexImage: { available: config.codexImage && codex.available,
         detail: config.codexImage ? (codex.available ? 'Codex 已连接，提交后运行图像工具' : 'Codex 尚未连接') : 'Codex Image 已关闭' },
@@ -728,15 +728,17 @@ app.patch(conversations + '/:conversationId', async request => {
   return updateConversation(db, id, request.login, idParam(request, 'conversationId'), patch);
 });
 app.patch(conversations + '/:conversationId/goal', async request => {
-  const { id } = await project(request, 'owner');
-  const change = z.union([
-    z.object({ action: z.literal('set'), objective: text(conversationGoalLimit).refine(value => !value.includes('\u0000')) }),
+  const selected = await project(request, 'owner');
+  const { id } = selected;
+  const { change, desktop } = z.object({ change: z.union([
+    z.object({ action: z.literal('edit'), objective: text(conversationGoalLimit).refine(value => !value.includes('\u0000')) }),
     z.object({ action: z.enum(['pause', 'resume', 'clear']) }),
-  ]).parse(request.body);
+  ]), desktop: z.object({ id: identifier, key: identifier }).optional() }).parse(request.body);
   const conversationId = idParam(request, 'conversationId');
-  const updated = await updateConversationGoal(db, id, request.login, conversationId, change);
-  if (change.action !== 'resume') await agents.stopInactiveGoalRuns({ projectId: id, login: request.login }, conversationId).catch(report);
-  return updated;
+  const scope = { projectId: id, login: request.login };
+  const client = desktop && projectRunsOnDesktop(selected) ? agents.desktopAgents.get(desktop.id, scope, desktop.key) : undefined;
+  try { return await agents.changeCodexGoal(scope, selected, conversationId, change, await client?.profile()); }
+  finally { client?.close(); }
 });
 app.get(conversations + '/:conversationId/runs', async request => listRuns(db, (await project(request)).id, request.login, idParam(request, 'conversationId')));
 app.post(conversations + '/:conversationId/fork', async (request, reply) => {
@@ -772,16 +774,17 @@ app.post(conversations + '/:conversationId/runs', { bodyLimit: agentRunBodyLimit
     annotations: z.array(z.object({ text: text(1000), region: regionSchema })).min(1).max(12) });
   const input = z.object({
     id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional(),
-    plugin: z.enum(builtinPluginIds).optional(), skillId: agentSkillId.optional(), queue: z.boolean().optional(), goalId: identifier.optional(),
+    plugin: z.enum(builtinPluginIds).optional(), skillId: agentSkillId.optional(), queue: z.boolean().optional(), goalAction: z.enum(['set', 'resume']).optional(),
     candidateReference: candidateReference.optional(), markdownSelection: markdownSelection.optional(), attachments: agentAttachmentsSchema.optional(),
     conversationQuotes: conversationQuotes.optional(), browserKey: identifier.optional(), desktopKey: identifier.optional(),
   }).parse(request.body);
   const conversationId = idParam(request, 'conversationId').toLowerCase();
+  if (input.goalAction && (input.prompt.length > conversationGoalLimit || input.prompt.includes('\u0000'))) throw new AppError(400, '目标内容格式无效。');
   if (input.imageTask) input.browserKey = undefined;
   return reply.code(202).send(await submitAgentRun(request, selected, input, remote =>
     enqueueRun(db, selected.id, request.login, conversationId, input.id, input.prompt, input.references, input.imageTask,
       config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes,
-      remote, input.plugin, input.skillId, input.queue, input.goalId?.toLowerCase())));
+      remote, input.plugin, input.skillId, input.queue, input.goalAction)));
 });
 app.post(conversations + '/:conversationId/runs/:runId/edit', async (request, reply) => {
   const selected = await project(request, 'owner');

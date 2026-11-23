@@ -146,37 +146,25 @@
   background: var(--active); color: var(--blue); font-size: 11px; font-weight: 600;
 }
 @container (max-width: 345px) { .composer-plan span { display: none; } }
-.agent-goal-progress {
-  display: grid; min-width: 0; gap: 4px; margin-block-end: 6px; padding: 6px 9px 7px;
-  border: 1px solid var(--line); border-radius: 9px; background: var(--surface); font-size: 12px;
+.agent-goal {
+  display: flex; align-items: flex-start; min-width: 0; margin-block-end: 5px; font-size: 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
 }
-.agent-goal-heading { display: flex; align-items: center; gap: 6px; min-height: 23px; }
-.agent-goal-heading > .icon, .agent-goal-stages .icon { width: 13px; height: 13px; flex: none; }
-.agent-goal-heading > .icon { color: var(--blue); }
-.agent-goal-heading strong { flex: none; font-weight: 600; }
-.agent-goal-state { margin-inline-start: auto; color: var(--blue); white-space: nowrap; }
-.agent-goal-state[data-status='paused'] { color: var(--muted); }
-.agent-goal-state[data-status='completed'] { color: var(--green); }
-.workspace .agent-goal-heading .tool-trigger { min-height: 23px; width: 23px; padding: 3px; }
-.agent-goal-objective {
-  margin: 0; max-height: 4.3em; overflow: auto; overscroll-behavior: contain;
-  white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4;
-}
-.agent-goal-stages {
-  margin: 0; padding: 4px 0 0; border-block-start: 1px solid var(--line);
-  max-height: min(112px, 18dvh); overflow: auto; overscroll-behavior: contain; list-style: none;
-}
-.agent-goal-stages li { display: flex; align-items: baseline; gap: 6px; padding: 2px 0; }
-.agent-goal-stages li > .icon { align-self: center; color: var(--muted); }
-.agent-goal-stages li[data-status='in_progress'] > .icon { color: var(--blue); }
-.agent-goal-stages li[data-status='completed'] > .icon { color: var(--green); }
-.agent-goal-stages li > span { min-width: 0; overflow-wrap: anywhere; }
-.agent-goal-stages small { flex: none; margin-inline-start: auto; color: var(--muted); }
-.workspace .agent-goal-start {
-  justify-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 22px;
-  padding: 1px 4px; color: var(--blue); font-size: 11px;
-}
-.agent-goal-start .icon { width: 12px; height: 12px; }
+.agent-goal details { flex: 1; min-width: 0; }
+.agent-goal summary, .agent-goal-actions { display: flex; align-items: center; gap: 6px; min-height: 29px; }
+.agent-goal summary { padding-inline: 8px 3px; cursor: pointer; list-style: none; }
+.agent-goal summary::-webkit-details-marker { display: none; }
+.agent-goal summary > .icon { width: 13px; height: 13px; flex: none; color: var(--blue); }
+.agent-goal summary > :last-child { color: var(--muted); }
+.agent-goal details[open] summary > :last-child { rotate: 180deg; }
+.agent-goal summary small { margin-inline-start: auto; color: var(--muted); white-space: nowrap; }
+.agent-goal summary small[data-status='active'] { color: var(--blue); }
+.agent-goal summary small[data-status='complete'] { color: var(--green); }
+.agent-goal-details { margin-inline: 8px; padding-block: 5px 7px; border-block-start: 1px solid var(--line); }
+.agent-goal-details p { margin: 0 0 4px; max-height: 7em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-goal-details small { color: var(--muted); }
+.agent-goal-actions { flex: none; gap: 1px; padding-inline-end: 3px; }
+.workspace .agent-goal-actions :is(.tool-trigger, .plain-icon) { width: 24px; min-height: 24px; padding: 3px; }
 .agent-conversation .run { position: relative; gap: 10px; margin-bottom: 24px; }
 .agent-conversation .run::after {
   content: ''; position: absolute; inset: -4px -5px; border-radius: 9px; opacity: 0; pointer-events: none;

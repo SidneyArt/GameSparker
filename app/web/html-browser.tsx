@@ -103,7 +103,7 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, { devi
     const update = () => {
       frame = 0;
       const next = browserSurface(element, nativeOptions.current);
-      const key = next?.covered ? 'covered' : JSON.stringify(next?.layout ?? null);
+      const key = next?.covered ? 'covered' : JSON.stringify([next?.layout, window.devicePixelRatio]);
       if (key === previous) return;
       previous = key;
       const current = ++revision;
