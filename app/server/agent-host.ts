@@ -28,7 +28,7 @@ export interface RemoteAgentDescription {
   builtinModels?: (BuiltinModelChoice & { revision: string })[];
   pi: RemoteModel | null;
   'pi-local': RemoteModel | null;
-  codex: { available: boolean; model?: string; models?: AgentModel[]; skills?: boolean; requiresLogin?: boolean };
+  codex: { available: boolean; model?: string; models?: AgentModel[]; skills?: boolean; goals?: boolean; requiresLogin?: boolean };
   disabledProviders?: Runner[];
   codexImage?: boolean;
   vision?: { available: boolean; model?: string };
@@ -102,7 +102,7 @@ export function remoteAgentCapabilities(description?: RemoteAgentDescription, fa
     builtinModels: description?.builtinModels?.map(({ revision, ...choice }) => choice),
     acp: description?.acp ?? (failure ? Object.fromEntries(acpRunners.map(id => [id, { available: false, detail: failure }])) : undefined),
     pi: model('pi'), 'pi-local': model('pi-local'),
-    codex: { available: Boolean(codex?.available), model: codex?.model, models: codex?.models, skills: codex?.skills,
+    codex: { available: Boolean(codex?.available), model: codex?.model, models: codex?.models, skills: codex?.skills, goals: codex?.goals,
       detail: failure ?? (codex?.requiresLogin ? codexLoginRequired : host + (codex?.available ? '的 Codex 已连接' : '的 Codex 未就绪')), ...disabled('codex') },
     codexImage: { available: Boolean(codex?.available && description?.codexImage),
       detail: description?.codexImage ? '使用主机的 Codex Image' : '主机已关闭 Codex Image' },

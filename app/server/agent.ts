@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type pg from 'pg';
 import { isAcpRunner, isBuiltinRunner, maxAgentReferenceBytes, maxAgentReferences, outputQuery, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes, supportsPlanMode } from '../shared/contracts.ts';
-import type { AcpRunner, AgentPermissionMode, ConversationGoal, GoalChange, GoalStage, ReasoningLevel } from '../shared/contracts.ts';
+import type { AcpRunner, AgentPermissionMode, CodexGoal, GoalChange, ReasoningLevel } from '../shared/contracts.ts';
 import { modelLevels } from '../shared/builtin-models.ts';
 import type { AgentRun, AgentTurnMetrics, AgentWorkEntry, Candidate, CandidateReference, CodexPreferences, Conversation, ConversationQuote, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
@@ -35,7 +35,7 @@ import type { AgentSettings } from './agent-settings.ts';
 import { remoteAgentCapabilities, remoteAgentDestination, remoteAgentRevision, remoteBuiltinModel } from './agent-host.ts';
 import type { RemoteAgentDescription, RemoteRunProfile } from './agent-host.ts';
 import { RemoteAgentTransport } from './remote-agent-transport.ts';
-import { CodexRuntime } from './codex-runtime.ts';
+import { CodexRuntime, codexGoalSchema } from './codex-runtime.ts';
 import { AcpRuntime } from './acp-runtime.ts';
 import type { CodexCheckpoint, CodexTurnImage } from './codex-runtime.ts';
 import { decodeImageBytes } from './codex-image.ts';
@@ -52,9 +52,9 @@ import { imageTaskTimeout, interactiveTurnIdleTimeout, interactiveTurnTimeout, s
 const localReferenceLimit = '所选模型每轮支持一张原图引用。';
 const conversationFields = `id,title,runner,builtin_model AS "builtinModel",builtin_level AS "builtinLevel",
   codex_model AS "codexModel",codex_preferences AS "codexPreferences",acp_model AS "acpModel",acp_effort AS "acpEffort",
-  permission_mode AS "permissionMode",plan_mode AS "planMode",goal,draft,archived,updated_at AS "updatedAt"`;
+  permission_mode AS "permissionMode",plan_mode AS "planMode",codex_goal AS goal,draft,archived,updated_at AS "updatedAt"`;
 const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.requested_plugin AS plugin,
-  r.queued_by_user AS "queuedByUser",r.steering,r.goal_id AS "goalId",
+  r.queued_by_user AS "queuedByUser",r.steering,r.codex_goal_action AS "goalAction",
   r.plan_mode AS "planMode",r.requested_skill AS "skillId",r.references_snapshot AS references,r.markdown_quote AS "markdownQuote",
   r.conversation_quotes AS "conversationQuotes",r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,r.builtin_model AS "builtinModel",r.builtin_level AS "builtinLevel",
   r.permission_mode AS "permissionMode",r.answer,r.tools,r.work,r.candidate,r.html_game AS "htmlGame",r.blender_model AS "blenderModel",
@@ -149,46 +149,6 @@ export async function updateConversation(db: Executor, projectId: string, login:
   if (!next && expectedRunner) throw new AppError(409, '会话的 Agent 已切换，请重新选择权限。');
   if (!next) throw new AppError(404, '找不到该会话。');
   return next;
-}
-
-export async function updateConversationGoal(pool: pg.Pool, projectId: string, login: string, id: string, change: GoalChange) {
-  return transaction(pool, async db => {
-    const current = (await db.query<Pick<Conversation, 'goal' | 'archived'>>(
-      'SELECT goal,archived FROM conversations WHERE id=$1 AND project_id=$2 AND login=$3 FOR UPDATE', [id, projectId, login])).rows[0];
-    if (!current) throw new AppError(404, '找不到该会话。');
-    if (current.archived) throw new AppError(409, '请先恢复会话。');
-    let goal: ConversationGoal | null;
-    if (change.action === 'set') {
-      goal = current.goal?.objective === change.objective ? { ...current.goal, id: current.goal.id ?? randomUUID() }
-        : { id: randomUUID(), objective: change.objective, status: 'active' };
-    } else if (change.action === 'clear') goal = null;
-    else {
-      if (!current.goal) throw new AppError(409, '当前会话还没有目标。');
-      if (current.goal.status === 'completed') throw new AppError(409, '此目标已完成，请设置新目标。');
-      goal = { ...current.goal, id: current.goal.id ?? randomUUID(), status: change.action === 'pause' ? 'paused' : 'active' };
-    }
-    return (await db.query<Conversation>(`UPDATE conversations SET goal=$2,updated_at=clock_timestamp() WHERE id=$1 RETURNING ${conversationFields}`,
-      [id, goal])).rows[0];
-  });
-}
-
-export async function updateGoalProgress(db: Executor, run: Pick<WorkItem, 'id' | 'conversationId' | 'projectId' | 'login' | 'goal'>,
-  stages: GoalStage[], complete: boolean) {
-  const { id, conversationId, projectId, login, goal } = run;
-  if (goal?.status !== 'active') throw new AppError(409, '当前轮次没有启用的会话目标。');
-  if (stages.filter(stage => stage.status === 'in_progress').length > 1) throw new AppError(400, '同一时间只能推进一个目标阶段。');
-  if (complete && stages.some(stage => stage.status !== 'completed')) {
-    throw new AppError(400, '目标还有未完成的阶段。');
-  }
-  const progress = { stages, status: complete ? 'completed' : 'active' };
-  const updated = (await db.query<{ goal: ConversationGoal }>(`UPDATE conversations c
-    SET goal=c.goal || $7::jsonb,updated_at=clock_timestamp()
-    WHERE c.project_id=$1 AND c.login=$2 AND c.id=$3 AND NOT c.archived
-      AND c.goal->>'status'='active' AND c.goal->>'objective'=$5 AND c.goal->>'id' IS NOT DISTINCT FROM $6::text
-      AND EXISTS(SELECT 1 FROM agent_runs r WHERE r.id=$4 AND r.conversation_id=c.id AND r.state='running' AND NOT r.plan_mode)
-    RETURNING c.goal`, [projectId, login, conversationId, id, goal.objective, goal.id ?? null, progress])).rows[0];
-  if (!updated) throw new AppError(409, '目标已暂停、变更或结束，请按当前会话状态继续。');
-  return updated.goal;
 }
 
 export async function listRuns(db: Executor, projectId: string, login: string, conversationId: string) {
@@ -287,7 +247,7 @@ const planInstructions = '你在 GameSparker 的计划模式。先检查已有�
 export async function enqueueRun(pool: pg.Pool, projectId: string, login: string, conversationId: string, id: string,
   prompt: string, references: Reference[], imageTask: ImageTask | undefined, config: Config, settings: AgentSettings,
   candidateReference?: CandidateReference, markdownSelection?: MarkdownSelection, attachmentInput: AttachmentInput = [],
-  conversationQuotes: ConversationQuote[] = [], remote?: RemoteRunProfile, plugin?: BuiltinPluginId, skillId?: string, queue = false, goalId?: string) {
+  conversationQuotes: ConversationQuote[] = [], remote?: RemoteRunProfile, plugin?: BuiltinPluginId, skillId?: string, queue = false, goalAction?: AgentRun['goalAction']) {
   const referenceCount = references.length + attachmentInput.length + Number(Boolean(candidateReference));
   if (referenceCount > maxAgentReferences) throw new AppError(400, '每轮最多添加六个引用或附件。');
   const attachments = await prepareAttachments(attachmentInput, projectId, id, login);
@@ -297,9 +257,9 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       [conversationId, login, projectId])).rows[0];
     if (!conversation) throw new AppError(404, '找不到该会话。');
     if (conversation.archived) throw new AppError(409, '请先恢复会话。');
-    const replay = (await db.query<{ conversation_id: string; supersedes_run_id: string | null; goal_id: string | null; prompt: string; references_snapshot: ReferenceSnapshot[]; image_task: ImageTask | null;
+    const replay = (await db.query<{ conversation_id: string; supersedes_run_id: string | null; codex_goal_action: AgentRun['goalAction']; prompt: string; references_snapshot: ReferenceSnapshot[]; image_task: ImageTask | null;
       markdown_quote: MarkdownQuote | null; conversation_quotes: ConversationQuote[]; requested_plugin: BuiltinPluginId | null; requested_skill: string | null }>(
-      'SELECT conversation_id,supersedes_run_id,goal_id,prompt,references_snapshot,image_task,markdown_quote,conversation_quotes,requested_plugin,requested_skill FROM agent_runs WHERE id=$1', [id])).rows[0];
+      'SELECT conversation_id,supersedes_run_id,codex_goal_action,prompt,references_snapshot,image_task,markdown_quote,conversation_quotes,requested_plugin,requested_skill FROM agent_runs WHERE id=$1', [id])).rows[0];
     if (replay) {
       const previous = replay.references_snapshot.filter(ref => !ref.candidateRunId && !ref.external).map(({ assetId, versionId }) => ({ assetId, versionId }));
       const attachmentKey = ({ versionId, version, annotation }: ReferenceSnapshot) => [versionId, version.filename, version.sha256, annotation];
@@ -313,7 +273,7 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
         && replay.image_task?.backend === imageTask?.backend;
       const { filename: _filename, ordinal: _ordinal, ...previousSelection } = replay.markdown_quote ?? {};
       const sameQuote = isDeepStrictEqual(replay.markdown_quote ? previousSelection : undefined, markdownSelection);
-      if (replay.supersedes_run_id || replay.conversation_id !== conversationId || replay.goal_id !== (goalId ?? null)
+      if (replay.supersedes_run_id || replay.conversation_id !== conversationId || replay.codex_goal_action !== (goalAction ?? null)
         || replay.prompt !== prompt || replay.requested_plugin !== (plugin ?? null) || !isDeepStrictEqual(previous, references)
         || replay.requested_skill !== (skillId ?? null) || !sameTask || !sameCandidate || !sameQuote || !sameAttachments || !isDeepStrictEqual(replay.conversation_quotes, conversationQuotes)) {
         throw new AppError(409, '任务编号已使用。');
@@ -323,13 +283,11 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
     if (plugin) await validateRunPlugin(plugin, await requireProject(db, projectId, login, 'owner'), config, settings, remote, imageTask);
     const { runner } = conversation;
     const planMode = conversation.planMode === true;
-    if (goalId) {
-      if (config.trial || imageTask || conversation.goal?.id !== goalId || conversation.goal.status !== 'active' || conversation.goal.objective !== prompt) {
-        throw new AppError(409, '目标状态已变更，请重新打开会话后重试。');
-      }
-      if (planMode) throw new AppError(409, '请关闭计划模式后启动目标。');
-      const pendingGoal = await db.query("SELECT 1 FROM agent_runs WHERE conversation_id=$1 AND goal_id=$2 AND state IN ('queued','running') LIMIT 1",
-        [conversationId, goalId]);
+    if (goalAction) {
+      if (config.trial || planMode || imageTask || runner !== 'codex') throw new AppError(409, '请在 Codex 执行模式中启动目标。');
+      if (remote && !remote.description.codex.goals) throw new AppError(409, '请更新执行主机以使用 Codex 原生目标。');
+      const pendingGoal = await db.query("SELECT 1 FROM agent_runs WHERE conversation_id=$1 AND codex_goal_action IS NOT NULL AND state IN ('queued','running') LIMIT 1",
+        [conversationId]);
       if (pendingGoal.rowCount) throw new AppError(409, '此目标已在执行或排队。');
     }
     if (planMode && imageTask) throw new AppError(409, '请关闭计划模式后使用图像模板。');
@@ -390,17 +348,17 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       }
     }
     await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes,
-      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,builtin_model,builtin_level,requested_acp_effort,permission_mode,desktop_agent,requested_plugin,plan_mode,requested_skill,queued_by_user,goal_id,created_at)
+      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,builtin_model,builtin_level,requested_acp_effort,permission_mode,desktop_agent,requested_plugin,plan_mode,requested_skill,queued_by_user,codex_goal_action,created_at)
       VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,clock_timestamp())`,
     [id, conversationId, conversation.runner, prompt, JSON.stringify(snapshot), imageTask, stageBytes, isAcpRunner(runner) ? conversation.acpModel : conversation.codexModel,
       conversation.codexPreferences, remote ? remoteAgentRevision(remote, runner, selected) : model ? connectionRevision(model) : null,
       markdownQuote, JSON.stringify(conversationQuotes), selected, level, isAcpRunner(runner) ? conversation.acpEffort : null,
-      permissionMode, Boolean(remote?.transport), plugin, planMode, skillId, Boolean(pending && queue), goalId]);
+      permissionMode, Boolean(remote?.transport), plugin, planMode, skillId, Boolean(pending && queue), goalAction]);
     for (const { ref, bytes } of attachments) {
       await db.query('INSERT INTO agent_run_attachments (run_id,id,content) VALUES ($1,$2,$3)', [id, ref.versionId, bytes]);
     }
     await db.query("UPDATE conversations SET draft=CASE WHEN $3 THEN draft ELSE '' END,title=(CASE WHEN title='新会话' THEN $2 ELSE title END),updated_at=clock_timestamp() WHERE id=$1",
-      [conversationId, [...prompt].slice(0, 24).join(''), Boolean(goalId)]);
+      [conversationId, [...prompt].slice(0, 24).join(''), Boolean(goalAction)]);
     return getRun(db, projectId, login, id);
   });
 }
@@ -429,7 +387,7 @@ export async function editLatestRun(pool: pg.Pool, projectId: string, login: str
       SELECT ${runFields},r.requested_model AS "requestedModel",r.requested_codex_preferences AS "requestedPreferences",r.requested_acp_effort AS "requestedAcpEffort"
       FROM agent_runs r WHERE r.conversation_id=$1 ORDER BY r.created_at DESC,r.id DESC LIMIT 1`, [conversationId])).rows[0];
     if (source?.id !== sourceId) throw new AppError(409, '只能编辑当前会话中最近一条发送的消息。');
-    if (source.goalId) throw new AppError(409, '请在会话目标中编辑目标。');
+    if (source.goalAction) throw new AppError(409, '请在会话目标中编辑目标。');
     if (source.status === 'queued' || source.status === 'running') throw new AppError(409, '请等当前任务完成，或停止后再编辑。');
     const plugin = pluginOverride === undefined ? source.plugin : pluginOverride;
     if (plugin) await validateRunPlugin(plugin, await requireProject(db, projectId, login, 'owner'), config, settings, remote, source.imageTask);
@@ -474,7 +432,6 @@ interface WorkItem extends AgentRun {
   requestedAcpEffort: string | null;
   supersedesRunId: string | null;
   forkRunId: string | null;
-  goal: ConversationGoal | null;
 }
 
 interface RemoteTurn {
@@ -492,6 +449,8 @@ type ActiveRun = {
   approvals: TurnApprovals;
   settled: PromiseWithResolvers<void>;
   activity(): void;
+  conversationId: string;
+  goal?: (change: GoalChange) => Promise<CodexGoal | null>;
   stage?: AgentStage;
   steer?: SteerTurn;
 };
@@ -547,7 +506,7 @@ export class AgentWorker {
         await db.query('DELETE FROM agent_runs WHERE id=$1', [id]);
         return;
       }
-      if (run.goalId) throw new AppError(409, '请在会话目标中编辑目标。');
+      if (run.goalAction) throw new AppError(409, '请在会话目标中编辑目标。');
       await db.query('UPDATE agent_runs SET prompt=$2,updated_at=now() WHERE id=$1', [id, prompt]);
       return getRun(db, scope.projectId, scope.login, id);
     });
@@ -577,7 +536,7 @@ export class AgentWorker {
         if (source === runId) throw new AppError(409, '这条消息已离开队列。');
         const queued = await requireQueuedRun(db, scope, input.queuedRunId);
         if (queued.conversationId !== run.conversationId) throw new AppError(404, '找不到当前会话中的排队消息。');
-        if (queued.goalId || queued.imageTask || queued.plugin || queued.skillId || queued.references.length || queued.markdownQuote || queued.conversationQuotes?.length) {
+        if (queued.goalAction || queued.imageTask || queued.plugin || queued.skillId || queued.references.length || queued.markdownQuote || queued.conversationQuotes?.length) {
           throw new AppError(409, '带附件、引用、模板或技能的消息须排队发送。');
         }
         prompt = queued.prompt;
@@ -644,12 +603,31 @@ export class AgentWorker {
     }
   }
 
-  async stopInactiveGoalRuns(scope: RunScope, conversationId: string) {
-    const { rows } = await this.db.query<{ id: string }>(`SELECT r.id FROM agent_runs r JOIN conversations c ON c.id=r.conversation_id
-      WHERE c.id=$1 AND c.project_id=$2 AND c.login=$3 AND r.goal_id IS NOT NULL AND r.state IN ('queued','running')
-        AND (c.goal->>'id' IS DISTINCT FROM r.goal_id::text OR c.goal->>'status' IS DISTINCT FROM 'active')`,
-    [conversationId, scope.projectId, scope.login]);
-    await Promise.all(rows.map(({ id }) => this.cancel(id)));
+  async changeCodexGoal(scope: RunScope, project: Project, conversationId: string, change: GoalChange, remote?: RemoteRunProfile) {
+    const row = (await this.db.query<{ threadId: string | null; host: string | null; runner: Runner; archived: boolean }>(
+      'SELECT codex_thread AS "threadId",codex_host AS host,runner,archived FROM conversations WHERE id=$1 AND project_id=$2 AND login=$3',
+      [conversationId, scope.projectId, scope.login])).rows[0];
+    if (!row) throw new AppError(404, '找不到该会话。');
+    if (row.runner !== 'codex' || row.archived || this.config.trial) throw new AppError(409, '当前会话无法更改 Codex 目标。');
+    const current = [...this.active.values()].find(run => run.conversationId === conversationId && run.goal);
+    if (current?.goal) {
+      const goal = await current.goal(change);
+      const conversation = (await this.db.query<Conversation>(`SELECT ${conversationFields} FROM conversations WHERE id=$1`, [conversationId])).rows[0];
+      return { ...conversation, goal };
+    }
+    if (!row.threadId || change.action === 'resume') throw new AppError(409, '当前 Codex 目标连接尚未就绪，请重试。');
+    if (projectRunsOnDesktop(project) && !remote) throw desktopAgentUnavailable();
+    remote ??= await this.remoteProfile(remoteAgentDestination(this.config, project.location));
+    if (row.host !== (remote?.destination ?? null)) throw new AppError(409, '请在原执行主机上管理此 Codex 目标。');
+    if (remote && !remote.description.codex.goals) throw new AppError(409, '请更新执行主机以使用 Codex 原生目标。');
+    const transport = remote?.transport ?? this.remoteAgents;
+    const signal = AbortSignal.timeout(12_000);
+    const goal = remote ? await transport.request<CodexGoal | null>(remote.destination, 'goal', { conversationId, threadId: row.threadId, change }, { signal })
+      : await this.codex.goal(row.threadId, change, signal);
+    const updated = (await this.db.query<Conversation>(`UPDATE conversations SET codex_goal=$4,updated_at=clock_timestamp()
+      WHERE id=$1 AND project_id=$2 AND login=$3 RETURNING ${conversationFields}`,
+    [conversationId, scope.projectId, scope.login, goal])).rows[0];
+    return updated;
   }
 
   private async measureStage(id: string) {
@@ -875,7 +853,7 @@ export class AgentWorker {
         r.requested_model AS "requestedModel",r.requested_codex_preferences AS "requestedCodexPreferences",
         r.requested_acp_effort AS "requestedAcpEffort",r.supersedes_run_id AS "supersedesRunId",
         r.requested_connection AS "requestedConnection",c.pi_session AS "piSession",c.pi_connection AS "piConnection",
-        c.codex_thread AS "codexThread",c.codex_host AS "codexHost",c.codex_tools_revision AS "codexToolsRevision",c.fork_run_id AS "forkRunId",c.goal`)).rows[0];
+        c.codex_thread AS "codexThread",c.codex_host AS "codexHost",c.codex_tools_revision AS "codexToolsRevision",c.fork_run_id AS "forkRunId"`)).rows[0];
     if (!item) return;
     const controller = new AbortController();
     const output: RunOutput = { answer: '', tools: [], work: [] };
@@ -886,7 +864,7 @@ export class AgentWorker {
     const deadline = watchAgentRun(controller.signal, expires ? Math.max(0, Math.min(duration, expires - Date.now())) : duration,
       interactive ? interactiveTurnIdleTimeout : undefined);
     const { signal, activity } = deadline;
-    const running: ActiveRun = { controller, output, activity, approvals: new TurnApprovals(signal), settled: Promise.withResolvers<void>() };
+    const running: ActiveRun = { conversationId: item.conversationId, controller, output, activity, approvals: new TurnApprovals(signal), settled: Promise.withResolvers<void>() };
     this.active.set(item.id, running);
     return { item, running, deadline, workspaceCanGenerate, interactive, expires };
   }
@@ -924,9 +902,6 @@ export class AgentWorker {
     try {
       if (this.stopping || (await getRun(this.db, item.projectId, item.login, item.id)).status !== 'running') controller.abort();
       signal.throwIfAborted();
-      if (item.goalId && (item.goal?.id !== item.goalId || item.goal.status !== 'active')) {
-        throw new AppError(499, '目标已暂停、变更或结束。');
-      }
       const project = await requireProject(this.db, item.projectId, item.login, 'owner');
       const versioned = projectUsesVersions(project);
       if (item.desktopAgent !== projectRunsOnDesktop(project)) throw desktopAgentUnavailable();
@@ -1016,14 +991,9 @@ export class AgentWorker {
         const nativeImage = !planMode && item.runner === 'codex' && (remote ? Boolean(remote.description.codexImage && remote.description.codex.available) : this.config.codexImage);
         const browser = this.browsers.forTurn(item.id, item);
         const blenderEnabled = item.plugin === 'blender';
-        const activeGoal = item.goal?.status === 'active' ? item.goal : undefined;
         const instructions = (planMode ? planInstructions :
           workspaceInstructions(canGenerate, nativeImage, true, versioned, Boolean(browser), Boolean(permissionMode))
-            + (blenderEnabled ? '\n用户本轮明确选择了 Blender 插件。使用 blender_model 在当前工程主机上运行 Blender 并完成本轮建模任务。用 list_model_files 查找工程里的原始模型和依赖，继续修改会话候选时使用 previous 或 previousRunId。完成后提供 GLB 预览和可编辑的 Blender 工程供用户保存。' : ''))
-          + '\n会话目标以本轮提供的状态为准。目标启用时，在当前用户请求范围内推进目标，并按可核实的结果汇报。'
-          + (activeGoal && !planMode ? '\n开始工作前先调用 ' + (item.runner === 'codex' ? 'gamesparker_update_goal_progress' : 'update_goal_progress')
-            + ' 拆分并报告覆盖完整目标的阶段，复用已有进度，'
-            + '并在当前阶段变更或验证后更新。只有整个目标通过验收时才提交 complete:true。' : '');
+            + (blenderEnabled ? '\n用户本轮明确选择了 Blender 插件。使用 blender_model 在当前工程主机上运行 Blender 并完成本轮建模任务。用 list_model_files 查找工程里的原始模型和依赖，继续修改会话候选时使用 previous 或 previousRunId。完成后提供 GLB 预览和可编辑的 Blender 工程供用户保存。' : ''));
         const previousOutput = async (kind: 'game' | 'model', outputId?: string, runId?: string) => {
           const legacy = kind === 'game' ? 'html_game' : 'blender_model';
           return (await this.db.query<AgentRun>(`${conversationHistory} SELECT ${runFields} ${visibleHistoryRuns}
@@ -1043,12 +1013,6 @@ export class AgentWorker {
           return { filename: game.filename, outputId: prior?.id, html: source.slice(offset, end), nextOffset: end < source.length ? end : undefined };
         }, {
           runId: item.id,
-          updateGoal: this.config.trial ? undefined : async (stages, complete) => {
-            const goal = await updateGoalProgress(this.db, item, stages, complete);
-            output.goalProgressRevision = (output.goalProgressRevision ?? 0) + 1;
-            flush();
-            return goal;
-          },
           gameSource: () => gameSource,
           blender: blenderEnabled ? {
             list: project.location ? async input => {
@@ -1107,7 +1071,6 @@ export class AgentWorker {
         await refreshHostCatalog(this.db, item.projectId);
         const assetCount = await projectAssetCount(this.db, item.projectId);
         const referenceContext = (blenderEnabled ? (planMode ? '用户希望使用 Blender 实施计划。\n\n' : '本轮使用 Blender 插件，请调用 blender_model 完成建模。\n\n') : '')
-          + (activeGoal ? '当前会话目标：' + JSON.stringify({ objective: activeGoal.objective, stages: activeGoal.stages ?? [] }) + '\n\n' : '当前会话没有启用的目标。\n\n')
           + await stage.attachmentContext() + conversationContext;
         const promptWith = (messages: ReturnType<typeof history>) =>
           turnPrompt(item.prompt, item.references, assetCount, messages, item.markdownQuote, referenceContext, versioned);
@@ -1151,7 +1114,19 @@ export class AgentWorker {
         const acpSessionId = acpSource?.runtime === 'acp' && acpSource.runner === item.runner && acpSource.host === remote?.destination &&
           acpSource.permissionMode === permissionMode && acpSource.projectDirectory === projectDirectory
           ? acpSource.sessionId : undefined;
+        let lastGoal: CodexGoal | null | undefined;
+        const publishGoal = (goal: CodexGoal | null) => {
+          if (isDeepStrictEqual(lastGoal, goal)) return;
+          lastGoal = goal;
+          pending = pending.then(async () => {
+            await this.db.query('UPDATE conversations SET codex_goal=$2,updated_at=clock_timestamp() WHERE id=$1',
+              [item.conversationId, goal]);
+            output.goalProgressRevision = (output.goalProgressRevision ?? 0) + 1;
+            progressTimer ??= setTimeout(publish, 40);
+          }).catch(this.onError);
+        };
         if (remote) {
+          if (item.goalAction && !remote.description.codex.goals) throw new AppError(409, '请更新执行主机以使用 Codex 原生目标。');
           const transcript = model ? reusedTranscript() : null;
           const result = await transport.request<RemoteTurn>(remote.destination, 'turn', {
             runner: !remote.description.builtinModels && isBuiltinRunner(item.runner) && item.builtinModel === 'pi-local' ? 'pi-local' : item.runner,
@@ -1164,7 +1139,7 @@ export class AgentWorker {
             requestedConnection: remoteBuiltinModel(remote.description, item.runner, item.builtinModel)?.revision,
             text: promptWith(transcript ? transfer : history(recent)),
             resumeText: promptWith(transfer),
-            streamImages: nativeImage, reportActivity: interactive, reportWork: true,
+            streamImages: nativeImage, reportActivity: interactive, reportWork: true, goalAction: item.goalAction ?? undefined,
             ...codexInput,
           }, {
             signal,
@@ -1175,6 +1150,10 @@ export class AgentWorker {
               if (event === 'tool' && value && typeof value === 'object') sink.tool(value as ToolEvent);
               if (event === 'thread' && typeof value === 'string' && item.runner === 'codex') await rememberThread(value);
               if (event === 'activity' && value === true) activity();
+              if (item.goalAction && event === 'goal') publishGoal(value === null ? null : codexGoalSchema.parse(value));
+              if (item.goalAction && event === 'goalReady') running.goal = value === true ? change =>
+                transport.request<CodexGoal | null>(remote.destination, 'goal', { conversationId: item.conversationId, change },
+                  { signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]) }) : undefined;
               if (event === 'steerReady') sink.setSteering(value === true ? (id, prompt) =>
                 transport.request<void>(remote.destination, 'steer', { conversationId: item.conversationId, id, prompt },
                   { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) }) : undefined);
@@ -1229,7 +1208,8 @@ export class AgentWorker {
           if (!this.config.codexChat) throw new AppError(503, '当前工作区未启用 Codex。');
           const result = await this.codex.run({
             directory: join(this.config.dataDir, 'agent-sessions', item.conversationId), stage, permissionMode, projectDirectory,
-            planMode, skillId: item.skillId ?? undefined,
+            planMode, skillId: item.skillId ?? undefined, goalAction: item.goalAction ?? undefined,
+            onGoal: publishGoal, setGoalControl: control => { running.goal = control; },
             threadId: codexThread, model: item.requestedModel, preferences: item.requestedCodexPreferences, signal, sink, tools, instructions,
             fork: codexSource?.checkpoint?.runtime === 'codex' ? codexSource.checkpoint : undefined,
             text: promptWith(history(recent)), resumeText: promptWith(transfer),
@@ -1273,7 +1253,7 @@ export class AgentWorker {
       }
       if (!report && await stage.hasOutput()) throw new AppError(422, '候选未通过本轮规格检查。请查看工具记录后重试。');
       if (stage.outputs.length && !output.answer) output.answer = '候选已生成，可以预览或保存。';
-      if (!output.answer && !candidate) throw new Error('Agent finished without a reply or a verified candidate.');
+      if (!output.answer && !candidate && !item.goalAction) throw new Error('Agent finished without a reply or a verified candidate.');
     } catch (cause) {
       status = controller.signal.aborted || !signal.aborted && cause instanceof AppError && cause.statusCode === 499 ? 'cancelled' : 'failed';
       error = status === 'cancelled' ? null : expires && Date.now() >= expires ? '试用已到期，任务已停止。' : signal.reason instanceof AppError ? signal.reason.message :

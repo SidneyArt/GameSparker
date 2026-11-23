@@ -47,15 +47,16 @@ export const maxHostSkillBytes = 4 * 1024 * 1024;
 export const maxHostSkillFiles = 180;
 export type AgentFollowupMode = 'steer' | 'queue';
 export interface AgentSteering { id: string; text: string; createdAt: string }
-export const conversationGoalLimit = 2000;
-export interface GoalStage { step: string; status: 'pending' | 'in_progress' | 'completed' }
-export interface ConversationGoal {
-  id?: string;
+export const conversationGoalLimit = 4000;
+export interface CodexGoal {
+  threadId: string;
   objective: string;
-  status: 'active' | 'paused' | 'completed';
-  stages?: GoalStage[];
+  status: 'active' | 'paused' | 'blocked' | 'usageLimited' | 'budgetLimited' | 'complete';
+  tokensUsed: number;
+  timeUsedSeconds: number;
+  tokenBudget: number | null;
 }
-export type GoalChange = { action: 'set'; objective: string } | { action: 'pause' | 'resume' | 'clear' };
+export type GoalChange = { action: 'set' | 'edit'; objective: string } | { action: 'pause' | 'resume' | 'clear' };
 export interface AgentModel {
   id: string;
   name: string;
@@ -128,7 +129,7 @@ export interface Capabilities {
   acp?: Partial<Record<AcpRunner, AcpCapability>>;
   pi: Capability;
   'pi-local': Capability;
-  codex: Capability & { skills?: boolean };
+  codex: Capability & { skills?: boolean; goals?: boolean };
   codexImage: Capability;
   localImage: Capability;
   vision: Capability;
@@ -313,7 +314,7 @@ export interface Conversation {
   acpEffort?: string | null;
   permissionMode?: AgentPermissionMode;
   planMode?: boolean;
-  goal?: ConversationGoal | null;
+  goal?: CodexGoal | null;
   draft: string;
   archived: boolean;
   updatedAt: string;
@@ -449,7 +450,7 @@ export interface AgentRun {
   approvals?: AgentApproval[];
   queuedByUser?: boolean;
   steerReady?: boolean;
-  goalId?: string | null;
+  goalAction?: 'set' | 'resume' | null;
   goalProgressRevision?: number;
   steering?: AgentSteering[];
   status: JobStatus;

@@ -19,6 +19,8 @@
   --topbar-height: 46px;
 }
 .workspace {
+  --workspace-toolbar-height: 35px;
+  --topbar-height: var(--workspace-toolbar-height);
   --rail-width: 52px;
   --status-height: 28px;
   --directory-width: 188px;
@@ -267,7 +269,7 @@
   height: 100%;
   width: 100%;
 }
-.agent-session-heading { display: flex; align-items: center; gap: 4px; min-height: 42px; padding-inline-end: 8px; flex: none; }
+.agent-session-heading { display: flex; align-items: center; gap: 4px; height: var(--workspace-toolbar-height); padding-inline-end: 8px; flex: none; }
 .agent-session-heading .icon { color: var(--muted); }
 .agent-session { position: relative; isolation: isolate; flex: 1; min-height: 0; min-width: 0; }
 .agent-session-tab-area { display: flex; flex: 1; align-items: center; gap: 4px; min-width: 0; position: relative; }
@@ -1463,6 +1465,7 @@
   position: relative; grid-area: 1 / 2 / 3 / 3; justify-self: end; margin-right: -4px; z-index: 12;
   background: linear-gradient(to right, transparent 3px, var(--line) 3px 4px, transparent 4px);
 }
+.split-workspace .resizer-panes::after { inset-inline: 3px 4px; }
 .pane-version { container-type: inline-size; }
 .pane-tabbar { align-items: center; }
 .pane-tabbar .workspace-tab-area { align-self: stretch; position: relative; }

@@ -41,7 +41,7 @@ export function AgentMessageQueue({ runs, disabled, canSteer, change, steer }: P
         </form> : <>
           <span className="truncate" title={run.prompt}>{run.prompt}</span>
           <div className="agent-queue-actions">
-            {!run.goalId && <>
+            {!run.goalAction && <>
               <button type="button" className="queue-steer" disabled={locked || !canSteer(run)}
                 title={uiText(canSteer(run) ? '引导当前轮次' : '此消息当前只能排队发送。')}
                 onClick={() => void act(() => steer(run.id))}><Icon name="target" />{uiText('引导')}</button>

@@ -29,7 +29,18 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
     const { join } = require('node:path');
     const installed = join(homedir(), '.agents', 'skills', 'pack-sprite', 'SKILL.md');
     let installedEnabled = true;
+    let goal;
+    let goalTurn;
     const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
+    function nativeTurn(index, status = 'completed') {
+      goalTurn = { threadId: 'fixture-thread', turnId: 'native-' + index };
+      send({ method: 'turn/started', params: { ...goalTurn, turn: { id: goalTurn.turnId, status: 'inProgress' } } });
+      send({ method: 'item/agentMessage/delta', params: { ...goalTurn, delta: '原生轮次 ' + index } });
+      return () => send({ method: 'turn/completed', params: { ...goalTurn, turn: { id: goalTurn.turnId, status } } });
+    }
+    function goalUpdated() {
+      send({ method: 'thread/goal/updated', params: { threadId: 'fixture-thread', goal } });
+    }
     function finish(delta) {
       const turnId = 'fixture-turn';
       const reply = { threadId: 'fixture-thread', turnId };
@@ -41,6 +52,27 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
       if (id === 'approve') { finish(decision.decision); return; }
       if (!id) return;
       let result = {};
+      if (method === 'initialize') result = { userAgent: 'codex-cli/0.169.0 fixture' };
+      if (method === 'thread/goal/get') return send({ id, result: { goal: goal ?? null } });
+      if (method === 'thread/goal/clear') { goal = null; return send({ id, result: { cleared: true } }); }
+      if (method === 'thread/goal/set') {
+        if (params.origin !== 'user') throw Error('Expected native goal control');
+        goal = { threadId: params.threadId, objective: params.objective ?? goal?.objective, status: params.status ?? goal?.status,
+          tokenBudget: null, timeUsedSeconds: 1, tokensUsed: 0 };
+        send({ id, result: { goal } });
+        goalUpdated();
+        if (params.status === 'active' && params.objective) {
+          const first = nativeTurn(1);
+          setTimeout(() => {
+            first();
+            const second = nativeTurn(2);
+            second();
+            goal = { ...goal, status: 'complete', tokensUsed: 100 };
+            goalUpdated();
+          }, 40);
+        }
+        return;
+      }
       if (method === 'account/read') {
         const state = existsSync('account-state') ? readFileSync('account-state', 'utf8') : 'signed-in';
         if (state === 'routing-error') return send({ id, error: { code: -32603, message: 'workspace routing discovery timed out' } });
@@ -60,7 +92,7 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
         installedEnabled = params.enabled;
         result = { effectiveEnabled: installedEnabled };
       }
-      if (method === 'thread/start') {
+      if (method === 'thread/start' || method === 'thread/resume') {
         writeFileSync('thread.json', JSON.stringify(params));
         result = { thread: { id: 'fixture-thread' }, approvalsReviewer: params.approvalsReviewer,
           sandbox: { type: params.sandbox === 'workspace-write' ? 'workspaceWrite' : 'readOnly' } };
@@ -274,6 +306,17 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   const legacy = frames.filter(frame => frame.requestId === 'legacy-work');
   assert(!legacy.some(frame => frame.event === 'commentary' || frame.event === 'thinking'));
   assert.equal(legacy.filter(frame => frame.event === 'text').map(frame => frame.value).join(''), '先检查现有素材。开始验证。素材已检查。');
+
+  assert.equal(status.codex.goals, true);
+  const native = await ask<{ checkpoint: { turnId: string } }>('native-goal', 'turn', {
+    ...work, goalAction: 'set', userText: '核对两个原生轮次', reportWork: true,
+  });
+  assert.equal(native.checkpoint.turnId, 'native-2');
+  const goalFrames = frames.filter(frame => frame.requestId === 'native-goal');
+  assert.equal(goalFrames.filter(frame => frame.event === 'text').map(frame => frame.value).join(''), '原生轮次 1\n\n原生轮次 2');
+  assert(goalFrames.some(frame => frame.event === 'goal' && (frame.value as { status: string }).status === 'complete'));
+  const cleared = await ask('clear-native-goal', 'goal', { conversationId, threadId: 'fixture-thread', change: { action: 'clear' } });
+  assert.equal(cleared, null);
 
   const multiImage = { ...turn, text: '生成三张候选图', runner: 'codex', requestedModel: 'fixture-codex' };
   const streamedImages = await ask<{ image?: object }>('codex-images', 'turn', { ...multiImage, streamImages: true });
