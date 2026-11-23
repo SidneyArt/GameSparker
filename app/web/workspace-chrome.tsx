@@ -20,6 +20,7 @@ const paths = {
   terminal: 'M3 5h18v14H3z M6 9l3 3-3 3 M12 15h5',
   music: 'M9 18V5l12-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  groundGrid: 'M3 3h18v18H3z M12 3v18 M3 12h18',
   alignLeft: 'M4 3v18 M8 6h12v4H8z M8 14h8v4H8z',
   alignTop: 'M3 4h18 M6 8h4v12H6z M14 8h4v8h-4z',
   magnet: 'M5 4h4v9a3 3 0 0 0 6 0V4h4v9a7 7 0 0 1-14 0z M5 8h4m6 0h4',
