@@ -20,7 +20,7 @@
 }
 .visual-note-append input { margin: 0; accent-color: var(--accent); }
 .visual-note-dialog > header > button { flex: none; }
-.visual-note-toolbar [aria-pressed=true] { color: var(--accent); background: var(--panel2, #465166); }
+.visual-note-toolbar [aria-pressed=true] { color: var(--text); background: var(--action-selected); }
 .visual-note-color {
   width: 30px; height: 30px; padding: 6px; border: 1px solid var(--line); border-radius: 6px;
   background: transparent; cursor: pointer;
@@ -147,7 +147,7 @@ p.visual-note-mark-card {
   color: transparent; caret-color: var(--label-color); user-select: text; touch-action: auto;
 }
 .visual-note-text-entry::placeholder { color: var(--label-color); opacity: .7; }
-.visual-note-text-entry::selection { background: #82a9ed55; color: transparent; }
+.visual-note-text-entry::selection { background: color-mix(in srgb, var(--selection-accent) 33%, transparent); color: transparent; }
 .visual-note-error { position: absolute; top: 100%; left: 0; width: 180px; padding: 6px; color: var(--text); background: var(--panel); }
 .visual-note-error button { float: right; }
 .image-view-stage { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }

@@ -19,7 +19,7 @@
   border-radius: 5px; color: var(--muted); font-size: 12px; white-space: nowrap;
 }
 .workspace .markdown-modes button:hover:not(:disabled) { color: var(--text); }
-.workspace .markdown-modes button[aria-pressed='true'] { color: var(--blue); background: var(--active); font-weight: 600; }
+.workspace .markdown-modes button[aria-pressed='true'] { color: var(--text); background: var(--action-selected); font-weight: 600; }
 .markdown-modes .icon, .markdown-actions .icon { width: 14px; height: 14px; }
 .markdown-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap); margin-inline-start: auto; }
 .markdown-actions:empty { display: none; }
@@ -80,7 +80,7 @@
 .md-editor .cm-line { padding-inline: 0; }
 .md-editor .cm-line:where(.md-live-h1, .md-live-h2, .md-live-h3, .md-live-h4, .md-live-h5, .md-live-h6) { line-height: 1.35; }
 .md-editor .cm-selectionBackground, .md-editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
-  background: color-mix(in srgb, var(--blue) 32%, transparent);
+  background: color-mix(in srgb, var(--selection-accent) 32%, transparent);
 }
 .md-editor[data-mode='source'] .cm-scroller { font-family: Consolas, monospace; font-size: 13px; }
 .md-editor[data-mode='source'] .cm-gutters { border: 0; border-inline-end: 1px solid var(--line); background: var(--panel); color: var(--muted); }
@@ -122,7 +122,7 @@
 .md-outline-search > .icon { width: 14px; height: 14px; }
 .workspace .md-outline-search input[type='search'] { flex: 1; width: 0; border: 0; background: transparent; padding: 0; color: var(--text); font-size: 12px; }
 .md-outline-search input[type='search']::placeholder { color: var(--muted); }
-.md-outline-search:focus-within { border-color: var(--blue); }
+.md-outline-search:focus-within { border-color: var(--selection-accent); }
 .workspace .md-outline-search input[type='search']:focus { outline: none; }
 .md-outline-search input[type='search']::-webkit-search-cancel-button { display: none; }
 .md-outline-list { min-height: 0; overflow-y: auto; }

@@ -1231,7 +1231,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
       ? (image.transparentPixels ? uiText('存在透明像素') : uiText('全图不透明')) : image.checks.map(check => uiText(check)).join(' · ');
     return <ImageCandidateCard image={image} originalUrl={generation?.original.fileUrl} checks={checks}
       open={() => showImage({ runId: run.id, outputId, image, annotations: [] })}>
-      {image.saved ? <button className="primary" onClick={() => onInspect(image.saved!)}>{versioned ? uiText("查看已保存草稿") : uiText("查看已保存文件")}</button>
+      {image.saved ? <button onClick={() => onInspect(image.saved!)}>{versioned ? uiText("查看已保存草稿") : uiText("查看已保存文件")}</button>
         : writable && <>
           <button className="primary" disabled={busy} onClick={() => void saveImageCandidate(run, image, generation, outputId)}>{versioned ? uiText("保存草稿") : uiText("保存为新文件")}</button>
           {updateSource(run, versioned, image, generation) && <button disabled={busy} onClick={() => void saveImageCandidate(run, image, generation, outputId, true)}>{versioned ? uiText("保存为更新草稿") : uiText("更新原文件")}</button>}
@@ -1280,7 +1280,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
       {(model.saved || writable) && <div className="row agent-model-actions">
         {writable && (!model.saved?.glb || !model.saved.fbx) && <button type="button" className="primary" disabled={busy}
           onClick={() => chooseBlenderFile(run.id, model.saved?.glb ? 'fbx' : 'glb', outputId)}>{uiText("保存模型文件")}</button>}
-        {writable && !model.saved?.blend && <button type="button" disabled={busy}
+        {writable && !model.saved?.blend && <button type="button" className={model.saved?.glb && model.saved?.fbx ? 'primary' : undefined} disabled={busy}
           onClick={() => chooseBlenderFile(run.id, 'blend', outputId)}>{uiText("保存 Blender 原工程")}</button>}
         {(['glb', 'fbx'] as const).map(format => {
           const reference = model.saved?.[format];
@@ -1304,7 +1304,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
       else setFilePreview({ runId: run.id, outputId: id, file });
     };
     const saveAction = file.saved
-      ? <button className={isImage ? 'primary' : undefined} onClick={() => onInspect(file.saved!)}>{uiText("查看已保存文件")}</button>
+      ? <button onClick={() => onInspect(file.saved!)}>{uiText("查看已保存文件")}</button>
       : writable && <button className={isImage ? 'primary' : undefined} disabled={busy} onClick={() => void saveResource(run, output)}>{uiText("保存到资源库")}</button>;
     if (isImage) return <ImageCandidateCard image={{ ...file, fileUrl }} open={open}>{saveAction}</ImageCandidateCard>;
     return <section className="agent-game-card" aria-label={uiText("候选资源")}>
@@ -1628,7 +1628,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
           {activeTurn && <button type="button" className="agent-send agent-stop" aria-label={uiText(stopping === activeTurn.id ? '正在停止任务…' : '停止')}
             title={uiText(stopping === activeTurn.id ? '正在停止任务…' : '停止任务')} disabled={disabled || stopping === activeTurn.id}
             onClick={() => void stopTurn(activeTurn.id)}><Icon name="square" /></button>}
-          <button type="button" className={imageTask && !sendMode ? 'agent-send agent-create' : 'agent-send'}
+          <button type="button" className={imageTask && !sendMode ? 'primary agent-send agent-create' : 'primary agent-send'}
               aria-label={uiText(goalEditing ? '发送目标' : sendLabel)}
               title={uiText(goalEditing ? '发送目标' : sendMode ? sendLabel : '发送') + ' · Enter'}
               disabled={disabled || goalBusy || Boolean(editing) || (goalEditing ? !goalDraft?.trim() : !(goalCommand || planCommand) &&

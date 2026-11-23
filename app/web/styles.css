@@ -9,8 +9,24 @@
   --muted: #a4afbd;
   --blue: #89b4f7;
   --active: #364865;
+  --selection-accent: #7da8e9;
   --green: #8ed6bb;
   --blender-accent: #f2a26b;
+  --action: #515153;
+  --action-hover: #5f5f61;
+  --action-pressed: #454547;
+  --action-text: #f7f7f7;
+  --action-secondary: #353538;
+  --action-secondary-hover: #424245;
+  --action-selected: #48484b;
+  --action-edge: #ffffff12;
+  --action-ghost-hover: #ffffff0e;
+  --action-focus: #c9c9cb;
+  --action-danger: #ffb4a8;
+  --action-overlay: #272729ef;
+  --action-overlay-hover: #ffffff22;
+  --action-overlay-text: #f5f5f5;
+  --action-radius: 6px;
   --control-height: 28px;
   --toolbar-icon-size: 26px;
   --control-gap: 4px;
@@ -22,18 +38,23 @@
 body { margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button, .button, select {
-  min-height: var(--control-height); padding: 3px 8px; line-height: 1.4; border: 1px solid transparent; border-radius: 6px;
-  background: var(--surface); color: var(--text); cursor: pointer; text-decoration: none;
+  min-height: var(--control-height); padding: 3px 8px; line-height: 1.4; border: 1px solid transparent; border-radius: var(--action-radius);
+  color: var(--text); cursor: pointer; text-decoration: none;
 }
+button, .button { background: var(--action-secondary); }
 .button { display: inline-flex; align-items: center; }
-button:hover:not(:disabled), .button:hover, select:hover { background: var(--raised); }
-button[aria-pressed='true'], button[data-active='true'], .version-item[data-active='true'] { background: var(--active); border-color: #597197; }
-button:disabled { cursor: default; opacity: .52; }
-button.primary { color: #15253b; background: var(--blue); font-weight: 650; }
-button.primary:hover:not(:disabled) { background: #acd0ff; }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+:is(button, .button):where(:hover:not(:disabled)) { background: var(--action-secondary-hover); }
+:is(button, .button):where(:active:not(:disabled)), button:where([aria-pressed='true'], [data-active='true']) { background: var(--action-selected); }
+.version-item[data-active='true'] { background: var(--active); }
+button:disabled { cursor: default; opacity: .5; }
+button.primary { color: var(--action-text); background: var(--action); border-color: transparent; font-weight: 600; }
+button.primary:hover:enabled { background: var(--action-hover); }
+button.primary:active:enabled { background: var(--action-pressed); }
+:is(button.danger, button.library-delete) { color: var(--action-danger); }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--selection-accent); outline-offset: 2px; }
+:is(button, .button):focus-visible { outline-color: var(--action-focus); }
 input:not([type='checkbox'], [type='file'], [type='range']), textarea, select { background: #1d2128; border: 1px solid var(--line); border-radius: 6px; min-width: 0; padding: 4px 8px; }
-input[type='checkbox'], input[type='range'] { accent-color: var(--blue); }
+input[type='checkbox'], input[type='range'] { accent-color: var(--selection-accent); }
 textarea { width: 100%; min-height: 76px; resize: vertical; }
 summary { color: var(--muted); cursor: pointer; }
 a { color: var(--blue); }
@@ -74,8 +95,9 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: 12px; }
 .asset-illustration .brand { position: absolute; top: 62px; left: 114px; }
 .asset-illustration .brand svg { width: 91px; height: 91px; }
 .setup-steps { display: flex; justify-content: center; gap: 7px; }
-.setup-steps button { background: transparent; color: var(--muted); }
-.setup-steps button[aria-current] { background: var(--active); color: var(--text); }
+.setup-steps button { background: transparent; border-color: transparent; color: var(--muted); }
+.setup-steps button:hover:enabled { background: var(--action-ghost-hover); }
+.setup-steps button[aria-current] { background: var(--action-selected); color: var(--text); }
 .provider-choices { display: grid; gap: 6px; }
 .provider-choices button { text-align: left; padding: 6px 10px; border-color: var(--line); }
 .connection-status { display: flex; align-items: center; gap: 9px; }

@@ -118,7 +118,7 @@
 .workspace .composer-plan {
   flex: none; padding-inline: 6px; border: 1px solid transparent; color: var(--muted); font-weight: 600;
 }
-.workspace .composer-plan[aria-pressed='true'] { color: var(--blue); background: var(--active); border-color: var(--line); }
+.workspace .composer-plan[aria-pressed='true'] { color: var(--text); background: var(--action-selected); }
 .agent-plan-label { color: var(--blue); padding: 0 5px; border-radius: 4px; background: var(--active); font-weight: 600; }
 .agent-message-queue { margin-block-end: 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
 .agent-message-queue > header { display: flex; align-items: center; gap: 6px; padding: 5px 8px; color: var(--muted); font-size: 11px; }
@@ -138,7 +138,8 @@
 }
 .workspace .agent-queue-actions .plain-icon { width: 24px; }
 .agent-queue-actions .icon { width: 12px; height: 12px; }
-.workspace .queue-steer { color: var(--blue); background: var(--active); }
+.workspace .queue-steer { color: var(--text); background: var(--action-secondary); }
+.workspace .queue-steer:hover:enabled { background: var(--action-secondary-hover); }
 .agent-message-queue form { display: grid; gap: 4px; flex: 1; min-width: 0; padding-block: 4px; }
 .workspace .agent-message-queue form textarea { min-height: 44px; border: 1px solid var(--line); border-radius: 5px; }
 .agent-steering-message .user-message p small {
@@ -168,8 +169,8 @@
 .agent-conversation .run { position: relative; gap: 8px; margin-bottom: 18px; }
 .agent-conversation .run::after {
   content: ''; position: absolute; inset: -4px -5px; border-radius: 9px; opacity: 0; pointer-events: none;
-  background: color-mix(in srgb, var(--blue) 11%, transparent);
-  border: 1px solid color-mix(in srgb, var(--blue) 33%, transparent);
+  background: color-mix(in srgb, var(--selection-accent) 11%, transparent);
+  border: 1px solid color-mix(in srgb, var(--selection-accent) 33%, transparent);
 }
 .agent-conversation .run + .run { padding-block-start: 7px; }
 .agent-user-turn { display: flex; flex-direction: column; align-items: flex-end; min-width: 0; }
@@ -321,21 +322,14 @@
 .workspace .agent-image-thumbnail:hover { background: color-mix(in srgb, var(--surface) 90%, var(--text)); }
 .agent-image-thumbnail img { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .agent-image-expand {
-  position: absolute; inset: 6px 6px auto auto; display: grid; place-items: center; width: 28px; height: 28px;
+  position: absolute; inset: 6px 6px auto auto; display: grid; place-items: center;
+  width: var(--toolbar-icon-size); height: var(--toolbar-icon-size);
 }
-.workspace :is(.agent-image-expand, .model-viewport-actions.agent-model-expand .plain-icon) {
-  color: #f3f7ff; background: #182235ed; border: 1px solid #a7b9d9a8; border-radius: 6px;
+.workspace .agent-image-thumbnail:is(:hover, :focus-visible) .agent-image-expand {
+  background: color-mix(in srgb, var(--action-overlay-text) 12%, var(--action-overlay));
 }
-.workspace :is(.agent-image-thumbnail:is(:hover, :focus-visible) .agent-image-expand,
-  .model-viewport-actions.agent-model-expand .plain-icon:is(:hover, :focus-visible)) { background: #314768; }
 .agent-image-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 12px; }
-.workspace :is(.agent-image-footer > .row, .agent-model-actions) > button:not(.primary) {
-  background: color-mix(in srgb, var(--blue) 15%, var(--panel));
-  border-color: color-mix(in srgb, var(--blue) 55%, var(--line)); color: var(--text);
-}
-.workspace :is(.agent-image-footer > .row, .agent-model-actions) > button:not(.primary):hover:enabled {
-  background: color-mix(in srgb, var(--blue) 26%, var(--panel));
-}
+.agent-model-actions { gap: var(--control-gap); }
 .agent-candidate-info { display: flex; flex-wrap: wrap; gap: 2px 6px; }
 .agent-resource-stage { position: relative; display: flex; min-width: 0; height: min(58dvh, 540px); }
 .agent-resource-stage > * { flex: 1; min-width: 0; }
@@ -351,12 +345,19 @@
 .agent-model-mount[data-expanded='true'] .model-orientation { inset-block-start: 44px; }
 .workspace .agent-model-close {
   position: absolute; z-index: 4; inset: 8px 8px auto auto; min-height: 28px; padding: 4px 9px;
-  border: 1px solid color-mix(in srgb, var(--muted) 45%, transparent); border-radius: 6px;
-  background: transparent; color: var(--text); font-size: 12px;
+  font-size: 12px;
 }
 .agent-model-view:has(.visual-note-dialog[open]) > .agent-model-close { visibility: hidden; }
-.model-viewport-actions.agent-model-expand { inset: 6px 6px auto auto; display: flex; }
-.workspace .model-viewport-actions.agent-model-expand .plain-icon { width: 28px; height: 28px; padding: 4px; }
+.model-viewport-actions.agent-model-expand { inset: 6px 6px auto auto; display: flex; gap: 1px; padding: 2px; }
+.workspace .model-viewport-actions.agent-model-expand .plain-icon {
+  width: calc(var(--toolbar-icon-size) - 4px); min-width: 0;
+  height: calc(var(--toolbar-icon-size) - 4px); min-height: 0; padding: 0;
+  background: transparent; border-radius: calc(var(--action-radius) - 2px); box-shadow: none;
+}
+.workspace .model-viewport-actions.agent-model-expand .plain-icon:is(:hover, :focus-visible) {
+  background: var(--action-overlay-hover);
+}
+.model-viewport-actions.agent-model-expand .icon { width: 15px; height: 15px; }
 .agent-model-save { display: grid; gap: 6px; }
 .blender-save-dialog { width: min(520px, calc(100% - 24px)); }
 .blender-save-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -373,7 +374,8 @@
   display: flex; align-items: center; gap: 8px; width: 100%; justify-content: flex-start;
   min-width: 0; padding-inline: 8px; border-color: transparent; background: transparent; text-align: start;
 }
-.workspace .blender-save-entries button:is(:hover, [aria-pressed='true']) { background: var(--active); }
+.workspace .blender-save-entries button:hover:enabled { background: var(--action-ghost-hover); }
+.workspace .blender-save-entries button[aria-pressed='true'] { background: var(--action-selected); }
 .blender-save-dir-arrow { margin-inline-start: auto; color: var(--muted); rotate: -90deg; }
 .blender-save-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .blender-save-fields :is(input, select) { min-width: 0; }
