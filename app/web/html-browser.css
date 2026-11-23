@@ -204,6 +204,8 @@
 .html-browser > iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: white; }
 .html-browser-empty { margin: auto; padding: 20px; text-align: center; color: var(--muted); }
 .html-browser-empty > .icon { display: block; margin: 0 auto 12px; width: 28px; height: 28px; }
+.html-browser-empty[data-hint] { display: flex; align-items: center; gap: 6px; }
+.html-browser-empty[data-hint] > .icon { width: 16px; height: 16px; margin: 0; }
 .html-browser-empty p { margin: 6px 0 0; }
 .html-browser-empty :is(button, a) { margin-top: 10px; }
 .html-browser-empty strong { overflow-wrap: anywhere; }
