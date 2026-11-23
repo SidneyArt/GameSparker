@@ -170,8 +170,8 @@
 .workspace .directory-shortcut-remove:is(:hover, :focus-visible) > .icon { color: var(--text); stroke-width: 2.35; }
 .workspace-tab > button:first-child {
   max-width: 150px;
-  height: 28px;
-  min-height: 28px;
+  height: 32px;
+  min-height: 32px;
   padding: 0 8px;
   gap: 4px;
   font-size: 14px;
