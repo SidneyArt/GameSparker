@@ -17,11 +17,10 @@
   --chrome: #f5f5f5;
   --field-fill: #ffffff;
   --field-border: var(--line);
-  --action: #e0e0e2;
-  --action-hover: #d5d5d8;
-  --action-pressed: #cbcbce;
+  --action: #dadadc;
+  --action-hover: #d2d2d5;
+  --action-pressed: #c8c8cb;
   --action-text: #29292c;
-  --action-primary-edge: #00000019;
   --action-secondary: #eeeeef;
   --action-secondary-hover: #e3e3e5;
   --action-selected: #dddddf;
