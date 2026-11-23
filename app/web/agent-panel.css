@@ -1,4 +1,4 @@
-.agent-session-heading { border-bottom: 1px solid var(--line); }
+.agent-session-heading { border-bottom: var(--workspace-toolbar-divider-width) solid var(--line); }
 .agent-composer-status { display: flex; align-items: center; gap: 5px; padding-block-start: 4px; }
 .agent-panel-body > .agent-composer-status { padding: 4px 12px 7px; }
 .agent-execution-host {
