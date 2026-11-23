@@ -1,5 +1,5 @@
 const electron = require('electron');
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, protocol, session, shell } = electron;
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, protocol, screen, session, shell } = electron;
 const { createHash } = require('node:crypto');
 const { mkdtempSync, readFileSync } = require('node:fs');
 const { mkdir, realpath, rmdir, unlink } = require('node:fs/promises');
@@ -57,7 +57,11 @@ async function openWorkspace(workspace) {
   browserSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   browserSession.setPermissionCheckHandler(() => false);
   Menu.setApplicationMenu(null);
-  const window = new BrowserWindow({ width: 1440, height: 900, minWidth: 420, minHeight: 320, icon,
+  const workArea = screen.getPrimaryDisplay().workArea;
+  const width = Math.min(1440, workArea.width);
+  const height = Math.min(1056, workArea.height);
+  const window = new BrowserWindow({ width, height, minWidth: Math.min(420, width), minHeight: Math.min(320, height),
+    x: workArea.x + Math.round((workArea.width - width) / 2), y: workArea.y + Math.round((workArea.height - height) / 2), icon,
     title: 'GameSparker', titleBarStyle: 'hidden', titleBarOverlay: caption(false), backgroundColor: '#202124',
     webPreferences: { session: browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: path.join(__dirname, 'preload.cjs') } });
