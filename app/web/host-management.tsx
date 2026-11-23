@@ -170,6 +170,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
     : section === 'agent' ? uiText('Agent 会话')
     : pageTitle ? uiText(pageTitle) : selected ? projectHostName(selected) : uiText('主机概览');
   const modelPage = !section && !editor && page && page.section !== 'overview';
+  const widePage = !editor && (section === 'hosts' || section === 'plugins' || Boolean(modelPage));
   return <dialog ref={dialog} className="agent-settings-dialog host-management-dialog settings-screen" aria-labelledby={titleId}
     onCancel={event => {
       event.preventDefault();
@@ -179,7 +180,6 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       <div className="settings-back"><button type="button" disabled={saving} title={uiText("返回工作区")} onClick={close}>
         <Icon name="arrow" /><span className="truncate">{uiText("返回工作区")}</span>
       </button></div>
-      <span className="settings-bar-title">{uiText("设置")}</span>
     </header>
     <aside className="settings-sidebar">
       <nav aria-label={uiText("设置导航")}>
@@ -206,7 +206,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       </nav>
     </aside>
     <section className="settings-scroll" key={editor ? 'editor' : section ?? page?.section}>
-      <div className="settings-content">
+      <div className="settings-content" data-wide={widePage || undefined}>
       <header className="settings-page-heading">
         <h2 id={titleId}>{title}</h2>
         {modelPage && <div className="host-settings-runtime"><Icon name={localAgent ? 'monitor' : 'hosts'} /><span>{uiText("执行主机")}</span>
@@ -214,25 +214,31 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       </header>
     {section === 'plugins' ? <PluginManagement key={project?.id} project={project} updateProject={updateProject}
       hosts={hosts} onHostChanged={onChanged} />
-      : section === 'agent' ? <div className="settings-group">
-        <div className="settings-row"><div>
-          <label htmlFor="settings-agent-followup">{uiText('运行中默认发送方式')}</label>
-          <small className="muted">{uiText('引导发送到当前轮次，排队在本轮结束后发送。')}</small>
-        </div><select id="settings-agent-followup" value={followupMode}
-          onChange={event => onFollowupMode(event.target.value === 'queue' ? 'queue' : 'steer')}>
-          <option value="steer">{uiText('引导')}</option>
-          <option value="queue">{uiText('排队')}</option>
-        </select></div>
+      : section === 'agent' ? <section aria-labelledby={`${titleId}-sending`}>
+        <h3 className="settings-section-title" id={`${titleId}-sending`}>{uiText('发送')}</h3>
+        <div className="settings-group">
+          <div className="settings-row"><div>
+            <label htmlFor="settings-agent-followup">{uiText('运行中默认发送方式')}</label>
+            <small>{uiText('引导发送到当前轮次，排队在本轮结束后发送。')}</small>
+          </div><select id="settings-agent-followup" value={followupMode}
+            onChange={event => onFollowupMode(event.target.value === 'queue' ? 'queue' : 'steer')}>
+            <option value="steer">{uiText('引导')}</option>
+            <option value="queue">{uiText('排队')}</option>
+          </select></div>
+        </div>
+      </section>
+      : section === 'notifications' ? <NotificationSettings /> : section === 'appearance' ? <section aria-labelledby={`${titleId}-display`}>
+      <h3 className="settings-section-title" id={`${titleId}-display`}>{uiText("显示与语言")}</h3>
+      <div className="settings-group">
+        <div className="settings-row"><label htmlFor="settings-theme">{uiText("颜色主题")}</label><select id="settings-theme" value={theme} onChange={event => onTheme(event.target.value as ThemePreference)}>
+          <option value="system">{uiText("跟随系统")}</option><option value="light">{uiText("浅色")}</option><option value="dark">{uiText("深色")}</option></select></div>
+        <div className="settings-row"><label htmlFor="settings-language">{uiText("语言")}</label>
+          <select id="settings-language" value={language} onChange={event => onLanguage(event.target.value === 'en' ? 'en' : 'zh-CN')}>
+            <option value="zh-CN" lang="zh-CN">中文</option><option value="en" lang="en">English</option>
+          </select>
+        </div>
       </div>
-      : section === 'notifications' ? <NotificationSettings /> : section === 'appearance' ? <div className="settings-group">
-      <div className="settings-row"><label htmlFor="settings-theme">{uiText("颜色主题")}</label><select id="settings-theme" value={theme} onChange={event => onTheme(event.target.value as ThemePreference)}>
-        <option value="system">{uiText("跟随系统")}</option><option value="light">{uiText("浅色")}</option><option value="dark">{uiText("深色")}</option></select></div>
-      <div className="settings-row"><label htmlFor="settings-language">{uiText("语言")}</label>
-        <select id="settings-language" value={language} onChange={event => onLanguage(event.target.value === 'en' ? 'en' : 'zh-CN')}>
-          <option value="zh-CN" lang="zh-CN">中文</option><option value="en" lang="en">English</option>
-        </select>
-      </div>
-    </div> : editor ? <form className="host-manager-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
+    </section> : editor ? <form className="host-manager-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
       <label className="field">{uiText("主机名称")}<input autoFocus value={editor.name} placeholder={uiText("例如 渲染工作站")} maxLength={80} disabled={saving}
           onChange={event => setEditor({ ...editor, name: event.target.value })} />
       </label>

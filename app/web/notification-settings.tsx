@@ -36,7 +36,7 @@ export function NotificationSettings() {
   }
   const canChange = permission === 'default' || permission === 'granted' && Boolean(desktop?.notifications);
   return <>
-    <div className="settings-subheading"><span>{uiText("桌面通知")}</span><button type="button" className="plain" disabled={busy} onClick={() => void act('refresh')}><Icon name="refresh" />{uiText("刷新")}</button></div>
+    <header className="settings-subheading"><h3 className="settings-section-title">{uiText("桌面通知")}</h3><button type="button" className="plain" disabled={busy} onClick={() => void act('refresh')}><Icon name="refresh" />{uiText("刷新")}</button></header>
     <div className="settings-group">
       <div className="settings-row"><div>{uiText("通知权限")}<small>{permission === 'unsupported' ? desktop ? uiText("请使用新版 Windows 客户端接收通知。") : uiText("请使用桌面客户端，或通过 HTTPS 打开工作区。")
           : permission === 'denied' ? uiText("请在浏览器的网站权限中允许通知，然后刷新。") : uiText("离开会话后，在 Agent 完成或处理失败时提醒。")}</small></div>

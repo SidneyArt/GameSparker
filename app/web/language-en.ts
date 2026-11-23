@@ -1556,6 +1556,7 @@ export const english: Readonly<Record<string, string>> = {
   "右栏": "Right pane",
   "与当前选中对比": "Compare with the current selection",
   "语言": "Language",
+  "显示与语言": "Display and language",
   "语义搜索": "Semantic Search",
   "语义搜索设置": "Semantic Search Settings",
   "预览": "Preview",
