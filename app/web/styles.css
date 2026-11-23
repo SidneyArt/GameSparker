@@ -1,33 +1,32 @@
 :root {
   color-scheme: dark;
-  --base: #232426;
+  --base: #202123;
   --chrome: #28292d;
-  --panel: #28292c;
-  --surface: #2d2e31;
-  --raised: #36373a;
-  --line: #ffffff16;
-  --field-fill: #252629;
-  --field-border: #3c3d41;
+  --panel: #27292c;
+  --surface: #303236;
+  --raised: #3c3e42;
+  --line: #ffffff13;
+  --field-fill: #222325;
+  --field-border: #414348;
   --text: #dcdde0;
   --muted: #a6a9af;
   --blue: #8bb1ea;
   --active: var(--action-selected);
-  --selection-accent: #a9afb7;
+  --selection-accent: #b6b9bf;
   --scrollbar-thumb: #5a5d62;
   --green: #8ed6bb;
   --blender-accent: #f2a26b;
-  --action: #3d3e42;
-  --action-hover: #47494d;
-  --action-pressed: #343538;
+  --action: #484b50;
+  --action-hover: #54575c;
+  --action-pressed: #3e4146;
   --action-text: #f0f1f3;
-  --action-secondary: #303134;
-  --action-secondary-hover: #393a3d;
-  --action-selected: #3a3b3e;
-  --action-edge: #ffffff16;
-  --action-ghost-hover: #ffffff0c;
+  --action-secondary: #333539;
+  --action-secondary-hover: #3f4246;
+  --action-selected: #3b3e42;
+  --action-ghost-hover: #ffffff11;
   --action-focus: var(--selection-accent);
   --action-danger: #ffb4a8;
-  --action-overlay: #2a2b2eee;
+  --action-overlay: #2d2f32f2;
   --action-overlay-hover: #ffffff1c;
   --action-overlay-text: #f0f1f3;
   --action-radius: 6px;
@@ -42,6 +41,11 @@
   color: var(--text);
   background: var(--base);
 }
+:root:not([data-theme='light']) {
+  --sidebar: #242528;
+  --section-surface: color-mix(in srgb, var(--panel) 62%, var(--surface));
+  --pane-divider: #383b3f;
+}
 * { box-sizing: border-box; }
 body { margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -49,7 +53,8 @@ button, .button, select {
   min-height: var(--control-height); padding: 3px 8px; line-height: 1.4; border: 1px solid transparent; border-radius: var(--action-radius);
   color: var(--text); cursor: pointer; text-decoration: none;
 }
-button, .button { background: var(--action-secondary); }
+button, .button, select { background: var(--action-secondary); }
+select:hover:enabled { background: var(--action-secondary-hover); }
 .button { display: inline-flex; align-items: center; }
 :is(button, .button):where(:hover:not(:disabled)) { background: var(--action-secondary-hover); }
 :is(button, .button):where(:active:not(:disabled)), button:where([aria-pressed='true'], [data-active='true']) { background: var(--action-selected); }
@@ -61,7 +66,7 @@ button.primary:active:enabled { background: var(--action-pressed); }
 :is(button.danger, button.library-delete) { color: var(--action-danger); }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--selection-accent); outline-offset: 2px; }
 :is(button, .button):focus-visible { outline-color: var(--action-focus); }
-input:not([type='checkbox'], [type='file'], [type='range']), textarea, select { background: var(--field-fill); border: 1px solid var(--field-border); border-radius: 6px; min-width: 0; padding: 4px 8px; }
+input:not([type='checkbox'], [type='file'], [type='range']), textarea { background: var(--field-fill); border: 1px solid var(--field-border); border-radius: 6px; min-width: 0; padding: 4px 8px; }
 input[type='checkbox'], input[type='range'] { accent-color: var(--selection-accent); }
 textarea { width: 100%; min-height: 76px; resize: vertical; }
 summary { color: var(--muted); cursor: pointer; }
@@ -107,7 +112,7 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: calc(var(--
 .setup-steps button:hover:enabled { background: var(--action-ghost-hover); }
 .setup-steps button[aria-current] { background: var(--action-selected); color: var(--text); }
 .provider-choices { display: grid; gap: 6px; }
-.provider-choices button { text-align: left; padding: 6px 10px; border-color: var(--line); }
+.provider-choices button { text-align: left; padding: 6px 10px; }
 .connection-status { display: flex; align-items: center; gap: 9px; }
 .connection-status i { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #7f8792; }
 .connection-status i[data-ready='true'] { background: var(--green); }

@@ -22,12 +22,12 @@
 .visual-note-dialog > header > button { flex: none; }
 .visual-note-toolbar [aria-pressed=true] { color: var(--text); background: var(--action-selected); }
 .visual-note-color {
-  width: 30px; height: 30px; padding: 6px; border: 1px solid var(--line); border-radius: 6px;
+  width: 30px; height: 30px; padding: 6px; border: 0; border-radius: 6px;
   background: transparent; cursor: pointer;
 }
 .visual-note-color::-webkit-color-swatch-wrapper { padding: 0; }
-.visual-note-color::-webkit-color-swatch { border: 1px solid color-mix(in srgb, var(--text) 38%, transparent); border-radius: 4px; }
-.visual-note-color::-moz-color-swatch { border: 1px solid color-mix(in srgb, var(--text) 38%, transparent); border-radius: 4px; }
+.visual-note-color::-webkit-color-swatch { border: 0; border-radius: 4px; }
+.visual-note-color::-moz-color-swatch { border: 0; border-radius: 4px; }
 .visual-note-stage { display: grid; place-items: center; container-type: size; height: clamp(100px, 58dvh, 640px); overflow: hidden; }
 .visual-note-stage:not(.preview-canvas) { background: #222429; }
 .visual-note-frame { position: relative; container-type: inline-size; touch-action: none; user-select: none; cursor: crosshair; }
@@ -161,7 +161,7 @@ p.visual-note-mark-card {
 .image-view-actions { position: relative; margin-inline-start: auto; }
 .image-view-toolbar label { display: inline-flex; align-items: center; gap: 5px; padding-inline: 7px 3px; font-size: calc(var(--content-font-size) - 2px); }
 .image-view-toolbar :is(.preview-zoom, .channel-buttons, label, .preview-view-tools > button, .preview-view-tools > select, .image-view-actions > button) {
-  min-height: 30px; border: 1px solid var(--line); border-radius: 7px; background: var(--preview-control-fill); color: var(--text);
+  min-height: 30px; border-radius: 7px; background: var(--preview-control-fill); color: var(--text);
 }
 .image-view-toolbar label select { min-height: 26px; padding: 2px 4px; background: transparent; }
 .image-view-toolbar :is(.preview-view-tools > button, .image-view-actions > button):hover:not(:disabled) { background: var(--raised); }

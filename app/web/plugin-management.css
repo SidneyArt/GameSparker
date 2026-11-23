@@ -22,12 +22,12 @@
 .plugin-card {
   display: grid; grid-template-rows: auto 1fr auto; align-content: start; gap: 6px;
   min-width: 0; padding: 9px 10px 8px;
-  border: 1px solid var(--line); border-radius: 9px;
+  border-radius: 9px;
   background: color-mix(in srgb, var(--surface) 52%, var(--panel)); text-align: start;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: background-color 140ms ease;
 }
 .plugin-card:is(:hover, :focus-visible) {
-  border-color: color-mix(in srgb, var(--selection-accent) 46%, var(--line)); background: var(--surface);
+  background: var(--action-secondary-hover);
 }
 .plugin-card-heading { display: flex; align-items: center; gap: 8px; }
 .host-management-dialog .plugin-card-chevron { margin-inline-start: auto; color: var(--muted); width: 13px; height: 13px; rotate: -90deg; }

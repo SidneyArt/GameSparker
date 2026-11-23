@@ -184,13 +184,12 @@
   max-width: 260px;
   min-height: 27px;
   padding: 2px 6px;
-  border: 1px solid color-mix(in srgb, var(--selection-accent) 34%, var(--line));
   border-radius: 6px;
   background: color-mix(in srgb, var(--selection-accent) 13%, var(--panel));
   color: var(--text);
   font-size: calc(var(--content-font-size) - 2px);
 }
-.workspace .semantic-criterion:hover { border-color: var(--selection-accent); }
+.workspace .semantic-criterion:hover { background: color-mix(in srgb, var(--selection-accent) 20%, var(--panel)); }
 .semantic-criterion img { width: 22px; height: 22px; object-fit: cover; border-radius: 3px; }
 .semantic-criterion .icon { flex: none; width: 12px; height: 12px; color: var(--muted); }
 .semantic-criterion .semantic-criterion-icon { color: var(--selection-accent); }

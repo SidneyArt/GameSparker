@@ -49,7 +49,7 @@
 .pixel-art-algorithm { display: flex; align-items: center; gap: 7px; min-width: 0; margin: 0; padding: 0; border: 0; white-space: nowrap; }
 .workspace .pixel-art-algorithm .tool-trigger {
   justify-content: space-between; padding: 3px 7px;
-  border: 1px solid var(--field-border); border-radius: 6px; background: var(--field-fill); color: var(--text);
+  border-radius: 6px; background: var(--action-secondary); color: var(--text);
 }
 .workspace .pixel-art-algorithm .tool-trigger:is(:hover, [aria-expanded='true']):not(:disabled) { background: var(--raised); }
 .pixel-art-algorithm .tool-trigger .chevron { width: 11px; height: 11px; margin-inline-start: 2px; }
@@ -110,8 +110,8 @@
   width: 1px; translate: -50% 0; background: #e5eeff; box-shadow: 0 0 3px #090b10; pointer-events: none;
 }
 .pixel-art-divider .icon {
-  position: absolute; width: 24px; height: 24px; padding: 4px; border: 1px solid #cedaf0; border-radius: 50%;
-  background: #263143; color: #eaf0fb; box-shadow: 0 1px 5px #0a0c15af;
+  position: absolute; width: 24px; height: 24px; padding: 4px; border-radius: 50%;
+  background: var(--action-overlay); color: var(--action-overlay-text); box-shadow: 0 1px 5px #0a0c15af;
 }
 .pixel-art-divider-range:focus-visible + .pixel-art-divider .icon { outline: 2px solid var(--blue); outline-offset: 2px; }
 .pixel-art-processing {
