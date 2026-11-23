@@ -68,6 +68,8 @@ interface Props {
   settings?: () => void;
   openPlugins?: () => void;
   appSettings(): void;
+  homeVisible: boolean;
+  showHome(): void;
   capabilitiesRevision: number;
   followupMode: AgentFollowupMode;
   theme: Theme;
@@ -141,7 +143,7 @@ function AssetPreviewSteps({ assets, index, disabled, open }: {
 
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
   configureProject, changeProjectIcon, deleteProject, manageHosts, help, settings, openPlugins, appSettings, canCreate, connection, trial, capabilitiesRevision, followupMode,
-  theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled }: Props) {
+  theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled, homeVisible, showHome }: Props) {
   const versioned = projectUsesVersions(project);
   const online = connection.state === 'connected';
   const [loaded, setLoaded] = useState<{ revision: number; gallery: Gallery }>();
@@ -250,6 +252,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [detailWidth, setDetailWidth] = useState(() => loadWidth('details'));
   const [pane, setPane] = useState<'projects' | 'tags' | null>(null);
   const workspaceDialog = useRef<HTMLDialogElement>(null);
+  const homeButton = useRef<HTMLButtonElement>(null);
+  const wasHomeVisible = useRef(false);
+  useLayoutEffect(() => {
+    if (wasHomeVisible.current && !homeVisible) homeButton.current?.focus({ preventScroll: true });
+    wasHomeVisible.current = homeVisible;
+  }, [homeVisible]);
   const [versionFolderDialog, setVersionFolderDialog] = useState<{ folder: string | null; connect?: boolean }>();
   const [assetMenu, setAssetMenu] = useState<AssetMenuRequest>();
   const [entryDialog, setEntryDialog] = useState<{ target: LibraryEntryTarget; action: LibraryEntryAction }>();
@@ -1036,6 +1044,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   }
 
   useEffect(() => {
+    if (homeVisible) return;
     function shortcuts(event: KeyboardEvent) {
       if (event.target instanceof Element && event.target.closest('.terminal-pane')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && online && !event.defaultPrevented
@@ -1298,15 +1307,14 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setDraggingTab(false);
     setPanes(current => splitTab(current, id, side));
   }
-  return <div className={shellClasses} data-tab-dragging={draggingTab || undefined} onFocusCapture={event => focusContent(event.target)}
+  return <div className={shellClasses} hidden={homeVisible} data-tab-dragging={draggingTab || undefined} onFocusCapture={event => focusContent(event.target)}
     onPointerDownCapture={event => focusContent(event.target)} style={{
     '--left-pane': leftWidth + 'px', '--directory-width': directorySize + 'px', '--detail-panel': detailSize + 'px',
     '--directory-rail-width': directoryRailWidth + 'px',
   } as CSSProperties}>
     <aside className="utility-rail" aria-label={uiText("快捷栏")}>
-      <button className="logo-button" aria-controls="agent-panel" aria-label={uiText("打开 Agent")} title={uiText("打开 Agent")} onClick={showAgent}>
+      <button ref={homeButton} type="button" className="logo-button" aria-label={uiText("打开主页")} title={uiText("打开主页")} onClick={showHome}>
         <Brand />
-        <Icon name="chat" />
       </button>
       <ProjectPickerPopover {...picker} create={canCreate ? create : undefined} manageHosts={manageHosts} />
       <ProjectRail {...picker} />
@@ -1396,7 +1404,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     </section>
     {browserTabs.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}
       hidden={!visibleTab(tab.id)} aria-label={uiText("浏览器页")}>
-      <AnnotatedHtmlBrowser projectId={project.id} attachNote={note => attachNote(note)} tab={tab} visible={visibleTab(tab.id)} focused={panes[panes.focus].active === tab.id}
+      <AnnotatedHtmlBrowser projectId={project.id} attachNote={note => attachNote(note)} tab={tab} visible={!homeVisible && visibleTab(tab.id)} focused={!homeVisible && panes[panes.focus].active === tab.id}
         showDeviceFrame={showDeviceFrame} onDeviceFrameChange={changeDeviceFrame}
         showDisplayCutout={showDisplayCutout} onDisplayCutoutChange={changeDisplayCutout}
         showFoldCrease={showFoldCrease} onFoldCreaseChange={changeFoldCrease}
@@ -1426,7 +1434,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       hidden={!visibleTab(tab.id)} aria-label={uiText("工程终端")}>
       <Suspense fallback={<p className="empty-note">{uiText("正在启动终端…")}</p>}>
         <TerminalPane id={tab.id} bridge={terminalBridge} startup={terminals.current.get(tab.id)!}
-          focused={visibleTab(tab.id) && panes[panes.focus].active === tab.id} theme={theme} />
+          focused={!homeVisible && visibleTab(tab.id) && panes[panes.focus].active === tab.id} theme={theme} />
       </Suspense>
     </section>)}
     <section className="studio-workspace pane-content" id="project-workspace" data-side={assetSide} data-preview-kind={previewKind}

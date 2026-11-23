@@ -61,9 +61,9 @@
 .pixel-art-algorithm-choice { display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: start; min-width: 0; }
 .pixel-art-algorithm-choice > span { display: grid; min-width: 0; gap: 1px; }
 .pixel-art-algorithm-choice small { color: var(--muted); font-size: calc(var(--content-font-size) - 3px); white-space: normal; }
-.pixel-art-algorithm-choice > .icon { flex: none; color: var(--blue); }
+.pixel-art-algorithm-choice > .icon { flex: none; color: var(--muted); }
 .workspace .pixel-art-algorithm-favorite { display: grid; place-items: center; align-self: center; width: var(--toolbar-icon-size); min-height: var(--toolbar-icon-size); padding: 4px; color: var(--muted); }
-.workspace .pixel-art-algorithm-favorite:is(:hover, [aria-pressed='true']) { color: var(--blue); }
+.workspace .pixel-art-algorithm-favorite:is(:hover, [aria-pressed='true']) { color: var(--text); }
 .pixel-art-algorithm-favorite[aria-pressed='true'] .icon { fill: currentColor; }
 .pixel-art-color-options select { min-height: 30px; padding: 3px 6px; }
 .image-outline-color { display: flex; align-items: center; gap: 7px; white-space: nowrap; }

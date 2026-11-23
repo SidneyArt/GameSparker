@@ -42,20 +42,22 @@ export function GenerationSettings({ group, catalog, hostId, endpoint, onSaved }
           {options.map(id => <option value={id} key={id}>{uiText(mediaPresets[id].name)} · {catalog.providers[id]?.models[use]}</option>)}
         </select></label>;
     })}</section>
-    <section><h4>{uiText("服务商")}</h4>{mediaProviderIds.filter(id => uses.some(use => Object.hasOwn(mediaPresets[id].models, use))).map(id => {
+    <section><h4>{uiText("服务商")}</h4><div className="media-provider-list">{mediaProviderIds.filter(id => uses.some(use => Object.hasOwn(mediaPresets[id].models, use))).map(id => {
       const saved = catalog.providers[id];
       const logo = mediaProviderLogos[id];
       return <div className="media-provider" key={id}><button type="button" className="media-provider-heading" aria-expanded={editing === id}
         onClick={() => setEditing(editing === id ? undefined : id)}><Icon name="down" />
-        {logo && <span className="media-provider-logo" aria-hidden="true">
-          <img src={logo.src} alt="" className={logo.lightSrc ? 'logo-on-dark' : undefined} />
-          {logo.lightSrc && <img src={logo.lightSrc} alt="" className="logo-on-light" />}
-        </span>}
+        <span className="media-provider-logo" aria-hidden="true">
+          {logo ? <>
+            <img src={logo.src} alt="" className={logo.lightSrc ? 'logo-on-dark' : undefined} />
+            {logo.lightSrc && <img src={logo.lightSrc} alt="" className="logo-on-light" />}
+          </> : <Icon name={id === 'meshy' ? 'box' : 'chip'} />}
+        </span>
         <strong>{uiText(mediaPresets[id].name)}</strong>
         <small>{saved ? saved.enabled ? uiText("已配置") : uiText("已停用") : uiText("未连接")}</small></button>
         {editing === id && <ProviderForm id={id} catalog={catalog} endpoint={endpoint} onSaved={next => { onSaved(next); setEditing(undefined); }} />}
       </div>;
-    })}</section>
+    })}</div></section>
     {error && <p role="alert" className="error">{uiText(error)}</p>}
     <GenerationTest group={group} endpoint={endpoint} hostId={hostId} catalog={catalog} />
   </div>;

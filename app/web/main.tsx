@@ -4,6 +4,7 @@ import { exampleProjectName } from '../shared/contracts.ts';
 import type { AgentFollowupMode, AgentNotificationTarget, Project, ProjectHost, ProjectLocation, Setup, TrialStatus } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
 import { Brand } from './brand.tsx';
+import { HomeScreen } from './home.tsx';
 import { FirstRun } from './setup.tsx';
 import { ProjectCreateDialog } from './project-create.tsx';
 import { ProjectDeleteDialog } from './project-delete.tsx';
@@ -55,6 +56,7 @@ function App() {
   const theme = themePreference === 'system' ? systemTheme : themePreference;
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [projectId, setProjectId] = useState(localStorage.getItem('gamesparker-project') ?? '');
+  const [homeVisible, setHomeVisible] = useState(false);
   const [agentNotification, setAgentNotification] = useState<AgentNotificationTarget>();
   const [notificationError, setNotificationError] = useState('');
   const [sample, setSample] = useState<SampleSetup>();
@@ -195,6 +197,7 @@ function App() {
     } catch (cause) { setError(describeError(cause)); throw cause; }
   }
   const choose = useCallback((id: string) => {
+    setHomeVisible(false);
     setProjectId(id);
     localStorage.setItem('gamesparker-project', id);
   }, []);
@@ -297,7 +300,8 @@ function App() {
       changeProjectIcon={bootstrap.canCreate && !bootstrap.trial ? setProjectIcon : undefined}
       deleteProject={!bootstrap.trial ? setProjectToDelete : undefined}
       canCreate={bootstrap.canCreate} connection={connection} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
-      theme={theme} themePreference={themePreference} onTheme={setThemePreference} /> :
+      theme={theme} themePreference={themePreference} onTheme={setThemePreference}
+      homeVisible={homeVisible} showHome={() => setHomeVisible(true)} /> :
       <main className="splash"><Brand name /><p>{uiText("暂无可打开的项目。")}</p><div className="row">
         {bootstrap.canCreate && <button className="primary" onClick={() => create()}>{uiText("新建工程")}</button>}
         {manageHosts && <button onClick={manageHosts}>{uiText("主机管理")}</button>}
@@ -305,6 +309,7 @@ function App() {
         <button onClick={appSettings}>{uiText("应用设置")}</button>
         <button onClick={setup}>{uiText("首次设置")}</button>
       </div></main>}
+    {homeVisible && project && <HomeScreen create={bootstrap.canCreate ? () => create() : undefined} returnToWorkspace={() => setHomeVisible(false)} />}
     {sampleId && project?.id === sampleId && sample?.id === sampleId && sample.state !== 'ready' &&
       <div className="sample-setup-notice" role={sample.state === 'failed' ? 'alert' : 'status'}>
         {sample.state === 'failed' ? <>

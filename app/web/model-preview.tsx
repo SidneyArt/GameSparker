@@ -586,6 +586,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
   const [materialIndex, setMaterialIndex] = useState(0);
   const [highlightSelection, setHighlightSelection] = useState(true);
   const [grid, setGrid] = useState(true);
+  const [wireOverlay, setWireOverlay] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [doubleSided, setDoubleSided] = useState(false);
   const [measuring, setMeasuring] = useState(false);
@@ -691,11 +692,12 @@ export default function ModelPreview({ version, versioned = true, theme, compari
       stage.pass = pass;
       stage.setBreakdown(isBreakdown ? breakdownPasses : []);
       stage.grid.visible = grid;
+      stage.wireOverlay = wireOverlay;
       stage.setDoubleSided(doubleSided);
       stage.controls.autoRotate = rotating && (!synchronized || stage === main);
       stage.requestRender();
     }
-  }, [main, other, pass, isBreakdown, breakdownPasses, grid, doubleSided, rotating, synchronized]);
+  }, [main, other, pass, isBreakdown, breakdownPasses, grid, wireOverlay, doubleSided, rotating, synchronized]);
 
   useEffect(() => {
     for (const stage of targets) stage.setCameraSettings(projection, fov);
@@ -892,6 +894,8 @@ export default function ModelPreview({ version, versioned = true, theme, compari
           onClick={() => setMeasuring(active => !active)}><Icon name="ruler" /></button>
         <button type="button" className="plain-icon" disabled={!main} aria-label={uiText("地面网格")} title={grid ? uiText("隐藏地面网格") : uiText("显示地面网格")}
           aria-pressed={grid} onClick={() => setGrid(visible => !visible)}><Icon name="groundGrid" /></button>
+        <button type="button" className="plain-icon" disabled={!main} aria-label={uiText("叠加线框")} title={uiText("叠加线框")}
+          aria-pressed={wireOverlay} onClick={() => setWireOverlay(visible => !visible)}><Icon name="wireOverlay" /></button>
       </div>
       {main && <ModelOrientation scene={main} stopRotation={() => setRotating(false)} resetCamera={() => camera('perspective')} />}
         {settingsOpen && <div ref={settingsPanel} className="model-settings model-viewport-settings" role="region" aria-label={uiText("视图设置")}>

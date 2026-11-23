@@ -83,7 +83,7 @@
 .browser-device-screen { color: var(--muted); }
 .html-browser-tools .browser-device-row .browser-device-favorite { justify-content: center; padding: 0; color: var(--muted); }
 .html-browser-tools .browser-device-favorite:hover,
-.html-browser-tools .browser-device-favorite[aria-pressed='true'] { color: var(--blue); }
+.html-browser-tools .browser-device-favorite[aria-pressed='true'] { color: var(--text); }
 .browser-device-favorite[aria-pressed='true'] .icon { fill: currentColor; }
 .browser-custom-size { --dimension-width: 50px; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 3px; }
 .workspace .browser-custom-select {
@@ -244,6 +244,10 @@
 .agent-game-card { display: grid; gap: 8px; padding: 12px; margin-top: 8px; border: 1px solid var(--line); border-radius: 9px; }
 .agent-game-card > strong { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
 .agent-game-card .row { flex-wrap: wrap; }
+.agent-game-card .agent-game-play {
+  color: var(--text); background: color-mix(in srgb, var(--action-secondary) 75%, transparent); border-color: var(--action-edge);
+}
+.agent-game-card .agent-game-play:hover:enabled { background: var(--action-secondary-hover); }
 .agent-game-history { color: var(--muted); font-size: calc(var(--content-font-size) - 2px); }
 .agent-game-history summary { cursor: pointer; width: fit-content; }
 .agent-game-history ol { margin: 7px 0 0; padding-inline-start: 22px; }

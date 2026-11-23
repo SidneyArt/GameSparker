@@ -90,7 +90,7 @@
 .agent-slash-name, .agent-slash-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-slash-name { flex-shrink: 0; max-width: 57%; font-weight: 600; }
 .agent-slash-detail { font-size: calc(var(--content-font-size) - 3px); }
-.agent-slash-check { color: var(--blue); margin-inline-start: auto; }
+.agent-slash-check { color: var(--selection-accent); margin-inline-start: auto; }
 .agent-slash-shortcuts {
   display: flex; flex-wrap: wrap; align-items: center; gap: 3px 9px; margin: 2px 2px 0; padding: 3px 4px 1px;
   border-block-start: 1px solid var(--line); color: var(--muted); font-size: calc(var(--content-font-size) - 4px);
@@ -119,7 +119,7 @@
   flex: none; padding-inline: 6px; border: 1px solid transparent; color: var(--muted); font-weight: 600;
 }
 .workspace .composer-plan[aria-pressed='true'] { color: var(--text); background: var(--action-selected); }
-.agent-plan-label { color: var(--blue); padding: 0 5px; border-radius: 4px; background: var(--active); font-weight: 600; }
+.agent-plan-label { color: var(--text); padding: 0 5px; border-radius: 4px; background: var(--active); font-weight: 600; }
 .agent-message-queue { margin-block-end: 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
 .agent-message-queue > header { display: flex; align-items: center; gap: 6px; padding: 5px 8px; color: var(--muted); font-size: calc(var(--content-font-size) - 3px); }
 .agent-message-queue > header .icon { width: 12px; height: 12px; }
@@ -144,7 +144,7 @@
 .workspace .agent-message-queue form textarea { min-height: 44px; border: 1px solid var(--line); border-radius: 5px; }
 .agent-steering-message .user-message p small {
   display: inline-block; margin-inline-end: 6px; padding: 1px 5px; border-radius: 4px;
-  background: var(--active); color: var(--blue); font-size: calc(var(--content-font-size) - 3px); font-weight: 600;
+  background: var(--active); color: var(--text); font-size: calc(var(--content-font-size) - 3px); font-weight: 500;
 }
 @container (max-width: 345px) { .composer-plan span { display: none; } }
 .agent-goal {

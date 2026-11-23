@@ -21,6 +21,7 @@
 .host-manager-info strong { font-weight: 600; }
 .host-manager-info code { color: var(--muted); }
 .host-manager-status { display: flex; align-items: center; gap: 6px; }
+.host-check-latency { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .host-manager-status i { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--muted); }
 .host-manager-status i[data-state="available"] { background: var(--green); }
 .host-manager-status i[data-state="unreachable"] { background: #bc6658; }
@@ -53,8 +54,6 @@
 .host-check-heading code { color: var(--muted); font-size: .85em; overflow-wrap: anywhere; }
 .host-check-feedback small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
 .host-check-feedback .host-check-detail { color: var(--text); margin-top: 4px; }
-.host-manager-row > :is(.host-check-feedback, .host-check-detail) { grid-column: 1 / -1; }
-.host-manager-row .host-check-feedback:empty { position: absolute; }
 @media (prefers-reduced-motion: no-preference) {
   .host-check-feedback[data-state="checking"] .icon { animation: host-probe-spin 1s linear infinite; }
   @keyframes host-probe-spin { to { transform: rotate(360deg); } }

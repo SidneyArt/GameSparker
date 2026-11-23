@@ -1282,10 +1282,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
     </ImageCandidateCard>;
   }
 
-  function renderGameActions(run: AgentRun, game: HtmlGame, outputId: string | undefined, primary: boolean) {
+  function renderGameActions(run: AgentRun, game: HtmlGame, outputId: string | undefined) {
     const previewUrl = `/api${endpoint}/runs/${run.id}/html-game${outputQuery(outputId, { revision: game.sha256 })}`;
     return <div className="row">
-      <button className={primary ? "primary" : undefined} onClick={() => onPreviewGame({ filename: game.filename, previewUrl })}><Icon name="play" />{uiText("试玩")}</button>
+      <button className="agent-game-play" onClick={() => onPreviewGame({ filename: game.filename, previewUrl })}><Icon name="play" />{uiText("试玩")}</button>
       {game.saved ? <button onClick={() => onPreviewGame({ filename: game.filename, previewUrl: `/api${endpoint}/assets/${game.saved!.assetId}/versions/${game.saved!.versionId}/html-preview` })}>{uiText("查看已保存文件")}</button>
         : writable && <>
           <button disabled={busy} onClick={() => void saveGame(run, game, outputId)}>{uiText("保存到资源库")}</button>
@@ -1299,10 +1299,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   function renderGame(run: AgentRun, game: HtmlGame, outputId?: string, earlierGames: GameOutput[] = []) {
     return <section className="agent-game-card" aria-label={uiText("HTML 游戏")}>
       <strong><Icon name="code" />{game.filename}</strong>
-      {renderGameActions(run, game, outputId, true)}
+      {renderGameActions(run, game, outputId)}
       {earlierGames.length > 0 && <details className="agent-game-history">
         <summary>{uiText("本轮早期版本（{0}）", earlierGames.length)}</summary>
-        <ol reversed>{earlierGames.map(output => <li key={output.id}>{renderGameActions(run, output.game, output.id, false)}</li>)}</ol>
+        <ol reversed>{earlierGames.map(output => <li key={output.id}>{renderGameActions(run, output.game, output.id)}</li>)}</ol>
       </details>}
     </section>;
   }
