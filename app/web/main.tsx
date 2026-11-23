@@ -257,6 +257,9 @@ function App() {
   if (waitingForBootstrap && startup?.isConnected) return null;
   if (!bootstrap) return <main className="splash"><Brand name />{error ? <><p role="status">{uiText("正在重新连接项目服务…")}</p><small>{uiText(error)}</small><button onClick={() => retryBootstrap(value => value + 1)}>{uiText("立即重试")}</button></> : <p role="status">{uiText("正在打开工作区")}</p>}</main>;
   const manageHosts = bootstrap.canCreate && !bootstrap.trial ? () => setHostManagerPage({}) : undefined;
+  const openPlugins = manageHosts ? () => setHostManagerPage({ initialSection: 'plugins', initialPage: {
+    hostId: currentHostId ?? 'service', section: 'overview',
+  } }) : undefined;
   const appSettings = () => setHostManagerPage({ initialSection: 'appearance', initialPage: {
     hostId: currentHostId ?? 'service', section: 'overview' } });
   const hostManager = hostManagerPage && <HostManagementDialog hosts={hosts} canManage={Boolean(manageHosts)} language={language} onLanguage={setLanguage}
@@ -267,7 +270,7 @@ function App() {
     return result;
   }} save={saveHost}
     remove={id => setHostRegistrations(current => removeProjectHost(current, id))} initialPage={hostManagerPage.initialPage}
-    onChanged={refreshCapabilities} close={() => setHostManagerPage(undefined)} />;
+    project={project} updateProject={updateProject} onChanged={refreshCapabilities} close={() => setHostManagerPage(undefined)} />;
   if (bootstrap.trial && !project) return <>
     <TrialEntry trial={bootstrap.trial} error={error} enter={enterTrial} appSettings={appSettings} />
     {hostManager}
@@ -281,7 +284,7 @@ function App() {
     {project && projects ? <Workspace key={project.id} project={project} projects={projects} runner={bootstrap.setup.runner} choose={choose}
       agentNotification={agentNotification?.projectId === project.id ? agentNotification : undefined} onAgentNotificationHandled={clearAgentNotification}
       hosts={hosts} hostChecks={hostChecks} projectPreferences={projectPreferences} onProjectPreferences={setProjectPreferences} manageHosts={manageHosts}
-      create={create} help={setup} appSettings={appSettings} settings={manageHosts ? () => openModelSettings(project) : undefined}
+      create={create} help={setup} appSettings={appSettings} openPlugins={openPlugins} settings={manageHosts ? () => openModelSettings(project) : undefined}
       configureProject={bootstrap.canCreate && !bootstrap.trial ? (project, connectSvn) => setProjectSettings({ project, connectSvn }) : undefined}
       changeProjectIcon={bootstrap.canCreate && !bootstrap.trial ? setProjectIcon : undefined}
       deleteProject={!bootstrap.trial ? setProjectToDelete : undefined}
@@ -290,6 +293,7 @@ function App() {
       <main className="splash"><Brand name /><p>{uiText("暂无可打开的项目。")}</p><div className="row">
         {bootstrap.canCreate && <button className="primary" onClick={() => create()}>{uiText("新建工程")}</button>}
         {manageHosts && <button onClick={manageHosts}>{uiText("主机管理")}</button>}
+        {openPlugins && <button onClick={openPlugins}>{uiText('插件管理')}</button>}
         <button onClick={appSettings}>{uiText("应用设置")}</button>
         <button onClick={setup}>{uiText("首次设置")}</button>
       </div></main>}

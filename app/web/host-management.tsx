@@ -1,6 +1,6 @@
 import { getLanguage, uiText } from './language.ts';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { ProjectHost } from '../shared/contracts.ts';
+import type { Project, ProjectHost } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
 import { HostModelSettings } from './agent-settings.tsx';
 import type { ModelSection } from './agent-settings.tsx';
@@ -9,6 +9,7 @@ import type { ThemePreference } from './desktop.ts';
 import type { Language } from './language.ts';
 import { NotificationSettings } from './notification-settings.tsx';
 import { BlenderSettings } from './blender-settings.tsx';
+import { PluginManagement } from './plugin-management.tsx';
 import { findProjectHost, normalizeProjectHostDestination, projectHostId, projectHostName } from './project-hosts.ts';
 import type { ProjectHostEntry } from './project-hosts.ts';
 import { Icon } from './workspace-chrome.tsx';
@@ -79,17 +80,19 @@ interface HostEditor {
   destination: string;
 }
 
-export interface HostSettingsPage { hostId: string; section: ModelSection | 'overview' }
-export type AppSettingsSection = 'hosts' | 'appearance' | 'notifications';
+export interface HostSettingsPage { hostId: string; section: ModelSection | 'overview' | 'blender' }
+export type AppSettingsSection = 'hosts' | 'appearance' | 'notifications' | 'plugins';
 
 const hostSettingsPages = [
   ['overview', 'list', '概览'],
   ['providers', 'agent', '智能体供应商'],
   ['services', 'chip', '服务模型'],
   ['generation', 'spark', '资源生成模型'],
+  ['blender', 'box', 'Blender'],
 ] as const;
 
-export function HostManagementDialog({ hosts, checks, check, save, remove, initialPage, initialSection, canManage, theme, onTheme, language, onLanguage, onChanged, close }: {
+export function HostManagementDialog({ hosts, checks, check, save, remove, initialPage, initialSection, canManage, theme, onTheme, language, onLanguage,
+  project, updateProject, onChanged, close }: {
   hosts: readonly ProjectHostEntry[];
   checks: Readonly<Record<string, HostCheck>>;
   check(host: ProjectHost): Promise<HostCheck>;
@@ -102,6 +105,8 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
   onTheme(value: ThemePreference): void;
   language: Language;
   onLanguage(value: Language): void;
+  project?: Project;
+  updateProject(project: Project): void;
   onChanged(): void;
   close(): void;
 }) {
@@ -118,11 +123,12 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
   const [page, setPage] = useState(initialPage);
   const [section, setSection] = useState<AppSettingsSection | undefined>(initialSection ?? (initialPage ? undefined : 'hosts'));
   const selected = (page && findProjectHost(hosts, page.hostId)) ?? hosts[0];
-  const localAgent = selected?.host?.kind === 'local' && (!page || page.section === 'overview' || page.section === 'providers');
+  const localAgent = selected?.host?.kind === 'local' && (!page || page.section === 'overview' || page.section === 'providers' || page.section === 'blender');
   const runtimeHost = localAgent || selected?.host?.kind === 'ssh' ? selected : findProjectHost(hosts, 'service');
   const runtime = runtimeHost ? projectHostName(runtimeHost) : location.host;
   const runtimeId = runtimeHost?.id ?? 'service';
   const address = selected?.host?.kind === 'local' ? '本机文件系统' : selected?.host?.destination ?? location.host;
+  const pluginHost = findProjectHost(hosts, projectHostId(project?.location?.host));
   useEffect(() => { dialog.current?.showModal(); }, []);
 
   function go(next: AppSettingsSection | HostSettingsPage) {
@@ -159,6 +165,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
   const pageTitle = page?.section !== 'overview' && hostSettingsPages.find(([id]) => id === page?.section)?.[2];
   const title = editor ? uiText(editor.entry ? '编辑主机' : '添加 SSH 主机')
     : section === 'hosts' ? uiText('主机管理') : section === 'appearance' ? uiText('外观') : section === 'notifications' ? uiText('通知')
+    : section === 'plugins' ? uiText('插件管理')
     : pageTitle ? uiText(pageTitle) : selected ? projectHostName(selected) : uiText('主机概览');
   const modelPage = !section && !editor && page && page.section !== 'overview';
   return <dialog ref={dialog} className="agent-settings-dialog host-management-dialog settings-screen" aria-labelledby={titleId}
@@ -176,6 +183,8 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
           <h3>{uiText("应用")}</h3>
           {([['appearance', 'sun', '外观'], ['notifications', 'bell', '通知']] as const).map(([id, icon, label]) =>
             <button key={id} disabled={saving} aria-current={section === id ? 'page' : undefined} onClick={() => go(id)}><Icon name={icon} />{uiText(label)}</button>)}
+          {canManage && <button disabled={saving} aria-current={section === 'plugins' ? 'page' : undefined}
+            onClick={() => go('plugins')}><Icon name="plug" />{uiText('插件管理')}</button>}
           {canManage && <button disabled={saving} aria-current={section === 'hosts' ? 'page' : undefined}
             onClick={() => go('hosts')}><Icon name="hosts" />{uiText("主机管理")}</button>
           }
@@ -199,7 +208,10 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
         {modelPage && <div className="host-settings-runtime"><Icon name={localAgent ? 'monitor' : 'hosts'} /><span>{uiText("执行主机")}</span>
           <strong className="truncate" title={runtime}>{runtime}</strong></div>}
       </header>
-    {section === 'notifications' ? <NotificationSettings /> : section === 'appearance' ? <div className="settings-group">
+    {section === 'plugins' ? <PluginManagement key={project?.id} project={project} updateProject={updateProject}
+      hostName={pluginHost ? projectHostName(pluginHost) : location.host}
+      configureHost={() => go({ hostId: pluginHost?.id ?? 'service', section: 'blender' })} />
+      : section === 'notifications' ? <NotificationSettings /> : section === 'appearance' ? <div className="settings-group">
       <div className="settings-row"><label htmlFor="settings-theme">{uiText("颜色主题")}</label><select id="settings-theme" value={theme} onChange={event => onTheme(event.target.value as ThemePreference)}>
         <option value="system">{uiText("跟随系统")}</option><option value="light">{uiText("浅色")}</option><option value="dark">{uiText("深色")}</option></select></div>
       <div className="settings-row"><label htmlFor="settings-language">{uiText("语言")}</label>
@@ -243,8 +255,10 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
               {checks[selected.id]?.state === 'checking' ? uiText("正在检测…") : checks[selected.id]?.state === 'unreachable' ? uiText("重新检测") : uiText("检测连接")}</button>
             <button type="button" onClick={() => edit(selected)}><Icon name="edit" />{uiText("编辑主机")}</button>
           </div></>}
-          {(selected.host?.kind !== 'local' || localAvailable) && <BlenderSettings key={runtimeId} hostId={runtimeId} changed={onChanged} />}
-        </> : <HostModelSettings key={runtimeId + ':' + page.section} hostId={runtimeId} section={page.section} onChanged={onChanged} />}
+        </> : page.section === 'blender' ? (selected.host?.kind !== 'local' || localAvailable)
+          ? <BlenderSettings key={runtimeId} hostId={runtimeId} changed={onChanged} />
+          : <p className="muted">{uiText('请在 GameSparker Windows 客户端中配置本机 Blender。')}</p>
+          : <HostModelSettings key={runtimeId + ':' + page.section} hostId={runtimeId} section={page.section} onChanged={onChanged} />}
       </section>
      : <div className="host-manager-content">
       <div className="host-manager-tools">

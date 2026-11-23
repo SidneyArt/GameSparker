@@ -1,9 +1,10 @@
 import { getLanguage, uiText } from './language.ts';
-import { Fragment, lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
-import type { Ref } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import type { KeyboardEvent, Ref } from 'react';
 import { iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, outputQuery, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes } from '../shared/contracts.ts';
 import type { AgentApproval, AgentNotificationTarget, AgentPermissionMode, AgentProgress, AgentRun, BlenderFileFormat, BlenderSavedFiles, BlenderSaveIntent, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, Gallery, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
 import type { AgentOutput, BlenderModel, Candidate, CandidateFile, HtmlGame, ImageGeneration } from '../shared/contracts.ts';
+import type { BuiltinPluginId } from '../shared/contracts.ts';
 import { asepriteMime, imageMimes, mediaKind, mimeNames } from '../shared/media.ts';
 import { AttachmentChip, encodeAttachment, isAttachmentImage, SentAttachment } from './agent-attachment.tsx';
 import type { DraftAttachment } from './agent-attachment.tsx';
@@ -20,6 +21,7 @@ import type { CandidatePreview } from './candidate-preview.tsx';
 import type { VisualNote } from '../shared/visual-annotations.ts';
 import { annotationFile, annotationPrompt, useCandidateAnnotations } from './annotation-bindings.tsx';
 import { BlenderInputPicker } from './blender-input-picker.tsx';
+import { builtinPlugins } from './builtin-plugins.ts';
 import { BlenderSaveDialog } from './blender-save-dialog.tsx';
 import type { BlenderSaveDestination } from './blender-save-dialog.tsx';
 import type { DesktopAgentSelection, Theme } from './desktop.ts';
@@ -59,7 +61,9 @@ interface Props {
   selected: ComposerReference | null;
   onReference(ref: ComposerReference): void;
   onRemove(versionId: string): void;
+  onReferencesSent(versionIds: string[]): void;
   onRemoveMarkdownQuote(quote: MarkdownQuote): void;
+  openPlugins?(): void;
   onInspect(ref: Reference): void;
   onSaved(ref: Reference, gameFilename?: string): void;
   onPreviewGame(game: { filename: string; previewUrl: string }): void;
@@ -90,7 +94,8 @@ interface Props {
 }
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
-type Sending = { id: string; prompt: string; editId?: string };
+type Sending = { id: string; prompt: string; editId?: string; plugin?: BuiltinPluginId };
+type SlashQuery = { start: number; end: number; query: string };
 export type AgentSelection = Pick<Conversation, 'runner' | 'builtinModel' | 'builtinLevel' | 'codexModel' | 'codexPreferences' | 'acpModel' | 'acpEffort' | 'permissionMode'>;
 function builtinChoices(caps: Capabilities | undefined, trial?: boolean): BuiltinModelChoice[] {
   if (!caps) return [];
@@ -211,7 +216,7 @@ export function useAgentRuntime(project: Project, readOnly: boolean, trial: bool
   return { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop, retry: () => setAttempt(value => value + 1) };
 }
 
-export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onRemoveMarkdownQuote, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, gallery, readGallery, suggestion, attachmentRef, onDropReferences,
+export function AgentPanel({ project, defaultRunner, capabilitiesRevision, references, markdownQuote, selected, onReference, onRemove, onReferencesSent, onRemoveMarkdownQuote, openPlugins, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, gallery, readGallery, suggestion, attachmentRef, onDropReferences,
   sessionId, conversation, createConversation, remember, onFork, refreshConversations, runtime, hidden, readOnly, trial, showCodexQuota, theme, saveModel, notificationRun }: Props) {
   const [runner, setRunner] = useState(conversation?.runner ?? defaultRunner);
   const [builtinModel, setBuiltinModel] = useState(conversation?.builtinModel ?? null);
@@ -222,10 +227,14 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const [acpEffort, setAcpEffort] = useState(conversation?.acpEffort ?? null);
   const [permissionMode, setPermissionMode] = useState<AgentPermissionMode>(conversation?.permissionMode ?? 'default');
   const [draft, setDraft] = useState(conversation?.draft ?? '');
-  const [editing, setEditing] = useState<{ runId: string; prompt: string; requestId?: string; browserKey?: string; error?: string }>();
+  const [editing, setEditing] = useState<{ runId: string; prompt: string; withoutPlugin?: boolean; requestId?: string; browserKey?: string; error?: string }>();
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const [quotes, setQuotes] = useState<DraftConversationQuote[]>([]);
   const [imageTask, setImageTask] = useState<ImageTask | null>(null);
+  const [plugin, setPlugin] = useState<BuiltinPluginId>();
+  const [slash, setSlash] = useState<SlashQuery>();
+  const [activePluginOption, setActivePluginOption] = useState(0);
+  const slashId = useId();
   const { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop } = runtime;
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [loading, setLoading] = useState(Boolean(conversation));
@@ -267,6 +276,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     const file = await annotationFile(note);
     const target = noteTarget && [noteTarget.filename ?? '会话候选', noteTarget.outputId ?? noteTarget.runId].join(' · ');
     if (!addWithContext([file],annotationPrompt(note,target,getLanguage()))) throw new Error('当前会话无法添加批注，请检查附件数量及大小。');
+    if (noteTarget?.kind === 'model' && !imageTask && pluginAvailable) setPlugin(blender.id);
     setImagePreview(undefined); setModelTarget(undefined); setFilePreview(undefined);
     requestAnimationFrame(() => composerInput.current?.focus());
   }
@@ -317,6 +327,19 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   const missingReference = imageTask?.mode === 'edit' && referenceCount !== 1;
   const writable = !readOnly && project.role === 'owner';
   const disabled = loading || busy || !writable || Boolean(conversation?.archived);
+  const blender = builtinPlugins[0];
+  const pluginAvailable = project.plugins?.blender !== false && caps?.blender?.available !== false;
+  const pluginUnavailable = project.plugins?.blender === false ? uiText('此工程已停用 Blender。')
+    : uiText(caps?.blender?.detail || '请在插件设置中配置 Blender。');
+  const outgoingPlugin = imageTask ? undefined : plugin;
+  const pluginBlocked = Boolean(outgoingPlugin && !pluginAvailable);
+  const slashOpen = Boolean(slash && !disabled && !imageTask && !trial && !activeId && !hidden
+    && blender.name.toLowerCase().startsWith(slash.query));
+  const slashOptions = [
+    ...(pluginAvailable ? ['blender' as const] : []),
+    ...(openPlugins ? ['manage' as const] : []),
+  ];
+  const activeOption = slashOptions[activePluginOption] ?? slashOptions[0];
   const canAttach = !disabled && imageTask?.mode !== 'generate';
   const selectionDisabled = disabled || Boolean(activeId);
   const selectedCodexId = selectedExternalModel(caps?.codex, codexModel);
@@ -423,10 +446,64 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }, [notificationRun, hidden, loading, runs]);
 
   function openTemplate(mode: ImageTask['mode']) {
+    setPlugin(undefined);
+    setSlash(undefined);
     setImageTask(current => ({
       template: iconTemplate.id, mode,
       backend: current?.backend ?? (trial || runner !== 'codex' && selectedBuiltinId === 'pi-local' || (caps?.localImage.available && !caps.codexImage.available) ? 'local' : 'codex'),
     }));
+  }
+
+  function updateSlash(input: HTMLTextAreaElement) {
+    const end = input.selectionStart;
+    const match = end === input.selectionEnd ? /(?:^|\s)\/([a-z\d-]*)$/i.exec(input.value.slice(0, end)) : null;
+    const next = match && { start: end - match[1].length - 1, end, query: match[1].toLowerCase() };
+    if (next?.start !== slash?.start || next?.end !== slash?.end || next?.query !== slash?.query) {
+      setSlash(next || undefined);
+      setActivePluginOption(0);
+    }
+  }
+
+  function pickSlashOption(option: 'blender' | 'manage') {
+    if (!slash) return;
+    const { start, end } = slash;
+    setDraft(text => text.slice(0, start) + text.slice(end));
+    setSlash(undefined);
+    if (option === 'manage') {
+      openPlugins?.();
+      return;
+    }
+    setPlugin(blender.id);
+    requestAnimationFrame(() => {
+      composerInput.current?.focus();
+      composerInput.current?.setSelectionRange(start, start);
+    });
+  }
+
+  function composerKeys(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.nativeEvent.isComposing) return;
+    if (slashOpen) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setSlash(undefined);
+        return;
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (slashOptions.length) {
+          const direction = event.key === 'ArrowDown' ? 1 : -1;
+          const current = activeOption ? slashOptions.indexOf(activeOption) : 0;
+          setActivePluginOption((current + direction + slashOptions.length) % slashOptions.length);
+        }
+        return;
+      }
+      if (event.key === 'Enter' && !event.shiftKey || event.key === 'Tab' && !event.shiftKey && activeOption) {
+        event.preventDefault();
+        if (activeOption) pickSlashOption(activeOption);
+        return;
+      }
+    }
+    if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(); }
   }
   useEffect(() => {
     if (!suggestion) return;
@@ -594,11 +671,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
   }
   async function send() {
     const prompt = outgoingPrompt;
-    if (submitting.current || !prompt || editing || disabled || activeId || missingReference || tooManyReferences || sendRuntimeBlocked
+    if (submitting.current || !prompt || editing || disabled || activeId || missingReference || tooManyReferences || sendRuntimeBlocked || pluginBlocked
       || (imageTask && imageCapability?.available === false)) return;
     const id = operationId();
     const browserKey = onBrowserRun && !imageTask ? operationId() : undefined;
-    startSending({ id, prompt });
+    startSending({ id, prompt, plugin: outgoingPlugin });
+    setSlash(undefined);
     jumpToLatest();
     try {
       const run = await submitTurn(id, { runner, permissionMode: imageTask ? 'default' : permissionMode, image: imageTask?.backend }, async signal => {
@@ -610,7 +688,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           startLine: markdownQuote.startLine, endLine: markdownQuote.endLine, truncated: markdownQuote.truncated,
         };
         return { path: `${endpoint}/conversations/${current.id}/runs`, body: {
-          id, prompt, imageTask: imageTask ?? undefined, browserKey,
+          id, prompt, plugin: outgoingPlugin, imageTask: imageTask ?? undefined, browserKey,
           references: outgoingRefs.map(({ assetId, versionId }) => ({ assetId, versionId })),
           attachments: files.length ? files : undefined,
           candidateReference: outgoingCandidate && { runId: outgoingCandidate.runId, outputId: outgoingCandidate.outputId, annotations: outgoingCandidate.annotations },
@@ -619,10 +697,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         } };
       });
       setRuns(previous => previous.some(item => item.id === run.id) ? previous : [...previous, run]);
-      if (browserKey) onBrowserRun?.(run, browserKey);
       savedDraft.current = '';
       setDraft(current => current === draft ? '' : current);
       setImageTask(current => current === imageTask ? null : current);
+      setPlugin(current => current === outgoingPlugin ? undefined : current);
+      if (outgoingRefs.length) onReferencesSent(outgoingRefs.map(ref => ref.versionId));
       setQuotes([]);
       if (outgoingAttachments.length) {
         const sent = new Set(outgoingAttachments.map(file => file.id));
@@ -630,6 +709,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       }
       if (outgoingCandidate) setCandidateDraft(current => current === outgoingCandidate ? undefined : current);
       if (markdownQuote) onRemoveMarkdownQuote(markdownQuote);
+      if (browserKey) onBrowserRun?.(run, browserKey);
       void refreshConversations();
     } catch (cause) {
       setError(uiText('发送失败。{0}', uiText(describeError(cause))));
@@ -785,13 +865,14 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     const { runId } = editing;
     const id = editing.requestId ?? operationId();
     const browserKey = onBrowserRun && !latestRun.imageTask ? editing.browserKey ?? operationId() : undefined;
+    const plugin = editing.withoutPlugin ? null : undefined;
     startSending({ id, prompt, editId: runId });
     setEditing({ ...editing, requestId: id, browserKey, error: undefined });
     try {
       const next = await submitTurn(id, { runner: latestRun.runner, image: latestRun.imageTask?.backend,
         permissionMode: latestRun.imageTask || latestRun.runner !== runner ? 'default' : permissionMode }, async () => {
         await syncAssets?.();
-        return { path: `${endpoint}/conversations/${conversation.id}/runs/${runId}/edit`, body: { id, prompt, browserKey } };
+        return { path: `${endpoint}/conversations/${conversation.id}/runs/${runId}/edit`, body: { id, prompt, plugin, browserKey } };
       });
       if (browserKey) onBrowserRun?.(next, browserKey);
       cancelRunJump();
@@ -941,12 +1022,17 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         <div className="user-message" data-editing={editing?.runId === run.id || undefined}>
           {editing?.runId === run.id ? <form className="agent-message-editor" onSubmit={event => { event.preventDefault(); void resendEdit(); }}>
             <textarea aria-label={uiText("编辑消息")} autoFocus maxLength={8000} value={editing.prompt} disabled={disabled}
-              onChange={event => setEditing({ runId: run.id, prompt: event.currentTarget.value })}
+              onChange={event => setEditing({ runId: run.id, prompt: event.currentTarget.value, withoutPlugin: editing.withoutPlugin })}
               onKeyDown={event => {
                 if (event.nativeEvent.isComposing) return;
                 if (event.key === 'Escape') { event.preventDefault(); cancelEdit(); }
                 if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void resendEdit(); }
               }} />
+            {run.plugin === blender.id && <label className="agent-edit-plugin">
+              <input type="checkbox" checked={!editing.withoutPlugin} disabled={disabled}
+                onChange={event => setEditing({ runId: run.id, prompt: editing.prompt, withoutPlugin: !event.currentTarget.checked })} />
+              {uiText('使用 {0} 插件', blender.name)}
+            </label>}
             {(editing.error || editRuntimeBlocked) && <p className="error" role="alert">
               {uiText(editing.error || capabilitiesError || editingRuntime?.detail || '正在检测该主机的 Agent…')}
             </p>}
@@ -955,7 +1041,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
               <button type="button" disabled={busy} onClick={cancelEdit}>{uiText("取消")}</button>
               <button type="submit" className="primary" disabled={disabled || editRuntimeBlocked || !editing.prompt.trim()}>{uiText("重新发送")}</button>
             </div>
-          </form> : <p data-quote-role="user">{run.prompt}</p>}
+          </form> : <p data-quote-role="user">{run.plugin === blender.id && <span className="sent-plugin"><Icon name={blender.icon} />{blender.name}</span>}{run.prompt}</p>}
           {run.references.some(ref => !ref.candidateRunId) && <div className="agent-sent-assets">{run.references.filter(ref => !ref.candidateRunId).map(ref =>
             ref.external ? <SentAttachment key={ref.versionId} reference={ref} /> : <button className="plain" key={ref.versionId} title={ref.name} onClick={() => onInspect(ref)}>
               <Icon name={mediaIcon(ref.version.mime)} /><span className="truncate">{ref.name}</span>{versioned && <small>V{ref.version.ordinal}</small>}
@@ -1009,7 +1095,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
       </article>)}
       {pendingMessage && <article className="run" data-pending-send={pendingMessage.id}>
         <div className="agent-user-turn">
-          <div className="user-message"><p>{pendingMessage.prompt}</p></div>
+          <div className="user-message"><p>{pendingMessage.plugin === blender.id && <span className="sent-plugin"><Icon name={blender.icon} />{blender.name}</span>}{pendingMessage.prompt}</p></div>
           <small className="agent-send-status" role="status">{uiText("正在发送…")}</small>
         </div>
       </article>}
@@ -1061,7 +1147,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         {imageTask.mode === 'edit' && <small>{missingReference ? uiText("请引用一张参考图。") : outgoingCandidate
           ? uiText("将使用带临时批注的候选图") : uiText("将使用 {0}", outgoingRefs[0]?.name ?? outgoingAttachments[0]?.file.name)}</small>}
       </div>}
-      {(referenceCount > 0 || markdownQuote || quotes.length > 0) && <div className="reference-list">{outgoingRefs.map(ref => <div className="reference-chip" key={ref.versionId}>
+      {(outgoingPlugin || referenceCount > 0 || markdownQuote || quotes.length > 0) && <div className="reference-list">
+        {outgoingPlugin === blender.id && <div className="reference-chip composer-plugin-chip">
+          <span className="reference-name"><Icon name={blender.icon} />{blender.name}</span>
+          <button type="button" aria-label={uiText('移除 {0}', blender.name)} disabled={busy} onClick={() => setPlugin(undefined)}><Icon name="close" /></button>
+        </div>}
+        {outgoingRefs.map(ref => <div className="reference-chip" key={ref.versionId}>
         <button className="reference-name" onClick={() => onInspect(ref)} title={ref.name}>
           <span className="reference-media"><MediaThumbnail version={ref.version} /></span>
           <span className="truncate">{ref.name}</span>{versioned && <strong>V{ref.version.ordinal}</strong>}
@@ -1089,16 +1180,40 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
           <button aria-label={uiText("移除 Markdown 摘录")} onClick={() => onRemoveMarkdownQuote(markdownQuote)}><Icon name="close" /></button>
         </div>}
       </div>}
-      <textarea ref={composerInput} aria-label={uiText("Agent 需求")} placeholder={conversation?.archived ? uiText("已归档的会话") : imageTask?.mode === 'generate'
-        ? uiText("例如 黄铜提灯，青绿色灯芯，复古像素风") : referenceCount ? uiText("描述想做的修改…") : uiText("描述需求，或拖入、粘贴文件…")} disabled={disabled} maxLength={8000} value={pendingMessage ? '' : draft} onChange={event => setDraft(event.target.value)}
-        onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
+      {pluginBlocked && <p className="error" role="alert">{pluginUnavailable}</p>}
+      <div className="composer-input-wrap">
+        <textarea ref={composerInput} aria-label={uiText("Agent 需求")} placeholder={conversation?.archived ? uiText("已归档的会话") : imageTask?.mode === 'generate'
+          ? uiText("例如 黄铜提灯，青绿色灯芯，复古像素风") : outgoingPlugin || referenceCount ? uiText("描述想做的修改…")
+            : trial || imageTask ? uiText("描述需求，或拖入、粘贴文件…") : uiText("描述需求，输入 / 选择插件…")}
+          disabled={disabled} maxLength={8000} value={pendingMessage ? '' : draft}
+          aria-controls={slashOpen ? slashId : undefined} aria-autocomplete="list"
+          aria-activedescendant={slashOpen && activeOption ? slashId + '-' + activeOption : undefined}
+          onChange={event => { setDraft(event.currentTarget.value); updateSlash(event.currentTarget); }}
+          onSelect={event => updateSlash(event.currentTarget)} onBlur={() => setSlash(undefined)} onKeyDown={composerKeys} />
+        {slashOpen && <div className="composer-menu composer-plugin-menu">
+          <div className="composer-menu-heading" id={slashId + '-label'}><Icon name="plug" />{uiText('插件')}</div>
+          <div className="composer-menu-items" role="listbox" id={slashId} aria-labelledby={slashId + '-label'}>
+            <button type="button" className="composer-menu-item" tabIndex={-1} role="option" id={slashId + '-blender'}
+              aria-selected={activeOption === 'blender'} disabled={!pluginAvailable} onMouseDown={event => event.preventDefault()}
+              onClick={() => pickSlashOption('blender')}>
+              <Icon name={blender.icon} /><span className="composer-menu-copy"><span>{blender.name}</span>
+                <small>{pluginAvailable ? uiText(blender.description) : pluginUnavailable}</small></span>
+            </button>
+            {openPlugins && <button type="button" className="composer-menu-item" tabIndex={-1} role="option" id={slashId + '-manage'}
+              aria-selected={activeOption === 'manage'} onMouseDown={event => event.preventDefault()} onClick={() => pickSlashOption('manage')}>
+              <Icon name="settings" /><span>{uiText('管理插件')}</span>
+            </button>}
+          </div>
+        </div>}
+      </div>
       <div className="composer-actions">
         {imageTask?.mode !== 'generate' && <ComposerMenu label={uiText("添加素材或模板")} icon="plus" disabled={disabled} items={[
           { value: 'reference', label: uiText("引用选中素材"), icon: selected ? mediaIcon(selected.version.mime) : 'document',
             detail: selected?.name ?? '先在资源库选中一个素材',
             disabled: !selected || referenceCount >= referenceLimit || (referencesForEditing && !selectedImage) || (selectedImage && imageCount >= imageLimit) },
           { value: 'attachment', label: uiText("添加外部文件"), icon: 'document', disabled: referenceCount >= referenceLimit },
-          ...(!imageTask && project.location && !trial ? [{ value: 'blender-input',label: uiText("选择 Blender 工程文件"),icon: 'box' as const }] : []),
+          ...(!imageTask && project.location && !trial ? [{ value: 'blender-input', label: uiText("选择 Blender 工程文件"),
+            icon: blender.icon, disabled: !pluginAvailable || Boolean(activeId), detail: !pluginAvailable ? pluginUnavailable : undefined }] : []),
           ...(!imageTask ? [{ value: 'template', label: uiText("从模板创作"), icon: 'spark' as const, detail: iconTemplate.name, disabled: Boolean(activeId) }] : []),
         ]} onPick={action => {
           if (action === 'reference' && selected) onReference(selected);
@@ -1140,7 +1255,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
         </div>
           {activeId ? <button className="agent-send agent-stop" aria-label={uiText("停止")} title={uiText("停止任务")} onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeId}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}><Icon name="square" /></button>
             : <button className={imageTask ? 'agent-send agent-create' : 'agent-send'} aria-label={imageTask ? uiText("开始创作") : uiText("发送 Agent 需求")} title={uiText("发送 · Enter")}
-              disabled={disabled || Boolean(editing) || !outgoingPrompt || missingReference || tooManyReferences || sendRuntimeBlocked
+              disabled={disabled || Boolean(editing) || !outgoingPrompt || missingReference || tooManyReferences || sendRuntimeBlocked || pluginBlocked
                 || Boolean(imageTask && imageCapability?.available === false)} onClick={() => void send()}>
               <Icon name={imageTask ? 'spark' : 'up'} />{imageTask && uiText("开始创作")}
             </button>}
@@ -1153,6 +1268,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, refer
     </div> : hostStatus && <div className="agent-composer-status">{hostStatus}</div>}
     </div>
     {!hidden && pickingModel && <BlenderInputPicker project={project} close={() => setPickingModel(false)} choose={path => {
+      setPlugin(blender.id);
       setDraft(current => [current, uiText('Blender 工程文件：{0}', JSON.stringify(path))].filter(Boolean).join('\n'));
       setPickingModel(false); requestAnimationFrame(() => composerInput.current?.focus());
     }} />}

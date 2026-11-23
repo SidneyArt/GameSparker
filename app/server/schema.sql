@@ -17,6 +17,7 @@ ALTER TABLE projects ADD COLUMN IF NOT EXISTS location jsonb
   CHECK (location IS NULL OR (NOT tutorial AND jsonb_typeof(location) = 'object'));
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS local_sample boolean NOT NULL DEFAULT false CHECK (NOT local_sample OR tutorial);
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS icon bytea CHECK (octet_length(icon) <= 131072);
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS blender_enabled boolean NOT NULL DEFAULT true;
 CREATE UNIQUE INDEX IF NOT EXISTS tutorial_per_owner ON projects(created_by) WHERE tutorial;
 
 CREATE TABLE IF NOT EXISTS project_members (
@@ -215,6 +216,7 @@ CREATE TABLE IF NOT EXISTS agent_run_attachments (
 );
 
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_task jsonb;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_plugin text CHECK (requested_plugin IN ('blender'));
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS markdown_quote jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS conversation_quotes jsonb NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_generation jsonb;

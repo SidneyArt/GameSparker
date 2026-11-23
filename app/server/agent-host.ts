@@ -95,6 +95,8 @@ export function remoteAgentCapabilities(description?: RemoteAgentDescription, fa
   const codex = description?.codex;
   return {
     agentPermissions: Boolean(description?.agentPermissions),
+    blender: { available: description?.blender === true,
+      detail: failure ?? (description?.blender ? host + '的 Blender 可以执行后台建模。' : host + '的 Blender 未就绪，请检查插件设置。') },
     builtinModels: description?.builtinModels?.map(({ revision, ...choice }) => choice),
     acp: description?.acp ?? (failure ? Object.fromEntries(acpRunners.map(id => [id, { available: false, detail: failure }])) : undefined),
     pi: model('pi'), 'pi-local': model('pi-local'),

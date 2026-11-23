@@ -5,7 +5,20 @@ import type { MediaCatalog, MediaGroup, MediaJob, MediaModels, MediaProvider, Me
 import { api, describeError, json, operationId } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
 import { desktop } from './desktop.ts';
+import bytePlusLogo from './media-provider-logos/byteplus.svg';
+import miniMaxLogo from './media-provider-logos/minimax.svg';
+import openRouterDarkLogo from './media-provider-logos/openrouter-dark.svg';
+import openRouterLightLogo from './media-provider-logos/openrouter-light.svg';
+import volcengineLogo from './media-provider-logos/volcengine.svg';
 import './generation-settings.css';
+
+const mediaProviderLogos: Partial<Record<MediaProvider, { src: string; lightSrc?: string }>> = {
+  openrouter: { src: openRouterDarkLogo, lightSrc: openRouterLightLogo },
+  byteplus: { src: bytePlusLogo },
+  minimaxCN: { src: miniMaxLogo },
+  minimaxGlobal: { src: miniMaxLogo },
+  ark: { src: volcengineLogo },
+};
 
 export function GenerationSettings({ group, catalog, hostId, endpoint, onSaved }: {
   group: MediaGroup; catalog: MediaCatalog; hostId: string; endpoint: string; onSaved(next: MediaCatalog): void;
@@ -31,8 +44,14 @@ export function GenerationSettings({ group, catalog, hostId, endpoint, onSaved }
     })}</section>
     <section><h4>{uiText("服务商")}</h4>{mediaProviderIds.filter(id => uses.some(use => Object.hasOwn(mediaPresets[id].models, use))).map(id => {
       const saved = catalog.providers[id];
+      const logo = mediaProviderLogos[id];
       return <div className="media-provider" key={id}><button type="button" className="media-provider-heading" aria-expanded={editing === id}
-        onClick={() => setEditing(editing === id ? undefined : id)}><Icon name="down" /><strong>{uiText(mediaPresets[id].name)}</strong>
+        onClick={() => setEditing(editing === id ? undefined : id)}><Icon name="down" />
+        {logo && <span className="media-provider-logo" aria-hidden="true">
+          <img src={logo.src} alt="" className={logo.lightSrc ? 'logo-on-dark' : undefined} />
+          {logo.lightSrc && <img src={logo.lightSrc} alt="" className="logo-on-light" />}
+        </span>}
+        <strong>{uiText(mediaPresets[id].name)}</strong>
         <small>{saved ? saved.enabled ? uiText("已配置") : uiText("已停用") : uiText("未连接")}</small></button>
         {editing === id && <ProviderForm id={id} catalog={catalog} endpoint={endpoint} onSaved={next => { onSaved(next); setEditing(undefined); }} />}
       </div>;

@@ -103,6 +103,7 @@ export interface BuiltinModelChoice {
 
 export interface Capabilities {
   agentPermissions?: boolean;
+  blender?: Capability;
   builtinModels?: BuiltinModelChoice[];
   acp?: Partial<Record<AcpRunner, AcpCapability>>;
   pi: Capability;
@@ -152,6 +153,9 @@ export interface ProjectLocation {
   svnUrl: string | null;
 }
 
+export const builtinPluginIds = ['blender'] as const;
+export type BuiltinPluginId = typeof builtinPluginIds[number];
+
 export interface Project {
   id: string;
   name: string;
@@ -162,6 +166,7 @@ export interface Project {
   localSample?: boolean;
   usesVersions?: boolean;
   iconRevision?: string | null;
+  plugins?: Record<BuiltinPluginId, boolean>;
 }
 
 export function projectRunsOnDesktop(project: Pick<Project, 'location' | 'localSample'>) {
@@ -414,6 +419,7 @@ export interface AgentRun {
   approvals?: AgentApproval[];
   status: JobStatus;
   prompt: string;
+  plugin?: BuiltinPluginId | null;
   references: ReferenceSnapshot[];
   markdownQuote: MarkdownQuote | null;
   conversationQuotes?: ConversationQuote[];

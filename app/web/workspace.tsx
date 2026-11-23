@@ -66,6 +66,7 @@ interface Props {
   manageHosts?: () => void;
   help(): void;
   settings?: () => void;
+  openPlugins?: () => void;
   appSettings(): void;
   capabilitiesRevision: number;
   theme: Theme;
@@ -134,7 +135,7 @@ function AssetPreviewSteps({ assets, index, disabled, open }: {
 }
 
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
-  configureProject, changeProjectIcon, deleteProject, manageHosts, help, settings, appSettings, canCreate, connection, trial, capabilitiesRevision,
+  configureProject, changeProjectIcon, deleteProject, manageHosts, help, settings, openPlugins, appSettings, canCreate, connection, trial, capabilitiesRevision,
   theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled }: Props) {
   const versioned = projectUsesVersions(project);
   const online = connection.state === 'connected';
@@ -1293,6 +1294,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
             </button>)}
           </div>}
         </ToolPopover>
+        {openPlugins && <button className="plain-icon" type="button" aria-label={uiText('插件管理')} title={uiText('插件管理')}
+          aria-haspopup="dialog" onClick={openPlugins}><Icon name="plug" /></button>}
         <button className="plain-icon" aria-label={uiText("应用设置")} title={uiText("应用设置")} aria-haspopup="dialog" onClick={appSettings}><Icon name="settings" /></button>
         {manageHosts && <button className="plain-icon" aria-label={uiText("主机管理")} title={uiText("主机管理")} aria-haspopup="dialog" onClick={manageHosts}><Icon name="hosts" /></button>}
         <button className="account-avatar" aria-label={uiText("当前工程")} title={uiText("当前工程")} aria-haspopup="dialog"
@@ -1331,6 +1334,12 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         hidden={!agentVisible || agent.history || agent.active !== session.id} readOnly={readOnly} trial={Boolean(trial)} showCodexQuota={Boolean(settings)}
         onRemove={id => agent.updateTabs(tab => tab.id === session.id
           ? { ...tab, references: tab.references.filter(item => item.versionId !== id) } : tab)}
+        onReferencesSent={versionIds => {
+          const sent = new Set(versionIds);
+          agent.updateTabs(tab => tab.id === session.id
+            ? { ...tab, references: tab.references.filter(item => !sent.has(item.versionId)) } : tab);
+        }}
+        openPlugins={openPlugins}
         onRemoveMarkdownQuote={quote => setMarkdownQuote(current => current?.quote === quote ? undefined : current)}
         onInspect={ref => open(ref, true, 'comments')}
         theme={theme} saveModel={(intent, mutate) => localLibrary ? localLibrary.saveModel(intent) : mutate()}
