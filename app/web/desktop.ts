@@ -1,5 +1,5 @@
 import type { AgentNotificationTarget, AgentPermissionMode, AgentSkill, Capabilities, LibraryEntryChange, ProjectHost, ProjectLocation, Reference, Runner } from '../shared/contracts.ts';
-import type { BrowserAnswer, BrowserCommand, BrowserDocument, BrowserSize, BrowserSurface, BrowserTarget } from '../shared/browser-control.ts';
+import type { BrowserAnswer, BrowserDocument, BrowserPageCommand, BrowserSize, BrowserSurface, BrowserTarget } from '../shared/browser-control.ts';
 import type { Language } from './language.ts';
 export type { BrowserDocument, BrowserSize, BrowserTarget } from '../shared/browser-control.ts';
 
@@ -19,9 +19,10 @@ export interface DesktopBrowser {
   supportsDisplayCutout?: true;
   supportsFoldCrease?: true;
   supportsRoundedPhoneScreen?: true;
+  supportsLayoutCheck?: true;
   navigate(id: string, target: BrowserTarget, agent?: boolean): Promise<void>;
   reloadDocument?(id: string, currentPreviewUrl: string, document: BrowserDocument): Promise<void>;
-  control?(id: string, command: BrowserCommand): Promise<BrowserAnswer>;
+  control?(id: string, command: BrowserPageCommand): Promise<BrowserAnswer>;
   surface(id: string, surface: BrowserSurface | null): Promise<void>;
   close(id: string): Promise<void>;
   action(id: string, action: BrowserAction): Promise<void>;

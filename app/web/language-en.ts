@@ -1,4 +1,12 @@
 export const english: Readonly<Record<string, string>> = {
+  '查看设备预设': 'List device presets',
+  '切换预览设备': 'Switch preview device',
+  '检查设备布局': 'Check device layout',
+  '切换横竖屏时请指定设备名称。': 'Select a device to change its orientation.',
+  '找不到这个设备预设，请先读取设备列表。': 'The device preset was not found. Check the device list.',
+  '请更新 Windows 客户端后使用 Agent 设备预览。': 'Update the Windows app to use Agent device previews.',
+  '设备视口尚未应用。请保持 Agent 预览页可见并退出显示器全屏后重试。': 'Keep the Agent preview visible and exit fullscreen before applying a device viewport.',
+  '检查期间预览发生了变化，请重新检查。': 'The preview changed during inspection. Run the check again.',
   '插件管理': 'Plugins',
   '插件视图': 'Plugin views',
   '插件分类': 'Plugin categories',

@@ -5,11 +5,12 @@ import { annotationPrompt } from '../shared/visual-annotations.ts';
 import { AnnotationButton, VisualNoteList, annotatedFile, frozen, viewCanvas, type AnnotationActions } from './visual-annotation.tsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { BrowserSurface } from '../shared/browser-control.ts';
+import { flushSync } from 'react-dom';
+import type { BrowserPageCommand, BrowserSurface } from '../shared/browser-control.ts';
 import { describeError } from './api.ts';
 import type { BrowserWork } from './agent-browser.ts';
 import { BrowserViewportMenu, saveCustomViewport } from './browser-viewport-menu.tsx';
-import { deviceFrameLayout, rotatedViewport, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
+import { deviceFrameLayout, deviceOrientation, resolvePreviewDevice, rotatedViewport, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
 import { desktop } from './desktop.ts';
 import type { BrowserAction, BrowserCapture, BrowserDocument, BrowserSize, BrowserState, BrowserTarget } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
@@ -140,7 +141,7 @@ function useBrowserSurface(id: string, visible: boolean, native: boolean, { devi
     };
   }, [id, visible, native]);
   async function show() {
-    const next = browserSurface(surface.current, { device, cutout, crease, cornerRadius });
+    const next = browserSurface(surface.current, nativeOptions.current);
     if (!bridge || !visible || !native || !next || next.covered) throw new Error('请在当前网页操作。');
     await bridge.surface(id, next.layout);
   }
@@ -269,19 +270,40 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
     if (!control || !visible || !work || lastWork.current === work.id) return;
     lastWork.current = work.id;
     void (async () => {
+      const command = work.command;
       work.signal.throwIfAborted();
-      if (work.command.action === 'open') {
+      if (command.action === 'open') {
         cancelVersionCheck();
-        const next = work.command.target;
+        const next = command.target;
         setInput(next.kind === 'url' ? next.url : '');
         pickVersion.current++; setPicking(undefined); setCapture(undefined); setError(''); setNotice('');
-      } else {
-        await afterLayout();
-        work.signal.throwIfAborted();
-        await viewport.show();
+        work.finish(await control(id, command));
+        return;
       }
+      await afterLayout();
       work.signal.throwIfAborted();
-      work.finish(await control(id, work.command));
+      if (command.action === 'setDevice' || command.action === 'checkLayout') {
+        if (!bridge?.supportsLayoutCheck) throw new Error('请更新 Windows 客户端后使用 Agent 设备预览。');
+        const selected = command.selection ? resolvePreviewDevice(command.selection) : preset;
+        if (command.selection && selected !== preset) {
+          flushSync(() => selectViewport(selected));
+          await afterLayout();
+          work.signal.throwIfAborted();
+        }
+        await viewport.show();
+        work.signal.throwIfAborted();
+        const expected = selected?.size ?? null;
+        const nativeCommand: BrowserPageCommand = command.action === 'setDevice' ? { action: 'viewport', expected }
+          : { action: 'checkLayout', expected, cutout: selected && deviceFrameLayout(selected)?.cutout };
+        const result = await control(id, nativeCommand);
+        work.finish('error' in result ? result : { ...result, value: { ...result.value, device: selected ? {
+          name: selected.name, orientation: deviceOrientation(selected), approximate: selected.approximate,
+        } : null } });
+        return;
+      }
+      await viewport.show();
+      work.signal.throwIfAborted();
+      work.finish(await control(id, command));
     })().catch(cause => work.finish({ error: browserError(cause).slice(0, 600) }));
   }, [id, visible, work]);
 

@@ -1,4 +1,6 @@
 const { setTimeout: wait } = require('node:timers/promises');
+const { displayOverlay, paintDisplayOverlay } = require('./browser-display-overlay.cjs');
+const { inspectLayout } = require('./browser-layout.cjs');
 
 const world = 1005;
 const reference = /^e[1-9][0-9]{0,2}$/;
@@ -66,8 +68,14 @@ async function controlPage(page, command, isActive) {
     [{ code: '(' + inspect.toString() + ')(' + JSON.stringify(action) + ',' + JSON.stringify(value ?? null) + ')' }]);
   assertPage();
   if (command.action === 'snapshot') return { value: await inspectPage('snapshot') };
-  if (command.action === 'screenshot') {
-    const { viewport } = await inspectPage('viewport');
+  function assertDevice(viewport) {
+    assertPage();
+    const { expected } = command;
+    const matches = expected === null ? !page.device : expected && page.device?.width === expected.width &&
+      page.device.height === expected.height && (!viewport || viewport.width === expected.width && viewport.height === expected.height);
+    if (!matches) throw new Error('设备视口尚未应用。请保持 Agent 预览页可见并退出显示器全屏后重试。');
+  }
+  async function screenshot(value) {
     let image = await contents.capturePage();
     assertPage();
     if (image.isEmpty()) throw new Error('当前页签没有可用画面。');
@@ -79,7 +87,38 @@ async function controlPage(page, command, isActive) {
       image = image.resize({ width: Math.max(1, Math.floor(image.getSize().width * .75)) });
       jpeg = image.toJPEG(78);
     }
-    return { value: { viewport, image: image.getSize() }, image: { mimeType: 'image/jpeg', data: jpeg.toString('base64') } };
+    return { value: { ...value, image: image.getSize() }, image: { mimeType: 'image/jpeg', data: jpeg.toString('base64') } };
+  }
+  if (command.action === 'screenshot') {
+    const { viewport } = await inspectPage('viewport');
+    return screenshot({ viewport });
+  }
+  const afterPaint = code => contents.executeJavaScriptInIsolatedWorld(world,
+    [{ code: 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(' + code + '))))' }]);
+  if (command.action === 'viewport') {
+    assertDevice();
+    const viewport = await afterPaint('({width: innerWidth, height: innerHeight})');
+    assertDevice(viewport);
+    return { value: { viewport } };
+  }
+  if (command.action === 'checkLayout') {
+    assertDevice();
+    const surface = page.layout;
+    const current = page.displayOverlay;
+    const cutout = (page.device && displayOverlay({ cutout: command.cutout })?.cutout) || current?.cutout;
+    const temporary = cutout && JSON.stringify(cutout) !== JSON.stringify(current?.cutout);
+    try {
+      if (temporary) await paintDisplayOverlay(contents, { ...current, cutout });
+      await wait(120);
+      const layout = await afterPaint('(' + inspectLayout.toString() + ')(' + JSON.stringify(cutout ?? null) + ')');
+      assertDevice(layout.viewport);
+      const captured = await screenshot(layout);
+      assertDevice();
+      if (page.layout !== surface || page.displayOverlay !== current) throw new Error('检查期间预览发生了变化，请重新检查。');
+      return captured;
+    } finally {
+      if (temporary) await paintDisplayOverlay(contents, page.displayOverlay);
+    }
   }
 
   async function click(target, requireEditable = false) {

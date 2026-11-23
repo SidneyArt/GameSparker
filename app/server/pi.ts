@@ -20,7 +20,8 @@ function withoutImageHistory(transcript: string, all = true) {
   for (const entry of entries) {
     if (entry.type !== 'message') continue;
     const { message } = entry;
-    if (((all && message.role === 'user') || (message.role === 'toolResult' && (all || message.toolName === 'browser_screenshot'))) && Array.isArray(message.content)) {
+    if (((all && message.role === 'user') || (message.role === 'toolResult' &&
+      (all || message.toolName === 'browser_screenshot' || message.toolName === 'browser_check_layout'))) && Array.isArray(message.content)) {
       message.content = message.content.filter(block => block.type !== 'image');
     }
   }

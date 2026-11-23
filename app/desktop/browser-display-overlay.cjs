@@ -69,7 +69,7 @@ function mountDisplayOverlay(display, styles) {
 function paintDisplayOverlay(contents, display) {
   if (contents.isDestroyed()) return;
   const code = '(' + mountDisplayOverlay.toString() + ')(' + JSON.stringify(display ?? null) + ',' + JSON.stringify(styles) + ')';
-  void contents.executeJavaScriptInIsolatedWorld(1006, [{ code }]).catch(() => {});
+  return contents.executeJavaScriptInIsolatedWorld(1006, [{ code }]).catch(() => {});
 }
 
 module.exports = { displayOverlay, paintDisplayOverlay };

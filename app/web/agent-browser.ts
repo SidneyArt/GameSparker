@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BrowserAnswer, BrowserCommand, BrowserNext, BrowserRequest } from '../shared/browser-control.ts';
 import type { AgentRun } from '../shared/contracts.ts';
 import { api, describeError, json, operationId } from './api.ts';
+import { defaultDeviceNames, deviceGroups } from './browser-viewport-presets.ts';
 
 export interface BrowserWork extends BrowserRequest {
+  command: Exclude<BrowserRequest['command'], { action: 'listDevices' }>;
   signal: AbortSignal;
   finish(answer: BrowserAnswer): void;
 }
@@ -29,6 +31,11 @@ export function useAgentBrowser(projectId: string, enabled: boolean, addTab: (id
 
     async function execute({ id, command }: BrowserRequest) {
       signal.throwIfAborted();
+      if (command.action === 'listDevices') return { value: { groups: deviceGroups.map(({ icon, devices }) => ({
+        group: icon, devices: devices.map(({ name, size, approximate, frame }) => ({
+          name, size, approximate, cutout: frame?.cutout, recommended: defaultDeviceNames.has(name) || undefined,
+        })),
+      })) } };
       let tabId = tabs.current.get(run.conversationId);
       if (!tabId) {
         if (command.action !== 'open') return { error: '请先打开网页或本轮游戏。' };
