@@ -81,7 +81,6 @@ const searchTrail = [
 ];
 
 const toggleGlowRadius = 96;
-const toggleGlowStyle = { '--search-toggle-radius': `${toggleGlowRadius}px` } as CSSProperties;
 
 export function SearchEdgePulse({ className, searching }: { className: string; searching?: boolean }) {
   const samples = searchTrail.map(({ color, opacity }, index) =>
@@ -124,9 +123,12 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
       const { left, top, width, height } = glow.getBoundingClientRect();
       const x = clientX - left;
       const y = clientY - top;
-      const distance = Math.hypot(Math.max(-x, x - width, 0), Math.max(-y, y - height, 0));
+      const lightX = Math.max(0, Math.min(width, x));
+      const lightY = Math.max(0, Math.min(height, y));
+      const distance = Math.hypot(x - lightX, y - lightY);
       if (!width || !height || distance >= toggleGlowRadius) { hideGlow(); return; }
-      glow.style.setProperty('--search-toggle-pointer', `${x}px ${y}px`);
+      glow.style.setProperty('--search-toggle-pointer', `${lightX}px ${lightY}px`);
+      glow.style.setProperty('--search-toggle-opacity', String(1 - distance / toggleGlowRadius));
       glow.setAttribute('data-near', '');
     };
 
@@ -183,7 +185,7 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
       <button type="button" className="semantic-toggle" title={semantic ? uiText("关闭 AI 模式") : uiText("开启 AI 模式")} aria-label={uiText("AI 模式")} aria-pressed={semantic}
         onClick={() => { request.current++; onToggle(); }}>
         <Icon name="semantic" /><span className="semantic-toggle-label">{uiText("AI 模式")}</span>
-        <span className="semantic-toggle-glow" ref={toggleGlow} style={toggleGlowStyle} aria-hidden="true" />
+        <span className="semantic-toggle-glow" ref={toggleGlow} aria-hidden="true" />
       </button>
       {image && semantic && <button type="button" title={image.name} aria-label={uiText("移除搜索图片")} className="search-image-clear" onClick={() => {
         request.current++; setError(''); onImage();

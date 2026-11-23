@@ -16,14 +16,14 @@
   --field-fill: #232427;
   --field-border: #3c3e43;
   --scrollbar-thumb: #57606c;
-  --topbar-height: 37px;
+  --topbar-height: max(37px, calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px)));
 }
 .workspace {
   --workspace-toolbar-content-height: 35px;
   --workspace-toolbar-divider-width: 1px;
   --workspace-toolbar-height: calc(var(--workspace-toolbar-content-height) + var(--workspace-toolbar-divider-width));
   --workspace-top-edge-width: 1px;
-  --topbar-height: calc(var(--workspace-toolbar-height) + var(--workspace-top-edge-width));
+  --topbar-height: calc(40px + var(--workspace-toolbar-divider-width) + var(--workspace-top-edge-width));
   --rail-width: 48px;
   --status-height: 28px;
   --directory-width: 188px;

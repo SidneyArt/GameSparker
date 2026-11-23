@@ -30,7 +30,8 @@
   position: absolute; inset: -2px; z-index: -1; border-radius: inherit;
   pointer-events: none; visibility: hidden;
   filter: drop-shadow(0 0 2px #bc9cf4a6);
-  mask-image: radial-gradient(circle var(--search-toggle-radius) at var(--search-toggle-pointer, center),
+  opacity: var(--search-toggle-opacity, 1);
+  mask-image: radial-gradient(ellipse 48% 105% at var(--search-toggle-pointer, center),
     black, #000c 42%, #0008 64%, transparent);
 }
 .semantic-toggle-glow::before {
@@ -42,7 +43,7 @@
 }
 .semantic-toggle-glow[data-near],
 .semantic-toggle[aria-pressed='true'] .semantic-toggle-glow { visibility: visible; }
-.semantic-toggle[aria-pressed='true'] .semantic-toggle-glow { inset: 0; mask: none; filter: none; }
+.semantic-toggle[aria-pressed='true'] .semantic-toggle-glow { inset: 0; mask: none; filter: none; opacity: 1; }
 .semantic-toggle[aria-pressed='true'] .semantic-toggle-glow::before { padding: 0; mask: none; opacity: .27; }
 .workspace .search-tools .search-box:not([data-semantic]) {
   border-color: color-mix(in srgb, var(--text) var(--search-border-strength), var(--surface));
