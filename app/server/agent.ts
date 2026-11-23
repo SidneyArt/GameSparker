@@ -47,6 +47,7 @@ import type { CandidateKind } from '../shared/visual-annotations.ts';
 import { forkPiTranscript, runPi } from './pi.ts';
 import { chargeTrialModel, reserveTrialRun, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
 import type { ModelCallKind } from './trial-budget.ts';
+import { imageTaskTimeout, interactiveTurnIdleTimeout, interactiveTurnTimeout, shortAgentRunTimeout, watchAgentRun } from './agent-deadline.ts';
 
 const localReferenceLimit = '所选模型每轮支持一张原图引用。';
 const conversationFields = `id,title,runner,builtin_model AS "builtinModel",builtin_level AS "builtinLevel",
@@ -450,7 +451,15 @@ interface RemoteTurn {
 }
 
 type RunOutput = Pick<AgentRun, 'answer' | 'tools'>;
-type ActiveRun = { controller: AbortController; output: RunOutput; stage?: AgentStage; approvals: TurnApprovals; steer?: SteerTurn };
+type ActiveRun = {
+  controller: AbortController;
+  output: RunOutput;
+  approvals: TurnApprovals;
+  settled: PromiseWithResolvers<void>;
+  activity(): void;
+  stage?: AgentStage;
+  steer?: SteerTurn;
+};
 type RunScope = { projectId: string; login: string };
 type SteeringInput = { id: string; prompt: string } | { queuedRunId: string };
 
@@ -469,6 +478,7 @@ export class AgentWorker {
   private active = new Map<string, ActiveRun>();
   private readonly progressEvents = new EventEmitter().setMaxListeners(0);
   private stopping = false;
+  private admitting?: Promise<unknown>;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private work: Promise<void> = Promise.resolve();
   private codex: CodexRuntime;
@@ -522,8 +532,9 @@ export class AgentWorker {
         if ('prompt' in input && input.prompt !== previous.text) throw new AppError(409, '消息编号已使用。');
         return run;
       }
-      const steer = this.active.get(runId)?.steer;
-      if (!steer || run.status !== 'running') throw new AppError(409, '当前轮次尚未就绪或已结束，请排队或重试。');
+      const running = this.active.get(runId);
+      if (!running?.steer || run.status !== 'running') throw new AppError(409, '当前轮次尚未就绪或已结束，请排队或重试。');
+      const steer = running.steer;
       let prompt: string;
       if ('prompt' in input) prompt = input.prompt;
       else {
@@ -536,6 +547,7 @@ export class AgentWorker {
         prompt = queued.prompt;
       }
       await steer(id, prompt);
+      running.activity();
       await db.query('UPDATE agent_runs SET steering=steering || $2::jsonb,updated_at=now() WHERE id=$1',
         [runId, JSON.stringify([{ id, text: prompt, createdAt: new Date().toISOString() }])]);
       if (source) await db.query('DELETE FROM agent_runs WHERE id=$1', [source]);
@@ -577,14 +589,23 @@ export class AgentWorker {
   }
 
   async cancel(id: string) {
-    const running = this.active.get(id);
-    running?.controller.abort();
-    this.browsers.close(id);
-    this.desktopAgents.close(id);
-    await this.db.query(`UPDATE agent_runs SET state='cancelled',updated_at=now(),answer=COALESCE($2,answer),tools=COALESCE($3::jsonb,tools),
-      stage_bytes=CASE WHEN state='queued' THEN 0 ELSE stage_bytes END WHERE id=$1 AND state IN ('queued','running')`,
-    [id, running?.output.answer, running && JSON.stringify(running.output.tools)]);
-    this.active.get(id)?.controller.abort();
+    let running = this.active.get(id);
+    if (!running) {
+      const queued = await this.db.query("UPDATE agent_runs SET state='cancelled',updated_at=now(),stage_bytes=0 WHERE id=$1 AND state='queued'", [id]);
+      if (queued.rowCount) {
+        this.browsers.close(id);
+        this.desktopAgents.close(id);
+        return;
+      }
+      // The database claim may already be committed while the worker is registering the turn.
+      await this.admitting;
+      running = this.active.get(id);
+    }
+    if (running) {
+      running.steer = undefined;
+      running.controller.abort();
+      await running.settled.promise;
+    }
   }
 
   private async measureStage(id: string) {
@@ -795,8 +816,7 @@ export class AgentWorker {
     return result;
   }
 
-  private async executeNext() {
-    if (this.stopping) return;
+  private async admitNext() {
     const item = (await this.db.query<WorkItem>(`WITH next AS (
       SELECT r.id FROM agent_runs r JOIN conversations c ON c.id=r.conversation_id
       LEFT JOIN trial_workspaces t ON t.project_id=c.project_id
@@ -816,11 +836,26 @@ export class AgentWorker {
     const controller = new AbortController();
     const output: RunOutput = { answer: '', tools: [] };
     const workspaceCanGenerate = this.config.codexImage || Boolean(this.config.imageLocalUrl);
-    const duration = item.imageTask || workspaceCanGenerate ? 360_000 : 180_000;
+    const interactive = !this.config.trial && !item.imageTask;
+    const duration = interactive ? interactiveTurnTimeout : item.imageTask || workspaceCanGenerate ? imageTaskTimeout : shortAgentRunTimeout;
     const expires = item.expiresAt?.getTime();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(expires ? Math.max(0, Math.min(duration, expires - Date.now())) : duration)]);
-    const running: ActiveRun = { controller, output, approvals: new TurnApprovals(signal) };
+    const deadline = watchAgentRun(controller.signal, expires ? Math.max(0, Math.min(duration, expires - Date.now())) : duration,
+      interactive ? interactiveTurnIdleTimeout : undefined);
+    const { signal, activity } = deadline;
+    const running: ActiveRun = { controller, output, activity, approvals: new TurnApprovals(signal), settled: Promise.withResolvers<void>() };
     this.active.set(item.id, running);
+    return { item, running, deadline, workspaceCanGenerate, interactive, expires };
+  }
+
+  private async executeNext() {
+    if (this.stopping) return;
+    const admission = this.admitNext();
+    this.admitting = admission;
+    const admitted = await admission.finally(() => { this.admitting = undefined; });
+    if (!admitted) return;
+    const { item, running, deadline, workspaceCanGenerate, interactive, expires } = admitted;
+    const { controller, output } = running;
+    const { signal, activity } = deadline;
     const charge = this.config.trial ? (kind: ModelCallKind) => chargeTrialModel(this.db, item.projectId, kind, item.id) : undefined;
     let status: 'succeeded' | 'failed' | 'cancelled' = 'succeeded', error: string | null = null;
     let candidate: Candidate | null = null, pending = Promise.resolve(), nextUpdateAt = 0, piSession: string | undefined;
@@ -864,10 +899,27 @@ export class AgentWorker {
         ref => readRunAttachment(this.db, item.id, ref), note => visualImage(this.db,item.projectId,note.id,true,item.login));
       running.stage = stage;
       const sink = {
-        text(delta: string) { output.answer = (output.answer + delta).slice(0, 60_000); flush(); },
-        tool(event: ToolEvent) { if (output.tools.length < 120) output.tools.push(event); flush(true); },
+        activity,
+        text(delta: string) {
+          if (!delta) return;
+          activity();
+          if (output.answer.length >= 60_000) return;
+          output.answer += delta.slice(0, 60_000 - output.answer.length);
+          flush();
+        },
+        tool(event: ToolEvent) {
+          activity();
+          if (output.tools.length >= 120) return;
+          output.tools.push(event);
+          flush(true);
+        },
         setSteering(steer?: SteerTurn) { running.steer = steer; },
-        approve: permissionMode ? (value: unknown) => running.approvals.request(value) : undefined,
+        approve: permissionMode ? async (value: unknown) => {
+          activity();
+          const allowed = await running.approvals.request(value);
+          activity();
+          return allowed;
+        } : undefined,
       };
       const runUrl = `/api/projects/${item.projectId}/runs/${item.id}`;
       const originalUrl = runUrl + '/original';
@@ -1035,7 +1087,7 @@ export class AgentWorker {
             requestedConnection: remoteBuiltinModel(remote.description, item.runner, item.builtinModel)?.revision,
             text: promptWith(transcript ? transfer : history(recent)),
             resumeText: promptWith(transfer),
-            streamImages: nativeImage,
+            streamImages: nativeImage, reportActivity: interactive,
             ...codexInput,
           }, {
             signal,
@@ -1043,6 +1095,7 @@ export class AgentWorker {
               if (event === 'text' && typeof value === 'string') sink.text(value);
               if (event === 'tool' && value && typeof value === 'object') sink.tool(value as ToolEvent);
               if (event === 'thread' && typeof value === 'string' && item.runner === 'codex') await rememberThread(value);
+              if (event === 'activity' && value === true) activity();
               if (event === 'steerReady') sink.setSteering(value === true ? (id, prompt) =>
                 transport.request<void>(remote.destination, 'steer', { conversationId: item.conversationId, id, prompt },
                   { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) }) : undefined);
@@ -1143,21 +1196,22 @@ export class AgentWorker {
       if (stage.outputs.length && !output.answer) output.answer = '候选已生成，可以预览或保存。';
       if (!output.answer && !candidate) throw new Error('Agent finished without a reply or a verified candidate.');
     } catch (cause) {
-      status = controller.signal.aborted ? 'cancelled' : 'failed';
-      error = status === 'cancelled' ? null : expires && Date.now() >= expires ? '试用已到期，任务已停止。' : signal.aborted ? 'Agent 达到运行时限。' :
+      status = controller.signal.aborted || !signal.aborted && cause instanceof AppError && cause.statusCode === 499 ? 'cancelled' : 'failed';
+      error = status === 'cancelled' ? null : expires && Date.now() >= expires ? '试用已到期，任务已停止。' : signal.reason instanceof AppError ? signal.reason.message :
         cause instanceof AppError ? cause.message : 'Agent 未完成请求。请检查运行状态后重试。';
       if (status === 'failed') this.onError(cause);
     } finally {
-      running.steer = undefined;
-      running.approvals.close();
-      this.browsers.close(item.id);
-      this.desktopAgents.close(item.id);
-      if (progressTimer) { clearTimeout(progressTimer); publish(); }
-      await pending;
-      await running.stage?.releaseLibraryAssets().catch(this.onError);
-      await rm(join(this.directory(item.id), 'pi-session.jsonl'), { force: true }).catch(this.onError);
-      if (this.config.trial) await this.measureStage(item.id).catch(this.onError);
       try {
+        deadline.close();
+        running.steer = undefined;
+        running.approvals.close();
+        this.browsers.close(item.id);
+        this.desktopAgents.close(item.id);
+        if (progressTimer) { clearTimeout(progressTimer); publish(); }
+        await pending;
+        await running.stage?.releaseLibraryAssets().catch(this.onError);
+        await rm(join(this.directory(item.id), 'pi-session.jsonl'), { force: true }).catch(this.onError);
+        if (this.config.trial) await this.measureStage(item.id).catch(this.onError);
         await transaction(this.db, async db => {
           if (this.config.trial && status === 'succeeded' && piSession) {
             const quota = (await db.query<{ limit: string }>('SELECT quota_bytes AS "limit" FROM projects WHERE id=$1 FOR UPDATE', [item.projectId])).rows[0];
@@ -1173,7 +1227,10 @@ export class AgentWorker {
             await db.query('UPDATE conversations SET pi_session=$2,pi_connection=$3 WHERE id=$1', [item.conversationId, piSession, revision]);
           }
         });
-      } finally { this.active.delete(item.id); }
+      } finally {
+        this.active.delete(item.id);
+        running.settled.resolve();
+      }
     }
   }
 }

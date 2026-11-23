@@ -5,6 +5,7 @@ import { DesktopAgents } from '../server/desktop-agent.ts';
 import { projectRunsOnDesktop } from '../shared/contracts.ts';
 
 test('a local turn receives streamed replies and callbacks only through its own desktop connection', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const agents = new DesktopAgents();
   t.after(() => agents.stop());
   const scope = { projectId: 'local-project', login: 'owner' };
@@ -31,6 +32,8 @@ test('a local turn receives streamed replies and callbacks only through its own 
   assert.equal(destination, 'desktop:device-id');
   assert.equal(transport, channel);
   channel.accept();
+  t.mock.timers.tick(20 * 60_000);
+  assert.equal(agents.get('run', scope, key), channel);
 
   const stream: unknown[] = [];
   const result = channel.request(destination, 'turn', { runner: 'deepseek-harness' }, {

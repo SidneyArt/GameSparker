@@ -31,7 +31,7 @@ class DesktopAgentChannel implements AgentHostTransport {
       this.replies.destroy();
       this.packets.end();
       disconnect();
-    }, () => new AppError(503, '本机 Agent 连接已断开，请在桌面客户端重试。'));
+    }, () => new AppError(503, '本机 Agent 连接已断开，请在桌面客户端重试。'), null);
     this.expiry = setTimeout(() => this.close(), 120_000);
     this.keepAlive = setInterval(() => this.packets.write('\n'), 15_000);
     this.expiry.unref();

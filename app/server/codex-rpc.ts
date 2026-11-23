@@ -124,8 +124,8 @@ export class CodexRpc extends StdioRpc {
   }
 }
 
-export async function scopedCodexConfig(rpc: CodexRpc, cwd: string, image: boolean, shell = false) {
-  const current = await rpc.request<{ config?: { mcp_servers?: Record<string, unknown> } }>('config/read', { cwd });
+export async function scopedCodexConfig(rpc: CodexRpc, cwd: string, image: boolean, shell = false, signal?: AbortSignal) {
+  const current = await rpc.request<{ config?: { mcp_servers?: Record<string, unknown> } }>('config/read', { cwd }, signal);
   const config: Record<string, unknown> = {
     'features.image_generation': image, 'features.shell_tool': shell, 'features.unified_exec': shell,
     'features.shell_snapshot': false, 'features.multi_agent': false, 'features.multi_agent_v2': false,

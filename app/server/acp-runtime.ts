@@ -326,10 +326,12 @@ export class AcpRuntime {
         if (update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'agent_thought_chunk') {
           if (update.content?.type !== 'text' || !update.content.text) return;
           timing.outputStarted();
+          sink.activity?.();
           if (update.sessionUpdate === 'agent_message_chunk') sink.text(update.content.text);
         } else if (update.sessionUpdate === 'usage_update' && typeof update.used === 'number' && update.size && update.size > 0) {
           context = { used: update.used, limit: update.size };
         } else if (update.toolCallId && (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update')) {
+          sink.activity?.();
           const id = update.toolCallId;
           let call = toolCalls.get(id);
           if (!call) {

@@ -4,9 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import type { Readable, Writable } from 'node:stream';
 import { AppError } from './config.ts';
+import { imageTaskTimeout, interactiveTurnStopTimeout, interactiveTurnTimeout } from './agent-deadline.ts';
 
 export type AgentHostMethod = 'settings' | 'describe' | 'turn' | 'steer' | 'model' | 'blender' | 'blenderList' | 'skills' | 'writeAsset';
-type TransportEvent = 'text' | 'tool' | 'thread' | 'steerReady';
+type TransportEvent = 'text' | 'tool' | 'thread' | 'steerReady' | 'activity';
 type TransportCall = 'tool' | 'validation' | 'candidate' | 'approval' | 'image';
 type Launch = (args: string[]) => ChildProcessWithoutNullStreams;
 
@@ -21,11 +22,13 @@ export interface AgentHostTransport {
 }
 
 interface Pending {
+  method: AgentHostMethod;
   options: AgentHostRequestOptions;
   reply: PromiseWithResolvers<unknown>;
   work: Promise<void>;
   callIds: Set<string>;
   finishing: boolean;
+  cancellation?: { reason: unknown; deadline: ReturnType<typeof setTimeout> };
   cleanup: () => void;
 }
 
@@ -95,6 +98,7 @@ export class AgentHostConnection {
   private readonly input: Writable;
   private readonly onClosed: () => void;
   private readonly disconnect: () => AppError;
+  private readonly idleDuration: number | null;
   private readonly pending = new Map<string, Pending>();
   private parts: Buffer[] = [];
   private frameBytes = 0;
@@ -103,10 +107,11 @@ export class AgentHostConnection {
   private idle?: ReturnType<typeof setTimeout>;
   closed = false;
 
-  constructor(input: Writable, output: Readable, onClosed: () => void, disconnect = connectionError) {
+  constructor(input: Writable, output: Readable, onClosed: () => void, disconnect = connectionError, idleDuration: number | null = idleTimeout) {
     this.input = input;
     this.onClosed = onClosed;
     this.disconnect = disconnect;
+    this.idleDuration = idleDuration;
     output.on('data', (chunk: Buffer) => this.consume(chunk));
     output.once('end', () => this.close());
     output.on('error', () => this.close());
@@ -119,17 +124,14 @@ export class AgentHostConnection {
     clearTimeout(this.idle);
     const id = randomUUID();
     const reply = Promise.withResolvers<unknown>();
-    const cancel = (reason: unknown) => {
-      if (!this.finish(id, reason)) return;
-      try { this.send({ cancel: id }); }
-      catch { this.close(); }
-    };
-    const abort = () => cancel(options.signal?.reason);
-    const timeout = setTimeout(() => cancel(new AppError(504, '远程 Agent 请求超时。')), method === 'turn' || method === 'model' || method === 'blender' ? 390_000 : 45_000);
+    const abort = () => this.cancel(id, options.signal?.reason);
+    const duration = method === 'turn' ? interactiveTurnTimeout + 30_000
+      : method === 'model' || method === 'blender' ? imageTaskTimeout + 30_000 : 45_000;
+    const timeout = setTimeout(() => this.cancel(id, new AppError(504, '远程 Agent 请求超时。')), duration);
     timeout.unref();
     options.signal?.addEventListener('abort', abort, { once: true });
     this.pending.set(id, {
-      options, reply, work: Promise.resolve(), callIds: new Set(), finishing: false, cleanup: () => {
+      method, options, reply, work: Promise.resolve(), callIds: new Set(), finishing: false, cleanup: () => {
         clearTimeout(timeout);
         options.signal?.removeEventListener('abort', abort);
       },
@@ -139,15 +141,33 @@ export class AgentHostConnection {
     return await reply.promise as T;
   }
 
+  private cancel(id: string, reason: unknown) {
+    const request = this.pending.get(id);
+    if (!request || request.cancellation) return;
+    const cause = reason ?? new AppError(499, '远程任务已取消。');
+    if (request.method === 'turn') {
+      // Keep this turn admitted until the remote worker exits it or its connection closes.
+      const deadline = setTimeout(() => this.close(), interactiveTurnStopTimeout);
+      deadline.unref();
+      request.cancellation = { reason: cause, deadline };
+    } else this.finish(id, cause);
+    try { this.send({ cancel: id }); }
+    catch { this.close(); }
+  }
+
   private finish(id: string, error: unknown, result?: unknown) {
     const request = this.pending.get(id);
     if (!request) return false;
     this.pending.delete(id);
     request.cleanup();
+    if (request.cancellation) {
+      clearTimeout(request.cancellation.deadline);
+      error = request.cancellation.reason;
+    }
     if (error === undefined) request.reply.resolve(result);
     else request.reply.reject(error);
-    if (!this.pending.size && !this.closed) {
-      this.idle = setTimeout(() => this.close(), idleTimeout);
+    if (!this.pending.size && !this.closed && this.idleDuration !== null) {
+      this.idle = setTimeout(() => this.close(), this.idleDuration);
       this.idle.unref();
     }
     return true;
@@ -194,11 +214,7 @@ export class AgentHostConnection {
     this.queuedFrames++;
     request.work = request.work.then(async () => {
       if (this.pending.get(id) === request) await work();
-    }).catch(error => {
-      if (!this.finish(id, error ?? protocolError())) return;
-      try { this.send({ cancel: id }); }
-      catch { this.close(); }
-    }).finally(() => {
+    }).catch(error => this.cancel(id, error ?? protocolError())).finally(() => {
       this.queuedBytes -= bytes;
       this.queuedFrames--;
     });
@@ -223,28 +239,33 @@ export class AgentHostConnection {
       const { call, name, value, callId } = message;
       if (!callId || callId.length > 128 || (call !== 'tool' && call !== 'validation' && call !== 'candidate' && call !== 'approval' && call !== 'image')
         || (name !== undefined && (typeof name !== 'string' || name.length > 128))) throw protocolError();
-      if (!request) {
+      if (!request || request.cancellation) {
         this.send({ callId, error: { status: 410, message: '此 Agent 请求已结束。' } });
         return;
       }
       if (request.finishing || request.callIds.has(callId) || request.callIds.size >= 256) throw protocolError();
       request.callIds.add(callId);
       this.enqueue(id, request, bytes, async () => {
-        let response;
         try {
-          if (!request.options.onCall) throw new AppError(403, '此请求不接受远程工具调用。');
-          response = { callId, result: await request.options.onCall(call, name, value) ?? null };
-        } catch (error) { response = { callId, error: callbackError(error) }; }
-        if (this.pending.has(id)) this.send(response);
+          let response;
+          try {
+            if (request.cancellation) throw new AppError(410, '此 Agent 请求已结束。');
+            if (!request.options.onCall) throw new AppError(403, '此请求不接受远程工具调用。');
+            response = { callId, result: await request.options.onCall(call, name, value) ?? null };
+          } catch (error) { response = { callId, error: callbackError(error) }; }
+          if (this.pending.has(id)) this.send(response);
+        } finally { request.callIds.delete(callId); }
       });
       return;
     }
 
     const event = message.event;
-    if (event !== 'text' && event !== 'tool' && event !== 'thread' && event !== 'steerReady') throw protocolError();
+    if (event !== 'text' && event !== 'tool' && event !== 'thread' && event !== 'steerReady' && event !== 'activity') throw protocolError();
     if (!request) return;
     if (request.finishing) throw protocolError();
-    this.enqueue(id, request, bytes, () => request.options.onEvent?.(event, message.value));
+    if (!request.cancellation) this.enqueue(id, request, bytes, () => {
+      if (!request.cancellation) return request.options.onEvent?.(event, message.value);
+    });
   }
 
   close(error = this.disconnect()) {
@@ -285,7 +306,7 @@ export class RemoteAgentTransport implements AgentHostTransport {
   async request<T>(destination: string, method: AgentHostMethod, params: unknown, options: AgentHostRequestOptions = {}): Promise<T> {
     options.signal?.throwIfAborted();
     if (this.closed) throw closedError();
-    if (method !== 'settings' && method !== 'describe' && method !== 'turn' && method !== 'model' &&
+    if (method !== 'settings' && method !== 'describe' && method !== 'turn' && method !== 'steer' && method !== 'model' &&
       method !== 'blender' && method !== 'blenderList' && method !== 'skills') throw new AppError(400, '远程 Agent 操作无效。');
     const { key, args } = target(destination);
     if (this.active >= maxConcurrent) throw new AppError(503, '远程 Agent 请求过多，请稍后重试。');

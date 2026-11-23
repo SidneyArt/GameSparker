@@ -255,6 +255,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   const [modeOverride, setModeOverride] = useState<{ runId: string; mode: AgentFollowupMode; defaultMode: AgentFollowupMode }>();
   const [loading, setLoading] = useState(Boolean(conversation));
   const [busy, setBusy] = useState(false);
+  const [stopping, setStopping] = useState<string>();
   const [sending, setSending] = useState<Sending>();
   const submitting = useRef(false);
   const pendingMessage = sending && !sending.editId && !sending.mode ? sending : undefined;
@@ -359,7 +360,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   const outgoingSkill = !imageTask && runner === 'codex' ? skill : undefined;
   const pluginBlocked = Boolean(outgoingPlugin && !pluginAvailable);
   const plainFollowup = !referenceCount && !markdownQuote && !quotes.length && !outgoingPlugin && !outgoingSkill && !imageTask;
-  const canSteerDraft = Boolean(activeTurn?.steerReady && plainFollowup);
+  const steerReady = Boolean(activeTurn?.steerReady && activeTurn.id !== stopping);
+  const canSteerDraft = steerReady && plainFollowup;
   const preferredMode = modeOverride && modeOverride.runId === activeId && modeOverride.defaultMode === followupMode ? modeOverride.mode : followupMode;
   const sendMode = activeId ? canSteerDraft ? preferredMode : 'queue' : undefined;
   const sendLabel = sendMode === 'steer' ? '引导当前轮次' : sendMode === 'queue' ? '加入队列' : imageTask ? '开始创作' : '发送 Agent 需求';
@@ -684,16 +686,18 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
     if (!activeId) return;
     const runId = activeId;
     stopBackgroundCheck(runId);
+    const controller = new AbortController();
     let finished = false;
-    const source = new EventSource(`/api${endpoint}/runs/${runId}/events`);
+    let reconnect: ReturnType<typeof setTimeout> | undefined;
+    let source: EventSource;
+    const path = `${endpoint}/runs/${runId}`;
     function applyTools(tools: ToolEvent[], offset = 0) {
       const seen = applied.current;
       const count = seen?.runId === runId ? seen.count : 0;
       applied.current = { runId, count: Math.max(count, offset + tools.length) };
       for (const item of tools.slice(Math.max(0, count - offset))) if (item.action) workspaceAction.current(item.action);
     }
-    source.onmessage = event => {
-      const next = JSON.parse(event.data) as AgentRun;
+    function applyRun(next: AgentRun) {
       setRuns(rows => rows.map(item => item.id === next.id && (active(item) || !active(next)) ? {
         ...next, steering: (item.steering?.length ?? 0) > (next.steering?.length ?? 0) ? item.steering : next.steering,
       } : item));
@@ -702,17 +706,37 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
         finished = true; source.close();
         void notifyRun(next, project, chatVisible.current && !document.querySelector('dialog[open]')).catch(() => {});
       }
-    };
-    source.addEventListener('progress', event => {
-      const { delta, tools, answerOffset, toolOffset } = JSON.parse((event as MessageEvent<string>).data) as AgentProgress;
-      setRuns(rows => rows.map(item => item.id !== runId || !active(item) ? item : {
-        ...item, status: 'running',
-        answer: delta ? item.answer.slice(0, answerOffset) + delta : item.answer,
-        tools: tools.length ? [...item.tools.slice(0, toolOffset), ...tools] : item.tools,
-      }));
-      if (tools.length) applyTools(tools, toolOffset);
-    });
+    }
+    function connect() {
+      source = new EventSource('/api' + path + '/events');
+      source.onmessage = event => applyRun(JSON.parse(event.data) as AgentRun);
+      source.addEventListener('progress', event => {
+        const { delta, tools, answerOffset, toolOffset } = JSON.parse((event as MessageEvent<string>).data) as AgentProgress;
+        setRuns(rows => rows.map(item => item.id !== runId || !active(item) ? item : {
+          ...item, status: 'running',
+          answer: delta ? item.answer.slice(0, answerOffset) + delta : item.answer,
+          tools: tools.length ? [...item.tools.slice(0, toolOffset), ...tools] : item.tools,
+        }));
+        if (tools.length) applyTools(tools, toolOffset);
+      });
+      source.onerror = () => {
+        if (source.readyState !== EventSource.CLOSED || controller.signal.aborted) return;
+        void api<AgentRun>(path, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) }).then(next => {
+          if (!controller.signal.aborted) applyRun(next);
+        }).catch(cause => {
+          if (!controller.signal.aborted && cause instanceof Error && cause.cause === 404) {
+            finished = true;
+            setRuns(rows => rows.filter(item => item.id !== runId));
+          }
+        }).finally(() => {
+          if (!finished && !controller.signal.aborted) reconnect = setTimeout(connect, 2000);
+        });
+      };
+    }
+    connect();
     return () => {
+      controller.abort();
+      clearTimeout(reconnect);
       source.close();
       if (!finished) watchBackgroundRun(project, runId);
     };
@@ -854,10 +878,21 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   }
 
   async function steerQueued(runId: string) {
-    if (!activeTurn?.steerReady) return false;
+    if (!activeTurn || !steerReady) return false;
     setError('');
     try { await steerTurn(activeTurn.id, { queuedRunId: runId }); return true; }
     catch (cause) { setError(describeError(cause)); return false; }
+  }
+
+  async function stopTurn(runId: string) {
+    if (stopping === runId) return;
+    setStopping(runId);
+    setError('');
+    try {
+      const next = await api<AgentRun>(`${endpoint}/runs/${runId}/cancel`, json('POST', {}));
+      setRuns(rows => rows.map(item => item.id === next.id ? next : item));
+    } catch (cause) { setError(describeError(cause)); }
+    finally { setStopping(current => current === runId ? undefined : current); }
   }
 
   async function send() {
@@ -1350,7 +1385,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
         <Icon name="target" /><span className="agent-goal-state">{uiText(goal.status === 'active' ? '目标进行中' : '目标已暂停')}</span>
         <span className="truncate">{goal.objective}</span><Icon name="dots" />
       </button>}
-      <AgentMessageQueue runs={queue} disabled={disabled} canSteer={run => Boolean(activeTurn?.steerReady) && !queueHasContext(run)}
+      <AgentMessageQueue runs={queue} disabled={disabled} canSteer={run => steerReady && !queueHasContext(run)}
         change={changeQueued} steer={steerQueued} />
       <div className="composer-surface" ref={composerSurface}>
       {imageTask && <div className="image-task">
@@ -1475,8 +1510,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
               { value: 'queue', label: uiText('排队'), icon: 'clock', detail: '本轮结束后发送' },
             ]}
             onPick={value => setModeOverride({ runId: activeId, mode: value === 'steer' ? 'steer' : 'queue', defaultMode: followupMode })} />}
-          {activeTurn && <button type="button" className="agent-send agent-stop" aria-label={uiText("停止")} title={uiText("停止任务")} disabled={disabled}
-            onClick={() => void api<AgentRun>(`${endpoint}/runs/${activeTurn.id}/cancel`, json('POST', {})).then(next => setRuns(rows => rows.map(item => item.id === next.id ? next : item))).catch(cause => setError(describeError(cause)))}><Icon name="square" /></button>}
+          {activeTurn && <button type="button" className="agent-send agent-stop" aria-label={uiText(stopping === activeTurn.id ? '正在停止任务…' : '停止')}
+            title={uiText(stopping === activeTurn.id ? '正在停止任务…' : '停止任务')} disabled={disabled || stopping === activeTurn.id}
+            onClick={() => void stopTurn(activeTurn.id)}><Icon name="square" /></button>}
           <button type="button" className={imageTask && !sendMode ? 'agent-send agent-create' : 'agent-send'} aria-label={uiText(sendLabel)}
               title={uiText(sendMode ? sendLabel : '发送') + ' · Enter'}
               disabled={disabled || goalBusy || Boolean(editing) || (!(goalCommand || planCommand) &&

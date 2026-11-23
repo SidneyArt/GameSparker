@@ -18,6 +18,7 @@ import { AcpRuntime } from './acp-runtime.ts';
 import { AppError, readConfig } from './config.ts';
 import { checkModel } from './model.ts';
 import { runPi } from './pi.ts';
+import { imageTaskTimeout, interactiveTurnStopTimeout, interactiveTurnTimeout } from './agent-deadline.ts';
 
 const frameLimit = 64 * 1024 ** 2;
 const transcriptLimit = 24 * 1024 ** 2;
@@ -40,7 +41,7 @@ const turnRequest = z.object({
     data: z.string().max(encodedImageLimit).regex(/^[a-z0-9+/]+={0,2}$/i).refine(value => value.length % 4 === 0) })).max(maxAgentReferences),
   tools: z.array(toolDescriptor).max(40), instructions: text, text, resumeText: text,
   userText: text.optional(), context: text.optional(), resumeContext: text.optional(),
-  streamImages: z.boolean().optional(),
+  streamImages: z.boolean().optional(), reportActivity: z.boolean().optional(),
   requestedModel: z.string().max(240).nullish(), builtinModel: z.string().min(1).max(160).nullish(), preferences: preferences.nullish(), threadId: codexId.nullish(),
   builtinLevel: z.enum(reasoningLevels).nullish(),
   acpSessionId: z.string().min(1).max(512).nullish(),
@@ -152,14 +153,22 @@ async function serve() {
       const tools: Tools = params.tools.map(({ schema, label, ...descriptor }) => ({ ...descriptor, label: label ?? descriptor.name,
         schema: schema as Tools[number]['schema'], execute: value => call(id, signal, 'tool', descriptor.name, value) }));
       let remaining = 60_000, toolEvents = 0;
+      let lastActivity = -Infinity;
       const sink: TurnSink = {
+        activity() {
+          if (!params.reportActivity || signal.aborted || performance.now() - lastActivity < 1000) return;
+          lastActivity = performance.now();
+          send({ requestId: id, event: 'activity', value: true });
+        },
         text(value) {
+          if (value) sink.activity?.();
           if (!remaining || signal.aborted) return;
           const text = value.slice(0, remaining);
           remaining -= text.length;
           if (text) send({ requestId: id, event: 'text', value: text });
         },
         tool(value) {
+          sink.activity?.();
           if (toolEvents++ < 120 && !signal.aborted) send({ requestId: id, event: 'tool', value });
         },
         setSteering(steer) {
@@ -241,7 +250,9 @@ async function serve() {
     if (active.has(id)) return;
     if (active.size >= 12) { send({ id, error: { message: '远程 Agent 请求过多。', status: 429 } }); return; }
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(method === 'turn' || method === 'model' || method === 'blender' ? 360_000 : 45_000)]);
+    const duration = method === 'turn' ? interactiveTurnTimeout + interactiveTurnStopTimeout
+      : method === 'model' || method === 'blender' ? imageTaskTimeout : 45_000;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(duration)]);
     const next: Active = { controller };
     active.set(id, next);
     next.done = settings.load().then<unknown>(() => {
