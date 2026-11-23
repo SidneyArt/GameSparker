@@ -342,12 +342,13 @@ export interface Upload {
   autoTag?: boolean;
   preservePath?: boolean;
   createOnly?: boolean;
+  reuseExactPath?: boolean;
   preserveFormat?: boolean;
   base?: Reference;
   copyFrom?: Reference;
   note?: string;
   provenance?: Record<string, string>;
-  writeDesktop?: (relative: string, digest: string, previous: string, bytes: Buffer) => Promise<void>;
+  writeDesktop?: (relative: string, digest: string, previous: string | null, bytes: Buffer) => Promise<void>;
 }
 
 export async function saveBlenderAssets(pool: pg.Pool, files: FileObjects, projectId: string, actor: string, runId: string,
@@ -486,13 +487,14 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
   const autoTag = Boolean(input.autoTag) && imageMimes.includes(object.mime);
   const fingerprint = sha256(JSON.stringify([object.sha256, filename, input.folder, input.base, input.note, input.provenance,
     ...(input.preservePath ? [true] : []), ...(input.createOnly ? ['createOnly'] : []),
+    ...(input.reuseExactPath ? ['reuseExactPath'] : []),
     ...(input.copyFrom ? [input.copyFrom] : [])]));
   return transaction(pool, async db => {
     const project = await requireProject(db, input.projectId, input.actor, 'owner');
     await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [input.projectId]);
     const location = project.location?.host.kind === 'ssh' ? project.location : null;
     const directoryFile = Boolean(project.location) || !projectUsesVersions(project);
-    const preservePath = directoryFile || input.createOnly || object.mime === whiteboardMime || Boolean(input.preservePath);
+    const preservePath = directoryFile || input.createOnly || input.reuseExactPath || object.mime === whiteboardMime || Boolean(input.preservePath);
     const replay = (await db.query<{ actor: string; fingerprint: string; result: Reference & { deduplicated: boolean } }>(
       'SELECT actor,fingerprint,result FROM operations WHERE project_id=$1 AND id=$2', [input.projectId, input.operationId])).rows[0];
     if (replay) {
@@ -501,10 +503,10 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
     }
     await checkQuota(db, input.projectId, object);
     let ref: Reference | undefined;
-    if (!input.base && !input.provenance && !input.createOnly) {
+    if (!input.base && (input.reuseExactPath || (!input.provenance && !input.createOnly))) {
       ref = (await db.query<Reference>(`SELECT a.id AS "assetId",v.id AS "versionId" FROM assets a
         JOIN asset_versions v ON v.id=a.latest_id JOIN file_objects f ON f.sha256=v.sha256
-        WHERE a.project_id=$1 AND v.sha256=$2 AND NOT a.host_missing AND COALESCE(v.mime,f.mime)=$6
+        WHERE a.project_id=$1 AND v.sha256=$2 AND a.deleted_at IS NULL AND NOT a.host_missing AND COALESCE(v.mime,f.mime)=$6
           AND (NOT $3::boolean OR (a.folder=$4 AND v.filename=$5)) LIMIT 1`, [input.projectId, object.sha256, preservePath, input.folder, filename, object.mime])).rows[0];
     }
     const deduplicated = Boolean(ref);
@@ -571,12 +573,14 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
         await db.query('UPDATE assets SET host_path=$2,host_missing=false WHERE id=$1', [ref.assetId, relative]);
         await hostDirectoryOperation(location, 'save', { relative, sha256: object.sha256, previousSha256: previous, bytes: input.bytes });
       } else if (input.writeDesktop) {
-        if (!previous) throw new AppError(409, '找不到本机原文件。');
+        if (!previous && !input.reuseExactPath) throw new AppError(409, '找不到本机原文件。');
         await input.writeDesktop(relative, object.sha256, previous, input.bytes);
       }
     } else if (location) {
       // A stale catalog entry cannot make an upload succeed when the source file has changed.
-      await hostDirectoryOperation(location, 'verify', { relative: [input.folder, filename].filter(Boolean).join('/'), sha256: object.sha256 });
+      await hostDirectoryOperation(location, 'verify', { relative: requestedPath, sha256: object.sha256 });
+    } else if (input.writeDesktop && input.reuseExactPath) {
+      await input.writeDesktop(requestedPath, object.sha256, null, input.bytes);
     }
     const result = { ...ref, deduplicated };
     await db.query(`INSERT INTO operations (project_id,id,actor,kind,fingerprint,result) VALUES ($1,$2,$3,'save_image',$4,$5)`,

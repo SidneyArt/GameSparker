@@ -322,12 +322,15 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
         </>}</ToolPopover>
       </div>}
       <div className="directory-scopes">
-        {(Object.keys(scopeNames) as AssetScope[]).map(item => <button className="directory-scope" key={item}
-          ref={scope === item && folder === null ? activeScopeRow : undefined} data-active={scope === item && folder === null}
-          aria-label={uiText(scopeNames[item])} title={compact ? uiText(scopeNames[item]) : undefined} onClick={() => onScope(item)}
-          onContextMenu={item === 'all' ? event => onContext(event, { folder: '' }) : undefined}>
-          <Icon name={scopeIcons[item]} /><span>{uiText(scopeNames[item])}</span><small>{navCounts[item]}</small>
-        </button>)}
+        {(Object.keys(scopeNames) as AssetScope[]).map(item => {
+          const current = scope === item && folder === null;
+          return <button type="button" className="directory-scope" key={item}
+            ref={current ? activeScopeRow : undefined} aria-current={current ? 'page' : undefined}
+            aria-label={uiText(scopeNames[item])} title={compact ? uiText(scopeNames[item]) : undefined} onClick={() => onScope(item)}
+            onContextMenu={item === 'all' ? event => onContext(event, { folder: '' }) : undefined}>
+            <Icon name={scopeIcons[item]} /><span>{uiText(scopeNames[item])}</span><small>{navCounts[item]}</small>
+          </button>;
+        })}
       </div>
       <hr className="directory-root-divider" />
       {compact ? <div className="directory-scopes">

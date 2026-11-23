@@ -810,7 +810,7 @@ app.get(desktopRunPath, async (request, reply) => {
   const key = identifier.parse(request.headers['x-gamesparker-agent-key']);
   const device = z.string().regex(/^[a-f0-9]{64}$/).parse(request.headers['x-gamesparker-agent-device']);
   const channel = agents.desktopAgents.open(id, { projectId: selected.id, login: request.login }, key, device,
-    request.headers['x-gamesparker-agent-assets'] === '1');
+    request.headers['x-gamesparker-agent-assets'] === '1', request.headers['x-gamesparker-agent-create-assets'] === '1');
   reply.raw.once('close', () => channel.close());
   // Start checking the desktop worker while the renderer prepares the turn inputs.
   void channel.profile().catch(() => {});

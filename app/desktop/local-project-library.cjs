@@ -244,9 +244,9 @@ function localProjectLibrary(directories, origin, load, exportFbx, modelBackupDi
       return confirmSave(removeCreated);
     });
   }
-  async function writeExisting(id, expectedDirectory, change) {
+  async function writeAgentAsset(id, expectedDirectory, change) {
     const { relative, sha256, previous, data } = change ?? {};
-    if (typeof relative !== 'string' || !digest.test(sha256) || !digest.test(previous) ||
+    if (typeof relative !== 'string' || !digest.test(sha256) || (previous !== null && !digest.test(previous)) ||
         typeof data !== 'string' || data.length > Math.ceil(maxBytes / 3) * 4 ||
         !supported.has(path.extname(relative).toLowerCase())) throw new Error('本机写入版本无效。');
     const bytes = Buffer.from(data, 'base64');
@@ -254,13 +254,13 @@ function localProjectLibrary(directories, origin, load, exportFbx, modelBackupDi
     return directories.folders.withManagedLink(id, async () => {
       const directory = await root(id);
       if (path.relative(expectedDirectory, directory)) throw new Error('本机工程目录已变更，请重新发送。');
-      const target = await localPath(directory, relative);
-      const existing = hash(await fileBytes(target).catch(error => {
-        if (error.code === 'ENOENT') throw new Error('本机原文件已移除，请刷新资源库。');
-        throw error;
-      }));
+      const target = await localPath(directory, relative, previous === null);
+      const existing = await fileBytes(target).then(hash).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
       if (existing === sha256) return;
-      if (existing !== previous) throw new Error('本机素材已有变化，请刷新后重试。');
+      if (existing !== previous) throw new Error(previous === null ? '本机目录已有同名文件，已保留原文件。' : '本机素材已有变化，请刷新后重试。');
       await writeLocalAsset(await localPath(directory, relative), bytes, previous);
     });
   }
@@ -307,7 +307,7 @@ function localProjectLibrary(directories, origin, load, exportFbx, modelBackupDi
       }
     });
   }
-  return { catalog, read, save, saveModel, writeExisting, mkdir, changeEntry };
+  return { catalog, read, save, saveModel, writeAgentAsset, mkdir, changeEntry };
 }
 
 module.exports = { localProjectLibrary };

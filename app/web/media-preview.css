@@ -70,7 +70,7 @@
   padding: 0; background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: 6px;
 }
 .workspace .media-button:where(:hover, :focus-visible):enabled { background: var(--action-ghost-hover); color: var(--text); }
-.workspace .media-button[aria-pressed='true'] { background: var(--action-selected); color: var(--blue); }
+.workspace .media-button[aria-pressed='true'] { background: var(--action-selected); color: var(--text); }
 .workspace .media-button > .icon { width: 17px; height: 17px; }
 .workspace .media-playback-main .media-button > .icon { width: 22px; height: 22px; }
 .workspace .media-button.media-play {

@@ -43,6 +43,8 @@ import { workspaceTools } from './agent-tools.ts';
 import type { SteerTurn } from './agent-tools.ts';
 import { recordConversationImage, recordImageOutput, runCodexChatImage, runImageTask, runLocalChatImage } from './image-task.ts';
 import { appendOutputs, findOutput, outputDirectory, outputFields, outputFor, readOutputFile, selectOutput, updateOutputField } from './agent-outputs.ts';
+import { outputFilename, publishLegacyImage, publishLibraryOutput, requestedLibrarySaves, resolveLibrarySave } from './agent-library-save.ts';
+import type { LibraryPublishScope } from './agent-library-save.ts';
 import type { CandidateKind } from '../shared/visual-annotations.ts';
 import { forkPiTranscript, runPi } from './pi.ts';
 import { chargeTrialModel, reserveTrialRun, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
@@ -942,6 +944,13 @@ export class AgentWorker {
         async (id, outputId) => this.readCandidate(await getRun(this.db, item.projectId, item.login, id), outputId),
         ref => readRunAttachment(this.db, item.id, ref), note => visualImage(this.db,item.projectId,note.id,true,item.login));
       running.stage = stage;
+      const publishScope: LibraryPublishScope = { projectId: item.projectId, actor: item.login, runId: item.id,
+        writeDesktop: desktop ? (relative, digest, previous, bytes) => desktop.writeAsset(relative, digest, previous, bytes, signal) : undefined };
+      const scheduledSaves = new Map<string, { folder: string; filename?: string }>();
+      const libraryRequests = async () => {
+        const { rows: [current] } = await this.db.query<Pick<AgentRun, 'steering'>>('SELECT steering FROM agent_runs WHERE id=$1', [item.id]);
+        return requestedLibrarySaves([item.prompt, ...(current?.steering ?? []).map(message => message.text)].join('\n'));
+      };
       const sink = {
         activity,
         text(delta: string) {
@@ -1014,7 +1023,7 @@ export class AgentWorker {
         const blenderEnabled = item.plugin === 'blender';
         const instructions = (planMode ? planInstructions :
           workspaceInstructions(canGenerate, nativeImage, true, versioned, Boolean(browser), Boolean(permissionMode))
-            + (blenderEnabled ? '\n用户本轮明确选择了 Blender 插件。使用 blender_model 在当前工程主机上运行 Blender 并完成本轮建模任务。用 list_model_files 查找工程里的原始模型和依赖，继续修改会话候选时使用 previous 或 previousRunId。完成后提供 GLB 预览和可编辑的 Blender 工程供用户保存。' : ''));
+            + (blenderEnabled ? '\n用户本轮明确选择了 Blender 插件。使用 blender_model 在当前工程主机上运行 Blender 并完成本轮建模任务。用 list_model_files 查找工程里的原始模型和依赖，继续修改会话候选时使用 previous 或 previousRunId。完成后提供 GLB 预览和可编辑的 Blender 工程，按本轮的入库要求处理。' : ''));
         const previousOutput = async (kind: 'game' | 'model', outputId?: string, runId?: string) => {
           const legacy = kind === 'game' ? 'html_game' : 'blender_model';
           return (await this.db.query<AgentRun>(`${conversationHistory} SELECT ${runFields} ${visibleHistoryRuns}
@@ -1064,7 +1073,16 @@ export class AgentWorker {
               return { ...model, outputId: candidate.id, sceneElements: modelSceneTerms(result.glb, 'model/gltf-binary') };
             },
           } : undefined,
-          writeDesktop: desktop ? (relative, digest, previous, bytes) => desktop.writeAsset(relative, digest, previous, bytes, signal) : undefined,
+          writeDesktop: publishScope.writeDesktop,
+          scheduleLibrarySave: async (outputId, folder, filename) => {
+            const result = stage.outputs.find(output => output.id === outputId);
+            if (!result) throw new AppError(404, '请先提交本轮的候选资源。');
+            const chosen = { folder, filename };
+            const destination = resolveLibrarySave(await libraryRequests(), outputFilename(result), result.kind === 'model', chosen);
+            if (!destination) throw new AppError(400, '本轮未明确授权保存到该资源库路径，请保留候选供用户预览。');
+            scheduledSaves.set(outputId, chosen);
+            return { queued: true, outputId, ...destination };
+          },
           browser: browser && {
             run: command => browser.execute(command, signal),
             game: async outputId => {
@@ -1273,7 +1291,37 @@ export class AgentWorker {
         candidate = { ...report, fileUrl: runUrl + '/candidate' };
       }
       if (!report && await stage.hasOutput()) throw new AppError(422, '候选未通过本轮规格检查。请查看工具记录后重试。');
-      if (stage.outputs.length && !output.answer) output.answer = '候选已生成，可以预览或保存。';
+      if (!item.planMode && (stage.outputs.length || candidate)) {
+        const requests = await libraryRequests();
+        if (requests.length) {
+          const latest = new Map(stage.outputs.map(value => [outputFilename(value).toLocaleLowerCase(), value.id]));
+          let changed = false;
+          for (const [index, value] of stage.outputs.entries()) {
+            const name = outputFilename(value);
+            const chosen = scheduledSaves.get(value.id);
+            if (!chosen && latest.get(name.toLocaleLowerCase()) !== value.id) continue;
+            const target = resolveLibrarySave(requests, name, value.kind === 'model', chosen, latest.size === 1 && !candidate);
+            if (!target) continue;
+            const saved = await publishLibraryOutput(this.db, this.files, publishScope, stage.directory, value, target, signal,
+              requests.some(request => request.filename === target.filename));
+            stage.outputs[index] = saved;
+            changed ||= saved.kind === 'model' ? Object.keys(saved.model.saved ?? {}).length > 0
+              : Boolean(saved.kind === 'image' ? saved.image.saved : saved.kind === 'game' ? saved.game.saved : saved.file.saved);
+          }
+          if (candidate) {
+            const filename = candidate.filename ?? `candidate_${item.id.slice(0, 8)}.png`;
+            const target = resolveLibrarySave(requests, filename, false, undefined, latest.size === 0);
+            if (target) {
+              signal.throwIfAborted();
+              const saved = await publishLegacyImage(this.db, this.files, publishScope, stage.directory, candidate.sha256, target);
+              candidate = { ...candidate, ...saved, filename: saved.saved ? target.filename : filename };
+              changed ||= Boolean(saved.saved);
+            }
+          }
+          if (changed) sink.tool({ name: 'save_output_to_library', phase: 'finished', detail: '已保存资源' });
+        }
+      }
+      if (stage.outputs.length && !output.answer) output.answer = '本轮生成的资源见下方。';
       if (!output.answer && !candidate && !item.goalAction) throw new Error('Agent finished without a reply or a verified candidate.');
     } catch (cause) {
       status = controller.signal.aborted || !signal.aborted && cause instanceof AppError && cause.statusCode === 499 ? 'cancelled' : 'failed';

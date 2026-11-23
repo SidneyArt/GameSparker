@@ -14,17 +14,19 @@ class DesktopAgentChannel implements AgentHostTransport {
   private readonly scope: Scope;
   private readonly key: string;
   private readonly canWriteAssets: boolean;
+  private readonly canCreateAssets: boolean;
   private readonly replies = new PassThrough();
   private readonly connection: AgentHostConnection;
   private description?: Promise<RemoteAgentDescription>;
   private readonly expiry: NodeJS.Timeout;
   private readonly keepAlive: NodeJS.Timeout;
 
-  constructor(scope: Scope, key: string, destination: string, canWriteAssets: boolean, disconnect: () => void) {
+  constructor(scope: Scope, key: string, destination: string, canWriteAssets: boolean, canCreateAssets: boolean, disconnect: () => void) {
     this.scope = scope;
     this.key = key;
     this.destination = destination;
     this.canWriteAssets = canWriteAssets;
+    this.canCreateAssets = canCreateAssets;
     this.connection = new AgentHostConnection(this.packets, this.replies, () => {
       clearTimeout(this.expiry);
       clearInterval(this.keepAlive);
@@ -52,8 +54,10 @@ class DesktopAgentChannel implements AgentHostTransport {
 
   receive(chunk: Buffer) { this.replies.write(chunk); }
 
-  async writeAsset(relative: string, digest: string, previous: string, bytes: Buffer, signal: AbortSignal) {
-    if (!this.canWriteAssets) throw new AppError(409, '请更新桌面客户端后再让 Agent 保存本机素材。');
+  async writeAsset(relative: string, digest: string, previous: string | null, bytes: Buffer, signal: AbortSignal) {
+    if (!this.canWriteAssets || previous === null && !this.canCreateAssets) {
+      throw new AppError(409, '请更新桌面客户端后再让 Agent 保存本机素材。');
+    }
     await this.connection.request('writeAsset', { relative, sha256: digest, previous, data: bytes.toString('base64') }, { signal });
   }
 
@@ -68,10 +72,10 @@ class DesktopAgentChannel implements AgentHostTransport {
 export class DesktopAgents {
   private channels = new Map<string, DesktopAgentChannel>();
 
-  open(id: string, scope: Scope, key: string, device: string, canWriteAssets = false) {
+  open(id: string, scope: Scope, key: string, device: string, canWriteAssets = false, canCreateAssets = false) {
     if (this.channels.has(id)) throw new AppError(409, '此任务已有本机 Agent 连接。');
     if (this.channels.size >= 16) throw new AppError(503, '本机 Agent 连接过多，请稍后重试。');
-    const channel = new DesktopAgentChannel(scope, key, 'desktop:' + device, canWriteAssets, () => this.channels.delete(id));
+    const channel = new DesktopAgentChannel(scope, key, 'desktop:' + device, canWriteAssets, canCreateAssets, () => this.channels.delete(id));
     this.channels.set(id, channel);
     return channel;
   }

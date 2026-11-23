@@ -60,6 +60,7 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
     };
     runId?: string;
     writeDesktop?: Upload['writeDesktop'];
+    scheduleLibrarySave?(outputId: string, folder: string, filename?: string): Promise<unknown>;
   } = {}): Tool[] {
   const { browser, runId, writeDesktop } = options;
   function tool<T extends TSchema>(name: string, label: string, description: string, schema: T,
@@ -152,6 +153,11 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
         const result = await stage.writeResource(filename, bytes, outputId => `/api/projects/${projectId}/runs/${runId}/output-file${outputQuery(outputId)}`);
         return { value: { ...result.file, outputId: result.id } };
       }),
+    ...(options.scheduleLibrarySave ? [tool('save_output_to_library', '保存生成资源到资源库',
+      'Schedule a generated output for saving at the end of this turn. Use only when the user explicitly requests saving to the current project library. Use its outputId and a relative library folder, with an empty folder for the root. An optional filename must preserve the format. Pending saves are not confirmation that a file was written.',
+      Type.Object({ outputId: id, folder: Type.String({ maxLength: 420 }), filename: Type.Optional(Type.String({ minLength: 1, maxLength: 230 })) }, object),
+      async ({ outputId, folder, filename }) => ({ value: await options.scheduleLibrarySave!(outputId.toLowerCase(), folder, filename) }),
+    )] : []),
     tool('read_previous_game', '读取上次游戏', 'Read a playable HTML game in this conversation. Pass outputId to select an exact candidate, or omit it for the latest. Use nextOffset to continue.',
       Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0, maximum: maxHtmlBytes })), outputId: Type.Optional(id) }, object),
       async ({ offset = 0, outputId }) => ({ value: await readPreviousGame(offset, outputId) })),

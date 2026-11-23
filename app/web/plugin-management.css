@@ -9,7 +9,7 @@
 .plugin-view-switch button, .plugin-categories button { background: transparent; color: var(--muted); }
 .plugin-view-switch button:hover:enabled, .plugin-categories button:hover:enabled { background: var(--action-ghost-hover); color: var(--text); }
 .plugin-view-switch button[aria-pressed='true'], .plugin-categories button[aria-pressed='true'] {
-  background: var(--action-selected); color: var(--blue);
+  background: var(--action-ghost-hover); color: var(--text);
 }
 .plugin-search { position: relative; width: min(100%, 250px); }
 .plugin-search > .icon { position: absolute; inset-inline-start: 10px; top: 50%; translate: 0 -50%; pointer-events: none; color: var(--muted); }

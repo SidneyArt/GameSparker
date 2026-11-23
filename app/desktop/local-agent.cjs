@@ -95,13 +95,13 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
           throw new Error('本机 Codex 目标请求无效。');
         }
       } else if (packet.method === 'writeAsset') {
-        if (!turned || !uuid.test(packet.id)) throw new Error('本机 Agent 写入请求无效。');
+        if ((!turned && !(selection.image && packet.params?.previous === null)) || !uuid.test(packet.id)) throw new Error('本机 Agent 写入请求无效。');
         let reply;
         try {
           await writeAsset(projectId, directory, packet.params);
           reply = { id: packet.id, result: null };
         } catch (error) {
-          reply = { id: packet.id, error: { status: 409, message: error.code ? '无法写入本机原文件。' : error.message } };
+          reply = { id: packet.id, error: { status: 409, message: error.code ? '无法写入本机素材。' : error.message } };
         }
         await post(Buffer.from(JSON.stringify(reply) + '\n'));
         continue;
@@ -167,7 +167,8 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
     jobs.set(runId, controller);
     const signal = controller.signal;
     const device = createHash('sha256').update(JSON.stringify([hostname(), dataDir, directory])).digest('hex');
-    const headers = { 'x-gamesparker-agent-key': key, 'x-gamesparker-agent-device': device, 'x-gamesparker-agent-assets': '1' };
+    const headers = { 'x-gamesparker-agent-key': key, 'x-gamesparker-agent-device': device,
+      'x-gamesparker-agent-assets': '1', 'x-gamesparker-agent-create-assets': '1' };
     const url = new URL('/api/projects/' + projectId + '/desktop-agent/' + runId, workspace.origin).href;
     const opening = setTimeout(() => controller.abort(), 15_000);
     try {

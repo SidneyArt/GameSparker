@@ -138,7 +138,7 @@ async function openWorkspace(workspace) {
   const exitBrowserFullscreen = registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset,
     uiText: language.text, zoomWorkspace });
   const localAgent = registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, directoryFor: id => projectDirectories.probeLocal(id),
-    writeAsset: localLibrary.writeExisting,
+    writeAsset: localLibrary.writeAgentAsset,
     request: (url, options) => browserSession.fetch(url, { ...options, credentials: 'include', redirect: 'error' }) });
   const terminals = registerProjectTerminals({ ipcMain, window, fromWorkspace, locationFor: async projectId => {
     const url = new URL('/api/bootstrap', workspace.origin);

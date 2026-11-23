@@ -1,5 +1,5 @@
 import { getLanguage, uiText } from './language.ts';
-import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, Ref } from 'react';
 import { conversationGoalLimit, iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, outputQuery, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes, supportsPlanMode } from '../shared/contracts.ts';
 import type { AgentApproval, AgentNotificationTarget, AgentPermissionMode, AgentProgress, AgentRun, BlenderFileFormat, BlenderSavedFiles, BlenderSaveIntent, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, Gallery, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
@@ -14,7 +14,8 @@ import { AgentCopy } from './agent-copy.tsx';
 import { AgentMessageRail } from './agent-message-rail.tsx';
 import { AgentMessageQueue } from './agent-message-queue.tsx';
 import { AgentMetrics } from './agent-metrics.tsx';
-import { groupAgentOutputs, resultFilename } from './agent-output-cards.ts';
+import { resultFilename } from './agent-output-cards.ts';
+import { agentLibraryResults, indexAgentLibrary } from './agent-library-results.ts';
 import type { GameOutput } from './agent-output-cards.ts';
 import { AgentModelMenu, englishLabel, selectedExternalModel } from './agent-model-menu.tsx';
 import { AgentGoalBar, goalShortcut } from './agent-goal.tsx';
@@ -72,7 +73,9 @@ interface Props {
   onRemoveMarkdownQuote(quote: MarkdownQuote): void;
   openPlugins?(): void;
   onInspect(ref: Reference): void;
-  onSaved(ref: Reference, gameFilename?: string): void;
+  onSaved(): void;
+  onPreviewSaved(ref: Reference): void;
+  onLocateSaved(ref: Reference): void;
   onPreviewGame(game: { filename: string; previewUrl: string }): void;
   onBrowserRun?(run: AgentRun, key: string): void;
   saveFile(mutate: () => Promise<Reference>): Promise<Reference>;
@@ -146,6 +149,7 @@ const quoteLines = (quote: MarkdownQuote) => quote.startLine === quote.endLine
   ? uiText('第 {0} 行', quote.startLine) : uiText('第 {0} 至 {1} 行', quote.startLine, quote.endLine);
 const toolNames: Readonly<Record<string, string>> = {
   find_assets: '查找素材', get_asset_version: '读取素材详情', read_attachment: '读取原文件', list_comments: '读取批注',
+  save_output_to_library: '保存生成资源',
   run_action: '处理素材', validate_candidate: '验证候选', generate_image: '生成图像', open_asset: '读取素材预览', save_asset_edit: '保存素材修改',
   create_html_game: '制作 HTML 游戏', read_previous_game: '读取上次游戏',
   browser_open: '打开网页', browser_open_game: '打开游戏试玩', browser_snapshot: '读取网页',
@@ -164,10 +168,9 @@ function RunActivity({ run }: { run: AgentRun }) {
   const ended = running ? clock : Date.parse(run.updatedAt || run.createdAt);
   const seconds = Math.max(0, Math.floor((ended - Date.parse(run.createdAt)) / 1000));
   const elapsed = (seconds >= 60 ? uiText('{0} 分 ', Math.floor(seconds / 60)) : '') + uiText('{0} 秒', seconds % 60);
-  const awaitingApproval = run.status === 'running' && Boolean(run.approvals?.length);
-  const status = run.status === 'queued' ? '排队中' : run.status === 'running' ? awaitingApproval ? '等待批准' : '正在处理'
+  const status = run.status === 'queued' ? '排队中' : run.status === 'running' ? run.approvals?.length ? '等待批准' : '正在处理'
     : run.status === 'cancelled' ? '已停止' : run.status === 'failed' ? '处理失败' : '本轮已完成';
-  const label = <><span className="agent-activity-dot" data-state={awaitingApproval ? 'approval' : run.status} /><strong>{uiText(status)}</strong><small>{elapsed}</small></>;
+  const label = <><span className="agent-activity-dot" data-running={running} /><strong>{uiText(status)}</strong><small>{elapsed}</small></>;
   if (!run.tools.length && !run.work?.length) return <div className="agent-activity-line">{label}</div>;
   return <details className="agent-activity" onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary>{label}<span className="edge" /><small>{uiText("工作记录")}</small><Icon name="down" /></summary>
@@ -265,7 +268,7 @@ export function useAgentRuntime(project: Project, readOnly: boolean, trial: bool
     reload: () => refresh(true), retry: () => { void refresh(true).catch(() => {}); } };
 }
 
-export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevision, followupMode, references, markdownQuote, selected, onReference, onRemove, onReferencesSent, onRemoveMarkdownQuote, openPlugins, onInspect, onSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, gallery, readGallery, suggestion, attachmentRef, onDropReferences,
+export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevision, followupMode, references, markdownQuote, selected, onReference, onRemove, onReferencesSent, onRemoveMarkdownQuote, openPlugins, onInspect, onSaved, onPreviewSaved, onLocateSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, gallery, readGallery, suggestion, attachmentRef, onDropReferences,
   sessionId, conversation, createConversation, openConversation, remember, onFork, refreshConversations, runtime, hidden, readOnly, trial, showCodexQuota, theme, saveModel, notificationRun }: Props) {
   const [runner, setRunner] = useState(conversation?.runner ?? defaultRunner);
   const [builtinModel, setBuiltinModel] = useState(conversation?.builtinModel ?? null);
@@ -292,6 +295,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const slashId = useId();
   const { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop } = runtime;
   const [runs, setRuns] = useState<AgentRun[]>([]);
+  const libraryIndex = useMemo(() => indexAgentLibrary(gallery.assets), [gallery.assets]);
   const historyRequest = useRef<AbortController>(undefined);
   const [modeOverride, setModeOverride] = useState<{ runId: string; mode: AgentFollowupMode; defaultMode: AgentFollowupMode }>();
   const [loading, setLoading] = useState(Boolean(conversation));
@@ -315,7 +319,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const openedNotification = useRef<AgentNotificationTarget | undefined>(undefined);
   const runHighlight = useRef<Animation | undefined>(undefined);
   const composerInput = useRef<HTMLTextAreaElement>(null);
-  const composerGoalToken = useRef<HTMLDivElement>(null);
+  const composerTokens = useRef<HTMLDivElement>(null);
   const composerSurface = useRef<HTMLDivElement>(null);
   const modelTrigger = useRef<HTMLButtonElement>(null);
   const contextTrigger = useRef<HTMLButtonElement>(null);
@@ -390,6 +394,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const selectedImage = Boolean(selected && imageMimes.includes(selected.version.mime));
   const missingReference = imageTask?.mode === 'edit' && referenceCount !== 1;
   const writable = !readOnly && project.role === 'owner';
+  const showComposer = !readOnly && (!trial || writable);
   const disabled = loading || busy || !writable || Boolean(conversation?.archived);
   const pluginAvailable = project.plugins?.blender !== false && caps?.blender?.available !== false;
   const pluginUnavailable = project.plugins?.blender === false ? uiText('此工程已停用 Blender。')
@@ -570,21 +575,33 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     return () => { resize.disconnect(); cancelRunJump(); runHighlight.current?.cancel(); };
   }, [hidden]);
   useLayoutEffect(() => {
-    const input = composerInput.current, token = composerGoalToken.current;
-    if (!goalEditing || !input || !token) return;
-    const measure = () => input.style.setProperty('--goal-token-width', `${token.offsetWidth}px`);
-    const scroll = () => { token.style.translate = `0 ${-input.scrollTop}px`; };
+    const input = composerInput.current, tokens = composerTokens.current;
+    if (!input || !tokens) return;
+    const measure = () => {
+      const width = tokens.getBoundingClientRect().width;
+      input.style.setProperty('--composer-indent', width ? `${width + 6}px` : '0px');
+    };
+    const scroll = () => { tokens.style.translate = `0 ${-input.scrollTop}px`; };
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY) return;
+      const current = tokens.scrollLeft;
+      const step = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 24 :
+        event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? tokens.clientWidth : 1;
+      tokens.scrollLeft += event.deltaY * step;
+      if (tokens.scrollLeft !== current) event.preventDefault();
+    };
     measure();
     scroll();
     const resize = new ResizeObserver(measure);
-    resize.observe(token);
-    input.addEventListener('scroll', scroll);
+    resize.observe(tokens);
+    tokens.addEventListener('wheel', wheel, { passive: false });
+    input.addEventListener('scroll', scroll, { passive: true });
     return () => {
       resize.disconnect();
+      tokens.removeEventListener('wheel', wheel);
       input.removeEventListener('scroll', scroll);
-      input.style.removeProperty('--goal-token-width');
     };
-  }, [goalEditing]);
+  }, [showComposer]);
   useEffect(() => {
     if (!notificationRun || hidden || loading || openedNotification.current === notificationRun
         || !runs.some(run => run.id === notificationRun.runId)) return;
@@ -858,6 +875,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       }
       if (!active(next)) {
         finished = true; source.close();
+        if (next.outputs?.length || next.candidate || next.htmlGame || next.blenderModel) workspaceAction.current({ type: 'refreshAssets' });
         if (next.goalAction || conversation?.goal) workspaceAction.current({ type: 'refreshGoal' });
         void notifyRun(next, project, chatVisible.current && !document.querySelector('dialog[open]')).catch(() => {});
       }
@@ -1179,9 +1197,9 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     setBusy(true); setError('');
     try {
       const ref = await saveFile(() => api<Reference>(`${endpoint}/runs/${run.id}/save${outputQuery(outputId)}`, json('POST', { folder, filename, base })));
-      const saved = { ...image, saved: ref };
+      const saved = { ...image, librarySave: undefined, saved: ref };
       updateSaved(run.id, outputId && generation ? { id: outputId, kind: 'image', image: saved, generation } : undefined, { candidate: saved });
-      onSaved(ref);
+      onSaved();
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
@@ -1193,7 +1211,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       const ref = await saveFile(() => api<Reference>(`${endpoint}/runs/${run.id}/html-game/save${outputQuery(outputId)}`, json('POST', { folder, base, filename })));
       const saved = { ...game, saved: ref };
       updateSaved(run.id, outputId ? { id: outputId, kind: 'game', game: saved } : undefined, { htmlGame: saved });
-      onSaved(ref, filename);
+      onSaved();
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
@@ -1203,8 +1221,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     try {
       const filename = resultFilename(run, output.file.filename, output.id);
       const ref = await saveFile(() => api<Reference>(`${endpoint}/runs/${run.id}/output-file/save${outputQuery(output.id)}`, json('POST', { folder, filename })));
-      updateSaved(run.id, { ...output, file: { ...output.file, saved: ref } });
-      onSaved(ref);
+      updateSaved(run.id, { ...output, librarySave: undefined, file: { ...output.file, saved: ref } });
+      onSaved();
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
@@ -1225,8 +1243,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     const next = { ...model, saved };
     updateSaved(run.id, outputId ? { id: outputId, kind: 'model', model: next } : undefined, { blenderModel: next });
     setModelSave(undefined);
-    if (destination.format === 'blend') onWorkspaceAction({ type: 'refreshAssets' });
-    else onSaved(reference);
+    onSaved();
   }
   function editPrompt(run: AgentRun) {
     cancelRunJump();
@@ -1271,25 +1288,24 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
 
   const canAnnotate = writable && !conversation?.archived;
 
-  function renderImage(run: AgentRun, image: Candidate, generation?: ImageGeneration, outputId?: string) {
+  function renderImage(run: AgentRun, image: Candidate, generation?: ImageGeneration, outputId?: string, saveError = image.librarySave?.error) {
     const checks = generation && !run.imageTask
       ? (image.transparentPixels ? uiText('存在透明像素') : uiText('全图不透明')) : image.checks.map(check => uiText(check)).join(' · ');
     return <ImageCandidateCard image={image} originalUrl={generation?.original.fileUrl} checks={checks}
       open={() => showImage({ runId: run.id, outputId, image, annotations: [] })}>
-      {image.saved ? <button onClick={() => onInspect(image.saved!)}>{versioned ? uiText("查看已保存草稿") : uiText("查看已保存文件")}</button>
-        : writable && <>
-          <button className="primary" disabled={busy} onClick={() => void saveImageCandidate(run, image, generation, outputId)}>{versioned ? uiText("保存草稿") : uiText("保存为新文件")}</button>
+      {writable && <>
+          <button className="primary" disabled={busy} onClick={() => void saveImageCandidate(run, image, generation, outputId)}>{versioned ? uiText("保存草稿") : uiText("保存到资源库")}</button>
           {updateSource(run, versioned, image, generation) && <button disabled={busy} onClick={() => void saveImageCandidate(run, image, generation, outputId, true)}>{versioned ? uiText("保存为更新草稿") : uiText("更新原文件")}</button>}
         </>}
+      {saveError && <small className="error">{uiText(saveError)}</small>}
     </ImageCandidateCard>;
   }
 
   function renderGameActions(run: AgentRun, game: HtmlGame, outputId: string | undefined) {
     const previewUrl = `/api${endpoint}/runs/${run.id}/html-game${outputQuery(outputId, { revision: game.sha256 })}`;
     return <div className="row">
-      <button className="primary agent-game-play" onClick={() => onPreviewGame({ filename: game.filename, previewUrl })}><Icon name="play" />{uiText("试玩")}</button>
-      {game.saved ? <button onClick={() => onPreviewGame({ filename: game.filename, previewUrl: `/api${endpoint}/assets/${game.saved!.assetId}/versions/${game.saved!.versionId}/html-preview` })}>{uiText("查看已保存文件")}</button>
-        : writable && <>
+      <button className="agent-game-play" onClick={() => onPreviewGame({ filename: game.filename, previewUrl })}><Icon name="play" />{uiText("试玩")}</button>
+      {writable && <>
           <button disabled={busy} onClick={() => void saveGame(run, game, outputId)}>{uiText("保存到资源库")}</button>
           {game.basedOn && <button disabled={busy} onClick={() => void saveGame(run, game, outputId, game.basedOn)}>{uiText("更新上次保存的游戏")}</button>}
           {run.references.filter(ref => !ref.external && ref.version.mime === 'text/html' && ref.versionId !== game.basedOn?.versionId).map(ref =>
@@ -1298,10 +1314,11 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     </div>;
   }
 
-  function renderGame(run: AgentRun, game: HtmlGame, outputId?: string, earlierGames: GameOutput[] = []) {
+  function renderGame(run: AgentRun, game: HtmlGame, outputId?: string, earlierGames: GameOutput[] = [], saveError?: string) {
     return <section className="agent-game-card" aria-label={uiText("HTML 游戏")}>
       <strong><Icon name="code" />{game.filename}</strong>
       {renderGameActions(run, game, outputId)}
+      {saveError && <small className="error">{uiText(saveError)}</small>}
       {earlierGames.length > 0 && <details className="agent-game-history">
         <summary>{uiText("本轮早期版本（{0}）", earlierGames.length)}</summary>
         <ol reversed>{earlierGames.map(output => <li key={output.id}>{renderGameActions(run, output.game, output.id)}</li>)}</ol>
@@ -1309,9 +1326,25 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     </section>;
   }
 
-  function renderModel(run: AgentRun, model: BlenderModel, outputId?: string) {
-    const expanded = sameOutput(modelTarget, run.id, outputId);
+  function renderModelSaveOptions(run: AgentRun, model: BlenderModel, outputId?: string) {
+    if (!writable) return null;
     const destination = sameOutput(modelSave, run.id, outputId) ? modelSave : undefined;
+    return <>
+      <div className="row agent-model-actions">
+        {(!model.saved?.glb || !model.saved.fbx) && <button type="button" className="primary" disabled={busy}
+          onClick={() => chooseBlenderFile(run.id, model.saved?.glb ? 'fbx' : 'glb', outputId)}>{uiText("保存模型文件")}</button>}
+        {!model.saved?.blend && <button type="button" className={model.saved?.glb && model.saved?.fbx ? 'primary' : undefined} disabled={busy}
+          onClick={() => chooseBlenderFile(run.id, 'blend', outputId)}>{uiText("保存 Blender 原工程")}</button>}
+      </div>
+      {destination && <BlenderSaveDialog filename={model.filename} initialFolder={destination.folder}
+        initialFormat={destination.format} formats={destination.format === 'blend' ? ['blend']
+          : (['glb', 'fbx'] as const).filter(format => !model.saved?.[format])}
+        gallery={gallery} readGallery={readGallery} save={value => saveBlender(run, model, value, outputId)} close={() => setModelSave(undefined)} />}
+    </>;
+  }
+
+  function renderModel(run: AgentRun, model: BlenderModel, outputId?: string, saveError?: string) {
+    const expanded = sameOutput(modelTarget, run.id, outputId);
     return <section className="agent-game-card agent-model-card" aria-label={uiText("Blender 模型候选")}>
       <strong><Icon name="box" />{model.filename}</strong>
       <Suspense fallback={<div className="agent-model-preview agent-model-pending" role="status">{uiText("正在读取 3D 模型…")}</div>}>
@@ -1322,21 +1355,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
             width: 0, height: 0, alpha: false, bytes: model.bytes, sha256: model.sha256,
             author: 'Blender', note: '', createdAt: run.createdAt, fileUrl: `/api${endpoint}/runs/${run.id}/blender-model/glb${outputQuery(outputId)}` }} />
       </Suspense>
-      {(model.saved || writable) && <div className="row agent-model-actions">
-        {writable && (!model.saved?.glb || !model.saved.fbx) && <button type="button" className="primary" disabled={busy}
-          onClick={() => chooseBlenderFile(run.id, model.saved?.glb ? 'fbx' : 'glb', outputId)}>{uiText("保存模型文件")}</button>}
-        {writable && !model.saved?.blend && <button type="button" className={model.saved?.glb && model.saved?.fbx ? 'primary' : undefined} disabled={busy}
-          onClick={() => chooseBlenderFile(run.id, 'blend', outputId)}>{uiText("保存 Blender 原工程")}</button>}
-        {(['glb', 'fbx'] as const).map(format => {
-          const reference = model.saved?.[format];
-          return reference && <button type="button" key={format} onClick={() => onInspect(reference)}>{uiText("查看") + " "}{format.toUpperCase()}</button>;
-        })}
-        {model.saved?.blend && <small>{uiText("Blender 原工程已保存")}</small>}
-      </div>}
-      {destination && <BlenderSaveDialog filename={model.filename} initialFolder={destination.folder}
-        initialFormat={destination.format} formats={destination.format === 'blend' ? ['blend']
-          : (['glb', 'fbx'] as const).filter(format => !model.saved?.[format])}
-        gallery={gallery} readGallery={readGallery} save={value => saveBlender(run, model, value, outputId)} close={() => setModelSave(undefined)} />}
+      {renderModelSaveOptions(run, model, outputId)}
+      {saveError && <small className="error">{uiText(saveError)}</small>}
     </section>;
   }
 
@@ -1348,10 +1368,10 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       if (isImage) showImage({ runId: run.id, outputId: id, kind: 'file', image: { ...file, fileUrl }, annotations: [] });
       else setFilePreview({ runId: run.id, outputId: id, file });
     };
-    const saveAction = file.saved
-      ? <button onClick={() => onInspect(file.saved!)}>{uiText("查看已保存文件")}</button>
-      : writable && <button className={isImage ? 'primary' : undefined} disabled={busy} onClick={() => void saveResource(run, output)}>{uiText("保存到资源库")}</button>;
-    if (isImage) return <ImageCandidateCard image={{ ...file, fileUrl }} open={open}>{saveAction}</ImageCandidateCard>;
+    const saveAction = writable && <button className={isImage ? 'primary' : undefined} disabled={busy}
+      onClick={() => void saveResource(run, output)}>{uiText("保存到资源库")}</button>;
+    const saveError = output.librarySave?.error && <small className="error">{uiText(output.librarySave.error)}</small>;
+    if (isImage) return <ImageCandidateCard image={{ ...file, fileUrl }} open={open}>{saveAction}{saveError}</ImageCandidateCard>;
     return <section className="agent-game-card" aria-label={uiText("候选资源")}>
       <strong><Icon name={mediaIcon(file.mime)} />{file.filename}</strong>
       <small>{mimeNames[file.mime] ?? file.mime} · {fileSize(file.bytes)}</small>
@@ -1359,19 +1379,50 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
         <button type="button" className="primary" aria-haspopup="dialog" onClick={open}>{uiText("预览资源")}</button>
         {saveAction}
       </div>
+      {saveError}
     </section>;
   }
 
   function renderOutput(run: AgentRun, output: AgentOutput, earlierGames?: GameOutput[]) {
     switch (output.kind) {
-      case 'image': return renderImage(run, output.image, output.generation, output.id);
-      case 'model': return renderModel(run, output.model, output.id);
-      case 'game': return renderGame(run, output.game, output.id, earlierGames);
+      case 'image': return renderImage(run, output.image, output.generation, output.id, output.librarySave?.error);
+      case 'model': return renderModel(run, output.model, output.id, output.librarySave?.error);
+      case 'game': return renderGame(run, output.game, output.id, earlierGames, output.librarySave?.error);
       case 'file': return renderResource(run, output);
     }
   }
 
-  const showComposer = !readOnly && (!trial || writable);
+  function renderResults(run: AgentRun) {
+    const results = agentLibraryResults(run, libraryIndex);
+    return <>
+      {results.saved.length > 0 && <section className="agent-saved-results" aria-label={uiText('已保存到资源库')}>
+        <header><Icon name="check" /><strong>{uiText('已保存到资源库')}</strong></header>
+        <ul>{results.saved.map(file => <li key={file.ref.versionId}>
+          <div className="agent-saved-file">
+            <Icon name={mediaIcon(file.mime)} />
+            <div>
+              <strong className="truncate" title={file.filename}>{file.filename}</strong>
+              {file.folder !== undefined && <small className="truncate" title={file.folder || uiText('根目录')}>{file.folder || uiText('根目录')}</small>}
+            </div>
+          </div>
+          <div className="row agent-saved-actions">
+            <button type="button" className="plain" onClick={() => onPreviewSaved(file.ref)}><Icon name="eye" />{uiText('预览资源')}</button>
+            <button type="button" className="plain" onClick={() => onLocateSaved(file.ref)}><Icon name="folderLocate" />{uiText('在资源库中查看')}</button>
+          </div>
+        </li>)}</ul>
+        {writable && results.modelExports.map(({ model, outputId, saveError }) => <details key={outputId ?? run.id} className="agent-model-exports">
+          <summary>{uiText('导出其他格式')} · {model.filename}</summary>
+          {saveError && <small className="error">{uiText(saveError)}</small>}
+          {renderModelSaveOptions(run, model, outputId)}
+        </details>)}
+      </section>}
+      {results.candidates.map(({ output, earlierGames }) => <Fragment key={output.id}>{renderOutput(run, output, earlierGames)}</Fragment>)}
+      {results.game && renderGame(run, results.game)}
+      {results.model && renderModel(run, results.model)}
+      {results.image && renderImage(run, results.image, run.imageGeneration ?? undefined)}
+    </>;
+  }
+
   const hostLabel = hostname || (executionHost && uiText('主机名未知'));
   const hostStatus = hostLabel && <div className="agent-execution-host" title={uiText("执行主机 ·") + " " + hostLabel}>
     <Icon name={onDesktop ? 'monitor' : 'hosts'} /><span className="truncate">{hostLabel}</span>
@@ -1483,10 +1534,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
               <a href={item.original.fileUrl} target="_blank" rel="noreferrer">{uiText('第 {0} 次原图', item.attempt)}</a><small>{uiText(item.error)}</small>
             </li>)}</ul>
           </details>}
-          {groupAgentOutputs(run.outputs).map(({ output, earlierGames }) => <Fragment key={output.id}>{renderOutput(run, output, earlierGames)}</Fragment>)}
-          {run.htmlGame && renderGame(run, run.htmlGame)}
-          {run.blenderModel && renderModel(run, run.blenderModel)}
-          {run.candidate && renderImage(run, run.candidate, run.imageGeneration ?? undefined)}
+          {renderResults(run)}
           {!active(run) && (run.answer || run.candidate || Boolean(run.outputs?.length)) && <div className="agent-message-actions">
             {run.answer && <AgentCopy text={run.answer} label={uiText("复制")} />}
             {writable && <button type="button" className="plain-icon" aria-label={uiText("在新聊天中创建分支")} title={uiText("在新聊天中创建分支")}
@@ -1556,48 +1604,47 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
         {imageTask.mode === 'edit' && <small>{missingReference ? uiText("请引用一张参考图。") : outgoingCandidate
           ? uiText("将使用带临时批注的候选图") : uiText("将使用 {0}", outgoingRefs[0]?.name ?? outgoingAttachments[0]?.file.name)}</small>}
       </div>}
-      {!goalEditing && (referenceCount > 0 || markdownQuote || quotes.length > 0) && <div className="reference-list">
-        {outgoingRefs.map(ref => <div className="reference-chip" key={ref.versionId}>
-        <button className="reference-name" onClick={() => onInspect(ref)} title={ref.name}>
-          <span className="reference-media"><MediaThumbnail version={ref.version} /></span>
-          <span className="truncate">{ref.name}</span>{versioned && <strong>V{ref.version.ordinal}</strong>}
-        </button>
-        <button aria-label={uiText("{0} 的 {1} 条批注", ref.name, ref.count)} onClick={() => onInspect(ref)}><Icon name="chat" />{ref.count}</button>
-        <button aria-label={uiText("移除 {0}", ref.name)} onClick={() => onRemove(ref.versionId)}><Icon name="close" /></button>
-      </div>)}
-        {outgoingAttachments.map(item => <AttachmentChip key={item.id} item={item}
-          remove={() => setAttachments(previous => previous.filter(file => file.id !== item.id))} />)}
-        {quotes.length > 0 && <QuoteChip quotes={quotes} clear={() => setQuotes([])}
-          remove={id => setQuotes(current => current.filter(quote => quote.id !== id))}
-          update={(id, text) => setQuotes(current => current.map(quote => quote.id === id ? { ...quote, text } : quote))} />}
-        {outgoingCandidate && <div className="reference-chip">
-          <button className="reference-name" aria-label={uiText("编辑候选图临时批注")} aria-haspopup="dialog" onClick={() => showImage(outgoingCandidate)}>
-            <img src={outgoingCandidate.image.fileUrl} alt="" /><span className="truncate">{uiText("候选图")}</span><Icon name="chat" />{outgoingCandidate.annotations.length}
-          </button>
-          <button aria-label={uiText("移除候选图引用")} onClick={() => setCandidateDraft(undefined)}><Icon name="close" /></button>
-        </div>}
-        {markdownQuote && <div className="reference-chip markdown-quote-chip" aria-label={uiText("Markdown 摘录")}>
-          <Icon name="document" />
-          <div className="markdown-quote-label" title={markdownQuote.text}>
-            <strong className="truncate">{markdownQuote.filename} · {quoteLines(markdownQuote)}</strong>
-            <span className="truncate">{markdownQuote.text}{markdownQuote.truncated && '…'}</span>
-          </div>
-          <button aria-label={uiText("移除 Markdown 摘录")} onClick={() => onRemoveMarkdownQuote(markdownQuote)}><Icon name="close" /></button>
-        </div>}
-      </div>}
       {pluginBlocked && !goalEditing && <p className="error" role="alert">{pluginUnavailable}</p>}
-      <div className="composer-input-wrap" data-goal-editing={goalEditing || undefined}>
-        {goalEditing && <div ref={composerGoalToken} className="composer-goal-token">
-          <AgentSelectionToken label={uiText('目标')} icon="target" disabled={goalBusy} remove={closeGoal} />
-        </div>}
-        {!goalEditing && (outgoingPlugin || outgoingSkill) && <div className="composer-token-list">
-          {outgoingPlugin === blender.id && <AgentSelectionToken label={blender.name} logo={blender.logo} disabled={busy} remove={() => {
-            setPlugin(undefined); composerInput.current?.focus();
-          }} />}
-          {outgoingSkill && <AgentSelectionToken label={outgoingSkill.name} icon="star" disabled={busy} remove={() => {
-            selectSkill(undefined); composerInput.current?.focus();
-          }} />}
-        </div>}
+      <div className="composer-input-wrap">
+        <div className="composer-tokens" ref={composerTokens} onFocusCapture={() => {
+          if (composerInput.current?.scrollTop) composerInput.current.scrollTop = 0;
+        }}>
+          {goalEditing ? <AgentSelectionToken label={uiText('目标')} icon="target" disabled={goalBusy} remove={closeGoal} /> : <>
+            {outgoingPlugin === blender.id && <AgentSelectionToken label={blender.name} logo={blender.logo} disabled={busy} remove={() => {
+              setPlugin(undefined); composerInput.current?.focus();
+            }} />}
+            {outgoingSkill && <AgentSelectionToken label={outgoingSkill.name} icon="star" disabled={busy} remove={() => {
+              selectSkill(undefined); composerInput.current?.focus();
+            }} />}
+            {outgoingRefs.map(ref => <div className="reference-chip" key={ref.versionId}>
+              <button className="reference-name" onClick={() => onInspect(ref)} title={ref.name}>
+                <span className="reference-media"><MediaThumbnail version={ref.version} /></span>
+                <span className="truncate">{ref.name}</span>{versioned && <strong>V{ref.version.ordinal}</strong>}
+              </button>
+              <button aria-label={uiText("{0} 的 {1} 条批注", ref.name, ref.count)} onClick={() => onInspect(ref)}><Icon name="chat" />{ref.count}</button>
+              <button aria-label={uiText("移除 {0}", ref.name)} onClick={() => onRemove(ref.versionId)}><Icon name="close" /></button>
+            </div>)}
+            {outgoingAttachments.map(item => <AttachmentChip key={item.id} item={item}
+              remove={() => setAttachments(previous => previous.filter(file => file.id !== item.id))} />)}
+            {quotes.length > 0 && <QuoteChip quotes={quotes} clear={() => setQuotes([])}
+              remove={id => setQuotes(current => current.filter(quote => quote.id !== id))}
+              update={(id, text) => setQuotes(current => current.map(quote => quote.id === id ? { ...quote, text } : quote))} />}
+            {outgoingCandidate && <div className="reference-chip">
+              <button className="reference-name" aria-label={uiText("编辑候选图临时批注")} aria-haspopup="dialog" onClick={() => showImage(outgoingCandidate)}>
+                <img src={outgoingCandidate.image.fileUrl} alt="" /><span className="truncate">{uiText("候选图")}</span><Icon name="chat" />{outgoingCandidate.annotations.length}
+              </button>
+              <button aria-label={uiText("移除候选图引用")} onClick={() => setCandidateDraft(undefined)}><Icon name="close" /></button>
+            </div>}
+            {markdownQuote && <div className="reference-chip markdown-quote-chip" aria-label={uiText("Markdown 摘录")}>
+              <Icon name="document" />
+              <div className="markdown-quote-label" title={markdownQuote.text}>
+                <strong className="truncate">{markdownQuote.filename} · {quoteLines(markdownQuote)}</strong>
+                <span className="truncate">{markdownQuote.text}{markdownQuote.truncated && '…'}</span>
+              </div>
+              <button aria-label={uiText("移除 Markdown 摘录")} onClick={() => onRemoveMarkdownQuote(markdownQuote)}><Icon name="close" /></button>
+            </div>}
+          </>}
+        </div>
         <textarea ref={composerInput} aria-label={uiText(goalEditing ? '目标内容' : "Agent 需求")}
           placeholder={goalEditing ? uiText('写下目标和验收标准…') : conversation?.archived ? uiText("已归档的会话") : imageTask?.mode === 'generate'
           ? uiText("例如 黄铜提灯，青绿色灯芯，复古像素风") : outgoingPlugin || outgoingSkill || referenceCount ? uiText("描述想做的修改…")

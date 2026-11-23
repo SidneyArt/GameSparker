@@ -8,10 +8,11 @@
   --text: #242529;
   --muted: #60636a;
   --blue: #285fa6;
+  --active: #e7e7e8;
+  --selection-accent: #636368;
   --scrollbar-thumb: #cdcdcf;
   --panel-resizer-highlight: #b2b2b5;
   --green: #126a50;
-  --warning: #865616;
   --blender-accent: #9f4519;
   --brand-mark: #303338;
   --chrome: #f5f5f5;
@@ -19,14 +20,15 @@
   --topbar-tab-active: #e3e5e9;
   --field-fill: #ffffff;
   --field-border: var(--line);
-  --action: #d0e0f5;
-  --action-hover: #c2d7f1;
-  --action-pressed: #b3cdeb;
-  --action-text: #1e3d65;
+  --action: #dadadc;
+  --action-hover: #d2d2d5;
+  --action-pressed: #c8c8cb;
+  --action-text: #29292c;
   --action-secondary: #eeeeef;
   --action-secondary-hover: #e3e3e5;
-  --action-selected: #e1ebf8;
+  --action-selected: #dddddf;
   --action-ghost-hover: #0000000c;
+  --action-focus: #5c5c60;
   --action-danger: #a2362b;
   --action-overlay: #fafafaef;
   --action-overlay-hover: #00000016;
@@ -41,7 +43,7 @@
     .search-box, .account-avatar, .agent-session-heading .icon, .composer-intro p, .composer-quick-actions .icon,
     .composer-status, .composer-trigger .composer-caret, .composer-menu-heading, .composer-menu-copy small,
     .reference-chip strong,
-    .preview-zoom output, .tour span, .statusbar, .statusbar button, .trial-runner):not(:where(.asset-info-state)) { color: var(--muted); }
+    .preview-zoom output, .tour span, .statusbar, .statusbar button, .trial-runner) { color: var(--muted); }
 
   input:not([type='checkbox'], [type='file'], [type='range']), textarea,
   .workspace :is(input:not([type='checkbox'], [type='file'], [type='range'], [type='color']), textarea) {
@@ -65,11 +67,11 @@
   }
   :is(.tool-menu, .composer-menu, .annotation-tip) { box-shadow: 0 8px 24px #00000014; }
   .composer-surface { box-shadow: 0 2px 10px #00000008; }
-  .composer-surface:focus-within { border-color: var(--selection-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--selection-accent) 13%, transparent); }
+  .composer-surface:focus-within { border-color: var(--selection-accent); box-shadow: 0 0 0 2px #00000012; }
   :is(.channel-buttons, .workspace .badge,
     .reference-chip, .image-task, .intro-symbol) { background: var(--surface); }
-  .utility-rail .account-avatar { background: var(--raised); }
-  .utility-rail .account-avatar:hover:enabled { background: var(--action-secondary-hover); }
+  .utility-rail .account-avatar { background: var(--action-selected); }
+  .utility-rail .account-avatar:hover:enabled { background: var(--action-hover); }
   :is(.composer-actions, .composer-menu-heading, .utility-rail) { border-color: var(--line); }
   :is(.user-message, .main-alert, .tour) { background: var(--surface); }
 

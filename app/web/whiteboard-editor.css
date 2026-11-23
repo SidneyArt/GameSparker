@@ -171,7 +171,7 @@
   color: var(--muted);
 }
 .wb-tools button:hover, .wb-menu button:hover { color: var(--text); }
-.workspace .wb-tools button[aria-pressed=true] { background: var(--action-selected); color: var(--blue); }
+.workspace .wb-tools button[aria-pressed=true] { background: var(--action-selected); color: var(--text); }
 .wb-tools i { width: 1px; height: 16px; margin: 0 2px; background: var(--line); }
 .workspace .wb-stroke-controls .tool-trigger { padding: 0; color: var(--muted); }
 .workspace .wb-stroke-controls .tool-trigger[aria-expanded='true'] { background: var(--action-selected); }
@@ -201,7 +201,7 @@
 .wb-stroke-colors input::-webkit-color-swatch { border: 0; border-radius: 50%; }
 .wb-stroke-widths { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .workspace .wb-stroke-widths button { width: auto; height: 29px; padding-inline: 7px; }
-.workspace .wb-stroke-widths button[aria-pressed='true'] { background: var(--action-selected); color: var(--blue); }
+.workspace .wb-stroke-widths button[aria-pressed='true'] { background: var(--action-selected); }
 .wb-stroke-widths span { display: block; width: 100%; border-radius: 99px; background: currentColor; }
 .wb-main-tools {
   position: absolute; top: 12px; left: 50%; transform: translateX(-50%);

@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { AgentOutput, Asset } from '../shared/contracts.ts';
+import { requestedLibrarySaves, resolveLibrarySave } from '../server/agent-library-save.ts';
+import { agentLibraryResults, indexAgentLibrary } from '../web/agent-library-results.ts';
+
+test('only a user instruction to write to the library authorizes an automatic save', () => {
+  for (const prompt of [
+    '把敌人属性整理成 Markdown，给我看看。',
+    '不用自动把它保存到资源库，先发我。',
+    '我想知道能不能保存到资源库。',
+    '我已经保存到资源库的 docs/游戏/。',
+    '把说明写入 ../outside/。',
+  ]) assert.deepEqual(requestedLibrarySaves(prompt), [], prompt);
+
+  const delegated = requestedLibrarySaves('把敌人的数值写成 Markdown 保存到资源库合理目录下。');
+  assert.deepEqual(resolveLibrarySave(delegated, '敌人数值.md'), { folder: 'docs', filename: '敌人数值.md' });
+  assert.deepEqual(resolveLibrarySave(delegated, '敌人数值.md', false, { folder: 'docs/潮汐守望' }),
+    { folder: 'docs/潮汐守望', filename: '敌人数值.md' });
+  const explicit = requestedLibrarySaves('请保存到资源库的 `docs/潮汐守望/敌人数值.md`。');
+  assert.deepEqual(resolveLibrarySave(explicit, '说明.md', false, undefined, true),
+    { folder: 'docs/潮汐守望', filename: '敌人数值.md' });
+  assert.equal(resolveLibrarySave(explicit, '说明.md', false, { folder: 'downloads' }), undefined);
+  assert.equal(resolveLibrarySave(explicit, '游戏.html', false, undefined, true), undefined);
+  assert.deepEqual(resolveLibrarySave(requestedLibrarySaves('请放在资源库根目录'), '敌人数值.md'),
+    { folder: '', filename: '敌人数值.md' });
+});
+
+function asset(id: string, folder: string, filename: string, sha256: string): Asset {
+  const date = '2026-11-24T00:00:00Z';
+  return { id, folder, name: filename, projectId: 'project', description: '', tags: [], publishedId: null,
+    tagStatus: null, tagError: null, createdAt: date, updatedAt: date, commentCount: 0,
+    latest: { id: id + '-version', filename, sha256, ordinal: 1, baseId: null, state: 'draft',
+      mime: 'text/markdown', bytes: 20, width: 0, height: 0, alpha: false, author: 'agent', note: '', createdAt: date, fileUrl: '/file' } };
+}
+
+test('already indexed outputs omit the save action only when the file and its bytes can be identified', () => {
+  const archived = asset('archive', 'docs/潮汐守望', '敌人数值.md', 'a'.repeat(64));
+  const sameName = asset('other', 'drafts', archived.name, 'b'.repeat(64));
+  const candidate: AgentOutput = { id: 'candidate', kind: 'file', file: { filename: archived.name,
+    mime: archived.latest.mime, sha256: archived.latest.sha256, bytes: 20, width: 0, height: 0, alpha: false, fileUrl: '/candidate' } };
+  const run = { id: 'run', candidate: null, outputs: [candidate] };
+  const matches = agentLibraryResults(run, indexAgentLibrary([archived, sameName]));
+  assert.equal(matches.candidates.length, 0);
+  assert.deepEqual(matches.saved.map(file => file.ref), [{ assetId: archived.id, versionId: archived.latest.id }]);
+
+  const duplicate = asset('duplicate', 'drafts', archived.name, archived.latest.sha256);
+  assert.equal(agentLibraryResults(run, indexAgentLibrary([archived, duplicate])).candidates.length, 1);
+  candidate.librarySave = { folder: archived.folder };
+  assert.equal(agentLibraryResults(run, indexAgentLibrary([archived, duplicate])).saved[0].ref.assetId, archived.id);
+  candidate.file.saved = { assetId: archived.id, versionId: archived.latest.id };
+  assert.equal(agentLibraryResults(run, indexAgentLibrary([])).saved[0].ref.versionId, archived.latest.id);
+});
