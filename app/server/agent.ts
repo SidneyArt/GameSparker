@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type pg from 'pg';
 import { isAcpRunner, isBuiltinRunner, maxAgentReferenceBytes, maxAgentReferences, outputQuery, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes, supportsPlanMode } from '../shared/contracts.ts';
-import type { AcpRunner, AgentPermissionMode, ConversationGoal, GoalChange, ReasoningLevel } from '../shared/contracts.ts';
+import type { AcpRunner, AgentPermissionMode, ConversationGoal, GoalChange, GoalStage, ReasoningLevel } from '../shared/contracts.ts';
 import { modelLevels } from '../shared/builtin-models.ts';
 import type { AgentRun, AgentTurnMetrics, Candidate, CandidateReference, CodexPreferences, Conversation, ConversationQuote, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
@@ -158,15 +158,36 @@ export async function updateConversationGoal(pool: pg.Pool, projectId: string, l
     if (!current) throw new AppError(404, '找不到该会话。');
     if (current.archived) throw new AppError(409, '请先恢复会话。');
     let goal: ConversationGoal | null;
-    if (change.action === 'set') goal = { objective: change.objective, status: 'active' };
-    else if (change.action === 'clear') goal = null;
+    if (change.action === 'set') {
+      goal = current.goal?.objective === change.objective ? current.goal : { id: randomUUID(), objective: change.objective, status: 'active' };
+    } else if (change.action === 'clear') goal = null;
     else {
       if (!current.goal) throw new AppError(409, '当前会话还没有目标。');
+      if (current.goal.status === 'completed') throw new AppError(409, '此目标已完成，请设置新目标。');
       goal = { ...current.goal, status: change.action === 'pause' ? 'paused' : 'active' };
     }
     return (await db.query<Conversation>(`UPDATE conversations SET goal=$2,updated_at=clock_timestamp() WHERE id=$1 RETURNING ${conversationFields}`,
       [id, goal])).rows[0];
   });
+}
+
+export async function updateGoalProgress(db: Executor, run: Pick<WorkItem, 'id' | 'conversationId' | 'projectId' | 'login' | 'goal'>,
+  stages: GoalStage[], complete: boolean) {
+  const { id, conversationId, projectId, login, goal } = run;
+  if (goal?.status !== 'active') throw new AppError(409, '当前轮次没有启用的会话目标。');
+  if (stages.filter(stage => stage.status === 'in_progress').length > 1) throw new AppError(400, '同一时间只能推进一个目标阶段。');
+  if (complete && stages.some(stage => stage.status !== 'completed')) {
+    throw new AppError(400, '目标还有未完成的阶段。');
+  }
+  const progress = { stages, status: complete ? 'completed' : 'active' };
+  const updated = (await db.query<{ goal: ConversationGoal }>(`UPDATE conversations c
+    SET goal=c.goal || $7::jsonb,updated_at=clock_timestamp()
+    WHERE c.project_id=$1 AND c.login=$2 AND c.id=$3 AND NOT c.archived
+      AND c.goal->>'status'='active' AND c.goal->>'objective'=$5 AND c.goal->>'id' IS NOT DISTINCT FROM $6::text
+      AND EXISTS(SELECT 1 FROM agent_runs r WHERE r.id=$4 AND r.conversation_id=c.id AND r.state='running' AND NOT r.plan_mode)
+    RETURNING c.goal`, [projectId, login, conversationId, id, goal.objective, goal.id ?? null, progress])).rows[0];
+  if (!updated) throw new AppError(409, '目标已暂停、变更或结束，请按当前会话状态继续。');
+  return updated.goal;
 }
 
 export async function listRuns(db: Executor, projectId: string, login: string, conversationId: string) {
@@ -452,7 +473,7 @@ interface RemoteTurn {
   image?: { bytes: string; providerRef?: string };
 }
 
-type RunOutput = Pick<AgentRun, 'answer' | 'tools'>;
+type RunOutput = Pick<AgentRun, 'answer' | 'tools' | 'goalProgressRevision'>;
 type ActiveRun = {
   controller: AbortController;
   output: RunOutput;
@@ -950,11 +971,13 @@ export class AgentWorker {
         const nativeImage = !planMode && item.runner === 'codex' && (remote ? Boolean(remote.description.codexImage && remote.description.codex.available) : this.config.codexImage);
         const browser = this.browsers.forTurn(item.id, item);
         const blenderEnabled = item.plugin === 'blender';
-        const activeGoal = item.goal?.status === 'active' ? item.goal.objective : undefined;
+        const activeGoal = item.goal?.status === 'active' ? item.goal : undefined;
         const instructions = (planMode ? planInstructions :
           workspaceInstructions(canGenerate, nativeImage, true, versioned, Boolean(browser), Boolean(permissionMode))
             + (blenderEnabled ? '\n用户本轮明确选择了 Blender 插件。使用 blender_model 在当前工程主机上运行 Blender 并完成本轮建模任务。用 list_model_files 查找工程里的原始模型和依赖，继续修改会话候选时使用 previous 或 previousRunId。完成后提供 GLB 预览和可编辑的 Blender 工程供用户保存。' : ''))
-          + '\n会话目标以本轮提供的状态为准。目标启用时，在当前用户请求范围内推进目标，并按可核实的结果汇报。';
+          + '\n会话目标以本轮提供的状态为准。目标启用时，在当前用户请求范围内推进目标，并按可核实的结果汇报。'
+          + (activeGoal && !planMode ? '\n使用 update_goal_progress 拆分并报告目标的实际阶段。开始工作前列出覆盖完整目标的阶段，复用已有进度，'
+            + '并在当前阶段变更或验证后更新。只有整个目标通过验收时才提交 complete:true。' : '');
         const previousOutput = async (kind: 'game' | 'model', outputId?: string, runId?: string) => {
           const legacy = kind === 'game' ? 'html_game' : 'blender_model';
           return (await this.db.query<AgentRun>(`${conversationHistory} SELECT ${runFields} ${visibleHistoryRuns}
@@ -974,6 +997,11 @@ export class AgentWorker {
           return { filename: game.filename, outputId: prior?.id, html: source.slice(offset, end), nextOffset: end < source.length ? end : undefined };
         }, {
           runId: item.id,
+          updateGoal: this.config.trial ? undefined : async (stages, complete) => {
+            const goal = await updateGoalProgress(this.db, item, stages, complete);
+            output.goalProgressRevision = (output.goalProgressRevision ?? 0) + 1;
+            return goal;
+          },
           gameSource: () => gameSource,
           blender: blenderEnabled ? {
             list: project.location ? async input => {
@@ -1032,7 +1060,7 @@ export class AgentWorker {
         await refreshHostCatalog(this.db, item.projectId);
         const assetCount = await projectAssetCount(this.db, item.projectId);
         const referenceContext = (blenderEnabled ? (planMode ? '用户希望使用 Blender 实施计划。\n\n' : '本轮使用 Blender 插件，请调用 blender_model 完成建模。\n\n') : '')
-          + (activeGoal ? '当前会话目标：' + JSON.stringify(activeGoal) + '\n\n' : '当前会话没有启用的目标。\n\n')
+          + (activeGoal ? '当前会话目标：' + JSON.stringify({ objective: activeGoal.objective, stages: activeGoal.stages ?? [] }) + '\n\n' : '当前会话没有启用的目标。\n\n')
           + await stage.attachmentContext() + conversationContext;
         const promptWith = (messages: ReturnType<typeof history>) =>
           turnPrompt(item.prompt, item.references, assetCount, messages, item.markdownQuote, referenceContext, versioned);

@@ -48,7 +48,13 @@ export const maxHostSkillFiles = 180;
 export type AgentFollowupMode = 'steer' | 'queue';
 export interface AgentSteering { id: string; text: string; createdAt: string }
 export const conversationGoalLimit = 2000;
-export interface ConversationGoal { objective: string; status: 'active' | 'paused' }
+export interface GoalStage { step: string; status: 'pending' | 'in_progress' | 'completed' }
+export interface ConversationGoal {
+  id?: string;
+  objective: string;
+  status: 'active' | 'paused' | 'completed';
+  stages?: GoalStage[];
+}
 export type GoalChange = { action: 'set'; objective: string } | { action: 'pause' | 'resume' | 'clear' };
 export interface AgentModel {
   id: string;
@@ -330,7 +336,8 @@ export interface AgentApproval extends AgentApprovalIntent { id: string }
 
 export type WorkspaceAction =
   | { type: 'openAsset'; reference: Reference; tab: 'info' | 'comments' | 'versions' }
-  | { type: 'refreshAssets' };
+  | { type: 'refreshAssets' }
+  | { type: 'refreshGoal' };
 
 export interface BlenderSettings {
   enabled: boolean;
@@ -437,6 +444,7 @@ export interface AgentRun {
   approvals?: AgentApproval[];
   queuedByUser?: boolean;
   steerReady?: boolean;
+  goalProgressRevision?: number;
   steering?: AgentSteering[];
   status: JobStatus;
   prompt: string;

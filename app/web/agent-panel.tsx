@@ -17,7 +17,7 @@ import { AgentMetrics } from './agent-metrics.tsx';
 import { groupAgentOutputs, resultFilename } from './agent-output-cards.ts';
 import type { GameOutput } from './agent-output-cards.ts';
 import { AgentModelMenu, englishLabel, selectedExternalModel } from './agent-model-menu.tsx';
-import { AgentGoalDialog, goalShortcut } from './agent-goal.tsx';
+import { AgentGoalProgress, goalShortcut } from './agent-goal.tsx';
 import { AgentSelectionToken, AgentSlashMenu } from './agent-slash-menu.tsx';
 import type { SlashGroup, SlashItem } from './agent-slash-menu.tsx';
 import { notifyRun, stopBackgroundCheck, watchBackgroundRun } from './notifications.ts';
@@ -145,7 +145,7 @@ const quoteLines = (quote: MarkdownQuote) => quote.startLine === quote.endLine
 const toolNames: Readonly<Record<string, string>> = {
   find_assets: '查找素材', get_asset_version: '读取素材详情', read_attachment: '读取原文件', list_comments: '读取批注',
   run_action: '处理素材', validate_candidate: '验证候选', generate_image: '生成图像', open_asset: '读取素材预览', save_asset_edit: '保存素材修改',
-  create_html_game: '制作 HTML 游戏', read_previous_game: '读取上次游戏',
+  create_html_game: '制作 HTML 游戏', read_previous_game: '读取上次游戏', update_goal_progress: '更新目标阶段',
   browser_open: '打开网页', browser_open_game: '打开游戏试玩', browser_snapshot: '读取网页',
   browser_list_devices: '查看设备预设', browser_set_device: '切换预览设备', browser_check_layout: '检查设备布局',
   browser_click: '点击网页', browser_type: '在网页输入', browser_press: '在网页按键', browser_screenshot: '截取网页',
@@ -248,9 +248,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   const [loadedSkills, setSkillCatalog] = useState<{ key: string; items: AgentSkill[]; error?: string }>();
   const [slash, setSlash] = useState<SlashQuery>();
   const [highlighted, highlight] = useState<string>();
-  const [goalOpen, setGoalOpen] = useState(false);
+  const [goalDraft, setGoalDraft] = useState<string>();
   const [goalBusy, setGoalBusy] = useState(false);
-  const [goalError, setGoalError] = useState('');
   const goalRequest = useRef(false);
   const slashId = useId();
   const { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop } = runtime;
@@ -369,10 +368,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   const sendMode = activeId ? canSteerDraft ? preferredMode : 'queue' : undefined;
   const sendLabel = sendMode === 'steer' ? '引导当前轮次' : sendMode === 'queue' ? '加入队列' : imageTask ? '开始创作' : '发送 Agent 需求';
   const goal = conversation?.goal;
-  const goalCommand = !trial && !imageTask ? goalShortcut(draft) : undefined;
-  const planCommand = !trial && !imageTask && /^\s*[/／]plan\s*$/i.test(draft);
+  const goalEditing = goalDraft !== undefined;
+  const goalCommand = !goalEditing && !trial && !imageTask ? goalShortcut(draft) : undefined;
+  const planCommand = !goalEditing && !trial && !imageTask && /^\s*[/／]plan\s*$/i.test(draft);
   const canPlan = supportsPlanMode(runner);
-  const wantsSlash = Boolean(slash && !disabled && !imageTask && !trial && !hidden && !editing
+  const wantsSlash = Boolean(slash && !goalEditing && !disabled && !imageTask && !trial && !hidden && !editing
     && (!goalCommand || goalCommand === 'open'));
   const canLoadSkills = runner === 'codex' && Boolean(showCodexQuota && caps?.codex.skills);
   const skillStatus = runner !== 'codex' ? uiText('切换到 Codex 以查看主机技能。')
@@ -382,7 +382,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
     { kind: 'commands', label: uiText('命令'), items: [
       { id: 'plan', label: '/plan', icon: 'checklist', selected: planMode, disabled: !canPlan || Boolean(activeId),
         detail: uiText(!canPlan ? '当前 Agent 不支持计划模式。' : planMode ? '关闭计划模式' : '开启计划模式'), run: togglePlan },
-      { id: 'goal', label: '/goal', icon: 'target', disabled: goalBusy,
+      { id: 'goal', label: '/goal', icon: 'target', disabled: goalBusy || Boolean(sending || editing),
         detail: uiText('设置、暂停、恢复或清除会话目标'), run: openGoal },
       { id: 'new', label: '/new', icon: 'plus', detail: uiText('新建会话'), run: openNewConversation },
       { id: 'model', label: '/model', icon: 'chip', disabled: !caps || Boolean(activeId),
@@ -413,7 +413,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   const slashOptions = visibleGroups.flatMap(group => group.items).filter(item => !item.disabled);
   const activeOption = slashOptions.find(item => item.id === highlighted) ?? slashOptions[0];
   const slashOpen = wantsSlash && visibleGroups.length > 0;
-  const canAttach = !disabled && imageTask?.mode !== 'generate';
+  const canAttach = !disabled && !goalEditing && imageTask?.mode !== 'generate';
   const selectionDisabled = disabled || Boolean(activeId);
   const selectedCodexId = selectedExternalModel(caps?.codex, codexModel);
   const codexModels = caps?.codex.models ?? [];
@@ -571,6 +571,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
     setSlash(browse ? { start, end: cursor, query: '', skillsOnly: true } : undefined);
     highlight(undefined);
     option.run?.();
+    if (option.id === 'goal') return;
     requestAnimationFrame(() => {
       if (document.activeElement === composerInput.current) composerInput.current?.setSelectionRange(cursor, cursor);
     });
@@ -590,31 +591,48 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   }
 
   function openGoal() {
-    setGoalError('');
-    setGoalOpen(true);
+    if (disabled || goalRequest.current || submitting.current || editing || trial || imageTask) return;
+    setError('');
+    setSlash(undefined);
+    setGoalDraft(goal?.objective ?? '');
+    requestAnimationFrame(() => {
+      const input = composerInput.current;
+      input?.focus();
+      input?.setSelectionRange(input.value.length, input.value.length);
+    });
+  }
+
+  function closeGoal() {
+    if (goalRequest.current) return;
+    setGoalDraft(undefined);
+    setError('');
+    composerInput.current?.focus();
   }
 
   async function changeGoal(change: GoalChange) {
-    if (disabled || goalRequest.current || (change.action === 'set' && !change.objective)) return false;
+    if (disabled || goalRequest.current || submitting.current || (change.action === 'set' && !change.objective)) return false;
     goalRequest.current = true;
-    setGoalBusy(true); setGoalError(''); setError('');
+    setGoalBusy(true); setError('');
     try {
       if (change.action === 'set' && change.objective.length > conversationGoalLimit) throw new Error(uiText('会话目标最多 {0} 个字符。', conversationGoalLimit));
       if (!conversation && change.action !== 'set') throw new Error('当前会话还没有目标。');
       const current = conversation ?? await createConversation(selection);
       const updated = await api<Conversation>(`${endpoint}/conversations/${current.id}/goal`, json('PATCH', change));
       remember(updated);
-      setGoalOpen(false);
+      setGoalDraft(undefined);
+      requestAnimationFrame(() => composerInput.current?.focus());
       return true;
     } catch (cause) {
-      const message = describeError(cause);
-      if (goalOpen) setGoalError(message);
-      else setError(message);
+      setError(describeError(cause));
       return false;
     } finally { goalRequest.current = false; setGoalBusy(false); }
   }
 
   function submitDraft() {
+    if (goalDraft !== undefined) {
+      void changeGoal({ action: 'set', objective: goalDraft.trim() });
+      return;
+    }
     if (!disabled && (goalCommand || planCommand)) {
       setSlash(undefined);
       const clear = () => setDraft(current => current === draft ? '' : current);
@@ -634,6 +652,11 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
 
   function composerKeys(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing) return;
+    if (goalEditing && event.key === 'Escape') {
+      event.preventDefault();
+      closeGoal();
+      return;
+    }
     if (slashOpen) {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -691,6 +714,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
     stopBackgroundCheck(runId);
     const controller = new AbortController();
     let finished = false;
+    let goalProgressRevision = 0;
     let reconnect: ReturnType<typeof setTimeout> | undefined;
     let source: EventSource;
     const path = `${endpoint}/runs/${runId}`;
@@ -705,8 +729,14 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
         ...next, steering: (item.steering?.length ?? 0) > (next.steering?.length ?? 0) ? item.steering : next.steering,
       } : item));
       applyTools(next.tools);
+      const revision = next.goalProgressRevision ?? 0;
+      if (revision > goalProgressRevision) {
+        goalProgressRevision = revision;
+        workspaceAction.current({ type: 'refreshGoal' });
+      }
       if (!active(next)) {
         finished = true; source.close();
+        if (conversation?.goal) workspaceAction.current({ type: 'refreshGoal' });
         void notifyRun(next, project, chatVisible.current && !document.querySelector('dialog[open]')).catch(() => {});
       }
     }
@@ -1227,6 +1257,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   return <section id={'agent-session-' + sessionId} className="agent-session" role="tabpanel"
     aria-labelledby={'agent-tab-' + sessionId} hidden={hidden} inert={hidden}
     onPaste={event => {
+      if (goalEditing) return;
       const files = [...event.clipboardData.files];
       if (!files.length) return;
       event.preventDefault();
@@ -1356,7 +1387,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
       {jumpVisible && <button className="agent-jump-latest outline-control" onClick={jumpToLatest}><Icon name="down" />{uiText("跳到最新")}</button>}
     </div>
     {showComposer ? <div className="composer">
-      {!runs.length && !pendingMessage && !imageTask && project.role === 'owner' && <>
+      {!runs.length && !pendingMessage && !imageTask && !goalEditing && project.role === 'owner' && <>
         <div className="composer-intro"><span className="intro-symbol"><Icon name="spark" /></span><div>
           <strong>{referenceCount ? uiText("想怎么处理这些素材？") : uiText("开始对话")}</strong>
           <p>{referenceCount ? uiText("写下你的需求，或试试快捷建议。") : uiText("拖入素材，或粘贴图片和文件。")}</p>
@@ -1372,21 +1403,19 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
         </div>
       </>}
       {error && <p role="alert" className="error">{uiText(error)}</p>}
-      {(sendRuntimeBlocked || capabilitiesError) && writable && <div className="agent-execution-status">
+      {(sendRuntimeBlocked || capabilitiesError) && writable && !goalEditing && <div className="agent-execution-status">
         {capabilitiesError || selectedRuntime ? <>
           <small role="alert" className="error">{uiText(capabilitiesError || selectedRuntime?.detail || '该主机的运行时未就绪。')}</small>
           <button type="button" className="plain" onClick={runtime.retry}>{uiText("重新检测")}</button>
         </> : <small role="status">{uiText("正在检测该主机的 Agent…")}</small>}
       </div>}
-      {tooManyReferences && <p role="alert" className="error">{referenceCount > referenceLimit
+      {tooManyReferences && !goalEditing && <p role="alert" className="error">{referenceCount > referenceLimit
         ? uiText("当前每轮最多添加 {0} 个引用或附件。", referenceLimit) : uiText("当前每轮最多引用 {0} 张图片。", imageLimit)}</p>}
-      {goal && <button type="button" className="agent-goal-strip" data-paused={goal.status === 'paused' || undefined}
-        title={goal.objective} aria-haspopup="dialog" disabled={disabled || goalBusy} onClick={openGoal}>
-        <Icon name="target" /><span className="agent-goal-state">{uiText(goal.status === 'active' ? '目标进行中' : '目标已暂停')}</span>
-        <span className="truncate">{goal.objective}</span><Icon name="dots" />
-      </button>}
       <AgentMessageQueue runs={queue} disabled={disabled} canSteer={run => steerReady && !queueHasContext(run)}
         change={changeQueued} steer={steerQueued} />
+      {goal && !goalEditing && <AgentGoalProgress goal={goal}
+        running={Boolean(activeTurn && !activeTurn.imageTask && !activeTurn.planMode)} busy={goalBusy}
+        edit={disabled || sending || editing || imageTask || trial ? undefined : openGoal} change={value => void changeGoal(value)} />}
       <div className="composer-surface" ref={composerSurface}>
       {imageTask && <div className="image-task">
         <div className="row"><strong>{uiText(iconTemplate.name)}</strong><small>{iconTemplate.size} × {iconTemplate.size} · RGBA PNG</small>
@@ -1404,7 +1433,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
         {imageTask.mode === 'edit' && <small>{missingReference ? uiText("请引用一张参考图。") : outgoingCandidate
           ? uiText("将使用带临时批注的候选图") : uiText("将使用 {0}", outgoingRefs[0]?.name ?? outgoingAttachments[0]?.file.name)}</small>}
       </div>}
-      {(referenceCount > 0 || markdownQuote || quotes.length > 0) && <div className="reference-list">
+      {!goalEditing && (referenceCount > 0 || markdownQuote || quotes.length > 0) && <div className="reference-list">
         {outgoingRefs.map(ref => <div className="reference-chip" key={ref.versionId}>
         <button className="reference-name" onClick={() => onInspect(ref)} title={ref.name}>
           <span className="reference-media"><MediaThumbnail version={ref.version} /></span>
@@ -1433,9 +1462,12 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
           <button aria-label={uiText("移除 Markdown 摘录")} onClick={() => onRemoveMarkdownQuote(markdownQuote)}><Icon name="close" /></button>
         </div>}
       </div>}
-      {pluginBlocked && <p className="error" role="alert">{pluginUnavailable}</p>}
-      <div className="composer-input-wrap">
-        {(outgoingPlugin || outgoingSkill) && <div className="composer-token-list">
+      {pluginBlocked && !goalEditing && <p className="error" role="alert">{pluginUnavailable}</p>}
+      <div className="composer-input-wrap" data-goal-editing={goalEditing || undefined}>
+        {goalEditing && <div className="composer-goal-token">
+          <AgentSelectionToken label={uiText('目标')} icon="target" disabled={goalBusy} remove={closeGoal} />
+        </div>}
+        {!goalEditing && (outgoingPlugin || outgoingSkill) && <div className="composer-token-list">
           {outgoingPlugin === blender.id && <AgentSelectionToken label={blender.name} logo={blender.logo} disabled={busy} remove={() => {
             setPlugin(undefined); composerInput.current?.focus();
           }} />}
@@ -1443,19 +1475,24 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
             selectSkill(undefined); composerInput.current?.focus();
           }} />}
         </div>}
-        <textarea ref={composerInput} aria-label={uiText("Agent 需求")} placeholder={conversation?.archived ? uiText("已归档的会话") : imageTask?.mode === 'generate'
+        <textarea ref={composerInput} aria-label={uiText(goalEditing ? '目标内容' : "Agent 需求")}
+          placeholder={goalEditing ? uiText('写下目标和验收标准…') : conversation?.archived ? uiText("已归档的会话") : imageTask?.mode === 'generate'
           ? uiText("例如 黄铜提灯，青绿色灯芯，复古像素风") : outgoingPlugin || outgoingSkill || referenceCount ? uiText("描述想做的修改…")
             : trial || imageTask ? uiText("描述需求，或拖入、粘贴文件…") : uiText("描述需求，输入 / 浏览命令、技能或插件…")}
-          disabled={disabled} maxLength={8000} value={pendingMessage ? '' : draft}
-          aria-controls={slashOpen ? slashId : undefined} aria-autocomplete="list"
+          disabled={disabled} readOnly={goalEditing && goalBusy} maxLength={goalEditing ? conversationGoalLimit : 8000}
+          value={goalDraft ?? (pendingMessage ? '' : draft)}
+          aria-controls={slashOpen ? slashId : undefined} aria-autocomplete={goalEditing ? undefined : "list"}
           aria-activedescendant={slashOpen && activeOption ? slashId + '-' + activeOption.id : undefined}
-          onChange={event => { setDraft(event.currentTarget.value); updateSlash(event.currentTarget); }}
-          onSelect={event => updateSlash(event.currentTarget)} onBlur={() => setSlash(undefined)} onKeyDown={composerKeys} />
+          onChange={event => {
+            if (goalEditing) setGoalDraft(event.currentTarget.value);
+            else { setDraft(event.currentTarget.value); updateSlash(event.currentTarget); }
+          }}
+          onSelect={event => { if (!goalEditing) updateSlash(event.currentTarget); }} onBlur={() => setSlash(undefined)} onKeyDown={composerKeys} />
         {slashOpen && <AgentSlashMenu id={slashId} anchor={composerSurface} groups={visibleGroups}
           active={activeOption?.id} onHighlight={highlight} onPick={pickSlashOption} />}
       </div>
       <div className="composer-actions">
-        {imageTask?.mode !== 'generate' && <ComposerMenu label={uiText("添加素材或模板")} icon="plus" disabled={disabled} items={[
+        {imageTask?.mode !== 'generate' && <ComposerMenu label={uiText("添加素材或模板")} icon="plus" disabled={disabled || goalEditing} items={[
           { value: 'reference', label: uiText("引用选中素材"), icon: selected ? mediaIcon(selected.version.mime) : 'document',
             detail: selected?.name ?? '先在资源库选中一个素材',
             disabled: !selected || referenceCount >= referenceLimit || (referencesForEditing && !selectedImage) || (selectedImage && imageCount >= imageLimit) },
@@ -1513,9 +1550,10 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
           {activeTurn && <button type="button" className="agent-send agent-stop" aria-label={uiText(stopping === activeTurn.id ? '正在停止任务…' : '停止')}
             title={uiText(stopping === activeTurn.id ? '正在停止任务…' : '停止任务')} disabled={disabled || stopping === activeTurn.id}
             onClick={() => void stopTurn(activeTurn.id)}><Icon name="square" /></button>}
-          <button type="button" className={imageTask && !sendMode ? 'agent-send agent-create' : 'agent-send'} aria-label={uiText(sendLabel)}
-              title={uiText(sendMode ? sendLabel : '发送') + ' · Enter'}
-              disabled={disabled || goalBusy || Boolean(editing) || (!(goalCommand || planCommand) &&
+          <button type="button" className={imageTask && !sendMode ? 'agent-send agent-create' : 'agent-send'}
+              aria-label={uiText(goalEditing ? '保存目标' : sendLabel)}
+              title={uiText(goalEditing ? '保存目标' : sendMode ? sendLabel : '发送') + ' · Enter'}
+              disabled={disabled || goalBusy || Boolean(editing) || (goalEditing ? !goalDraft?.trim() : !(goalCommand || planCommand) &&
                 (!outgoingPrompt || missingReference || tooManyReferences || sendMode !== 'steer' && sendRuntimeBlocked || pluginBlocked
                 || Boolean(imageTask && imageCapability?.available === false)))} onClick={submitDraft}>
               <Icon name={imageTask && !sendMode ? 'spark' : 'up'} />{imageTask && !sendMode && uiText("开始创作")}
@@ -1528,8 +1566,6 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
       </div>
     </div> : hostStatus && <div className="agent-composer-status">{hostStatus}</div>}
     </div>
-    {!hidden && goalOpen && <AgentGoalDialog goal={goal} busy={goalBusy} error={goalError}
-      change={value => void changeGoal(value)} close={() => setGoalOpen(false)} />}
     {!hidden && imagePreview && <CandidatePreviewDialog key={imagePreview.outputId ?? imagePreview.runId}
       preview={imagePreview} close={() => setImagePreview(undefined)}
       notes={candidateNotes?.notes} annotationActions={canAnnotate ? candidateNotes : undefined}

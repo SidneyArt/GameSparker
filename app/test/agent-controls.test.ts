@@ -3,12 +3,13 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 import { AgentWorker, createConversation, editLatestRun, enqueueRun, forkConversation, listConversations, listRuns,
-  updateConversation, updateConversationGoal } from '../server/agent.ts';
+  updateConversation, updateConversationGoal, updateGoalProgress } from '../server/agent.ts';
 import type { RemoteRunProfile } from '../server/agent-host.ts';
 import { AgentSettings } from '../server/agent-settings.ts';
 import { readConfig } from '../server/config.ts';
 import { openDatabase } from '../server/database.ts';
 import { FileObjects } from '../server/files.ts';
+import type { GoalStage } from '../shared/contracts.ts';
 
 const database = process.env.GAMESPARKER_TEST_DATABASE_URL;
 test('goals belong to one conversation and Plan and skill selections survive a turn and its edit',
@@ -34,9 +35,10 @@ test('goals belong to one conversation and Plan and skill selections survive a t
       const other = await createConversation(pool, projectId, owner, 'codex');
       const goal = 'Build a sprite set with three checked sizes';
       const set = await updateConversationGoal(pool, projectId, owner, id, { action: 'set', objective: goal });
-      assert.deepEqual(set.goal, { objective: goal, status: 'active' });
+      assert(set.goal?.id);
+      assert.deepEqual(set.goal, { id: set.goal.id, objective: goal, status: 'active' });
       const paused = await updateConversationGoal(pool, projectId, owner, id, { action: 'pause' });
-      assert.deepEqual(paused.goal, { objective: goal, status: 'paused' });
+      assert.deepEqual(paused.goal, { ...set.goal, status: 'paused' });
       assert.equal((await listConversations(pool, projectId, owner)).find(item => item.id === other.id)?.goal, null);
       await assert.rejects(updateConversationGoal(pool, projectId, 'other-user', id, { action: 'resume' }), { statusCode: 404 });
       await assert.rejects(updateConversationGoal(pool, projectId, owner, other.id, { action: 'resume' }), { statusCode: 409 });
@@ -81,7 +83,30 @@ test('goals belong to one conversation and Plan and skill selections survive a t
       assert.deepEqual(turns.map(item => item.id), [edit.id, queued.id, last.id]);
       await worker.changeQueuedRun(scope, last.id);
       assert.deepEqual((await listRuns(pool, projectId, owner, id)).map(item => item.id), [edit.id, queued.id]);
+
+      const progressRun = { ...scope, conversationId: id, id: edit.id, goal: set.goal };
+      const stages: GoalStage[] = [{ step: 'Build sprites', status: 'in_progress' }, { step: 'Verify sizes', status: 'pending' }];
+      await assert.rejects(updateGoalProgress(pool, progressRun, stages, false), { statusCode: 409 });
+      await pool.query("UPDATE agent_runs SET state='running' WHERE id=$1", [edit.id]);
+      await assert.rejects(updateGoalProgress(pool, progressRun, stages, false), { statusCode: 409 });
+      await pool.query('UPDATE agent_runs SET plan_mode=false WHERE id=$1', [edit.id]);
+      await assert.rejects(updateGoalProgress(pool, progressRun, stages, true), { statusCode: 400 });
+      assert.deepEqual((await updateGoalProgress(pool, progressRun, stages, false)).stages, stages);
+
+      const inProgress = await updateConversationGoal(pool, projectId, owner, id, { action: 'set', objective: goal });
+      assert.deepEqual(inProgress.goal?.stages, stages);
+      assert.equal(inProgress.goal?.id, set.goal.id);
+      await updateConversationGoal(pool, projectId, owner, id, { action: 'pause' });
+      await assert.rejects(updateGoalProgress(pool, progressRun, stages, false), { statusCode: 409 });
+      await updateConversationGoal(pool, projectId, owner, id, { action: 'resume' });
+      const verified: GoalStage[] = stages.map(stage => ({ ...stage, status: 'completed' }));
+      assert.equal((await updateGoalProgress(pool, progressRun, verified, true)).status, 'completed');
+      assert.equal((await listConversations(pool, projectId, owner)).find(item => item.id === id)?.goal?.status, 'completed');
+
       assert.equal((await updateConversationGoal(pool, projectId, owner, id, { action: 'clear' })).goal, null);
+      const reset = await updateConversationGoal(pool, projectId, owner, id, { action: 'set', objective: goal });
+      assert.notEqual(reset.goal?.id, set.goal.id);
+      await assert.rejects(updateGoalProgress(pool, progressRun, stages, false), { statusCode: 409 });
       await updateConversation(pool, projectId, owner, id, { archived: true });
       await assert.rejects(updateConversationGoal(pool, projectId, owner, id, { action: 'set', objective: goal }), { statusCode: 409 });
     } finally {

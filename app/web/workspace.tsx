@@ -1352,7 +1352,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           }).catch(cause => setError(describeError(cause)));
         }} folder={folder ?? ''} gallery={gallery} readGallery={readGallery} suggestion={session.suggestion}
         syncAssets={localLibrary?.gallery}
-        onWorkspaceAction={action => { if (action.type === 'refreshAssets') void refresh().catch(cause => setError(describeError(cause))); }}
+        onWorkspaceAction={action => {
+          if (action.type === 'refreshAssets') void refresh().catch(cause => setError(describeError(cause)));
+          if (action.type === 'refreshGoal') void agent.refresh();
+        }}
         onDropReferences={(incoming, limits) => void attachReferences(incoming, limits, session.id)} />)}
     </aside>
     <section className="pane-content pane-version" data-side={sideOf(panes, 'versions')} aria-label={uiText("版本管理")} hidden={!versionsVisible}>
