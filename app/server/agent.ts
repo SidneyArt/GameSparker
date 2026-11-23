@@ -256,7 +256,7 @@ function validateRunSkill(config: Config, login: string, runner: Runner, imageTa
 }
 
 const planTools = new Set(['find_assets', 'open_asset', 'get_asset_version', 'read_attachment', 'read_previous_game',
-  'list_project_tags', 'list_asset_versions', 'list_model_files', 'browser_snapshot', 'browser_screenshot']);
+  'list_project_tags', 'list_asset_versions', 'list_model_files', 'browser_snapshot', 'browser_screenshot', 'browser_list_devices']);
 const planInstructions = '你在 GameSparker 的计划模式。先检查已有资料与相关文件，再用 Markdown 给出实施步骤和验证方式。'
   + '工具仅用于读取。不要编辑文件、生成资源、启动工作流或改变外部状态。缺少关键信息时在回复中直接提问，等用户继续。';
 

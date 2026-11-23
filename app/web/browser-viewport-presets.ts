@@ -1,4 +1,4 @@
-import type { BrowserDisplayCutout, BrowserFoldCrease, BrowserSize } from '../shared/browser-control.ts';
+import type { BrowserDeviceSelection, BrowserDisplayCutout, BrowserFoldCrease, BrowserOrientation, BrowserSize } from '../shared/browser-control.ts';
 import { deviceHardware, displayCutoutGeometry, type FrameFeature } from './browser-device-hardware.ts';
 
 interface DeviceFrameProfile {
@@ -79,6 +79,18 @@ function swapViewportSize({ width, height }: BrowserSize): BrowserSize {
 export function rotatedViewport(viewport: BrowserViewport): BrowserViewport {
   const { size, screen } = viewport;
   return { ...viewport, size: swapViewportSize(size), screen: screen && swapViewportSize(screen), rotated: !viewport.rotated };
+}
+
+export function deviceOrientation({ size }: BrowserViewport): BrowserOrientation {
+  return size.width > size.height ? 'landscape' : 'portrait';
+}
+
+export function resolvePreviewDevice({ name, orientation }: BrowserDeviceSelection) {
+  if (name === null) return;
+  const key = name.trim().normalize('NFKC').toLowerCase();
+  const preset = deviceGroups.flatMap(group => group.devices).find(device => device.name.normalize('NFKC').toLowerCase() === key);
+  if (!preset) throw new Error('找不到这个设备预设，请先读取设备列表。');
+  return orientation && deviceOrientation(preset) !== orientation ? rotatedViewport(preset) : preset;
 }
 
 function scaled(name: string, screenWidth: number, screenHeight: number, scale: number): BrowserViewport {

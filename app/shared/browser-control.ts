@@ -20,13 +20,27 @@ export interface BrowserSurface {
 }
 
 export type BrowserClickTarget = { ref: string } | { x: number; y: number };
-export type BrowserCommand =
+type PageInteraction =
   | { action: 'open'; target: BrowserTarget }
   | { action: 'snapshot' }
   | { action: 'click'; target: BrowserClickTarget }
   | { action: 'type'; text: string; ref?: string }
   | { action: 'press'; key: string; holdMs?: number }
   | { action: 'screenshot' };
+
+export type BrowserOrientation = 'portrait' | 'landscape';
+export interface BrowserDeviceSelection {
+  name: string | null;
+  orientation?: BrowserOrientation;
+}
+export type BrowserCommand = PageInteraction
+  | { action: 'listDevices' }
+  | { action: 'setDevice'; selection: BrowserDeviceSelection }
+  | { action: 'checkLayout'; selection?: BrowserDeviceSelection };
+
+export type BrowserPageCommand = PageInteraction
+  | { action: 'viewport'; expected: BrowserSize | null }
+  | { action: 'checkLayout'; expected: BrowserSize | null; cutout?: BrowserDisplayCutout };
 
 export interface BrowserToolImage { mimeType: 'image/jpeg'; data: string }
 export type BrowserAnswer = { value: Record<string, unknown>; image?: BrowserToolImage } | { error: string };

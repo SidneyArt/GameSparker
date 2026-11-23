@@ -265,6 +265,8 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
   if (browser) {
     const ref = Type.String({ pattern: '^e[1-9][0-9]{0,2}$' });
     const coordinate = Type.Integer({ minimum: 0, maximum: 8192 });
+    const device = Type.Union([Type.String({ minLength: 1, maxLength: 120 }), Type.Null()]);
+    const orientation = Type.Optional(Type.Union([Type.Literal('portrait'), Type.Literal('landscape')]));
     tools.push(
       tool('browser_open', '打开网页', 'Open an HTTP(S) URL in the visible shared Agent browser tab for this conversation. Calls that interact with a page must run in order.',
         Type.Object({ url: Type.String({ minLength: 1, maxLength: 8192 }) }, object), ({ url }) => {
@@ -275,6 +277,18 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
       tool('browser_open_game', '打开游戏试玩', 'Open an HTML candidate in the visible shared Agent tab. Pass outputId to select a specific game or omit it for the latest. Opening resets game state.',
         Type.Object({ outputId: Type.Optional(id) }, object), async ({ outputId }) =>
           browser.run({ action: 'open', target: { kind: 'document', document: await browser.game(outputId) } })),
+      tool('browser_list_devices', '查看设备预设', 'List the shared preview’s phone, tablet and desktop presets, their viewport sizes in CSS pixels, and any simulated screen cutouts. Use the exact device names in the browser tools.',
+        Type.Object({}, object), () => browser.run({ action: 'listDevices' })),
+      tool('browser_set_device', '切换预览设备', 'Set the open shared preview to a named device, optionally in portrait or landscape. Use device:null for the adaptive viewport. Returns the applied viewport without reloading the page.',
+        Type.Object({ device, orientation }, object), input => {
+          if (input.orientation && !input.device) throw new AppError(400, '切换横竖屏时请指定设备名称。');
+          return browser.run({ action: 'setDevice', selection: { name: input.device, orientation: input.orientation } });
+        }),
+      tool('browser_check_layout', '检查设备布局', 'Inspect the current page for overlapping controls, occlusion, overflow and simulated cutout intersections. An optional named device and orientation are applied before measuring, without reloading. Omit them to inspect the current viewport, or use device:null for adaptive. Returns DOM findings and a screenshot for visual verification. For Canvas and embedded content, inspect the screenshot. Run one check per requested device.',
+        Type.Object({ device: Type.Optional(device), orientation }, object), input => {
+          if (input.orientation && !input.device) throw new AppError(400, '切换横竖屏时请指定设备名称。');
+          return browser.run({ action: 'checkLayout', selection: input.device === undefined ? undefined : { name: input.device, orientation: input.orientation } });
+        }),
       tool('browser_snapshot', '读取网页', 'Read visible text and interactive elements of the shared tab. Element refs are valid until the next snapshot or navigation. Also returns viewport size and canvas bounds.',
         Type.Object({}, object), () => browser.run({ action: 'snapshot' })),
       tool('browser_click', '点击网页', 'Click an element ref from browser_snapshot or an (x,y) point in viewport CSS pixels, with the origin at the top left. Coordinates also work inside Canvas games.',

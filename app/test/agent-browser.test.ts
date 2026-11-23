@@ -1,7 +1,36 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import type pg from 'pg';
 import { AgentBrowsers } from '../server/agent-browser.ts';
+import { AgentStage } from '../server/agent-stage.ts';
+import { workspaceTools } from '../server/agent-tools.ts';
+import { FileObjects } from '../server/files.ts';
+import type { BrowserCommand } from '../shared/browser-control.ts';
+
+test('device and layout tools use the shared preview channel and validate orientation', async () => {
+  const commands: BrowserCommand[] = [];
+  const pool = { query: async () => ({ rows: [{ role: 'owner' }] }) } as unknown as pg.Pool;
+  const tools = workspaceTools(pool, new FileObjects('.'), randomUUID(), 'owner', new AgentStage('.', []),
+    new AbortController().signal, false, false, async () => undefined, { browser: {
+      async run(command) { commands.push(command); return { value: {} }; },
+      async game() { return { filename: 'game.html', previewUrl: '/fixture' }; },
+    } });
+  const call = (name: string, input: object) => tools.find(tool => tool.name === name)!.execute(input);
+  await call('browser_list_devices', {});
+  await call('browser_set_device', { device: 'iPhone 17e', orientation: 'landscape' });
+  await call('browser_check_layout', {});
+  await call('browser_check_layout', { device: 'iPad Mini' });
+  await call('browser_set_device', { device: null });
+  await assert.rejects(call('browser_check_layout', { orientation: 'portrait' }), /设备名称/);
+  await assert.rejects(call('browser_set_device', { device: 'iPad Mini', orientation: 'sideways' }));
+  await assert.rejects(call('browser_check_layout', { device: 'iPad Mini', width: 4096 }));
+  assert.deepEqual(JSON.parse(JSON.stringify(commands)), [
+    { action: 'listDevices' }, { action: 'setDevice', selection: { name: 'iPhone 17e', orientation: 'landscape' } },
+    { action: 'checkLayout' }, { action: 'checkLayout', selection: { name: 'iPad Mini' } },
+    { action: 'setDevice', selection: { name: null } },
+  ]);
+});
 
 test('browser commands are delivered in order to the originating desktop only', async () => {
   const browsers = new AgentBrowsers();

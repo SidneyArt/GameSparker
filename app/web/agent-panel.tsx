@@ -145,6 +145,7 @@ const toolNames: Readonly<Record<string, string>> = {
   run_action: '处理素材', validate_candidate: '验证候选', generate_image: '生成图像', open_asset: '读取素材预览', save_asset_edit: '保存素材修改',
   create_html_game: '制作 HTML 游戏', read_previous_game: '读取上次游戏',
   browser_open: '打开网页', browser_open_game: '打开游戏试玩', browser_snapshot: '读取网页',
+  browser_list_devices: '查看设备预设', browser_set_device: '切换预览设备', browser_check_layout: '检查设备布局',
   browser_click: '点击网页', browser_type: '在网页输入', browser_press: '在网页按键', browser_screenshot: '截取网页',
 };
 function RunActivity({ run }: { run: AgentRun }) {
