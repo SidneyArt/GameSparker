@@ -733,7 +733,10 @@ app.patch(conversations + '/:conversationId/goal', async request => {
     z.object({ action: z.literal('set'), objective: text(conversationGoalLimit).refine(value => !value.includes('\u0000')) }),
     z.object({ action: z.enum(['pause', 'resume', 'clear']) }),
   ]).parse(request.body);
-  return updateConversationGoal(db, id, request.login, idParam(request, 'conversationId'), change);
+  const conversationId = idParam(request, 'conversationId');
+  const updated = await updateConversationGoal(db, id, request.login, conversationId, change);
+  if (change.action !== 'resume') await agents.stopInactiveGoalRuns({ projectId: id, login: request.login }, conversationId).catch(report);
+  return updated;
 });
 app.get(conversations + '/:conversationId/runs', async request => listRuns(db, (await project(request)).id, request.login, idParam(request, 'conversationId')));
 app.post(conversations + '/:conversationId/fork', async (request, reply) => {
@@ -769,7 +772,7 @@ app.post(conversations + '/:conversationId/runs', { bodyLimit: agentRunBodyLimit
     annotations: z.array(z.object({ text: text(1000), region: regionSchema })).min(1).max(12) });
   const input = z.object({
     id: identifier, prompt: text(8000), references: referencesSchema, imageTask: imageTaskSchema.optional(),
-    plugin: z.enum(builtinPluginIds).optional(), skillId: agentSkillId.optional(), queue: z.boolean().optional(),
+    plugin: z.enum(builtinPluginIds).optional(), skillId: agentSkillId.optional(), queue: z.boolean().optional(), goalId: identifier.optional(),
     candidateReference: candidateReference.optional(), markdownSelection: markdownSelection.optional(), attachments: agentAttachmentsSchema.optional(),
     conversationQuotes: conversationQuotes.optional(), browserKey: identifier.optional(), desktopKey: identifier.optional(),
   }).parse(request.body);
@@ -777,7 +780,8 @@ app.post(conversations + '/:conversationId/runs', { bodyLimit: agentRunBodyLimit
   if (input.imageTask) input.browserKey = undefined;
   return reply.code(202).send(await submitAgentRun(request, selected, input, remote =>
     enqueueRun(db, selected.id, request.login, conversationId, input.id, input.prompt, input.references, input.imageTask,
-      config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes, remote, input.plugin, input.skillId, input.queue)));
+      config, agentSettings, input.candidateReference, input.markdownSelection, input.attachments, input.conversationQuotes,
+      remote, input.plugin, input.skillId, input.queue, input.goalId?.toLowerCase())));
 });
 app.post(conversations + '/:conversationId/runs/:runId/edit', async (request, reply) => {
   const selected = await project(request, 'owner');

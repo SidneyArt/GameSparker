@@ -41,7 +41,7 @@ const turnRequest = z.object({
     data: z.string().max(encodedImageLimit).regex(/^[a-z0-9+/]+={0,2}$/i).refine(value => value.length % 4 === 0) })).max(maxAgentReferences),
   tools: z.array(toolDescriptor).max(40), instructions: text, text, resumeText: text,
   userText: text.optional(), context: text.optional(), resumeContext: text.optional(),
-  streamImages: z.boolean().optional(), reportActivity: z.boolean().optional(),
+  streamImages: z.boolean().optional(), reportActivity: z.boolean().optional(), reportWork: z.boolean().optional(),
   requestedModel: z.string().max(240).nullish(), builtinModel: z.string().min(1).max(160).nullish(), preferences: preferences.nullish(), threadId: codexId.nullish(),
   builtinLevel: z.enum(reasoningLevels).nullish(),
   acpSessionId: z.string().min(1).max(512).nullish(),
@@ -153,6 +153,7 @@ async function serve() {
       const tools: Tools = params.tools.map(({ schema, label, ...descriptor }) => ({ ...descriptor, label: label ?? descriptor.name,
         schema: schema as Tools[number]['schema'], execute: value => call(id, signal, 'tool', descriptor.name, value) }));
       let remaining = 60_000, toolEvents = 0;
+      let workRemaining = 40_000;
       let lastActivity = -Infinity;
       const sink: TurnSink = {
         activity() {
@@ -167,6 +168,17 @@ async function serve() {
           remaining -= text.length;
           if (text) send({ requestId: id, event: 'text', value: text });
         },
+        commentary: params.reportWork ? value => {
+          sink.activity?.();
+          if (!workRemaining || signal.aborted) return;
+          const text = value.slice(0, workRemaining);
+          workRemaining -= text.length;
+          if (text) send({ requestId: id, event: 'commentary', value: text });
+        } : undefined,
+        thinking: params.reportWork ? () => {
+          sink.activity?.();
+          if (!signal.aborted) send({ requestId: id, event: 'thinking', value: true });
+        } : undefined,
         tool(value) {
           sink.activity?.();
           if (toolEvents++ < 120 && !signal.aborted) send({ requestId: id, event: 'tool', value });

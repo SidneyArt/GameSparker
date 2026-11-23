@@ -323,8 +323,13 @@ export interface ToolEvent {
   name: string;
   phase: 'started' | 'finished';
   detail?: string;
+  failed?: boolean;
   action?: WorkspaceAction;
 }
+
+export type AgentWorkEntry = { afterTools: number } & (
+  { kind: 'commentary'; text: string } | { kind: 'thinking' }
+);
 
 export interface AgentApprovalIntent {
   title: string;
@@ -444,6 +449,7 @@ export interface AgentRun {
   approvals?: AgentApproval[];
   queuedByUser?: boolean;
   steerReady?: boolean;
+  goalId?: string | null;
   goalProgressRevision?: number;
   steering?: AgentSteering[];
   status: JobStatus;
@@ -457,6 +463,7 @@ export interface AgentRun {
   model: string | null;
   answer: string;
   tools: ToolEvent[];
+  work?: AgentWorkEntry[];
   candidate: Candidate | null;
   htmlGame?: HtmlGame | null;
   blenderModel?: BlenderModel | null;

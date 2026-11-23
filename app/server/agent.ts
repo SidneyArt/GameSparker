@@ -14,7 +14,7 @@ import type pg from 'pg';
 import { isAcpRunner, isBuiltinRunner, maxAgentReferenceBytes, maxAgentReferences, outputQuery, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes, supportsPlanMode } from '../shared/contracts.ts';
 import type { AcpRunner, AgentPermissionMode, ConversationGoal, GoalChange, GoalStage, ReasoningLevel } from '../shared/contracts.ts';
 import { modelLevels } from '../shared/builtin-models.ts';
-import type { AgentRun, AgentTurnMetrics, Candidate, CandidateReference, CodexPreferences, Conversation, ConversationQuote, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
+import type { AgentRun, AgentTurnMetrics, AgentWorkEntry, Candidate, CandidateReference, CodexPreferences, Conversation, ConversationQuote, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
 import { prepareAttachments, readRunAttachment } from './agent-attachments.ts';
 import type { AttachmentInput } from './agent-attachments.ts';
@@ -54,10 +54,10 @@ const conversationFields = `id,title,runner,builtin_model AS "builtinModel",buil
   codex_model AS "codexModel",codex_preferences AS "codexPreferences",acp_model AS "acpModel",acp_effort AS "acpEffort",
   permission_mode AS "permissionMode",plan_mode AS "planMode",goal,draft,archived,updated_at AS "updatedAt"`;
 const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state AS status,r.prompt,r.requested_plugin AS plugin,
-  r.queued_by_user AS "queuedByUser",r.steering,
+  r.queued_by_user AS "queuedByUser",r.steering,r.goal_id AS "goalId",
   r.plan_mode AS "planMode",r.requested_skill AS "skillId",r.references_snapshot AS references,r.markdown_quote AS "markdownQuote",
   r.conversation_quotes AS "conversationQuotes",r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,r.builtin_model AS "builtinModel",r.builtin_level AS "builtinLevel",
-  r.permission_mode AS "permissionMode",r.answer,r.tools,r.candidate,r.html_game AS "htmlGame",r.blender_model AS "blenderModel",
+  r.permission_mode AS "permissionMode",r.answer,r.tools,r.work,r.candidate,r.html_game AS "htmlGame",r.blender_model AS "blenderModel",
   r.error,r.metrics,r.created_at AS "createdAt",r.updated_at AS "updatedAt",${outputFields}`;
 
 function checkRunnerPermission(runner: Runner, mode: AgentPermissionMode) {
@@ -159,12 +159,13 @@ export async function updateConversationGoal(pool: pg.Pool, projectId: string, l
     if (current.archived) throw new AppError(409, '请先恢复会话。');
     let goal: ConversationGoal | null;
     if (change.action === 'set') {
-      goal = current.goal?.objective === change.objective ? current.goal : { id: randomUUID(), objective: change.objective, status: 'active' };
+      goal = current.goal?.objective === change.objective ? { ...current.goal, id: current.goal.id ?? randomUUID() }
+        : { id: randomUUID(), objective: change.objective, status: 'active' };
     } else if (change.action === 'clear') goal = null;
     else {
       if (!current.goal) throw new AppError(409, '当前会话还没有目标。');
       if (current.goal.status === 'completed') throw new AppError(409, '此目标已完成，请设置新目标。');
-      goal = { ...current.goal, status: change.action === 'pause' ? 'paused' : 'active' };
+      goal = { ...current.goal, id: current.goal.id ?? randomUUID(), status: change.action === 'pause' ? 'paused' : 'active' };
     }
     return (await db.query<Conversation>(`UPDATE conversations SET goal=$2,updated_at=clock_timestamp() WHERE id=$1 RETURNING ${conversationFields}`,
       [id, goal])).rows[0];
@@ -286,7 +287,7 @@ const planInstructions = '你在 GameSparker 的计划模式。先检查已有�
 export async function enqueueRun(pool: pg.Pool, projectId: string, login: string, conversationId: string, id: string,
   prompt: string, references: Reference[], imageTask: ImageTask | undefined, config: Config, settings: AgentSettings,
   candidateReference?: CandidateReference, markdownSelection?: MarkdownSelection, attachmentInput: AttachmentInput = [],
-  conversationQuotes: ConversationQuote[] = [], remote?: RemoteRunProfile, plugin?: BuiltinPluginId, skillId?: string, queue = false) {
+  conversationQuotes: ConversationQuote[] = [], remote?: RemoteRunProfile, plugin?: BuiltinPluginId, skillId?: string, queue = false, goalId?: string) {
   const referenceCount = references.length + attachmentInput.length + Number(Boolean(candidateReference));
   if (referenceCount > maxAgentReferences) throw new AppError(400, '每轮最多添加六个引用或附件。');
   const attachments = await prepareAttachments(attachmentInput, projectId, id, login);
@@ -296,9 +297,9 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       [conversationId, login, projectId])).rows[0];
     if (!conversation) throw new AppError(404, '找不到该会话。');
     if (conversation.archived) throw new AppError(409, '请先恢复会话。');
-    const replay = (await db.query<{ conversation_id: string; supersedes_run_id: string | null; prompt: string; references_snapshot: ReferenceSnapshot[]; image_task: ImageTask | null;
+    const replay = (await db.query<{ conversation_id: string; supersedes_run_id: string | null; goal_id: string | null; prompt: string; references_snapshot: ReferenceSnapshot[]; image_task: ImageTask | null;
       markdown_quote: MarkdownQuote | null; conversation_quotes: ConversationQuote[]; requested_plugin: BuiltinPluginId | null; requested_skill: string | null }>(
-      'SELECT conversation_id,supersedes_run_id,prompt,references_snapshot,image_task,markdown_quote,conversation_quotes,requested_plugin,requested_skill FROM agent_runs WHERE id=$1', [id])).rows[0];
+      'SELECT conversation_id,supersedes_run_id,goal_id,prompt,references_snapshot,image_task,markdown_quote,conversation_quotes,requested_plugin,requested_skill FROM agent_runs WHERE id=$1', [id])).rows[0];
     if (replay) {
       const previous = replay.references_snapshot.filter(ref => !ref.candidateRunId && !ref.external).map(({ assetId, versionId }) => ({ assetId, versionId }));
       const attachmentKey = ({ versionId, version, annotation }: ReferenceSnapshot) => [versionId, version.filename, version.sha256, annotation];
@@ -312,7 +313,8 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
         && replay.image_task?.backend === imageTask?.backend;
       const { filename: _filename, ordinal: _ordinal, ...previousSelection } = replay.markdown_quote ?? {};
       const sameQuote = isDeepStrictEqual(replay.markdown_quote ? previousSelection : undefined, markdownSelection);
-      if (replay.supersedes_run_id || replay.conversation_id !== conversationId || replay.prompt !== prompt || replay.requested_plugin !== (plugin ?? null) || !isDeepStrictEqual(previous, references)
+      if (replay.supersedes_run_id || replay.conversation_id !== conversationId || replay.goal_id !== (goalId ?? null)
+        || replay.prompt !== prompt || replay.requested_plugin !== (plugin ?? null) || !isDeepStrictEqual(previous, references)
         || replay.requested_skill !== (skillId ?? null) || !sameTask || !sameCandidate || !sameQuote || !sameAttachments || !isDeepStrictEqual(replay.conversation_quotes, conversationQuotes)) {
         throw new AppError(409, '任务编号已使用。');
       }
@@ -321,6 +323,15 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
     if (plugin) await validateRunPlugin(plugin, await requireProject(db, projectId, login, 'owner'), config, settings, remote, imageTask);
     const { runner } = conversation;
     const planMode = conversation.planMode === true;
+    if (goalId) {
+      if (config.trial || imageTask || conversation.goal?.id !== goalId || conversation.goal.status !== 'active' || conversation.goal.objective !== prompt) {
+        throw new AppError(409, '目标状态已变更，请重新打开会话后重试。');
+      }
+      if (planMode) throw new AppError(409, '请关闭计划模式后启动目标。');
+      const pendingGoal = await db.query("SELECT 1 FROM agent_runs WHERE conversation_id=$1 AND goal_id=$2 AND state IN ('queued','running') LIMIT 1",
+        [conversationId, goalId]);
+      if (pendingGoal.rowCount) throw new AppError(409, '此目标已在执行或排队。');
+    }
     if (planMode && imageTask) throw new AppError(409, '请关闭计划模式后使用图像模板。');
     if (skillId) validateRunSkill(config, login, runner, imageTask, remote);
     const permissionMode = imageTask || planMode ? 'default' : executionPermission(config, login, runner, conversation.permissionMode, remote) ?? 'default';
@@ -379,17 +390,17 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       }
     }
     await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes,
-      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,builtin_model,builtin_level,requested_acp_effort,permission_mode,desktop_agent,requested_plugin,plan_mode,requested_skill,queued_by_user,created_at)
-      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,clock_timestamp())`,
+      requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,builtin_model,builtin_level,requested_acp_effort,permission_mode,desktop_agent,requested_plugin,plan_mode,requested_skill,queued_by_user,goal_id,created_at)
+      VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,clock_timestamp())`,
     [id, conversationId, conversation.runner, prompt, JSON.stringify(snapshot), imageTask, stageBytes, isAcpRunner(runner) ? conversation.acpModel : conversation.codexModel,
       conversation.codexPreferences, remote ? remoteAgentRevision(remote, runner, selected) : model ? connectionRevision(model) : null,
       markdownQuote, JSON.stringify(conversationQuotes), selected, level, isAcpRunner(runner) ? conversation.acpEffort : null,
-      permissionMode, Boolean(remote?.transport), plugin, planMode, skillId, Boolean(pending && queue)]);
+      permissionMode, Boolean(remote?.transport), plugin, planMode, skillId, Boolean(pending && queue), goalId]);
     for (const { ref, bytes } of attachments) {
       await db.query('INSERT INTO agent_run_attachments (run_id,id,content) VALUES ($1,$2,$3)', [id, ref.versionId, bytes]);
     }
-    await db.query("UPDATE conversations SET draft='',title=(CASE WHEN title='新会话' THEN $2 ELSE title END),updated_at=now() WHERE id=$1",
-      [conversationId, [...prompt].slice(0, 24).join('')]);
+    await db.query("UPDATE conversations SET draft=CASE WHEN $3 THEN draft ELSE '' END,title=(CASE WHEN title='新会话' THEN $2 ELSE title END),updated_at=clock_timestamp() WHERE id=$1",
+      [conversationId, [...prompt].slice(0, 24).join(''), Boolean(goalId)]);
     return getRun(db, projectId, login, id);
   });
 }
@@ -418,6 +429,7 @@ export async function editLatestRun(pool: pg.Pool, projectId: string, login: str
       SELECT ${runFields},r.requested_model AS "requestedModel",r.requested_codex_preferences AS "requestedPreferences",r.requested_acp_effort AS "requestedAcpEffort"
       FROM agent_runs r WHERE r.conversation_id=$1 ORDER BY r.created_at DESC,r.id DESC LIMIT 1`, [conversationId])).rows[0];
     if (source?.id !== sourceId) throw new AppError(409, '只能编辑当前会话中最近一条发送的消息。');
+    if (source.goalId) throw new AppError(409, '请在会话目标中编辑目标。');
     if (source.status === 'queued' || source.status === 'running') throw new AppError(409, '请等当前任务完成，或停止后再编辑。');
     const plugin = pluginOverride === undefined ? source.plugin : pluginOverride;
     if (plugin) await validateRunPlugin(plugin, await requireProject(db, projectId, login, 'owner'), config, settings, remote, source.imageTask);
@@ -473,7 +485,7 @@ interface RemoteTurn {
   image?: { bytes: string; providerRef?: string };
 }
 
-type RunOutput = Pick<AgentRun, 'answer' | 'tools' | 'goalProgressRevision'>;
+type RunOutput = Pick<AgentRun, 'answer' | 'tools' | 'goalProgressRevision'> & { work: AgentWorkEntry[] };
 type ActiveRun = {
   controller: AbortController;
   output: RunOutput;
@@ -530,11 +542,12 @@ export class AgentWorker {
   canSteer(id: string) { return Boolean(this.active.get(id)?.steer); }
   async changeQueuedRun(scope: RunScope, id: string, prompt?: string) {
     const result = await transaction(this.db, async db => {
-      await requireQueuedRun(db, scope, id);
+      const run = await requireQueuedRun(db, scope, id);
       if (prompt === undefined) {
         await db.query('DELETE FROM agent_runs WHERE id=$1', [id]);
         return;
       }
+      if (run.goalId) throw new AppError(409, '请在会话目标中编辑目标。');
       await db.query('UPDATE agent_runs SET prompt=$2,updated_at=now() WHERE id=$1', [id, prompt]);
       return getRun(db, scope.projectId, scope.login, id);
     });
@@ -564,7 +577,7 @@ export class AgentWorker {
         if (source === runId) throw new AppError(409, '这条消息已离开队列。');
         const queued = await requireQueuedRun(db, scope, input.queuedRunId);
         if (queued.conversationId !== run.conversationId) throw new AppError(404, '找不到当前会话中的排队消息。');
-        if (queued.imageTask || queued.plugin || queued.skillId || queued.references.length || queued.markdownQuote || queued.conversationQuotes?.length) {
+        if (queued.goalId || queued.imageTask || queued.plugin || queued.skillId || queued.references.length || queued.markdownQuote || queued.conversationQuotes?.length) {
           throw new AppError(409, '带附件、引用、模板或技能的消息须排队发送。');
         }
         prompt = queued.prompt;
@@ -629,6 +642,14 @@ export class AgentWorker {
       running.controller.abort();
       await running.settled.promise;
     }
+  }
+
+  async stopInactiveGoalRuns(scope: RunScope, conversationId: string) {
+    const { rows } = await this.db.query<{ id: string }>(`SELECT r.id FROM agent_runs r JOIN conversations c ON c.id=r.conversation_id
+      WHERE c.id=$1 AND c.project_id=$2 AND c.login=$3 AND r.goal_id IS NOT NULL AND r.state IN ('queued','running')
+        AND (c.goal->>'id' IS DISTINCT FROM r.goal_id::text OR c.goal->>'status' IS DISTINCT FROM 'active')`,
+    [conversationId, scope.projectId, scope.login]);
+    await Promise.all(rows.map(({ id }) => this.cancel(id)));
   }
 
   private async measureStage(id: string) {
@@ -857,7 +878,7 @@ export class AgentWorker {
         c.codex_thread AS "codexThread",c.codex_host AS "codexHost",c.codex_tools_revision AS "codexToolsRevision",c.fork_run_id AS "forkRunId",c.goal`)).rows[0];
     if (!item) return;
     const controller = new AbortController();
-    const output: RunOutput = { answer: '', tools: [] };
+    const output: RunOutput = { answer: '', tools: [], work: [] };
     const workspaceCanGenerate = this.config.codexImage || Boolean(this.config.imageLocalUrl);
     const interactive = !this.config.trial && !item.imageTask;
     const duration = interactive ? interactiveTurnTimeout : item.imageTask || workspaceCanGenerate ? imageTaskTimeout : shortAgentRunTimeout;
@@ -885,6 +906,7 @@ export class AgentWorker {
     let gameSource: Reference | undefined;
     let revision: string | undefined;
     let checkpoint: RunCheckpoint | undefined, metrics: AgentTurnMetrics | undefined;
+    let workLength = 0;
     let progressTimer: ReturnType<typeof setTimeout> | undefined;
     const publish = () => {
       progressTimer = undefined;
@@ -894,14 +916,17 @@ export class AgentWorker {
       progressTimer ??= setTimeout(publish, 40);
       if (!force && Date.now() < nextUpdateAt) return;
       nextUpdateAt = Date.now() + 220;
-      const text = output.answer, events = JSON.stringify(output.tools);
+      const text = output.answer, events = JSON.stringify(output.tools), work = JSON.stringify(output.work);
       pending = pending.then(async () => {
-        await this.db.query("UPDATE agent_runs SET answer=$2, tools=$3,updated_at=now() WHERE id=$1 AND state='running'", [item.id, text, events]);
+        await this.db.query("UPDATE agent_runs SET answer=$2,tools=$3,work=$4,updated_at=now() WHERE id=$1 AND state='running'", [item.id, text, events, work]);
       }).catch(this.onError);
     };
     try {
       if (this.stopping || (await getRun(this.db, item.projectId, item.login, item.id)).status !== 'running') controller.abort();
       signal.throwIfAborted();
+      if (item.goalId && (item.goal?.id !== item.goalId || item.goal.status !== 'active')) {
+        throw new AppError(499, '目标已暂停、变更或结束。');
+      }
       const project = await requireProject(this.db, item.projectId, item.login, 'owner');
       const versioned = projectUsesVersions(project);
       if (item.desktopAgent !== projectRunsOnDesktop(project)) throw desktopAgentUnavailable();
@@ -928,6 +953,26 @@ export class AgentWorker {
           activity();
           if (output.answer.length >= 60_000) return;
           output.answer += delta.slice(0, 60_000 - output.answer.length);
+          flush();
+        },
+        commentary(delta: string) {
+          activity();
+          const text = delta.replaceAll('\u0000', '').slice(0, 40_000 - workLength);
+          if (!text) return;
+          const afterTools = output.tools.length;
+          const last = output.work.at(-1);
+          if (last?.kind === 'commentary' && last.afterTools === afterTools) last.text += text;
+          else if (output.work.length < 120) output.work.push({ kind: 'commentary', text, afterTools });
+          else return;
+          workLength += text.length;
+          flush();
+        },
+        thinking() {
+          activity();
+          const afterTools = output.tools.length;
+          const last = output.work.at(-1);
+          if (output.work.length >= 120 || last?.kind === 'thinking' && last.afterTools === afterTools) return;
+          output.work.push({ kind: 'thinking', afterTools });
           flush();
         },
         tool(event: ToolEvent) {
@@ -976,7 +1021,8 @@ export class AgentWorker {
           workspaceInstructions(canGenerate, nativeImage, true, versioned, Boolean(browser), Boolean(permissionMode))
             + (blenderEnabled ? '\n用户本轮明确选择了 Blender 插件。使用 blender_model 在当前工程主机上运行 Blender 并完成本轮建模任务。用 list_model_files 查找工程里的原始模型和依赖，继续修改会话候选时使用 previous 或 previousRunId。完成后提供 GLB 预览和可编辑的 Blender 工程供用户保存。' : ''))
           + '\n会话目标以本轮提供的状态为准。目标启用时，在当前用户请求范围内推进目标，并按可核实的结果汇报。'
-          + (activeGoal && !planMode ? '\n使用 update_goal_progress 拆分并报告目标的实际阶段。开始工作前列出覆盖完整目标的阶段，复用已有进度，'
+          + (activeGoal && !planMode ? '\n开始工作前先调用 ' + (item.runner === 'codex' ? 'gamesparker_update_goal_progress' : 'update_goal_progress')
+            + ' 拆分并报告覆盖完整目标的阶段，复用已有进度，'
             + '并在当前阶段变更或验证后更新。只有整个目标通过验收时才提交 complete:true。' : '');
         const previousOutput = async (kind: 'game' | 'model', outputId?: string, runId?: string) => {
           const legacy = kind === 'game' ? 'html_game' : 'blender_model';
@@ -1000,6 +1046,7 @@ export class AgentWorker {
           updateGoal: this.config.trial ? undefined : async (stages, complete) => {
             const goal = await updateGoalProgress(this.db, item, stages, complete);
             output.goalProgressRevision = (output.goalProgressRevision ?? 0) + 1;
+            flush();
             return goal;
           },
           gameSource: () => gameSource,
@@ -1117,12 +1164,14 @@ export class AgentWorker {
             requestedConnection: remoteBuiltinModel(remote.description, item.runner, item.builtinModel)?.revision,
             text: promptWith(transcript ? transfer : history(recent)),
             resumeText: promptWith(transfer),
-            streamImages: nativeImage, reportActivity: interactive,
+            streamImages: nativeImage, reportActivity: interactive, reportWork: true,
             ...codexInput,
           }, {
             signal,
             onEvent: async (event, value) => {
               if (event === 'text' && typeof value === 'string') sink.text(value);
+              if (event === 'commentary' && typeof value === 'string') sink.commentary(value);
+              if (event === 'thinking' && value === true) sink.thinking();
               if (event === 'tool' && value && typeof value === 'object') sink.tool(value as ToolEvent);
               if (event === 'thread' && typeof value === 'string' && item.runner === 'codex') await rememberThread(value);
               if (event === 'activity' && value === true) activity();
@@ -1250,8 +1299,9 @@ export class AgentWorker {
               status = 'failed'; candidate = null; error = '试用存储不足，无法保存本轮会话。';
             }
           }
-          const finished = await db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,metrics=$7,checkpoint=$8,updated_at=now()
-            WHERE id=$1 AND state='running'`, [item.id, status, output.answer, JSON.stringify(output.tools), candidate, error, metrics, status === 'succeeded' ? checkpoint : null]);
+          const finished = await db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,metrics=$7,checkpoint=$8,work=$9,updated_at=now()
+            WHERE id=$1 AND state='running'`,
+          [item.id, status, output.answer, JSON.stringify(output.tools), candidate, error, metrics, status === 'succeeded' ? checkpoint : null, JSON.stringify(output.work)]);
           if (finished.rowCount && running.stage?.outputs.length) await appendOutputs(db, item.id, running.stage.outputs);
           if (finished.rowCount && status === 'succeeded' && piSession) {
             await db.query('UPDATE conversations SET pi_session=$2,pi_connection=$3 WHERE id=$1', [item.conversationId, piSession, revision]);

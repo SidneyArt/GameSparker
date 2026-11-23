@@ -9,6 +9,7 @@ import { AppError, type Config } from './config.ts';
 import { TurnMeasurements } from './agent-metrics.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
+import { bufferTurnText } from './agent-turn-text.ts';
 import { installHostSkill, removableSkillDirectory, uninstallHostSkill } from './host-skills.ts';
 import type { AgentModel, AgentPermissionMode, AgentSkill, AgentTurnMetrics, CodexBinding, CodexPreferences, CodexWeeklyQuota, HostAgentSkill } from '../shared/contracts.ts';
 
@@ -28,13 +29,24 @@ export type CodexCheckpoint = { threadId: string; turnId: string };
 export type CodexTurnImage = { bytes: Buffer; providerRef?: string; model: string };
 type TokenCounts = { totalTokens: number; inputTokens: number; cachedInputTokens: number; outputTokens: number };
 type TokenUsage = { total: TokenCounts; last: TokenCounts; modelContextWindow: number | null };
-type Event = { threadId?: string; turnId?: string; turn?: Turn; delta?: string;
-  item?: CodexImageItem & { changes?: { path: string }[]; processId?: string | null }; tokenUsage?: TokenUsage };
+type MessagePhase = 'commentary' | 'partial_answer' | 'final_answer';
+type TurnItem = CodexImageItem & { phase?: MessagePhase | null; changes?: { path: string }[]; processId?: string | null;
+  command?: string; server?: string; tool?: string; query?: string };
+type Event = { threadId?: string; turnId?: string; turn?: Turn; delta?: string; itemId?: string; item?: TurnItem; tokenUsage?: TokenUsage };
 type ToolCall = { threadId?: string; turnId?: string; tool?: string; callId?: string; arguments?: unknown };
 type PermissionCall = ToolCall & { itemId?: string; cwd?: string; reason?: string; command?: string; grantRoot?: string;
   availableDecisions?: unknown[]; permissions?: { fileSystem?: unknown; network?: unknown }; networkApprovalContext?: unknown; additionalPermissions?: unknown };
 type RateLimitWindow = { usedPercent: number; windowDurationMins: number | null; resetsAt: number | null };
 type RateLimitBucket = { limitId?: string | null; primary?: RateLimitWindow | null; secondary?: RateLimitWindow | null };
+
+function nativeTool(item: TurnItem) {
+  switch (item.type) {
+    case 'commandExecution': return { name: '运行命令', detail: item.command };
+    case 'fileChange': return { name: '更改文件', detail: item.changes?.map(change => change.path).join('\n') };
+    case 'mcpToolCall': return { name: [item.server, item.tool].filter(Boolean).join(' / ') || 'MCP' };
+    case 'webSearch': return { name: '搜索网页', detail: item.query };
+  }
+}
 
 async function approveCodexRequest(method: string, request: PermissionCall, files: string[] | undefined, sink: TurnSink) {
   const { cwd, reason, command, grantRoot, availableDecisions, permissions } = request;
@@ -359,7 +371,32 @@ export class CodexRuntime {
       let turnId: string | undefined;
       let completed = false;
       const images = new Map<string | number, CodexImageItem>();
-      let imageFailure = false, streamed = false;
+      let imageFailure = false, legacyStreamed = false;
+      const pendingText = bufferTurnText(sink);
+      let message: { id: string; phase?: MessagePhase | null; hasText: boolean } | undefined;
+      let thoughtId: string | undefined;
+      function messageState(id: string, phase?: MessagePhase | null) {
+        if (message?.id !== id) {
+          pendingText.flush('commentary');
+          message = { id, phase, hasText: false };
+        } else if (phase && !message.phase) {
+          message.phase = phase;
+          pendingText.flush(phase === 'commentary' ? 'commentary' : 'answer');
+        }
+        return message;
+      }
+      function messageText(state: ReturnType<typeof messageState>, text: string) {
+        state.hasText = true;
+        if (state.phase === 'commentary' && sink.commentary) sink.commentary(text);
+        else if (state.phase) sink.text(text);
+        else pendingText.append(text);
+      }
+      function think(id: string | undefined) {
+        if (id && thoughtId === id) return;
+        thoughtId = id;
+        pendingText.flush('commentary');
+        sink.thinking?.();
+      }
       const calls = new Map<string, Promise<unknown>>();
       const fileChanges = new Map<string, string[]>();
       const commandProcesses = new Set<string>();
@@ -402,26 +439,53 @@ export class CodexRuntime {
             }
           }
         }
-        if (method === 'item/agentMessage/delta' && event.delta) { streamed = true; sink.text(event.delta); }
-        if (method === 'item/started' && event.item?.type === 'imageGeneration') {
-          measurements.beginTool('image:' + event.item.id);
-          sink.tool({ name: 'Codex Image', phase: 'started' });
+        const item = event.item;
+        if (method === 'item/agentMessage/delta' && event.delta) {
+          const id = event.itemId ?? message?.id;
+          if (id) messageText(messageState(id), event.delta);
+          else { legacyStreamed = true; sink.text(event.delta); }
         }
-        if (method === 'item/started' && event.item?.type === 'fileChange' && event.item.id && event.item.changes) {
-          fileChanges.set(event.item.id, event.item.changes.map(change => change.path));
+        if (item?.type === 'agentMessage' && (method === 'item/started' || method === 'item/completed')) {
+          if (item.id) {
+            const state = messageState(item.id, item.phase);
+            if (method === 'item/completed' && !state.hasText && !legacyStreamed && item.text) messageText(state, item.text);
+          } else if (method === 'item/completed' && !legacyStreamed && item.text) sink.text(item.text);
+          if (method === 'item/completed') legacyStreamed = false;
         }
-        if (!planMode && method === 'item/completed' && event.item?.type === 'imageGeneration') {
-          measurements.endTool('image:' + event.item.id);
-          if (event.item.status === 'completed' && !event.item.failure) images.set(event.item.id ?? images.size, event.item);
-          else {
-            imageFailure = true;
-            sink.tool({ name: 'Codex Image', phase: 'finished', detail: '这张图未能生成。' });
+        if (item?.type === 'reasoning' && method === 'item/started') think(item.id);
+        if (event.itemId && (method === 'item/reasoning/summaryTextDelta' || method === 'item/reasoning/textDelta')) think(event.itemId);
+        if (item && (method === 'item/started' || method === 'item/completed')) {
+          const tool = nativeTool(item);
+          if (tool) {
+            if (method === 'item/started') pendingText.flush('commentary');
+            const failed = method === 'item/completed' && ['failed', 'declined'].includes(item.status ?? '');
+            sink.tool({ name: tool.name.replaceAll('\u0000', '').slice(0, 220), phase: method === 'item/started' ? 'started' : 'finished',
+              detail: method === 'item/started' ? tool.detail?.replaceAll('\u0000', '').slice(0, 1000) : undefined, failed: failed || undefined });
           }
         }
-        if (!streamed && method === 'item/completed' && event.item?.type === 'agentMessage' && event.item.text) sink.text(event.item.text);
-        if (planMode && method === 'item/completed' && event.item?.type === 'plan' && event.item.text) sink.text('\n\n' + event.item.text);
+        if (method === 'item/started' && item?.type === 'imageGeneration') {
+          pendingText.flush('commentary');
+          measurements.beginTool('image:' + item.id);
+          sink.tool({ name: 'Codex Image', phase: 'started' });
+        }
+        if (method === 'item/started' && item?.type === 'fileChange' && item.id && item.changes) {
+          fileChanges.set(item.id, item.changes.map(change => change.path));
+        }
+        if (!planMode && method === 'item/completed' && item?.type === 'imageGeneration') {
+          measurements.endTool('image:' + item.id);
+          if (item.status === 'completed' && !item.failure) images.set(item.id ?? images.size, item);
+          else {
+            imageFailure = true;
+            sink.tool({ name: 'Codex Image', phase: 'finished', detail: '这张图未能生成。', failed: true });
+          }
+        }
+        if (planMode && method === 'item/completed' && item?.type === 'plan' && item.text) {
+          pendingText.flush('commentary');
+          sink.text('\n\n' + item.text);
+        }
         if (method === 'turn/completed' && event.turn) {
           completed = true;
+          pendingText.flush(event.turn.status === 'completed' ? 'answer' : 'commentary');
           sink.setSteering?.();
           finished.resolve(event.turn);
         }
@@ -439,6 +503,7 @@ export class CodexRuntime {
         const name = call.tool?.startsWith(prefix) ? call.tool.slice(prefix.length) : undefined;
         const tool = tools.find(item => item.name === name);
         if (!tool) throw new Error('当前任务未注册该工具。');
+        pendingText.flush('commentary');
         const pending = (async () => {
           const measurementId = 'tool:' + call.callId;
           measurements.beginTool(measurementId);
@@ -452,7 +517,7 @@ export class CodexRuntime {
               ...(result.image ? [{ type: 'inputImage', imageUrl: `data:${result.image.mimeType};base64,${result.image.data}` }] : [])] };
           } catch (error) {
             const message = error instanceof AppError ? error.message : '工作区工具执行失败。';
-            sink.tool({ name: tool.name, phase: 'finished', detail: message });
+            sink.tool({ name: tool.name, phase: 'finished', detail: message, failed: true });
             return { success: false, contentItems: [{ type: 'inputText', text: message }] };
           } finally { measurements.endTool(measurementId); }
         })();
@@ -531,6 +596,7 @@ export class CodexRuntime {
         throw error;
       } finally {
         running = false;
+        pendingText.flush('commentary');
         sink.setSteering?.();
         ready.resolve();
         rpc.notify = undefined;

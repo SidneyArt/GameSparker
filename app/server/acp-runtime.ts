@@ -7,6 +7,7 @@ import type { AcpCapability, AcpRunner, AgentModel, AgentPermissionMode, AgentTo
 import { agentWorkingDirectory } from './agent-permissions.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
+import { bufferTurnText } from './agent-turn-text.ts';
 import type { AgentSettings } from './agent-settings.ts';
 import { TurnMeasurements } from './agent-metrics.ts';
 import { AppError } from './config.ts';
@@ -265,6 +266,8 @@ export class AcpRuntime {
     signal.throwIfAborted();
     const { rpc, model: inheritedModel } = await launch(runner, cwd, permissionMode, runner === 'deepseek-harness' ? this.deepseekKey() : undefined, this.desktop);
     const timing = new TurnMeasurements();
+    const assistantText = bufferTurnText(sink);
+    let thinking = false;
     let bridge: Awaited<ReturnType<typeof startAcpTools>> | undefined;
     let sessionId: string | undefined;
     let closeSession = false;
@@ -327,7 +330,14 @@ export class AcpRuntime {
           if (update.content?.type !== 'text' || !update.content.text) return;
           timing.outputStarted();
           sink.activity?.();
-          if (update.sessionUpdate === 'agent_message_chunk') sink.text(update.content.text);
+          if (update.sessionUpdate === 'agent_message_chunk') {
+            thinking = false;
+            assistantText.append(update.content.text);
+          } else if (!thinking) {
+            assistantText.flush('commentary');
+            thinking = true;
+            sink.thinking?.();
+          }
         } else if (update.sessionUpdate === 'usage_update' && typeof update.used === 'number' && update.size && update.size > 0) {
           context = { used: update.used, limit: update.size };
         } else if (update.toolCallId && (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update')) {
@@ -335,6 +345,8 @@ export class AcpRuntime {
           const id = update.toolCallId;
           let call = toolCalls.get(id);
           if (!call) {
+            assistantText.flush('commentary');
+            thinking = false;
             const title = (update.title || '工具调用').slice(0, 120);
             call = { title, finished: false, workspace: workspaceTool(update.name ?? '', tools) };
             toolCalls.set(id, call);
@@ -361,6 +373,7 @@ export class AcpRuntime {
       signal.throwIfAborted();
       if (!result?.stopReason || result.stopReason === 'refusal') throw new AppError(502, '执行主机上的智能体未返回有效回复。');
       if (result.stopReason === 'cancelled') throw new AppError(499, '智能体已取消本轮回复。');
+      assistantText.flush('answer');
       timing.endStep(usage(result));
       const selection = catalog(session);
       const chosen = options.model ?? selection.model;
@@ -369,6 +382,7 @@ export class AcpRuntime {
       signal.throwIfAborted();
       throw statusError(runner, cause, false, this.desktop);
     } finally {
+      assistantText.flush('commentary');
       signal.removeEventListener('abort', notifyCancel);
       if (sessionId && closeSession && !rpc.closed) {
         await rpc.request('session/close', { sessionId }, AbortSignal.timeout(1200)).catch(() => {});
