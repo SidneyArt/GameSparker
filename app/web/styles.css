@@ -31,7 +31,8 @@
   --toolbar-icon-size: 26px;
   --control-gap: 4px;
   --ui-font-size: 14px;
-  --agent-font-size: 15px;
+  --agent-font-size: 14px;
+  --panel-resizer-highlight: #5b5f5e;
   --content-font-size: var(--ui-font-size);
   font: var(--ui-font-size)/1.5 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif;
   color: var(--text);
