@@ -729,7 +729,7 @@
 .tool-menu > :is(button:enabled, a):hover { background: var(--action-ghost-hover); border-radius: var(--action-radius); }
 :is(.asset-context-menu, .tab-context-menu):focus { outline: none; }
 :is(.asset-context-menu, .tab-context-menu) > :focus-visible { outline-offset: -2px; }
-:is(.asset-context-menu, .tab-context-menu) > hr { margin: 3px; border: 0; border-top: 1px solid var(--line); }
+:is(.asset-context-menu, .tab-context-menu, .project-context-menu) > hr { margin: 3px; border: 0; border-top: 1px solid var(--line); }
 .tab-context-menu { width: max-content; min-width: min(164px, calc(100vw - 16px)); max-width: calc(100vw - 16px); }
 .tab-context-menu > button { white-space: nowrap; }
 .menu-item-hint { margin-inline-start: auto; padding-inline-start: 12px; font-variant-numeric: tabular-nums; }

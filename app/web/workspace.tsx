@@ -1295,7 +1295,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   </>;
 
   const picker = {
-    projects, currentId: project.id, hosts, hostChecks, preferences: projectPreferences,
+    projects, currentId: project.id, hosts, hostChecks, localHostname, preferences: projectPreferences,
     onPreferences: onProjectPreferences, choose, configureProject, changeProjectIcon, deleteProject,
   };
   const createOnFilteredHost = () => create(projectHostForCreation(hosts, projectPreferences));

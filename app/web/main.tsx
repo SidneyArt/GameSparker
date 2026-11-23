@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { exampleProjectName } from '../shared/contracts.ts';
+import { exampleProjectName, projectRunsOnDesktop } from '../shared/contracts.ts';
 import type { AgentFollowupMode, AgentNotificationTarget, Project, ProjectHost, ProjectLocation, Setup, TrialStatus } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
 import { Brand } from './brand.tsx';
@@ -286,8 +286,8 @@ function App() {
   if (waitingForBootstrap && startup?.isConnected) return null;
   if (!bootstrap) return <main className="splash"><Brand name />{error ? <><p role="status">{uiText("正在重新连接项目服务…")}</p><small>{uiText(error)}</small><button onClick={() => retryBootstrap(value => value + 1)}>{uiText("立即重试")}</button></> : <p role="status">{uiText("正在打开工作区")}</p>}</main>;
   const manageHosts = bootstrap.canCreate && !bootstrap.trial ? () => openSettings() : undefined;
-  const openPlugins = manageHosts ? () => openSettings({ initialSection: 'plugins', initialPage: {
-    hostId: currentHostId ?? 'service', section: 'overview',
+  const openPlugins = manageHosts ? () => openSettings({ initialPage: {
+    hostId: project && projectRunsOnDesktop(project) ? 'local' : currentHostId ?? 'service', section: 'plugins',
   } }) : undefined;
   const appSettings = () => openSettings({ initialSection: 'appearance', initialPage: {
     hostId: currentHostId ?? 'service', section: 'overview' } });

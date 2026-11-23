@@ -17,6 +17,7 @@ interface PickerProps {
   hosts: ProjectHostEntry[];
   preferences: ProjectListPreferences;
   hostChecks?: Readonly<Record<string, HostCheck>>;
+  localHostname?: string;
   onPreferences(preferences: ProjectListPreferences): void;
   choose(id: string): void;
   configureProject?(item: Project): void;
@@ -132,15 +133,20 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
   </>;
 }
 
-export function ProjectPicker({ projects, currentId, hosts, preferences, hostChecks, onPreferences, choose, ...actions }: PickerProps) {
+export function ProjectPicker({ projects, currentId, hosts, preferences, hostChecks, localHostname, onPreferences, choose, ...actions }: PickerProps) {
   const [search, setSearch] = useState('');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterId = useId();
   const { projectMenu, projectMenuTrigger } = useProjectContextMenu(actions);
   const query = search.trim().normalize('NFC').toLowerCase();
   const known = new Map(hosts.map(item => [item.id, item]));
   const selected = Boolean(preferences.hostIds.length);
+  const nameOf = (host?: ProjectHostEntry) => host
+    ? (host.host?.kind === 'local' ? localHostname : host.hostname || hostChecks?.[host.id]?.hostname) || projectHostName(host)
+    : uiText('服务主机');
   const hostOf = (project: Project) => findProjectHost(hosts, projectHostId(project.location?.host));
   const matches = visibleProjects(projects, preferences, hosts).filter(project => !query || [
-    project.name, project.location?.directory ?? '', hostOf(project)?.name ?? '',
+    project.name, project.location?.directory ?? '', nameOf(hostOf(project)), hostOf(project)?.name ?? '',
     project.location?.host.kind === 'ssh' ? project.location.host.destination : '',
   ].some(value => matchesText(value, query)));
   const groups = Map.groupBy(matches, project => hostOf(project)?.id ?? projectHostId(project.location?.host));
@@ -160,20 +166,24 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
   }
 
   return <div className="project-picker-content">
-    <label className="project-picker-search">
-      <Icon name="search" />
-      <input type="search" aria-label={uiText("搜索项目")} placeholder={uiText("搜索项目")} value={search}
-        onChange={event => setSearch(event.target.value)} />
-    </label>
-    <details className="project-picker-filter">
-        <summary>{uiText("主机")}{preferences.hostIds.length > 0 && <span>{preferences.hostIds.length}</span>}<Icon name="down" /></summary>
-        <div className="project-picker-choices" role="group" aria-label={uiText("按主机筛选")}>
+    <div className="project-picker-tools">
+      <label className="project-picker-search">
+        <Icon name="search" />
+        <input type="search" aria-label={uiText("搜索项目")} placeholder={uiText("搜索项目")} value={search}
+          onChange={event => setSearch(event.target.value)} />
+      </label>
+      <button type="button" className="project-picker-filter" aria-expanded={filterOpen} aria-controls={filterId}
+        onClick={() => setFilterOpen(value => !value)}>
+        <Icon name="hosts" />{uiText("主机")}{selected && <span>{preferences.hostIds.length}</span>}<Icon name="down" />
+      </button>
+    </div>
+    <div id={filterId} hidden={!filterOpen} className="project-picker-choices" role="group" aria-label={uiText("按主机筛选")}>
           <button className="project-picker-all" type="button" aria-pressed={!preferences.hostIds.length}
             onClick={() => onPreferences({ ...preferences, hostIds: [] })}>{uiText("所有主机")}{!preferences.hostIds.length && <Icon name="check" />}
           </button>
           {hosts.map(item => {
             const check = hostChecks?.[item.id];
-            const name = projectHostName(item);
+            const name = nameOf(item);
             return <label className="project-picker-choice" key={item.id}>
               <input type="checkbox" checked={preferences.hostIds.includes(item.id)} aria-label={name}
                 onChange={() => onPreferences({ ...preferences, hostIds: toggleId(preferences.hostIds, item.id) })} />
@@ -183,19 +193,18 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
               <small>{item.projectCount}</small>
             </label>;
           })}
-        </div>
-    </details>
+    </div>
     <div className="project-picker-display">
+      <small role="status">{matches.length}{" " + uiText("个项目")}</small>
       {(selected || query) && <button type="button" className="plain" onClick={() => {
         setSearch('');
         onPreferences({ ...preferences, hostIds: [] });
       }}>{uiText("清除筛选")}</button>}
-      <small role="status">{matches.length}{" " + uiText("个项目")}</small>
     </div>
     <div className="project-picker-results">
       {!matches.length ? <p className="project-picker-empty">{uiText("没有匹配的项目")}</p> : [...groups].map(([id, items]) => {
         const host = known.get(id);
-        const hostName = host ? projectHostName(host) : uiText('服务主机');
+        const hostName = nameOf(host);
         return <section className="project-picker-group" key={id} aria-label={hostName}>
           <h4 className="truncate" title={hostName}>{hostName}</h4>
           <ul>{items.map(openRow)}</ul>
@@ -234,17 +243,18 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
       }}>
       <header className="project-picker-heading">
         <h2>{uiText("项目")}</h2>
-        {manageHosts && <button className="plain" type="button" onClick={() => { close(); manageHosts(); }}>
-          <Icon name="hosts" />{uiText("主机管理")}</button>}
         <button className="plain-icon" type="button" aria-label={uiText("关闭项目列表")} title={uiText("关闭项目列表")} onClick={close}><Icon name="close" /></button>
       </header>
       {open && <ProjectPicker {...props} choose={id => { close(); props.choose(id); }}
         configureProject={props.configureProject ? item => { close(); props.configureProject?.(item); } : undefined}
         changeProjectIcon={props.changeProjectIcon ? item => { close(); props.changeProjectIcon?.(item); } : undefined}
         deleteProject={props.deleteProject ? item => { close(); props.deleteProject?.(item); } : undefined} />}
-      {create && <footer className="project-picker-footer">
-        <button type="button" className="plain" onClick={() => { close(); create(projectHostForCreation(props.hosts, props.preferences)); }}>
-          <Icon name="plus" />{uiText("新建工程")}</button>
+      {(create || manageHosts) && <footer className="project-picker-footer">
+        {manageHosts && <button className="plain" type="button" onClick={() => { close(); manageHosts(); }}>
+          <Icon name="hosts" />{uiText("主机管理")}</button>}
+        {create && <button type="button" className="project-picker-create"
+          onClick={() => { close(); create(projectHostForCreation(props.hosts, props.preferences)); }}>
+          <Icon name="plus" />{uiText("新建工程")}</button>}
       </footer>}
     </div>
   </>;

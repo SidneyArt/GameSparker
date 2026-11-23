@@ -21,13 +21,18 @@
 .visual-note-append input { margin: 0; accent-color: var(--accent); }
 .visual-note-dialog > header > button { flex: none; }
 .visual-note-toolbar [aria-pressed=true] { color: var(--text); background: var(--action-selected); }
-.visual-note-color {
-  width: 30px; height: 30px; padding: 6px; border: 0; border-radius: 6px;
-  background: transparent; cursor: pointer;
+.visual-note-color-picker {
+  position: relative; display: inline-flex; align-items: center; flex: none; gap: 4px;
+  height: 28px; padding-inline: 6px; border-radius: 6px;
+  background: var(--action-secondary); color: var(--text);
 }
-.visual-note-color::-webkit-color-swatch-wrapper { padding: 0; }
-.visual-note-color::-webkit-color-swatch { border: 0; border-radius: 4px; }
-.visual-note-color::-moz-color-swatch { border: 0; border-radius: 4px; }
+.visual-note-color-picker:not(:has(:disabled)):is(:hover, :focus-within) { background: var(--action-secondary-hover); }
+.visual-note-color-picker:has(:focus-visible) { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 2px; }
+.visual-note-color-picker:has(:disabled) { opacity: .5; }
+.visual-note-color-swatch { flex: none; width: 16px; height: 16px; border-radius: 3px; }
+.visual-note-color-picker .icon { width: 12px; height: 12px; }
+.visual-note-color-picker input[type='color'] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.visual-note-color-picker input:disabled { cursor: default; }
 .visual-note-stage { display: grid; place-items: center; container-type: size; height: clamp(100px, 58dvh, 640px); overflow: hidden; }
 .visual-note-stage:not(.preview-canvas) { background: #222429; }
 .visual-note-frame { position: relative; container-type: inline-size; touch-action: none; user-select: none; cursor: crosshair; }
