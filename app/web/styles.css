@@ -10,6 +10,7 @@
   --blue: #89b4f7;
   --active: #364865;
   --green: #8ed6bb;
+  --blender-accent: #f2a26b;
   font: 14px/1.5 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif;
   color: var(--text);
   background: var(--base);

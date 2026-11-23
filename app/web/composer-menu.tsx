@@ -34,6 +34,20 @@ interface Props {
   onPick(value: string): void;
 }
 
+export function positionComposerMenu(popup: HTMLElement, anchor: DOMRect, preferredWidth: number) {
+  const margin = 10;
+  const gap = 7;
+  const width = Math.min(preferredWidth, window.innerWidth - margin * 2);
+  const above = anchor.top - gap - margin;
+  const below = window.innerHeight - anchor.bottom - gap - margin;
+  const upward = above >= below;
+  popup.style.setProperty('--menu-width', `${width}px`);
+  popup.style.setProperty('--menu-left', `${Math.max(margin, Math.min(anchor.left, window.innerWidth - width - margin))}px`);
+  popup.style.setProperty('--menu-top', upward ? 'auto' : `${anchor.bottom + gap}px`);
+  popup.style.setProperty('--menu-bottom', upward ? `${window.innerHeight - anchor.top + gap}px` : 'auto');
+  popup.style.setProperty('--menu-height', `${Math.max(0, upward ? above : below)}px`);
+}
+
 export function ComposerMenu({ label, icon, logo, items = [], groups, value, disabled, compact, emphasis, onPick }: Props) {
   const popupId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -55,18 +69,7 @@ export function ComposerMenu({ label, icon, logo, items = [], groups, value, dis
   function position() {
     if (!trigger.current || !popup.current) return;
     const anchor = trigger.current.getBoundingClientRect();
-    const margin = 10;
-    const gap = 7;
-    const width = Math.min(Math.max(groups ? 252 : 238, anchor.width), window.innerWidth - margin * 2);
-    const above = anchor.top - gap - margin;
-    const below = window.innerHeight - anchor.bottom - gap - margin;
-    const upward = above >= below;
-    const style = popup.current.style;
-    style.setProperty('--menu-width', `${width}px`);
-    style.setProperty('--menu-left', `${Math.max(margin, Math.min(anchor.left, window.innerWidth - width - margin))}px`);
-    style.setProperty('--menu-top', upward ? 'auto' : `${anchor.bottom + gap}px`);
-    style.setProperty('--menu-bottom', upward ? `${window.innerHeight - anchor.top + gap}px` : 'auto');
-    style.setProperty('--menu-height', `${Math.max(0, upward ? above : below)}px`);
+    positionComposerMenu(popup.current, anchor, Math.max(groups ? 252 : 238, anchor.width));
   }
 
   function enabledItems() {
