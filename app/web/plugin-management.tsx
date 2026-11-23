@@ -92,7 +92,6 @@ export function PluginManagement({ project, hosts, onHostChanged, updateProject 
     </div>
     <div className="plugin-browser">
       <div className="plugin-categories" role="group" aria-label={uiText('插件分类')}>
-        <span className="plugin-category-heading">{uiText('分类')}</span>
         {categories.map(item => <button key={item} type="button" aria-pressed={category === item}
           onClick={() => setCategory(item)}>{uiText(item === '全部' ? '全部插件' : item)}</button>)}
       </div>
