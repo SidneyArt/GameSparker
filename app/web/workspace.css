@@ -152,7 +152,7 @@
 .workspace-tabs { display: flex; align-items: center; flex: 1; gap: 4px; min-width: 0; padding-right: 12px; }
 .workspace-tab-area { display: flex; align-items: center; flex: 1; min-width: 0; gap: 4px; }
 .workspace-tab-area > .tool-popover { flex: none; }
-.tabstrip { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; gap: 4px; padding-inline-start: 6px; }
+.tabstrip { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; gap: 4px; padding-inline-start: 4px; }
 .tabstrip button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 4px 9px; background: transparent; flex: none; }
 .tab-item { display: inline-flex; flex: none; align-items: center; border-radius: 7px; user-select: none; }
 .tab-item[data-active='true'] { background: var(--active); color: var(--text); }
@@ -162,9 +162,20 @@
 .workspace .tab-close:is(:hover, :focus-visible) > .icon,
 .workspace .reference-chip > button:last-child:is(:hover, :focus-visible) > .icon,
 .workspace .directory-shortcut-remove:is(:hover, :focus-visible) > .icon { color: var(--text); stroke-width: 2.35; }
-.workspace-tab > button:first-child { max-width: 150px; height: 28px; min-height: 28px; }
-.workspace-tab .tab-close { min-width: 21px; width: 21px; padding: 2px; height: 24px; min-height: 24px; justify-content: center; }
-.workspace-tab .tab-close .icon { width: 11px; height: 11px; }
+.workspace-tab > button:first-child {
+  max-width: 150px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.workspace-tab > button:first-child:has(+ .tab-close) { padding-inline-end: 2px; }
+.workspace-tab > button:first-child > .icon { width: 14px; height: 14px; }
+.workspace-tab .tab-close { min-width: 20px; width: 20px; padding: 0; height: 24px; min-height: 24px; justify-content: center; }
+.workspace-tab .tab-close .icon { width: 12px; height: 12px; }
 .search-box {
   display: flex;
   align-items: center;
