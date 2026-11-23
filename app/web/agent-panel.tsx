@@ -1231,9 +1231,9 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
       ? (image.transparentPixels ? uiText('存在透明像素') : uiText('全图不透明')) : image.checks.map(check => uiText(check)).join(' · ');
     return <ImageCandidateCard image={image} originalUrl={generation?.original.fileUrl} checks={checks}
       open={() => showImage({ runId: run.id, outputId, image, annotations: [] })}>
-      {image.saved ? <button onClick={() => onInspect(image.saved!)}>{versioned ? uiText("查看已保存草稿") : uiText("查看已保存文件")}</button>
+      {image.saved ? <button className="primary" onClick={() => onInspect(image.saved!)}>{versioned ? uiText("查看已保存草稿") : uiText("查看已保存文件")}</button>
         : writable && <>
-          <button disabled={busy} onClick={() => void saveImageCandidate(run, image, generation, outputId)}>{versioned ? uiText("保存草稿") : uiText("保存为新文件")}</button>
+          <button className="primary" disabled={busy} onClick={() => void saveImageCandidate(run, image, generation, outputId)}>{versioned ? uiText("保存草稿") : uiText("保存为新文件")}</button>
           {updateSource(run, versioned, image, generation) && <button disabled={busy} onClick={() => void saveImageCandidate(run, image, generation, outputId, true)}>{versioned ? uiText("保存为更新草稿") : uiText("更新原文件")}</button>}
         </>}
     </ImageCandidateCard>;
@@ -1267,7 +1267,7 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
   function renderModel(run: AgentRun, model: BlenderModel, outputId?: string) {
     const expanded = sameOutput(modelTarget, run.id, outputId);
     const destination = sameOutput(modelSave, run.id, outputId) ? modelSave : undefined;
-    return <section className="agent-game-card" aria-label={uiText("Blender 模型候选")}>
+    return <section className="agent-game-card agent-model-card" aria-label={uiText("Blender 模型候选")}>
       <strong><Icon name="box" />{model.filename}</strong>
       <Suspense fallback={<div className="agent-model-preview agent-model-pending" role="status">{uiText("正在读取 3D 模型…")}</div>}>
         <AgentModelPreview active={!hidden} expanded={expanded} theme={theme} canAnnotate={canAnnotate}
@@ -1277,8 +1277,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
             width: 0, height: 0, alpha: false, bytes: model.bytes, sha256: model.sha256,
             author: 'Blender', note: '', createdAt: run.createdAt, fileUrl: `/api${endpoint}/runs/${run.id}/blender-model/glb${outputQuery(outputId)}` }} />
       </Suspense>
-      {(model.saved || writable) && <div className="row">
-        {writable && (!model.saved?.glb || !model.saved.fbx) && <button type="button" disabled={busy}
+      {(model.saved || writable) && <div className="row agent-model-actions">
+        {writable && (!model.saved?.glb || !model.saved.fbx) && <button type="button" className="primary" disabled={busy}
           onClick={() => chooseBlenderFile(run.id, model.saved?.glb ? 'fbx' : 'glb', outputId)}>{uiText("保存模型文件")}</button>}
         {writable && !model.saved?.blend && <button type="button" disabled={busy}
           onClick={() => chooseBlenderFile(run.id, 'blend', outputId)}>{uiText("保存 Blender 原工程")}</button>}
@@ -1304,8 +1304,8 @@ export function AgentPanel({ project, defaultRunner, capabilitiesRevision, follo
       else setFilePreview({ runId: run.id, outputId: id, file });
     };
     const saveAction = file.saved
-      ? <button onClick={() => onInspect(file.saved!)}>{uiText("查看已保存文件")}</button>
-      : writable && <button disabled={busy} onClick={() => void saveResource(run, output)}>{uiText("保存到资源库")}</button>;
+      ? <button className={isImage ? 'primary' : undefined} onClick={() => onInspect(file.saved!)}>{uiText("查看已保存文件")}</button>
+      : writable && <button className={isImage ? 'primary' : undefined} disabled={busy} onClick={() => void saveResource(run, output)}>{uiText("保存到资源库")}</button>;
     if (isImage) return <ImageCandidateCard image={{ ...file, fileUrl }} open={open}>{saveAction}</ImageCandidateCard>;
     return <section className="agent-game-card" aria-label={uiText("候选资源")}>
       <strong><Icon name={mediaIcon(file.mime)} />{file.filename}</strong>
