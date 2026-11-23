@@ -7,19 +7,18 @@
 }
 .plugin-view-switch { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; }
 .plugin-view-switch button, .plugin-categories button { background: transparent; color: var(--muted); }
-.plugin-view-switch button { font-size: 13px; }
 .plugin-view-switch button:hover, .plugin-categories button:hover { background: var(--surface); color: var(--text); }
 .plugin-view-switch button[aria-pressed='true'], .plugin-categories button[aria-pressed='true'] {
   background: var(--active); color: var(--text); border-color: transparent; font-weight: 600;
 }
 .plugin-search { position: relative; width: min(100%, 250px); }
 .plugin-search > .icon { position: absolute; inset-inline-start: 10px; top: 50%; translate: 0 -50%; pointer-events: none; color: var(--muted); }
-.settings-screen .plugin-search input { width: 100%; min-height: var(--control-height); padding-inline-start: 30px; font-size: 13px; }
+.settings-screen .plugin-search input { width: 100%; min-height: var(--control-height); padding-inline-start: 30px; }
 .plugin-search input::placeholder { color: var(--muted); }
 .plugin-browser { display: grid; align-items: start; grid-template-columns: 132px minmax(0, 1fr); gap: 12px; }
 .plugin-categories { display: grid; gap: 2px; padding-inline-end: 8px; border-inline-end: 1px solid var(--line); }
-.plugin-category-heading { padding: 4px 9px 5px; color: var(--muted); font-size: 11px; }
-.plugin-categories button { text-align: start; font-size: 13px; }
+.plugin-category-heading { padding: 4px 9px 5px; color: var(--muted); font-size: var(--settings-font-small); }
+.plugin-categories button { text-align: start; }
 .plugin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 8px; }
 .plugin-card {
   display: grid; grid-template-rows: auto 1fr auto; align-content: start; gap: 6px;
@@ -32,17 +31,16 @@
   border-color: color-mix(in srgb, var(--blue) 43%, var(--line)); background: var(--surface);
 }
 .plugin-card-heading { display: flex; align-items: center; gap: 8px; }
-.plugin-card-heading strong { font-size: 14px; }
 .host-management-dialog .plugin-card-chevron { margin-inline-start: auto; color: var(--muted); width: 13px; height: 13px; rotate: -90deg; }
 .plugin-mark {
   display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 7px;
   background: color-mix(in srgb, var(--blender-accent) 13%, var(--surface)); color: var(--blender-accent);
 }
 .host-management-dialog .plugin-mark .icon { width: 19px; height: 19px; object-fit: contain; }
-.plugin-card-description { color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.plugin-card-description { color: var(--muted); font-size: var(--settings-font-small); line-height: 1.5; overflow-wrap: anywhere; }
 .plugin-card-meta {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px;
-  padding-block-start: 5px; border-block-start: 1px solid var(--line); font-size: 11px; color: var(--muted);
+  padding-block-start: 5px; border-block-start: 1px solid var(--line); font-size: var(--settings-font-small); color: var(--muted);
 }
 .plugin-source { color: var(--muted); white-space: nowrap; }
 .plugin-project-status, .plugin-host-status {
@@ -65,8 +63,8 @@
 .host-management-dialog .plugin-detail-heading .icon { width: 22px; height: 22px; }
 .plugin-detail-copy { display: grid; gap: 3px; min-width: 0; color: var(--muted); }
 .plugin-detail-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 9px; }
-.plugin-detail-name h3 { color: var(--text); font-size: 21px; line-height: 1.25; }
-.plugin-detail-name .plugin-source { font-size: 11px; }
+.plugin-detail-name h3 { color: var(--text); font-size: 1.375em; font-weight: 500; line-height: 1.25; }
+.plugin-detail-name .plugin-source { font-size: var(--settings-font-small); }
 .plugin-settings-group { border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
 .plugin-setting-row {
   display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
@@ -83,10 +81,10 @@
 .plugin-host-settings .plugin-setting-row { min-height: 33px; padding: 0; }
 .plugin-host-settings input { width: 100%; }
 .plugin-host-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.plugin-host-actions button { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
-.plugin-host-status { font-size: 12px; }
+.plugin-host-actions button { display: inline-flex; align-items: center; gap: 5px; }
+.plugin-host-status { font-size: var(--settings-font-small); }
 .plugin-host-status:empty { display: none; }
-.plugin-settings-group .error { font-size: 13px; overflow-wrap: anywhere; }
+.plugin-settings-group .error { font-size: var(--settings-font-small); overflow-wrap: anywhere; }
 .plugin-settings-group > .error { padding: 0 13px 10px; }
 
 @container (max-width: 575px) {
