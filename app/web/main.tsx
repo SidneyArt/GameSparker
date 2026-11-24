@@ -16,13 +16,13 @@ import { findProjectHost, loadProjectHosts, loadProjectListPreferences, orderPro
   removeProjectHost, saveProjectHost, storeProjectHosts, storeProjectListPreferences } from './project-hosts.ts';
 import type { HostSettingsPage } from './host-management.tsx';
 import type { ExecutionHost } from './project-hosts.ts';
-import { Workspace } from './workspace.tsx';
+import { Workspace, WorkspaceRail, embeddedProject } from './workspace.tsx';
 import { useProjectConnection } from './use-project-connection.ts';
 import { onAgentNotificationOpen } from './notifications.ts';
 import { TrialEntry } from './trial.tsx';
 import { desktop } from './desktop.ts';
 import { setLanguage, useLanguage, uiText } from './language.ts';
-import type { DesktopIdentity, Theme, ThemePreference } from './desktop.ts';
+import type { DesktopIdentity, Theme, ThemePreference, SshProject } from './desktop.ts';
 import workspacePackage from '../package.json' with { type: 'json' };
 import { installWheelControls } from './wheel-select.ts';
 import { applyFontPreferences, readFontPreferences } from './font-preferences.ts';
@@ -40,21 +40,35 @@ type SampleSetup = { id: string; state: 'preparing' }
 const root = document.getElementById('root')!;
 const startup = document.getElementById('startup');
 startup?.setAttribute('aria-label', uiText('正在打开工作区'));
-const startupFinished = playStartup(startup);
+if (embeddedProject) { startup?.remove(); root.inert = false; }
+const startupFinished = embeddedProject ? undefined : playStartup(startup);
 
 function App() {
   const language = useLanguage();
   useEffect(installWheelControls, []);
   useEffect(() => { desktop?.setLanguage?.(language); }, [language]);
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => {
-    const saved = localStorage.getItem('gamesparker-theme');
+    const saved = (embeddedProject && new URLSearchParams(location.search).get('theme')) || localStorage.getItem('gamesparker-theme');
     return saved === 'light' || saved === 'system' ? saved : 'dark';
   });
-  useLayoutEffect(() => (window.gameSparkerRemoteAppearance ?? desktop?.sshWorkspaces)?.onTheme?.(setThemePreference), []);
-  function chooseTheme(value: ThemePreference) {
-    setThemePreference(value);
-    window.gameSparkerRemoteAppearance?.choose(value);
+  const [remote, setRemote] = useState<SshProject>();
+  const [browsingHost, setBrowsingHost] = useState<string>();
+  const remoteFrame = useRef<HTMLIFrameElement>(null);
+  const requestNumber = useRef(0);
+  useLayoutEffect(() => {
+    if (!embeddedProject) return;
+    const update = (event: MessageEvent) => {
+      if (event.source === parent && event.origin === 'https://workspace.gamesparker.invalid' &&
+        ['light', 'dark', 'system'].includes(event.data?.theme)) setThemePreference(event.data.theme);
+    };
+    window.addEventListener('message', update);
+    document.documentElement.dataset.projectContent = '';
+    return () => window.removeEventListener('message', update);
+  }, []);
+  function syncTheme() {
+    if (remote) remoteFrame.current?.contentWindow?.postMessage({ theme: themePreference }, new URL(remote.url).origin);
   }
+  useLayoutEffect(syncTheme, [remote, themePreference]);
   const [systemTheme, setSystemTheme] = useState<Theme>(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   const [followupMode, setFollowupMode] = useState<AgentFollowupMode>(() =>
     localStorage.getItem('gamesparker-agent-followup') === 'queue' ? 'queue' : 'steer');
@@ -124,6 +138,15 @@ function App() {
     window.addEventListener('ssh-workspace-changed', changed);
     return () => { window.removeEventListener('focus', refresh); window.removeEventListener('ssh-workspace-changed', changed); };
   }, [bootstrap?.canCreate, hostRegistrations, checkHost]);
+  useLayoutEffect(() => {
+    if (!browsingHost) return;
+    window.dispatchEvent(new CustomEvent('browse-project-host', { detail: browsingHost }));
+    setBrowsingHost(undefined);
+  }, [browsingHost]);
+  function browseHost(destination: string) {
+    setHostManagerPage(undefined);
+    setBrowsingHost(projectHostId({ kind: 'ssh', destination }));
+  }
   const [desktopIdentity, setDesktopIdentity] = useState<DesktopIdentity>();
   useEffect(() => {
     desktop?.identity?.().then(setDesktopIdentity).catch(() => {});
@@ -239,17 +262,29 @@ function App() {
       if (location.hash) window.history.replaceState(null, '', location.pathname + location.search);
     } catch (cause) { setError(describeError(cause)); throw cause; }
   }
+  const openRemote = useCallback(async (destination: string, id?: string) => {
+    const ticket = ++requestNumber.current;
+    const selected = await desktop?.sshWorkspaces?.open(destination, id);
+    if (!selected || ticket !== requestNumber.current) return;
+    const url = new URL(selected.url);
+    url.searchParams.set('theme', localStorage.getItem('gamesparker-theme') || 'dark');
+    setRemote({ ...selected, url: url.href });
+    setHomeVisible(false);
+    setHostManagerPage(undefined);
+  }, []);
   const choose = useCallback((id: string) => {
-    const remote = remoteProjects.find(item => item.id === id);
-    if (remote && desktop?.sshWorkspaces) {
-      void desktop.sshWorkspaces.open(remote.destination, remote.remoteId).catch(e => setNotificationError(describeError(e)));
+    const target = remoteProjects.find(item => item.id === id);
+    if (target) {
+      void openRemote(target.destination, target.remoteId).catch(e => setNotificationError(describeError(e)));
       return;
     }
+    requestNumber.current++;
+    setRemote(undefined);
     setHomeVisible(false);
     setHostManagerPage(undefined);
     setProjectId(id);
     localStorage.setItem('gamesparker-project', id);
-  }, [remoteProjects]);
+  }, [remoteProjects, openRemote]);
   const clearAgentNotification = useCallback((target: AgentNotificationTarget, message?: string) => {
     if (message) setNotificationError(message);
     setAgentNotification(current => current === target ? undefined : current);
@@ -309,6 +344,7 @@ function App() {
   function openSettings(target: SettingsTarget = {}) {
     setHostManagerPage(current => ({ ...target, revision: (current?.revision ?? 0) + 1 }));
   }
+  function setProjectSettingsForRail(item: Project) { setProjectSettings({ project: item }); }
   function openModelSettings(target?: Project) {
     const id = target?.location?.host.kind === 'ssh' ? projectHostId(target.location.host) : 'service';
     openSettings({ initialPage: { hostId: findProjectHost(hosts, id)?.id ?? id, section: 'providers' } });
@@ -321,26 +357,26 @@ function App() {
     hostId: project && projectRunsOnDesktop(project) ? 'local' : currentHostId ?? 'service', section: 'plugins',
   } }) : undefined;
   const appSettings = () => openSettings({ initialSection: 'appearance', initialPage: {
-    hostId: currentHostId ?? 'service', section: 'overview' } });
-  const settingsInWorkspace = Boolean(project && bootstrap.setup.status !== 'pending');
+    hostId: remote ? projectHostId({ kind: 'ssh', destination: remote.destination }) : currentHostId ?? 'service', section: 'overview' } });
+  const settingsInWorkspace = Boolean(remote || ((!bootstrap.trial || project) && bootstrap.setup.status !== 'pending'));
   const hostManager = hostManagerPage && <HostManagementDialog key={hostManagerPage.revision}
-    embedded={settingsInWorkspace} backLabel={uiText(settingsInWorkspace && homeVisible ? '返回主页' : '返回工作区')} localHostname={uiText("本机")}
+    browseHost={browseHost} embedded={settingsInWorkspace} backLabel={uiText(settingsInWorkspace && homeVisible ? '返回主页' : '返回工作区')} localHostname={uiText("本机")}
     hosts={hosts} canManage={Boolean(manageHosts)} language={language} onLanguage={setLanguage}
     fonts={fonts} onFonts={setFonts}
     followupMode={followupMode} onFollowupMode={setFollowupMode}
-    theme={themePreference} onTheme={chooseTheme} initialSection={hostManagerPage.initialSection}
+    theme={themePreference} onTheme={setThemePreference} initialSection={hostManagerPage.initialSection}
     checks={{ ...hostChecks, ...checks }} check={async host => {
     const result = await checkHost(host);
     if (project && currentHostId === findProjectHost(hosts, projectHostId(host))?.id) connection.retry();
     return result;
   }} save={saveHost}
     remove={id => setHostRegistrations(current => removeProjectHost(current, id))} initialPage={hostManagerPage.initialPage}
-    project={project} updateProject={updateProject} onChanged={refreshCapabilities} close={() => setHostManagerPage(undefined)} />;
+    project={remote ? undefined : project} updateProject={updateProject} onChanged={refreshCapabilities} close={() => setHostManagerPage(undefined)} />;
   if (bootstrap.trial && !project) return <>
     <TrialEntry trial={bootstrap.trial} error={error} enter={enterTrial} appSettings={appSettings} />
     {hostManager}
   </>;
-  if (bootstrap.setup.status === 'pending' && !(project && new URLSearchParams(location.search).get('project') === project.id)) return <>
+  if (!remote && bootstrap.setup.status === 'pending' && !(project && new URLSearchParams(location.search).get('project') === project.id)) return <>
     <FirstRun hostId={desktop?.agent ? 'local' : 'service'} canCreate={bootstrap.canCreate} runner={bootstrap.setup.runner} finish={async runner => {
       await saveSetup({ runner, status: 'completed', step: 'start' });
       setHomeVisible(true);
@@ -348,7 +384,18 @@ function App() {
     {hostManager}
   </>;
   return <>
-    {project && projects ? <Workspace key={project.id} project={project} projects={listedProjects} runner={bootstrap.setup.runner} followupMode={followupMode} choose={choose}
+    {(remote || !project) ? <div className="workspace shared-project-shell" data-screen={hostManager ? 'settings' : homeVisible || !remote ? 'home' : undefined}>
+      <WorkspaceRail picker={{ projects: listedProjects, currentId: remote ? 'remote/' + encodeURIComponent(remote.destination) + '/' + remote.id : '',
+        hosts, hostChecks, preferences: projectPreferences, onPreferences: setProjectPreferences, choose, configureProject: setProjectSettingsForRail, changeProjectIcon: setProjectIcon, deleteProject: setProjectToDelete, localHostname: uiText("本机") }}
+        home={homeVisible} showHome={() => { setHostManagerPage(undefined); setHomeVisible(true); }}
+        canCreate={bootstrap.canCreate} create={create} manageHosts={manageHosts} appSettings={appSettings}
+        themePreference={themePreference} onTheme={setThemePreference}
+        openPicker={() => document.querySelector<HTMLButtonElement>('.project-picker-trigger')?.click()} />
+      {remote && <iframe ref={remoteFrame} className="remote-project-content" title={remote.name} src={remote.url} onLoad={syncTheme}
+        hidden={Boolean(hostManager || homeVisible)} sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-modals" />}
+      {(homeVisible || !remote) && <HomeScreen create={() => create()} />}
+      {hostManager}
+    </div> : project && projects ? <Workspace key={project.id} project={project} projects={listedProjects} runner={bootstrap.setup.runner} followupMode={followupMode} choose={choose}
       agentNotification={agentNotification?.projectId === project.id ? agentNotification : undefined} onAgentNotificationHandled={clearAgentNotification}
       hosts={hosts} hostChecks={hostChecks} projectPreferences={projectPreferences} onProjectPreferences={setProjectPreferences} manageHosts={manageHosts}
       create={create} help={setup} appSettings={appSettings} openPlugins={openPlugins} settings={manageHosts ? () => openModelSettings(project) : undefined}
@@ -356,15 +403,10 @@ function App() {
       changeProjectIcon={bootstrap.canCreate && !bootstrap.trial ? setProjectIcon : undefined}
       deleteProject={!bootstrap.trial ? setProjectToDelete : undefined}
       canCreate={bootstrap.canCreate} connection={connection} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
-      theme={theme} themePreference={themePreference} onTheme={chooseTheme}
+      theme={theme} themePreference={themePreference} onTheme={setThemePreference}
       showHome={() => { setHostManagerPage(undefined); setHomeVisible(true); }} settingsPanel={hostManager}
-      localHostname={uiText("本机")} clientVersion={desktopIdentity?.version ?? workspacePackage.version}
-      home={homeVisible ? <HomeScreen create={bootstrap.canCreate ? () => create() : undefined} /> : undefined} /> :
-      <div className="empty-home"><HomeScreen create={bootstrap.canCreate ? () => create() : undefined} />
-        <div className="row">{remoteProjects.map(item => <button key={item.id} onClick={() => choose(item.id)}>{item.name}</button>)}
-          {manageHosts && <button onClick={manageHosts}>{uiText("主机管理")}</button>}
-          <button onClick={appSettings}>{uiText("应用设置")}</button>
-        </div></div>}
+      localHostname={uiText("本机")} clientVersion={desktopIdentity?.version ?? (embeddedProject && new URLSearchParams(location.search).get('clientVersion') || workspacePackage.version)}
+      home={homeVisible ? <HomeScreen create={bootstrap.canCreate ? () => create() : undefined} /> : undefined} /> : null}
     {sampleId && project?.id === sampleId && sample?.id === sampleId && sample.state !== 'ready' &&
       <div className="sample-setup-notice" role={sample.state === 'failed' ? 'alert' : 'status'}>
         {sample.state === 'failed' ? <>
@@ -382,7 +424,7 @@ function App() {
       openAgentSettings={() => {
         setProjectSettings(undefined); openModelSettings(configuringProject);
       }} />}
-    {creating && <ProjectCreateDialog hosts={hosts} hostVerified={hostVerified} startingHost={creating.host} close={() => setCreating(undefined)}
+    {creating && <ProjectCreateDialog openRemote={openRemote} hosts={hosts} hostVerified={hostVerified} startingHost={creating.host} close={() => setCreating(undefined)}
       created={item => { openProject(item); setCreating(undefined); }} />}
     {notificationError && <p className="main-alert notification-error error" role="alert">{notificationError} <button aria-label={uiText("关闭提示")} onClick={() => setNotificationError('')}>×</button></p>}
   </>;
@@ -405,21 +447,4 @@ function playStartup(screen: HTMLElement | null) {
   });
 }
 
-function RemoteWorkspaceBar() {
-  const [host, setHost] = useState('');
-  const bar = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => desktop?.sshWorkspaces?.onActive?.(setHost), []);
-  useLayoutEffect(() => {
-    if (host && !bar.current?.open) bar.current?.showModal();
-    if (!host && bar.current?.open) bar.current.close();
-  }, [host]);
-  return <dialog ref={bar} className="remote-workspace-bar" onCancel={event => {
-    event.preventDefault();
-    void desktop?.sshWorkspaces?.back();
-  }}>
-    <button onClick={() => void desktop?.sshWorkspaces?.back()}>← {uiText("返回本机工作区")}</button>
-    <span>{host}</span>
-  </dialog>;
-}
-
-createRoot(root).render(<><App /><RemoteWorkspaceBar /></>);
+createRoot(root).render(<App />);

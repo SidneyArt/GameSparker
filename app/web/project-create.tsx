@@ -17,7 +17,8 @@ interface CreationAttempt {
   bound?: boolean;
 }
 
-export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, created }: {
+export function ProjectCreateDialog({ openRemote, hosts, startingHost, hostVerified, close, created }: {
+  openRemote(destination: string, id: string): Promise<void>;
   hosts: readonly ProjectHostEntry[]; startingHost?: ProjectHost; hostVerified(host: ProjectHost): void;
   close(): void; created(project: Project): void | Promise<void>;
 }) {
@@ -110,7 +111,7 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
         if (desktop?.sshWorkspaces && host.kind === 'ssh') {
           const remoteId = await desktop.sshWorkspaces.create(host.destination, pending.request);
           window.dispatchEvent(new CustomEvent('ssh-workspace-changed', { detail: host.destination }));
-          await desktop.sshWorkspaces.open(host.destination, remoteId);
+          await openRemote(host.destination, remoteId);
           close();
           return;
         }

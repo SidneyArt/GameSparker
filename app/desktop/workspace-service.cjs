@@ -59,22 +59,40 @@ async function startLocalWorkspace(app, utilityProcess) {
     if (!address || address.protocol !== 'http:' || address.hostname !== '127.0.0.1' || !address.port) {
       throw new Error('本机项目服务返回了无效的监听地址。');
     }
+    const projectHosts = new Map();
     return {
-      exited, logPath, stop,
+      projectHosts, exited, logPath, stop,
       connect(session) {
-        session.protocol.handle('https', request => {
+        session.protocol.handle('https', async request => {
           const url = new URL(request.url);
-          if (url.origin !== localWorkspaceUrl.origin) return session.fetch(request, { bypassCustomProtocolHandlers: true });
-          if (request.initiatorOrigin !== undefined && request.initiatorOrigin !== localWorkspaceUrl.origin) {
+          const remote = projectHosts.get(url.hostname);
+          const initiator = request.initiatorOrigin ?? request.headers.get('origin');
+          if (remote) {
+            const entry = url.pathname === '/' && request.method === 'GET';
+            if ((initiator && initiator !== url.origin && !(entry && initiator === localWorkspaceUrl.origin))
+              || (!entry && request.headers.get('sec-fetch-site') === 'cross-site')) return new Response(null, { status: 403 });
+            if (url.pathname.startsWith('/api/')) return remote.request(url.pathname + url.search, request);
+            if (!entry && !(request.method === 'GET' && url.pathname.startsWith('/assets/'))) return new Response(null, { status: 404 });
+          }
+          if (!remote && url.origin !== localWorkspaceUrl.origin) return session.fetch(request, { bypassCustomProtocolHandlers: true });
+          if (!remote && ((initiator && initiator !== localWorkspaceUrl.origin) || request.headers.get('sec-fetch-site') === 'cross-site')) {
             return new Response(null, { status: 403 });
           }
           const target = new URL(address);
           target.pathname = url.pathname;
           target.search = url.search;
-          const headers = new Headers(request.headers);
+          // The embedded project reads only the packaged index and static assets here.
+          const headers = new Headers(remote ? undefined : request.headers);
           headers.set('x-gamesparker-workspace-token', token);
-          return fetch(target, { method: request.method, headers, body: request.body, duplex: 'half',
+          const response = await fetch(target, { method: request.method, headers, body: request.body, duplex: 'half',
             redirect: 'error', signal: request.signal });
+          if (url.pathname !== '/') return response;
+          const output = new Headers(response.headers);
+          const policy = output.get('content-security-policy') || "default-src 'self'";
+          output.set('content-security-policy', remote
+            ? policy.replace("frame-ancestors 'none'", 'frame-ancestors ' + localWorkspaceUrl.origin)
+            : policy + "; frame-src 'self' https://*.gamesparker-ssh.invalid");
+          return new Response(response.body, { status: response.status, headers: output });
         });
       },
     };

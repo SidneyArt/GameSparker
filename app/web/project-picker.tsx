@@ -222,13 +222,24 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [scoped, setScoped] = useState<ProjectListPreferences>();
+  const preferences = scoped ?? props.preferences;
   const filtered = Boolean(props.preferences.hostIds.length);
+  useLayoutEffect(() => {
+    const browse = (event: Event) => {
+      setScoped({ ...props.preferences, hostIds: [(event as CustomEvent<string>).detail] });
+      if (!panel.current?.matches(':popover-open')) trigger.current?.click();
+    };
+    window.addEventListener('browse-project-host', browse);
+    return () => window.removeEventListener('browse-project-host', browse);
+  }, [props.preferences]);
   useLayoutEffect(() => {
     if (open) panel.current?.querySelector('input')?.focus();
   }, [open]);
   function close() { panel.current?.hidePopover(); }
   return <>
-    <button type="button" className="plain-icon project-picker-trigger" aria-label={uiText("筛选与切换项目")}
+    <button ref={trigger} type="button" className="plain-icon project-picker-trigger" aria-label={uiText("筛选与切换项目")}
       aria-expanded={open} aria-controls={id} aria-haspopup="dialog" title={uiText("筛选与切换项目")} data-filtered={filtered}
       popoverTarget={id} onClick={event => {
         const anchor = event.currentTarget.getBoundingClientRect();
@@ -239,13 +250,15 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
     </button>
     <div className="project-picker-popover" id={id} ref={panel} popover="auto" role="dialog" aria-label={uiText("筛选与切换项目")}
       onToggle={event => {
-        if (event.target === event.currentTarget) setOpen(event.newState === 'open');
+        if (event.target !== event.currentTarget) return;
+        setOpen(event.newState === 'open');
+        if (event.newState === 'closed') setScoped(undefined);
       }}>
       <header className="project-picker-heading">
         <h2>{uiText("项目")}</h2>
         <button className="plain-icon" type="button" aria-label={uiText("关闭项目列表")} title={uiText("关闭项目列表")} onClick={close}><Icon name="close" /></button>
       </header>
-      {open && <ProjectPicker {...props} choose={id => { close(); props.choose(id); }}
+      {open && <ProjectPicker {...props} preferences={preferences} onPreferences={scoped ? setScoped : props.onPreferences} choose={id => { close(); props.choose(id); }}
         configureProject={props.configureProject ? item => { close(); props.configureProject?.(item); } : undefined}
         changeProjectIcon={props.changeProjectIcon ? item => { close(); props.changeProjectIcon?.(item); } : undefined}
         deleteProject={props.deleteProject ? item => { close(); props.deleteProject?.(item); } : undefined} />}
@@ -253,7 +266,7 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
         {manageHosts && <button className="plain" type="button" onClick={() => { close(); manageHosts(); }}>
           <Icon name="hosts" />{uiText("主机管理")}</button>}
         {create && <button type="button" className="project-picker-create"
-          onClick={() => { close(); create(projectHostForCreation(props.hosts, props.preferences)); }}>
+          onClick={() => { close(); create(projectHostForCreation(props.hosts, preferences)); }}>
           <Icon name="plus" />{uiText("新建工程")}</button>}
       </footer>}
     </div>

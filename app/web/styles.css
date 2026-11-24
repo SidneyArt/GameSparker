@@ -188,23 +188,3 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: calc(var(--
 .empty-home { height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
 .empty-home .home-screen { grid-area: auto; }
 .empty-home > .row { padding: 8px 16px; }
-
-.remote-workspace-bar[open] {
-  position: fixed;
-  inset: 0 0 auto;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: none;
-  height: 41px;
-  margin: 0;
-  padding: 0 140px 0 10px;
-  border: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  background: var(--topbar-fill);
-  color: inherit;
-  app-region: drag;
-}
-.remote-workspace-bar button { flex-shrink: 0; app-region: no-drag; }
-.remote-workspace-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
