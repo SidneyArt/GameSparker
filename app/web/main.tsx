@@ -301,14 +301,18 @@ function App() {
   }
   const openRemote = useCallback(async (destination: string, id?: string) => {
     const ticket = ++requestNumber.current;
-    const selected = await desktop?.sshWorkspaces?.open(destination, id);
-    if (!selected || ticket !== requestNumber.current) return;
-    const url = new URL(selected.url);
-    url.searchParams.set('theme', localStorage.getItem('gamesparker-theme') || 'dark');
-    setRemote({ ...selected, url: url.href });
+    if (!id || remote?.id !== id || remote?.destination !== destination) {
+      const selected = await desktop?.sshWorkspaces?.open(destination, id);
+      if (!selected || ticket !== requestNumber.current) return;
+      const url = new URL(selected.url);
+      url.searchParams.set('theme', localStorage.getItem('gamesparker-theme') || 'dark');
+      setRemote(current => current?.id === selected.id && current.destination === selected.destination
+        ? { ...current, name: selected.name }
+        : { ...selected, url: url.href });
+    }
     setHomeVisible(false);
     setHostManagerPage(undefined);
-  }, []);
+  }, [remote?.destination, remote?.id]);
   const choose = useCallback((id: string) => {
     const target = remoteProjects.find(item => item.id === id);
     if (target) {

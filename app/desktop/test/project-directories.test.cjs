@@ -40,6 +40,12 @@ test('detects the bound directory provider and preserves an existing Git branch 
   await pick(true);
   assert.equal((await status()).branch, 'feature/demo');
   assert.equal((await run('revisions')).output.trim(), '');
+  const file = '新素材.md';
+  await writeFile(path.join(directory, file), '# Pending change');
+  await Promise.all([status(), run('stage', file)]);
+  const staged = await status();
+  assert.equal(staged.changes, 'A  ' + file + '\0');
+  assert.equal(staged.tracked, file + '\0');
 });
 
 test('a local project needs a directory picked in the app and binds only to the saved location', async t => {

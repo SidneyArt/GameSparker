@@ -7,7 +7,7 @@ import { formatForFilename, imageMimes, matchesSemanticKind, mediaAccept, mediaK
 import { whiteboardMime } from '../shared/whiteboard.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import type { SemanticKind } from '../shared/media.ts';
-import { api, describeError, fileSize, json, operationId } from './api.ts';
+import { api, describeError, fileSize, json, operationId, revalidatingApi } from './api.ts';
 import { AgentPanel, useAgentRuntime } from './agent-panel.tsx';
 import { useAgentBrowser } from './agent-browser.ts';
 import { AgentHistory, AgentSessionTabs, useAgentSessions } from './agent-sessions.tsx';
@@ -457,7 +457,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   const lastTag = asset?.tags.at(-1);
   const waiting = gallery.assets.some(item => item.tagStatus === 'queued' || item.tagStatus === 'running');
 
-  const readGallery = useCallback(() => localLibrary?.gallery() ?? api<Gallery>(prefix + '/gallery', { cache: 'no-store' }), [localLibrary, prefix]);
+  const readGallery = useMemo(() => localLibrary?.gallery ?? revalidatingApi<Gallery>(prefix + '/gallery'), [localLibrary, prefix]);
   const refresh = useCallback(async () => {
     if (!online) return;
     const requests = galleryRequests.current;
@@ -468,7 +468,8 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
       requests.applied = request;
       setLibraryError('');
       lastGallery.current = next;
-      setLoaded({ revision: connection.revision, gallery: next });
+      setLoaded(current => current?.revision === connection.revision && current.gallery === next
+        ? current : { revision: connection.revision, gallery: next });
     } catch (cause) {
       if (requests !== galleryRequests.current || request < requests.applied) return;
       setLibraryError(describeError(cause));

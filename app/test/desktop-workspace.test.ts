@@ -61,10 +61,26 @@ test('the desktop starts a private workspace and retains its projects and sample
       assert.equal(bootstrap.status, 200);
       const { projects }: { projects: Project[] } = await bootstrap.json();
       assert.deepEqual(projects.map(project => project.id), [projectId]);
-      const response = await request(`/api/projects/${projectId}/gallery`);
+      const path = `/api/projects/${projectId}/gallery`;
+      const response = await request(path);
       assert.equal(response.status, 200);
+      const etag = response.headers.get('etag');
+      assert.ok(etag);
       const gallery: Gallery = await response.json();
       assert.ok(gallery.assets.some(asset => asset.latest.filename === 'waystone.png'));
+      const unchanged = await request(path, { headers: { 'If-None-Match': etag } });
+      assert.equal(unchanged.status, 304);
+      assert.equal(await unchanged.text(), '');
+      const folder = await request(`/api/projects/${projectId}/folders`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Origin: localWorkspaceUrl.origin },
+        body: JSON.stringify({ folder: 'New folder' }),
+      });
+      assert.equal(folder.status, 200);
+      const updated = await request(path, { headers: { 'If-None-Match': etag } });
+      assert.equal(updated.status, 200);
+      assert.notEqual(updated.headers.get('etag'), etag);
+      const changed: Gallery = await updated.json();
+      assert.ok(changed.folders.includes('New folder'));
     });
   } finally {
     await rm(profile, { recursive: true, force: true });

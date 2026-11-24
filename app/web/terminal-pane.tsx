@@ -51,8 +51,10 @@ export function TerminalPane({ id, bridge, startup, focused, theme }: {
       if (event.type === 'data') {
         term.write(event.data, () => { if (!disposed) void bridge.ack(id).catch(() => {}); });
       } else {
+        ready = false;
         term.options.disableStdin = true;
-        setExit(event.code);
+        if (event.type === 'exit') setExit(event.code);
+        else setError(event.message);
       }
     });
     void startup.then(async result => {

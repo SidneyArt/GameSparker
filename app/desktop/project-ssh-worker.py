@@ -588,7 +588,10 @@ def execute(request):
     if operation == 'browse':
         return browse(payload)
     directory = canonical_directory(payload.get('directory'), require_unchanged=operation != 'prepare')
-    with open_root(directory, exclusive=operation in ('prepare', 'write', 'save', 'svn', 'vcs', 'mkdir', 'move', 'changeEntry', 'catalog', 'createFiles')) as root:
+    status_only = operation == 'vcs' and (payload['args'][0] == 'fileStatus' or
+                                          (payload['provider'] == 'svn' and payload['args'][0] == 'status'))
+    changes_directory = operation in ('prepare', 'write', 'save', 'svn', 'vcs', 'mkdir', 'move', 'changeEntry', 'catalog', 'createFiles')
+    with open_root(directory, exclusive=changes_directory and not status_only) as root:
         if operation == 'probe':
             return {'hostname': os.uname().nodename}
         if operation == 'catalog':
@@ -695,7 +698,7 @@ def execute(request):
             if os.path.realpath(git(directory, ['rev-parse', '--show-toplevel']).strip()) != directory:
                 raise ValueError('请选择 Git 仓库根目录。')
             if args[0] == 'fileStatus':
-                changes = git(directory, ['status','--porcelain=v1','-z','--no-renames','--untracked-files=all','--ignored=matching'])
+                changes = git(directory, ['--no-optional-locks','status','--porcelain=v1','-z','--no-renames','--untracked-files=all','--ignored=matching'])
                 tracked = git(directory, ['ls-files','--cached','-z'])
                 return {'output': json.dumps({'changes': changes, 'tracked': tracked, 'branch': git(directory, ['branch', '--show-current']).strip()}, ensure_ascii=False)}
             return {'output': git(directory, args)}

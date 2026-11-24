@@ -60,7 +60,9 @@ export interface DesktopAccount {
 }
 
 export interface TerminalLocation { label: string; directory: string }
-export type TerminalEvent = { id: string } & ({ type: 'data'; data: string } | { type: 'exit'; code: number });
+export type TerminalEvent = { id: string } & (
+  { type: 'data'; data: string } | { type: 'exit'; code: number } | { type: 'error'; message: string }
+);
 export interface DesktopTerminal {
   start(id: string, projectId: string, remoteOrigin?: string): Promise<TerminalLocation>;
   listen(id: string): Promise<void>;
