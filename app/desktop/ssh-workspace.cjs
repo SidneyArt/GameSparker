@@ -26,7 +26,15 @@ function workspaceClient(destination) {
   agent.createConnection = () => {
     const child = spawn('ssh', [...sshArguments(target), relayCommand], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     const stream = Duplex.from({ readable: child.stdout, writable: child.stdin });
-    stream.setKeepAlive = stream.setNoDelay = stream.setTimeout = () => stream;
+    stream.setKeepAlive = stream.setNoDelay = () => stream;
+    stream.setTimeout = ms => { child.stdout.setTimeout?.(ms); return stream; };
+    child.stdout.on('timeout', () => stream.emit('timeout'));
+    for (const method of ['ref', 'unref']) stream[method] = () => {
+      child[method]();
+      child.stdout[method]?.();
+      child.stdin[method]?.();
+      return stream;
+    };
     child.once('error', () => stream.destroy(new Error(unavailable)));
     stream.once('close', () => child.kill());
     return stream;
