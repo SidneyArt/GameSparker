@@ -35,6 +35,8 @@ function workspaceClient(destination) {
       child.stdin[method]?.();
       return stream;
     };
+    // The HTTP pool may destroy an idle pipe after the request has detached its error listener.
+    stream.on('error', () => {});
     child.once('error', () => stream.destroy(new Error(unavailable)));
     stream.once('close', () => child.kill());
     return stream;
@@ -46,6 +48,8 @@ function workspaceClient(destination) {
         const value = new Headers(init.headers).get(name);
         if (value) headers[name] = value;
       }
+      if (init.body instanceof ReadableStream) headers['transfer-encoding'] = 'chunked';
+      else if (init.body != null) headers['content-length'] = String(Buffer.byteLength(init.body));
       const req = http.request({ agent, hostname: authority, path, method: init.method || 'GET', headers, signal: init.signal }, res => {
         const status = res.statusCode;
         const outputHeaders = new Headers();
