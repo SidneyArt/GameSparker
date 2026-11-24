@@ -12,12 +12,13 @@
   --selection-accent: #636368;
   --scrollbar-thumb: #cdcdcf;
   --panel-resizer-highlight: #b2b2b5;
-  --green: #126a50;
+  --green: #19724e;
+  --switch-on: #4268a7;
   --blender-accent: #9f4519;
   --brand-mark: #303338;
   --chrome: #f5f5f5;
   --topbar-fill: #f9f9f9;
-  --topbar-tab-active: #e3e5e9;
+  --topbar-tab-active: #e4e5e7;
   --field-fill: #ffffff;
   --field-border: var(--line);
   --action: #dadadc;

@@ -143,7 +143,7 @@
 .workspace .agent-plugin-token button:hover:not(:disabled) { color: var(--text); background: var(--surface); }
 .user-message .agent-plugin-token { margin-inline-end: 6px; }
 .workspace .composer-plan {
-  flex: none; padding-inline: 6px; border: 1px solid transparent; color: var(--muted); font-weight: 600;
+  flex: none; width: var(--control-height); justify-content: center; padding: 0; border: 1px solid transparent; color: var(--muted); font-weight: 600;
 }
 .workspace .composer-plan[aria-pressed='true'] { color: var(--text); background: var(--action-selected); }
 .agent-plan-label { color: var(--text); padding: 0 5px; border-radius: 4px; background: var(--active); font-weight: 600; }
@@ -173,7 +173,6 @@
   display: inline-block; margin-inline-end: 6px; padding: 1px 5px; border-radius: 4px;
   background: var(--active); color: var(--text); font-size: calc(var(--content-font-size) - 3px); font-weight: 500;
 }
-@container (max-width: 345px) { .composer-plan span { display: none; } }
 .agent-goal {
   display: flex; align-items: flex-start; min-width: 0; margin-block-end: 5px; font-size: calc(var(--content-font-size) - 2px);
   border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
@@ -441,11 +440,11 @@
 }
 .workspace .agent-history-search input { width: 100%; border: 0; outline: none; background: transparent; padding: 4px; }
 .agent-metrics {
-  display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: center; min-width: 0;
+  display: flex; flex: 1; flex-wrap: nowrap; align-items: center; justify-content: safe center; overflow-x: auto; scrollbar-width: none; min-width: 0;
   gap: 2px 5px; color: var(--muted); font-variant-numeric: tabular-nums;
 }
 .workspace .agent-stat {
-  display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; min-height: 23px;
+  display: inline-flex; flex: none; align-items: center; gap: 4px; padding: 2px 5px; min-height: 23px;
   border-radius: 5px; background: transparent; color: var(--muted); font-size: calc(var(--content-font-size) - 3px); white-space: nowrap;
 }
 .workspace .agent-stat:is(:hover, :focus-visible, [aria-expanded='true']) { background: var(--raised); color: var(--text); }
@@ -477,3 +476,9 @@
 .agent-weekly-quota progress[data-near-limit='true'] { accent-color: #b98335; }
 @container (max-width: 445px) { .agent-stat-rounds { display: none; } }
 @container (max-width: 351px) { .agent-stat-token-count { display: none; } }
+
+@container (max-width: 405px) {
+  .agent-execution-host { max-width: 22%; }
+  .agent-metrics { gap: 2px; }
+  .workspace .agent-stat { gap: 2px; padding-inline: 2px; }
+}

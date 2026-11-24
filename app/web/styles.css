@@ -3,7 +3,7 @@
   --base: #202123;
   --chrome: #202124;
   --topbar-fill: #242529;
-  --topbar-tab-active: #2f343c;
+  --topbar-tab-active: #333539;
   --panel: #27292c;
   --surface: #303236;
   --raised: #3c3e42;
@@ -16,8 +16,9 @@
   --active: var(--action-selected);
   --selection-accent: #b6b9bf;
   --scrollbar-thumb: #5a5d62;
-  --green: #8ed6bb;
-  --switch-on: color-mix(in srgb, var(--green) 78%, var(--surface));
+  --green: #7ac89e;
+  --switch-on: #526fa5;
+  --switch-thumb: #f6f8ff;
   --blender-accent: #f2a26b;
   --action: #484b50;
   --action-hover: #54575c;
