@@ -4,6 +4,7 @@ const { mkdtemp, mkdir, realpath, rm, symlink, writeFile } = require('node:fs/pr
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { gunzipSync } = require('node:zlib');
 const { ProjectDirectories } = require('../project-directories.cjs');
 const { VersionFolders } = require('../version-folders.cjs');
 
@@ -28,7 +29,7 @@ test('detects the bound directory provider and preserves an existing Git branch 
   location = ready.location;
   await manager.bind(id, ready.id);
   const run = (action, value) => manager.vcs(id, 'git', action, value);
-  const status = async () => JSON.parse((await run('fileStatus')).output);
+  const status = async token => JSON.parse((await run('fileStatus', token)).output);
   assert.equal((await status()).repository, 'none');
   await mkdir(path.join(directory, '.svn'));
   assert.equal((await status()).repository, 'unbound-svn');
@@ -40,12 +41,20 @@ test('detects the bound directory provider and preserves an existing Git branch 
   await pick(true);
   assert.equal((await status()).branch, 'feature/demo');
   assert.equal((await run('revisions')).output.trim(), '');
+  const empty = await status('snapshot');
+  assert.equal(gunzipSync(Buffer.from(empty.trackedGzip, 'base64')).length, 0);
   const file = '新素材.md';
   await writeFile(path.join(directory, file), '# Pending change');
   await Promise.all([status(), run('stage', file)]);
   const staged = await status();
   assert.equal(staged.changes, 'A  ' + file + '\0');
   assert.equal(staged.tracked, file + '\0');
+  const snapshot = await status(empty.trackedHash);
+  assert.notEqual(snapshot.trackedHash, empty.trackedHash);
+  assert.equal(gunzipSync(Buffer.from(snapshot.trackedGzip, 'base64')).toString('utf8'), staged.tracked);
+  assert.deepEqual(await status(snapshot.trackedHash), {
+    trackedHash: snapshot.trackedHash, changes: staged.changes, branch: 'feature/demo',
+  });
 });
 
 test('a local project needs a directory picked in the app and binds only to the saved location', async t => {

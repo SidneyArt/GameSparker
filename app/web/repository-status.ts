@@ -18,20 +18,72 @@ export function xml(text:string) {
 }
 const svnFlags:Record<string,string> = { normal:'=', unversioned:'?', ignored:'I', added:'A', modified:'M', deleted:'D', missing:'!', conflicted:'C', replaced:'R', obstructed:'T' };
 
+type GitTracking = { hash?: string; paths: ReadonlySet<string>; legacyText?: string };
+type GitStatus =
+  | { provider: 'git'; repository: 'none' | 'unbound-svn' }
+  | { provider: 'git'; repository: 'git'; branch: string; changes: string; tracked: GitTracking };
+type SvnStatus = { provider: 'svn'; output: string; changesOnly: boolean };
+type StatusReply = GitStatus | SvnStatus;
+
+async function decompressGitPaths(compressed: string) {
+  const bytes = Uint8Array.from(atob(compressed), char => char.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  let size = 0;
+  const bounded = stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      size += chunk.length;
+      if (size > 32 * 1024 * 1024) throw Error(uiText('版本状态过大。'));
+      controller.enqueue(chunk);
+    },
+  }));
+  const data = await new Response(bounded).arrayBuffer();
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data);
+}
+
+export async function readGitStatus(output: string, previous?: GitStatus): Promise<GitStatus> {
+  const data = JSON.parse(output) as { repository?: unknown; changes?: unknown; branch?: unknown;
+    tracked?: unknown; trackedHash?: unknown; trackedGzip?: unknown } | null;
+  if (data?.repository === 'none' || data?.repository === 'unbound-svn') {
+    if (previous && previous.repository === data.repository) return previous;
+    return { provider: 'git', repository: data.repository };
+  }
+  if (typeof data?.changes !== 'string' || typeof data?.branch !== 'string') {
+    throw Error(uiText('无法解析 Git 返回的数据。'));
+  }
+  const { changes, branch } = data;
+  const existing = previous?.repository === 'git' ? previous.tracked : undefined;
+  const hash = typeof data.trackedHash === 'string' && /^[a-f0-9]{64}$/.test(data.trackedHash) ? data.trackedHash : undefined;
+  let tracked: GitTracking;
+  if (existing && (hash ? hash === existing.hash : typeof data.tracked === 'string' && data.tracked === existing.legacyText)) {
+    tracked = existing;
+  } else {
+    const contents = typeof data.tracked === 'string' ? data.tracked
+      : hash && typeof data.trackedGzip === 'string' ? await decompressGitPaths(data.trackedGzip) : undefined;
+    if (contents === undefined) throw Error(uiText('无法解析 Git 返回的数据。'));
+    const paths = new Set(contents.split('\0'));
+    paths.delete('');
+    tracked = { hash, paths, legacyText: hash ? undefined : contents };
+  }
+  if (previous?.repository === 'git' && previous.tracked === tracked && previous.changes === changes && previous.branch === branch) {
+    return previous;
+  }
+  return { provider: 'git', repository: 'git', branch, changes, tracked };
+}
+
 type StatusSnapshot = { repository?: 'git'|'svn'|'none'|'unbound-svn'; branch?:string; rows?:Change[]; marks?:Map<string,string>; error?:string };
-export function readRepositoryStatus(provider:Provider, output:string, assets:Asset[], changesOnly = false): StatusSnapshot {
+export function readRepositoryStatus(reply: StatusReply, assets: Asset[]): StatusSnapshot {
+  const { provider } = reply;
   let branch: string | undefined;
+  let tracked: ReadonlySet<string> | undefined;
   const marks=new Map<string,string>();
   const rows:Change[]=[];
   const blockedSvnPaths=new Set<string>();
-  const inferClean=provider==='svn' && changesOnly;
-  if (provider==='git') {
-    const data=JSON.parse(output);
-    if (data.repository==='none' || data.repository==='unbound-svn') return { repository:data.repository };
-    const {changes,tracked}=data as {changes:string;tracked:string};
-    branch=data.branch;
-    for (const path of tracked.split('\0')) if (path) marks.set(path,'=');
-    for (const record of changes.split('\0')) {
+  const inferClean = provider === 'svn' && reply.changesOnly;
+  if (provider === 'git') {
+    if (reply.repository !== 'git') return { repository: reply.repository };
+    branch = reply.branch;
+    tracked = reply.tracked.paths;
+    for (const record of reply.changes.split('\0')) {
       if (!record) continue;
       const xy=record.slice(0,2), path=record.slice(3).replace(/\/$/,'');
       if (xy==='!!') {marks.set(path,'I');continue;}
@@ -43,7 +95,7 @@ export function readRepositoryStatus(provider:Provider, output:string, assets:As
       marks.set(path,staged ? xy[1]===' '?'S':'P' : xy[1]);
     }
   } else {
-    const statusDocument=xml(output);
+    const statusDocument=xml(reply.output);
     if (inferClean && !statusDocument.querySelector('status > target')) throw Error(uiText('无法解析 SVN 返回的数据。'));
     for(const entry of statusDocument.querySelectorAll('entry')) {
       const status=entry.querySelector('wc-status');
@@ -65,6 +117,10 @@ export function readRepositoryStatus(provider:Provider, output:string, assets:As
   for (const asset of assets) {
     const path=[asset.folder,asset.latest.filename].filter(Boolean).join('/');
     if (marks.has(path) || blockedSvnPaths.has(path)) continue;
+    if (tracked?.has(path)) {
+      marks.set(path, '=');
+      continue;
+    }
     let folder=asset.folder;
     while(folder) {
       const flag=marks.get(folder);
@@ -91,7 +147,7 @@ export function useRepositoryStatus(project:Project, assets:Asset[], visible:boo
   const sparseSvn=backend==='svn' && (!local || Boolean(desktop?.projectDirectories?.supportsSvnFileChanges));
   const run=useCallback<Command>((action,value)=>local?desktop!.projectDirectories!.vcs(project.id,backend,action,value)
     :api('/projects/'+project.id+'/directory/vcs',json('POST',{provider:backend,action,value})),[project.id,local,backend]);
-  const [raw,setRaw]=useState<{projectId:string;backend:Provider;output:string;changesOnly:boolean}>();
+  const [raw,setRaw]=useState<{ projectId: string; reply: StatusReply }>();
   const [error,setError]=useState('');
   const refreshRef=useRef<()=>void>(()=>{});
   const refresh=useCallback(()=>refreshRef.current(),[]);
@@ -99,18 +155,28 @@ export function useRepositoryStatus(project:Project, assets:Asset[], visible:boo
   useEffect(()=>{
     if(!canRead) {setRaw(undefined);setError('');return;}
     let live=true, busy=false, pending=false;
-    let changesOnly=sparseSvn;
+    let changesOnly = sparseSvn;
+    let git: GitStatus | undefined;
     let timer:ReturnType<typeof setTimeout>;
-    async function readStatus() {
+    async function readStatus(): Promise<StatusReply> {
+      if (backend === 'git') {
+        const hash = git?.repository === 'git' ? git.tracked.hash : undefined;
+        const token = typeof DecompressionStream === 'function' ? hash ?? 'snapshot' : undefined;
+        const { output } = await run('fileStatus', token);
+        git = await readGitStatus(output, git);
+        return git;
+      }
       if (changesOnly) {
         try {
-          return await run('fileStatusChanges');
+          const { output } = await run('fileStatusChanges');
+          return { provider: 'svn', output, changesOnly };
         } catch (cause) {
           if (!(cause instanceof Error) || cause.cause!==400 || cause.message!=='SVN 操作无效。') throw cause;
           changesOnly=false;
         }
       }
-      return run('fileStatus');
+      const { output } = await run('fileStatus');
+      return { provider: 'svn', output, changesOnly };
     }
     async function update() {
       clearTimeout(timer);
@@ -119,13 +185,20 @@ export function useRepositoryStatus(project:Project, assets:Asset[], visible:boo
       busy=true;
       let delay=local?2200:4000;
       try {
-        const {output}=await readStatus();
-        if(live) {
-          setRaw(old=>old?.projectId===project.id && old.backend===backend && old.changesOnly===changesOnly && old.output===output
-            ? old : {projectId:project.id,backend,output,changesOnly});
+        const reply = await readStatus();
+        if (live) {
+          setRaw(old => {
+            if (old?.projectId === project.id) {
+              const previous = old.reply;
+              if (previous === reply || (previous.provider === 'svn' && reply.provider === 'svn' &&
+                previous.changesOnly === reply.changesOnly && previous.output === reply.output)) return old;
+            }
+            return { projectId: project.id, reply };
+          });
           setError('');
         }
       } catch(cause) {
+        git = undefined;
         if(live){setRaw(undefined);setError(describeError(cause));}
         delay=6500;
       } finally {
@@ -145,8 +218,8 @@ export function useRepositoryStatus(project:Project, assets:Asset[], visible:boo
     refresh();
   },[revision,refresh]);
   const state=useMemo<StatusSnapshot|undefined>(()=>{
-    if (!canRead || raw?.projectId!==project.id || raw.backend!==backend) return;
-    try {return readRepositoryStatus(backend,raw.output,assets,raw.changesOnly);}
+    if (!canRead || raw?.projectId!==project.id || raw.reply.provider!==backend) return;
+    try {return readRepositoryStatus(raw.reply, assets);}
     catch(cause) {return {error:describeError(cause)};}
   },[raw,backend,assets,canRead,project.id]);
   return { ...state, error:state?.error || error, refresh, run, provider:backend };
