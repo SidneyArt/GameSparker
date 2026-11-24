@@ -105,9 +105,10 @@ const hostSettingsPages = [
   ['generation', 'spark', '资源生成模型'],
 ] as const;
 
-export function HostManagementDialog({ hosts, checks, check, save, remove, initialPage, initialSection, canManage, theme, onTheme, language, onLanguage,
+export function HostManagementDialog({ browseHost, hosts, checks, check, save, remove, initialPage, initialSection, canManage, theme, onTheme, language, onLanguage,
   fonts, onFonts, followupMode, onFollowupMode, project, updateProject, onChanged, embedded, backLabel, localHostname, close }: {
   hosts: readonly ProjectHostEntry[];
+  browseHost(destination: string): void;
   checks: Readonly<Record<string, HostCheck>>;
   check(host: ProjectHost): Promise<HostCheck>;
   save(destination: string, name: string, replacingId?: string): void;
@@ -312,8 +313,8 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
             <button disabled={checks[selected.id]?.state === 'checking'} onClick={() => selected.host && void check(selected.host)}>
               {checks[selected.id]?.state === 'checking' ? uiText("正在检测…") : checks[selected.id]?.state === 'unreachable' ? uiText("重新检测") : uiText("检测连接")}</button>
             {desktop?.sshWorkspaces && checks[selected.id]?.projects && <button onClick={() => {
-              if (selected.host?.kind === 'ssh') void desktop?.sshWorkspaces?.open(selected.host.destination).catch(e => setError(describeError(e)));
-            }}>{uiText('打开远程工作区')}</button>}
+              if (selected.host?.kind === 'ssh') browseHost(selected.host.destination);
+            }}>{uiText('查看主机工程')}</button>}
             {error && <small role="alert">{error}</small>}
             <button type="button" onClick={() => edit(selected)}><Icon name="edit" />{uiText("编辑主机")}</button>
           </div></>}

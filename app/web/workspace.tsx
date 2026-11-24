@@ -147,6 +147,42 @@ function AssetPreviewSteps({ assets, index, disabled, open }: {
   </div>;
 }
 
+export const embeddedProject = window.parent !== window && location.hostname.endsWith('.gamesparker-ssh.invalid');
+
+export function WorkspaceRail({ picker, home, showHome, canCreate, create, manageHosts, appSettings, themePreference, onTheme, trial, openPicker }:
+  Pick<Props, 'showHome' | 'canCreate' | 'create' | 'manageHosts' | 'appSettings' | 'themePreference' | 'onTheme'> & {
+    picker: Parameters<typeof ProjectRail>[0]; home?: boolean; trial?: boolean; openPicker(): void;
+  }) {
+  const createOnFilteredHost = () => create(projectHostForCreation(picker.hosts, picker.preferences));
+  return <aside className="utility-rail" aria-label={uiText("快捷栏")}>
+      <button type="button" className="logo-button" aria-label={uiText("打开主页")} title={uiText("打开主页")}
+        aria-current={home ? 'page' : undefined} onClick={showHome}>
+        <Brand />
+      </button>
+      <ProjectPickerPopover {...picker} create={canCreate ? create : undefined} manageHosts={manageHosts} />
+      <ProjectRail {...picker} />
+      {canCreate && <button className="plain-icon rail-create-project" title={uiText("新建工程")} aria-label={uiText("新建工程")} onClick={createOnFilteredHost}><Icon name="plus" /></button>}
+      <div className="rail-footer">
+        <ToolPopover label="" title={uiText("切换颜色主题")} placement="above" icon={themeOptions.find(([value]) => value === themePreference)?.[1]}
+          cycle={direction => {
+            const next = stepOption(themeOptions.map(([value]) => value), themePreference, direction);
+            if (next) onTheme(next);
+          }}>
+          {close => <div className="theme-options" role="group" aria-label={uiText("颜色主题")}>
+            {themeOptions.map(([value, icon, label]) => <button key={value} type="button" aria-pressed={themePreference === value}
+              onClick={() => { onTheme(value); close(); }}>
+              <Icon name={icon} /><span>{uiText(label)}</span>{themePreference === value && <Icon name="check" className="theme-check" />}
+            </button>)}
+          </div>}
+        </ToolPopover>
+        {manageHosts && <button className="plain-icon" type="button" aria-label={uiText("主机配置")} title={uiText("主机配置")} onClick={manageHosts}><Icon name="hosts" /></button>}
+        <button className="plain-icon" type="button" aria-label={uiText("应用设置")} title={uiText("应用设置")} onClick={appSettings}><Icon name="settings" /></button>
+      </div>
+      <button className="account-avatar" type="button" aria-label={uiText("当前工程")} title={uiText("当前工程")} aria-haspopup="dialog"
+        onClick={openPicker}>{trial ? uiText("访") : uiText("我")}</button>
+    </aside>;
+}
+
 export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
   configureProject, changeProjectIcon, deleteProject, manageHosts, help, settings, openPlugins, appSettings, canCreate, connection, trial, capabilitiesRevision, followupMode,
   theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled, home, settingsPanel, showHome, localHostname, clientVersion }: Props) {
@@ -1315,33 +1351,10 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     '--left-pane': leftWidth + 'px', '--directory-width': directorySize + 'px', '--detail-panel': detailSize + 'px',
     '--directory-rail-width': directoryRailWidth + 'px',
   } as CSSProperties}>
-    <aside className="utility-rail" aria-label={uiText("快捷栏")}>
-      <button type="button" className="logo-button" aria-label={uiText("打开主页")} title={uiText("打开主页")}
-        aria-current={screen === 'home' ? 'page' : undefined} onClick={showHome}>
-        <Brand />
-      </button>
-      <ProjectPickerPopover {...picker} create={canCreate ? create : undefined} manageHosts={manageHosts} />
-      <ProjectRail {...picker} />
-      {canCreate && <button className="plain-icon rail-create-project" title={uiText("新建工程")} aria-label={uiText("新建工程")} onClick={createOnFilteredHost}><Icon name="plus" /></button>}
-      <div className="rail-footer">
-        <ToolPopover label="" title={uiText("切换颜色主题")} placement="above" icon={themeOptions.find(([value]) => value === themePreference)?.[1]}
-          cycle={direction => {
-            const next = stepOption(themeOptions.map(([value]) => value), themePreference, direction);
-            if (next) onTheme(next);
-          }}>
-          {close => <div className="theme-options" role="group" aria-label={uiText("颜色主题")}>
-            {themeOptions.map(([value, icon, label]) => <button key={value} type="button" aria-pressed={themePreference === value}
-              onClick={() => { onTheme(value); close(); }}>
-              <Icon name={icon} /><span>{uiText(label)}</span>{themePreference === value && <Icon name="check" className="theme-check" />}
-            </button>)}
-          </div>}
-        </ToolPopover>
-        {manageHosts && <button className="plain-icon" type="button" aria-label={uiText("主机配置")} title={uiText("主机配置")} onClick={manageHosts}><Icon name="hosts" /></button>}
-        <button className="plain-icon" type="button" aria-label={uiText("应用设置")} title={uiText("应用设置")} onClick={appSettings}><Icon name="settings" /></button>
-      </div>
-      <button className="account-avatar" type="button" aria-label={uiText("当前工程")} title={uiText("当前工程")} aria-haspopup="dialog"
-        onClick={() => newDialog('projects')}>{trial ? uiText("访") : uiText("我")}</button>
-    </aside>
+    {!embeddedProject && <WorkspaceRail picker={picker} home={screen === 'home'} showHome={showHome} canCreate={canCreate}
+      create={create} manageHosts={manageHosts} appSettings={appSettings} themePreference={themePreference}
+      onTheme={onTheme} trial={Boolean(trial)} openPicker={() => newDialog('projects')} />}
+
     {home}
     {settingsPanel}
     {sides.map(side => panes[side].ids.length > 0 && <WorkspaceTabs key={side} layout={panes} side={side} compact={compact} online={online}

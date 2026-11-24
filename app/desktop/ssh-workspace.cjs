@@ -81,38 +81,8 @@ function workspaceClient(destination) {
   return { request, catalog, close: () => agent.destroy() };
 }
 
-function registerSshWorkspaces({ ipcMain, WebContentsView, nativeTheme, session, fromWorkspace, window }) {
+function registerSshWorkspaces({ ipcMain, fromWorkspace, window, localService }) {
   const clients = new Map();
-  const sessions = new Map();
-  let active;
-  let generation = 0;
-
-  function layout() {
-    if (!active || window.isDestroyed()) return;
-    const { width, height } = window.getContentBounds();
-    const y = Math.round(41 * window.webContents.getZoomFactor());
-    active.setBounds({ x: 0, y, width, height: Math.max(0, height - y) });
-  }
-  function closeView() {
-    generation++;
-    if (!active) return;
-    window.contentView.removeChildView(active);
-    active.webContents.close();
-    active = undefined;
-    window.webContents.send('ssh-workspace:active', '');
-    window.webContents.focus();
-  }
-  window.on('resize', layout);
-  window.webContents.on('did-start-navigation', details => {
-    if (details.isMainFrame && !details.isSameDocument) closeView();
-  });
-  ipcMain.handle('ssh-workspace:back', event => {
-    if (fromWorkspace(event)) closeView();
-  });
-  ipcMain.on('ssh-workspace:choose-theme', (event, value) => {
-    if (active && event.sender === active.webContents && event.senderFrame === event.sender.mainFrame
-      && ['light', 'dark', 'system'].includes(value)) window.webContents.send('ssh-workspace:theme', value);
-  });
   function get(destination) {
     const key = parseSshDestination(destination).normalized;
     if (!clients.has(key)) clients.set(key, workspaceClient(key));
@@ -138,65 +108,20 @@ function registerSshWorkspaces({ ipcMain, WebContentsView, nativeTheme, session,
   ipcMain.handle('ssh-workspace:open', async (event, destination, projectId) => {
     if (!fromWorkspace(event)) throw new Error('工作区来源无效。');
     const key = parseSshDestination(destination).normalized;
-    const ticket = ++generation;
     const client = get(key);
     const { projects } = await client.catalog();
-    if (ticket !== generation || window.isDestroyed()) return;
-    if (projectId && !projects.some(p => p.id === projectId)) throw new Error('远程工作区中找不到该工程。');
-    const partition = 'persist:ssh-workspace-' + createHash('sha256').update(key).digest('hex').slice(0, 24);
-    const origin = 'https://' + authority;
-    const url = new URL(origin);
-    if (projectId) url.searchParams.set('project', projectId);
-    let isolated = sessions.get(partition);
-    if (!isolated) {
-      isolated = session.fromPartition(partition);
-      isolated.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-      isolated.setPermissionCheckHandler(() => false);
-      isolated.protocol.handle('https', async req => {
-        const target = new URL(req.url);
-        if (target.origin !== origin) return isolated.fetch(req, { bypassCustomProtocolHandlers: true });
-        if ((req.initiatorOrigin != null && req.initiatorOrigin !== origin)
-          || req.headers.get('sec-fetch-site') === 'cross-site'
-          || req.headers.get('origin') && req.headers.get('origin') !== origin) return new Response(null, { status: 403 });
-        try { return await client.request(target.pathname + target.search, req); }
-        catch { return new Response(unavailable, { status: 503, headers: { 'content-type': 'text/plain;charset=utf-8' } }); }
-      });
-      sessions.set(partition, isolated);
-    }
-    const view = new WebContentsView({ webPreferences: { session: isolated, sandbox: true, contextIsolation: true,
-      nodeIntegration: false, preload: require('node:path').join(__dirname, 'remote-appearance.cjs') } });
-    const contents = view.webContents;
-    contents.ipc.on('ssh-workspace:read-theme', event => { event.returnValue = nativeTheme.themeSource; });
-    view.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#202124' : '#ffffff');
-    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    for (const type of ['will-navigate', 'will-redirect']) contents.on(type, event => {
-      if (new URL(event.url).origin !== origin) event.preventDefault();
-    });
-    try {
-      await contents.loadURL(url.href);
-      if (ticket !== generation || window.isDestroyed()) return;
-      closeView();
-      active = view;
-      window.contentView.addChildView(view);
-      layout();
-      contents.send('ssh-workspace:theme', nativeTheme.themeSource);
-      window.webContents.send('ssh-workspace:active', key);
-      contents.focus();
-      contents.once('render-process-gone', () => { if (active === view) closeView(); });
-    } finally {
-      if (active !== view && !contents.isDestroyed()) contents.close();
-    }
+    const project = projectId ? projects.find(item => item.id === projectId) : projects[0];
+    if (!project) throw new Error('该主机没有可打开的工程。');
+    const host = createHash('sha256').update(key).digest('hex') + '.gamesparker-ssh.invalid';
+    localService.projectHosts.set(host, client);
+    const url = new URL('https://' + host);
+    url.searchParams.set('project', project.id);
+    url.searchParams.set('clientVersion', require('./package.json').version);
+    return { destination: key, id: project.id, name: project.name, url: url.href };
   });
   window.once('closed', () => {
-    generation++;
-    active?.webContents.close();
-    active = undefined;
-    for (const isolated of sessions.values()) isolated.protocol.unhandle('https');
+    localService.projectHosts.clear();
     for (const client of clients.values()) client.close();
   });
-  return { updateAppearance() {
-    layout();
-    active?.webContents.send('ssh-workspace:theme', nativeTheme.themeSource);
-  } };
 }
 module.exports = { workspaceClient, registerSshWorkspaces };

@@ -112,7 +112,7 @@ async function openWorkspace(workspace, localService) {
     return event.sender === workspaceContents && frame === workspaceContents.mainFrame
       && frame && URL.canParse(frame.url) && new URL(frame.url).origin === workspace.origin;
   }
-  const remoteWorkspace = localService && require('./ssh-workspace.cjs').registerSshWorkspaces({ ipcMain, WebContentsView: electron.WebContentsView, nativeTheme, session, fromWorkspace, window });
+  if (localService) require('./ssh-workspace.cjs').registerSshWorkspaces({ ipcMain, fromWorkspace, window, localService });
   ipcMain.handle('desktop:identity', event => fromWorkspace(event) ? { hostname: hostname(), version: app.getVersion() } : undefined);
   const dragFiles = fileDragCache({ tempRoot: app.getPath('temp'), origin: workspace.origin, fetchAsset });
   const dragIcon = nativeImage.createFromPath(icon).resize({ width: 24 });
@@ -300,7 +300,6 @@ async function openWorkspace(workspace, localService) {
     const light = !nativeTheme.shouldUseDarkColors;
     window.setBackgroundColor(light ? '#ffffff' : '#202124');
     window.setTitleBarOverlay(caption(light, workspaceContents.getZoomFactor()));
-    remoteWorkspace?.updateAppearance();
   }
   function zoomWorkspace(event, input) {
     if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return false;

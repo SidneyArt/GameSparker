@@ -122,19 +122,14 @@ export interface DesktopAgentSelection {
   image?: 'local' | 'codex';
 }
 
+export interface SshProject { destination: string; id: string; name: string; url: string }
+
 declare global {
   interface Window {
-    gameSparkerRemoteAppearance?: {
-      choose(value: ThemePreference): void;
-      onTheme(listener: (value: ThemePreference) => void): () => void;
-    };
     gameSparkerDesktop?: {
       sshWorkspaces?: {
-        back(): Promise<void>;
-        onActive(listener: (destination: string) => void): () => void;
-        onTheme(listener: (value: ThemePreference) => void): () => void;
         catalog(destination: string): Promise<{ hostname: string; projects: { id: string; name: string; createdAt: string }[] }>;
-        open(destination: string, id?: string): Promise<void>;
+        open(destination: string, id?: string): Promise<SshProject>;
         create(destination: string, request: { id: string; name: string; location: ProjectLocation }): Promise<string>;
       };
       agent?: {
