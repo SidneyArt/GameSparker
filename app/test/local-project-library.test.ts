@@ -4,6 +4,40 @@ import type { ProjectDirectoryBridge } from '../web/desktop.ts';
 import { localProjectLibrary } from '../web/local-project-library.ts';
 import { revalidatingApi } from '../web/api.ts';
 
+test('a damaged local file neither hides valid files nor retries before it changes', async t => {
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } });
+  t.after(() => { if (storage) Object.defineProperty(globalThis, 'localStorage', storage); else Reflect.deleteProperty(globalThis, 'localStorage'); });
+  let imageDigest = 'invalid';
+  const visited: string[] = [];
+  const assets: { id: string; folder: string; latest: { filename: string; sha256: string } }[] = [];
+  let indexRequests = 0;
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    const url = new URL(input, 'http://workspace');
+    if (url.pathname.endsWith('/index')) indexRequests++;
+    if (url.pathname.endsWith('/gallery') || url.pathname.endsWith('/index')) return Response.json({ assets, folders: [] });
+    const filename = url.searchParams.get('filename')!;
+    visited.push(filename);
+    if (filename === 'texture.png' && imageDigest === 'invalid') return Response.json({ error: '无法完整解码图片。' }, { status: 422 });
+    assets.push({ id: filename, folder: '', latest: { filename, sha256: filename === 'texture.png' ? imageDigest : 'valid' } });
+    return Response.json({ assetId: filename });
+  });
+  const library = localProjectLibrary('test', {
+    localCatalog: async () => ({ folders: [], files: [{ relative: 'texture.png', sha256: imageDigest }, { relative: 'notes.md', sha256: 'valid' }] }),
+    readLocal: async () => new Uint8Array([1]),
+  });
+  const first = await library.gallery();
+  assert.deepEqual(first.assets.map(asset => asset.id), ['notes.md']);
+  assert.match(first.localIndexIssue ?? '', /texture\.png/);
+  assert.deepEqual((await library.gallery()).assets, first.assets);
+  assert.deepEqual(visited, ['texture.png', 'notes.md']);
+  assert.equal(indexRequests, 1);
+  imageDigest = 'repaired';
+  const repaired = await library.gallery();
+  assert.deepEqual(repaired.assets.map(asset => asset.id), ['notes.md', 'texture.png']);
+  assert.equal(repaired.localIndexIssue, undefined);
+});
+
 test('unchanged gallery replies reuse the accepted data even when refreshes overlap', async t => {
   const { promise: stale, resolve: finishStale } = Promise.withResolvers<Response>();
   const etags: (string | null)[] = [];

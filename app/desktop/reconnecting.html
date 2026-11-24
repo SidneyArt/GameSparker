@@ -13,6 +13,7 @@
     i { width: 12px; height: 12px; border: 2px solid #81899555; border-top-color: currentColor;
       border-radius: 50%; animation: turn 1s linear infinite; }
     :root[lang='zh-CN'] main span[lang='en'], :root[lang='en'] main span[lang='zh-CN'] { display: none; }
+    :root[data-starting] [data-reconnecting], :root:not([data-starting]) [data-startup] { display: none; }
     @keyframes turn { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { i { animation: none; } }
     @media (prefers-color-scheme: dark) {
@@ -21,5 +22,11 @@
     }
   </style>
 </head><body><header></header>
-  <main role="status"><i aria-hidden="true"></i><span lang="zh-CN">正在重新连接项目服务…</span><span lang="en">Reconnecting to the project service…</span></main>
+  <main role="status">
+    <i aria-hidden="true"></i>
+    <span data-startup lang="zh-CN">正在启动本机项目服务…</span>
+    <span data-startup lang="en">Starting the local project service…</span>
+    <span data-reconnecting lang="zh-CN">正在重新连接项目服务…</span>
+    <span data-reconnecting lang="en">Reconnecting to the project service…</span>
+  </main>
 </body></html>

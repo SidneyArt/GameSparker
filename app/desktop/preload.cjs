@@ -12,7 +12,9 @@ const workspacePage = window === window.top && ['http:', 'https:'].includes(wind
   && ['/', '/index.html'].includes(window.location.pathname);
 if (window === window.top && window.location.protocol === 'file:' && window.location.pathname.endsWith('/reconnecting.html')) {
   window.addEventListener('DOMContentLoaded', () => {
-    document.documentElement.lang = new URLSearchParams(window.location.search).get('lang') === 'en' ? 'en' : 'zh-CN';
+    const params = new URLSearchParams(window.location.search);
+    document.documentElement.lang = params.get('lang') === 'en' ? 'en' : 'zh-CN';
+    document.documentElement.toggleAttribute('data-starting', params.has('starting'));
   }, { once: true });
 }
 let fileDragPointer = null;

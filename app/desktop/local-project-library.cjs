@@ -6,6 +6,7 @@ const { checkRelative, invalidPathPart, localDirectory, localPath, responseBytes
 
 const supported = new Set(Object.values(assetExtensions).flat());
 const maxBytes = 24 * 1024 ** 2;
+const concurrentCatalogReads = 4;
 const digest = /^[a-f0-9]{64}$/;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -37,6 +38,28 @@ function localProjectLibrary(directories, origin, load, exportFbx, modelBackupDi
     const directory = await root(id);
     const previous = catalogs.get(id) ?? new Map();
     const files = [], folders = [], current = new Map();
+    const pending = [];
+    async function indexFile(file, relative, extension) {
+      const info = await entryStat(file);
+      if (!info?.isFile() || info.size > BigInt(maxBytes) || info.size === 0n && extension !== '.md' && extension !== '.markdown') return;
+      const stamp = [info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].join('-');
+      const known = previous.get(relative);
+      if (known?.stamp === stamp) return { relative, stamp, sha256: known.sha256 };
+      const bytes = await fileBytes(file).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (bytes) return { relative, stamp, sha256: hash(bytes) };
+    }
+    async function collectFiles() {
+      if (!pending.length) return;
+      for (const entry of await Promise.all(pending.splice(0))) {
+        if (!entry) continue;
+        const { relative, stamp, sha256 } = entry;
+        current.set(relative, { stamp, sha256 });
+        files.push({ relative, sha256 });
+        if (files.length > 5000) throw new Error('本机工程超过 5000 个素材。');
+      }
+    }
     async function walk(parts) {
       const parent = await localDirectory(directory, parts);
       for (const item of await readdir(parent, { withFileTypes: true })) {
@@ -44,30 +67,18 @@ function localProjectLibrary(directories, origin, load, exportFbx, modelBackupDi
         const components = [...parts, item.name], relative = components.join('/');
         if (relative.length > 420) continue;
         if (item.isDirectory()) {
+          await collectFiles();
           folders.push(relative);
           if (folders.length > 10_000) throw new Error('本机工程目录超过 10000 个。');
           await walk(components);
         } else if (item.isFile()) {
           const extension = path.extname(item.name).toLowerCase();
           if (!supported.has(extension)) continue;
-          const file = path.join(parent, item.name);
-          const info = await entryStat(file);
-          if (!info?.isFile() || info.size > BigInt(maxBytes) || info.size === 0n && extension !== '.md' && extension !== '.markdown') continue;
-          const stamp = [info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].join('-');
-          const known = previous.get(relative);
-          let sha256 = known?.stamp === stamp ? known.sha256 : undefined;
-          if (!sha256) {
-            const bytes = await fileBytes(file).catch(error => {
-              if (error.code !== 'ENOENT') throw error;
-            });
-            if (!bytes) continue;
-            sha256 = hash(bytes);
-          }
-          current.set(relative, { stamp, sha256 });
-          files.push({ relative, sha256 });
-          if (files.length > 5000) throw new Error('本机工程超过 5000 个素材。');
+          pending.push(indexFile(path.join(parent, item.name), relative, extension));
+          if (pending.length === concurrentCatalogReads) await collectFiles();
         }
       }
+      await collectFiles();
     }
     await walk([]);
     catalogs.set(id, current);

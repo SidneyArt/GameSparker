@@ -42,7 +42,7 @@ function configuredWorkspace() {
   }
 }
 
-async function openWorkspace(workspace, localService) {
+async function openWorkspace(workspace, startingService) {
   let directory;
   let choosing = false;
   let choosingProject = false;
@@ -56,7 +56,6 @@ async function openWorkspace(workspace, localService) {
   const versionFolders = new VersionFolders(path.join(userData, 'version-folders-' + workspaceKey + '.json'));
   await versionFolders.load();
   const browserSession = session.fromPartition(partition);
-  localService?.connect(browserSession);
   browserSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   browserSession.setPermissionCheckHandler(() => false);
   Menu.setApplicationMenu(null);
@@ -69,6 +68,14 @@ async function openWorkspace(workspace, localService) {
     webPreferences: { session: browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: path.join(__dirname, 'preload.cjs') } });
   const workspaceContents = window.webContents;
+  if (startingService) {
+    void workspaceContents.loadFile(path.join(__dirname, 'reconnecting.html'), {
+      query: { lang: language.current(), starting: '1' },
+    }).catch(() => {});
+  }
+  const localService = await startingService;
+  if (window.isDestroyed()) return;
+  localService?.connect(browserSession);
   const fetchAsset = (url, init = {}) => browserSession.fetch(url, { ...init, credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(60_000) });
   const localSample = createLocalSample(versionFolders, { userData, workspaceKey, origin: workspace.origin, load: fetchAsset });
   const projectDirectories = new ProjectDirectories(versionFolders, async projectId => {
@@ -497,6 +504,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 async function startDesktop() {
+  const launch = new AbortController();
   try {
     app.setAppUserModelId('com.gamesparker.desktop');
     if (process.platform === 'win32') app.setToastActivatorCLSID('{B412403B-42C4-4E98-9EAD-6805D092D227}');
@@ -505,13 +513,16 @@ async function startDesktop() {
       await openWorkspace(workspace);
       return;
     }
-    const localService = await startLocalWorkspace(app, utilityProcess);
+    const startingService = startLocalWorkspace(app, utilityProcess, launch.signal);
+    void startingService.catch(() => {});
     app.once('will-quit', event => {
       event.preventDefault();
-      void localService.stop().finally(() => app.quit());
+      launch.abort();
+      void startingService.then(service => service.stop(), () => {}).finally(() => app.quit());
     });
-    await openWorkspace(localWorkspaceUrl, localService);
+    await openWorkspace(localWorkspaceUrl, startingService);
   } catch (error) {
+    if (launch.signal.aborted) return;
     dialog.showErrorBox('GameSparker 启动失败', error.message);
     app.quit();
   }

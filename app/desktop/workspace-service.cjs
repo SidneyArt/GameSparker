@@ -14,10 +14,11 @@ function parseWorkspaceSetting(value) {
   return setting && setting !== 'local' ? parseWorkspaceUrl(setting) : undefined;
 }
 
-async function startLocalWorkspace(app, utilityProcess) {
+async function startLocalWorkspace(app, utilityProcess, signal) {
   const root = app.isPackaged ? join(process.resourcesPath, 'agent-runtime') : join(__dirname, '..');
   const dataDir = join(app.getPath('userData'), 'workspace');
   await mkdir(dataDir, { recursive: true });
+  signal?.throwIfAborted();
   const logPath = join(dataDir, 'service.log');
   const log = createWriteStream(logPath);
   log.on('error', error => console.error(error.message));
@@ -51,9 +52,10 @@ async function startLocalWorkspace(app, utilityProcess) {
 
   // A new desktop profile must initialize the embedded database before SSH hosts can be opened.
   const deadline = AbortSignal.timeout(120_000);
+  const startup = signal ? AbortSignal.any([signal, deadline]) : deadline;
   try {
     const address = await Promise.race([
-      once(child, 'message', { signal: deadline }).then(([message]) => URL.parse(message)),
+      once(child, 'message', { signal: startup }).then(([message]) => URL.parse(message)),
       exited.then(code => { throw new Error(`本机项目服务已退出（${code ?? '已终止'}）。`); }),
     ]);
     if (!address || address.protocol !== 'http:' || address.hostname !== '127.0.0.1' || !address.port) {
@@ -108,6 +110,7 @@ async function startLocalWorkspace(app, utilityProcess) {
     };
   } catch (error) {
     await stop();
+    signal?.throwIfAborted();
     const detail = deadline.aborted ? '本机项目服务启动超时。' : error.message;
     throw new Error(`${detail}\n日志位于 ${logPath}`, { cause: error });
   }

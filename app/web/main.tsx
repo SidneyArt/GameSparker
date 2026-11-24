@@ -496,10 +496,7 @@ function playStartup(screen: HTMLElement | null) {
   screen.dataset.playing = '';
   const animations = screen.getAnimations({ subtree: true });
   if (!animations.length) return;
-  return Promise.allSettled(animations.map(animation => animation.finished)).then(async () => {
-    if (!screen.isConnected || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    await new Promise<void>(resolve => window.setTimeout(resolve, 400));
-  });
+  return Promise.allSettled(animations.map(animation => animation.finished));
 }
 
 createRoot(root).render(<App />);

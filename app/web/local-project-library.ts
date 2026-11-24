@@ -1,9 +1,12 @@
 import type { Asset, BlenderSaveIntent, Gallery, LibraryEntryChange, Reference } from '../shared/contracts.ts';
-import { api, json, operationId, revalidatingApi } from './api.ts';
+import { api, describeError, json, operationId, revalidatingApi } from './api.ts';
 import type { ProjectDirectoryBridge } from './desktop.ts';
+import { uiText } from './language.ts';
 
 type LocalWrite = Parameters<NonNullable<ProjectDirectoryBridge['saveLocal']>>[1][number];
 interface LocalWriteIntent extends Reference { prior?: { relative: string; sha256: string } }
+export type LibraryGallery = Gallery & { localIndexIssue?: string };
+type RejectedFile = { sha256: string; baseVersionId?: string; error: string };
 
 function assetPath(asset: Asset) {
   return [asset.folder, asset.latest.filename].filter(Boolean).join('/');
@@ -16,7 +19,9 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
   const pendingKey = 'gamesparker-pending-local-writes:' + id;
   const entryKey = 'gamesparker-pending-library-entry:' + id;
   let queue = Promise.resolve();
-  let reading: Promise<Gallery> | undefined;
+  let reading: Promise<LibraryGallery> | undefined;
+  let rejected = new Map<string, RejectedFile>();
+  let lastWarning: { source: Gallery; gallery: LibraryGallery } | undefined;
   function enqueue<T>(work: () => Promise<T>) {
     const result = queue.then(work);
     queue = result.then(() => {}, () => {});
@@ -79,7 +84,7 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
     }
     if (conflicts.length) throw new Error('本机素材已有变化，已保留磁盘内容：' + conflicts.join('、'));
   }
-  async function read(): Promise<Gallery> {
+  async function read(): Promise<LibraryGallery> {
     if (!bridge?.localCatalog || !bridge.readLocal) throw new Error('请使用更新的桌面客户端读取本机素材。');
     await finishPendingModel();
     await finishPending();
@@ -89,17 +94,27 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
     const knownPaths = first.assets.map(assetPath).filter(path => bridge.supportsWhiteboards || !path.toLowerCase().endsWith('.canvas'));
     const paths = new Set(knownPaths);
     const folders = new Set(first.folders);
-    if (paths.size !== knownPaths.length || paths.size !== catalog.files.length || catalog.files.some(item => !paths.has(item.relative))
+    const candidates = catalog.files.filter(file => {
+      const failure = rejected.get(file.relative);
+      return paths.has(file.relative) || failure?.sha256 !== file.sha256 || failure.baseVersionId !== undefined;
+    });
+    if (paths.size !== knownPaths.length || paths.size !== candidates.length || candidates.some(item => !paths.has(item.relative))
       || folders.size !== catalog.folders.length || catalog.folders.some(folder => !folders.has(folder))) {
       indexed = await api<Gallery>(prefix + '/local-directory/index', json('POST', {
         files: catalog.files.map(file => file.relative), folders: catalog.folders, supportsWhiteboards: bridge.supportsWhiteboards,
       }));
     }
     const byPath = new Map(indexed.assets.map(asset => [assetPath(asset), asset]));
+    const nextRejected = new Map<string, RejectedFile>();
     let changed = false;
     for (const file of catalog.files) {
       const previous = byPath.get(file.relative);
       if (file.sha256 === previous?.latest.sha256) continue;
+      const failure = rejected.get(file.relative);
+      if (failure?.sha256 === file.sha256 && failure.baseVersionId === previous?.latest.id) {
+        nextRejected.set(file.relative, failure);
+        continue;
+      }
       const split = file.relative.lastIndexOf('/');
       const params = new URLSearchParams({ filename: file.relative.slice(split + 1), folder: split < 0 ? '' : file.relative.slice(0, split),
         operationId: operationId(), preservePath: '1' });
@@ -111,10 +126,27 @@ export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBr
         params.set('sha256', file.sha256);
         if (previous) params.set('assetId', previous.id);
       }
-      await api(endpoint + '?' + params, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes });
-      changed = true;
+      try {
+        await api(endpoint + '?' + params, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes });
+        changed = true;
+      } catch (error) {
+        if (!(error instanceof Error) || ![413, 415, 422].includes(Number(error.cause))) throw error;
+        nextRejected.set(file.relative, { sha256: file.sha256, baseVersionId: previous?.latest.id, error: describeError(error) });
+      }
     }
-    return changed ? load() : indexed;
+    rejected = nextRejected;
+    const result = changed ? await load() : indexed;
+    const firstRejected = rejected.entries().next().value;
+    if (!firstRejected) {
+      lastWarning = undefined;
+      return result;
+    }
+    const [relative, failure] = firstRejected;
+    const localIndexIssue = uiText('有 {0} 个本机素材无法读取。{1} · {2}', rejected.size, relative, uiText(failure.error));
+    if (lastWarning?.source === result && lastWarning.gallery.localIndexIssue === localIndexIssue) return lastWarning.gallery;
+    const gallery = { ...result, localIndexIssue };
+    lastWarning = { source: result, gallery };
+    return gallery;
   }
   function gallery() {
     if (!reading) {
