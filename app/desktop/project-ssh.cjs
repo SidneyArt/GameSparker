@@ -4,6 +4,7 @@ const { readFileSync } = require('node:fs');
 const { isIP } = require('node:net');
 const path = require('node:path');
 const { assetExtensions } = require('./local-save.cjs');
+const { maxSvnCommitBytes } = require('./vcs-command.cjs');
 
 const extensions = [...new Set(Object.values(assetExtensions).flat())];
 const maxBytes = 24 * 1024 * 1024;
@@ -46,9 +47,8 @@ function sshArguments(target) {
   return args;
 }
 
-function runWorker(target, input, operation, native, outputLimit) {
+function runWorker(target, input, native, outputLimit, timeout) {
   const args = [...sshArguments(target), remoteCommand];
-  const timeout = operation === 'prepare' || operation === 'svn' ? 135_000 : 45_000;
   return new Promise((resolve, reject) => {
     const process = spawn(native ? 'python3' : 'ssh', native ? ['-c', bootstrap] : args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const chunks = [];
@@ -100,12 +100,15 @@ async function sshOperation(destination, operation, payload = {}, native = false
     data.bytes = data.bytes.toString('base64');
   }
   const input = JSON.stringify({ operation, payload: data, extensions });
-  const limit = operation === 'createFiles' ? 128 * 1024 * 1024 : ['write', 'save'].includes(operation) ? maxEncoded + 8_192 : 8_192;
-  if (input.length > limit) throw new Error('远程操作数据过多。');
-  const svnStatus = operation === 'vcs' && data.provider === 'svn' && Array.isArray(data.args) &&
-    data.args[0] === 'status' && data.args.includes('--xml');
+  const svnCommand = operation === 'vcs' && data.provider === 'svn' && Array.isArray(data.args) ? data.args[0] : undefined;
+  const selectedCommit = svnCommand === 'commitSelected';
+  const limit = operation === 'createFiles' ? 128 * 1024 * 1024 : ['write', 'save'].includes(operation) ? maxEncoded + 8_192
+    : selectedCommit ? maxSvnCommitBytes + 8_192 : 8_192;
+  if ((selectedCommit ? Buffer.byteLength(input) : input.length) > limit) throw new Error('远程操作数据过多。');
+  const svnStatus = svnCommand === 'status' && data.args.includes('--xml');
   const outputLimit = ['read', 'revision'].includes(operation) ? maxEncoded + 1024 : (svnStatus ? 48 : 16) * 1024 * 1024;
-  const result = await runWorker(target, input, operation, native, outputLimit);
+  const timeout = selectedCommit ? 15 * 60_000 : operation === 'prepare' || operation === 'svn' ? 135_000 : 45_000;
+  const result = await runWorker(target, input, native, outputLimit, timeout);
   if (operation === 'read' || operation === 'revision') {
     if (typeof result !== 'string') throw new Error('无法读取远程文件。');
     const bytes = Buffer.from(result, 'base64');
