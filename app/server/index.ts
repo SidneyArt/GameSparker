@@ -55,7 +55,10 @@ import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, max
 import { whiteboardMime } from '../shared/whiteboard.ts';
 
 const defaults = readConfig(process.env);
-if (defaults.desktopWorkspaceToken && !process.send) throw new Error('Start the local workspace from the desktop client.');
+const desktopParent = (process as typeof process & {
+  parentPort?: { postMessage(address: string): void; once(event: 'message', onStop: () => void): void };
+}).parentPort;
+if (defaults.desktopWorkspaceToken && !desktopParent && !process.send) throw new Error('Start the local workspace from the desktop client.');
 const agentSettings = new AgentSettings(defaults);
 const config = { ...defaults, get codexChat() { return agentSettings.providerEnabled('codex'); }, get vision() { return agentSettings.vision(); },
   get imageLocalUrl() { return agentSettings.image().url || undefined; }, get codexImage() { return agentSettings.image().codex; } };
@@ -1068,11 +1071,14 @@ app.addHook('onClose', async () => {
   if (database.close) await database.close();
   else await db.end();
 });
-const close = () => { void app.close(); };
+const close = () => { void app.close().then(() => { if (desktopParent) process.exit(0); }); };
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, close);
 const address = await app.listen({ host: config.host, port: config.port });
 if (config.desktopWorkspaceToken) {
-  if (!process.connected) close();
+  if (desktopParent) {
+    desktopParent.once('message', close);
+    desktopParent.postMessage(address);
+  } else if (!process.connected) close();
   else {
     process.once('disconnect', close);
     process.send?.(address);

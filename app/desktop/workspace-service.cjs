@@ -1,10 +1,9 @@
-const { fork } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
 const { once } = require('node:events');
 const { createWriteStream } = require('node:fs');
 const { mkdir } = require('node:fs/promises');
 const { join } = require('node:path');
-const { finished } = require('node:stream/promises');
+const { setTimeout: wait } = require('node:timers/promises');
 const { parseWorkspaceUrl } = require('./local-save.cjs');
 
 // Keep browser storage on the same origin when the service gets a new port.
@@ -15,7 +14,7 @@ function parseWorkspaceSetting(value) {
   return setting && setting !== 'local' ? parseWorkspaceUrl(setting) : undefined;
 }
 
-async function startLocalWorkspace(app) {
+async function startLocalWorkspace(app, utilityProcess) {
   const root = app.isPackaged ? join(process.resourcesPath, 'agent-runtime') : join(__dirname, '..');
   const dataDir = join(app.getPath('userData'), 'workspace');
   await mkdir(dataDir, { recursive: true });
@@ -23,34 +22,31 @@ async function startLocalWorkspace(app) {
   const log = createWriteStream(logPath);
   log.on('error', error => console.error(error.message));
   const token = randomBytes(32).toString('hex');
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GAMESPARKER_|DATABASE_URL$)/i.test(key)));
-  const child = fork(join(root, 'server', 'index.ts'), [], {
-    cwd: root, execArgv: [], windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    env: { ...env, ELECTRON_RUN_AS_NODE: '1', GAMESPARKER_DATA_DIR: dataDir, GAMESPARKER_ORIGIN: localWorkspaceUrl.origin,
-      GAMESPARKER_DESKTOP_WORKSPACE_TOKEN: token, GAMESPARKER_CODEX_BIN: process.env.GAMESPARKER_CODEX_BIN,
-      GAMESPARKER_GODOT_BIN: process.env.GAMESPARKER_GODOT_BIN },
+  const allowed = new Set(['GAMESPARKER_CODEX_BIN', 'GAMESPARKER_GODOT_BIN']);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    allowed.has(key.toUpperCase()) || !/^(GAMESPARKER_|DATABASE_URL$)/i.test(key)));
+  const child = utilityProcess.fork(join(root, 'server', 'index.ts'), [], {
+    cwd: root, stdio: 'pipe', serviceName: 'GameSparker Project Service',
+    env: { ...env, GAMESPARKER_DATA_DIR: dataDir, GAMESPARKER_ORIGIN: localWorkspaceUrl.origin, GAMESPARKER_DESKTOP_WORKSPACE_TOKEN: token },
   });
   child.stdout.pipe(log, { end: false });
   child.stderr.pipe(log, { end: false });
-  const processExited = new Promise(resolve => {
-    child.once('exit', resolve);
-    child.on('error', error => {
-      log.write(error.stack + '\n');
-      if (!child.pid) resolve(null);
-    });
-  });
-  const logFlushed = Promise.allSettled([finished(child.stdout), finished(child.stderr)]).then(async () => {
+  child.on('error', (type, location) => log.write([type, location].filter(Boolean).join(' ') + '\n'));
+  const exited = new Promise(resolve => child.once('exit', code => {
+    child.stdout.unpipe(log);
+    child.stderr.unpipe(log);
     log.end();
-    await finished(log).catch(() => {});
-  });
-  const exited = Promise.all([processExited, logFlushed]).then(([code]) => code);
+    resolve(code);
+  }));
 
   async function stop() {
-    const timeout = setTimeout(() => child.kill(), 8000);
+    const timeout = new AbortController();
     try {
-      if (child.connected) child.disconnect();
-      await exited;
-    } finally { clearTimeout(timeout); }
+      if (child.pid) child.postMessage('stop');
+      await Promise.race([exited, wait(8000, undefined, { signal: timeout.signal }).then(() => {
+        if (child.pid) child.kill();
+      })]);
+    } finally { timeout.abort(); }
   }
 
   const deadline = AbortSignal.timeout(30_000);

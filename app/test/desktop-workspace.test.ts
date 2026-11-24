@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -7,9 +8,15 @@ import test from 'node:test';
 import type { Gallery, Project } from '../shared/contracts.ts';
 
 type RequestHandler = (request: Request) => Promise<Response>;
+const nodeProcess = {
+  fork(entry: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) {
+    const child = fork(entry, args, { cwd: options.cwd, env: options.env, execArgv: [], stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+    return Object.assign(child, { postMessage: () => { if (child.connected) child.disconnect(); } });
+  },
+};
 const { localWorkspaceUrl, startLocalWorkspace } = createRequire(import.meta.url)('../desktop/workspace-service.cjs') as {
   localWorkspaceUrl: URL;
-  startLocalWorkspace(app: { isPackaged: false; getPath: () => string }): Promise<{
+  startLocalWorkspace(app: { isPackaged: false; getPath: () => string }, utilityProcess: typeof nodeProcess): Promise<{
     connect(session: { protocol: { handle(scheme: string, handler: RequestHandler): void } }): void;
     stop(): Promise<void>;
     exited: Promise<number | null>;
@@ -17,7 +24,7 @@ const { localWorkspaceUrl, startLocalWorkspace } = createRequire(import.meta.url
 };
 
 async function withWorkspace(profile: string, run: (request: (path: string, init?: RequestInit) => Promise<Response>) => Promise<void>) {
-  const service = await startLocalWorkspace({ isPackaged: false, getPath: () => profile });
+  const service = await startLocalWorkspace({ isPackaged: false, getPath: () => profile }, nodeProcess);
   try {
     let respond: RequestHandler | undefined;
     service.connect({ protocol: { handle(scheme, handler) {
