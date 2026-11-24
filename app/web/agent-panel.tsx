@@ -1553,7 +1553,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       </article>}
       </div>
       </div>
-      {timeline.length > 0 && <AgentMessageRail key={conversation?.id} runs={timeline} scroll={messages} jump={jumpToRun} />}
+      {timeline.length > 0 && <AgentMessageRail key={conversation?.id ?? sessionId} conversationId={conversation?.id ?? sessionId}
+        runs={timeline} scroll={messages} jump={jumpToRun} />}
       <QuoteSelection scroll={messages} enabled={!disabled && !hidden && Boolean(conversation)} onAdd={addQuote} />
       {jumpVisible && <button className="agent-jump-latest outline-control" onClick={jumpToLatest}><Icon name="down" />{uiText("跳到最新")}</button>}
     </div>
