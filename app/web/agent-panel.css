@@ -277,8 +277,6 @@
   .agent-message-actions { opacity: .55; transition: opacity 120ms ease; }
   .agent-user-turn:hover .agent-message-actions, .assistant-message:hover .agent-message-actions,
   .agent-message-actions:focus-within { opacity: 1; }
-  .agent-message-time { visibility: hidden; }
-  .assistant-message:is(:hover, :focus-within) .agent-message-time { visibility: visible; }
 }
 .agent-sr-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .agent-conversation .assistant-message { display: grid; gap: 8px; min-width: 0; padding: 0; }
@@ -485,3 +483,11 @@
   .agent-metrics { gap: 2px; }
   .workspace .agent-stat { gap: 2px; padding-inline: 2px; }
 }
+
+.agent-pending-chip { display:inline-flex; align-items:center; gap:4px; padding:3px 6px; border-radius:5px; background:var(--action-secondary); }
+.agent-sent-assets { margin:0 0 5px; }
+.agent-work-tool details { grid-column:2 / -1; min-width:0; }
+.agent-work-tool details summary { cursor:pointer; }
+.agent-work-tool details code { white-space:pre-wrap; overflow-wrap:anywhere; }
+.agent-message-time span:last-child, .agent-message-time:hover span:first-child { display:none; }
+.agent-message-time:hover span:last-child { display:inline; }

@@ -443,6 +443,8 @@ export interface AgentTurnMetrics {
 }
 
 export interface AgentRun {
+  startedAt?: string | null;
+  completedAt?: string | null;
   id: string;
   conversationId: string;
   runner: Runner;

@@ -14,7 +14,7 @@ async function build() {
   const runtime = path.join(temporary, 'agent-runtime');
   try {
     const files = ['package.json', 'package-lock.json', 'server', 'shared', 'dist', 'examples',
-      'desktop/project-ssh.cjs', 'desktop/project-ssh-worker.py', 'desktop/local-save.cjs'];
+      'desktop/vcs-command.cjs', 'desktop/project-ssh.cjs', 'desktop/project-ssh-worker.py', 'desktop/local-save.cjs'];
     for (const file of files) await cp(path.join(source, file), path.join(runtime, file), { recursive: true });
     runNpm(runtime, 'ci', '--omit=dev', '--no-audit', '--no-fund');
     const outputs = await packager({ dir: __dirname, out: path.join(__dirname, 'dist', version), name: 'GameSparker',

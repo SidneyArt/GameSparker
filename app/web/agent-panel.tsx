@@ -109,7 +109,7 @@ const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
 const waiting = (run: AgentRun) => run.queuedByUser && run.status === 'queued';
 const queueHasContext = (run: AgentRun) => Boolean(run.goalAction || run.references.length || run.markdownQuote || run.conversationQuotes?.length
   || run.imageTask || run.skillId || run.plugin);
-type Sending = { id: string; prompt: string; editId?: string; plugin?: BuiltinPluginId; mode?: AgentFollowupMode };
+type Sending = { chips?: { name: string; key: string }[]; id: string; prompt: string; editId?: string; plugin?: BuiltinPluginId; mode?: AgentFollowupMode };
 type SlashQuery = { start: number; end: number; query: string; skillsOnly?: boolean; mention?: boolean };
 export type AgentSelection = Pick<Conversation, 'runner' | 'builtinModel' | 'builtinLevel' | 'codexModel' | 'codexPreferences' | 'acpModel' | 'acpEffort' | 'permissionMode' | 'planMode'>;
 function builtinChoices(caps: Capabilities | undefined, trial?: boolean): BuiltinModelChoice[] {
@@ -158,24 +158,21 @@ const toolNames: Readonly<Record<string, string>> = {
 };
 function RunActivity({ run }: { run: AgentRun }) {
   const [clock, setClock] = useState(Date.now);
-  const [expanded, setExpanded] = useState(false);
   const running = active(run);
   useEffect(() => {
     if (!running) return;
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [running]);
-  const ended = running ? clock : Date.parse(run.updatedAt || run.createdAt);
-  const seconds = Math.max(0, Math.floor((ended - Date.parse(run.createdAt)) / 1000));
+  const ended = running ? clock : Date.parse(run.completedAt || run.updatedAt || run.createdAt);
+  const seconds = Math.max(0, Math.floor((ended - Date.parse(run.startedAt || run.createdAt)) / 1000));
   const elapsed = (seconds >= 60 ? uiText('{0} 分 ', Math.floor(seconds / 60)) : '') + uiText('{0} 秒', seconds % 60);
   const status = run.status === 'queued' ? '排队中' : run.status === 'running' ? run.approvals?.length ? '等待批准' : '正在处理'
     : run.status === 'cancelled' ? '已停止' : run.status === 'failed' ? '处理失败' : '本轮已完成';
   const label = <><span className="agent-activity-dot" data-running={running} /><strong>{uiText(status)}</strong><small>{elapsed}</small></>;
-  if (!run.tools.length && !run.work?.length) return <div className="agent-activity-line">{label}</div>;
-  return <details className="agent-activity" onToggle={event => setExpanded(event.currentTarget.open)}>
-    <summary>{label}<span className="edge" /><small>{uiText("工作记录")}</small><Icon name="down" /></summary>
-    {expanded && <RunWorkLog run={run} />}
-  </details>;
+  return <>{running && <div className="agent-activity-line">{label}</div>}
+    {(run.tools.length > 0 || Boolean(run.work?.length)) && <RunWorkLog run={run} />}</>;
+
 }
 
 function RunWorkLog({ run }: { run: AgentRun }) {
@@ -191,7 +188,7 @@ function RunWorkLog({ run }: { run: AgentRun }) {
           <Icon name={tool.failed ? 'close' : tool.phase === 'started' ? 'clock' : 'check'} />
           <span>{uiText(toolNames[tool.name.replace(/^gamesparker_/, '')] ?? tool.name)}</span>
           <small>{uiText(tool.failed ? '失败' : tool.phase === 'started' ? '开始' : '完成')}</small>
-          {tool.detail && <code>{tool.detail}</code>}
+          {tool.detail && <details><summary className="truncate">{tool.detail.split('\n')[0]}</summary><code>{tool.detail}</code></details>}
         </li>;
       }
       if (entry.note.kind === 'thinking') {
@@ -1086,7 +1083,12 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       return;
     }
     const browserKey = onBrowserRun && !imageTask ? operationId() : undefined;
-    startSending({ id, prompt, plugin: outgoingPlugin, mode: sendMode });
+    startSending({ id, prompt, plugin: outgoingPlugin, mode: sendMode, chips: [
+      ...outgoingRefs.map(ref => ({ name: ref.version.filename || ref.name, key: ref.versionId })),
+      ...outgoingAttachments.map(item => ({ name: item.file.name, key: item.id })),
+      ...(markdownQuote ? [{name: markdownQuote.filename, key:'excerpt'}] : []),
+      ...(outgoingCandidate ? [{name: uiText('候选图'), key:'candidate'}] : []),
+    ] });
     setSlash(undefined);
     if (sendMode !== 'queue') jumpToLatest();
     try {
@@ -1464,6 +1466,19 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       {timeline.map(run => <article className="run" key={run.id} data-agent-run={run.id}>
         <div className="agent-user-turn">
         <div className="user-message" data-editing={editing?.runId === run.id || undefined}>
+          {run.references.some(ref => !ref.candidateRunId) && <div className="agent-sent-assets">{run.references.filter(ref => !ref.candidateRunId).map(ref =>
+            ref.external ? <SentAttachment key={ref.versionId} reference={ref} /> : <button className="plain" key={ref.versionId} title={ref.name} onClick={() => onInspect(ref)}>
+              <Icon name={mediaIcon(ref.version.mime)} /><span className="truncate">{ref.version.filename || ref.name}</span>{versioned && <small>V{ref.version.ordinal}</small>}
+            </button>)}</div>}
+          {run.markdownQuote && <details className="sent-markdown-quote">
+            <summary><Icon name="document" />{run.markdownQuote.filename}{versioned && ` V${run.markdownQuote.ordinal}`} · {quoteLines(run.markdownQuote)}</summary>
+            <p>{run.markdownQuote.text}{run.markdownQuote.truncated && '…'}</p>
+          </details>}
+          {Boolean(run.conversationQuotes?.length) && <SentConversationQuotes quotes={run.conversationQuotes!} />}
+          {run.references.map(ref => ref.candidateRunId && <button key={ref.versionId} className="candidate-sent-reference"
+            aria-haspopup="dialog" onClick={() => showImage({ runId: ref.candidateRunId!, outputId: ref.candidateOutputId, image: ref.version,
+              annotations: ref.comments.flatMap(({ text, region }) => region ? [{ text, region }] : []) })}>
+            <Icon name="image" />{uiText("候选图 ·") + " "}{ref.comments.length}{" " + uiText("条临时批注")}</button>)}
           {editing?.runId === run.id ? <form className="agent-message-editor" onSubmit={event => { event.preventDefault(); void resendEdit(); }}>
             <textarea aria-label={uiText("编辑消息")} autoFocus maxLength={8000} value={editing.prompt} disabled={disabled}
               onChange={event => setEditing({ runId: run.id, prompt: event.currentTarget.value, withoutPlugin: editing.withoutPlugin, withoutSkill: editing.withoutSkill })}
@@ -1492,19 +1507,6 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
             </div>
           </form> : <p data-quote-role="user">{run.plugin === blender.id && <AgentSelectionToken label={blender.name} logo={blender.logo} />}
             {run.goalAction && <AgentSelectionToken label={uiText('目标')} icon="target" />}{run.prompt}</p>}
-          {run.references.some(ref => !ref.candidateRunId) && <div className="agent-sent-assets">{run.references.filter(ref => !ref.candidateRunId).map(ref =>
-            ref.external ? <SentAttachment key={ref.versionId} reference={ref} /> : <button className="plain" key={ref.versionId} title={ref.name} onClick={() => onInspect(ref)}>
-              <Icon name={mediaIcon(ref.version.mime)} /><span className="truncate">{ref.name}</span>{versioned && <small>V{ref.version.ordinal}</small>}
-            </button>)}</div>}
-          {run.markdownQuote && <details className="sent-markdown-quote">
-            <summary><Icon name="document" />{run.markdownQuote.filename}{versioned && ` V${run.markdownQuote.ordinal}`} · {quoteLines(run.markdownQuote)}</summary>
-            <p>{run.markdownQuote.text}{run.markdownQuote.truncated && '…'}</p>
-          </details>}
-          {Boolean(run.conversationQuotes?.length) && <SentConversationQuotes quotes={run.conversationQuotes!} />}
-          {run.references.map(ref => ref.candidateRunId && <button key={ref.versionId} className="candidate-sent-reference"
-            aria-haspopup="dialog" onClick={() => showImage({ runId: ref.candidateRunId!, outputId: ref.candidateOutputId, image: ref.version,
-              annotations: ref.comments.flatMap(({ text, region }) => region ? [{ text, region }] : []) })}>
-            <Icon name="image" />{uiText("候选图 ·") + " "}{ref.comments.length}{" " + uiText("条临时批注")}</button>)}
         </div>
         <div className="agent-message-actions">
           <AgentCopy text={run.prompt} label={uiText("复制")} />
@@ -1535,19 +1537,20 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
             </li>)}</ul>
           </details>}
           {renderResults(run)}
-          {!active(run) && (run.answer || run.candidate || Boolean(run.outputs?.length)) && <div className="agent-message-actions">
+          {!active(run) && <div className="agent-message-actions">
             {run.answer && <AgentCopy text={run.answer} label={uiText("复制")} />}
             {writable && <button type="button" className="plain-icon" aria-label={uiText("在新聊天中创建分支")} title={uiText("在新聊天中创建分支")}
               disabled={busy} onClick={() => void fork(run)}><Icon name="branch" /></button>}
-            <time className="agent-message-time" dateTime={run.updatedAt} title={new Date(run.updatedAt).toLocaleString(getLanguage())}>
-              {messageTimes[getLanguage()].format(new Date(run.updatedAt))}
+            <time className="agent-message-time" dateTime={run.completedAt || run.updatedAt} title={new Date(run.completedAt || run.updatedAt).toLocaleString(getLanguage())}>
+              <span>{uiText(run.status === 'failed' ? '处理失败' : run.status === 'cancelled' ? '已停止' : '工作了')} {Math.max(0, Math.round((Date.parse(run.completedAt || run.updatedAt) - Date.parse(run.startedAt || run.createdAt)) / 1000))}s</span>
+              <span>{messageTimes[getLanguage()].format(new Date(run.completedAt || run.updatedAt))}</span>
             </time>
           </div>}
         </div>
       </article>)}
-      {pendingMessage && <article className="run" data-pending-send={pendingMessage.id}>
+      {pendingMessage && !timeline.some(item => item.id === pendingMessage.id) && <article className="run" data-pending-send={pendingMessage.id}>
         <div className="agent-user-turn">
-          <div className="user-message"><p>{pendingMessage.plugin === blender.id && <AgentSelectionToken label={blender.name} logo={blender.logo} />}{pendingMessage.prompt}</p></div>
+          <div className="user-message">{Boolean(pendingMessage.chips?.length) && <div className="agent-sent-assets">{pendingMessage.chips?.map(chip => <span className="agent-pending-chip" key={chip.key}><Icon name="document" />{chip.name}</span>)}</div>}<p>{pendingMessage.plugin === blender.id && <AgentSelectionToken label={blender.name} logo={blender.logo} />}{pendingMessage.prompt}</p></div>
           <small className="agent-send-status" role="status">{uiText("正在发送…")}</small>
         </div>
       </article>}
@@ -1610,7 +1613,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
         <div className="composer-tokens" ref={composerTokens} onFocusCapture={() => {
           if (composerInput.current?.scrollTop) composerInput.current.scrollTop = 0;
         }}>
-          {goalEditing ? <AgentSelectionToken label={uiText('目标')} icon="target" disabled={goalBusy} remove={closeGoal} /> : <>
+          {goalEditing ? <AgentSelectionToken label={uiText('目标')} icon="target" disabled={goalBusy} remove={closeGoal} /> : pendingMessage ? null : <>
             {outgoingPlugin === blender.id && <AgentSelectionToken label={blender.name} logo={blender.logo} disabled={busy} remove={() => {
               setPlugin(undefined); composerInput.current?.focus();
             }} />}

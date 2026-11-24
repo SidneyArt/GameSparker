@@ -113,6 +113,7 @@ export interface ProjectDirectoryBridge {
   createLocalFolder?(projectId: string, relative: string): Promise<void>;
   changeLocalEntry?(projectId: string, change: LibraryEntryChange): Promise<void>;
   localSample?(projectId: string): Promise<ProjectLocation>;
+  vcs(id: string, provider: string, action: string, value?: string): Promise<{output:string}>;
   svn(projectId: string, action: SvnAction, argument?: string): Promise<{ output: string }>;
 }
 

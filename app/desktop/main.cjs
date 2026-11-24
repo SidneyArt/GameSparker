@@ -251,6 +251,7 @@ async function openWorkspace(workspace, localService) {
     createLocalFolder: localLibrary.mkdir,
     changeLocalEntry: localLibrary.changeEntry,
     localSample,
+    vcs: (id, provider, action, value) => projectDirectories.vcs(id, provider, action, value),
     svn: (projectId, action, argument) => projectDirectories.svn(projectId, action, argument),
   };
   for (const [action, handler] of Object.entries(projectDirectoryActions)) {

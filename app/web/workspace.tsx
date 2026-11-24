@@ -1412,7 +1412,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         onDropReferences={(incoming, limits) => void attachReferences(incoming, limits, session.id)} />)}
     </aside>
     <section className="pane-content pane-version" data-side={sideOf(panes, 'versions')} aria-label={uiText("版本管理")} hidden={!versionsVisible}>
-      {(versionsVisible || openedVersions) && online && <VersionManagement project={project} editable={editable}
+      {(versionsVisible || openedVersions) && online && <VersionManagement key={project.id} project={project} editable={editable}
         configure={configureProject && !project.tutorial && project.location ? () => configureProject(project, !project.location?.svnUrl) : undefined}
         create={canCreate ? createOnFilteredHost : undefined} changed={refresh} />}
       {!online && <p className="empty-note">{uiText("工程主机未连接")}</p>}
