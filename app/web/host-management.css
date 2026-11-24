@@ -204,3 +204,7 @@
   .settings-page-heading h2 { font-size: 26px; }
   .settings-row { gap: 8px; padding-inline: 9px; }
 }
+
+.host-password-field { display: flex; align-items: stretch; gap: 5px; }
+.host-password-field input { flex: 1; min-width: 0; }
+.host-password-field button { display: grid; place-items: center; width: 34px; }

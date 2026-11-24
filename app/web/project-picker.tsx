@@ -141,7 +141,7 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
             if (target) { event.preventDefault(); reorder(item.id, target.id, after); }
           }}>
           <ProjectIcon project={item} />
-          <span className="project-host-badge" aria-hidden="true"><HostLogo host={host} /></span>
+          {preferences.showHostIcons !== false && <span className="project-host-badge" aria-hidden="true"><HostLogo host={host} /></span>}
         </button>;
       })}
     </nav>
@@ -215,6 +215,8 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
     </div>
     <div className="project-picker-display">
       <small role="status">{matches.length}{" " + uiText("个项目")}</small>
+      <label className="project-badge-toggle"><input type="checkbox" checked={preferences.showHostIcons !== false}
+        onChange={event => onPreferences({ ...preferences, showHostIcons: event.target.checked })} />{uiText('显示主机图标')}</label>
       {(selected || query) && <button type="button" className="plain" onClick={() => {
         setSearch('');
         onPreferences({ ...preferences, hostIds: [] });
@@ -242,12 +244,12 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
   const panel = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [scoped, setScoped] = useState<ProjectListPreferences>();
-  const preferences = scoped ?? props.preferences;
+  const [scoped, setScoped] = useState<string[]>();
+  const preferences = scoped ? { ...props.preferences, hostIds: scoped } : props.preferences;
   const filtered = Boolean(props.preferences.hostIds.length);
   useLayoutEffect(() => {
     const browse = (event: Event) => {
-      setScoped({ ...props.preferences, hostIds: [(event as CustomEvent<string>).detail] });
+      setScoped([(event as CustomEvent<string>).detail]);
       if (!panel.current?.matches(':popover-open')) trigger.current?.click();
     };
     window.addEventListener('browse-project-host', browse);
@@ -265,7 +267,7 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
         panel.current?.style.setProperty('--project-picker-top', Math.max(8, anchor.top) + 'px');
         panel.current?.style.setProperty('--project-picker-left', anchor.right + 9 + 'px');
       }}>
-      <Icon name="projectFilter" />
+      <Icon name="grid" />
     </button>
     <div className="project-picker-popover" id={id} ref={panel} popover="auto" role="dialog" aria-label={uiText("筛选与切换项目")}
       onToggle={event => {
@@ -277,7 +279,11 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
         <h2>{uiText("项目")}</h2>
         <button className="plain-icon" type="button" aria-label={uiText("关闭项目列表")} title={uiText("关闭项目列表")} onClick={close}><Icon name="close" /></button>
       </header>
-      {open && <ProjectPicker {...props} preferences={preferences} onPreferences={scoped ? setScoped : props.onPreferences} choose={id => { close(); props.choose(id); }}
+      {open && <ProjectPicker {...props} preferences={preferences} onPreferences={next => {
+        if (!scoped) return props.onPreferences(next);
+        setScoped(next.hostIds);
+        if (next.showHostIcons !== props.preferences.showHostIcons) props.onPreferences({ ...props.preferences, showHostIcons: next.showHostIcons });
+      }} choose={id => { close(); props.choose(id); }}
         configureProject={props.configureProject ? item => { close(); props.configureProject?.(item); } : undefined}
         changeProjectIcon={props.changeProjectIcon ? item => { close(); props.changeProjectIcon?.(item); } : undefined}
         deleteProject={props.deleteProject ? item => { close(); props.deleteProject?.(item); } : undefined} />}

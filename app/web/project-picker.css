@@ -96,6 +96,8 @@
 .project-picker-check[data-state='available'] { background: var(--green); }
 .project-picker-check[data-state='unreachable'] { background: #ce6a68; }
 .project-picker-display { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; color: var(--muted); }
+.project-badge-toggle { display: inline-flex; align-items: center; gap: 5px; margin-inline-start: auto; padding: 3px; font-size: 12px; cursor: pointer; }
+.project-badge-toggle input { width: 14px; height: 14px; margin: 0; }
 .project-picker-display small { padding-inline-start: 7px; }
 .project-picker-display button { margin-inline-start: auto; }
 .project-picker-display button { min-height: 26px; padding: 2px 5px; font-size: calc(var(--content-font-size) - 2px); }

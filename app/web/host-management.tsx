@@ -90,6 +90,8 @@ function CheckFeedback({ result, destination }: { result?: HostCheck; destinatio
 }
 
 interface HostEditor {
+  password?: string;
+  reveal?: boolean;
   entry?: ProjectHostEntry;
   name: string;
   destination: string;
@@ -187,7 +189,11 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
       const key = projectHostId(host);
       const existing = findProjectHost(hosts, key);
       if (existing && existing.id !== editor.entry?.id) throw new Error('此 SSH 主机已在列表中。');
-      if (!editor.entry || key !== editor.entry.id) {
+      const changedHost = !editor.entry || key !== editor.entry.id;
+      if (desktop?.sshWorkspaces?.connect && editor.password) {
+        await desktop.sshWorkspaces.connect(destination, editor.password);
+      }
+      if (changedHost || editor.password !== undefined) {
         const result = await check(host);
         if (result.state !== 'available') throw new Error(result.detail ?? '无法连接此主机。');
       }
@@ -289,9 +295,16 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
           readOnly={Boolean(editor.entry?.projectCount)}
           spellCheck={false} autoComplete="off" autoCapitalize="none" onChange={event => setEditor({ ...editor, destination: event.target.value })} />
       </label>
-      {editor.entry?.projectCount
-        ? <p className="settings-note">{uiText("已有") + " "}{editor.entry.projectCount}{" " + uiText("个工程绑定到此地址。")}</p>
-        : <p className="settings-note">{uiText("使用当前账号的 OpenSSH 配置和密钥。")}</p>}
+      {desktop?.sshWorkspaces?.connect && <label className="field">{uiText("工作区服务密码")}
+        <span className="host-password-field"><input type={editor.reveal ? "text" : "password"} autoComplete="new-password"
+          placeholder={uiText(editor.entry ? "留空保留已保存的密码" : "可选")} value={editor.password ?? ""} maxLength={1024} disabled={saving}
+          onChange={e => setEditor({ ...editor, password: e.target.value || undefined })} />
+          <button type="button" aria-pressed={!!editor.reveal} aria-label={uiText(editor.reveal ? "隐藏密码" : "显示密码")}
+            onClick={() => setEditor({ ...editor, reveal: !editor.reveal })}><Icon name="eye" /></button>
+        </span>
+      </label>}
+      {editor.entry?.projectCount ? <p className="settings-note">{uiText("已有") + " "}{editor.entry.projectCount}{" " + uiText("个工程绑定到此地址。")}</p>
+        : null}
       {error && <p className="error host-check-detail" role="alert">{uiText(error)}</p>}
       <footer className="host-manager-actions">
         {editor.entry?.saved && <button type="button" className="host-forget" disabled={saving} onClick={() => {
