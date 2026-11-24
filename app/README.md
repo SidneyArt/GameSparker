@@ -41,6 +41,16 @@ DATABASE_URL=postgresql://user:password@127.0.0.1:5432/gamesparker
 
 工程目录、数据库和素材存储都属于运行服务的账号。更换客户端后，连接相同服务即可继续工作。仅能登录 SSH 时，可在目标账号检查 `systemctl --user status gamesparker.service`。更新服务时重新运行安装脚本，已有数据库和素材目录继续使用。
 
+在已打开的 SSH 工程标签栏点击「+ → 新建终端」。已绑定目录的终端从工程目录启动，主机托管工程从 SSH 账号的主目录启动。
+
+## Windows 客户端账号登录
+
+从左侧栏的「我」打开账号面板，选择 Google 或 GitHub。授权在系统浏览器中进行，完成后身份会显示在客户端。退出登录可在同一个面板操作。
+
+发布时为 GameSparker 准备独立的 Supabase 项目，分别启用 Google 和 GitHub 提供方。两个 OAuth 应用的服务端回调使用 Supabase 项目提供的 `https://<project>.supabase.co/auth/v1/callback`。在 Supabase 的 Redirect URLs 中添加 `http://127.0.0.1:*/auth/callback/**`。供应商的 Client Secret 填入 Supabase 提供方设置。
+
+构建前配置 `GAMESPARKER_SUPABASE_URL` 与 `GAMESPARKER_SUPABASE_PUBLISHABLE_KEY`，再运行 `npm --prefix app/desktop run build`。安装包只包含 Supabase URL 和发布密钥，账号会话由 Windows 加密存储。开发测试也可直接将这两个变量传给桌面进程。流程参考 [OhMyGame 的桌面认证实现](https://github.com/WhiteTowerAI/ohmygame/blob/main/src/desktop/oauth.ts)。
+
 ## 配置模型和 Agent
 
 在「设置 → 插件管理 → Blender」可以管理当前工程的开关，选择要配置的执行主机，检测 Blender 或填写可执行文件的绝对路径。本机和 SSH 主机各自保存设置，初始为关闭。启用后可在会话输入 `/` 并选择 Blender。编辑已有模型时，可以在消息里指定工程内的文件名。Agent 在工程所在主机后台建模，保留原文件。点击候选的「预览与批注」可以继续调整，点击「保存到工程」会写入同名 GLB 和可编辑的 Blender 场景。已有模型的格式及外部依赖由该主机 Blender 的导入器处理。

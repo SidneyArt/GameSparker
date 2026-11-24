@@ -26,6 +26,11 @@ const kinds: Readonly<Record<string, MediaKind>> = Object.fromEntries(Object.val
 export const mediaKind = (mime: string): MediaKind | undefined => Object.hasOwn(kinds, mime) ? kinds[mime] : undefined;
 export const asepriteMime = mediaFormats.aseprite[1];
 export const imageMimes = Object.entries(kinds).filter(([mime, kind]) => kind === 'image' && mime !== asepriteMime).map(([mime]) => mime);
+export const rasterThumbnailEdge = 512;
+export function needsRasterThumbnail(mime: string, width: number, height: number) {
+  return imageMimes.includes(mime) && Math.max(width, height) > rasterThumbnailEdge;
+}
+
 export const maxMarkdownBytes = 2 * 1024 ** 2;
 export const maxHtmlBytes = 4 * 1024 ** 2;
 export const maxMarkdownQuoteChars = 6_000;

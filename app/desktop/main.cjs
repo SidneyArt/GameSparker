@@ -17,7 +17,8 @@ const { VersionFolders, responseBytes } = require('./version-folders.cjs');
 const { registerNotifications } = require('./notifications.cjs');
 const { registerBrowserTabs, previewScheme } = require('./browser-tabs.cjs');
 const { registerLocalAgent } = require('./local-agent.cjs');
-const { registerProjectTerminals } = require('./project-terminals.cjs');
+const { registerProjectTerminals, sshTerminalLocation } = require('./project-terminals.cjs');
+const { registerAccount } = require('./account.cjs');
 const { desktopLanguage } = require('./language.cjs');
 const { localWorkspaceUrl, parseWorkspaceSetting, startLocalWorkspace } = require('./workspace-service.cjs');
 
@@ -113,6 +114,7 @@ async function openWorkspace(workspace, localService) {
       && frame && URL.canParse(frame.url) && new URL(frame.url).origin === workspace.origin;
   }
   if (localService) require('./ssh-workspace.cjs').registerSshWorkspaces({ ipcMain, fromWorkspace, window, localService });
+  registerAccount({ ipcMain, window, shell, safeStorage: electron.safeStorage, fromWorkspace, userData, resources: app.isPackaged ? process.resourcesPath : undefined });
   let captionDrag;
   ipcMain.on('desktop:caption-drag', (event, phase, x, y) => {
     if (!fromWorkspace(event) || window.isFullScreen()) return;
@@ -182,7 +184,14 @@ async function openWorkspace(workspace, localService) {
   const localAgent = registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, directoryFor: id => projectDirectories.probeLocal(id),
     writeAsset: localLibrary.writeAgentAsset,
     request: (url, options) => browserSession.fetch(url, { ...options, credentials: 'include', redirect: 'error' }) });
-  const terminals = registerProjectTerminals({ ipcMain, window, fromWorkspace, locationFor: async projectId => {
+  const terminals = registerProjectTerminals({ ipcMain, window, fromWorkspace, locationFor: async (projectId, remoteOrigin) => {
+    if (remoteOrigin !== undefined) {
+      const origin = typeof remoteOrigin === 'string' && URL.parse(remoteOrigin);
+      const client = origin && origin.origin === remoteOrigin && origin.protocol === 'https:'
+        ? localService?.projectHosts.get(origin.hostname) : undefined;
+      if (!client) throw new Error('请先打开对应的 SSH 工作区。');
+      return sshTerminalLocation(client, projectId);
+    }
     const url = new URL('/api/bootstrap', workspace.origin);
     const catalog = JSON.parse(await responseBytes(await fetchAsset(url.href), 4 * 1024 * 1024));
     const project = Array.isArray(catalog.projects) && catalog.projects.find(item => item.id === projectId && item.role === 'owner');

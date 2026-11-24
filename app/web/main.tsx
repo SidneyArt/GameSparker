@@ -17,6 +17,7 @@ import { findProjectHost, loadProjectHosts, loadProjectListPreferences, orderPro
 import type { HostSettingsPage } from './host-management.tsx';
 import type { ExecutionHost } from './project-hosts.ts';
 import { useRemoteWindowDrag } from './remote-window-drag.ts';
+import { useRemoteTerminalHost } from './remote-terminal.ts';
 import { randomHostColor } from './host-logo.tsx';
 import type { HostAppearance } from './project-hosts.ts';
 import { Workspace, WorkspaceRail, embeddedProject } from './workspace.tsx';
@@ -56,14 +57,17 @@ function App() {
   });
   const [remote, setRemote] = useState<SshProject>();
   const [browsingHost, setBrowsingHost] = useState<string>();
+  const [embeddedVisible, setEmbeddedVisible] = useState(true);
   const remoteFrame = useRef<HTMLIFrameElement>(null);
   const dragRanges = useRemoteWindowDrag(embeddedProject, remoteFrame, remote?.url);
+  useRemoteTerminalHost(remoteFrame, remote);
   const requestNumber = useRef(0);
   useLayoutEffect(() => {
     if (!embeddedProject) return;
     const update = (event: MessageEvent) => {
-      if (event.source === parent && event.origin === 'https://workspace.gamesparker.invalid' &&
-        ['light', 'dark', 'system'].includes(event.data?.theme)) setThemePreference(event.data.theme);
+      if (event.source !== parent || event.origin !== 'https://workspace.gamesparker.invalid') return;
+      if (['light', 'dark', 'system'].includes(event.data?.theme)) setThemePreference(event.data.theme);
+      if (typeof event.data?.visible === 'boolean') setEmbeddedVisible(event.data.visible);
     };
     window.addEventListener('message', update);
     document.documentElement.dataset.projectContent = '';
@@ -87,9 +91,9 @@ function App() {
     return ()=>window.removeEventListener('message',handle);
   },[remote]);
   function syncTheme() {
-    if (remote) remoteFrame.current?.contentWindow?.postMessage({ theme: themePreference }, new URL(remote.url).origin);
+    const frame = remoteFrame.current;
+    if (remote && frame) frame.contentWindow?.postMessage({ theme: themePreference, visible: !frame.hidden }, new URL(remote.url).origin);
   }
-  useLayoutEffect(syncTheme, [remote, themePreference]);
   const [systemTheme, setSystemTheme] = useState<Theme>(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   const [followupMode, setFollowupMode] = useState<AgentFollowupMode>(() =>
     localStorage.getItem('gamesparker-agent-followup') === 'queue' ? 'queue' : 'steer');
@@ -111,6 +115,7 @@ function App() {
   const [projectToDelete, setProjectToDelete] = useState<Project>();
   const configuringProject = projectSettings?.project;
   const [hostManagerPage, setHostManagerPage] = useState<SettingsTarget & { revision: number }>();
+  useLayoutEffect(syncTheme, [remote, themePreference, homeVisible, Boolean(hostManagerPage)]);
   const [hostLooks, setHostLooks] = useState<Record<string, HostAppearance>>(() => {
     try { return JSON.parse(localStorage.getItem('gamesparker-host-appearance') || '{}') ?? {}; } catch { return {}; }
   });
@@ -437,11 +442,11 @@ function App() {
       {remote && !hostManager && !homeVisible && <div aria-hidden="true" className="remote-window-grip">
         {dragRanges.map(range => <i key={range.left} style={range} />)}
       </div>}
-      {remote && <iframe ref={remoteFrame} className="remote-project-content" title={remote.name} src={remote.url} onLoad={syncTheme}
+      {remote && <iframe key={remote.url} ref={remoteFrame} className="remote-project-content" title={remote.name} src={remote.url} onLoad={syncTheme}
         hidden={Boolean(hostManager || homeVisible)} sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-modals" />}
       {(homeVisible || !remote) && <HomeScreen create={() => create()} />}
       {hostManager}
-    </div> : project && projects ? <Workspace key={project.id} project={project} projects={listedProjects} runner={bootstrap.setup.runner} followupMode={followupMode} choose={choose}
+    </div> : project && projects ? <Workspace key={project.id} active={embeddedVisible} project={project} projects={listedProjects} runner={bootstrap.setup.runner} followupMode={followupMode} choose={choose}
       agentNotification={agentNotification?.projectId === project.id ? agentNotification : undefined} onAgentNotificationHandled={clearAgentNotification}
       hosts={hosts} hostChecks={hostChecks} projectPreferences={projectPreferences} onProjectPreferences={setProjectPreferences} manageHosts={manageHosts}
       create={create} help={setup} appSettings={appSettings} openPlugins={openPlugins} settings={manageHosts ? () => openModelSettings(project) : undefined}

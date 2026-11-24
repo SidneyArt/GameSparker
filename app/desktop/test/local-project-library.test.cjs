@@ -36,6 +36,17 @@ test('local entry edits preserve file bytes, refuse collisions, and move whole f
   assert.deepEqual((await library.catalog(project)).files, []);
 });
 
+test('zero-length Markdown is still an indexed project file', async t => {
+  const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'gamesparker-empty-note-')));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const library = localProjectLibrary({ link: () => ({ host: { kind: 'local' }, directory }) }, 'https://workspace.example');
+  await writeFile(path.join(directory, 'empty.md'), '');
+  await writeFile(path.join(directory, 'broken.png'), '');
+  const fingerprint = hash('');
+  assert.deepEqual((await library.catalog('fixture')).files, [{ relative: 'empty.md', sha256: fingerprint }]);
+  assert.equal((await library.read('fixture', 'empty.md', fingerprint)).length, 0);
+});
+
 test('local libraries write and index whiteboards as distinct files and preserve outside edits', async t => {
   const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'gamesparker-whiteboards-')));
   t.after(() => rm(directory, { recursive: true, force: true }));

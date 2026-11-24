@@ -222,6 +222,7 @@ export interface Version {
   createdAt: string;
   fileUrl: string;
   thumbnailUrl?: string;
+  rasterThumbnailUrl?: string;
   modelThumbnailNeedsRefresh?: true;
 }
 

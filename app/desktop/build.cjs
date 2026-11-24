@@ -3,12 +3,14 @@ const { cp, mkdtemp, rm, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { version } = require('./package.json');
+const { accountSettings } = require('./account-settings.cjs');
 
 async function build() {
   const { packager } = await import('@electron/packager');
   const source = path.join(__dirname, '..');
   const npm = process.env.npm_execpath ?? path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
   const runNpm = (cwd, ...args) => execFileSync(process.execPath, [npm, ...args], { cwd, stdio: 'inherit', windowsHide: true });
+  const account = accountSettings(process.env);
   runNpm(source, 'run', 'build');
   const temporary = await mkdtemp(path.join(tmpdir(), 'gamesparker-desktop-build-'));
   const runtime = path.join(temporary, 'agent-runtime');
@@ -17,8 +19,14 @@ async function build() {
       'desktop/vcs-command.cjs', 'desktop/project-ssh.cjs', 'desktop/project-ssh-worker.py', 'desktop/local-save.cjs'];
     for (const file of files) await cp(path.join(source, file), path.join(runtime, file), { recursive: true });
     runNpm(runtime, 'ci', '--omit=dev', '--no-audit', '--no-fund');
+    const extraResource = [runtime];
+    if (account) {
+      const filename = path.join(temporary, 'account-config.json');
+      await writeFile(filename, JSON.stringify(account));
+      extraResource.push(filename);
+    }
     const outputs = await packager({ dir: __dirname, out: path.join(__dirname, 'dist', version), name: 'GameSparker',
-      platform: 'win32', arch: 'x64', icon: path.join(__dirname, 'gamesparker.ico'), extraResource: [runtime],
+      platform: 'win32', arch: 'x64', icon: path.join(__dirname, 'gamesparker.ico'), extraResource,
       download: { checksums: require('electron/checksums.json') },
       asar: { unpackDir: 'node_modules/node-pty' }, overwrite: true, ignore: /^\/(?:dist|test|build\.cjs)(?:\/|$)/ });
     for (const output of outputs) {
