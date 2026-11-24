@@ -26,7 +26,11 @@ try {
   const button = (name, root = page) => root.getByRole('button', { name, exact: true });
   let editor = page.getByRole('dialog', { name: '画面批注', exact: true });
   async function save(note = '调整画面') {
-    await editor.getByLabel('批注说明').fill(note);
+    await button('文字', editor).click();
+    await editor.locator('.visual-note-frame').click();
+    const caption = editor.getByLabel('画面上的文字');
+    await caption.fill(note);
+    await caption.press('Enter');
     await button('保存批注', editor).click();
     return page.evaluate(() => window.saved.source);
   }
@@ -44,7 +48,8 @@ try {
     assert.deepEqual(dialog, viewport, 'annotation editor fills the preview viewport');
   }
   await show('image');
-  for (let i = 0; i < 8; i++) await button('放大').click();
+  // Keep the test's normalized drawing points inside the visible canvas at this zoom.
+  for (let i = 0; i < 3; i++) await button('放大').click();
   await button('G').click();
   assert.equal(await page.locator('.image-view-toolbar').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
   await button('画面批注').click();
@@ -78,14 +83,18 @@ try {
     { tool: '箭头', ink: '#3b82f6', from: [.49,.18], to: [.73,.38], grab: [.61,.28], move: [.66,.31] },
     { tool: '画笔', ink: '#f59e0b', from: [.13,.60], to: [.36,.77], grab: [.245,.685], move: [.295,.725] },
   ];
+  // Numbered comments are covered by visual-preview-geometry-live.mjs.
+  await editor.getByLabel('追加批注').uncheck();
   await drag(shapes[0].from, shapes[0].to);
-  await label.press('Control+z');
-  assert(await snapshot() === blank && await redo.isEnabled(), 'a new box can be undone while its empty caption has focus');
+  assert(await undo.isEnabled(), 'drawing creates a history entry');
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(expected => document.querySelector('.visual-note-dialog[open] .visual-note-frame canvas')?.toDataURL() === expected,
+    blank, { timeout: 3000 });
+  assert(await redo.isEnabled(), 'a new box can be undone from the canvas');
   for (const shape of shapes) {
     await button(shape.tool, editor).click();
     await ink.fill(shape.ink);
     await drag(shape.from, shape.to);
-    if (shape.tool === '矩形') await writeLabel('轮廓位置');
   }
   await button('文字', editor).click();
   await ink.fill('#ec4899');
@@ -116,42 +125,45 @@ try {
   }
   await drag([.58,.58], [.62,.65]);
   assert.equal(await ink.inputValue(), '#ec4899');
+  // Selection outlines are painted on the canvas and disappear when traversing history.
+  await frame.click({ position: await position(.82,.84) });
   const moved = await snapshot();
   await undo.click(); assert(await snapshot() !== moved, 'undo restores the original position');
-  await redo.click(); assert(await snapshot() === moved, 'redo restores the moved position');
+  await redo.click();
+  await page.waitForFunction(expected => document.querySelector('.visual-note-dialog[open] .visual-note-frame canvas')?.toDataURL() === expected,
+    moved, { timeout: 3000 });
+  const selectText = async () => frame.click({ position: await position(.62,.65) });
+  await selectText();
   await ink.fill('#06b6d4');
-  await page.keyboard.press('Control+z'); assert.equal(await ink.inputValue(), '#ec4899');
-  await page.keyboard.press('Control+y'); assert.equal(await ink.inputValue(), '#06b6d4');
-  await frame.dblclick({ position: await position(.26,.38) });
-  assert.equal(await label.inputValue(), '轮廓位置');
+  await page.keyboard.press('Control+z');
+  await selectText(); assert.equal(await ink.inputValue(), '#ec4899');
+  await page.keyboard.press('Control+y');
+  await selectText(); assert.equal(await ink.inputValue(), '#06b6d4');
+  await frame.dblclick({ position: await position(.62,.65) });
+  assert.equal(await label.inputValue(), '移动这段文字');
   await label.fill('放弃这次修改');
   await label.press('Escape');
-  await frame.dblclick({ position: await position(.26,.38) });
-  await writeLabel('调整框内轮廓');
+  await frame.dblclick({ position: await position(.62,.65) });
+  await writeLabel('调整文字内容');
 
-  const description = editor.getByLabel('批注说明');
-  await description.fill('保留整体说明');
-  await description.press('Control+z'); assert.equal(await description.inputValue(), '');
-  await description.press('Control+Shift+z'); assert.equal(await description.inputValue(), '保留整体说明');
   await page.locator('#workspace-tab').click();
   await button('引用到会话', editor).click();
   const note = await page.evaluate(() => ({ marks: window.saved.marks, text: window.saved.text, attached: window.attached }));
   assert.deepEqual(note.marks.map(mark => mark.type), ['rect', 'arrow', 'pen', 'text']);
   assert.deepEqual(note.marks.map(mark => mark.color), [...shapes.map(shape => shape.ink), '#06b6d4']);
-  assert.equal(note.marks[0].text, '调整框内轮廓');
-  assert.equal(note.marks[3].text, '移动这段文字');
+  assert.equal(note.marks[3].text, '调整文字内容');
   for (const [index, [x, y]] of [[.16,.29],[.54,.21],[.18,.64],[.60,.63]].entries()) {
     const actual = note.marks[index].points[0];
     assert(Math.abs(actual.x - x) < .012 && Math.abs(actual.y - y) < .012, JSON.stringify({ index, actual, x, y }));
   }
-  assert.equal(note.text, '保留整体说明'); assert.equal(note.attached, true);
+  assert.equal(note.attached, true);
   assert.deepEqual(await rgb(.5,.5), [255,0,0]);
   assert.deepEqual(await rgb(.04,.04), [0,255,0]);
   assert.deepEqual(await rgb(.95,.95), [0,0,255]);
   await show('sequence');
   await page.getByRole('slider', { name: '当前帧' }).press('End');
-  await button('画面批注').click(); assert.match(await save(), /原图/);
-  assert.equal(await page.evaluate(() => window.saved.width / window.saved.height), 8);
+  await button('画面批注').click(); assert.match(await save(), /第 8\/8 帧/);
+  assert.equal(await page.evaluate(() => window.saved.width / window.saved.height), 1);
   await show('aseprite'); await button('序列帧预览').click();
   const sequence = page.getByRole('dialog', { name: 'Aseprite 序列帧预览' });
   await sequence.locator('input[type=range]:enabled').press('End');
