@@ -36,6 +36,7 @@ import { addComment, commentsFor, copyAsset, createProject, folderPath, gallery,
   recordFolders, refreshHostCatalog, regionSchema, replaceTags, saveAsset, saveImage, setAssetTag, updateAsset, updateProjectSettings, versionsFor } from './library.ts';
 import { changeLibraryEntry } from './library-entries.ts';
 import { readByteRange, videoPoster } from './media.ts';
+import { rasterThumbnail } from './raster-thumbnail.ts';
 import { trimMedia } from './media-trim.ts';
 import { indexLocalPaths, localDirectoryListing } from './local-directory-index.ts';
 import { isPngModelView, modelCover, normalizeModelView } from './model-previews.ts';
@@ -53,6 +54,7 @@ import { trialStatus, trialUploadBytes } from './trial-budget.ts';
 import { agentPermissionModes, blenderFileFormats, builtinPluginIds, conversationGoalLimit, conversationTitleLimit, exampleProjectName, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, maxHostSkillBytes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
 import type { AgentProgress, AgentRun, Capabilities, Capability, Project, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
+import { needsRasterThumbnail } from '../shared/media.ts';
 import { whiteboardMime } from '../shared/whiteboard.ts';
 
 const defaults = readConfig(process.env);
@@ -566,6 +568,13 @@ app.get(versionPath + '/thumbnail', async (request, reply) => {
   const { id } = await project(request);
   const { version, hostBacked } = await loadVersion(db, id, reference.parse(request.params));
   reply.header('Cache-Control', hostBacked ? 'private, no-store' : 'private, max-age=3600');
+  if (needsRasterThumbnail(version.mime, version.width, version.height)) {
+    const etag = '"gs-raster-v1-' + version.sha256 + '"';
+    reply.header('Cache-Control', 'private, no-cache').header('ETag', etag);
+    if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+    const thumb = await rasterThumbnail(version.sha256, () => files.read(version.sha256, version.id), version.mime);
+    return reply.type(thumb.mime).send(thumb.bytes);
+  }
   if (mediaKind(version.mime) === 'video') {
     const poster = await files.withVersionPath(version.sha256,version.id,path => videoPoster(path, version.mime,version.sha256));
     return reply.type('image/jpeg').send(poster);

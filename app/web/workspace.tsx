@@ -47,13 +47,16 @@ import type { ConnectionSnapshot } from './project-connection.ts';
 import { copyText } from './agent-copy.tsx';
 import type { DesktopDragAsset } from './desktop.ts';
 import { desktop } from './desktop.ts';
+import { AccountMenu } from './account-menu.tsx';
+import { embeddedTerminals } from './remote-terminal.ts';
 import type { BrowserState, BrowserTarget, TerminalLocation, Theme, ThemePreference } from './desktop.ts';
 
 const TerminalPane = lazy(() => import('./terminal-pane.tsx').then(module => ({ default: module.TerminalPane })));
 const WhiteboardPane = lazy(() => import('./whiteboard-pane.tsx').then(module => ({ default: module.WhiteboardPane })));
-const terminalBridge = desktop?.terminal;
+const terminalBridge = desktop?.terminal ?? embeddedTerminals;
 
 interface Props {
+  active?: boolean;
   project: Project;
   projects: Project[];
   hosts: ProjectHostEntry[];
@@ -181,12 +184,12 @@ export function WorkspaceRail({ picker, home, showHome, canCreate, create, manag
         {manageHosts && <button className="plain-icon" type="button" aria-label={uiText("主机配置")} title={uiText("主机配置")} onClick={manageHosts}><Icon name="hosts" /></button>}
         <button className="plain-icon" type="button" aria-label={uiText("应用设置")} title={uiText("应用设置")} onClick={appSettings}><Icon name="settings" /></button>
       </div>
-      <button className="account-avatar" type="button" aria-label={uiText("当前工程")} title={uiText("当前工程")} aria-haspopup="dialog"
-        onClick={openPicker}>{trial ? uiText("访") : uiText("我")}</button>
+      {desktop?.account && !trial ? <AccountMenu bridge={desktop.account} /> : <button className="account-avatar" type="button" aria-label={uiText("当前工程")} title={uiText("当前工程")} aria-haspopup="dialog"
+        onClick={openPicker}>{trial ? uiText("访") : uiText("我")}</button>}
     </aside>;
 }
 
-export function Workspace({ project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
+export function Workspace({ active = true, project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
   configureProject, changeProjectIcon, deleteProject, manageHosts, help, settings, openPlugins, appSettings, canCreate, connection, trial, capabilitiesRevision, followupMode,
   theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled, home, settingsPanel, showHome, localHostname, clientVersion }: Props) {
   const screen = settingsPanel ? 'settings' : home ? 'home' : undefined;
@@ -426,7 +429,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   } : undefined;
   const canWriteProject = project.role === 'owner' && (!trial || trial.state === 'active');
   const editable = canWriteProject && online;
-  const repositoryStatus=useRepositoryStatus(project,gallery.assets,editable && !screen && (versionsVisible || assetVisible || !!versionFolderDialog));
+  const repositoryStatus=useRepositoryStatus(project,gallery.assets,active && editable && !screen && (versionsVisible || assetVisible || !!versionFolderDialog));
   const dialogPane = pane === 'projects' || editable ? pane : null;
   useLayoutEffect(() => {
     const dialog = workspaceDialog.current;
@@ -483,17 +486,30 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     return () => { galleryRequests.current = { sent: 0, applied: 0 }; };
   }, [refresh]);
   useEffect(() => {
-    if (!online || (!remoteProject && !localLibrary)) return;
-    let pending = false;
-    const update = () => {
-      if (pending || document.hidden) return;
-      pending = true;
-      void refresh().catch(() => {}).finally(() => { pending = false; });
+    if (!active || screen || !online || (!waiting && !remoteProject && !localLibrary)) return;
+    let pending = false, stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const interval = waiting ? 1200 : 10_000;
+    const schedule = () => {
+      clearTimeout(timer);
+      if (!stopped && !document.hidden) timer = setTimeout(update, interval);
     };
-    const timer = setInterval(update, 10000);
+    function update() {
+      clearTimeout(timer);
+      if (stopped || pending || document.hidden) return;
+      pending = true;
+      void refresh().catch(() => {}).finally(() => { pending = false; schedule(); });
+    }
+    schedule();
     window.addEventListener('focus', update);
-    return () => { clearInterval(timer); window.removeEventListener('focus', update); };
-  }, [refresh, online, remoteProject, localLibrary]);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      window.removeEventListener('focus', update);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [active, screen, refresh, online, waiting, remoteProject, localLibrary]);
   useEffect(() => {
     if (!online) {
       setVersionFolderDialog(undefined); setAssetMenu(undefined); setDetailsDrawer(false);
@@ -501,11 +517,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     }
   }, [online]);
   useEffect(() => desktop?.onAssetSaved(filename => setNotice(uiText('已保存 {0}', filename))), []);
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => void refresh().catch(cause => setError(describeError(cause))), 1200);
-    return () => clearInterval(timer);
-  }, [refresh, waiting]);
   useEffect(() => {
     if (!tagPickerOpen || pane === 'tags') return;
     function closeTagPickerOutside(event: MouseEvent) {
@@ -1457,7 +1468,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       dragging={draggingTab} onDragTab={() => setDraggingTab(true)}
       create={dest => addBrowser(undefined, dest)} close={ids => void closeWorkspaceTabs(ids)}
       reopen={(id, dest) => setPanes(current => openFixedTab(current, id, dest))}
-      createTerminal={terminalBridge && editable && !trial && project.location ? createTerminal : undefined} />)}
+      createTerminal={terminalBridge && editable && !trial && (project.location || embeddedProject) ? createTerminal : undefined} />)}
     {!singlePane && <PanelResize side="panes" size={leftWidth} min={240} max={maxLeft}
       commit={width => { if (desktop) storeWidth('split:' + project.id, width); setPanes(current => ({ ...current, width })); }} />}
     <aside id="agent-panel" className="pane-content assistant-panel" data-side={agentSide} hidden={!agentVisible} aria-label={uiText("Agent 对话")}>

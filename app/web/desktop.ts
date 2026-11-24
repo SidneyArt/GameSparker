@@ -43,10 +43,26 @@ export interface DesktopBrowser {
   subscribe(callback: (event: BrowserEvent) => void): () => void;
 }
 
+export type AccountProvider = 'google' | 'github';
+export interface AccountState {
+  available: boolean;
+  profile: { name: string; email: string } | null;
+  provider?: AccountProvider;
+  exchanging?: boolean;
+  error?: string;
+}
+export interface DesktopAccount {
+  state(): Promise<AccountState>;
+  start(provider: AccountProvider): Promise<void>;
+  cancel(): Promise<void>;
+  signOut(): Promise<void>;
+  subscribe(callback: (state: AccountState) => void): () => void;
+}
+
 export interface TerminalLocation { label: string; directory: string }
-type TerminalEvent = { id: string } & ({ type: 'data'; data: string } | { type: 'exit'; code: number });
+export type TerminalEvent = { id: string } & ({ type: 'data'; data: string } | { type: 'exit'; code: number });
 export interface DesktopTerminal {
-  start(id: string, projectId: string): Promise<TerminalLocation>;
+  start(id: string, projectId: string, remoteOrigin?: string): Promise<TerminalLocation>;
   listen(id: string): Promise<void>;
   ack(id: string): Promise<void>;
   input(id: string, data: string): Promise<void>;
@@ -146,6 +162,7 @@ declare global {
       };
       browser?: DesktopBrowser;
       terminal?: DesktopTerminal;
+      account?: DesktopAccount;
       notifications?: {
         permission(): Promise<NotificationPermission | 'unsupported'>;
         allow(enabled: boolean): Promise<NotificationPermission | 'unsupported'>;

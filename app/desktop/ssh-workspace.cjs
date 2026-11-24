@@ -76,12 +76,12 @@ function workspaceClient(destination, getPassword = () => '') {
     const response = await request('/api/bootstrap', { signal: AbortSignal.timeout(20_000) });
     if (response.status === 401) throw new Error('工作区服务密码缺失或不正确。');
     if (!response.ok) throw new Error(unavailable);
-    const { projects, executionHost } = await response.json();
-    if (!Array.isArray(projects) || !executionHost) throw new Error(unavailable);
-    return { projects,
-      hostname: executionHost.name, native: executionHost.sshAliases?.[0] };
+    const { projects, executionHost, trial } = await response.json();
+    if (!Array.isArray(projects) || !executionHost || trial) throw new Error(unavailable);
+    const aliases = Array.isArray(executionHost.sshAliases) ? executionHost.sshAliases : [];
+    return { projects, hostname: executionHost.name, native: aliases[0], aliases };
   }
-  return { request, catalog, close: () => agent.destroy() };
+  return { request, catalog, destination: target.normalized, close: () => agent.destroy() };
 }
 
 function registerSshWorkspaces({ ipcMain, fromWorkspace, window, localService }) {
@@ -161,6 +161,7 @@ function registerSshWorkspaces({ ipcMain, fromWorkspace, window, localService })
     const url = new URL('https://' + host);
     url.searchParams.set('project', project.id);
     url.searchParams.set('clientVersion', require('./package.json').version);
+    url.searchParams.set('terminal', '1');
     return { destination: key, id: project.id, name: project.name, url: url.href };
   });
   window.once('closed', () => {

@@ -7,6 +7,7 @@ import type { Asset, BlenderFileFormat, BlenderOverwriteTarget, BlenderSavedFile
 import { exampleAssetFilename, projectRunsOnDesktop, projectUsesVersions } from '../shared/contracts.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { asepriteMime, formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
+import { needsRasterThumbnail } from '../shared/media.ts';
 import { maxWhiteboardBytes, whiteboardMime } from '../shared/whiteboard.ts';
 import { hostDirectoryOperation, projectHostDirectory } from './host-directory.ts';
 import type { HostCatalog } from './host-directory.ts';
@@ -169,11 +170,13 @@ const selectVersion = `SELECT v.id,v.asset_id AS "assetId",v.ordinal,v.base_id A
 function toVersion(projectId: string, row: VersionRow): Version {
   const { assetId, hasPreview, hasModelCover, ...version } = row;
   const prefix = `/api/projects/${projectId}/assets/${assetId}/versions/${row.id}`;
+  const raster = needsRasterThumbnail(version.mime, version.width, version.height);
   const thumbnailUrl = hasPreview ? prefix + (hasModelCover ? '/thumbnail?model-cover=2' : '/thumbnail?model-cover=2-legacy')
     : mediaKind(row.mime) === 'video' ? prefix + '/thumbnail'
     : row.mime === asepriteMime ? prefix + '/sprite-frames/0' : undefined;
   return {
     ...version, fileUrl: prefix + '/file', ...(thumbnailUrl ? { thumbnailUrl } : {}),
+    ...(raster ? { rasterThumbnailUrl: prefix + '/thumbnail?image=1' } : {}),
     ...(hasPreview && !hasModelCover ? { modelThumbnailNeedsRefresh: true as const } : {}),
   };
 }

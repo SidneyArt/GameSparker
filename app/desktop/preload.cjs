@@ -118,9 +118,22 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
       return () => { browserListeners.delete(callback); };
     },
   },
+  account: {
+    state: () => ipcRenderer.invoke('desktop:account:state'),
+    start: provider => navigator.userActivation.isActive
+      ? ipcRenderer.invoke('desktop:account:start', provider) : Promise.reject(new Error('请点击账号登录按钮。')),
+    cancel: () => ipcRenderer.invoke('desktop:account:cancel'),
+    signOut: () => navigator.userActivation.isActive
+      ? ipcRenderer.invoke('desktop:account:signOut') : Promise.reject(new Error('请点击退出登录按钮。')),
+    subscribe: callback => {
+      const listener = (_event, state) => callback(state);
+      ipcRenderer.on('desktop:account-state', listener);
+      return () => ipcRenderer.removeListener('desktop:account-state', listener);
+    },
+  },
   terminal: {
-    start: (id, projectId) => navigator.userActivation.isActive
-      ? terminal('start', id, projectId) : Promise.reject(new Error('请点击新建终端。')),
+    start: (id, projectId, remoteOrigin) => navigator.userActivation.isActive
+      ? terminal('start', id, projectId, remoteOrigin) : Promise.reject(new Error('请点击新建终端。')),
     listen: id => terminal('listen', id),
     ack: id => terminal('ack', id),
     input: (id, data) => terminal('input', id, data),

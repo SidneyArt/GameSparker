@@ -47,13 +47,22 @@ function localProjectLibrary(directories, origin, load, exportFbx, modelBackupDi
           folders.push(relative);
           if (folders.length > 10_000) throw new Error('本机工程目录超过 10000 个。');
           await walk(components);
-        } else if (item.isFile() && supported.has(path.extname(item.name).toLowerCase())) {
+        } else if (item.isFile()) {
+          const extension = path.extname(item.name).toLowerCase();
+          if (!supported.has(extension)) continue;
           const file = path.join(parent, item.name);
-          const info = await lstat(file, { bigint: true });
-          if (!info.isFile() || info.size > BigInt(maxBytes) || !info.size) continue;
+          const info = await entryStat(file);
+          if (!info?.isFile() || info.size > BigInt(maxBytes) || info.size === 0n && extension !== '.md' && extension !== '.markdown') continue;
           const stamp = [info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].join('-');
           const known = previous.get(relative);
-          const sha256 = known?.stamp === stamp ? known.sha256 : hash(await fileBytes(file));
+          let sha256 = known?.stamp === stamp ? known.sha256 : undefined;
+          if (!sha256) {
+            const bytes = await fileBytes(file).catch(error => {
+              if (error.code !== 'ENOENT') throw error;
+            });
+            if (!bytes) continue;
+            sha256 = hash(bytes);
+          }
           current.set(relative, { stamp, sha256 });
           files.push({ relative, sha256 });
           if (files.length > 5000) throw new Error('本机工程超过 5000 个素材。');

@@ -5,6 +5,19 @@ const channel = 'desktop:terminal:';
 const identifier = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const outputLimit = 64 * 1024;
 
+async function sshTerminalLocation(client, projectId) {
+  const { projects, aliases } = await client.catalog();
+  const project = projects.find(item => item.id === projectId && item.role === 'owner');
+  if (!project || project.localSample || project.location?.host.kind === 'local') {
+    throw new Error('当前工程不允许打开终端。');
+  }
+  const linkedHost = project.location?.host.destination;
+  if (linkedHost && linkedHost !== client.destination && !aliases.includes(linkedHost)) {
+    throw new Error('工程目录位于另一台主机，请打开该主机的工作区。');
+  }
+  return { host: { kind: 'ssh', destination: client.destination }, directory: project.location?.directory ?? null };
+}
+
 function command(location) {
   const { host, directory } = location;
   const system = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
@@ -12,7 +25,8 @@ function command(location) {
     binary: path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
     args: ['-NoLogo'], cwd: directory, label: 'PowerShell',
   };
-  if (host.kind !== 'ssh' || typeof directory !== 'string' || directory.length > 2048 || !directory.startsWith('/') || /\p{Cc}/u.test(directory)) {
+  if (host.kind !== 'ssh' || (directory !== null &&
+      (typeof directory !== 'string' || directory.length > 2048 || !directory.startsWith('/') || /\p{Cc}/u.test(directory)))) {
     throw new Error('远程工程目录无效。');
   }
   const target = parseSshDestination(host.destination);
@@ -20,8 +34,8 @@ function command(location) {
     '-o', 'ClearAllForwardings=yes', '-o', 'PermitLocalCommand=no', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=2'];
   if (target.user) args.push('-l', target.user);
   if (target.port !== undefined) args.push('-p', String(target.port));
-  const quoted = "'" + directory.replaceAll("'", "'\"'\"'") + "'";
-  args.push('--', target.host, 'cd ' + quoted + ' && exec "${SHELL:-/bin/sh}" -i');
+  const enter = directory === null ? '' : "cd '" + directory.replaceAll("'", "'\"'\"'") + "' && ";
+  args.push('--', target.host, enter + 'exec "${SHELL:-/bin/sh}" -i');
   return { binary: path.join(system, 'OpenSSH', 'ssh.exe'), args, label: target.normalized };
 }
 
@@ -61,13 +75,13 @@ function registerProjectTerminals({ ipcMain, window, fromWorkspace, locationFor 
   }
 
   const actions = {
-    start: async (id, projectId) => {
+    start: async (id, projectId, remoteOrigin) => {
       if (typeof projectId !== 'string' || !identifier.test(projectId)) throw new Error('工程标识无效。');
       if (sessions.has(id) || sessions.size >= 16) throw new Error('终端数量已达上限，请先关闭不使用的终端。');
       const session = { subscriptions: [], output: '', listening: false, awaiting: false, paused: false };
       sessions.set(id, session);
       try {
-        const location = await locationFor(projectId);
+        const location = await locationFor(projectId, remoteOrigin);
         if (sessions.get(id) !== session) throw new Error('终端已关闭。');
         const shell = command(location);
         const pty = require('node-pty').spawn(shell.binary, shell.args, {
@@ -87,7 +101,7 @@ function registerProjectTerminals({ ipcMain, window, fromWorkspace, locationFor 
           for (const subscription of session.subscriptions) subscription.dispose();
           flush(id, session);
         }));
-        return { label: shell.label, directory: location.directory };
+        return { label: shell.label, directory: location.directory ?? '~' };
       } catch (error) {
         if (sessions.get(id) === session) close(id);
         throw error;
@@ -139,4 +153,4 @@ function registerProjectTerminals({ ipcMain, window, fromWorkspace, locationFor 
   return { focused: () => focused !== undefined };
 }
 
-module.exports = { registerProjectTerminals };
+module.exports = { registerProjectTerminals, sshTerminalLocation };

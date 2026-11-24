@@ -1,0 +1,71 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { describeError } from './api.ts';
+import type { AccountProvider, AccountState, DesktopAccount } from './desktop.ts';
+import { uiText } from './language.ts';
+import { Icon } from './workspace-chrome.tsx';
+import './account-menu.css';
+
+const providers = { google: 'Google', github: 'GitHub' } as const;
+
+export function AccountMenu({ bridge }: { bridge: DesktopAccount }) {
+  const [state, setState] = useState<AccountState>();
+  const [open, setOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [error, setError] = useState('');
+  const pending = useRef(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const id = useId();
+
+  useEffect(() => {
+    let active = true;
+    let updated = false;
+    const unsubscribe = bridge.subscribe(next => { updated = true; setState(next); });
+    void bridge.state().then(next => { if (active && !updated) setState(next); }).catch(cause => {
+      if (active) setError(describeError(cause));
+    });
+    return () => { active = false; unsubscribe(); };
+  }, [bridge]);
+
+  useLayoutEffect(() => { if (open) dialog.current?.showModal(); }, [open]);
+
+  async function perform(action: () => Promise<void>, logout = false) {
+    if (pending.current) return;
+    pending.current = true;
+    setError('');
+    if (logout) setSigningOut(true);
+    try { await action(); }
+    catch (cause) { setError(describeError(cause)); }
+    finally { pending.current = false; if (logout) setSigningOut(false); }
+  }
+
+  const profile = state?.profile;
+  return <>
+    <button className="account-avatar" type="button" aria-label={uiText('GameSparker 账号')}
+      title={profile?.name || uiText('GameSparker 账号')} aria-haspopup="dialog" data-signed-in={!!profile}
+      onClick={() => { setError(''); setOpen(true); }}>
+      {profile ? Array.from(profile.name)[0]?.toUpperCase() : uiText('我')}
+    </button>
+    {open && <dialog className="agent-settings-dialog account-dialog" ref={dialog} aria-labelledby={id} onClose={() => setOpen(false)}>
+      <header className="agent-settings-title">
+        <h2 id={id}>{uiText('GameSparker 账号')}</h2>
+        <form method="dialog"><button type="submit" className="plain-icon" aria-label={uiText('关闭')}><Icon name="close" /></button></form>
+      </header>
+      <div className="account-content">
+        {state?.provider ? <>
+          <p role="status">{uiText(state.exchanging ? '正在验证登录…' : '请在系统浏览器完成 {0} 登录。', providers[state.provider])}</p>
+          <button type="button" disabled={state.exchanging} onClick={() => void perform(bridge.cancel)}>{uiText('取消登录')}</button>
+        </> : profile ? <>
+          <div className="account-profile"><strong>{profile.name}</strong>{profile.email && profile.email !== profile.name && <span>{profile.email}</span>}</div>
+          <button type="button" disabled={signingOut} onClick={() => void perform(bridge.signOut, true)}>
+            {uiText(signingOut ? '正在退出…' : '退出登录')}
+          </button>
+        </> : state?.available ? <div className="account-providers">
+          {(Object.keys(providers) as AccountProvider[]).map(provider => <button key={provider} type="button" data-provider={provider}
+            onClick={() => void perform(() => bridge.start(provider))}>{uiText('使用 {0} 登录', providers[provider])}</button>)}
+        </div> : !state && !error && <p role="status">{uiText('正在读取账号…')}</p>}
+        {(error || state?.error) && <p role={state?.available === false ? 'status' : 'alert'}
+          className={state?.available === false ? 'muted' : 'error'}>{uiText(error || state?.error || '')}</p>}
+      </div>
+    </dialog>}
+  </>;
+}

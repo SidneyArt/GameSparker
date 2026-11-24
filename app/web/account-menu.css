@@ -1,0 +1,13 @@
+.utility-rail .account-avatar[data-signed-in='true'] {
+  background: var(--action-selected);
+  color: var(--blue);
+  font-weight: 650;
+}
+.account-dialog { width: min(360px, calc(100vw - 28px)); }
+.account-dialog .agent-settings-title form { margin: 0; }
+.account-content, .account-providers, .account-profile { display: grid; min-width: 0; gap: 10px; }
+.account-content { padding: 14px; }
+.account-content p { margin: 0; }
+.account-profile { gap: 3px; overflow-wrap: anywhere; }
+.account-profile span { color: var(--muted); }
+.account-content button { justify-content: center; min-height: 34px; }
