@@ -23,8 +23,8 @@ const mediaRows = {
   generation: ['image', 'video', 'model3d', 'audio'],
 } as const satisfies Record<Exclude<ModelSection, 'providers'>, readonly MediaTab[]>;
 
-export function HostModelSettings({ hostId, section, onChanged }: {
-  hostId: string; section: ModelSection; onChanged(): void;
+export function HostModelSettings({ hostId, section, onChanged, onChoose, choosing }: {
+  onChoose?(runner: Runner): void; choosing?: boolean; hostId: string; section: ModelSection; onChanged?(): void;
 }) {
   const [catalog, setCatalog] = useState<BuiltinCatalog>();
   const [services, setServices] = useState<MediaSettings & { semantic: { model: string } | null }>();
@@ -39,7 +39,7 @@ export function HostModelSettings({ hostId, section, onChanged }: {
   const disclosure = useId();
   const prefix = '/hosts/' + encodeURIComponent(hostId);
   const endpoint = prefix + '/agent-settings';
-  const changed = useCallback(() => { setRevision(value => value + 1); onChanged(); }, [onChanged]);
+  const changed = useCallback(() => { setRevision(value => value + 1); onChanged?.(); }, [onChanged]);
   useEffect(() => {
     const request = new AbortController();
     setError('');
@@ -125,6 +125,8 @@ export function HostModelSettings({ hostId, section, onChanged }: {
             setCatalog(next); changed();
           }} />}
       </div>}
+      {open && provider && onChoose && <div className="setup-provider-actions"><button type="button" onClick={changed}>{uiText("重新检测")}</button><button className="primary" disabled={choosing || saving || !active || !(state?.available || key === 'pi' && capabilities?.['pi-local']?.available)}
+        onClick={() => onChoose(key === 'pi' && !state?.available ? 'pi-local' : key)}>{uiText('使用此 Agent 并进入首页')}</button></div>}
     </section>;
   })}</div>;
 }

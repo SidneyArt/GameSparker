@@ -1,6 +1,6 @@
 # GameSparker 正式版
 
-GameSparker 使用 PostgreSQL、版本化素材库、标签识别队列、Agent 任务和 Godot 校验。首次进入可检测模型服务及 Godot，或直接打开林地营地示例工程。首次设置也可从工作区底部打开。
+GameSparker 使用 PostgreSQL、版本化素材库、标签识别队列、Agent 任务和 Godot 校验。首次进入可选择并配置 Agent 供应商，完成后进入首页。首次设置也可从工作区底部打开。
 
 ## 从源码包复现
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { exampleProjectName, projectRunsOnDesktop } from '../shared/contracts.ts';
+import { projectRunsOnDesktop } from '../shared/contracts.ts';
 import type { AgentFollowupMode, AgentNotificationTarget, Project, ProjectHost, ProjectLocation, Setup, TrialStatus } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
 import { Brand } from './brand.tsx';
@@ -283,11 +283,6 @@ function App() {
     setBootstrap(previous => previous && { ...previous, projects: previous.projects.filter(item => item.id !== id) });
     setProjectToDelete(undefined);
   }
-  async function finish(setup: Setup, choice: 'sample' | 'blank' | 'skip', item?: Project) {
-    if (choice === 'sample') openProject(await api<Project>('/projects', json('POST', { name: exampleProjectName, tutorial: true })));
-    else if (item) openProject(item);
-    await saveSetup(setup);
-  }
   function setup() {
     if (!bootstrap) return;
     const url = new URL(location.href);
@@ -341,8 +336,10 @@ function App() {
     {hostManager}
   </>;
   if (bootstrap.setup.status === 'pending' && !(project && new URLSearchParams(location.search).get('project') === project.id)) return <>
-    <FirstRun setup={bootstrap.setup} save={saveSetup} finish={finish} canCreate={bootstrap.canCreate} hosts={hosts}
-      hostVerified={hostVerified} manageHosts={manageHosts} appSettings={appSettings} />
+    <FirstRun hostId={desktop?.agent ? 'local' : 'service'} canCreate={bootstrap.canCreate} runner={bootstrap.setup.runner} finish={async runner => {
+      await saveSetup({ runner, status: 'completed', step: 'start' });
+      setHomeVisible(true);
+    }} />
     {hostManager}
   </>;
   return <>
@@ -358,13 +355,11 @@ function App() {
       showHome={() => { setHostManagerPage(undefined); setHomeVisible(true); }} settingsPanel={hostManager}
       localHostname={uiText("本机")} clientVersion={desktopIdentity?.version ?? workspacePackage.version}
       home={homeVisible ? <HomeScreen create={bootstrap.canCreate ? () => create() : undefined} /> : undefined} /> :
-      <main className="splash"><Brand name /><p>{uiText("暂无可打开的项目。")}</p>{remoteProjects.map(item => <button key={item.id} onClick={() => choose(item.id)}>{item.name}</button>)}<div className="row">
-        {bootstrap.canCreate && <button className="primary" onClick={() => create()}>{uiText("新建工程")}</button>}
-        {manageHosts && <button onClick={manageHosts}>{uiText("主机管理")}</button>}
-        {openPlugins && <button onClick={openPlugins}>{uiText('插件管理')}</button>}
-        <button onClick={appSettings}>{uiText("应用设置")}</button>
-        <button onClick={setup}>{uiText("首次设置")}</button>
-      </div></main>}
+      <div className="empty-home"><HomeScreen create={bootstrap.canCreate ? () => create() : undefined} />
+        <div className="row">{remoteProjects.map(item => <button key={item.id} onClick={() => choose(item.id)}>{item.name}</button>)}
+          {manageHosts && <button onClick={manageHosts}>{uiText("主机管理")}</button>}
+          <button onClick={appSettings}>{uiText("应用设置")}</button>
+        </div></div>}
     {sampleId && project?.id === sampleId && sample?.id === sampleId && sample.state !== 'ready' &&
       <div className="sample-setup-notice" role={sample.state === 'failed' ? 'alert' : 'status'}>
         {sample.state === 'failed' ? <>
