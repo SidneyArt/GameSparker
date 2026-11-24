@@ -28,7 +28,7 @@ const states = { draft: '草稿', published: '已入库' } as const;
 export const assetState = (v: Version) => v.state;
 export const assetStateLabel = (v: Version) => uiText(states[assetState(v)]);
 const markIcons:Record<string, IconName> = {
-  '=':'check', published:'check', '?':'circle', draft:'edit', M:'edit', A:'plus', D:'minus', '!':'minus',
+  '=':'check', published:'check', '?':'questionMark', draft:'edit', M:'edit', A:'plus', D:'minus', '!':'minus',
   C:'bolt', R:'refresh', T:'refresh', I:'minus', S:'layers', P:'layers',
 };
 function FileStatusIcon({asset, marks, cloud}:{asset:Asset; marks?:ReadonlyMap<string,string>; cloud?:boolean}) {

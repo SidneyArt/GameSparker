@@ -109,11 +109,10 @@
 .project-tile[data-drop='after']::after { bottom: -4px; }
 .project-tile .project-icon { width: 100%; height: 100%; font-size: calc(var(--content-font-size) + 1px); }
 .project-host-badge {
-  position: absolute; bottom: 0; right: 0; display: grid; place-content: center;
-  width: 15px; height: 15px; border: 1px solid var(--field-border); border-radius: 4px;
-  color: var(--text); background: var(--chrome); pointer-events: none;
+  position: absolute; bottom: 0; right: 0; display: grid;
+  width: 18px; height: 18px; border-radius: 4px; pointer-events: none;
 }
-.workspace .project-host-badge .icon { width: 10px; height: 10px; }
+.workspace .project-host-badge .icon { width: 14px; height: 14px; }
 .project-tile[aria-current='page']::before {
   content: ''; position: absolute; inset: 2px 2px auto auto; z-index: 1; pointer-events: none;
   width: 5px; height: 5px; border-radius: 50%; background: var(--selection-accent);
@@ -1645,14 +1644,21 @@
 .workspace-main > .library-toast { position:absolute; z-index:5; inset:auto auto 12px 50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - 24px); margin:0; padding:6px 10px; gap:10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); box-shadow:0 3px 12px #0003; }
 
 .table-thumb { position:relative; }
+/* Two-tone edge keeps the mark legible over light and dark artwork. */
 .file-status-icon {
-  position:absolute; bottom:4px; right:4px; z-index:1; display:grid; place-items:center;
-  width:17px; height:17px; border:1px solid var(--line); border-radius:50%;
-  background:var(--panel); color:var(--muted);
+  --mark-fill: #526477;
+  position: absolute; right: 4px; bottom: 4px; z-index: 1;
+  display: grid; place-items: center; width: 24px; height: 24px;
+  box-sizing: border-box; border: 1.5px solid #fff; border-radius: 50%;
+  background: var(--mark-fill); color: #fff;
+  box-shadow: 0 0 0 1px #17202bcc, 0 1px 3px #0008;
 }
-.table-thumb .file-status-icon { right:0; bottom:0; width:13px; height:13px; }
-.workspace .file-status-icon .icon { width:72%; height:72%; stroke-width:2.6; }
-.file-status-icon:is([data-status="="],[data-status="published"],[data-status="A"]) { color:var(--success,#539971); }
-.file-status-icon:is([data-status="M"],[data-status="draft"],[data-status="P"]) { color:var(--warning,#cf913f); }
-.file-status-icon:is([data-status="D"],[data-status="C"],[data-status="!"]) { color:var(--danger,#cb625f); }
-.file-status-icon:is([data-status="S"],[data-status="R"],[data-status="T"]) { color:var(--blue); }
+.table-thumb .file-status-icon {
+  --badge-size: clamp(16px, calc(16px + (var(--thumb) - 104px) * .13), 22px);
+  right: 2px; bottom: 2px; width: var(--badge-size); height: var(--badge-size);
+}
+.workspace .file-status-icon > svg.icon { width: 78%; height: 78%; color: #fff; stroke-width: 3.2; }
+.file-status-icon:is([data-status="="],[data-status="published"]) { --mark-fill: #167147; }
+.file-status-icon:is([data-status="A"],[data-status="S"],[data-status="R"],[data-status="T"]) { --mark-fill: #275ca8; }
+.file-status-icon:is([data-status="M"],[data-status="P"],[data-status="draft"]) { --mark-fill: #965308; }
+.file-status-icon:is([data-status="D"],[data-status="C"],[data-status="!"]) { --mark-fill: #ae393e; }

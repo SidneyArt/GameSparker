@@ -1,4 +1,12 @@
 export const english: Readonly<Record<string, string>> = {
+  '显示主机图标': 'Show host icons',
+  '命令输出': 'Command output',
+  '工作区服务密码缺失或不正确。': 'The workspace service password is missing or incorrect.',
+  '隐藏密码': 'Hide password',
+  '显示密码': 'Show password',
+  '留空保留已保存的密码': 'Leave blank to keep the saved password',
+  '可选': 'Optional',
+  '工作区服务密码': 'Workspace service password',
   '工作区不可用': 'Workspace unavailable',
   '配置 Agent': 'Set up an agent',
   '展开供应商完成配置，然后选择用于新会话的 Agent。': 'Open a provider to configure the agent for new chats.',

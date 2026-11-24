@@ -130,6 +130,8 @@ declare global {
   interface Window {
     gameSparkerDesktop?: {
       sshWorkspaces?: {
+        connect?(destination: string, password: string): Promise<void>;
+        forgetPassword?(destination: string): Promise<void>;
         catalog(destination: string): Promise<{ hostname: string; projects: { id: string; name: string; createdAt: string }[] }>;
         open(destination: string, id?: string): Promise<SshProject>;
         create(destination: string, request: { id: string; name: string; location: ProjectLocation }): Promise<string>;

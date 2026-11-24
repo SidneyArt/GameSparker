@@ -20,7 +20,7 @@ const relay = [
 ].join('\n');
 const relayCommand = 'python3 -c \'exec(__import__("base64").b64decode("' + Buffer.from(relay).toString('base64') + '"))\'';
 
-function workspaceClient(destination) {
+function workspaceClient(destination, getPassword = () => '') {
   const target = parseSshDestination(destination);
   const agent = new http.Agent({ keepAlive: true, maxSockets: 12, maxFreeSockets: 2, timeout: 120_000 });
   agent.createConnection = () => {
@@ -41,9 +41,11 @@ function workspaceClient(destination) {
     stream.once('close', () => child.kill());
     return stream;
   };
-  function request(path, init = {}) {
+  async function request(path, init = {}) {
+    const password = await getPassword();
     return new Promise((resolve, reject) => {
       const headers = { host: authority };
+      if (password) headers.authorization = 'Bearer ' + Buffer.from(password).toString('base64');
       for (const name of ['accept', 'content-type', 'range', 'if-range', 'if-none-match']) {
         const value = new Headers(init.headers).get(name);
         if (value) headers[name] = value;
@@ -72,6 +74,7 @@ function workspaceClient(destination) {
   }
   async function catalog() {
     const response = await request('/api/bootstrap', { signal: AbortSignal.timeout(20_000) });
+    if (response.status === 401) throw new Error('工作区服务密码缺失或不正确。');
     if (!response.ok) throw new Error(unavailable);
     const { projects, executionHost } = await response.json();
     if (!Array.isArray(projects) || !executionHost) throw new Error(unavailable);
@@ -82,10 +85,51 @@ function workspaceClient(destination) {
 }
 
 function registerSshWorkspaces({ ipcMain, fromWorkspace, window, localService }) {
+  const { app, safeStorage } = require('electron');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const dir = path.join(app.getPath('userData'), 'ssh-credentials');
   const clients = new Map();
+  const cached = new Map();
+  const credentialFile = key => path.join(dir, createHash('sha256').update(key).digest('hex'));
+  async function passwordFor(key) {
+    if (cached.has(key)) return cached.get(key);
+    const encrypted = await fs.readFile(credentialFile(key)).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    const password = encrypted ? safeStorage.decryptString(encrypted) : '';
+    if (!cached.has(key)) cached.set(key, password);
+    return cached.get(key);
+  }
+  async function storePassword(key, password) {
+    const file = credentialFile(key);
+    if (password) {
+      const encrypted = safeStorage.encryptString(password);
+      await fs.mkdir(dir, { recursive: true });
+      const temp = file + '.' + require('node:crypto').randomUUID();
+      try {
+        await fs.writeFile(temp, encrypted, { flag: 'wx', mode: 0o600 });
+        await fs.rename(temp, file);
+      } finally { await fs.rm(temp, { force: true }); }
+    } else await fs.rm(file, { force: true });
+    cached.set(key, password);
+  }
+  ipcMain.handle('ssh-workspace:connect', async (event, destination, password) => {
+    if (!fromWorkspace(event) || typeof password !== 'string' || password.length > 1024) throw Error('连接参数无效。');
+    const key = parseSshDestination(destination).normalized;
+    const candidate = workspaceClient(key, () => password);
+    try {
+      await candidate.catalog();
+      await storePassword(key, password);
+    } finally { candidate.close(); }
+  });
+  ipcMain.handle('ssh-workspace:forget-password', async (event, destination) => {
+    if (!fromWorkspace(event)) throw Error('工作区来源无效。');
+    await storePassword(parseSshDestination(destination).normalized, '');
+  });
   function get(destination) {
     const key = parseSshDestination(destination).normalized;
-    if (!clients.has(key)) clients.set(key, workspaceClient(key));
+    if (!clients.has(key)) clients.set(key, workspaceClient(key, () => passwordFor(key)));
     return clients.get(key);
   }
   ipcMain.handle('ssh-workspace:catalog', async (event, destination) => {

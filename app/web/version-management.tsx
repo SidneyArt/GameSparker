@@ -62,9 +62,10 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
   const sequence = useRef(0);
   const [menu,setMenu] = useState<{position:MenuPosition;file:Change}>();
   const ops = provider === 'git' ? gitOps : svnOps;
-  const [op,setOp] = useState(ops[0][0]);
+  const [op,setOp] = useState('');
   const [param,setParam] = useState('');
-  const hint = ops.find(row=>row[0]===op)?.[2];
+  const operation = ops.find(row=>row[0]===op);
+  const hint = operation?.[2];
 
   useEffect(()=>{
     if (!files) return;
@@ -111,8 +112,8 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
     const name = file.path.split('/').at(-1);
     return <div className="sc-file" key={file.path} onContextMenu={e=>{e.preventDefault();setMenu({position:{anchor:e.currentTarget,x:e.clientX,y:e.clientY},file});}}>
       {provider==='svn' && !id && <input type="checkbox" aria-label={uiText('选择')+' '+file.path} checked={selected.includes(file.path)} disabled={busy} onChange={e=>check(e.target.checked?[...selected,file.path]:selected.filter(p=>p!==file.path))}/>}
-      <button className="sc-name" title={file.path} onClick={()=>void show(file,id)}><span>{name}</span><small>{file.path.slice(0,-(name?.length || 0))}</small></button>
-      <code title={uiText(statusLabels[file.flag] || file.flag)}>{file.flag}</code>
+      <button className="sc-name" title={file.path} onClick={()=>void show(file,id)}><Icon name="document"/><span>{name}</span><small>{file.path.slice(0,-(name?.length || 0))}</small></button>
+      <code data-flag={file.flag} title={uiText(statusLabels[file.flag] || file.flag)}>{file.flag}</code>
       {!id && provider==='git' && <button disabled={busy} aria-label={uiText(file.staged?'取消暂存':'暂存文件')+' '+file.path} title={uiText(file.staged?'取消暂存':'暂存文件')} onClick={()=>void execute(file.staged?'unstage':'stage',file.path)}>{file.staged?'−':'+'}</button>}
       {!id && provider==='svn' && file.flag==='?' && <button disabled={busy} title={uiText('添加到 SVN')} onClick={()=>void execute('addFiles',file.path)}>+</button>}
     </div>;
@@ -120,21 +121,22 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
   const staged=rows.filter(row=>row.staged), working=rows.filter(row=>!row.staged);
   const commitCount = provider==='git'?staged.length:selected.length;
   return <>
-    <div className="row sc-tabs">{(['files','history'] as const).map(t=><button aria-pressed={t===tab} key={t} onClick={()=>{setTab(t);sequence.current++;setPreview(undefined);setError('');}}>{uiText(t==='files'?'更改':'提交历史')}</button>)}</div>
+    <div className="row sc-tabs">{(['files','history'] as const).map(t=><button aria-pressed={t===tab} key={t} onClick={()=>{setTab(t);sequence.current++;setPreview(undefined);setError('');}}><Icon name={t==='files'?'branch':'history'}/>{uiText(t==='files'?'更改':'提交历史')}</button>)}</div>
     {tab==='files' ? <>
       <form className="sc-commit" onSubmit={e=>{e.preventDefault();if(commitCount && message.trim())void execute(provider==='git'?'commit':'commitSelected',provider==='git'?message:JSON.stringify({message,files:selected}));}}>
         <textarea aria-label={uiText('提交说明')} placeholder={uiText('提交说明')} maxLength={1024} value={message} onChange={e=>setMessage(e.target.value)} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter')e.currentTarget.form?.requestSubmit();}}/>
-        <button className="primary" disabled={busy||!commitCount||!message.trim()}>{uiText('提交')} · {commitCount}</button>
+        <button className="primary" disabled={busy||!commitCount||!message.trim()}><Icon name="check"/>{uiText('提交')}<span className="sc-count">{commitCount}</span></button>
       </form>
       {statusError && <p role="alert" className="error">{statusError}</p>}
-      {provider==='git' && staged.length>0 && <section className="sc-list"><h3>{uiText('暂存的更改')} · {staged.length}</h3>{staged.map(file=>fileRow(file))}</section>}
-      <section className="sc-list"><h3>{provider==='svn' && working.length>0 && <input type="checkbox" aria-label={uiText('全选')} disabled={busy} checked={working.length===selected.length} onChange={e=>check(e.target.checked?working.map(f=>f.path):[])}/>} {uiText('工作副本变更')} · {working.length}</h3>
+      {provider==='git' && staged.length>0 && <section className="sc-list"><h3>{uiText('暂存的更改')} <span className="sc-count">{staged.length}</span></h3>{staged.map(file=>fileRow(file))}</section>}
+      <section className="sc-list"><h3>{provider==='svn' && working.length>0 && <input type="checkbox" aria-label={uiText('全选')} disabled={busy} checked={working.length===selected.length} onChange={e=>check(e.target.checked?working.map(f=>f.path):[])}/>} {uiText('工作副本变更')} <span className="sc-count">{working.length}</span></h3>
         {working.map(file=>fileRow(file))}
         {!working.length && !statusError && <p>{uiText(loaded?'工作副本没有改动。':'正在读取工作副本…')}</p>}
       </section>
-    </> : <section className="sc-list">{history.map(item=><div key={item.id}>
+    </> : <section className="sc-list sc-timeline">{history.map(item=><div key={item.id}>
       <button className="sc-revision" aria-expanded={item.id===revision} onClick={()=>{setRevision(item.id===revision?'':item.id);sequence.current++;setPreview(undefined);}}>
-        <span title={item.id}>{item.title||item.id}</span><small title={item.id}>{item.author} · {item.date} · {item.id.slice(0,9)}</small></button>
+        <span className="sc-subject" title={item.title}>{item.title||item.id}</span>
+        <small><span>{item.author} · {item.date}</span><code title={item.id}>{provider==='svn'?'r':''}{item.id.slice(0,9)}</code></small></button>
       {item.id===revision && (batch ? batch.map(file=>fileRow(file,item.id)) : <p>{uiText('正在读取…')}</p>)}
     </div>)}</section>}
     {preview && <section className="sc-list"><header><strong>{preview.path}</strong><button aria-label={uiText('关闭')} onClick={()=>{sequence.current++;setPreview(undefined);}}>×</button></header><pre className="sc-diff">{preview.text.split('\n').map((line,i)=><span key={i} data-line={line[0]}>{line}{'\n'}</span>)}</pre></section>}
@@ -143,12 +145,15 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
       ...(local && desktop?.projectDirectories?.locateFile ? [{label:uiText('在资源管理器中打开'),icon:'folder' as const,run:()=>void desktop!.projectDirectories!.locateFile!(project.id,menu.file.path).catch(cause=>setError(describeError(cause)))}] : []),
       ...(tab==='files' && !menu.file.staged && menu.file.flag!=='?' ? [{label:uiText('撤销未提交修改'),icon:'trash' as const,disabled:busy,run:()=>{if(window.confirm(uiText('撤销未提交修改')+' '+menu.file.path+'？'))void execute('discard',menu.file.path);}}] : [])
     ]}/>}
-    <details className="sc-operations"><summary>{uiText('仓库操作')}</summary><form className="row" onSubmit={e=>{e.preventDefault();void execute(op,param);}}>
-      <select value={op} onChange={e=>{setOp(e.target.value);setParam('');}}>{ops.map(([key,label])=><option key={key} value={key}>{uiText(label)}</option>)}</select>
-      {hint && <input required aria-label={uiText(hint)} placeholder={uiText(hint)} value={param} onChange={e=>setParam(e.target.value)}/>}
-      <button disabled={busy || !!hint && !param.trim()}>{uiText('执行')}</button>
-    </form></details>
-    {error && <p role="alert" className="error">{error}</p>}{result && <pre className="project-svn-output" role="status">{result}</pre>}
+    <details className="sc-operations"><summary>{uiText('仓库操作')}</summary>
+      <div className="sc-action-list">{ops.map(([key,label,parameter])=><button type="button" disabled={busy} key={key}
+        aria-pressed={op===key} onClick={()=>{setParam('');setOp(parameter?key:'');if(!parameter)void execute(key);}}>{uiText(label)}{parameter && '…'}</button>)}</div>
+      {hint && <form onSubmit={e=>{e.preventDefault();if(param.trim())void execute(op,param);}}>
+        <label>{uiText(operation![1])}<input autoFocus required aria-label={uiText(hint)} placeholder={uiText(hint)} value={param} onChange={e=>setParam(e.target.value)}/></label>
+        <button disabled={busy || !param.trim()}>{uiText('执行')}</button>
+      </form>}
+    </details>
+    {error && <p role="alert" className="error sc-error">{error}</p>}{result && <details className="sc-output"><summary>{uiText('命令输出')}</summary><pre className="project-svn-output">{result}</pre></details>}
   </>;
 }
 export function VersionManagement(props:Props) {

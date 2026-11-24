@@ -74,6 +74,8 @@ if (workspacePage) ipcRenderer.on('desktop:terminal-event', (_event, data) => {
 if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
   ...(window.location.origin === 'https://workspace.gamesparker.invalid' && {
     sshWorkspaces: {
+      connect: (destination, password) => ipcRenderer.invoke('ssh-workspace:connect', destination, password),
+      forgetPassword: destination => ipcRenderer.invoke('ssh-workspace:forget-password', destination),
       catalog: destination => ipcRenderer.invoke('ssh-workspace:catalog', destination),
       open: (destination, id) => ipcRenderer.invoke('ssh-workspace:open', destination, id),
       create: (destination, request) => ipcRenderer.invoke('ssh-workspace:create', destination, request),

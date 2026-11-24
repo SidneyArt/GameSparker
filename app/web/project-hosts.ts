@@ -36,6 +36,7 @@ export function findProjectHost(hosts: readonly ProjectHostEntry[], id: string) 
 }
 
 export interface ProjectListPreferences {
+  showHostIcons?: boolean;
   hostIds: string[];
   order: string[];
 }
@@ -164,6 +165,7 @@ export function loadProjectListPreferences(storage?: Pick<Storage, 'getItem'>): 
     return {
       hostIds: [...new Set(filterIds(saved.hostIds).map(id => id === 'unassigned' ? serviceHostId : id))],
       order: filterIds(saved.order),
+      ...(saved.showHostIcons === false ? { showHostIcons: false } : {}),
     };
   } catch { return defaults; }
 }

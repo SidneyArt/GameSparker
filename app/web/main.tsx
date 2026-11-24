@@ -374,6 +374,7 @@ function App() {
       return next;
     });
     setHostRegistrations(registrations);
+    if (moved && replacingId.startsWith('ssh:')) void desktop?.sshWorkspaces?.forgetPassword?.(replacingId.slice(4)).catch(e => setNotificationError(describeError(e)));
     if (moved) setProjectPreferences(current => ({
       ...current, hostIds: [...new Set(current.hostIds.map(host => host === replacingId ? id : host))],
     }));
@@ -409,6 +410,7 @@ function App() {
   }} save={saveHost}
     saveAppearance={(id, value) => setHostLooks(current => ({ ...current, [id]: value }))}
     remove={id => {
+      if (id.startsWith('ssh:')) void desktop?.sshWorkspaces?.forgetPassword?.(id.slice(4)).catch(e => setNotificationError(describeError(e)));
       setHostRegistrations(current => removeProjectHost(current, id));
       setHostLooks(current => { const next = { ...current }; delete next[id]; return next; });
     }} initialPage={hostManagerPage.initialPage}
