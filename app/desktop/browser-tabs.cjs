@@ -31,7 +31,7 @@ function browserUrl(value) {
 }
 
 function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset, uiText = text => text, zoomWorkspace }) {
-  const { BrowserWindow, ClipboardItem, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, session, shell } = electron;
+  const { ClipboardItem, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, session, shell } = electron;
   const appContents = window.webContents;
   const browserSession = session.fromPartition('persist:gamesparker-browser-' + workspaceKey);
   const pages = new Map();
@@ -207,7 +207,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     pages.delete(id);
     if (fullscreenPage === page) leaveFullscreen();
     for (const url of page.previewUrls) previews.delete(url);
-    if (page.devtools && !page.devtools.isDestroyed()) page.devtools.destroy();
+    closeDevTools(page);
     if (!window.isDestroyed()) window.contentView.removeChildView(page.view);
     if (!page.contents.isDestroyed()) page.contents.close();
     if (page.automated) {
@@ -216,18 +216,27 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     }
   }
 
+  function closeDevTools(page) {
+    const tools = page.devtools;
+    if (!tools) return;
+    page.devtools = undefined;
+    if (!page.contents.isDestroyed()) page.contents.closeDevTools();
+    if (!window.isDestroyed()) window.contentView.removeChildView(tools);
+    if (!tools.webContents.isDestroyed()) tools.webContents.close();
+    if (pages.has(page.id)) renderSurface(page);
+  }
+
   function toggleDevTools(page) {
-    if (page.devtools && !page.devtools.isDestroyed()) { page.devtools.close(); return; }
-    const tools = new BrowserWindow({ parent: window, width: 990, height: 680, show: false, title: 'GameSparker · ' + uiText('开发者工具'),
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    if (page.devtools) { closeDevTools(page); return; }
+    const tools = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
     page.devtools = tools;
     tools.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     tools.webContents.on('will-navigate', event => event.preventDefault());
-    tools.once('closed', () => { if (page.devtools === tools) page.devtools = undefined; });
-    page.contents.once('devtools-closed', () => { if (!tools.isDestroyed()) tools.destroy(); });
+    window.contentView.addChildView(tools);
+    page.contents.once('devtools-closed', () => { if (page.devtools === tools) closeDevTools(page); });
     page.contents.setDevToolsWebContents(tools.webContents);
     page.contents.openDevTools({ mode: 'detach', activate: false });
-    if (!app.commandLine.hasSwitch('headless')) tools.show();
+    renderSurface(page);
   }
 
   function emulateDevice(page, bounds, size) {
@@ -241,6 +250,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     const surface = !fullscreenPage ? page.surface
       : fullscreenPage === page ? { bounds: { x: 0, y: 0, width: w, height: h } } : null;
     if (!surface) {
+      page.devtools?.setVisible(false);
       if (page.visible) { cancelPick(page); page.visible = false; page.view.setVisible(false); }
       return;
     }
@@ -251,8 +261,15 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     const top = Math.min(h, Math.max(0, Math.round(y * zoom)));
     const bounds = { x: left, y: top, width: Math.min(w - left, Math.round(width * zoom)), height: Math.min(h - top, Math.round(height * zoom)) };
     if (bounds.width < 1 || bounds.height < 1) {
+      page.devtools?.setVisible(false);
       if (page.visible) { cancelPick(page); page.visible = false; page.view.setVisible(false); }
       return;
+    }
+    if (page.devtools) {
+      const toolsHeight = Math.floor(bounds.height * 0.45);
+      bounds.height -= toolsHeight;
+      page.devtools.setBounds({ ...bounds, y: top + bounds.height, height: toolsHeight });
+      page.devtools.setVisible(toolsHeight > 0);
     }
     const device = surface.device;
     const size = device && [device.width, device.height].every(value => Number.isInteger(value) && value >= 200 && value <= 5120) ? device : undefined;

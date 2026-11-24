@@ -64,7 +64,7 @@ async function openWorkspace(workspace, localService) {
   const height = Math.min(1056, workArea.height);
   const window = new BrowserWindow({ width, height, minWidth: Math.min(420, width), minHeight: Math.min(320, height),
     x: workArea.x + Math.round((workArea.width - width) / 2), y: workArea.y + Math.round((workArea.height - height) / 2), icon,
-    title: 'GameSparker', titleBarStyle: 'hidden', titleBarOverlay: caption(false), backgroundColor: '#202124',
+    title: 'GameSparker', titleBarStyle: 'hidden', titleBarOverlay: caption(!nativeTheme.shouldUseDarkColors), backgroundColor: '#202124',
     webPreferences: { session: browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: path.join(__dirname, 'preload.cjs') } });
   const workspaceContents = window.webContents;
@@ -112,7 +112,7 @@ async function openWorkspace(workspace, localService) {
     return event.sender === workspaceContents && frame === workspaceContents.mainFrame
       && frame && URL.canParse(frame.url) && new URL(frame.url).origin === workspace.origin;
   }
-  if (localService) require('./ssh-workspace.cjs').registerSshWorkspaces({ ipcMain, BrowserWindow, session, fromWorkspace, window });
+  const remoteWorkspace = localService && require('./ssh-workspace.cjs').registerSshWorkspaces({ ipcMain, WebContentsView: electron.WebContentsView, nativeTheme, session, fromWorkspace, window });
   ipcMain.handle('desktop:identity', event => fromWorkspace(event) ? { hostname: hostname(), version: app.getVersion() } : undefined);
   const dragFiles = fileDragCache({ tempRoot: app.getPath('temp'), origin: workspace.origin, fetchAsset });
   const dragIcon = nativeImage.createFromPath(icon).resize({ width: 24 });
@@ -300,6 +300,7 @@ async function openWorkspace(workspace, localService) {
     const light = !nativeTheme.shouldUseDarkColors;
     window.setBackgroundColor(light ? '#ffffff' : '#202124');
     window.setTitleBarOverlay(caption(light, workspaceContents.getZoomFactor()));
+    remoteWorkspace?.updateAppearance();
   }
   function zoomWorkspace(event, input) {
     if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return false;
@@ -427,7 +428,20 @@ async function openWorkspace(workspace, localService) {
   void workspaceContents.loadURL(workspace.href).catch(reconnectWorkspace);
 }
 
-app.whenReady().then(async () => {
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const [window] = BrowserWindow.getAllWindows();
+    if (!window) return;
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  });
+  void app.whenReady().then(startDesktop);
+}
+
+async function startDesktop() {
   try {
     app.setAppUserModelId('com.gamesparker.desktop');
     if (process.platform === 'win32') app.setToastActivatorCLSID('{B412403B-42C4-4E98-9EAD-6805D092D227}');
@@ -436,16 +450,6 @@ app.whenReady().then(async () => {
       await openWorkspace(workspace);
       return;
     }
-    if (!app.requestSingleInstanceLock()) {
-      app.quit();
-      return;
-    }
-    app.on('second-instance', () => {
-      const [window] = BrowserWindow.getAllWindows();
-      if (!window) return;
-      if (window.isMinimized()) window.restore();
-      window.focus();
-    });
     const localService = await startLocalWorkspace(app, utilityProcess);
     app.once('will-quit', event => {
       event.preventDefault();
@@ -456,5 +460,5 @@ app.whenReady().then(async () => {
     dialog.showErrorBox('GameSparker 启动失败', error.message);
     app.quit();
   }
-});
+}
 app.on('window-all-closed', () => app.quit());
