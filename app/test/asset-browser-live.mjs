@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+
+const { chromium } = createRequire(import.meta.url)(process.env.GAMESPARKER_PLAYWRIGHT || 'playwright');
+const vite = await createServer({
+  root: fileURLToPath(new URL('../', import.meta.url)),
+  server: { host: '127.0.0.1', port: 0 },
+  logLevel: 'error',
+});
+let browser;
+try {
+  await vite.listen();
+  browser = await chromium.launch({ channel: 'chrome' });
+  for (const layout of ['grid', 'list']) {
+    const page = await browser.newPage({ viewport: { width: 1260, height: 830 }, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(vite.resolvedUrls.local[0] + 'test/asset-browser.fixture.html?layout=' + layout);
+    await page.waitForFunction(() => window.assetFixture?.count === 5000);
+    const scroll = page.locator('.asset-scroll');
+    assert.equal(await scroll.getAttribute('data-windowed'), 'true');
+    assert.ok(await scroll.locator('[data-asset]').count() < 180);
+    if (layout === 'list') assert.equal(await scroll.getByRole('table').getAttribute('aria-rowcount'), '5012');
+    const asset = number => scroll.locator('[data-asset="asset-' + number + '"]');
+    const activate = row => layout === 'list' ? row.locator('.asset-list-name') : row;
+    const focusedAsset = () => page.evaluate(() => document.activeElement.closest('[data-asset]')?.getAttribute('data-asset'));
+    const jumpTo = async number => {
+      await page.evaluate(number => window.assetFixture.highlight('asset-' + number), number);
+      await page.waitForFunction(number => document.activeElement.closest('[data-asset]')?.dataset.asset === 'asset-' + number, number);
+    };
+    const scrollEnd = async () => {
+      await scroll.evaluate(node => node.scrollTop = node.scrollHeight);
+      await asset(5000).waitFor({ state: 'visible' });
+      assert.ok(await scroll.locator('[data-asset]').count() < 180);
+      const last = await asset(5000).boundingBox();
+      const view = await scroll.boundingBox();
+      assert.ok(last.y >= view.y && last.y + last.height <= view.y + view.height + 1, 'no blank tail beyond the last card');
+    };
+
+    await activate(asset(1)).click();
+    await scrollEnd();
+    await activate(asset(5000)).click({ modifiers: ['Shift'] });
+    await page.waitForFunction(() => window.assetFixture.selected.length === 5000);
+    assert.equal(await page.evaluate(() => window.assetFixture.selected[0]), 'asset-1');
+
+    await jumpTo(2400);
+    const lastMountedIndex = await scroll.evaluate(node => {
+      const item = [...node.querySelectorAll('[data-asset]')].at(-1);
+      [...item.querySelectorAll('button')].at(-1).focus({ preventScroll: true });
+      return Number(item.dataset.asset.slice(6));
+    });
+    assert.equal(await asset(lastMountedIndex + 1).count(), 0);
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(number => document.activeElement.closest('[data-asset]')?.dataset.asset === 'asset-' + number,
+      lastMountedIndex + 1);
+
+    await jumpTo(1800);
+    const firstMountedIndex = await scroll.evaluate(node => {
+      const item = node.querySelector('[data-asset]');
+      (item.tabIndex >= 0 ? item : item.querySelector('button')).focus({ preventScroll: true });
+      return Number(item.dataset.asset.slice(6));
+    });
+    assert.equal(await asset(firstMountedIndex - 1).count(), 0);
+    await page.keyboard.press('Shift+Tab');
+    await page.waitForFunction(number => document.activeElement.closest('[data-asset]')?.dataset.asset === 'asset-' + number,
+      firstMountedIndex - 1);
+    assert.equal(await focusedAsset(), 'asset-' + (firstMountedIndex - 1));
+
+    const dragged = asset(firstMountedIndex - 1);
+    const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+    await dragged.dispatchEvent('dragstart', { dataTransfer });
+    // Move keyboard focus off the item. Its source must stay in the DOM until dragend.
+    await page.getByRole('textbox', { name: 'Fixture search' }).focus();
+    await scrollEnd();
+    assert.equal(await dragged.count(), 1);
+    await dragged.dispatchEvent('dragend', { dataTransfer });
+    await dragged.waitFor({ state: 'detached' });
+    await dataTransfer.dispose();
+
+    await page.setViewportSize({ width: 450, height: 650 });
+    await page.evaluate(() => window.assetFixture.size(212));
+    await jumpTo(4821);
+    const located = await asset(4821).boundingBox();
+    const view = await scroll.boundingBox();
+    assert.ok(located.y >= view.y && located.y + located.height <= view.y + view.height + 1);
+    await asset(4821).click({ button: 'right' });
+    assert.equal(await page.locator('[data-fixture-notice]').textContent(), 'asset-4821');
+    await page.getByRole('textbox', { name: 'Fixture search' }).fill('asset-4821');
+    await page.waitForFunction(() => window.assetFixture.visibleCount === 1);
+    assert.equal(await scroll.getAttribute('data-windowed'), null);
+    assert.equal(await scroll.locator('[data-asset]').count(), 1);
+    assert.deepEqual(errors, []);
+    console.log(layout + ': bounded rendering, full-range selection, focus, drag, narrow layout, and filtering passed.');
+    await page.close();
+  }
+} finally {
+  await browser?.close();
+  await vite.close();
+}

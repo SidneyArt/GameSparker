@@ -1,6 +1,6 @@
 import { uiText, useLanguage } from './language.ts';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, Dispatch, DragEvent, MouseEvent, PointerEvent, ReactNode, RefObject, SetStateAction } from 'react';
+import type { CSSProperties, Dispatch, DragEvent, KeyboardEvent, MouseEvent, PointerEvent, ReactNode, RefObject, SetStateAction } from 'react';
 import type { Asset, Gallery, Reference, Tag, Version } from '../shared/contracts.ts';
 import { mediaKind, mediaLabels, mimeNames } from '../shared/media.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
@@ -18,6 +18,7 @@ import { Icon, PanelResize, ToolPopover } from './workspace-chrome.tsx';
 import type { IconName } from './workspace-chrome.tsx';
 import { statusLabels } from './repository-status.ts';
 import { stepOption } from './wheel-select.ts';
+import { useAssetWindow } from './asset-window.ts';
 
 export type AssetScope = 'all' | 'favorites' | 'recent';
 export type AssetLayout = 'grid' | 'list';
@@ -623,18 +624,77 @@ const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, v
   }, [searchPulseKey, loadingResults, onSearchPulseComplete]);
   const assets = resultCount < results.length ? results.slice(0, resultCount) : results;
   const folderPointerType = useRef('');
-  useLayoutEffect(() => {
-    if (!location) return;
-    const item = scrollRef.current?.querySelector<HTMLElement>(`[data-asset="${CSS.escape(location.id)}"]`);
+  const count = folders.length + assets.length;
+  // Small collections keep their natural row sizing.
+  const windowed = count > 150;
+  const { setCollection, slices, scrollTo } = useAssetWindow(scrollRef, layout, thumb, windowed);
+  const [focused, setFocused] = useState<string>();
+  const [dragged, setDragged] = useState<string>();
+  const tabFocus = useRef<{ index: number; backwards: boolean } | undefined>(undefined);
+  const located = useRef<typeof location>(undefined);
+  const highlightAnimation = useRef<Animation | undefined>(undefined);
+  const rowAt = (index: number) => scrollRef.current?.querySelector<HTMLElement>('[data-entry-index="' + index + '"]');
+  const keyAt = (index: number) => index < folders.length ? 'folder:' + folders[index] : 'asset:' + assets[index - folders.length].id;
+  function indexOf(key?: string) {
+    if (!key) return -1;
+    if (key.startsWith('folder:')) return folders.indexOf(key.slice(7));
+    const index = assets.findIndex(asset => asset.id === key.slice(6));
+    return index < 0 ? -1 : folders.length + index;
+  }
+  const parts = slices(count, [indexOf(focused), indexOf(dragged), tabFocus.current?.index ?? -1]);
+
+  function entryAt(target: EventTarget | null) {
+    return target instanceof Element ? target.closest<HTMLElement>('[data-entry-index]') : null;
+  }
+  function focusStops(row: HTMLElement) {
+    const children = [...row.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]')];
+    return row.tabIndex >= 0 ? [row, ...children] : children;
+  }
+  function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    if (!windowed || event.key !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    const item = entryAt(event.target);
     if (!item) return;
+    const backwards = event.shiftKey;
+    const stops = focusStops(item);
+    const index = Number(item.dataset.entryIndex) + (backwards ? -1 : 1);
+    if (event.target !== (backwards ? stops[0] : stops.at(-1)) || index < 0 || index >= count || rowAt(index)) return;
+    event.preventDefault();
+    tabFocus.current = { index, backwards };
+    scrollTo(index, false);
+  }
+  useLayoutEffect(() => {
+    const next = tabFocus.current;
+    if (!next) return;
+    const item = rowAt(next.index);
+    if (!item) return;
+    tabFocus.current = undefined;
+    const targets = focusStops(item);
+    (next.backwards ? targets.at(-1) : targets[0])?.focus({ preventScroll: true });
+  });
+
+  useLayoutEffect(() => {
+    if (!location || located.current === location) return;
+    const index = indexOf('asset:' + location.id);
+    if (index < 0) return;
+    const item = rowAt(index);
+    if (!item) { scrollTo(index, true); return; }
+    located.current = location;
     selectionAnchor.current = location.id;
     item.scrollIntoView({ block: 'center', inline: 'nearest' });
     (item.querySelector<HTMLElement>('.asset-list-name') ?? item).focus({ preventScroll: true });
     const highlight = { backgroundColor: 'var(--action-selected)', boxShadow: 'inset 0 0 0 2px var(--selection-accent)' };
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const animation = item.animate(reducedMotion ? [highlight, highlight] : [{ ...highlight, offset: .25 }], 800);
-    return () => animation.cancel();
-  }, [location, scrollRef, selectionAnchor]);
+    highlightAnimation.current?.cancel();
+    highlightAnimation.current = item.animate(reducedMotion ? [highlight, highlight] : [{ ...highlight, offset: .25 }], 800);
+  });
+  useEffect(() => () => highlightAnimation.current?.cancel(), []);
+
+  function mountedRows(render: (index: number) => ReactNode, space: (height: number, key: number) => ReactNode) {
+    return parts.flatMap((part, key) => 'space' in part ? [space(part.space, key)]
+      : Array.from({ length: part.end - part.start }, (_, offset) => render(part.start + offset)));
+  }
+
+  const entry = (index: number) => ({ 'data-entry-index': index, 'data-entry-key': keyAt(index) });
 
   function dragAsset(item: Asset, event: DragEvent) {
     const references = selection.size > 1 && selection.has(item.id) ? [...selection.values()]
@@ -692,54 +752,74 @@ const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, v
   return <>
     <SearchEdgePulse className="library-search-pulse" searching={Boolean(searchPulseKey) && loadingResults} />
     <div className="asset-scroll" ref={scrollRef} data-search-results={searchRevealKey !== undefined || undefined}
+      data-windowed={windowed || undefined}
       style={{ '--thumb': thumb + 'px' } as CSSProperties} onClick={clearOnBackground}
+      onFocusCapture={windowed ? event => setFocused(entryAt(event.target)?.dataset.entryKey) : undefined}
+      onBlurCapture={windowed ? event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
+      } : undefined}
+      onDragStartCapture={windowed ? event => setDragged(entryAt(event.target)?.dataset.entryKey) : undefined}
+      onDragEndCapture={windowed ? () => setDragged(undefined) : undefined}
       onContextMenu={event => onContext(event, { folder: folder ?? '', background: true })} onKeyDown={event => {
+      navigate(event);
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
         event.preventDefault();
         onSelect(assets, 'replace');
       }
     }}>
-      {layout === 'list' ? <table className="asset-table" data-current-files={!versioned || undefined}>
+      {layout === 'list' ? <table className="asset-table" data-current-files={!versioned || undefined}
+        data-windowed={windowed || undefined} aria-rowcount={windowed ? count + 1 : undefined}>
         <thead><tr><th>{uiText("名称")}</th><th>{uiText("格式")}</th>{versioned && <><th>{uiText("版本")}</th><th>{uiText("状态")}</th></>}<th>{uiText("负责人")}</th></tr></thead>
-        <tbody>
-          {folders.map(path => <tr key={path} className="folder-list-row"
-            onContextMenu={event => onContext(event, { folder: path })} {...folderActivation(path)}>
-            <td><div className="asset-list-controls">
-              <span className="asset-list-selection-spacer" aria-hidden="true" />
-              <button className="plain asset-list-name folder-list-button" type="button" aria-haspopup="menu">
-                <span className="table-thumb"><Icon name="folder" /></span><span className="truncate">{path.split('/').at(-1)}</span>
-              </button>
-            </div></td>
-            <td colSpan={versioned ? 4 : 2} />
-          </tr>)}
-          {assets.map(item => <AssetDragSource tag="tr" key={item.id} asset={item} actions={fileDrag} data-asset={item.id} data-active={selection.has(item.id)}
-            onContextMenu={event => onContext(event, { asset: item })}
-            onDragStart={event => dragAsset(item, event)}
-            onClick={event => pickAsset(item, event)} onDoubleClick={event => {
-              if (!event.shiftKey && !event.ctrlKey && !event.metaKey) onPick(item, true);
-            }}>
-            <td><div className="asset-list-controls">{selectionButton(item, 'asset-selection')}
-              <button className="plain asset-list-name" aria-haspopup="menu" onClick={event => {
-                event.stopPropagation(); pickAsset(item, event);
-              }}><span className="table-thumb"><MediaThumbnail version={item.latest} asset={item} /><FileStatusIcon asset={item} marks={fileMarks} cloud={cloudMarks}/></span><span className="truncate" title={item.latest.filename}>{item.latest.filename}</span></button>
-            </div></td>
-            <td>{mimeNames[item.latest.mime]}</td>
-            {versioned && <><td><small className="asset-version-number">V{item.latest.ordinal}</small></td><td><span className="badge">{assetStateLabel(item.latest)}</span></td></>}
-            <td className="truncate" title={item.latest.author}>{item.latest.author}</td>
-          </AssetDragSource>)}
+        <tbody ref={setCollection}>
+          {mountedRows(index => {
+            const rowIndex = windowed ? index + 2 : undefined;
+            if (index < folders.length) {
+              const path = folders[index];
+              return <tr key={keyAt(index)} {...entry(index)} aria-rowindex={rowIndex} className="folder-list-row"
+                onContextMenu={event => onContext(event, { folder: path })} {...folderActivation(path)}>
+                <td><div className="asset-list-controls">
+                  <span className="asset-list-selection-spacer" aria-hidden="true" />
+                  <button className="plain asset-list-name folder-list-button" type="button" aria-haspopup="menu">
+                    <span className="table-thumb"><Icon name="folder" /></span><span className="truncate">{path.split('/').at(-1)}</span>
+                  </button>
+                </div></td>
+                <td colSpan={versioned ? 4 : 2} />
+              </tr>;
+            }
+            const item = assets[index - folders.length];
+            return <AssetDragSource tag="tr" key={keyAt(index)} {...entry(index)} aria-rowindex={rowIndex}
+              asset={item} actions={fileDrag} data-asset={item.id} data-active={selection.has(item.id)}
+              onContextMenu={event => onContext(event, { asset: item })}
+              onDragStart={event => dragAsset(item, event)}
+              onClick={event => pickAsset(item, event)} onDoubleClick={event => {
+                if (!event.shiftKey && !event.ctrlKey && !event.metaKey) onPick(item, true);
+              }}>
+              <td><div className="asset-list-controls">{selectionButton(item, 'asset-selection')}
+                <button className="plain asset-list-name" aria-haspopup="menu" onClick={event => {
+                  event.stopPropagation(); pickAsset(item, event);
+                }}><span className="table-thumb"><MediaThumbnail version={item.latest} asset={item} /><FileStatusIcon asset={item} marks={fileMarks} cloud={cloudMarks}/></span><span className="truncate" title={item.latest.filename}>{item.latest.filename}</span></button>
+              </div></td>
+              <td>{mimeNames[item.latest.mime]}</td>
+              {versioned && <><td><small className="asset-version-number">V{item.latest.ordinal}</small></td><td><span className="badge">{assetStateLabel(item.latest)}</span></td></>}
+              <td className="truncate" title={item.latest.author}>{item.latest.author}</td>
+            </AssetDragSource>;
+          }, (height, key) => <tr aria-hidden="true" key={'space:' + key} className="asset-row-space" style={{ height }} />)}
         </tbody>
-      </table> : <div className="asset-gallery" onClick={clearOnBackground}>
-        {folders.map(path => {
-          const name = path.split('/').at(-1);
-          return <button className="folder-card" key={path} type="button" aria-label={uiText("打开文件夹 ") + name} aria-haspopup="menu"
-            onContextMenu={event => onContext(event, { folder: path })} {...folderActivation(path)}>
-            <span className="thumbnail"><Icon name="folder" /></span>
-            <span className="asset-card-title"><strong className="truncate">{name}</strong><span className="asset-caption-meta"><small>{uiText("文件夹")}</small></span></span>
-          </button>;
-        })}
-        {assets.map(item => {
+      </table> : <div className="asset-gallery" ref={setCollection} data-windowed={windowed || undefined} onClick={clearOnBackground}>
+        {mountedRows(index => {
+          if (index < folders.length) {
+            const path = folders[index], name = path.split('/').at(-1);
+            return <button className="folder-card" key={keyAt(index)} {...entry(index)} type="button"
+              aria-label={uiText("打开文件夹 ") + name} aria-haspopup="menu"
+              onContextMenu={event => onContext(event, { folder: path })} {...folderActivation(path)}>
+              <span className="thumbnail"><Icon name="folder" /></span>
+              <span className="asset-card-title"><strong className="truncate">{name}</strong><span className="asset-caption-meta"><small>{uiText("文件夹")}</small></span></span>
+            </button>;
+          }
+          const item = assets[index - folders.length];
           const marked = favorites.includes(item.id), selected = selection.has(item.id);
-          return <AssetDragSource tag="article" className="asset-card" key={item.id} asset={item} actions={fileDrag} data-asset={item.id} data-active={selected} tabIndex={0} aria-label={item.latest.filename}
+          return <AssetDragSource tag="article" className="asset-card" key={keyAt(index)} {...entry(index)}
+            asset={item} actions={fileDrag} data-asset={item.id} data-active={selected} tabIndex={0} aria-label={item.latest.filename}
             onContextMenu={event => onContext(event, { asset: item })}
             onDragStart={event => dragAsset(item, event)}
             onClick={event => pickAsset(item, event)} onDoubleClick={event => {
@@ -764,7 +844,7 @@ const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, v
                 {versioned && <i className="status-dot" data-state={assetState(item.latest)} title={assetStateLabel(item.latest)} />}</div>
             </div>
           </AssetDragSource>;
-        })}
+        }, (height, key) => <div aria-hidden="true" key={'space:' + key} className="asset-row-space" style={{ height }} />)}
       </div>}
       {emptyMessage && <p className="empty-note">{emptyMessage}</p>}
       {searchFeedback}
