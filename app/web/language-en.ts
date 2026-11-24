@@ -1,4 +1,5 @@
 export const english: Readonly<Record<string, string>> = {
+  '工作区不可用': 'Workspace unavailable',
   '打开主页': 'Open home',
   '主页': 'Home',
   '返回主页': 'Back to home',
@@ -1908,7 +1909,10 @@ export const english: Readonly<Record<string, string>> = {
   "Codex 每周额度": "Codex weekly rate",
   "Codex 每周额度已用": "Codex has used the weekly amount",
   "Codex 账号绑定": "Codex account binding",
-  "dgx3 或 ssh://user@host:22": "dgx3 or ssh://user@host:22",
+  "使用当前账号的 OpenSSH 配置和密钥。": "Uses the current account’s OpenSSH configuration and keys.",
+  "打开远程工作区": "Open remote workspace",
+  "SSH 工作区服务不可用。请确认连接的是工程所在主机，并在该账号启动新版 GameSparker 工作区服务。": "Workspace service unavailable. Verify the SSH destination and start the current GameSparker workspace service under that account.",
+  "render-host 或 ssh://user@host:22": "render-host or ssh://user@host:22",
   "Galaxy Z Flip8（展开）": "Galaxy Z Flip8 (unfolded)",
   "Galaxy Z Fold8 Ultra（外屏）": "Galaxy Z Fold8 Ultra (cover screen)",
   "Galaxy Z Fold8 Ultra（展开）": "Galaxy Z Fold8 Ultra (unfolded)",

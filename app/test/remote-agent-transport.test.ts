@@ -103,29 +103,31 @@ function fixture() {
 test('SSH transport validates destinations and reuses a host connection for independent outstanding requests', async t => {
   const { transport, launches } = fixture();
   t.after(() => transport.close());
-  for (const destination of ['-Fconfig', 'ssh://user:secret@dgx3', 'ssh://dgx3:65536', 'dgx3 ; hostname']) {
+  for (const destination of ['-Fconfig', 'ssh://user:secret@render-host', 'ssh://render-host:65536', 'render-host ; hostname']) {
     await assert.rejects(transport.request(destination, 'settings', null), { statusCode: 400 });
   }
   assert.equal(launches.length, 0);
-  const late = transport.request('ssh://artist@dgx3:02222/', 'settings', { delay: 50, value: 'late' });
-  const fast = transport.request('ssh://artist@dgx3:2222', 'describe', { value: 'fast' });
+  const late = transport.request('ssh://artist@render-host:02222/', 'settings', { delay: 50, value: 'late' });
+  const fast = transport.request('ssh://artist@render-host:2222', 'describe', { value: 'fast' });
   assert.deepEqual(await fast, { params: { value: 'fast' }, cancelled: 0 });
   assert.deepEqual(await late, { params: { delay: 50, value: 'late' }, cancelled: 0 });
   assert.equal(launches.length, 1);
   const args = launches[0];
-  assert.deepEqual(args.slice(-7, -1), ['-l', 'artist', '-p', '2222', '--', 'dgx3']);
+  assert.deepEqual(args.slice(-7, -1), ['-l', 'artist', '-p', '2222', '--', 'render-host']);
   assert(args.includes('StrictHostKeyChecking=yes'));
   assert(args.includes('ClearAllForwardings=yes'));
   assert(args.includes('ForwardAgent=no'));
-  assert.match(args.at(-1)!, /node .*remote-agent-worker\.ts/);
-  assert(!args.at(-1)!.includes('artist') && !args.at(-1)!.includes('dgx3'));
+  assert.match(args.at(-1)!, /exec "\$launcher"/);
+  assert.match(args.at(-1)!, /remote-agent-worker\.ts/);
+  assert.match(args.at(-1)!, /exec node .+"\$worker"/);
+  assert(!args.at(-1)!.includes('artist') && !args.at(-1)!.includes('render-host'));
 });
 
 test('SSH transport preserves streaming and callback order and carries worker errors', async t => {
   const { transport } = fixture();
   t.after(() => transport.close());
   const delivered: unknown[] = [];
-  const result = await transport.request('dgx3', 'turn', { kind: 'stream' }, {
+  const result = await transport.request('render-host', 'turn', { kind: 'stream' }, {
     onEvent: async (event, value) => {
       if (event === 'text') await delay(15);
       delivered.push([event, value]);
@@ -139,11 +141,11 @@ test('SSH transport preserves streaming and callback order and carries worker er
   assert.deepEqual(delivered, [
     ['text', '素材'], ['thread', 'thread-id'], ['tool', 'read_asset', 'folder/art.png'], ['tool', { hash: 'fixture' }],
   ]);
-  const denied = await transport.request('dgx3', 'turn', { kind: 'stream' }, {
+  const denied = await transport.request('render-host', 'turn', { kind: 'stream' }, {
     onCall: async () => { throw new AppError(403, 'resource access denied'); },
   });
   assert.deepEqual(denied, { status: 403, message: 'resource access denied' });
-  await assert.rejects(transport.request('dgx3', 'describe', { kind: 'error' }), { statusCode: 422, message: 'remote validation failed' });
+  await assert.rejects(transport.request('render-host', 'describe', { kind: 'error' }), { statusCode: 422, message: 'remote validation failed' });
 });
 
 test('SSH transport forwards cancellation, tolerates its late response and rejects pending work on shutdown', async t => {
@@ -151,18 +153,18 @@ test('SSH transport forwards cancellation, tolerates its late response and rejec
   t.after(() => transport.close());
   const start = Promise.withResolvers<void>();
   const controller = new AbortController();
-  const pending = transport.request('dgx3', 'turn', { kind: 'pending' }, { signal: controller.signal, onEvent: () => start.resolve() });
+  const pending = transport.request('render-host', 'turn', { kind: 'pending' }, { signal: controller.signal, onEvent: () => start.resolve() });
   const aborted = assert.rejects(pending, { message: 'user stopped' });
   await start.promise;
   controller.abort(new Error('user stopped'));
   await aborted;
-  assert.deepEqual(await transport.request('dgx3', 'settings', null), { params: null, cancelled: 1 });
+  assert.deepEqual(await transport.request('render-host', 'settings', null), { params: null, cancelled: 1 });
   assert.equal(launches.length, 1);
-  const next = transport.request('dgx3', 'turn', { kind: 'pending' });
+  const next = transport.request('render-host', 'turn', { kind: 'pending' });
   const stopped = assert.rejects(next, { statusCode: 503, message: '远程 Agent 连接正在关闭。' });
   transport.close();
   await stopped;
-  await assert.rejects(transport.request('dgx3', 'settings', null), { statusCode: 503 });
+  await assert.rejects(transport.request('render-host', 'settings', null), { statusCode: 503 });
 });
 
 test('SSH steering reaches the existing turn and cancellation waits for the worker to finish', async t => {
@@ -170,17 +172,17 @@ test('SSH steering reaches the existing turn and cancellation waits for the work
   t.after(() => transport.close());
   const ready = Promise.withResolvers<void>();
   const controller = new AbortController();
-  const turn = transport.request('dgx3', 'turn', { kind: 'slow-stop' }, {
+  const turn = transport.request('render-host', 'turn', { kind: 'slow-stop' }, {
     signal: controller.signal, onEvent: event => { if (event === 'steerReady') ready.resolve(); },
   });
   const stopped = assert.rejects(turn, { message: 'operator stopped' });
   await ready.promise;
   const params = { prompt: 'Continue checking the sprite' };
-  assert.deepEqual(await transport.request('dgx3', 'steer', params), { params, cancelled: 0 });
+  assert.deepEqual(await transport.request('render-host', 'steer', params), { params, cancelled: 0 });
   controller.abort(new Error('operator stopped'));
   assert.equal(await Promise.race([stopped.then(() => 'finished'), delay(40, 'waiting')]), 'waiting');
   await stopped;
-  assert.deepEqual(await transport.request('dgx3', 'turn', { kind: 'next-turn' }), { params: { kind: 'next-turn' }, cancelled: 1 });
+  assert.deepEqual(await transport.request('render-host', 'turn', { kind: 'next-turn' }), { params: { kind: 'next-turn' }, cancelled: 1 });
   assert.equal(launches.length, 1);
 });
 
@@ -188,7 +190,7 @@ test('long SSH turns can complete more than 256 sequential workspace tool calls'
   const { transport } = fixture();
   t.after(() => transport.close());
   let calls = 0;
-  assert.equal(await transport.request('dgx3', 'turn', { kind: 'many-tools' }, {
+  assert.equal(await transport.request('render-host', 'turn', { kind: 'many-tools' }, {
     async onCall(_call, _name, index) { assert.equal(index, calls++); return index; },
   }), 300);
   assert.equal(calls, 300);
@@ -200,7 +202,7 @@ test('an unresponsive SSH cancellation discards the connection before the next t
   t.after(() => transport.close());
   const first = Promise.withResolvers<void>();
   const controller = new AbortController();
-  const turn = transport.request('dgx3', 'turn', { kind: 'unresponsive-stop' }, { signal: controller.signal,
+  const turn = transport.request('render-host', 'turn', { kind: 'unresponsive-stop' }, { signal: controller.signal,
     onEvent: () => first.resolve(),
   });
   const stopped = assert.rejects(turn, { message: 'operator stopped an unresponsive turn' });
@@ -208,16 +210,16 @@ test('an unresponsive SSH cancellation discards the connection before the next t
   controller.abort(new Error('operator stopped an unresponsive turn'));
   t.mock.timers.tick(interactiveTurnStopTimeout);
   await stopped;
-  assert.deepEqual(await transport.request('dgx3', 'turn', { kind: 'next-turn' }), { params: { kind: 'next-turn' }, cancelled: 0 });
+  assert.deepEqual(await transport.request('render-host', 'turn', { kind: 'next-turn' }), { params: { kind: 'next-turn' }, cancelled: 0 });
   assert.equal(launches.length, 2);
 });
 
 test('SSH transport hides subprocess stderr and can reconnect after invalid protocol frames', async t => {
   const { transport, launches } = fixture();
   t.after(() => transport.close());
-  await assert.rejects(transport.request('dgx3', 'settings', { kind: 'close' }), (error: unknown) =>
+  await assert.rejects(transport.request('render-host', 'settings', { kind: 'close' }), (error: unknown) =>
     error instanceof AppError && error.statusCode === 503 && !error.message.includes('FIXTURE SECRET'));
-  await assert.rejects(transport.request('dgx3', 'settings', { kind: 'malformed' }), { statusCode: 502 });
-  assert.deepEqual(await transport.request('dgx3', 'settings', 'connected'), { params: 'connected', cancelled: 0 });
+  await assert.rejects(transport.request('render-host', 'settings', { kind: 'malformed' }), { statusCode: 502 });
+  assert.deepEqual(await transport.request('render-host', 'settings', 'connected'), { params: 'connected', cancelled: 0 });
   assert.equal(launches.length, 3);
 });

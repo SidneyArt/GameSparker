@@ -37,7 +37,14 @@ const maxQueuedBytes = 2 * maxFrameBytes;
 const maxQueuedFrames = 2048;
 const maxConcurrent = 32;
 const idleTimeout = 15 * 60_000;
-const remoteCommand = 'PATH="$HOME/.local/bin:$PATH" exec node --env-file-if-exists="$HOME/.config/gamesparker/production.env" "$HOME/.local/share/gamesparker/app/server/remote-agent-worker.ts"';
+const remoteCommand = [
+  'export PATH="$HOME/.local/bin:$PATH"',
+  'launcher="$HOME/.config/gamesparker/agent-launch"',
+  'if [ -x "$launcher" ]; then exec "$launcher"; fi',
+  'worker="$HOME/.local/share/gamesparker/app/server/remote-agent-worker.ts"',
+  'if [ ! -r "$worker" ]; then echo GS_WORKER_MISSING >&2; exit 78; fi',
+  'exec node --env-file-if-exists="$HOME/.config/gamesparker/production.env" "$worker"',
+].join('; ');
 
 function target(destination: string) {
   const invalid = () => new AppError(400, 'SSH 主机地址无效。');
@@ -282,12 +289,15 @@ export class AgentHostConnection {
 
 export function connectAgentProcess(child: ChildProcessWithoutNullStreams, onClosed: () => void,
   disconnect = connectionError, notFound = '协调服务未找到 OpenSSH 客户端。') {
+  let diagnostic = '';
+  child.stderr.on('data', (chunk: Buffer) => { diagnostic = (diagnostic + chunk.toString()).slice(-512); });
+  const failure = () => diagnostic.includes('GS_WORKER_MISSING')
+    ? new AppError(503, 'SSH 已连接，远程账号尚未安装 GameSparker Agent。请在目标主机运行工作区安装脚本。') : disconnect();
   const connection = new AgentHostConnection(child.stdin, child.stdout, () => {
     onClosed();
     child.stdin.destroy();
     if (child.exitCode === null && child.signalCode === null) child.kill();
-  }, disconnect);
-  child.stderr.resume();
+  }, failure);
   child.once('exit', () => connection.close());
   child.once('error', (error: NodeJS.ErrnoException) => connection.close(error.code === 'ENOENT'
     ? new AppError(503, notFound) : disconnect()));

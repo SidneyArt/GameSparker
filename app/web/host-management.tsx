@@ -23,6 +23,8 @@ export interface HostCheck {
   startedAt?: number;
   finishedAt?: number;
   durationMs?: number;
+  workspaceError?: string;
+  projects?: { id: string; name: string; createdAt: string }[];
 }
 
 export function useHostChecks() {
@@ -41,7 +43,15 @@ export function useHostChecks() {
     const start = performance.now();
     setChecks(previous => ({ ...previous, [id]: { ...previous[id], state: 'checking', startedAt } }));
     const probe = api<{ hostname?: string }>('/hosts/check', { ...json('POST', { destination: host.destination }), signal: AbortSignal.timeout(18_000) })
-      .then<HostCheck>(({ hostname }) => ({ state: 'available', hostname })).catch((cause: unknown): HostCheck => ({
+      .then(async ({ hostname }): Promise<HostCheck> => {
+        if (!desktop?.sshWorkspaces) return { state: 'available', hostname };
+        try {
+          const catalog = await desktop.sshWorkspaces.catalog(host.destination);
+          return { state: 'available', hostname: catalog.hostname, projects: catalog.projects };
+        } catch (error) {
+          return { state: 'available', hostname, workspaceError: describeError(error) };
+        }
+      }).catch((cause: unknown): HostCheck => ({
       state: 'unreachable', detail: cause instanceof DOMException && cause.name === 'TimeoutError'
         ? '18 秒内未收到主机响应。' : describeError(cause),
     })).then(result => {
@@ -70,6 +80,7 @@ function CheckFeedback({ result, destination }: { result?: HostCheck; destinatio
         {finished && ms !== undefined && <small><time dateTime={finished.toISOString()}>{finished.toLocaleString(getLanguage(), {
           month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
         })}</time>{" " + uiText("· 耗时") + " "}{ms < 1000 ? ms + uiText(" 毫秒") : (ms / 1000).toFixed(1) + uiText(" 秒")}</small>}
+        {result?.workspaceError && <small className="host-check-detail">{uiText(result.workspaceError)}</small>}
         {result?.detail && <small className="host-check-detail">{uiText(result.detail)}</small>}
       </div>
     </>}
@@ -138,7 +149,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
   const localAgent = selected?.host?.kind === 'local' && (!page || ['overview', 'providers', 'skills', 'plugins'].includes(page.section));
   const runtimeHost = localAgent || selected?.host?.kind === 'ssh' ? selected : findProjectHost(hosts, 'service');
   const runtime = runtimeHost ? machineName(runtimeHost) || projectHostName(runtimeHost) : location.host;
-  const runtimeId = runtimeHost?.id ?? 'service';
+  const runtimeId = !localAgent && selected?.host?.kind !== 'ssh' ? 'service' : runtimeHost?.id ?? 'service';
   const address = selected?.host?.kind === 'local' ? '本机文件系统' : selected?.host?.destination ?? location.host;
   useLayoutEffect(() => {
     if (embedded) settingsPage.current?.focus({ preventScroll: true });
@@ -270,13 +281,13 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
       <label className="field">{uiText("主机名称")}<input autoFocus value={editor.name} placeholder={uiText("例如 渲染工作站")} maxLength={80} disabled={saving}
           onChange={event => setEditor({ ...editor, name: event.target.value })} />
       </label>
-      <label className="field">{uiText("SSH 地址")}<input value={editor.destination} required placeholder={uiText("dgx3 或 ssh://user@host:22")} maxLength={512} disabled={saving}
+      <label className="field">{uiText("SSH 地址")}<input value={editor.destination} required placeholder={uiText("render-host 或 ssh://user@host:22")} maxLength={512} disabled={saving}
           readOnly={Boolean(editor.entry?.projectCount)}
           spellCheck={false} autoComplete="off" autoCapitalize="none" onChange={event => setEditor({ ...editor, destination: event.target.value })} />
       </label>
       {editor.entry?.projectCount
         ? <p className="settings-note">{uiText("已有") + " "}{editor.entry.projectCount}{" " + uiText("个工程绑定到此地址。")}</p>
-        : <p className="settings-note">{uiText("使用") + " "}{findProjectHost(hosts, 'service')?.name ?? location.host}{" " + uiText("上的 OpenSSH 配置和密钥。")}</p>}
+        : <p className="settings-note">{uiText("使用当前账号的 OpenSSH 配置和密钥。")}</p>}
       {error && <p className="error host-check-detail" role="alert">{uiText(error)}</p>}
       <footer className="host-manager-actions">
         {editor.entry?.saved && <button type="button" className="host-forget" disabled={saving} onClick={() => {
@@ -295,11 +306,15 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
             <div><dt>{uiText("连接方式")}</dt><dd>{selected.host?.kind === 'ssh' ? 'SSH' : selected.host ? uiText("本机目录") : uiText("工作区连接")}</dd></div>
             <div><dt>{selected.host?.kind === 'local' ? uiText("文件位置") : uiText("地址")}</dt><dd>{selected.host?.kind === 'local' ? uiText(address) : address}</dd></div>
             <div><dt>{uiText("Agent 执行主机")}</dt><dd>{runtime}</dd></div>
-            <div><dt>{uiText("工程")}</dt><dd>{selected.projectCount}</dd></div>
+            <div><dt>{uiText("工程")}</dt><dd>{checks[selected.id]?.workspaceError && !selected.projectCount ? '—' : selected.projectCount}</dd></div>
           </dl>
           {selected.host?.kind === 'ssh' && <><CheckFeedback result={checks[selected.id]} destination={selected.host.destination} /><div className="host-manager-actions">
             <button disabled={checks[selected.id]?.state === 'checking'} onClick={() => selected.host && void check(selected.host)}>
               {checks[selected.id]?.state === 'checking' ? uiText("正在检测…") : checks[selected.id]?.state === 'unreachable' ? uiText("重新检测") : uiText("检测连接")}</button>
+            {desktop?.sshWorkspaces && checks[selected.id]?.projects && <button onClick={() => {
+              if (selected.host?.kind === 'ssh') void desktop?.sshWorkspaces?.open(selected.host.destination).catch(e => setError(describeError(e)));
+            }}>{uiText('打开远程工作区')}</button>}
+            {error && <small role="alert">{error}</small>}
             <button type="button" onClick={() => edit(selected)}><Icon name="edit" />{uiText("编辑主机")}</button>
           </div></>}
         </> : page.section === 'plugins' ? <PluginManagement key={selected.id} host={selected} project={project}
@@ -337,7 +352,7 @@ export function HostManagementDialog({ hosts, checks, check, save, remove, initi
               <i aria-hidden="true" />
               <span>{uiText(label)}{status?.durationMs !== undefined && <> · <span className="host-check-latency">{status.durationMs} ms</span></>}</span>
             </small>
-            <small className="host-manager-count">{entry.projectCount}{" " + uiText("个工程")}</small>
+            <small className="host-manager-count">{status?.workspaceError && !entry.projectCount ? uiText("工作区不可用") : entry.projectCount + " " + uiText("个工程")}</small>
             <div className="host-row-actions">
               {host?.kind === 'ssh' && <button type="button" className="plain-icon" title={uiText("检测连接")} aria-label={uiText("检测 ") + entry.name + uiText(" 的连接")}
                 disabled={status?.state === 'checking'} onClick={() => void check(host)}><Icon name="refresh" /></button>}

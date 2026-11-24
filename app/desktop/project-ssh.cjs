@@ -36,13 +36,18 @@ function normalizeSshDestination(value) {
   return parseSshDestination(value).normalized;
 }
 
-function runWorker(target, input, operation, native) {
+function sshArguments(target) {
   const { host, user, port } = target;
   const args = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=yes',
     '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes', '-o', 'PermitLocalCommand=no', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=2'];
   if (user) args.push('-l', user);
   if (port !== undefined) args.push('-p', String(port));
-  args.push('--', host, remoteCommand);
+  args.push('--', host);
+  return args;
+}
+
+function runWorker(target, input, operation, native) {
+  const args = [...sshArguments(target), remoteCommand];
   const outputLimit = ['read', 'revision'].includes(operation) ? maxEncoded + 1024 : 16 * 1024 * 1024;
   const timeout = operation === 'prepare' || operation === 'svn' ? 135_000 : 45_000;
   return new Promise((resolve, reject) => {
@@ -110,4 +115,4 @@ async function sshOperation(destination, operation, payload = {}, native = false
   if (operation !== 'write') return result;
 }
 
-module.exports = { normalizeSshDestination, parseSshDestination, sshOperation };
+module.exports = { normalizeSshDestination, parseSshDestination, sshArguments, sshOperation };

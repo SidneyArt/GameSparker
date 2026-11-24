@@ -3,9 +3,9 @@ const test = require('node:test');
 const { normalizeSshDestination } = require('../project-ssh.cjs');
 
 test('SSH project destinations retain aliases, users, ports, and IPv6 addresses', () => {
-  assert.equal(normalizeSshDestination(' dgx3 '), 'dgx3');
-  assert.equal(normalizeSshDestination('ssh://artist@dgx3/'), 'artist@dgx3');
-  assert.equal(normalizeSshDestination('ssh://artist@dgx3:2222'), 'ssh://artist@dgx3:2222');
+  assert.equal(normalizeSshDestination(' render-host '), 'render-host');
+  assert.equal(normalizeSshDestination('ssh://artist@render-host/'), 'artist@render-host');
+  assert.equal(normalizeSshDestination('ssh://artist@render-host:2222'), 'ssh://artist@render-host:2222');
   assert.equal(normalizeSshDestination('2001:db8::1'), '[2001:db8::1]');
   assert.equal(normalizeSshDestination('ssh://artist@[2001:db8::1]:22'), 'ssh://artist@[2001:db8::1]:22');
 });

@@ -112,6 +112,7 @@ async function openWorkspace(workspace, localService) {
     return event.sender === workspaceContents && frame === workspaceContents.mainFrame
       && frame && URL.canParse(frame.url) && new URL(frame.url).origin === workspace.origin;
   }
+  if (localService) require('./ssh-workspace.cjs').registerSshWorkspaces({ ipcMain, BrowserWindow, session, fromWorkspace, window });
   ipcMain.handle('desktop:identity', event => fromWorkspace(event) ? { hostname: hostname(), version: app.getVersion() } : undefined);
   const dragFiles = fileDragCache({ tempRoot: app.getPath('temp'), origin: workspace.origin, fetchAsset });
   const dragIcon = nativeImage.createFromPath(icon).resize({ width: 24 });

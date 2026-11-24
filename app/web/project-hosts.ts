@@ -22,7 +22,7 @@ export interface ProjectHostEntry {
   aliasIds?: string[];
 }
 
-export interface ExecutionHost { name: string; sshAliases: string[] }
+export interface ExecutionHost { name: string; sshAliases: string[]; desktopWorkspace?: boolean }
 
 export function projectHostName(entry: ProjectHostEntry) {
   return entry.host?.kind === 'local' ? uiText('本机') : entry.name;
@@ -130,13 +130,15 @@ export function projectHostEntries(projects: readonly Project[], registrations: 
     for (const id of nativeIds) if (id !== nativeId) entries.delete(id);
     entries.set(nativeId, { id: nativeId, host, name: native?.name ?? host.destination, saved: Boolean(native),
       projectCount: 0, hostname: executionHost?.name, aliasIds: [serviceHostId, ...nativeIds] });
+  } else if (executionHost?.desktopWorkspace) {
+    entries.get('local')!.aliasIds = [serviceHostId];
   } else if (executionHost) {
     entries.set(serviceHostId, { id: serviceHostId, host: null, name: executionHost.name || serviceAddress, saved: false, projectCount: 0, hostname: executionHost.name });
   }
   for (const project of projects) {
     const host = project.location?.host ?? null;
     const source = projectHostId(host);
-    const id = nativeId && (source === serviceHostId || nativeIds.has(source)) ? nativeId : source;
+    const id = nativeId && (source === serviceHostId || nativeIds.has(source)) ? nativeId : executionHost?.desktopWorkspace && source === serviceHostId ? 'local' : source;
     const existing = entries.get(id);
     if (existing) existing.projectCount++;
     else if (id === serviceHostId) entries.set(id, { id, host: null, name: executionHost?.name || serviceAddress, saved: false, projectCount: 1, hostname: executionHost?.name });

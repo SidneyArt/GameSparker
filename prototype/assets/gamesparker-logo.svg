@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 48" width="256" height="48" role="img" aria-labelledby="title">
-  <title id="title">GameSparker</title>
-  <g transform="translate(0 4)">
-    <path fill="#d9dde3" d="M25 7H15L7 15v10l8 8h10l8-8v-6H21v5h6l-4 4h-6l-5-5v-6l5-5h7z"/>
-    <path fill="#7aa7ed" d="m30 3 7 7-7 7-3.5-3.5L30 10l-3.5-3.5z"/>
-  </g>
-  <text x="49" y="33" fill="#d9dde3" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="26" font-weight="600" letter-spacing="-.65">GameSparker</text>
-</svg>
