@@ -53,7 +53,7 @@ function versionCommand(provider, action, value = '') {
   if (provider !== 'git') throw Error('版本管理类型无效。');
   switch (action) {
     case 'diff': case 'stagedDiff': return ['diff','--no-ext-diff','--no-textconv',...(action === 'stagedDiff' ? ['--cached'] : []),'--',file()];
-    case 'revisions': return ['log','-40','-z','--format=%H%x1f%as%x1f%an%x1f%s'];
+    case 'revisions': return ['log','-40','-z','--format=%H%x1f%as%x1f%an%x1f%s','--ignore-missing','HEAD','--'];
     case 'revisionFiles':
       if (/^[a-f0-9]{40,64}$/.test(value)) return ['diff-tree','--root','--first-parent','-m','--no-commit-id','--name-status','--no-renames','-r','-z',value];
       break;
@@ -70,9 +70,11 @@ function versionCommand(provider, action, value = '') {
     case 'discard': return ['restore','--worktree','--',...paths()];
     case 'init': return ['init', '-b', 'main', '.'];
     case 'history': return ['log', '--oneline', '--decorate', '-30'];
-    case 'branches': return ['branch', '--list'];
-    case 'branch': return ['switch', '-c', name()];
-    case 'switch': return ['switch', '--', name()];
+    case 'branches': return ['for-each-ref','--format=%(HEAD) %(refname:lstrip=2)','refs/heads/'];
+    case 'branch':
+    case 'switch':
+      if (!value || value.startsWith('-') || /[\s~^:?*\[\\]/u.test(value) || value.includes('@{') || value.includes('..')) break;
+      return action === 'branch' ? ['switch', '-c', value] : ['switch', '--', value];
     case 'update': return ['pull', '--ff-only'];
     case 'push': return ['push'];
     case 'undoRevision':

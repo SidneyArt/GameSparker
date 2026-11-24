@@ -113,9 +113,14 @@
   width: 18px; height: 18px; border-radius: 4px; pointer-events: none;
 }
 .workspace .project-host-badge .icon { width: 14px; height: 14px; }
+.utility-rail .project-rail { align-self: stretch; }
+.utility-rail .project-tile[aria-current='page'] {
+  background: color-mix(in srgb, var(--blue) 22%, var(--panel));
+  box-shadow: 0 0 0 1px var(--blue);
+}
 .project-tile[aria-current='page']::before {
-  content: ''; position: absolute; inset: 2px 2px auto auto; z-index: 1; pointer-events: none;
-  width: 5px; height: 5px; border-radius: 50%; background: var(--selection-accent);
+  content: ''; position: absolute; inset-inline-start: -5px; top: 5px; bottom: 5px;
+  width: 3px; border-radius: 2px; background: var(--blue); pointer-events: none;
 }
 .rail-footer { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .rail-footer { margin-top: auto; }
@@ -1620,6 +1625,7 @@
   border-radius: 5px; background: var(--surface); color: var(--text); overflow: hidden;
 }
 .host-logo img { width: 100%; height: 100%; object-fit: contain; }
+.project-host-badge::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 1px solid color-mix(in srgb, var(--text) 40%, transparent); pointer-events: none; }
 .project-host-badge .host-logo { width: 100%; height: 100%; border-radius: inherit; }
 .project-host-tip {
   position: fixed; z-index: 1000; display: grid; gap: 4px; pointer-events: none;

@@ -99,7 +99,7 @@ export interface ProjectDirectoryBridge {
   supportsModelOutputs?: boolean;
   choose(): Promise<ProjectDirectoryChoice | null>;
   browse(host: ProjectHost, directory?: string): Promise<ProjectDirectoryListing>;
-  prepare(input: ProjectLocation & { choiceId?: string }): Promise<{ id: string; location: ProjectLocation }>;
+  prepare(input: ProjectLocation & { choiceId?: string; initializeGit?: boolean }): Promise<{ id: string; location: ProjectLocation }>;
   prepareSvn?(projectId: string, svnUrl: string | null, choiceId?: string): Promise<{ id: string; location: ProjectLocation }>;
   bind(projectId: string, preparationId: string): Promise<void>;
   link(projectId: string): Promise<ProjectDirectoryLink | null>;
@@ -134,7 +134,7 @@ declare global {
         forgetPassword?(destination: string): Promise<void>;
         catalog(destination: string): Promise<{ hostname: string; projects: { id: string; name: string; createdAt: string }[] }>;
         open(destination: string, id?: string): Promise<SshProject>;
-        create(destination: string, request: { id: string; name: string; location: ProjectLocation }): Promise<string>;
+        create(destination: string, request: { id: string; name: string; location: ProjectLocation; initializeGit?: boolean }): Promise<string>;
       };
       agent?: {
         capabilities(): Promise<Capabilities>;

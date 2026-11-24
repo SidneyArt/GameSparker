@@ -18,11 +18,16 @@ export function xml(text:string) {
 }
 const svnFlags:Record<string,string> = { normal:'=', unversioned:'?', ignored:'I', added:'A', modified:'M', deleted:'D', missing:'!', conflicted:'C', replaced:'R', obstructed:'T' };
 
-export function readRepositoryStatus(provider:Provider, output:string, assets:Asset[]) {
+type StatusSnapshot = { repository?: 'git'|'svn'|'none'|'unbound-svn'; branch?:string; rows?:Change[]; marks?:Map<string,string>; error?:string };
+export function readRepositoryStatus(provider:Provider, output:string, assets:Asset[]): StatusSnapshot {
+  let branch: string | undefined;
   const marks=new Map<string,string>();
   const rows:Change[]=[];
   if (provider==='git') {
-    const {changes,tracked}=JSON.parse(output) as {changes:string;tracked:string};
+    const data=JSON.parse(output);
+    if (data.repository==='none' || data.repository==='unbound-svn') return { repository:data.repository };
+    const {changes,tracked}=data as {changes:string;tracked:string};
+    branch=data.branch;
     for (const path of tracked.split('\0')) if (path) marks.set(path,'=');
     for (const record of changes.split('\0')) {
       if (!record) continue;
@@ -67,12 +72,10 @@ export function readRepositoryStatus(provider:Provider, output:string, assets:As
       folder=folder.split('/').slice(0,-1).join('/');
     }
   }
-  return { marks,rows:rows.filter(row=>!row.path.split('/').includes('.gamesparker-trash')).flatMap(row=>nested.get(row.path) ?? [row]) };
+  return { repository:provider,branch,marks,rows:rows.filter(row=>!row.path.split('/').includes('.gamesparker-trash')).flatMap(row=>nested.get(row.path) ?? [row]) };
 }
 
 export function useRepositoryStatus(project:Project, assets:Asset[], visible:boolean) {
-  const key='gamesparker-vcs-'+project.id;
-  const [choice,setChoice]=useState<Provider|undefined>(()=>{const value=localStorage.getItem(key);return value==='git'||value==='svn'?value:undefined;});
   const local=project.location?.host.kind==='local';
   const backend:Provider=project.location?.svnUrl?'svn':'git';
   const run=useCallback<Command>((action,value)=>local?desktop!.projectDirectories!.vcs(project.id,backend,action,value)
@@ -81,7 +84,7 @@ export function useRepositoryStatus(project:Project, assets:Asset[], visible:boo
   const [error,setError]=useState('');
   const refreshRef=useRef<()=>void>(()=>{});
   const refresh=useCallback(()=>refreshRef.current(),[]);
-  const canRead=visible && !!project.location && (!local||!!desktop?.projectDirectories) && (backend==='svn'||choice!=='svn');
+  const canRead=visible && !!project.location && (!local||!!desktop?.projectDirectories);
   useEffect(()=>{
     if(!canRead) {setRaw(undefined);setError('');return;}
     let live=true, busy=false, pending=false;
@@ -96,12 +99,11 @@ export function useRepositoryStatus(project:Project, assets:Asset[], visible:boo
         const {output}=await run('fileStatus');
         if(live) {
           setRaw(old=>old?.backend===backend && old.output===output?old:{backend,output});
-          if (!choice && backend==='git') setChoice('git');
           setError('');
         }
       } catch(cause) {
         if(live){setRaw(undefined);setError(describeError(cause));}
-        delay=choice||backend==='svn'?6500:30000;
+        delay=6500;
       } finally {
         busy=false;
         if(live){timer=setTimeout(update,pending?0:delay);pending=false;}
@@ -110,17 +112,14 @@ export function useRepositoryStatus(project:Project, assets:Asset[], visible:boo
     refreshRef.current=update;void update();
     window.addEventListener('focus',update);document.addEventListener('visibilitychange',update);
     return ()=>{live=false;clearTimeout(timer);refreshRef.current=()=>{};window.removeEventListener('focus',update);document.removeEventListener('visibilitychange',update);};
-  },[backend,run,canRead,choice,local]);
+  },[backend,run,canRead,local]);
   const revision=useMemo(()=>assets.map(a=>a.id+a.latest.id+a.folder+a.latest.filename).join('\n'),[assets]);
   useEffect(()=>{refresh();},[revision,refresh]);
-  const state=useMemo<{rows?:Change[];marks?:Map<string,string>;error?:string}|undefined>(()=>{
+  const state=useMemo<StatusSnapshot|undefined>(()=>{
     if (!canRead || raw?.backend!==backend) return;
     try {return readRepositoryStatus(backend,raw.output,assets);}
     catch(cause) {return {error:describeError(cause)};}
   },[raw,backend,assets,canRead]);
-  return {rows:state?.rows, marks:state?.marks, error:state?.error||error, refresh, run,
-    provider:(backend==='svn'?'svn':choice ?? (raw?'git':'svn')) as Provider,
-    choose:(value:Provider)=>{localStorage.setItem(key,value);setChoice(value);},
-  };
+  return { ...state, error:state?.error || error, refresh, run, provider:backend };
 }
 export type RepositoryStatus=ReturnType<typeof useRepositoryStatus>;

@@ -15,6 +15,33 @@ async function fixture(t) {
   return { directory, state: path.join(temporary, 'links.json'), temporary };
 }
 
+test('detects the bound directory provider and preserves an existing Git branch on initialization', async t => {
+  const { directory, state } = await fixture(t);
+  const id = randomUUID();
+  let location;
+  const manager = new ProjectDirectories(new VersionFolders(state), async () => location);
+  const pick = async initializeGit => {
+    const choice = await manager.choose(directory);
+    return manager.prepare({ directory, choiceId: choice.id, host: { kind: 'local' }, svnUrl: null, initializeGit });
+  };
+  const ready = await pick(false);
+  location = ready.location;
+  await manager.bind(id, ready.id);
+  const run = (action, value) => manager.vcs(id, 'git', action, value);
+  const status = async () => JSON.parse((await run('fileStatus')).output);
+  assert.equal((await status()).repository, 'none');
+  await mkdir(path.join(directory, '.svn'));
+  assert.equal((await status()).repository, 'unbound-svn');
+  await assert.rejects(pick(true), /SVN/);
+  await rm(path.join(directory, '.svn'), { recursive: true });
+  await pick(true);
+  assert.equal((await status()).branch, 'main');
+  await run('branch', 'feature/demo');
+  await pick(true);
+  assert.equal((await status()).branch, 'feature/demo');
+  assert.equal((await run('revisions')).output.trim(), '');
+});
+
 test('a local project needs a directory picked in the app and binds only to the saved location', async t => {
   const { directory, state, temporary } = await fixture(t);
   const folders = new VersionFolders(state);

@@ -11,7 +11,7 @@ import { Icon } from './workspace-chrome.tsx';
 import './project-create.css';
 
 interface CreationAttempt {
-  request: { id: string; name: string; location: ProjectLocation };
+  request: { id: string; name: string; location: ProjectLocation; initializeGit: boolean };
   preparationId?: string;
   project?: Project;
   bound?: boolean;
@@ -33,7 +33,8 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, hostVerif
   const [choice, setChoice] = useState<ProjectDirectoryChoice>();
   const [remoteDirectory, setRemoteDirectory] = useState('');
   const [listing, setListing] = useState<ProjectDirectoryListing>();
-  const [useSvn, setUseSvn] = useState(false);
+  const [provider, setProvider] = useState('auto');
+  const useSvn = provider === 'svn';
   const [svnUrl, setSvnUrl] = useState('');
   const [activity, setActivity] = useState<'pick' | 'browse' | 'create'>();
   const [error, setError] = useState('');
@@ -98,11 +99,12 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, hostVerif
       if (!pending) {
         const id = operationId();
         const location = { host, directory: directory.trim(), svnUrl: useSvn ? svnUrl.trim() : null };
+        const initializeGit = provider === 'git';
         if (kind === 'local') {
-          const prepared = await bridge!.prepare({ ...location, choiceId: choice?.id });
-          pending = { request: { id, name: projectName, location: prepared.location }, preparationId: prepared.id };
+          const prepared = await bridge!.prepare({ ...location, initializeGit, choiceId: choice?.id });
+          pending = { request: { id, name: projectName, initializeGit, location: prepared.location }, preparationId: prepared.id };
         } else {
-          pending = { request: { id, name: projectName, location }, bound: true };
+          pending = { request: { id, name: projectName, initializeGit, location }, bound: true };
         }
         setAttempt(pending);
       }
@@ -205,8 +207,9 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, hostVerif
             </div>
           </div>}
         </>}
-        <label className="field">{uiText("版本管理")}<select value={useSvn ? 'svn' : 'none'} onChange={event => setUseSvn(event.target.value === 'svn')}>
-            <option value="none">{uiText("不启用版本管理")}</option>
+        <label className="field">{uiText("版本管理")}<select value={provider} onChange={event => setProvider(event.target.value)}>
+            <option value="auto">{uiText("保留目录现状")}</option>
+            <option value="git">Git</option>
             <option value="svn">SVN</option>
           </select>
         </label>

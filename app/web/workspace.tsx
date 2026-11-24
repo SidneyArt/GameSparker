@@ -426,7 +426,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   } : undefined;
   const canWriteProject = project.role === 'owner' && (!trial || trial.state === 'active');
   const editable = canWriteProject && online;
-  const repositoryStatus=useRepositoryStatus(project,gallery.assets,editable && !screen && (versionsVisible || assetVisible));
+  const repositoryStatus=useRepositoryStatus(project,gallery.assets,editable && !screen && (versionsVisible || assetVisible || !!versionFolderDialog));
   const dialogPane = pane === 'projects' || editable ? pane : null;
   useLayoutEffect(() => {
     const dialog = workspaceDialog.current;
@@ -1836,7 +1836,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     {entryDialog && <LibraryEntryDialog {...entryDialog} assets={gallery.assets} disk={localProject || remoteProject}
       submit={name => editLibraryEntry(entryDialog.action, entryDialog.target, name)} onClose={() => setEntryDialog(undefined)} />}
     {versionFolderDialog && (project.location || desktop?.versionFolders) && <VersionFoldersDialog bridge={desktop?.versionFolders} projectId={project.id}
-      projectLocation={project.location ?? undefined}
+      projectLocation={project.location ?? undefined} repository={repositoryStatus.repository}
       folders={gallery.folders} current={versionFolderDialog.folder} startAdding={versionFolderDialog.connect}
       close={() => setVersionFolderDialog(undefined)}
       openVersions={() => { setVersionFolderDialog(undefined); navigate('versions'); }} />}
