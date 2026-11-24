@@ -6,8 +6,8 @@ import type { VersionFolderBridge, VersionFolderLink } from './desktop.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './version-folders.css';
 
-export function VersionFoldersDialog({ bridge, projectLocation, projectId, folders, current, startAdding = false, close, openVersions }: {
-  bridge?: VersionFolderBridge; projectLocation?: ProjectLocation;
+export function VersionFoldersDialog({ bridge, projectLocation, repository, projectId, folders, current, startAdding = false, close, openVersions }: {
+  bridge?: VersionFolderBridge; projectLocation?: ProjectLocation; repository?: 'git'|'svn'|'unbound-svn'|'none';
   projectId: string; folders: string[]; current: string | null; startAdding?: boolean; close(): void; openVersions(): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -75,7 +75,7 @@ export function VersionFoldersDialog({ bridge, projectLocation, projectId, folde
         <dl className="version-folder-paths project-directory-paths">
           <div><dt>{uiText("工程主机")}</dt><dd>{projectLocation.host.kind === 'local' ? uiText("本机") : projectLocation.host.destination}</dd></div>
           <div><dt>{uiText("工程目录")}</dt><dd title={projectLocation.directory}>{projectLocation.directory}</dd></div>
-          <div><dt>{uiText("版本管理")}</dt><dd title={projectLocation.svnUrl ?? undefined}>{projectLocation.svnUrl ?? uiText("不启用")}</dd></div>
+          <div><dt>{uiText("版本管理")}</dt><dd title={projectLocation.svnUrl ?? undefined}>{projectLocation.svnUrl ?? (repository==='git'?'Git':uiText(repository==='none'?'不启用':repository==='unbound-svn'?'SVN 工作副本':'尚未检测'))}</dd></div>
         </dl>
       </>}
       {!projectLocation && !loading && !error && !adding && !links.length && !busy && <div className="version-folder-empty">
@@ -98,7 +98,7 @@ export function VersionFoldersDialog({ bridge, projectLocation, projectId, folde
           </dl>}
         </section>;
       })}
-      {projectLocation?.svnUrl && <button className="outline-control" onClick={openVersions}><Icon name="branch" />{uiText("打开版本管理")}</button>}
+      {projectLocation && <button className="outline-control" onClick={openVersions}><Icon name="branch" />{uiText("打开版本管理")}</button>}
       {!projectLocation && (adding ? <form className="connection-form version-folder-connect" onSubmit={event => { event.preventDefault(); connect(); }}>
         <h3>{uiText("连接本机目录")}</h3>
         <label className="field">{uiText("本机目录")}<span className="version-folder-picker"><input readOnly value={choice?.directory ?? ''} placeholder={uiText("选择一个本机目录")} />

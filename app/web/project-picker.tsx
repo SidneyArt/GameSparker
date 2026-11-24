@@ -154,8 +154,6 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
 
 export function ProjectPicker({ projects, currentId, hosts, preferences, hostChecks, localHostname, onPreferences, choose, ...actions }: PickerProps) {
   const [search, setSearch] = useState('');
-  const [filterOpen, setFilterOpen] = useState(false);
-  const filterId = useId();
   const { projectMenu, projectMenuTrigger } = useProjectContextMenu(actions);
   const query = search.trim().normalize('NFC').toLowerCase();
   const known = new Map(hosts.map(item => [item.id, item]));
@@ -185,18 +183,12 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
   }
 
   return <div className="project-picker-content">
-    <div className="project-picker-tools">
       <label className="project-picker-search">
         <Icon name="search" />
         <input type="search" aria-label={uiText("搜索项目")} placeholder={uiText("搜索项目")} value={search}
           onChange={event => setSearch(event.target.value)} />
       </label>
-      <button type="button" className="project-picker-filter" aria-expanded={filterOpen} aria-controls={filterId}
-        onClick={() => setFilterOpen(value => !value)}>
-        <Icon name="hosts" />{uiText("主机")}{selected && <span>{preferences.hostIds.length}</span>}<Icon name="down" />
-      </button>
-    </div>
-    <div id={filterId} hidden={!filterOpen} className="project-picker-choices" role="group" aria-label={uiText("按主机筛选")}>
+    <div className="project-picker-choices" role="group" aria-label={uiText("按主机筛选")}>
           <button className="project-picker-all" type="button" aria-pressed={!preferences.hostIds.length}
             onClick={() => onPreferences({ ...preferences, hostIds: [] })}>{uiText("所有主机")}{!preferences.hostIds.length && <Icon name="check" />}
           </button>

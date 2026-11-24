@@ -81,7 +81,7 @@ async function tutorialAssets(includeMedia: boolean) {
   }));
 }
 
-interface ProjectCreation { id?: string; location?: ProjectLocation }
+interface ProjectCreation { id?: string; location?: ProjectLocation; initializeGit?: boolean }
 
 export async function createProjectRecord(db: Executor, files: FileObjects, login: string, name: string, quota: number,
   tutorial: boolean, creation: ProjectCreation = {}) {
@@ -134,7 +134,7 @@ export async function createProject(pool: pg.Pool, files: FileObjects, login: st
       throw new AppError(409, '项目编号已用于另一个项目。');
     }
     const prepared = await hostDirectoryOperation<{ directory: string; svnUrl: string | null }>(location, 'prepare', {
-      projectName: name, projectId: id, svnUrl: location.svnUrl, expectedDirectory: previous?.location?.directory,
+      projectName: name, projectId: id, svnUrl: location.svnUrl, initializeGit: creation.initializeGit, expectedDirectory: previous?.location?.directory,
     });
     return createProjectRecord(db, files, login, name, quota, tutorial, { id, location: { ...location, ...prepared } });
   });

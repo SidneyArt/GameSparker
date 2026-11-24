@@ -298,8 +298,8 @@ app.post('/api/projects/:projectId/directory/svn', async request => {
 
 app.post('/api/projects', async (request, reply) => {
   if (config.trial || request.login !== config.owner) throw new AppError(403, '当前账号无法新建项目。');
-  const { name, tutorial, id, location } = z.object({ name: z.string().optional(), tutorial: z.boolean().default(false),
-    id: identifier.optional(), location: projectLocation.optional() }).parse(request.body);
+  const { name, tutorial, id, location, initializeGit } = z.object({ name: z.string().optional(), tutorial: z.boolean().default(false),
+    id: identifier.optional(), location: projectLocation.optional(), initializeGit: z.boolean().optional() }).parse(request.body);
   if (!tutorial && !location) throw new AppError(400, '请选择工程主机和目录。');
   if (tutorial && location) throw new AppError(400, '示例工程使用内置素材。');
   const remote = location?.host.kind === 'ssh';
@@ -308,7 +308,7 @@ app.post('/api/projects', async (request, reply) => {
     throw new AppError(400, '项目名称必须符合文件夹命名规则。');
   }
   const projectName = remote ? rawName : text(80).parse(rawName);
-  return reply.code(201).send(await createProject(db, files, request.login, projectName, config.quota, tutorial, { id, location }));
+  return reply.code(201).send(await createProject(db, files, request.login, projectName, config.quota, tutorial, { id, location, initializeGit }));
 });
 
 app.post('/api/projects/:projectId/delete-challenge', async (request, reply) => {

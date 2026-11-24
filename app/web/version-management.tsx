@@ -5,7 +5,7 @@ import { desktop } from './desktop.ts';
 import { uiText } from './language.ts';
 import { ContextMenu } from './asset-context-menu.tsx';
 import type { MenuPosition } from './asset-context-menu.tsx';
-import { Icon } from './workspace-chrome.tsx';
+import { Icon, ToolPopover } from './workspace-chrome.tsx';
 import './version-folders.css';
 
 import { statusLabels, xml } from './repository-status.ts';
@@ -36,11 +36,31 @@ async function revisionFiles(provider: Provider, run: Command, id: string): Prom
   return [...files.values()];
 }
 
-const gitOps = [['init','初始化仓库'],['branches','分支列表'],['branch','创建并切换分支','新分支名称'],['switch','切换分支','已有分支名称'],
-  ['undoRevision','回退提交','提交哈希'],['origin','添加远端 origin','仓库 URL'],['publish','首次推送当前分支'],['push','推送提交'],['update','拉取更新']];
+const gitOps = [['update','拉取更新'],['push','推送提交'],['publish','首次推送当前分支'],
+  ['origin','添加远端 origin','仓库 URL'],['branch','创建并切换分支','新分支名称'],['undoRevision','回退提交','提交哈希']];
 const svnOps = [['update','更新工作副本'],['branch','从工作副本创建分支','新分支名称'],['undoRevision','反向合并修订','修订号']];
 
 type Props = { project:Project; editable:boolean; configure?():void; create?():void; changed():Promise<unknown>; visible:boolean; status:RepositoryStatus; locate(path:string):void };
+
+function BranchChoices({ run, current, select, create }: {
+  run:Command; current?:string; select(name:string):void; create():void;
+}) {
+  const [names,setNames]=useState<string[]>();
+  const [error,setError]=useState('');
+  useEffect(()=>{
+    let live=true;
+    run('branches').then(({output})=>{
+      if (live) setNames(output.split('\n').filter(line=>line.trim()).map(line=>line.slice(2).trim()));
+    }).catch(cause=>{if(live)setError(describeError(cause));});
+    return ()=>{live=false;};
+  },[run]);
+  return <div className="sc-branch-choices">
+    <button type="button" onClick={create}><Icon name="plus"/>{uiText('创建并切换分支')}…</button>
+    {error ? <p role="alert">{error}</p> : names === undefined ? <p>{uiText('正在读取…')}</p> :
+      names.map(name=><button key={name} type="button" disabled={name===current} onClick={()=>select(name)}>
+        <Icon name={name===current?'check':'branch'}/><span>{name}</span></button>)}
+  </div>;
+}
 
 function Repository({project,provider,visible,status,changed,locate}:Props & {provider:Provider}) {
   const local = project.location?.host.kind === 'local';
@@ -55,7 +75,7 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
   const [busy,setBusy] = useState(false);
   const lock = useRef(false);
   const [generation,refresh] = useState(0);
-  const [history,setHistory] = useState<Revision[]>([]);
+  const [history,setHistory] = useState<Revision[]>();
   const [revision,setRevision] = useState('');
   const [batch,setBatch] = useState<Change[]>();
   const [preview,setPreview] = useState<{path:string;text:string}>();
@@ -93,6 +113,7 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
     try {
       const response = await run(action,value);
       setResult(response.output.trim() || uiText('操作已完成。'));
+      setOp(''); setParam('');
       if (action==='commit' || action==='commitSelected') {setMessage(''); check([]);}
       sequence.current++; setPreview(undefined);
       if (['discard','update','branch','switch','undoRevision'].includes(action)) await changed();
@@ -110,17 +131,35 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
   }
   function fileRow(file:Change, id?:string) {
     const name = file.path.split('/').at(-1);
-    return <div className="sc-file" key={file.path} onContextMenu={e=>{e.preventDefault();setMenu({position:{anchor:e.currentTarget,x:e.clientX,y:e.clientY},file});}}>
+    return <div className="sc-file" data-selectable={provider==='svn' && !id || undefined} data-history={id ? true : undefined} key={file.path} onContextMenu={e=>{e.preventDefault();setMenu({position:{anchor:e.currentTarget,x:e.clientX,y:e.clientY},file});}}>
       {provider==='svn' && !id && <input type="checkbox" aria-label={uiText('选择')+' '+file.path} checked={selected.includes(file.path)} disabled={busy} onChange={e=>check(e.target.checked?[...selected,file.path]:selected.filter(p=>p!==file.path))}/>}
       <button className="sc-name" title={file.path} onClick={()=>void show(file,id)}><Icon name="document"/><span>{name}</span><small>{file.path.slice(0,-(name?.length || 0))}</small></button>
       <code data-flag={file.flag} title={uiText(statusLabels[file.flag] || file.flag)}>{file.flag}</code>
       {!id && provider==='git' && <button disabled={busy} aria-label={uiText(file.staged?'取消暂存':'暂存文件')+' '+file.path} title={uiText(file.staged?'取消暂存':'暂存文件')} onClick={()=>void execute(file.staged?'unstage':'stage',file.path)}>{file.staged?'−':'+'}</button>}
-      {!id && provider==='svn' && file.flag==='?' && <button disabled={busy} title={uiText('添加到 SVN')} onClick={()=>void execute('addFiles',file.path)}>+</button>}
+      {!id && provider==='svn' && file.flag==='?' && <button disabled={busy} aria-label={uiText('添加到 SVN')+' '+file.path} title={uiText('添加到 SVN')} onClick={()=>void execute('addFiles',file.path)}>+</button>}
     </div>;
   }
   const staged=rows.filter(row=>row.staged), working=rows.filter(row=>!row.staged);
   const commitCount = provider==='git'?staged.length:selected.length;
   return <>
+    {provider==='git' && <div className="sc-repo-bar">
+      <ToolPopover label={status.branch || uiText(status.branch===''?'分离的 HEAD':'分支')} icon="branch" title={uiText('切换分支')} menuWidth={220}>
+        {(close,open)=>open && <BranchChoices run={run} current={status.branch}
+          select={name=>{close();void execute('switch',name);}} create={()=>{close();setParam('');setOp('branch');}}/>}
+      </ToolPopover>
+      <button type="button" className="plain-icon" aria-label={uiText('刷新状态')} title={uiText('刷新状态')} onClick={()=>{status.refresh();refresh(n=>n+1);}}><Icon name="refresh"/></button>
+      <ToolPopover label="" title={uiText('更多 Git 操作')} tooltip={uiText('更多 Git 操作')} icon="dots" menuWidth={200}>{close=><>
+        {gitOps.filter(([key])=>key!=='branch').map(([key,label,parameter])=><button type="button" key={key} disabled={busy}
+          onClick={()=>{close();setParam(key==='undoRevision'?revision:'');setOp(parameter?key:'');if(!parameter)void execute(key);}}>
+          <Icon name={key==='update'?'download':key==='origin'?'link':key==='undoRevision'?'undo':'upload'}/>{uiText(label)}{parameter && '…'}
+        </button>)}
+      </>}</ToolPopover>
+    </div>}
+    {provider==='git' && hint && <form className="sc-command" onSubmit={e=>{e.preventDefault();if(param.trim())void execute(op,param.trim());}}>
+      <label>{uiText(operation![1])}<input key={op} autoFocus required placeholder={uiText(hint)} value={param} disabled={busy} onChange={e=>setParam(e.target.value)} /></label>
+      <button disabled={busy || !param.trim()}>{uiText('执行')}</button>
+      <button type="button" disabled={busy} onClick={()=>setOp('')}>{uiText('取消')}</button>
+    </form>}
     <div className="row sc-tabs">{(['files','history'] as const).map(t=><button aria-pressed={t===tab} key={t} onClick={()=>{setTab(t);sequence.current++;setPreview(undefined);setError('');}}><Icon name={t==='files'?'branch':'history'}/>{uiText(t==='files'?'更改':'提交历史')}</button>)}</div>
     {tab==='files' ? <>
       <form className="sc-commit" onSubmit={e=>{e.preventDefault();if(commitCount && message.trim())void execute(provider==='git'?'commit':'commitSelected',provider==='git'?message:JSON.stringify({message,files:selected}));}}>
@@ -133,7 +172,7 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
         {working.map(file=>fileRow(file))}
         {!working.length && !statusError && <p>{uiText(loaded?'工作副本没有改动。':'正在读取工作副本…')}</p>}
       </section>
-    </> : <section className="sc-list sc-timeline">{history.map(item=><div key={item.id}>
+    </> : <section className="sc-list sc-timeline">{!error && !history?.length && <p>{uiText(history?'尚无提交。':'正在读取…')}</p>}{history?.map(item=><div key={item.id}>
       <button className="sc-revision" aria-expanded={item.id===revision} onClick={()=>{setRevision(item.id===revision?'':item.id);sequence.current++;setPreview(undefined);}}>
         <span className="sc-subject" title={item.title}>{item.title||item.id}</span>
         <small><span>{item.author} · {item.date}</span><code title={item.id}>{provider==='svn'?'r':''}{item.id.slice(0,9)}</code></small></button>
@@ -145,27 +184,47 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
       ...(local && desktop?.projectDirectories?.locateFile ? [{label:uiText('在资源管理器中打开'),icon:'folder' as const,run:()=>void desktop!.projectDirectories!.locateFile!(project.id,menu.file.path).catch(cause=>setError(describeError(cause)))}] : []),
       ...(tab==='files' && !menu.file.staged && menu.file.flag!=='?' ? [{label:uiText('撤销未提交修改'),icon:'trash' as const,disabled:busy,run:()=>{if(window.confirm(uiText('撤销未提交修改')+' '+menu.file.path+'？'))void execute('discard',menu.file.path);}}] : [])
     ]}/>}
-    <details className="sc-operations"><summary>{uiText('仓库操作')}</summary>
+    {provider==='svn' && <details className="sc-operations"><summary>{uiText('仓库操作')}</summary>
       <div className="sc-action-list">{ops.map(([key,label,parameter])=><button type="button" disabled={busy} key={key}
         aria-pressed={op===key} onClick={()=>{setParam('');setOp(parameter?key:'');if(!parameter)void execute(key);}}>{uiText(label)}{parameter && '…'}</button>)}</div>
       {hint && <form onSubmit={e=>{e.preventDefault();if(param.trim())void execute(op,param);}}>
         <label>{uiText(operation![1])}<input autoFocus required aria-label={uiText(hint)} placeholder={uiText(hint)} value={param} onChange={e=>setParam(e.target.value)}/></label>
         <button disabled={busy || !param.trim()}>{uiText('执行')}</button>
       </form>}
-    </details>
+    </details>}
     {error && <p role="alert" className="error sc-error">{error}</p>}{result && <details className="sc-output"><summary>{uiText('命令输出')}</summary><pre className="project-svn-output">{result}</pre></details>}
   </>;
 }
 export function VersionManagement(props:Props) {
   const {project,editable,configure,create}=props;
   const location=project.location, svnUrl=location?.svnUrl;
-  const {provider,choose}=props.status;
+  const {provider,repository,error,run,refresh}=props.status;
+  const [initializing,setInitializing]=useState(false);
+  const [initError,setInitError]=useState('');
   const localBrowser=location?.host.kind==='local' && !desktop?.projectDirectories;
+  async function initialize() {
+    if (initializing) return;
+    setInitializing(true); setInitError('');
+    try { await run('init'); refresh(); }
+    catch(cause) {setInitError(describeError(cause));}
+    finally {setInitializing(false);}
+  }
+  let content;
+  if (localBrowser) content=<p>{uiText('请在绑定此目录的桌面客户端中管理工作副本。')}</p>;
+  else if (!location) content=<section className="svn-empty"><Icon name="folder"/><p>{uiText('新建目录工程时可以连接版本管理。')}</p>
+    {create && <button onClick={create}>{uiText('新建目录工程')}</button>}</section>;
+  else if (!editable) content=<p>{uiText('当前工程处于只读状态。')}</p>;
+  else if (repository==='none' || repository==='unbound-svn') content=<section className="svn-empty sc-setup">
+    <Icon name="branch"/><p>{uiText(repository==='none'?'此工程尚未启用版本管理。':'此目录是 SVN 工作副本，请连接对应仓库。')}</p>
+    {repository==='none' && <button className="primary" disabled={initializing} onClick={()=>void initialize()}>{uiText('初始化 Git 仓库')}</button>}
+    {configure && <button disabled={initializing} onClick={configure}>{uiText('连接 SVN')}</button>}
+    {initError && <p role="alert" className="error">{initError}</p>}
+  </section>;
+  else if (!repository && !svnUrl) content=error ? <section className="svn-empty"><p role="alert">{error}</p>
+    <button onClick={refresh}>{uiText('重试')}</button></section> : <p>{uiText('正在读取工作副本…')}</p>;
+  else content=<Repository key={project.id+provider} {...props} provider={provider}/>;
   return <div className="svn-page"><header><div><small>{project.name}</small><h2>{uiText('版本管理')}</h2></div>
-    {svnUrl ? configure && <button onClick={configure}><Icon name="settings"/>{uiText('连接设置')}</button> : location &&
-      <select aria-label={uiText('版本管理')} value={provider} onChange={e=>choose(e.target.value as Provider)}><option value="git">Git</option><option value="svn">SVN</option></select>}</header>
-    {localBrowser ? <p>{uiText('请在绑定此目录的桌面客户端中管理工作副本。')}</p> : !location || provider==='svn' && !svnUrl ?
-      <section className="svn-empty"><Icon name="branch"/><p>{uiText(location?'当前工程没有关联 SVN 仓库。':'新建目录工程时可以连接 SVN 仓库。')}</p>{(configure||create) && <button onClick={configure || create}>{uiText(configure?'连接 SVN':'新建目录工程')}</button>}</section>
-      : !editable ? <p>{uiText('当前工程处于只读状态。')}</p> : <Repository key={provider} {...props} provider={provider}/>}
-  </div>;
+    {(svnUrl || repository==='git') && <div className="sc-provider"><span>{svnUrl?'SVN':'Git'}</span>
+      {svnUrl && configure && <button className="plain-icon" aria-label={uiText('连接设置')} title={uiText('连接设置')} onClick={configure}><Icon name="settings"/></button>}</div>}
+  </header>{content}</div>;
 }

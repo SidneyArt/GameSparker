@@ -365,8 +365,30 @@ def working_copy(directory, url):
         raise ValueError('此目录关联的 SVN 仓库已变更。')
 
 
+def git(directory, argv):
+    result = subprocess.run(['git', '--literal-pathspecs', *argv], cwd=directory,
+                            env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'}, stdin=subprocess.DEVNULL,
+                            capture_output=True, text=True, timeout=90)
+    if result.returncode:
+        raise ValueError(result.stderr.strip() or result.stdout.strip() or 'Git 操作失败。')
+    return result.stdout
+
+def ensure_git(directory):
+    if os.path.lexists(os.path.join(directory, '.svn')):
+        raise ValueError('此目录已关联 SVN。')
+    if not os.path.lexists(os.path.join(directory, '.git')):
+        return git(directory, ['init', '-b', 'main', '.'])
+    if os.path.realpath(git(directory, ['rev-parse', '--show-toplevel']).strip()) != directory:
+        raise ValueError('请选择 Git 仓库根目录。')
+    return ''
+
+
 def prepare(directory, payload, resume_checkout=False):
     url = payload.get('svnUrl')
+    if payload.get('initializeGit') is True:
+        if url is not None:
+            raise ValueError('每个工程只能关联一种版本管理。')
+        ensure_git(directory)
     if url is None:
         return {'directory': directory, 'svnUrl': None}
     requested = svn_url(url)
@@ -448,6 +470,8 @@ def prepare_project_root(parent, directory, payload):
             if not os.path.samestat(identity, os.stat(directory, follow_symlinks=False)):
                 raise ValueError('远程工程目录已变更，请重新选择。')
             claim = {'projectId': project_id.lower(), 'svnUrl': requested, 'device': identity.st_dev, 'inode': identity.st_ino}
+            if payload.get('initializeGit') is True:
+                claim['initializeGit'] = True
             if created:
                 os.makedirs(store, mode=0o700, exist_ok=True)
                 receipt = {'claim': claim}
@@ -663,23 +687,18 @@ def execute(request):
                             parent = os.path.dirname(parent)
                     args = ['commit','--force-log','-m',args[1],'--depth','empty','--',*[p+'@' for p in sorted(targets)]]
                 return {'output': svn(*args, cwd=directory)}
-            def git(argv):
-                result = subprocess.run(['git', '--literal-pathspecs', *argv], cwd=directory,
-                                        env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'}, stdin=subprocess.DEVNULL,
-                                        capture_output=True, text=True, timeout=90)
-                if result.returncode:
-                    raise ValueError(result.stderr.strip() or result.stdout.strip() or 'Git 操作失败。')
-                return result.stdout
+            if args[0] == 'fileStatus' and not os.path.lexists(os.path.join(directory, '.git')):
+                state = 'unbound-svn' if os.path.lexists(os.path.join(directory, '.svn')) else 'none'
+                return {'output': json.dumps({'repository': state})}
             if args[0] == 'init':
-                if any(os.path.lexists(os.path.join(directory, d)) for d in ('.svn', '.git')):
-                    raise ValueError('工程目录已经连接版本管理。')
-            elif os.path.realpath(git(['rev-parse', '--show-toplevel']).strip()) != directory:
+                return {'output': ensure_git(directory)}
+            if os.path.realpath(git(directory, ['rev-parse', '--show-toplevel']).strip()) != directory:
                 raise ValueError('请选择 Git 仓库根目录。')
             if args[0] == 'fileStatus':
-                changes = git(['status','--porcelain=v1','-z','--no-renames','--untracked-files=all','--ignored=matching'])
-                tracked = git(['ls-files','--cached','-z'])
-                return {'output': json.dumps({'changes': changes, 'tracked': tracked}, ensure_ascii=False)}
-            return {'output': git(args)}
+                changes = git(directory, ['status','--porcelain=v1','-z','--no-renames','--untracked-files=all','--ignored=matching'])
+                tracked = git(directory, ['ls-files','--cached','-z'])
+                return {'output': json.dumps({'changes': changes, 'tracked': tracked, 'branch': git(directory, ['branch', '--show-current']).strip()}, ensure_ascii=False)}
+            return {'output': git(directory, args)}
         if operation == 'svn':
             return manage_svn(root, directory, payload)
     raise ValueError('远程操作无效。')

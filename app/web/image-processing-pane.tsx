@@ -219,6 +219,7 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
   const [outlineColor, setOutlineColor] = useState('#ffffff');
   const [solidOutlineColor, setSolidOutlineColor] = useState(false);
   const [inwardOffset, setInwardOffset] = useState(0);
+  const [singleCrop, setSingleCrop] = useState(true);
   const [compareMode, setCompareMode] = useState<'split' | 'wipe'>('split');
   const [divider, setDivider] = useState(50);
   const [algorithm, setAlgorithm] = useState(lastAlgorithm);
@@ -360,6 +361,7 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
     left: `${(1 - image.width / compareWidth) * 50}%`, top: `${(1 - image.height / compareHeight) * 50}%`,
     width: `${image.width / compareWidth * 100}%`, height: `${image.height / compareHeight * 100}%`,
   } : undefined;
+  const layout = cropping ? (singleCrop ? 'single' : 'split') : compareMode;
   const originalPreview = image && <img src={image.preview} alt={uiText('原图预览')} draggable={false} style={originalPosition} />;
   const splitView = outline ? `${viewClass} pixel-art-fit-stage` : viewClass;
   const fitOutline = (content: ReactNode) => outline ? <div className="pixel-art-fit-frame" style={compareAspect}>{content}</div> : content;
@@ -373,6 +375,10 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
       <div className="pixel-art-controls" data-tool={tool}>
         {cropping && crop ? <><CropFields width={image.width} height={image.height} crop={crop} disabled={Boolean(saving)} onChange={setCrop} />
           <ImageBackgroundSelect value={background} onChange={onBackground} />
+          <div className="pixel-art-modes" role="group" aria-label={uiText('裁剪视图')}>
+            <button type="button" aria-pressed={singleCrop} onClick={() => setSingleCrop(true)}>{uiText('单图')}</button>
+            <button type="button" aria-pressed={!singleCrop} onClick={() => setSingleCrop(false)}>{uiText('对比')}</button>
+          </div>
         </> : <>
         {outline ? <label className="image-outline-color">{uiText('描边颜色')}
           <input type="color" aria-label={uiText('描边颜色')} value={outlineColor} disabled={Boolean(saving)} onChange={event => setOutlineColor(event.currentTarget.value)} />
@@ -400,15 +406,15 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
         </div>
         </>}
       </div>
-      <div className="pixel-art-comparison" data-mode={compareMode}>
-        {compareMode === 'split' ? <>
+      <div className="pixel-art-comparison" data-mode={layout}>
+        {layout !== 'wipe' ? <>
           <figure>
             <figcaption><strong>{uiText(cropping ? '拖动框选裁剪范围' : '原图')}</strong><small>{image.width} × {image.height}</small></figcaption>
             {cropping && crop ? <div className={viewClass + ' pixel-art-fit-stage'}>
               <CropSource src={image.preview} width={image.width} height={image.height} crop={crop} disabled={Boolean(saving)} onChange={setCrop} />
             </div> : <div className={splitView}>{fitOutline(originalPreview)}</div>}
           </figure>
-          <figure>
+          {layout === 'split' && <figure>
             <figcaption><strong>{uiText(cropping ? '裁剪结果' : '转换结果')}</strong><small>{dimensions}</small></figcaption>
             <div className={cropping ? viewClass + ' pixel-art-fit-stage' : splitView} aria-busy={processing}>
               {cropping && preview
@@ -418,7 +424,7 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
                 : fitOutline(<ResultPreview result={preview} />)}
               {progress}
             </div>
-          </figure>
+          </figure>}
         </> : <figure>
           <figcaption className="pixel-art-wipe-caption">
             <span><strong>{uiText("原图")}</strong><small>{image.width} × {image.height}</small></span>

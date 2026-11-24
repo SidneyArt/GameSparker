@@ -143,7 +143,7 @@ function registerSshWorkspaces({ ipcMain, fromWorkspace, window, localService })
     const { native } = await client.catalog();
     if (!native) throw new Error('请在工作区服务中配置工程所在主机的运行别名。');
     const response = await client.request('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: spec.id, name: spec.name, location: { host: { kind: 'ssh', destination: native },
+      body: JSON.stringify({ id: spec.id, name: spec.name, initializeGit: spec.initializeGit === true, location: { host: { kind: 'ssh', destination: native },
         directory: spec.location.directory, svnUrl: spec.location.svnUrl } }), signal: AbortSignal.timeout(150_000) });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || '远程工程创建失败。');

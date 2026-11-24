@@ -102,8 +102,27 @@ async function workingCopy(directory, url, svn) {
   }
 }
 
-async function prepareLocal(directory, url, svn) {
+async function localGit(directory) {
+  const binary = await vcsBinary('git');
+  return async argv => (await exec(binary, ['--literal-pathspecs', ...argv], { cwd:directory, windowsHide:true,
+    timeout:90000, maxBuffer:4*1024*1024, env:{ ...process.env, GIT_TERMINAL_PROMPT:'0' } })).stdout;
+}
+
+async function ensureGit(directory) {
+  const git = await localGit(directory);
+  const marker = name => lstat(path.join(directory,name)).catch(e => { if (e.code !== 'ENOENT') throw e; });
+  if (await marker('.svn')) throw Error('此目录已关联 SVN。');
+  if (!await marker('.git')) return git(['init','-b','main','.']);
+  if (await realpath((await git(['rev-parse','--show-toplevel'])).trim()) !== directory) throw Error('请选择匹配的工程仓库根目录。');
+  return '';
+}
+
+async function prepareLocal(directory, url, svn, initializeGit) {
   await localDirectory(directory, []);
+  if (initializeGit) {
+    if (url !== null) throw Error('每个工程只能关联一种版本管理。');
+    await ensureGit(directory);
+  }
   if (url === null) return { directory, svnUrl: null };
   const entries = await readdir(directory, { withFileTypes: true });
   if (entries.length && !entries.some(item => item.name === '.svn' && item.isDirectory() && !item.isSymbolicLink())) {
@@ -208,8 +227,8 @@ class ProjectDirectories {
     if (this.preparing.has(key)) throw new Error('正在准备此工程目录，请稍后再试。');
     this.preparing.add(key);
     try {
-      const prepared = host.kind === 'local' ? await prepareLocal(directory, url, this.localSvn)
-        : await this.ssh(host.destination, 'prepare', { directory, svnUrl: url });
+      const prepared = host.kind === 'local' ? await prepareLocal(directory, url, this.localSvn, input.initializeGit === true)
+        : await this.ssh(host.destination, 'prepare', { directory, svnUrl: url, ...(input.initializeGit === true && { initializeGit: true }) });
       const location = { host, directory: checkDirectory(prepared?.directory), svnUrl: repositoryUrl(prepared?.svnUrl) };
       if (host.kind === 'ssh' && !location.directory.startsWith('/')) throw new Error('远程工程目录无效。');
       if ((location.svnUrl === null) !== (url === null)) throw new Error('无法验证工程的 SVN 设置。');
@@ -305,16 +324,19 @@ class ProjectDirectories {
         }
         return { output: await this.localSvn(args, cwd) };
       }
-      const binary = await vcsBinary('git');
-      const git = async argv => (await exec(binary, ['--literal-pathspecs', ...argv], { cwd, windowsHide:true, timeout:90000,
-        maxBuffer: 4*1024*1024, env:{ ...process.env, GIT_TERMINAL_PROMPT:'0' } })).stdout;
       const marker = await lstat(path.join(cwd,'.git')).catch(e => { if (e.code !== 'ENOENT') throw e; });
-      if (action === 'init' ? marker || await lstat(path.join(cwd,'.svn')).catch(() => null)
-          : !marker || await realpath((await git(['rev-parse','--show-toplevel'])).trim()) !== cwd) throw Error('请选择匹配的工程仓库根目录。');
+      if (action === 'fileStatus' && !marker) {
+        const svn = await lstat(path.join(cwd, '.svn')).catch(e => { if (e.code !== 'ENOENT') throw e; });
+        return { output: JSON.stringify({ repository: svn ? 'unbound-svn' : 'none' }) };
+      }
+      if (action === 'init') return { output: await ensureGit(cwd) };
+      const git = await localGit(cwd);
+      if (!marker || await realpath((await git(['rev-parse','--show-toplevel'])).trim()) !== cwd) throw Error('请选择匹配的工程仓库根目录。');
       if (action === 'fileStatus') {
         const changes = await git(['status','--porcelain=v1','-z','--no-renames','--untracked-files=all','--ignored=matching']);
         const tracked = await git(['ls-files','--cached','-z']);
-        return {output:JSON.stringify({changes,tracked})};
+        const branch = (await git(['branch','--show-current'])).trim();
+        return {output:JSON.stringify({changes,tracked,branch})};
       }
       return { output: await git(args) };
     });
