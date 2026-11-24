@@ -560,7 +560,7 @@ def execute(request):
     if operation == 'browse':
         return browse(payload)
     directory = canonical_directory(payload.get('directory'), require_unchanged=operation != 'prepare')
-    with open_root(directory, exclusive=operation in ('prepare', 'write', 'save', 'svn', 'mkdir', 'move', 'changeEntry', 'catalog', 'createFiles')) as root:
+    with open_root(directory, exclusive=operation in ('prepare', 'write', 'save', 'svn', 'vcs', 'mkdir', 'move', 'changeEntry', 'catalog', 'createFiles')) as root:
         if operation == 'probe':
             return {'hostname': os.uname().nodename}
         if operation == 'catalog':
@@ -630,6 +630,24 @@ def execute(request):
             return read_asset(root, payload, extensions, verify_only=True)
         if operation == 'write':
             return write_asset(root, payload, extensions)
+        if operation == 'vcs':
+            args = payload['args']
+            if payload['provider'] == 'svn':
+                working_copy(directory, svn_url(payload['svnUrl']))
+                return {'output': svn(*args, cwd=directory)}
+            def git(argv):
+                result = subprocess.run(['git', '--literal-pathspecs', *argv], cwd=directory,
+                                        env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'}, stdin=subprocess.DEVNULL,
+                                        capture_output=True, text=True, timeout=90)
+                if result.returncode:
+                    raise ValueError(result.stderr.strip() or result.stdout.strip() or 'Git 操作失败。')
+                return result.stdout
+            if args[0] == 'init':
+                if any(os.path.lexists(os.path.join(directory, d)) for d in ('.svn', '.git')):
+                    raise ValueError('工程目录已经连接版本管理。')
+            elif os.path.realpath(git(['rev-parse', '--show-toplevel']).strip()) != directory:
+                raise ValueError('请选择 Git 仓库根目录。')
+            return {'output': git(args)}
         if operation == 'svn':
             return manage_svn(root, directory, payload)
     raise ValueError('远程操作无效。')

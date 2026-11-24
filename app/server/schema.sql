@@ -215,6 +215,8 @@ CREATE TABLE IF NOT EXISTS agent_run_attachments (
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS image_task jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_plugin text CHECK (requested_plugin IN ('blender'));
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_skill text CHECK (requested_skill ~ '^[a-f0-9]{64}$');
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS started_at timestamptz;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS completed_at timestamptz;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS queued_by_user boolean NOT NULL DEFAULT false;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS steering jsonb NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS codex_goal_action text CHECK (codex_goal_action IN ('set','resume'));

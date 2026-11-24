@@ -222,6 +222,8 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     createLocalFolder: (projectId, relative) => projectDirectory('createLocalFolder', projectId, relative),
     changeLocalEntry: (projectId, change) => projectDirectory('changeLocalEntry', projectId, change),
     localSample: projectId => projectDirectory('localSample', projectId),
+    vcs: (id, provider, action, value) => ['status','files','history','branches'].includes(action)
+      ? projectDirectory('vcs', id, provider, action, value) : chooseProjectDirectory('vcs', id, provider, action, value),
     svn: (projectId, action, argument) => action === 'status' ? projectDirectory('svn', projectId, action)
       : chooseProjectDirectory('svn', projectId, action, argument),
   },

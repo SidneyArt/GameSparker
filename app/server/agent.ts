@@ -60,7 +60,7 @@ const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state 
   r.plan_mode AS "planMode",r.requested_skill AS "skillId",r.references_snapshot AS references,r.markdown_quote AS "markdownQuote",
   r.conversation_quotes AS "conversationQuotes",r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,r.builtin_model AS "builtinModel",r.builtin_level AS "builtinLevel",
   r.permission_mode AS "permissionMode",r.answer,r.tools,r.work,r.candidate,r.html_game AS "htmlGame",r.blender_model AS "blenderModel",
-  r.error,r.metrics,r.created_at AS "createdAt",r.updated_at AS "updatedAt",${outputFields}`;
+  r.error,r.metrics,r.started_at AS "startedAt",r.completed_at AS "completedAt",r.created_at AS "createdAt",r.updated_at AS "updatedAt",${outputFields}`;
 
 function checkRunnerPermission(runner: Runner, mode: AgentPermissionMode) {
   if (!runnerPermissionModes(runner).includes(mode)) throw new AppError(400, '当前 Agent 不支持所选权限。');
@@ -583,7 +583,7 @@ export class AgentWorker {
   }
 
   async start() {
-    await this.db.query("UPDATE agent_runs SET state='failed',error='服务重启中断了任务。请重新发送。',updated_at=now() WHERE state='running'");
+    await this.db.query("UPDATE agent_runs SET state='failed',error='服务重启中断了任务。请重新发送。',completed_at=now(),updated_at=now() WHERE state='running'");
     if (this.config.trial) {
       const interrupted = await this.db.query<{ id: string }>("SELECT id FROM agent_runs WHERE stage_bytes>0 AND state<>'queued'");
       for (const { id } of interrupted.rows) await this.measureStage(id);
@@ -609,7 +609,7 @@ export class AgentWorker {
   async cancel(id: string) {
     let running = this.active.get(id);
     if (!running) {
-      const queued = await this.db.query("UPDATE agent_runs SET state='cancelled',updated_at=now(),stage_bytes=0 WHERE id=$1 AND state='queued'", [id]);
+      const queued = await this.db.query("UPDATE agent_runs SET state='cancelled',completed_at=now(),updated_at=now(),stage_bytes=0 WHERE id=$1 AND state='queued'", [id]);
       if (queued.rowCount) {
         this.browsers.close(id);
         this.desktopAgents.close(id);
@@ -869,7 +869,7 @@ export class AgentWorker {
         AND NOT EXISTS (SELECT 1 FROM agent_runs p WHERE p.conversation_id=r.conversation_id
           AND (p.state='running' OR p.state='queued' AND (p.created_at,p.id)<(r.created_at,r.id)))
       ORDER BY r.created_at,r.id FOR UPDATE OF r SKIP LOCKED LIMIT 1
-    ) UPDATE agent_runs r SET state='running',queued_by_user=false,updated_at=now() FROM next,
+    ) UPDATE agent_runs r SET state='running',started_at=now(),queued_by_user=false,updated_at=now() FROM next,
       conversations c LEFT JOIN trial_workspaces t ON t.project_id=c.project_id
       WHERE r.id=next.id AND c.id=r.conversation_id
       RETURNING ${runFields},r.desktop_agent AS "desktopAgent",c.project_id AS "projectId",c.login,t.expires_at AS "expiresAt",r.stage_bytes::float8 AS "stageBytes",
@@ -1348,7 +1348,7 @@ export class AgentWorker {
               status = 'failed'; candidate = null; error = '试用存储不足，无法保存本轮会话。';
             }
           }
-          const finished = await db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,metrics=$7,checkpoint=$8,work=$9,updated_at=now()
+          const finished = await db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,metrics=$7,checkpoint=$8,work=$9,updated_at=now(),completed_at=now()
             WHERE id=$1 AND state='running'`,
           [item.id, status, output.answer, JSON.stringify(output.tools), candidate, error, metrics, status === 'succeeded' ? checkpoint : null, JSON.stringify(output.work)]);
           if (finished.rowCount && running.stage?.outputs.length) await appendOutputs(db, item.id, running.stage.outputs);

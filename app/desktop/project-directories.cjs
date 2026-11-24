@@ -48,15 +48,15 @@ function sameLocation(expected, actual) {
     && expected.directory === actual.directory && expected.svnUrl === actual.svnUrl;
 }
 
-async function svnBinary() {
+async function vcsBinary(tool = 'svn') {
   const windows = process.platform === 'win32';
   const directories = (process.env.PATH ?? '').split(path.delimiter).map(dir => dir.replace(/^"(.*)"$/, '$1'));
-  if (windows && process.env.ProgramFiles) directories.push(path.join(process.env.ProgramFiles, 'TortoiseSVN', 'bin'));
+  if (windows && process.env.ProgramFiles) directories.push(...(tool === 'git' ? [['Git','cmd']] : [['TortoiseSVN','bin'],['SlikSvn','bin']]).map(parts=>path.join(process.env.ProgramFiles,...parts)));
   for (const directory of directories.filter(dir => path.isAbsolute(dir))) {
-    const binary = path.join(directory, windows ? 'svn.exe' : 'svn');
+    const binary = path.join(directory, windows ? tool + '.exe' : tool);
     if ((await stat(binary).catch(() => null))?.isFile()) return binary;
   }
-  throw new Error('本机未安装 SVN 命令行客户端，或其未添加到 PATH。');
+  throw new Error('未找到 ' + tool + ' 命令行客户端，请检查安装位置与 PATH。');
 }
 
 function svnDecoder() {
@@ -72,7 +72,7 @@ function svnDecoder() {
 }
 
 async function localSvn(args, directory) {
-  const [binary, decoder] = await Promise.all([svnBinary(), svnDecoder()]);
+  const [binary, decoder] = await Promise.all([vcsBinary(), svnDecoder()]);
   const [command, ...options] = args;
   try {
     const { stdout } = await exec(binary, [command, '--non-interactive', '--no-auth-cache', ...options], {
@@ -245,6 +245,27 @@ class ProjectDirectories {
     } catch {
       throw new Error('本机工程目录无法打开，请检查目录位置和访问权限。');
     }
+  }
+
+  vcs(projectId, provider, action, value) {
+    checkProjectId(projectId);
+    const args = require('./vcs-command.cjs').versionCommand(provider, action, value);
+    return this.folders.withManagedLink(projectId, async link => {
+      if (!sameLocation(link, await this.loadLocation(projectId)) || Boolean(link.svnUrl) !== (provider === 'svn')) throw Error('工程版本管理设置不匹配。');
+      if (link.host.kind === 'ssh') return this.ssh(link.host.destination, 'vcs', { directory: link.directory, provider, args, svnUrl: link.svnUrl });
+      const cwd = await localDirectory(link.directory, []);
+      if (provider === 'svn') {
+        await workingCopy(cwd, link.svnUrl, this.localSvn);
+        return { output: await this.localSvn(args, cwd) };
+      }
+      const binary = await vcsBinary('git');
+      const git = async argv => (await exec(binary, ['--literal-pathspecs', ...argv], { cwd, windowsHide:true, timeout:90000,
+        maxBuffer: 4*1024*1024, env:{ ...process.env, GIT_TERMINAL_PROMPT:'0' } })).stdout;
+      const marker = await lstat(path.join(cwd,'.git')).catch(e => { if (e.code !== 'ENOENT') throw e; });
+      if (action === 'init' ? marker || await lstat(path.join(cwd,'.svn')).catch(() => null)
+          : !marker || await realpath((await git(['rev-parse','--show-toplevel'])).trim()) !== cwd) throw Error('请选择匹配的工程仓库根目录。');
+      return { output: await git(args) };
+    });
   }
 
   svn(projectId, action, argument) {

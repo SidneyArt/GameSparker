@@ -43,7 +43,7 @@ import { checkModel, classify } from './model.ts';
 import { projectLocation, projectSettingsUpdate } from './project-location.ts';
 import { deleteProject, issueProjectDeleteChallenge } from './project-deletion.ts';
 import { validProjectNamePart } from '../shared/project-paths.ts';
-import { hostDirectoryOperation, probeHostDirectory, readHostVersion } from './host-directory.ts';
+import { versionCommand, hostDirectoryOperation, probeHostDirectory, readHostVersion } from './host-directory.ts';
 import type { SemanticModel } from './semantic-search.ts';
 import { remoteEmbeddings } from './host-model-runtime.ts';
 import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
@@ -278,6 +278,15 @@ app.post('/api/host-directories/browse', async request => {
   if (config.trial || request.login !== config.owner) throw new AppError(403, '只有主机管理员可以浏览目录。');
   const input = z.object({ host: z.object({ kind: z.literal('ssh'), destination: text(512) }), directory: text(2048).optional() }).parse(request.body);
   return hostDirectoryOperation({ ...input, directory: input.directory || '~', svnUrl: null }, 'browse');
+});
+
+app.post('/api/projects/:projectId/directory/vcs', async request => {
+  const { location } = await project(request, 'owner');
+  const { provider, action, value } = z.object({ provider:z.enum(['git','svn']), action:text(30), value:z.string().max(8192).optional() }).parse(request.body);
+  if (config.trial || location?.host.kind !== 'ssh' || Boolean(location.svnUrl) !== (provider === 'svn')) throw new AppError(400,'工程版本管理设置不匹配。');
+  let args: string[];
+  try { args = versionCommand(provider, action, value); } catch (cause) { throw new AppError(400, (cause as Error).message); }
+  return hostDirectoryOperation(location, 'vcs', { provider, args, svnUrl: location.svnUrl });
 });
 
 app.post('/api/projects/:projectId/directory/svn', async request => {
