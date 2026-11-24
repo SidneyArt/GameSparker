@@ -106,7 +106,8 @@ async function sshOperation(destination, operation, payload = {}, native = false
     : selectedCommit ? maxSvnCommitBytes + 8_192 : 8_192;
   if ((selectedCommit ? Buffer.byteLength(input) : input.length) > limit) throw new Error('远程操作数据过多。');
   const svnStatus = svnCommand === 'status' && data.args.includes('--xml');
-  const outputLimit = ['read', 'revision'].includes(operation) ? maxEncoded + 1024 : (svnStatus ? 48 : 16) * 1024 * 1024;
+  const gitStatus = operation === 'vcs' && data.provider === 'git' && data.args?.[0] === 'fileStatus';
+  const outputLimit = ['read', 'revision'].includes(operation) ? maxEncoded + 1024 : (gitStatus ? 96 : svnStatus ? 48 : 16) * 1024 * 1024;
   const timeout = selectedCommit ? 15 * 60_000 : operation === 'prepare' || operation === 'svn' ? 135_000 : 45_000;
   const result = await runWorker(target, input, native, outputLimit, timeout);
   if (operation === 'read' || operation === 'revision') {

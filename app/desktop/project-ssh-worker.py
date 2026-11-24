@@ -1,6 +1,7 @@
 import base64
 import errno
 import fcntl
+import gzip
 import hashlib
 import json
 import os
@@ -18,6 +19,7 @@ from urllib.parse import urlsplit
 
 
 MAX_BYTES = 24 * 1024**2
+MAX_GIT_STATUS_BYTES = 32 * 1024**2
 MAX_REQUEST = 128 * 1024**2
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -395,13 +397,34 @@ def working_copy(directory, url):
         raise ValueError('此目录关联的 SVN 仓库已变更。')
 
 
-def git(directory, argv):
+def git(directory, argv, *, raw=False):
     result = subprocess.run(['git', '--literal-pathspecs', *argv], cwd=directory,
                             env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'}, stdin=subprocess.DEVNULL,
-                            capture_output=True, text=True, timeout=90)
+                            capture_output=True, text=not raw, timeout=90)
     if result.returncode:
-        raise ValueError(result.stderr.strip() or result.stdout.strip() or 'Git 操作失败。')
+        detail = result.stderr.strip() or result.stdout.strip()
+        if raw:
+            detail = detail.decode('utf-8', errors='replace')
+        raise ValueError(detail or 'Git 操作失败。')
+    if raw and len(result.stdout) > MAX_GIT_STATUS_BYTES:
+        raise ValueError('版本状态过大。')
     return result.stdout
+
+
+def git_file_status(directory, known_tracking):
+    changes = git(directory, ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--no-renames',
+                             '--untracked-files=all', '--ignored=matching'], raw=True)
+    tracked = git(directory, ['ls-files', '--cached', '-z'], raw=True)
+    status = {'changes': changes.decode('utf-8'),
+              'branch': git(directory, ['branch', '--show-current']).strip()}
+    if not known_tracking:
+        status['tracked'] = tracked.decode('utf-8')
+    else:
+        digest = hashlib.sha256(tracked).hexdigest()
+        status['trackedHash'] = digest
+        if digest != known_tracking:
+            status['trackedGzip'] = base64.b64encode(gzip.compress(tracked, compresslevel=1, mtime=0)).decode('ascii')
+    return status
 
 def ensure_git(directory):
     if os.path.lexists(os.path.join(directory, '.svn')):
@@ -817,9 +840,8 @@ def execute(request):
             if os.path.realpath(git(directory, ['rev-parse', '--show-toplevel']).strip()) != directory:
                 raise ValueError('请选择 Git 仓库根目录。')
             if args[0] == 'fileStatus':
-                changes = git(directory, ['--no-optional-locks','status','--porcelain=v1','-z','--no-renames','--untracked-files=all','--ignored=matching'])
-                tracked = git(directory, ['ls-files','--cached','-z'])
-                return {'output': json.dumps({'changes': changes, 'tracked': tracked, 'branch': git(directory, ['branch', '--show-current']).strip()}, ensure_ascii=False)}
+                known_tracking = args[1] if len(args) > 1 else None
+                return {'output': json.dumps(git_file_status(directory, known_tracking), ensure_ascii=False)}
             return {'output': git(directory, args)}
         if operation == 'svn':
             return manage_svn(root, directory, payload)

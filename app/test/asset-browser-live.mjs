@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { gzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
@@ -94,7 +95,7 @@ try {
     assert.deepEqual(errors, []);
     if (layout === 'grid') {
       const verdict = await page.evaluate(async () => {
-        const { readRepositoryStatus } = await import('/web/repository-status.ts');
+        const { readGitStatus, readRepositoryStatus } = await import('/web/repository-status.ts');
         const source = `<status><target path=".">
           <entry path="Assets/Edit &amp; Review.md"><wc-status item="modified" props="none"/></entry>
           <entry path="Assets/Properties.md"><wc-status item="normal" props="modified"/></entry>
@@ -114,14 +115,43 @@ try {
           const filename = components.pop();
           return { folder: components.join('/'), latest: { filename } };
         });
-        const status = readRepositoryStatus('svn', source, assets, true);
-        const legacy = readRepositoryStatus('svn', source, assets);
-        const git = readRepositoryStatus('git', JSON.stringify({ changes: '?? A.md\0', tracked: 'B.md\0', branch: 'main' }), []);
+        const status = readRepositoryStatus({ provider: 'svn', output: source, changesOnly: true }, assets);
+        const legacy = readRepositoryStatus({ provider: 'svn', output: source, changesOnly: false }, assets);
+        const gitPaths = ['\uFEFFB.md', 'A.md', 'Cache/Tracked.md', 'Cache/Ignore.md', 'Submodule/External.md'];
+        const gitAssets = gitPaths.map(path => {
+          const components = path.split('/');
+          const filename = components.pop();
+          return { folder: components.join('/'), latest: { filename } };
+        });
+        const compress = async text => {
+          const compressed = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+          const bytes = new Uint8Array(await new Response(compressed).arrayBuffer());
+          return btoa(String.fromCharCode(...bytes));
+        };
+        const trackedHash = 'a'.repeat(64);
+        const trackedGzip = await compress('\uFEFFB.md\0Cache/Tracked.md\0Submodule\0');
+        const changes = '?? A.md\0!! Cache/\0';
+        const firstGit = await readGitStatus(JSON.stringify({ changes, trackedHash, trackedGzip, branch: 'main' }));
+        const unchangedGit = await readGitStatus(JSON.stringify({ changes, trackedHash, branch: 'main' }), firstGit);
+        const nextGit = await readGitStatus(JSON.stringify({ changes: ' M A.md\0!! Cache/\0',
+          trackedHash: 'b'.repeat(64), trackedGzip: await compress('A.md\0Cache/Tracked.md\0Submodule\0'), branch: 'feature/art' }), unchangedGit);
+        const missingSnapshot = await readGitStatus(JSON.stringify({ changes, trackedHash, branch: 'main' }), nextGit)
+          .then(() => false, () => true);
+        const legacyGit = await readGitStatus(JSON.stringify({ changes, tracked: '\uFEFFB.md\0Cache/Tracked.md\0Submodule\0', branch: 'main' }));
+        const flags = snapshot => {
+          const { marks } = readRepositoryStatus(snapshot, gitAssets);
+          return gitPaths.map(path => marks.get(path) ?? null);
+        };
         return {
           flags: paths.map(path => status.marks.get(path) ?? null),
           changed: status.rows.map(row => [row.path, row.flag]),
           legacyClean: legacy.marks.has('Assets/Clean.md'),
-          git: [...git.marks.entries()],
+          git: flags(firstGit),
+          nextGit: flags(nextGit),
+          nextBranch: nextGit.branch,
+          sameSnapshot: firstGit === unchangedGit,
+          missingSnapshot,
+          legacyGit: flags(legacyGit),
         };
       });
       assert.deepEqual(verdict.flags, ['=', 'M', 'M', 'C', '?', 'I', null, null, '=']);
@@ -130,12 +160,54 @@ try {
         ['New Folder/Sub/New.md','?'], ['Removed Folder','!'],
       ]);
       assert.equal(verdict.legacyClean, false);
-      assert.deepEqual(verdict.git, [['B.md','='], ['A.md','?']]);
+      assert.deepEqual(verdict.git, ['=', '?', '=', 'I', null]);
+      assert.deepEqual(verdict.legacyGit, verdict.git);
+      assert.deepEqual(verdict.nextGit, [null, 'M', '=', 'I', null]);
+      assert.equal(verdict.nextBranch, 'feature/art');
+      assert.equal(verdict.sameSnapshot, true);
+      assert.equal(verdict.missingSnapshot, true);
       console.log('SVN sparse replies keep clean, ignored, external, missing and untracked states distinct.');
     }
     console.log(layout + ': bounded rendering, full-range selection, focus, drag, narrow layout, and filtering passed.');
     await page.close();
   }
+
+  const gitPage = await browser.newPage({ viewport: { width: 1260, height: 830 } });
+  const gitRequests = [];
+  const mainHash = 'c'.repeat(64);
+  const otherHash = 'd'.repeat(64);
+  const mainPaths = gzipSync('asset-1.md\0').toString('base64');
+  const otherPaths = gzipSync('asset-2.html\0').toString('base64');
+  let edited = false;
+  await gitPage.route('**/api/projects/*/directory/vcs', async route => {
+    const project = new URL(route.request().url()).pathname.split('/')[3];
+    const { provider, action, value } = route.request().postDataJSON();
+    gitRequests.push({ project, provider, action, value });
+    const main = project === 'fixture-main';
+    const reply = {
+      branch: main ? 'main' : 'other',
+      changes: main ? (edited ? ' M asset-1.md\0' : '?? asset-2.html\0') : '',
+      trackedHash: main ? mainHash : otherHash,
+    };
+    if (value !== reply.trackedHash) reply.trackedGzip = main ? mainPaths : otherPaths;
+    await route.fulfill({ json: { output: JSON.stringify(reply) } });
+  });
+  await gitPage.goto(vite.resolvedUrls.local[0] + 'test/asset-browser.fixture.html?repository=git');
+  await gitPage.bringToFront();
+  const badge = (asset, status) => gitPage.locator('[data-asset="' + asset + '"] .file-status-icon[data-status="' + status + '"]');
+  await badge('asset-1', '=').waitFor();
+  await badge('asset-2', '?').waitFor();
+  assert.deepEqual(gitRequests[0], { project: 'fixture-main', provider: 'git', action: 'fileStatus', value: 'snapshot' });
+  edited = true;
+  await gitPage.evaluate(() => window.repositoryFixture.refresh());
+  await badge('asset-1', 'M').waitFor();
+  assert.ok(gitRequests.some(request => request.project === 'fixture-main' && request.value === mainHash));
+  await gitPage.evaluate(() => window.repositoryFixture.switchProject('fixture-other'));
+  await badge('asset-2', '=').waitFor();
+  assert.equal(await gitPage.locator('[data-asset="asset-1"] .file-status-icon').count(), 0);
+  assert.equal(gitRequests.find(request => request.project === 'fixture-other')?.value, 'snapshot');
+  console.log('Git status fetches a new tracking list for each project and refreshes badges from incremental replies.');
+  await gitPage.close();
 } finally {
   await browser?.close();
   await vite.close();

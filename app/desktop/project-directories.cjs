@@ -1,18 +1,21 @@
 const { execFile } = require('node:child_process');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { lstat, mkdtemp, opendir, readdir, realpath, rm, rmdir, stat, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { promisify } = require('node:util');
+const { gzip } = require('node:zlib');
 const { normalizeSshDestination, sshOperation } = require('./project-ssh.cjs');
 const { invalidPathPart, localDirectory, within } = require('./version-folders.cjs');
 const iconv = require('iconv-lite');
 const { planSvnCommit, readSvnStatus } = require('./svn-commit.cjs');
+const { maxGitStatusBytes, versionCommand } = require('./vcs-command.cjs');
 
 const expiration = 15 * 60_000;
 const identifier = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const svnActions = new Set(['status', 'update', 'commit', 'add']);
 const exec = promisify(execFile);
+const compress = promisify(gzip);
 let windowsCodepage;
 
 function checkProjectId(value) {
@@ -115,8 +118,26 @@ async function workingCopy(directory, url, svn) {
 
 async function localGit(directory) {
   const binary = await vcsBinary('git');
-  return async argv => (await exec(binary, ['--literal-pathspecs', ...argv], { cwd:directory, windowsHide:true,
-    timeout:90000, maxBuffer:4*1024*1024, env:{ ...process.env, GIT_TERMINAL_PROMPT:'0' } })).stdout;
+  return async (argv, options = {}) => (await exec(binary, ['--literal-pathspecs', ...argv], { cwd:directory, windowsHide:true,
+    timeout:90000, maxBuffer:4*1024*1024, ...options, env:{ ...process.env, GIT_TERMINAL_PROMPT:'0' } })).stdout;
+}
+
+async function gitFileStatus(git, knownTracking) {
+  const raw = { encoding: 'buffer', maxBuffer: maxGitStatusBytes };
+  const [changes, tracked, branch] = await Promise.all([
+    git(['--no-optional-locks','status','--porcelain=v1','-z','--no-renames','--untracked-files=all','--ignored=matching'], raw),
+    git(['ls-files','--cached','-z'], raw),
+    git(['branch','--show-current']),
+  ]).catch(error => {
+    if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw Error('版本状态过大。');
+    throw error;
+  });
+  const status = { changes: changes.toString('utf8'), branch: branch.trim() };
+  if (!knownTracking) return { ...status, tracked: tracked.toString('utf8') };
+  const trackedHash = createHash('sha256').update(tracked).digest('hex');
+  if (trackedHash === knownTracking) return { ...status, trackedHash };
+  const trackedGzip = (await compress(tracked, { level: 1 })).toString('base64');
+  return { ...status, trackedHash, trackedGzip };
 }
 
 async function ensureGit(directory) {
@@ -368,7 +389,7 @@ class ProjectDirectories {
 
   vcs(projectId, provider, action, value) {
     checkProjectId(projectId);
-    const args = require('./vcs-command.cjs').versionCommand(provider, action, value);
+    const args = versionCommand(provider, action, value);
     return this.folders.withManagedLink(projectId, async link => {
       if (!sameLocation(link, await this.loadLocation(projectId)) || Boolean(link.svnUrl) !== (provider === 'svn')) throw Error('工程版本管理设置不匹配。');
       if (link.host.kind === 'ssh') return this.ssh(link.host.destination, 'vcs', { directory: link.directory, provider, args, svnUrl: link.svnUrl });
@@ -400,14 +421,7 @@ class ProjectDirectories {
       if (action === 'init') return { output: await ensureGit(cwd) };
       const git = await localGit(cwd);
       if (!marker || await realpath((await git(['rev-parse','--show-toplevel'])).trim()) !== cwd) throw Error('请选择匹配的工程仓库根目录。');
-      if (action === 'fileStatus') {
-        const [changes, tracked, branch] = await Promise.all([
-          git(['--no-optional-locks','status','--porcelain=v1','-z','--no-renames','--untracked-files=all','--ignored=matching']),
-          git(['ls-files','--cached','-z']),
-          git(['branch','--show-current']),
-        ]);
-        return { output: JSON.stringify({ changes, tracked, branch: branch.trim() }) };
-      }
+      if (action === 'fileStatus') return { output: JSON.stringify(await gitFileStatus(git, args[1])) };
       return { output: await git(args) };
     }, { readOnly: action === 'fileStatus' || action === 'fileStatusChanges' });
   }

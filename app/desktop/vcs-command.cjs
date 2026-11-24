@@ -1,4 +1,5 @@
 const maxSvnCommitBytes = 4 * 1024 * 1024;
+const maxGitStatusBytes = 32 * 1024 * 1024;
 const maxVcsArgument = 8192;
 
 // Construct command arguments on the trusted host for both local and SSH execution.
@@ -63,7 +64,7 @@ function versionCommand(provider, action, value = '') {
     case 'revisionFiles':
       if (/^[a-f0-9]{40,64}$/.test(value)) return ['diff-tree','--root','--first-parent','-m','--no-commit-id','--name-status','--no-renames','-r','-z',value];
       break;
-    case 'fileStatus': return ['fileStatus'];
+    case 'fileStatus': return ['fileStatus', ...(value === 'snapshot' || /^[a-f0-9]{64}$/.test(value) ? [value] : [])];
     case 'files': return ['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all'];
     case 'status': return ['status', '--short', '--branch', '--untracked-files=all'];
     case 'origin': {
@@ -96,4 +97,4 @@ function versionCommand(provider, action, value = '') {
   }
   throw Error('请检查版本管理操作和输入。');
 }
-module.exports = { maxSvnCommitBytes, versionCommand };
+module.exports = { maxGitStatusBytes, maxSvnCommitBytes, versionCommand };

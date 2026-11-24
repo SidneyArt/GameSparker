@@ -13,6 +13,9 @@
   import '../web/styles.css';
   import '../web/workspace.css';
   import { AssetBrowser, blankFilters } from '../web/asset-browser.tsx';
+  import { useRepositoryStatus } from '../web/repository-status.ts';
+
+  const exerciseGit = new URLSearchParams(location.search).get('repository') === 'git';
 
   const size = 5000;
   const folders = Array.from({ length: 11 }, (_, index) => 'Folder ' + (index + 1));
@@ -39,13 +42,17 @@
     const [locate, setLocate] = useState();
     const [notice, setNotice] = useState('');
     const scrollRef = useRef(null);
+    const [projectId, switchProject] = useState('fixture-main');
+    const fixtureProject = useMemo(() => ({ id: projectId, location: { host: { kind: 'ssh', destination: 'fixture' } } }), [projectId]);
+    const repository = useRepositoryStatus(fixtureProject, all, exerciseGit);
     const visible = useMemo(() => term ? all.filter(asset => asset.name.includes(term)) : all, [term]);
     useLayoutEffect(() => {
       window.assetFixture = { count: size, highlight: id => setLocate({ id }), size: setThumb, layout: setLayout,
         visibleCount: visible.length, selected: [...selection.keys()] };
+      if (exerciseGit) window.repositoryFixture = { refresh: repository.refresh, switchProject };
     });
     return React.createElement('main', { className: 'workspace' }, React.createElement(AssetBrowser, {
-      assets: visible, folders: term ? [] : folders, folder: '', scope: 'all', searchControls: React.createElement('input', {
+      assets: visible, fileMarks: repository.marks, folders: term ? [] : folders, folder: '', scope: 'all', searchControls: React.createElement('input', {
         'aria-label': 'Fixture search', value: term, onChange: event => { scrollRef.current.scrollTop = 0; setTerm(event.target.value); },
       }), query: term, clearSearch: () => setTerm(''), tags: [], directoryVisible: true, failures: 0,
       includeSubfolders: false, onOpenDirectory: noop, notices: notice && React.createElement('output', { 'data-fixture-notice': '' }, notice), location: locate, layout, thumb, onLayout: setLayout, onThumb: setThumb, scrollRef,
