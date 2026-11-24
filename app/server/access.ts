@@ -24,8 +24,14 @@ export function protect(app: FastifyInstance, db: Executor, config: Config) {
   app.decorateRequest('login', '');
   app.decorateRequest('trialSession', null);
   app.addHook('onRequest', async request => {
-    const expected = config.origin.host;
-    if (request.host !== expected) throw new AppError(403, '请从 GameSparker 的配置地址打开工作区。');
+    if (config.desktopWorkspaceToken) {
+      const token = request.headers['x-gamesparker-workspace-token'];
+      if (typeof token !== 'string' || !sameSecret(token, config.desktopWorkspaceToken)) {
+        throw new AppError(403, '请从 GameSparker 客户端打开本机工作区。');
+      }
+    } else if (request.host !== config.origin.host) {
+      throw new AppError(403, '请从 GameSparker 的配置地址打开工作区。');
+    }
     if (request.headers.origin && request.headers.origin !== config.origin.origin) {
       throw new AppError(403, '此请求的页面来源与工作区不一致。');
     }

@@ -1,11 +1,33 @@
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import pg from 'pg';
 import type { PoolClient } from 'pg';
 
 export type Executor = Pick<PoolClient, 'query'>;
 
 export async function openDatabase(connectionString: string) {
-  const pool = new pg.Pool({ connectionString, max: 12, statement_timeout: 15_000 });
+  return initialize(new pg.Pool({ connectionString, max: 12, statement_timeout: 15_000 }));
+}
+
+export async function openDesktopDatabase(dataDir: string) {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const { createPgConfig } = await import('@electric-sql/pglite/node-postgres');
+  const database = await PGlite.create(join(dataDir, 'database'));
+  // PGlite has one database session. Give each replacement pg client a fresh adapter.
+  class DesktopClient extends pg.Client {
+    constructor() { super(createPgConfig(database)); }
+  }
+  try {
+    await database.exec('SET statement_timeout = 15000');
+    const pool = await initialize(new pg.Pool({ Client: DesktopClient, max: 1, idleTimeoutMillis: 0 }));
+    return { pool, async close() { try { await pool.end(); } finally { await database.close(); } } };
+  } catch (error) {
+    await database.close();
+    throw error;
+  }
+}
+
+async function initialize(pool: pg.Pool) {
   try {
     await pool.query(await readFile(new URL('./schema.sql', import.meta.url), 'utf8'));
     return pool;

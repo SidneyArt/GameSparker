@@ -26,7 +26,7 @@ import { codexLoginRequired, describeBuiltinModels, remoteAgentCapabilities, rem
 import type { RemoteRunProfile } from './agent-host.ts';
 import { asepriteImage, asepriteInfo } from './aseprite.ts';
 import { AppError, readConfig } from './config.ts';
-import { openDatabase, transaction } from './database.ts';
+import { openDatabase, openDesktopDatabase, transaction } from './database.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { FileObjects, maxImageBytes } from './files.ts';
@@ -55,11 +55,15 @@ import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, max
 import { whiteboardMime } from '../shared/whiteboard.ts';
 
 const defaults = readConfig(process.env);
+if (defaults.desktopWorkspaceToken && !process.send) throw new Error('Start the local workspace from the desktop client.');
 const agentSettings = new AgentSettings(defaults);
 const config = { ...defaults, get codexChat() { return agentSettings.providerEnabled('codex'); }, get vision() { return agentSettings.vision(); },
   get imageLocalUrl() { return agentSettings.image().url || undefined; }, get codexImage() { return agentSettings.image().codex; } };
 await mkdir(config.dataDir, { recursive: true, mode: 0o700 });
-const db = await openDatabase(config.databaseUrl);
+const database = config.databaseUrl === undefined
+  ? await openDesktopDatabase(config.dataDir)
+  : { pool: await openDatabase(config.databaseUrl), close: undefined };
+const db = database.pool;
 const files = new FileObjects(join(config.dataDir, 'objects'), Boolean(config.trial),
   config.trial ? undefined : (digest, versionId) => readHostVersion(db,digest,versionId));
 await agentSettings.load();
@@ -1061,7 +1065,16 @@ app.addHook('preClose', async () => { agents.desktopAgents.stop(); });
 app.addHook('onClose', async () => {
   await Promise.all([agents.stop(), stopTags?.(), stopTrial?.()]);
   releaseTrialWorker?.();
-  await db.end();
+  if (database.close) await database.close();
+  else await db.end();
 });
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void app.close(); });
-await app.listen({ host: config.host, port: config.port });
+const close = () => { void app.close(); };
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, close);
+const address = await app.listen({ host: config.host, port: config.port });
+if (config.desktopWorkspaceToken) {
+  if (!process.connected) close();
+  else {
+    process.once('disconnect', close);
+    process.send?.(address);
+  }
+}

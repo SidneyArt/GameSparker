@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import type { Gallery, Project } from '../shared/contracts.ts';
+
+type RequestHandler = (request: Request) => Promise<Response>;
+const { localWorkspaceUrl, startLocalWorkspace } = createRequire(import.meta.url)('../desktop/workspace-service.cjs') as {
+  localWorkspaceUrl: URL;
+  startLocalWorkspace(app: { isPackaged: false; getPath: () => string }): Promise<{
+    connect(session: { protocol: { handle(scheme: string, handler: RequestHandler): void } }): void;
+    stop(): Promise<void>;
+    exited: Promise<number | null>;
+  }>;
+};
+
+async function withWorkspace(profile: string, run: (request: (path: string, init?: RequestInit) => Promise<Response>) => Promise<void>) {
+  const service = await startLocalWorkspace({ isPackaged: false, getPath: () => profile });
+  try {
+    let respond: RequestHandler | undefined;
+    service.connect({ protocol: { handle(scheme, handler) {
+      assert.equal(scheme, 'https');
+      respond = handler;
+    } } });
+    assert.ok(respond);
+    const request = respond;
+    await run((path, init) => request(new Request(new URL(path, localWorkspaceUrl), { signal: AbortSignal.timeout(10_000), ...init })));
+  } finally {
+    await service.stop();
+    assert.equal(await service.exited, 0);
+  }
+}
+
+test('the desktop starts a private workspace and retains its projects and sample assets after restart', { timeout: 45_000 }, async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'gamesparker-workspace-test-'));
+  try {
+    let projectId = '';
+    await withWorkspace(profile, async request => {
+      const health = await request('/api/health');
+      assert.equal(health.status, 200);
+      const created = await request('/api/projects', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Origin: localWorkspaceUrl.origin },
+        body: JSON.stringify({ tutorial: true }),
+      });
+      const record = await created.text();
+      assert.equal(created.status, 201, record);
+      const project: Project = JSON.parse(record);
+      projectId = project.id;
+    });
+    await withWorkspace(profile, async request => {
+      const bootstrap = await request('/api/bootstrap');
+      assert.equal(bootstrap.status, 200);
+      const { projects }: { projects: Project[] } = await bootstrap.json();
+      assert.deepEqual(projects.map(project => project.id), [projectId]);
+      const response = await request(`/api/projects/${projectId}/gallery`);
+      assert.equal(response.status, 200);
+      const gallery: Gallery = await response.json();
+      assert.ok(gallery.assets.some(asset => asset.latest.filename === 'waystone.png'));
+    });
+  } finally {
+    await rm(profile, { recursive: true, force: true });
+  }
+});
