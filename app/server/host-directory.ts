@@ -4,7 +4,8 @@ import { AppError } from './config.ts';
 import type { Executor } from './database.ts';
 import type { FileObject } from './files.ts';
 
-export const { versionCommand } = createRequire(import.meta.url)('../desktop/vcs-command.cjs') as {
+export const { maxSvnCommitBytes, versionCommand } = createRequire(import.meta.url)('../desktop/vcs-command.cjs') as {
+  maxSvnCommitBytes: number;
   versionCommand(provider: string, action: string, value?: string): string[];
 };
 const { sshOperation } = createRequire(import.meta.url)('../desktop/project-ssh.cjs') as {

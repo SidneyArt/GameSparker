@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
+import xml.etree.ElementTree as ET
 from contextlib import contextmanager, suppress
 from urllib.parse import urlsplit
 
@@ -361,22 +362,27 @@ def svn(*args, cwd):
     if binary is None:
         raise ValueError('远程主机未安装 SVN 命令行客户端。')
     as_xml = '--xml' in args
+    selected_commit = args[0] == 'commit' and '--targets' in args
     limit = 65536
     if as_xml:
         limit = (32 if args[0] == 'status' else 4) * 1024**2
     with tempfile.TemporaryFile() as output:
         result = subprocess.run([binary, args[0], '--non-interactive', '--no-auth-cache', *args[1:]],
                                 cwd=cwd, stdin=subprocess.DEVNULL, stdout=output,
-                                stderr=subprocess.STDOUT, timeout=90, check=False)
+                                stderr=subprocess.STDOUT, timeout=600 if selected_commit else 90, check=False)
         output.seek(0)
         raw = output.read(limit + 1)
         if as_xml and len(raw) > limit:
             raise ValueError('版本状态过大。')
+        if selected_commit and len(raw) > limit:
+            output.seek(-2048, os.SEEK_END)
+            raw = raw[:limit] + b'\n...\n' + output.read()
         detail = raw.decode('utf-8', errors='replace')
         detail = detail.rstrip('\r\n') if args[0] == 'status' else detail.strip()
     if result.returncode:
-        raise ValueError('SVN 操作失败。' + ('\n' + detail[:2000] if detail else ''))
-    return detail if as_xml or len(detail) < 65537 else detail[:65536] + '\n…'
+        excerpt = detail[-2000:] if selected_commit else detail[:2000]
+        raise ValueError('SVN 操作失败。' + ('\n' + excerpt if excerpt else ''))
+    return detail if as_xml or selected_commit or len(detail) < 65537 else detail[:65536] + '\n…'
 
 
 def working_copy(directory, url):
@@ -524,6 +530,112 @@ def prepare_project_root(parent, directory, payload):
         raise
 
 
+def svn_add_parts(root, file, checked=None):
+    *parents, name = relative_parts(file, allow_hidden=True)
+    if any(part.lower() in ('.svn', '.git') for part in (*parents, name)):
+        raise ValueError('请输入工程内的相对路径。')
+    with open_directory(root, parents) as parent:
+        mode = os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode
+        if not stat.S_ISREG(mode) and not stat.S_ISDIR(mode):
+            raise ValueError('请选择工程目录中的普通文件或文件夹。')
+    parts = (*parents, name)
+    directories = parts if stat.S_ISDIR(mode) else parents
+    checked = set() if checked is None else checked
+    for depth in range(1, len(directories) + 1):
+        folder = parts[:depth]
+        if folder in checked:
+            continue
+        with open_directory(root, folder) as child:
+            try:
+                os.stat('.svn', dir_fd=child, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                raise ValueError('所选路径位于另一份 SVN 工作副本中。')
+        checked.add(folder)
+    return parts
+
+
+def check_svn_commit_status(status, file):
+    if status and (status['item'] not in ('normal', 'modified', 'added', 'deleted', 'missing', 'replaced', 'unversioned')
+                   or status.get('props') == 'conflicted' or status.get('tree-conflicted') == 'true'
+                   or status.get('file-external') == 'true'):
+        raise ValueError('无法提交所选路径，请检查忽略规则、外部工作副本或冲突。\n' + file)
+
+
+def commit_svn_selection(root, directory, message, files):
+    report = svn('status', '--xml', '--no-ignore', '--ignore-externals', '--', '.', cwd=directory)
+    try:
+        document = ET.fromstring(report)
+    except ET.ParseError as error:
+        raise ValueError('无法解析 SVN 返回的数据。') from error
+    if document.find('target') is None:
+        raise ValueError('无法解析 SVN 返回的数据。')
+    changes = {entry.attrib['path']: status.attrib for entry in document.iter('entry')
+               if (status := entry.find('wc-status')) is not None}
+    selected = dict.fromkeys(files)
+    targets, additions, deletions = {}, [], []
+    for file in selected:
+        status = changes.get(file, {})
+        check_svn_commit_status(status, file)
+        parents, omitted = [], []
+        unversioned = status.get('item') == 'unversioned'
+        parent_deleted = False
+        parent = os.path.dirname(file)
+        while parent:
+            ancestor = changes.get(parent)
+            if ancestor:
+                check_svn_commit_status(ancestor, parent)
+                item = ancestor['item']
+                if item in ('deleted', 'missing') and parent in selected:
+                    parent_deleted = True
+                if (item == 'added' and ancestor.get('copied') == 'true' or item == 'replaced') and parent not in selected:
+                    raise ValueError('请同时选择复制、移动或替换的上级目录。\n' + parent)
+                if item == 'unversioned':
+                    unversioned = True
+                    parents.extend(omitted)
+                    parents.append(parent)
+                    omitted.clear()
+                if item == 'added':
+                    parents.append(parent)
+            else:
+                omitted.append(parent)
+            parent = os.path.dirname(parent)
+        if parent_deleted or (not unversioned and (not status or status['item'] == 'normal' and status.get('props') != 'modified')):
+            continue
+        if unversioned:
+            additions.append(file)
+        if status.get('item') == 'missing':
+            deletions.append(file)
+        targets[file] = None
+        targets.update(dict.fromkeys(parents))
+    if not targets:
+        raise ValueError('所选文件没有可提交的改动，请刷新后重选。')
+
+    checked = set()
+    for file in additions:
+        svn_add_parts(root, file, checked)
+    with tempfile.TemporaryDirectory(prefix='gamesparker-svn-') as temporary:
+        target_file = os.path.join(temporary, 'targets')
+        message_file = os.path.join(temporary, 'message')
+
+        def set_targets(paths):
+            with open(target_file, 'wb') as contents:
+                contents.write(os.fsencode(''.join('./' + file + '@\n' for file in paths)))
+
+        if additions:
+            set_targets(additions)
+            svn('add', '--quiet', '--force', '--depth', 'empty', '--parents', '--targets', target_file, cwd=directory)
+        if deletions:
+            set_targets(deletions)
+            svn('delete', '--quiet', '--keep-local', '--targets', target_file, cwd=directory)
+        set_targets(targets)
+        with open(message_file, 'w', encoding='utf-8', newline='\n') as contents:
+            contents.write(message)
+        return svn('commit', '--depth', 'empty', '--encoding', 'UTF-8', '-F', message_file, '--targets', target_file,
+                   cwd=directory)
+
+
 def manage_svn(root, directory, payload):
     url = svn_url(payload.get('svnUrl'))
     action = payload.get('action')
@@ -538,15 +650,9 @@ def manage_svn(root, directory, payload):
             raise ValueError('请输入 SVN 提交说明。')
         output = svn('commit', '-m', message, '--', '.', cwd=directory)
     elif action == 'add':
-        *parents, name = relative_parts(payload.get('message'), allow_hidden=True)
-        if any(part.lower() in ('.svn', '.git') for part in (*parents, name)):
-            raise ValueError('请输入工程内的相对路径。')
-        with open_directory(root, parents) as parent:
-            kind = os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode
-            if not stat.S_ISREG(kind) and not stat.S_ISDIR(kind):
-                raise ValueError('请选择工程目录中的普通文件或文件夹。')
+        parts = svn_add_parts(root, payload.get('message'))
         output = svn('add', '--force', '--depth', 'empty', '--parents', '--',
-                     os.path.join(directory, *parents, name) + '@', cwd=directory)
+                     os.path.join(directory, *parts) + '@', cwd=directory)
     else:
         raise ValueError('SVN 操作无效。')
     return {'output': output}
@@ -701,19 +807,7 @@ def execute(request):
             if payload['provider'] == 'svn':
                 working_copy(directory, svn_url(payload['svnUrl']))
                 if args[0] == 'commitSelected':
-                    targets = set(args[2:])
-                    for file in args[2:]:
-                        status = svn('status','--depth','empty','--',file+'@',cwd=directory)
-                        if status.startswith('?') or not status.strip() or 'W155010' in status:
-                            manage_svn(root,directory,{**payload,'action':'add','message':file})
-                        if status.startswith('!'):
-                            svn('delete','--',file+'@',cwd=directory)
-                        parent = os.path.dirname(file)
-                        while parent:
-                            if svn('status','--depth','empty','--',parent+'@',cwd=directory).startswith('A'):
-                                targets.add(parent)
-                            parent = os.path.dirname(parent)
-                    args = ['commit','--force-log','-m',args[1],'--depth','empty','--',*[p+'@' for p in sorted(targets)]]
+                    return {'output': commit_svn_selection(root, directory, args[1], args[2:])}
                 return {'output': svn(*args, cwd=directory)}
             if args[0] == 'fileStatus' and not os.path.lexists(os.path.join(directory, '.git')):
                 state = 'unbound-svn' if os.path.lexists(os.path.join(directory, '.svn')) else 'none'

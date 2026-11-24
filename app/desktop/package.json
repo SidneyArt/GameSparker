@@ -1,7 +1,7 @@
 {
   "name": "gamesparker-windows",
   "productName": "GameSparker",
-  "version": "0.1.73",
+  "version": "0.1.74",
   "private": true,
   "main": "main.cjs",
   "scripts": {
@@ -15,7 +15,9 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",
+    "iconv-lite": "0.7.3",
     "node-pty": "1.1.0",
-    "qrcode": "1.5.4"
+    "qrcode": "1.5.4",
+    "saxes": "6.0.0"
   }
 }

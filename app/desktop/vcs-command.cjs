@@ -1,6 +1,11 @@
+const maxSvnCommitBytes = 4 * 1024 * 1024;
+const maxVcsArgument = 8192;
+
 // Construct command arguments on the trusted host for both local and SSH execution.
 function versionCommand(provider, action, value = '') {
-  if (typeof value !== 'string' || value.length > 8192 || value.includes('\0')) throw Error('操作参数无效。');
+  const selectedCommit = provider === 'svn' && action === 'commitSelected';
+  if (typeof value !== 'string' || value.includes('\0') || (!selectedCommit && value.length > maxVcsArgument)) throw Error('操作参数无效。');
+  if (selectedCommit && Buffer.byteLength(value) > maxSvnCommitBytes) throw Error('本次提交的文件清单过长，请分批选择。');
   const name = () => {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(value) || value.includes('..') || value.includes('//')) throw Error('请输入有效的分支名。');
     return value;
@@ -36,8 +41,8 @@ function versionCommand(provider, action, value = '') {
     if (action === 'update') return ['update','--ignore-externals','--','.'];
     if (action === 'discard') return ['revert', '--depth', 'empty', '--', ...paths().map(p=>p+'@')];
     if (action === 'commitSelected') {
-      const {message,files} = JSON.parse(value);
-      if (typeof message !== 'string' || !message.trim() || !Array.isArray(files) || !files.length ||
+      const {message,files} = JSON.parse(value) ?? {};
+      if (typeof message !== 'string' || !message.trim() || message.length > maxVcsArgument || message.includes('\0') || !Array.isArray(files) || !files.length ||
           files.some(p=>typeof p !== 'string' || !p || /[\\:\x00-\x1f]/.test(p) || p.split('/').some(c=>!c || ['.','..','.git','.svn'].includes(c.toLowerCase())))) throw Error('请选择工程内的文件并填写提交说明。');
       return ['commitSelected',message,...new Set(files)];
     }
@@ -91,4 +96,4 @@ function versionCommand(provider, action, value = '') {
   }
   throw Error('请检查版本管理操作和输入。');
 }
-module.exports = { versionCommand };
+module.exports = { maxSvnCommitBytes, versionCommand };

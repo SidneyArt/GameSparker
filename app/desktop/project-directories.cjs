@@ -1,16 +1,19 @@
 const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const { lstat, opendir, readdir, realpath, stat } = require('node:fs/promises');
+const { lstat, mkdtemp, opendir, readdir, realpath, rm, rmdir, stat, writeFile } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { promisify } = require('node:util');
 const { normalizeSshDestination, sshOperation } = require('./project-ssh.cjs');
 const { invalidPathPart, localDirectory, within } = require('./version-folders.cjs');
+const iconv = require('iconv-lite');
+const { planSvnCommit, readSvnStatus } = require('./svn-commit.cjs');
 
 const expiration = 15 * 60_000;
 const identifier = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const svnActions = new Set(['status', 'update', 'commit', 'add']);
 const exec = promisify(execFile);
-let windowsDecoder;
+let windowsCodepage;
 
 function checkProjectId(value) {
   if (typeof value !== 'string' || !identifier.test(value)) throw new Error('工程标识无效。');
@@ -59,30 +62,37 @@ async function vcsBinary(tool = 'svn') {
   throw new Error('未找到 ' + tool + ' 命令行客户端，请检查安装位置与 PATH。');
 }
 
-function svnDecoder() {
-  if (process.platform !== 'win32' || !process.env.SystemRoot) return new TextDecoder();
-  windowsDecoder ??= exec(path.join(process.env.SystemRoot, 'System32', 'reg.exe'), [
+function svnCodepage() {
+  if (process.platform !== 'win32' || !process.env.SystemRoot) return undefined;
+  windowsCodepage ??= exec(path.join(process.env.SystemRoot, 'System32', 'reg.exe'), [
     'query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage', '/v', 'ACP',
-  ], { windowsHide: true, timeout: 3000 }).then(({ stdout }) => {
-    const codepage = /\bACP\s+REG_SZ\s+(\d+)\b/.exec(stdout)?.[1];
-    const names = { 65001: 'utf-8', 932: 'shift_jis', 936: 'gb18030', 949: 'euc-kr', 950: 'big5' };
-    return new TextDecoder(names[codepage] ?? 'windows-' + codepage);
-  }).catch(() => new TextDecoder());
-  return windowsDecoder;
+  ], { windowsHide: true, timeout: 3000 })
+    .then(({ stdout }) => /\bACP\s+REG_SZ\s+(\d+)\b/.exec(stdout)?.[1]).catch(() => undefined);
+  return windowsCodepage;
+}
+
+async function svnDecoder() {
+  const codepage = await svnCodepage();
+  if (!codepage) return new TextDecoder();
+  const names = { 65001: 'utf-8', 932: 'shift_jis', 936: 'gb18030', 949: 'euc-kr', 950: 'big5' };
+  try { return new TextDecoder(names[codepage] ?? 'windows-' + codepage); }
+  catch { return new TextDecoder(); }
 }
 
 async function localSvn(args, directory) {
   const [binary, decoder] = await Promise.all([vcsBinary(), svnDecoder()]);
   const [command, ...options] = args;
+  const selectedCommit = command === 'commit' && options.includes('-F');
   try {
     const { stdout } = await exec(binary, [command, '--non-interactive', '--no-auth-cache', ...options], {
-      cwd: directory, encoding: 'buffer', windowsHide: true, timeout: 120_000,
-      maxBuffer: (command === 'status' && options.includes('--xml') ? 32 : 2) * 1024 * 1024,
+      cwd: directory, encoding: 'buffer', windowsHide: true, timeout: selectedCommit ? 600_000 : 120_000,
+      maxBuffer: (selectedCommit || command === 'status' && options.includes('--xml') ? 32 : 2) * 1024 * 1024,
     });
     const decoded = args.includes('--xml') ? stdout.toString('utf8') : decoder.decode(stdout);
     const output = command === 'status' ? decoded.replace(/[\r\n]+$/, '') : decoded.trim();
     if (args.includes('--xml')) return output;
-    return output.length <= 65_536 ? output : output.slice(0, 65_536) + '\n…';
+    if (output.length <= 65_536) return output;
+    return output.slice(0, 65_536) + '\n…' + (selectedCommit ? '\n' + output.slice(-2048) : '');
   } catch (error) {
     if (error.killed) throw new Error('SVN 操作超时，请查看工作副本状态后重试。');
     const detail = decoder.decode(error.stderr?.length ? error.stderr : error.stdout).trim().slice(0, 2000);
@@ -148,18 +158,88 @@ function addParts(value) {
   return parts;
 }
 
+async function checkNestedSvnDirectory(directory) {
+  const marker = await lstat(path.join(directory, '.svn')).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  if (marker) throw Error('所选路径位于另一份 SVN 工作副本中。');
+}
+
+async function checkedLocalSvnPath(directory, file, parents) {
+  const parts = addParts(file);
+  let parent = directory;
+  for (const folder of parts.slice(0, -1)) {
+    const next = path.join(parent, folder);
+    if (!parents.has(next)) {
+      await localDirectory(parent, [folder]);
+      await checkNestedSvnDirectory(next);
+      parents.add(next);
+    }
+    parent = next;
+  }
+  const target = path.join(parent, parts.at(-1));
+  const info = await lstat(target);
+  if (info.isSymbolicLink() || (!info.isFile() && !info.isDirectory()) || !within(directory, await realpath(target))) {
+    throw new Error('请选择工程目录中的普通文件或文件夹。');
+  }
+  if (info.isDirectory()) await checkNestedSvnDirectory(target);
+  return target;
+}
+
+async function commitLocalSvnSelection(directory, message, files, svn) {
+  const status = await svn(['status', '--xml', '--no-ignore', '--ignore-externals', '--', '.'], directory);
+  const { additions, deletions, targets } = planSvnCommit(status, files);
+  const codepage = await svnCodepage();
+  const native = process.platform !== 'win32' || codepage === '65001' ? 'utf8' : 'cp' + codepage;
+  const encoding = iconv.encodingExists(native) ? native : 'ascii';
+  const argument = file => './' + file + '@';
+  // SVN parses --targets in the native codepage. Some clients also support wide command-line arguments.
+  const direct = new Set(targets.filter(file => iconv.decode(iconv.encode(file, encoding), encoding) !== file));
+  if (direct.size) {
+    try {
+      const probe = await svn(['status', '--xml', '--depth', 'empty', '--', ...Array.from(direct, argument)], directory);
+      const { paths } = readSvnStatus(probe);
+      if ([...direct].some(file => !paths.has(file))) throw Error();
+    } catch {
+      throw Error('当前 SVN 客户端无法读取部分所选文件名，请检查 SVN 客户端的文件名编码。');
+    }
+  }
+  const parents = new Set();
+  for (const file of additions) await checkedLocalSvnPath(directory, file, parents);
+
+  const temporary = await mkdtemp(path.join(tmpdir(), 'gamesparker-svn-'));
+  const targetFile = path.join(temporary, 'targets');
+  const messageFile = path.join(temporary, 'message');
+  try {
+    async function executeBatch(command, files) {
+      const encoded = files.filter(file => !direct.has(file)).map(argument);
+      const literal = files.filter(file => direct.has(file)).map(argument);
+      const args = [...command];
+      if (encoded.length) {
+        await writeFile(targetFile, iconv.encode(encoded.join('\n') + '\n', encoding), { mode: 0o600 });
+        args.push('--targets', targetFile);
+      }
+      if (literal.length) args.push('--', ...literal);
+      return svn(args, directory);
+    }
+    if (additions.length) await executeBatch(['add', '--quiet', '--force', '--depth', 'empty', '--parents'], additions);
+    if (deletions.length) await executeBatch(['delete', '--quiet', '--keep-local'], deletions);
+    await writeFile(messageFile, message, { encoding: 'utf8', mode: 0o600 });
+    const output = await executeBatch(['commit', '--depth', 'empty', '--encoding', 'UTF-8', '-F', messageFile], targets);
+    return { output };
+  } finally {
+    await Promise.allSettled([rm(targetFile, { force: true }), rm(messageFile, { force: true })]);
+    await rmdir(temporary).catch(() => {});
+  }
+}
+
 async function manageLocalSvn(link, action, argument, svn) {
   const directory = await localDirectory(link.directory, []);
   await workingCopy(directory, link.svnUrl, svn);
   let args;
   if (action === 'add') {
-    const parts = addParts(argument);
-    const parent = await localDirectory(directory, parts.slice(0, -1));
-    const target = path.join(parent, parts.at(-1));
-    const info = await lstat(target);
-    if (info.isSymbolicLink() || (!info.isFile() && !info.isDirectory()) || !within(directory, await realpath(target))) {
-      throw new Error('请选择工程目录中的普通文件或文件夹。');
-    }
+    const target = await checkedLocalSvnPath(directory, argument, new Set());
     args = ['add', '--force', '--depth', 'empty', '--parents', '--', target + '@'];
   } else if (action === 'commit') {
     args = ['commit', '-m', argument, '--', '.'];
@@ -309,20 +389,7 @@ class ProjectDirectories {
       }
       if (provider === 'svn') {
         await workingCopy(cwd, link.svnUrl, this.localSvn);
-        if (args[0] === 'commitSelected') {
-          const targets = new Set(args.slice(2));
-          for (const file of args.slice(2)) {
-            const status = await this.localSvn(['status','--depth','empty','--', file+'@'], cwd);
-            if (status.startsWith('?') || !status.trim()) await manageLocalSvn(link,'add',file,this.localSvn);
-            if (status.startsWith('!')) await this.localSvn(['delete','--', file+'@'], cwd);
-            let parent = path.posix.dirname(file);
-            while (parent !== '.') {
-              if ((await this.localSvn(['status','--depth','empty','--',parent+'@'],cwd)).startsWith('A')) targets.add(parent);
-              parent = path.posix.dirname(parent);
-            }
-          }
-          return {output: await this.localSvn(['commit','--force-log','-m',args[1],'--depth','empty','--',...Array.from(targets,p=>p+'@')],cwd)};
-        }
+        if (args[0] === 'commitSelected') return commitLocalSvnSelection(cwd, args[1], args.slice(2), this.localSvn);
         return { output: await this.localSvn(args, cwd) };
       }
       const marker = await lstat(path.join(cwd,'.git')).catch(e => { if (e.code !== 'ENOENT') throw e; });
