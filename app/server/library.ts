@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type pg from 'pg';
 import type { Asset, BlenderFileFormat, BlenderOverwriteTarget, BlenderSavedFiles, Comment, Gallery, Project, ProjectLocation, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
@@ -250,67 +251,96 @@ async function recordObject(db: Executor, image: ImageObject, stored = true) {
   [image.sha256, image.bytes, image.mime, image.width, image.height, image.alpha, stored]);
 }
 
-const indexingHosts = new Map<string, Promise<void>>();
+type HostIndexRow = { id: string; latest_id: string; ordinal: number; sha256: string; relative: string; host_path: string | null; host_missing: boolean };
+type HostIndex = { rows: HostIndexRow[]; folders: string[] };
 
-export async function refreshHostCatalog(pool: pg.Pool, projectId: string) {
-  const existing = indexingHosts.get(projectId);
-  if (existing) return existing;
-  const location = await projectHostDirectory(pool, projectId);
-  if (!location) return;
+const indexingHosts = new Map<string, Promise<void>>();
+const readHostCatalog = (location: ProjectLocation) => hostDirectoryOperation<HostCatalog>(location, 'catalog');
+
+export function refreshHostCatalog(pool: pg.Pool, projectId: string, readCatalog = readHostCatalog) {
   const pending = indexingHosts.get(projectId);
   if (pending) return pending;
-  const task = transaction(pool, async db => {
-    await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
-    const catalog = await hostDirectoryOperation<HostCatalog>(location, 'catalog');
-    type Row = { id: string; latest_id: string; ordinal: number; sha256: string; relative: string; host_path: string | null; host_missing: boolean };
-    const { rows } = await db.query<Row>(`SELECT a.id,a.latest_id,v.ordinal,v.sha256,a.host_path,a.host_missing,
-      COALESCE(a.host_path,concat_ws('/',nullif(a.folder,''),v.filename)) AS relative
-      FROM assets a JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.deleted_at IS NULL
-      ORDER BY (a.host_path IS NULL),a.created_at,a.id`, [projectId]);
-    const byPath = new Map<string, Row>();
-    for (const row of rows) if (!byPath.has(row.relative)) byPath.set(row.relative, row);
-    const seen = new Set<string>();
-    const changed = [];
-    const linked = [];
-    for (const item of catalog.files) {
-      const parts = item.relative.split('/');
-      const filename = parts.pop()!;
-      const folder = parts.join('/');
-      const format = formatForFilename(filename);
-      if (!format || !folderPath.safeParse(folder).success) continue;
-      const row = byPath.get(item.relative);
-      const id = row?.id ?? randomUUID();
-      seen.add(id);
-      if (row?.sha256 !== item.sha256) {
-        changed.push({ ...item, id, name: basename(filename, extname(filename)), folder, filename, mime: format[1],
-          version: randomUUID(), ordinal: (row?.ordinal ?? 0) + 1, base: row?.latest_id ?? null });
-      } else if (!row.host_path || row.host_missing) {
-        linked.push({ id, relative: item.relative });
-      }
-    }
-    if (changed.length) {
-      const input = JSON.stringify(changed);
-      await db.query(`INSERT INTO file_objects(sha256,bytes,mime,width,height,alpha,stored)
-        SELECT DISTINCT ON(sha256) sha256,bytes,mime,width,height,alpha,false FROM jsonb_to_recordset($1) AS x(
-        sha256 text,bytes bigint,mime text,width integer,height integer,alpha boolean) ON CONFLICT DO NOTHING`, [input]);
-      await db.query(`INSERT INTO assets(id,project_id,name,folder,host_path)
-        SELECT id,$2,name,folder,relative FROM jsonb_to_recordset($1) AS x(id uuid,name text,folder text,relative text,base uuid)
-        WHERE base IS NULL`, [input, projectId]);
-      await db.query(`INSERT INTO asset_versions(id,asset_id,ordinal,base_id,sha256,filename,mime,author,provenance)
-        SELECT version,id,ordinal,base,sha256,filename,mime,'主机',jsonb_build_object('hostFile',relative)
-        FROM jsonb_to_recordset($1) AS x(version uuid,id uuid,ordinal integer,base uuid,sha256 text,filename text,mime text,relative text)`, [input]);
-      await db.query(`UPDATE assets a SET latest_id=x.version,host_path=x.relative,host_missing=false,updated_at=now()
-        FROM jsonb_to_recordset($1) AS x(id uuid,version uuid,relative text) WHERE a.id=x.id`, [input]);
-    }
-    if (linked.length) await db.query(`UPDATE assets a SET host_path=x.relative,host_missing=false
-      FROM jsonb_to_recordset($1) AS x(id uuid,relative text) WHERE a.id=x.id`, [JSON.stringify(linked)]);
-    const missing = rows.filter(row => !row.host_missing && !seen.has(row.id)).map(row => row.id);
-    if (missing.length) await db.query('UPDATE assets SET host_missing=true WHERE id=ANY($1::uuid[])', [missing]);
-    await db.query('DELETE FROM folders WHERE project_id=$1 AND NOT(path=ANY($2::text[]))', [projectId, catalog.folders]);
-    await db.query('INSERT INTO folders(project_id,path) SELECT $1,unnest($2::text[]) ON CONFLICT DO NOTHING', [projectId, catalog.folders]);
-  }).finally(() => indexingHosts.delete(projectId));
+  const task = synchronizeHostCatalog(pool, projectId, readCatalog).finally(() => indexingHosts.delete(projectId));
   indexingHosts.set(projectId, task);
   return task;
+}
+
+async function readHostIndex(db: Executor, projectId: string): Promise<HostIndex> {
+  const [assets, folders] = await Promise.all([
+    db.query<HostIndexRow>(`SELECT a.id,a.latest_id,v.ordinal,v.sha256,a.host_path,a.host_missing,
+      COALESCE(a.host_path,concat_ws('/',nullif(a.folder,''),v.filename)) AS relative
+      FROM assets a JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.deleted_at IS NULL
+      ORDER BY (a.host_path IS NULL),a.created_at,a.id`, [projectId]),
+    db.query<{ path: string }>('SELECT path FROM folders WHERE project_id=$1 ORDER BY path', [projectId]),
+  ]);
+  return { rows: assets.rows, folders: folders.rows.map(folder => folder.path) };
+}
+
+async function synchronizeHostCatalog(pool: pg.Pool, projectId: string, readCatalog: typeof readHostCatalog) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const location = await projectHostDirectory(pool, projectId);
+    if (!location) return;
+    const previous = await readHostIndex(pool, projectId);
+    const catalog = await readCatalog(location);
+    const applied = await transaction(pool, async db => {
+      const selected = await db.query('SELECT id FROM projects WHERE id=$1 AND location=$2::jsonb FOR UPDATE', [projectId, JSON.stringify(location)]);
+      if (!selected.rowCount) return false;
+      const current = await readHostIndex(db, projectId);
+      // If a save completed during the scan, retry from the new index.
+      if (!isDeepStrictEqual(previous, current)) return false;
+      await applyHostCatalog(db, projectId, current, catalog);
+      return true;
+    });
+    if (applied) return;
+  }
+}
+
+async function applyHostCatalog(db: Executor, projectId: string, { rows, folders }: HostIndex, catalog: HostCatalog) {
+  const byPath = new Map<string, HostIndexRow>();
+  for (const row of rows) if (!byPath.has(row.relative)) byPath.set(row.relative, row);
+  const seen = new Set<string>();
+  const changed = [];
+  const linked = [];
+  for (const item of catalog.files) {
+    const parts = item.relative.split('/');
+    const filename = parts.pop()!;
+    const folder = parts.join('/');
+    const format = formatForFilename(filename);
+    if (!format || !folderPath.safeParse(folder).success) continue;
+    const row = byPath.get(item.relative);
+    const id = row?.id ?? randomUUID();
+    seen.add(id);
+    if (row?.sha256 !== item.sha256) {
+      changed.push({ ...item, id, name: basename(filename, extname(filename)), folder, filename, mime: format[1],
+        version: randomUUID(), ordinal: (row?.ordinal ?? 0) + 1, base: row?.latest_id ?? null });
+    } else if (!row.host_path || row.host_missing) {
+      linked.push({ id, relative: item.relative });
+    }
+  }
+  if (changed.length) {
+    const input = JSON.stringify(changed);
+    await db.query(`INSERT INTO file_objects(sha256,bytes,mime,width,height,alpha,stored)
+      SELECT DISTINCT ON(sha256) sha256,bytes,mime,width,height,alpha,false FROM jsonb_to_recordset($1) AS x(
+      sha256 text,bytes bigint,mime text,width integer,height integer,alpha boolean) ON CONFLICT DO NOTHING`, [input]);
+    await db.query(`INSERT INTO assets(id,project_id,name,folder,host_path)
+      SELECT id,$2,name,folder,relative FROM jsonb_to_recordset($1) AS x(id uuid,name text,folder text,relative text,base uuid)
+      WHERE base IS NULL`, [input, projectId]);
+    await db.query(`INSERT INTO asset_versions(id,asset_id,ordinal,base_id,sha256,filename,mime,author,provenance)
+      SELECT version,id,ordinal,base,sha256,filename,mime,'主机',jsonb_build_object('hostFile',relative)
+      FROM jsonb_to_recordset($1) AS x(version uuid,id uuid,ordinal integer,base uuid,sha256 text,filename text,mime text,relative text)`, [input]);
+    await db.query(`UPDATE assets a SET latest_id=x.version,host_path=x.relative,host_missing=false,updated_at=now()
+      FROM jsonb_to_recordset($1) AS x(id uuid,version uuid,relative text) WHERE a.id=x.id`, [input]);
+  }
+  if (linked.length) await db.query(`UPDATE assets a SET host_path=x.relative,host_missing=false
+    FROM jsonb_to_recordset($1) AS x(id uuid,relative text) WHERE a.id=x.id`, [JSON.stringify(linked)]);
+  const missing = rows.filter(row => !row.host_missing && !seen.has(row.id)).map(row => row.id);
+  if (missing.length) await db.query('UPDATE assets SET host_missing=true WHERE id=ANY($1::uuid[])', [missing]);
+  const knownFolders = new Set(folders);
+  const scannedFolders = new Set(catalog.folders);
+  const removed = folders.filter(folder => !scannedFolders.has(folder));
+  const added = catalog.folders.filter(folder => !knownFolders.has(folder));
+  if (removed.length) await db.query('DELETE FROM folders WHERE project_id=$1 AND path=ANY($2::text[])', [projectId, removed]);
+  if (added.length) await db.query('INSERT INTO folders(project_id,path) SELECT $1,unnest($2::text[]) ON CONFLICT DO NOTHING', [projectId, added]);
 }
 
 async function insertInitial(db: Executor, projectId: string, actor: string, name: string, folder: string, filename: string,

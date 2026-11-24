@@ -464,8 +464,15 @@ app.post('/api/projects/:projectId/semantic-search', { bodyLimit: maxSearchImage
 app.post('/api/projects/:projectId/folders', async request => {
   const { id, location } = await project(request, 'owner');
   const { folder } = z.object({ folder: folderPath.min(1) }).parse(request.body);
-  if (location?.host.kind === 'ssh') await hostDirectoryOperation(location,'mkdir',{ relative: folder });
-  await recordFolders(db, id, folder);
+  if (location?.host.kind === 'ssh') {
+    await hostDirectoryOperation(location, 'mkdir', { relative: folder });
+    await transaction(db, async tx => {
+      await tx.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [id]);
+      await recordFolders(tx, id, folder);
+    });
+  } else {
+    await recordFolders(db, id, folder);
+  }
   return { folder };
 });
 app.post('/api/projects/:projectId/tags', async request => {

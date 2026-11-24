@@ -1,4 +1,5 @@
 import base64
+import errno
 import fcntl
 import hashlib
 import json
@@ -143,14 +144,23 @@ def catalog(root, directory, extensions):
                 if not valid_part(entry.name) or len(relative) > 420:
                     continue
                 if entry.is_dir(follow_symlinks=False):
-                    folders.append(relative)
-                    with open_directory(parent, [entry.name]) as child:
+                    try:
+                        child = os.open(entry.name, DIR_FLAGS, dir_fd=parent)
+                    except (FileNotFoundError, NotADirectoryError):
+                        continue
+                    try:
+                        folders.append(relative)
                         walk(child, relative + '/')
+                    finally:
+                        os.close(child)
                     continue
                 extension = os.path.splitext(entry.name)[1].lower()
                 if extension not in extensions or not entry.is_file(follow_symlinks=False):
                     continue
-                info = entry.stat(follow_symlinks=False)
+                try:
+                    info = entry.stat(follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
                 if info.st_size > MAX_BYTES or (info.st_size == 0 and extension not in ('.md', '.markdown')):
                     continue
                 stamp = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
@@ -158,8 +168,12 @@ def catalog(root, directory, extensions):
                 if known and known[0] == stamp:
                     entries[relative] = known
                     continue
-                with open_directory(parent) as safe:
-                    content, _ = read_regular(safe, entry.name)
+                try:
+                    content, _ = read_regular(parent, entry.name)
+                except OSError as error:
+                    if error.errno not in (errno.ENOENT, errno.EISDIR, errno.ELOOP):
+                        raise
+                    continue
                 try:
                     width, height, alpha = image_size(content, extension)
                     if width < 0 or height < 0 or width * height > 33554432:
@@ -198,25 +212,32 @@ def open_directory(root, parts=(), create=False):
 
 
 @contextmanager
-def open_root(path, exclusive=False):
+def open_root(path, lock=fcntl.LOCK_SH):
     anchor = os.open('/', DIR_FLAGS)
     try:
         with open_directory(anchor, path.split('/')[1:] if path != '/' else []) as root:
-            fcntl.flock(root, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+            if lock is not None:
+                fcntl.flock(root, lock)
             yield root
     finally:
         os.close(anchor)
 
 
 def read_regular(directory, name):
-    with os.fdopen(os.open(name, FILE_FLAGS, dir_fd=directory), 'rb') as file:
-        info = os.fstat(file.fileno())
+    descriptor = os.open(name, FILE_FLAGS, dir_fd=directory)
+    try:
+        info = os.fstat(descriptor)
+        if stat.S_ISDIR(info.st_mode):
+            raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), name)
         if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
             raise ValueError('文件不受支持或超过 24 MiB。')
-        content = file.read(MAX_BYTES + 1)
+        with os.fdopen(descriptor, 'rb', closefd=False) as file:
+            content = file.read(MAX_BYTES + 1)
         if len(content) > MAX_BYTES:
             raise ValueError('文件不受支持或超过 24 MiB。')
         return content, stat.S_IMODE(info.st_mode)
+    finally:
+        os.close(descriptor)
 
 
 def browse(payload):
@@ -590,8 +611,9 @@ def execute(request):
     directory = canonical_directory(payload.get('directory'), require_unchanged=operation != 'prepare')
     status_only = operation == 'vcs' and (payload['args'][0] == 'fileStatus' or
                                           (payload['provider'] == 'svn' and payload['args'][0] == 'status'))
-    changes_directory = operation in ('prepare', 'write', 'save', 'svn', 'vcs', 'mkdir', 'move', 'changeEntry', 'catalog', 'createFiles')
-    with open_root(directory, exclusive=changes_directory and not status_only) as root:
+    changes_directory = operation in ('prepare', 'write', 'save', 'svn', 'vcs', 'mkdir', 'move', 'changeEntry', 'createFiles')
+    lock = fcntl.LOCK_EX if changes_directory and not status_only else fcntl.LOCK_SH
+    with open_root(directory, lock=None if operation == 'probe' else lock) as root:
         if operation == 'probe':
             return {'hostname': os.uname().nodename}
         if operation == 'catalog':
