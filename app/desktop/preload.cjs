@@ -19,6 +19,27 @@ let fileDragPointer = null;
 let activeFileDrag;
 const preparedFileDrags = new Map();
 if (workspacePage) {
+  let captionPointer;
+  window.addEventListener('pointerdown', event => {
+    if (!event.isTrusted || event.button !== 0 || !event.target.closest?.('.remote-window-grip i')) return;
+    captionPointer = event.pointerId;
+    event.target.setPointerCapture(event.pointerId);
+    ipcRenderer.send('desktop:caption-drag', 'start', event.screenX, event.screenY);
+  });
+  window.addEventListener('pointermove', event => {
+    if (event.isTrusted && event.pointerId === captionPointer && (event.buttons & 1))
+      ipcRenderer.send('desktop:caption-drag', 'move', event.screenX, event.screenY);
+  });
+  function endCaptionDrag(event) {
+    if (event.pointerId !== captionPointer) return;
+    captionPointer = undefined;
+    ipcRenderer.send('desktop:caption-drag', 'end');
+  }
+  window.addEventListener('lostpointercapture', endCaptionDrag, true);
+  window.addEventListener('pointerup', endCaptionDrag, true);
+  window.addEventListener('dblclick', event => {
+    if (event.isTrusted && event.target.closest?.('.remote-window-grip i')) ipcRenderer.send('desktop:caption-drag', 'maximize');
+  });
   ipcRenderer.on('desktop:file-drag:end', (_event, token) => {
     if (activeFileDrag?.token === token) activeFileDrag.finished = true;
   });

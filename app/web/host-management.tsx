@@ -6,6 +6,8 @@ import { HostModelSettings } from './agent-settings.tsx';
 import type { ModelSection } from './agent-settings.tsx';
 import { HostSkillsSettings } from './host-skills-settings.tsx';
 import { desktop } from './desktop.ts';
+import { HostLogo, HostLogoEditor } from './host-logo.tsx';
+import type { HostAppearance } from './project-hosts.ts';
 import type { ThemePreference } from './desktop.ts';
 import type { Language } from './language.ts';
 import { defaultFonts, fontSizes, type FontPreferences } from './font-preferences.ts';
@@ -105,9 +107,10 @@ const hostSettingsPages = [
   ['generation', 'spark', '资源生成模型'],
 ] as const;
 
-export function HostManagementDialog({ browseHost, hosts, checks, check, save, remove, initialPage, initialSection, canManage, theme, onTheme, language, onLanguage,
+export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks, check, save, remove, initialPage, initialSection, canManage, theme, onTheme, language, onLanguage,
   fonts, onFonts, followupMode, onFollowupMode, project, updateProject, onChanged, embedded, backLabel, localHostname, close }: {
   hosts: readonly ProjectHostEntry[];
+  saveAppearance(id: string, value: HostAppearance): void;
   browseHost(destination: string): void;
   checks: Readonly<Record<string, HostCheck>>;
   check(host: ProjectHost): Promise<HostCheck>;
@@ -218,7 +221,7 @@ export function HostManagementDialog({ browseHost, hosts, checks, check, save, r
         </div>
         {canManage && selected && <div className="settings-nav-group settings-host-nav" role="group" aria-label={uiText("主机配置")}>
           <h3>{uiText("主机配置")}</h3>
-          <label className="settings-host-picker"><Icon name={selected.host?.kind === 'local' ? 'monitor' : 'hosts'} />
+          <label className="settings-host-picker"><HostLogo host={selected} />
             <select aria-label={uiText("配置主机")} value={selected.id} disabled={saving}
               onChange={event => go({ hostId: event.target.value, section: page?.section ?? 'overview' })}>
               {hosts.map(host => {
@@ -303,6 +306,7 @@ export function HostManagementDialog({ browseHost, hosts, checks, check, save, r
     </form> : section !== 'hosts' && selected && page ? <section className="host-configuration-page">
         {page.section === 'overview' ? <>
           <h3 className="settings-section-title">{uiText("连接信息")}</h3>
+          <HostLogoEditor key={selected.id} host={selected} save={value => saveAppearance(selected.id, value)} />
           <dl className="host-facts">
             <div><dt>{uiText("连接方式")}</dt><dd>{selected.host?.kind === 'ssh' ? 'SSH' : selected.host ? uiText("本机目录") : uiText("工作区连接")}</dd></div>
             <div><dt>{selected.host?.kind === 'local' ? uiText("文件位置") : uiText("地址")}</dt><dd>{selected.host?.kind === 'local' ? uiText(address) : address}</dd></div>
@@ -343,7 +347,7 @@ export function HostManagementDialog({ browseHost, hosts, checks, check, save, r
           const name = machineName(entry) || projectHostName(entry);
           return <section className="host-manager-row" key={entry.id} aria-label={name}>
             <div className="host-manager-identity">
-              <Icon name={host?.kind === 'local' ? 'monitor' : 'hosts'} />
+              <HostLogo host={entry} />
               <div className="host-manager-info">
                 <strong className="truncate" title={name}>{name}</strong>
                 {host?.kind === 'ssh' && host.destination !== name && <code className="truncate" title={host.destination}>{host.destination}</code>}

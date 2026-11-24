@@ -16,6 +16,9 @@ import { findProjectHost, loadProjectHosts, loadProjectListPreferences, orderPro
   removeProjectHost, saveProjectHost, storeProjectHosts, storeProjectListPreferences } from './project-hosts.ts';
 import type { HostSettingsPage } from './host-management.tsx';
 import type { ExecutionHost } from './project-hosts.ts';
+import { useRemoteWindowDrag } from './remote-window-drag.ts';
+import { randomHostColor } from './host-logo.tsx';
+import type { HostAppearance } from './project-hosts.ts';
 import { Workspace, WorkspaceRail, embeddedProject } from './workspace.tsx';
 import { useProjectConnection } from './use-project-connection.ts';
 import { onAgentNotificationOpen } from './notifications.ts';
@@ -54,6 +57,7 @@ function App() {
   const [remote, setRemote] = useState<SshProject>();
   const [browsingHost, setBrowsingHost] = useState<string>();
   const remoteFrame = useRef<HTMLIFrameElement>(null);
+  const dragRanges = useRemoteWindowDrag(embeddedProject, remoteFrame, remote?.url);
   const requestNumber = useRef(0);
   useLayoutEffect(() => {
     if (!embeddedProject) return;
@@ -90,6 +94,13 @@ function App() {
   const [projectToDelete, setProjectToDelete] = useState<Project>();
   const configuringProject = projectSettings?.project;
   const [hostManagerPage, setHostManagerPage] = useState<SettingsTarget & { revision: number }>();
+  const [hostLooks, setHostLooks] = useState<Record<string, HostAppearance>>(() => {
+    try { return JSON.parse(localStorage.getItem('gamesparker-host-appearance') || '{}') ?? {}; } catch { return {}; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('gamesparker-host-appearance', JSON.stringify(hostLooks)); }
+    catch { setNotificationError(uiText('主机外观保存失败。')); }
+  }, [hostLooks]);
   const [hostRegistrations, setHostRegistrations] = useState(() => loadProjectHosts());
   const [projectPreferences, setProjectPreferences] = useState(() => loadProjectListPreferences());
   const [capabilitiesRevision, setCapabilitiesRevision] = useState(0);
@@ -124,7 +135,7 @@ function App() {
       tutorial: false, role: 'owner' as const, location: { host: { kind: 'ssh' as const, destination }, directory: '', svnUrl: null },
     }))), [hostRegistrations, checks]);
   const listedProjects = useMemo(() => [...projects ?? [], ...remoteProjects], [projects, remoteProjects]);
-  const hosts = useMemo(() => projectHostEntries(listedProjects, hostRegistrations, location.host, executionHost), [listedProjects, hostRegistrations, executionHost]);
+  const hosts = useMemo(() => projectHostEntries(listedProjects, hostRegistrations, location.host, executionHost).map(host => ({ ...host, appearance: hostLooks[host.id] })), [listedProjects, hostRegistrations, executionHost, hostLooks]);
   useEffect(() => {
     if (!bootstrap?.canCreate || !desktop?.sshWorkspaces) return;
     const refresh = () => { for (const { destination } of hostRegistrations) void checkHost({ kind: 'ssh', destination }); };
@@ -133,7 +144,11 @@ function App() {
     const changed = (event: Event) => {
       const destination = (event as CustomEvent<string>).detail;
       if (hostRegistrations.some(host => host.destination === destination)) refresh();
-      else if (destination) setHostRegistrations(current => saveProjectHost(current, destination));
+      else if (destination) {
+        const id = projectHostId({ kind: 'ssh', destination });
+        setHostLooks(current => ({ ...current, [id]: current[id] ?? { color: randomHostColor() } }));
+        setHostRegistrations(current => saveProjectHost(current, destination));
+      }
     };
     window.addEventListener('ssh-workspace-changed', changed);
     return () => { window.removeEventListener('focus', refresh); window.removeEventListener('ssh-workspace-changed', changed); };
@@ -336,6 +351,11 @@ function App() {
     const id = projectHostId({ kind: 'ssh', destination });
     const moved = replacingId && replacingId !== id;
     const registrations = saveProjectHost(moved ? removeProjectHost(hostRegistrations, replacingId) : hostRegistrations, destination, name);
+    if (moved || !hostRegistrations.some(host => host.destination === destination)) setHostLooks(current => {
+      const next = { ...current, [id]: (replacingId && current[replacingId]) || current[id] || { color: randomHostColor() } };
+      if (moved) delete next[replacingId];
+      return next;
+    });
     setHostRegistrations(registrations);
     if (moved) setProjectPreferences(current => ({
       ...current, hostIds: [...new Set(current.hostIds.map(host => host === replacingId ? id : host))],
@@ -370,7 +390,11 @@ function App() {
     if (project && currentHostId === findProjectHost(hosts, projectHostId(host))?.id) connection.retry();
     return result;
   }} save={saveHost}
-    remove={id => setHostRegistrations(current => removeProjectHost(current, id))} initialPage={hostManagerPage.initialPage}
+    saveAppearance={(id, value) => setHostLooks(current => ({ ...current, [id]: value }))}
+    remove={id => {
+      setHostRegistrations(current => removeProjectHost(current, id));
+      setHostLooks(current => { const next = { ...current }; delete next[id]; return next; });
+    }} initialPage={hostManagerPage.initialPage}
     project={remote ? undefined : project} updateProject={updateProject} onChanged={refreshCapabilities} close={() => setHostManagerPage(undefined)} />;
   if (bootstrap.trial && !project) return <>
     <TrialEntry trial={bootstrap.trial} error={error} enter={enterTrial} appSettings={appSettings} />
@@ -391,6 +415,9 @@ function App() {
         canCreate={bootstrap.canCreate} create={create} manageHosts={manageHosts} appSettings={appSettings}
         themePreference={themePreference} onTheme={setThemePreference}
         openPicker={() => document.querySelector<HTMLButtonElement>('.project-picker-trigger')?.click()} />
+      {remote && !hostManager && !homeVisible && <div aria-hidden="true" className="remote-window-grip">
+        {dragRanges.map(range => <i key={range.left} style={range} />)}
+      </div>}
       {remote && <iframe ref={remoteFrame} className="remote-project-content" title={remote.name} src={remote.url} onLoad={syncTheme}
         hidden={Boolean(hostManager || homeVisible)} sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-modals" />}
       {(homeVisible || !remote) && <HomeScreen create={() => create()} />}
