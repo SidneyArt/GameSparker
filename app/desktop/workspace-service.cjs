@@ -49,7 +49,8 @@ async function startLocalWorkspace(app, utilityProcess) {
     } finally { timeout.abort(); }
   }
 
-  const deadline = AbortSignal.timeout(30_000);
+  // A new desktop profile must initialize the embedded database before SSH hosts can be opened.
+  const deadline = AbortSignal.timeout(120_000);
   try {
     const address = await Promise.race([
       once(child, 'message', { signal: deadline }).then(([message]) => URL.parse(message)),
