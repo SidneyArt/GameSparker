@@ -538,6 +538,7 @@ export const english: Readonly<Record<string, string>> = {
   "法线强度": "Legal Threshold",
   "翻转法线 Y": "FlipphraseY",
   "返回": "Back",
+  "返回本机工作区": "Back to local workspace",
   "返回工作区": "Back to workspace",
   "返回会话": "Back to chat",
   "返回图片": "Back to image",

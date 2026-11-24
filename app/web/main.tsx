@@ -50,6 +50,11 @@ function App() {
     const saved = localStorage.getItem('gamesparker-theme');
     return saved === 'light' || saved === 'system' ? saved : 'dark';
   });
+  useLayoutEffect(() => (window.gameSparkerRemoteAppearance ?? desktop?.sshWorkspaces)?.onTheme?.(setThemePreference), []);
+  function chooseTheme(value: ThemePreference) {
+    setThemePreference(value);
+    window.gameSparkerRemoteAppearance?.choose(value);
+  }
   const [systemTheme, setSystemTheme] = useState<Theme>(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   const [followupMode, setFollowupMode] = useState<AgentFollowupMode>(() =>
     localStorage.getItem('gamesparker-agent-followup') === 'queue' ? 'queue' : 'steer');
@@ -323,7 +328,7 @@ function App() {
     hosts={hosts} canManage={Boolean(manageHosts)} language={language} onLanguage={setLanguage}
     fonts={fonts} onFonts={setFonts}
     followupMode={followupMode} onFollowupMode={setFollowupMode}
-    theme={themePreference} onTheme={setThemePreference} initialSection={hostManagerPage.initialSection}
+    theme={themePreference} onTheme={chooseTheme} initialSection={hostManagerPage.initialSection}
     checks={{ ...hostChecks, ...checks }} check={async host => {
     const result = await checkHost(host);
     if (project && currentHostId === findProjectHost(hosts, projectHostId(host))?.id) connection.retry();
@@ -351,7 +356,7 @@ function App() {
       changeProjectIcon={bootstrap.canCreate && !bootstrap.trial ? setProjectIcon : undefined}
       deleteProject={!bootstrap.trial ? setProjectToDelete : undefined}
       canCreate={bootstrap.canCreate} connection={connection} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
-      theme={theme} themePreference={themePreference} onTheme={setThemePreference}
+      theme={theme} themePreference={themePreference} onTheme={chooseTheme}
       showHome={() => { setHostManagerPage(undefined); setHomeVisible(true); }} settingsPanel={hostManager}
       localHostname={uiText("本机")} clientVersion={desktopIdentity?.version ?? workspacePackage.version}
       home={homeVisible ? <HomeScreen create={bootstrap.canCreate ? () => create() : undefined} /> : undefined} /> :
@@ -400,4 +405,21 @@ function playStartup(screen: HTMLElement | null) {
   });
 }
 
-createRoot(root).render(<App />);
+function RemoteWorkspaceBar() {
+  const [host, setHost] = useState('');
+  const bar = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => desktop?.sshWorkspaces?.onActive?.(setHost), []);
+  useLayoutEffect(() => {
+    if (host && !bar.current?.open) bar.current?.showModal();
+    if (!host && bar.current?.open) bar.current.close();
+  }, [host]);
+  return <dialog ref={bar} className="remote-workspace-bar" onCancel={event => {
+    event.preventDefault();
+    void desktop?.sshWorkspaces?.back();
+  }}>
+    <button onClick={() => void desktop?.sshWorkspaces?.back()}>← {uiText("返回本机工作区")}</button>
+    <span>{host}</span>
+  </dialog>;
+}
+
+createRoot(root).render(<><App /><RemoteWorkspaceBar /></>);
