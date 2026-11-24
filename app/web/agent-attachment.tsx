@@ -1,5 +1,6 @@
 import { uiText } from './language.ts';
 import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ReferenceSnapshot } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes } from '../shared/media.ts';
 import { Icon } from './workspace-chrome.tsx';
@@ -30,13 +31,41 @@ export function readAttachmentData(file: File) {
   });
 }
 
-function AnnotationAttachment({ name, annotation, image, download }: {
-  name: string; annotation: string; image?: string; download?: string;
+export type AttachmentImage = { name: string; source: string | File; download?: string };
+type OpenImage = (image: AttachmentImage) => void;
+
+export function AttachmentImageDialog({ preview, close }: { preview: AttachmentImage; close(): void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [fileUrl, setFileUrl] = useState<string>();
+  useEffect(() => {
+    if (typeof preview.source === 'string') return;
+    const url = URL.createObjectURL(preview.source);
+    setFileUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [preview.source]);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const src = typeof preview.source === 'string' ? preview.source : fileUrl;
+  return createPortal(<dialog ref={dialog} className="agent-image-dialog" aria-label={uiText("图片预览")} onClose={close}
+    onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+    <div className="agent-image-content">
+      <header>
+        <span className="truncate" title={preview.name}>{preview.name}</span>
+        <div className="row annotation-image-actions">
+          {preview.download && <a className="button plain-icon" href={preview.download} download={preview.name} aria-label={uiText("下载附件 ") + preview.name}><Icon name="download" /></a>}
+          <button type="button" className="plain-icon" aria-label={uiText("关闭图片预览")} onClick={() => dialog.current?.close()}><Icon name="close" /></button>
+        </div>
+      </header>
+      <div className="agent-image-stage annotation-image-stage checker">{src && <img src={src} alt={preview.name} draggable={false} />}</div>
+    </div>
+  </dialog>, document.body);
+}
+
+function PreviewAttachment({ name, annotation, image, onOpen, onImageError }: {
+  name: string; annotation?: string; image?: string; onOpen(): void; onImageError?(): void;
 }) {
   const tipId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const tooltip = useRef<HTMLDivElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cancelClose = () => clearTimeout(closeTimer.current);
   useEffect(() => () => clearTimeout(closeTimer.current), []);
@@ -44,7 +73,7 @@ function AnnotationAttachment({ name, annotation, image, download }: {
   function show() {
     cancelClose();
     const button = trigger.current, tip = tooltip.current;
-    if (!button || !tip || dialog.current?.open) return;
+    if (!button || !tip || document.querySelector("dialog[open]")) return;
     const anchor = button.getBoundingClientRect();
     const above = anchor.top >= innerHeight - anchor.bottom;
     const room = above ? anchor.top : innerHeight - anchor.bottom;
@@ -68,36 +97,23 @@ function AnnotationAttachment({ name, annotation, image, download }: {
   function enlarge() {
     cancelClose();
     tooltip.current?.hidePopover();
-    if (!dialog.current?.open) dialog.current?.showModal();
+    onOpen();
   }
 
   return <>
-    <button type="button" ref={trigger} className="attachment-name annotation-attachment-name" aria-label={uiText("查看画面批注 ") + name}
-      aria-describedby={tipId} aria-haspopup={image ? 'dialog' : undefined}
+    <button type="button" ref={trigger} className="attachment-name annotation-attachment-name" aria-label={annotation ? uiText("查看画面批注 ") + name : uiText("图片预览") + " · " + name}
+      aria-describedby={annotation ? tipId : undefined} aria-haspopup={image ? 'dialog' : undefined}
       onFocus={show} onBlur={closeSoon} onPointerEnter={event => { if (event.pointerType === 'mouse') show(); }}
       onPointerLeave={closeSoon} onClick={image ? enlarge : show}>
-      {image ? <img src={image} alt="" loading="lazy" /> : <Icon name="chat" />}
+      {image ? <img src={image} alt="" loading="lazy" onError={onImageError} /> : <Icon name="chat" />}
       <span className="truncate">{name}</span>
     </button>
-    <div id={tipId} ref={tooltip} className="agent-stat-popover annotation-attachment-tooltip" role="tooltip" popover="auto"
-      onPointerEnter={cancelClose} onPointerLeave={closeSoon}>{annotation}</div>
-    {image && <dialog ref={dialog} className="agent-image-dialog" aria-label={uiText("画面批注图片预览")}
-      onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
-      <div className="agent-image-content">
-        <header>
-          <span className="truncate" title={name}>{name}</span>
-          <div className="row annotation-image-actions">
-            {download && <a className="button plain-icon" href={download} download={name} aria-label={uiText("下载批注图片")} title={uiText("下载批注图片")}><Icon name="download" /></a>}
-            <button type="button" className="plain-icon" aria-label={uiText("关闭图片预览")} title={uiText("关闭图片预览")} onClick={() => dialog.current?.close()}><Icon name="close" /></button>
-          </div>
-        </header>
-        <div className="agent-image-stage annotation-image-stage checker"><img src={image} alt={name} draggable={false} /></div>
-      </div>
-    </dialog>}
+    {annotation && <div id={tipId} ref={tooltip} className="agent-stat-popover annotation-attachment-tooltip" role="tooltip" popover="auto"
+      onPointerEnter={cancelClose} onPointerLeave={closeSoon}>{annotation}</div>}
   </>;
 }
 
-export function AttachmentChip({ item, remove }: { item: DraftAttachment; remove(): void }) {
+export function AttachmentChip({ item, remove, onPreview }: { item: DraftAttachment; remove?(): void; onPreview: OpenImage }) {
   const { file, annotation } = item;
   const [preview, setPreview] = useState<string>();
   useEffect(() => {
@@ -106,24 +122,24 @@ export function AttachmentChip({ item, remove }: { item: DraftAttachment; remove
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [file]);
-  return <div className="reference-chip attachment-chip" title={annotation ? undefined : file.name}>
-    {annotation ? <AnnotationAttachment name={file.name} annotation={annotation} image={preview} /> : <span className="attachment-name">
-      {preview ? <img src={preview} alt="" onError={() => setPreview(undefined)} /> : <Icon name="document" />}
+  return <div className={remove ? "reference-chip attachment-chip" : "attachment-download annotation-sent-attachment"} title={annotation ? undefined : file.name}>
+    {annotation || preview ? <PreviewAttachment name={file.name} annotation={annotation} image={preview} onOpen={() => onPreview({ name: file.name, source: file })} onImageError={() => setPreview(undefined)} /> : <span className="attachment-name">
+      <Icon name="document" />
       <span className="truncate">{file.name}</span>
     </span>}
-    <button type="button" aria-label={uiText("移除附件 ") + file.name} onClick={remove}><Icon name="close" /></button>
+    {remove && <button type="button" aria-label={uiText("移除附件 ") + file.name} onClick={remove}><Icon name="close" /></button>}
   </div>;
 }
 
-export function SentAttachment({ reference }: { reference: ReferenceSnapshot }) {
+export function SentAttachment({ reference, onPreview }: { reference: ReferenceSnapshot; onPreview: OpenImage }) {
   const { name, version, annotation } = reference;
   const image = imageMimes.includes(version.mime) ? version.fileUrl : undefined;
-  if (annotation) return <span className="attachment-download annotation-sent-attachment">
-    <AnnotationAttachment name={name} annotation={annotation} image={image} download={image} />
+  if (annotation || image) return <span className="attachment-download annotation-sent-attachment">
+    <PreviewAttachment name={name} annotation={annotation} image={image} onOpen={() => { if (image) onPreview({ name, source: image, download: image }); }} />
     {!image && <a className="plain-icon" href={version.fileUrl} download={name} title={uiText("下载附件 ") + name} aria-label={uiText("下载附件 ") + name}><Icon name="download" /></a>}
   </span>;
   return <a className="button attachment-download" href={version.fileUrl} download={name} title={uiText("下载附件 ") + name}>
-    {image ? <img src={image} alt="" loading="lazy" /> : <Icon name="document" />}
+    <Icon name="document" />
     <span className="truncate">{name}</span>
   </a>;
 }
