@@ -6,8 +6,8 @@ import type { AgentApproval, AgentNotificationTarget, AgentPermissionMode, Agent
 import type { AgentOutput, BlenderModel, Candidate, CandidateFile, HtmlGame, ImageGeneration } from '../shared/contracts.ts';
 import type { AgentFollowupMode, AgentSkill, BuiltinPluginId, GoalChange } from '../shared/contracts.ts';
 import { asepriteMime, imageMimes, mediaKind, mimeNames } from '../shared/media.ts';
-import { AttachmentChip, encodeAttachment, isAttachmentImage, SentAttachment } from './agent-attachment.tsx';
-import type { DraftAttachment } from './agent-attachment.tsx';
+import { AttachmentImageDialog, AttachmentChip, encodeAttachment, isAttachmentImage, SentAttachment } from './agent-attachment.tsx';
+import type { AttachmentImage, DraftAttachment } from './agent-attachment.tsx';
 import { api, describeError, fileSize, json, operationId } from './api.ts';
 import { assetDropReferences, hasAssetDrag } from './asset-drop.ts';
 import { AgentCopy } from './agent-copy.tsx';
@@ -109,7 +109,7 @@ const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
 const waiting = (run: AgentRun) => run.queuedByUser && run.status === 'queued';
 const queueHasContext = (run: AgentRun) => Boolean(run.goalAction || run.references.length || run.markdownQuote || run.conversationQuotes?.length
   || run.imageTask || run.skillId || run.plugin);
-type Sending = { chips?: { name: string; key: string }[]; id: string; prompt: string; editId?: string; plugin?: BuiltinPluginId; mode?: AgentFollowupMode };
+type Sending = { chips?: { name: string; key: string; attachment?: DraftAttachment; imageUrl?: string }[]; id: string; prompt: string; editId?: string; plugin?: BuiltinPluginId; mode?: AgentFollowupMode };
 type SlashQuery = { start: number; end: number; query: string; skillsOnly?: boolean; mention?: boolean };
 export type AgentSelection = Pick<Conversation, 'runner' | 'builtinModel' | 'builtinLevel' | 'codexModel' | 'codexPreferences' | 'acpModel' | 'acpEffort' | 'permissionMode' | 'planMode'>;
 function builtinChoices(caps: Capabilities | undefined, trial?: boolean): BuiltinModelChoice[] {
@@ -303,6 +303,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const pendingMessage = sending && !sending.editId && !sending.mode ? sending : undefined;
   const [error, setError] = useState('');
   const [jumpVisible, setJumpVisible] = useState(false);
+  const [attachmentImage, setAttachmentImage] = useState<AttachmentImage>();
   const [imagePreview, setImagePreview] = useState<CandidatePreview>();
   const [modelTarget, setModelTarget] = useState<OutputTarget & { filename: string }>();
   const [filePreview, setFilePreview] = useState<{ runId: string; outputId: string; file: CandidateFile }>();
@@ -1065,6 +1066,14 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     finally { setStopping(current => current === runId ? undefined : current); }
   }
 
+  function inspectMessageReference(ref: Reference & Pick<ComposerReference, 'name' | 'version'>) {
+    if (imageMimes.includes(ref.version.mime)) {
+      setAttachmentImage({ name: ref.version.filename || ref.name, source: ref.version.fileUrl, download: ref.version.fileUrl });
+    } else {
+      onInspect(ref);
+    }
+  }
+
   async function send() {
     const prompt = outgoingPrompt;
     if (submitting.current || goalRequest.current || !prompt || editing || disabled || missingReference || tooManyReferences ||
@@ -1084,10 +1093,10 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     }
     const browserKey = onBrowserRun && !imageTask ? operationId() : undefined;
     startSending({ id, prompt, plugin: outgoingPlugin, mode: sendMode, chips: [
-      ...outgoingRefs.map(ref => ({ name: ref.version.filename || ref.name, key: ref.versionId })),
-      ...outgoingAttachments.map(item => ({ name: item.file.name, key: item.id })),
+      ...outgoingRefs.map(ref => ({ name: ref.version.filename || ref.name, key: ref.versionId, imageUrl: imageMimes.includes(ref.version.mime) ? ref.version.fileUrl : undefined })),
+      ...outgoingAttachments.map(item => ({ name: item.file.name, key: item.id, attachment: item })),
       ...(markdownQuote ? [{name: markdownQuote.filename, key:'excerpt'}] : []),
-      ...(outgoingCandidate ? [{name: uiText('候选图'), key:'candidate'}] : []),
+      ...(outgoingCandidate ? [{name: uiText('候选图'), key:'candidate', imageUrl: outgoingCandidate.image.fileUrl}] : []),
     ] });
     setSlash(undefined);
     if (sendMode !== 'queue') jumpToLatest();
@@ -1467,7 +1476,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
         <div className="agent-user-turn">
         <div className="user-message" data-editing={editing?.runId === run.id || undefined}>
           {run.references.some(ref => !ref.candidateRunId) && <div className="agent-sent-assets">{run.references.filter(ref => !ref.candidateRunId).map(ref =>
-            ref.external ? <SentAttachment key={ref.versionId} reference={ref} /> : <button className="plain" key={ref.versionId} title={ref.name} onClick={() => onInspect(ref)}>
+            ref.external ? <SentAttachment key={ref.versionId} reference={ref} onPreview={setAttachmentImage} /> : <button className="plain" key={ref.versionId} title={ref.name} onClick={() => inspectMessageReference(ref)}>
               <Icon name={mediaIcon(ref.version.mime)} /><span className="truncate">{ref.version.filename || ref.name}</span>{versioned && <small>V{ref.version.ordinal}</small>}
             </button>)}</div>}
           {run.markdownQuote && <details className="sent-markdown-quote">
@@ -1550,7 +1559,10 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       </article>)}
       {pendingMessage && !timeline.some(item => item.id === pendingMessage.id) && <article className="run" data-pending-send={pendingMessage.id}>
         <div className="agent-user-turn">
-          <div className="user-message">{Boolean(pendingMessage.chips?.length) && <div className="agent-sent-assets">{pendingMessage.chips?.map(chip => <span className="agent-pending-chip" key={chip.key}><Icon name="document" />{chip.name}</span>)}</div>}<p>{pendingMessage.plugin === blender.id && <AgentSelectionToken label={blender.name} logo={blender.logo} />}{pendingMessage.prompt}</p></div>
+          <div className="user-message">{Boolean(pendingMessage.chips?.length) && <div className="agent-sent-assets">{pendingMessage.chips?.map(chip =>
+            chip.attachment ? <AttachmentChip key={chip.key} item={chip.attachment} onPreview={setAttachmentImage} />
+            : chip.imageUrl ? <button type="button" className="attachment-download" key={chip.key} aria-haspopup="dialog" onClick={() => setAttachmentImage({ name: chip.name, source: chip.imageUrl! })}><img src={chip.imageUrl} alt="" />{chip.name}</button>
+            : <span className="agent-pending-chip" key={chip.key}><Icon name="document" />{chip.name}</span>)}</div>}<p>{pendingMessage.plugin === blender.id && <AgentSelectionToken label={blender.name} logo={blender.logo} />}{pendingMessage.prompt}</p></div>
           <small className="agent-send-status" role="status">{uiText("正在发送…")}</small>
         </div>
       </article>}
@@ -1621,14 +1633,14 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
               selectSkill(undefined); composerInput.current?.focus();
             }} />}
             {outgoingRefs.map(ref => <div className="reference-chip" key={ref.versionId}>
-              <button className="reference-name" onClick={() => onInspect(ref)} title={ref.name}>
+              <button className="reference-name" onClick={() => inspectMessageReference(ref)} title={ref.name}>
                 <span className="reference-media"><MediaThumbnail version={ref.version} /></span>
                 <span className="truncate">{ref.name}</span>{versioned && <strong>V{ref.version.ordinal}</strong>}
               </button>
               <button aria-label={uiText("{0} 的 {1} 条批注", ref.name, ref.count)} onClick={() => onInspect(ref)}><Icon name="chat" />{ref.count}</button>
               <button aria-label={uiText("移除 {0}", ref.name)} onClick={() => onRemove(ref.versionId)}><Icon name="close" /></button>
             </div>)}
-            {outgoingAttachments.map(item => <AttachmentChip key={item.id} item={item}
+            {outgoingAttachments.map(item => <AttachmentChip key={item.id} item={item} onPreview={setAttachmentImage}
               remove={() => setAttachments(previous => previous.filter(file => file.id !== item.id))} />)}
             {quotes.length > 0 && <QuoteChip quotes={quotes} clear={() => setQuotes([])}
               remove={id => setQuotes(current => current.filter(quote => quote.id !== id))}
@@ -1740,6 +1752,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       </div>
     </div> : hostStatus && <div className="agent-composer-status">{hostStatus}</div>}
     </div>
+    {!hidden && attachmentImage && <AttachmentImageDialog preview={attachmentImage} close={() => setAttachmentImage(undefined)} />}
     {!hidden && imagePreview && <CandidatePreviewDialog key={imagePreview.outputId ?? imagePreview.runId}
       preview={imagePreview} close={() => setImagePreview(undefined)}
       notes={candidateNotes?.notes} annotationActions={canAnnotate ? candidateNotes : undefined}
