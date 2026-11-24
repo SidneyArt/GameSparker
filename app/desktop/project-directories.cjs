@@ -333,13 +333,15 @@ class ProjectDirectories {
       const git = await localGit(cwd);
       if (!marker || await realpath((await git(['rev-parse','--show-toplevel'])).trim()) !== cwd) throw Error('请选择匹配的工程仓库根目录。');
       if (action === 'fileStatus') {
-        const changes = await git(['status','--porcelain=v1','-z','--no-renames','--untracked-files=all','--ignored=matching']);
-        const tracked = await git(['ls-files','--cached','-z']);
-        const branch = (await git(['branch','--show-current'])).trim();
-        return {output:JSON.stringify({changes,tracked,branch})};
+        const [changes, tracked, branch] = await Promise.all([
+          git(['--no-optional-locks','status','--porcelain=v1','-z','--no-renames','--untracked-files=all','--ignored=matching']),
+          git(['ls-files','--cached','-z']),
+          git(['branch','--show-current']),
+        ]);
+        return { output: JSON.stringify({ changes, tracked, branch: branch.trim() }) };
       }
       return { output: await git(args) };
-    });
+    }, { readOnly: action === 'fileStatus' });
   }
 
   svn(projectId, action, argument) {

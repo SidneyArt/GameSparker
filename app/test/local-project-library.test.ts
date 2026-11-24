@@ -2,6 +2,28 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ProjectDirectoryBridge } from '../web/desktop.ts';
 import { localProjectLibrary } from '../web/local-project-library.ts';
+import { revalidatingApi } from '../web/api.ts';
+
+test('unchanged gallery replies reuse the accepted data even when refreshes overlap', async t => {
+  const { promise: stale, resolve: finishStale } = Promise.withResolvers<Response>();
+  const etags: (string | null)[] = [];
+  t.mock.method(globalThis, 'fetch', (_: string, init: RequestInit) => {
+    etags.push(new Headers(init.headers).get('If-None-Match'));
+    if (etags.length === 1) return Promise.resolve(Response.json({ assets: ['old'] }, { headers: { etag: '"a"' } }));
+    if (etags.length === 2) return stale;
+    if (etags.length === 3) return Promise.resolve(Response.json({ assets: ['new'] }, { headers: { etag: '"b"' } }));
+    return Promise.resolve(new Response(null, { status: 304 }));
+  });
+  const read = revalidatingApi<{ assets: string[] }>('/projects/local/gallery');
+  const first = await read();
+  const olderRead = read();
+  const current = await read();
+  finishStale(new Response(null, { status: 304 }));
+  assert.equal(await olderRead, first);
+  assert.deepEqual(current.assets, ['new']);
+  assert.equal(await read(), current);
+  assert.deepEqual(etags, [null, '"a"', '"a"', '"b"']);
+});
 
 test('a changed incompatible board is indexed from disk without blocking other local assets', async t => {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');

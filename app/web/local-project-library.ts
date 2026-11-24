@@ -1,5 +1,5 @@
 import type { Asset, BlenderSaveIntent, Gallery, LibraryEntryChange, Reference } from '../shared/contracts.ts';
-import { api, json, operationId } from './api.ts';
+import { api, json, operationId, revalidatingApi } from './api.ts';
 import type { ProjectDirectoryBridge } from './desktop.ts';
 
 type LocalWrite = Parameters<NonNullable<ProjectDirectoryBridge['saveLocal']>>[1][number];
@@ -11,7 +11,7 @@ function assetPath(asset: Asset) {
 
 export function localProjectLibrary(id: string, bridge?: Pick<ProjectDirectoryBridge, 'supportsWhiteboards' | 'supportsModelOverwrite' | 'supportsModelOutputs' | 'localCatalog' | 'readLocal' | 'saveLocal' | 'saveLocalModel' | 'saveLocalModelFile' | 'createLocalFolder' | 'changeLocalEntry'>) {
   const prefix = '/projects/' + id;
-  const load = () => api<Gallery>(prefix + '/gallery', { cache: 'no-store' });
+  const load = revalidatingApi<Gallery>(prefix + '/gallery');
   const modelKey = 'gamesparker-pending-blender:' + id;
   const pendingKey = 'gamesparker-pending-local-writes:' + id;
   const entryKey = 'gamesparker-pending-library-entry:' + id;

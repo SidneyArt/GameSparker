@@ -3,7 +3,7 @@ import { projectExecutionPath } from './agent-permissions.ts';
 import { createReadStream } from 'node:fs';
 import { candidateKind, candidateNotes, createVisualNote, noteBodyLimit, visualImage } from './visual-annotations.ts';
 import { mkdir } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -425,11 +425,17 @@ app.get('/api/projects/:projectId/gallery', async (request,reply) => {
   const { id } = await project(request);
   reply.header('Cache-Control','private, no-store');
   await refreshHostCatalog(db,id);
-  return transaction(db, async tx => {
+  const result = await transaction(db, async tx => {
     await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    const result = await gallery(tx, id);
-    return config.trial ? { ...result, trial: await trialStatus(tx, id, config) } : result;
+    const catalog = await gallery(tx, id);
+    return config.trial ? { ...catalog, trial: await trialStatus(tx, id, config) } : catalog;
   });
+  if (config.trial) return result;
+  const body = JSON.stringify(result);
+  const etag = '"gs-gallery-' + createHash('sha256').update(body).digest('base64url') + '"';
+  reply.header('ETag', etag);
+  if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+  return reply.type('application/json; charset=utf-8').send(body);
 });
 
 app.post('/api/projects/:projectId/semantic-search', { bodyLimit: maxSearchImageBytes * 2 }, async request => {

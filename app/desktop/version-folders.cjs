@@ -180,9 +180,10 @@ class VersionFolders {
     });
   }
 
-  async withManagedLink(projectId, operation) {
+  async withManagedLink(projectId, operation, { readOnly = false } = {}) {
     const link = this.managedLink(projectId);
     if (!link) throw new Error('请先连接此工程目录。');
+    if (readOnly) return operation(link);
     if (this.svnLocks.has(link.id) || this.scanning(link.id)) throw new Error('工程目录正在操作，请稍后再试。');
     this.svnLocks.add(link.id);
     try { return await operation(link); }

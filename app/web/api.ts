@@ -12,10 +12,32 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     init?.signal?.throwIfAborted();
     return result as T;
   }
-  const response = await fetch('/api' + path, init);
+  return jsonResponse<T>(await fetch('/api' + path, init));
+}
+
+async function jsonResponse<T>(response: Response): Promise<T> {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error ?? uiText('请求失败（{0}）', response.status), { cause: response.status });
   return data as T;
+}
+
+export function revalidatingApi<T>(path: string) {
+  let snapshot: { data: T; etag: string | null } | undefined;
+  let sent = 0, applied = 0;
+  return async (): Promise<T> => {
+    const previous = snapshot;
+    const request = ++sent;
+    const response = await fetch('/api' + path, { cache: 'no-store',
+      headers: previous?.etag ? { 'If-None-Match': previous.etag } : undefined });
+    const next = response.status === 304 && previous
+      ? previous : { data: await jsonResponse<T>(response), etag: response.headers.get('etag') };
+    const current = next.etag && next.etag === snapshot?.etag ? snapshot : next;
+    if (request > applied) {
+      applied = request;
+      snapshot = current;
+    }
+    return current.data;
+  };
 }
 
 export function json(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', data: unknown): RequestInit {
