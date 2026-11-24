@@ -45,7 +45,7 @@ const root = document.getElementById('root')!;
 const startup = document.getElementById('startup');
 startup?.setAttribute('aria-label', uiText('正在打开工作区'));
 if (embeddedProject) { startup?.remove(); root.inert = false; }
-const startupFinished = embeddedProject ? undefined : playStartup(startup);
+else playStartup(startup);
 
 function App() {
   const language = useLanguage();
@@ -227,18 +227,17 @@ function App() {
     document.documentElement.toggleAttribute('data-desktop', Boolean(desktop));
   }, [theme]);
   useLayoutEffect(() => {
-    if (waitingForBootstrap || !startup?.isConnected) return;
-    const dismiss = () => {
+    if (waitingForBootstrap) return;
+    root.inert = false;
+    if (!startup?.isConnected) return;
+    if (error || matchMedia('(prefers-reduced-motion: reduce)').matches) {
       startup.remove();
-      root.inert = false;
-    };
-    if (error || !startupFinished) { dismiss(); return; }
-    void startupFinished.then(() => {
-      if (!startup.isConnected) return;
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) { dismiss(); return; }
-      const fade = startup.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: 'ease-out', fill: 'forwards' });
-      void fade.finished.then(dismiss, dismiss);
-    });
+      return;
+    }
+    startup.inert = true;
+    const fade = startup.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: 'ease-out', fill: 'forwards' });
+    const dismiss = () => startup.remove();
+    void fade.finished.then(dismiss, dismiss);
   }, [waitingForBootstrap, error]);
   useEffect(() => {
     const preference = matchMedia('(prefers-color-scheme: dark)');
@@ -494,9 +493,6 @@ function playStartup(screen: HTMLElement | null) {
     void sound?.play().catch(() => {});
   });
   screen.dataset.playing = '';
-  const animations = screen.getAnimations({ subtree: true });
-  if (!animations.length) return;
-  return Promise.allSettled(animations.map(animation => animation.finished));
 }
 
 createRoot(root).render(<App />);

@@ -18,7 +18,6 @@ import type { CodexGoal, GoalChange } from '../shared/contracts.ts';
 import { AcpRuntime } from './acp-runtime.ts';
 import { AppError, readConfig } from './config.ts';
 import { checkModel } from './model.ts';
-import { runPi } from './pi.ts';
 import { imageTaskTimeout, interactiveTurnStopTimeout, interactiveTurnTimeout } from './agent-deadline.ts';
 
 const frameLimit = 64 * 1024 ** 2;
@@ -232,6 +231,8 @@ async function serve() {
       }
       if (model.maxReferences && params.images.length > model.maxReferences) throw new AppError(400, '所选模型每轮支持一张原图引用。');
       if (model.input && !model.input.includes('image') && params.images.length) throw new AppError(400, '所选模型仅支持文本输入。');
+      const { runPi } = await import('./pi.ts');
+      signal.throwIfAborted();
       const turns = join(config.dataDir, 'remote-agent-turns');
       await mkdir(turns, { recursive: true, mode: 0o700 });
       temporary = await mkdtemp(join(turns, 'turn-'));

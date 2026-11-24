@@ -46,7 +46,6 @@ import { appendOutputs, findOutput, outputDirectory, outputFields, outputFor, re
 import { outputFilename, publishLegacyImage, publishLibraryOutput, requestedLibrarySaves, resolveLibrarySave } from './agent-library-save.ts';
 import type { LibraryPublishScope } from './agent-library-save.ts';
 import type { CandidateKind } from '../shared/visual-annotations.ts';
-import { forkPiTranscript, runPi } from './pi.ts';
 import { chargeTrialModel, reserveTrialRun, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
 import type { ModelCallKind } from './trial-budget.ts';
 import { imageTaskTimeout, interactiveTurnIdleTimeout, interactiveTurnTimeout, shortAgentRunTimeout, watchAgentRun } from './agent-deadline.ts';
@@ -435,7 +434,10 @@ export async function editLatestRun(pool: pg.Pool, projectId: string, login: str
       const previous = (await db.query<{ checkpoint: RunCheckpoint }>(`${conversationHistory}
         SELECT r.checkpoint ${visibleHistoryRuns} WHERE r.checkpoint->>'runtime'='pi' ORDER BY r.created_at DESC,r.id DESC LIMIT 1`,
       [projectId, login, conversationId])).rows[0]?.checkpoint;
-      if (previous?.runtime === 'pi') transcript = forkPiTranscript(conversation.piSession, previous.leaf, join(config.dataDir, 'agent-runs', id));
+      if (previous?.runtime === 'pi') {
+        const { forkPiTranscript } = await import('./pi.ts');
+        transcript = forkPiTranscript(conversation.piSession, previous.leaf, join(config.dataDir, 'agent-runs', id));
+      }
     }
     await db.query(`UPDATE conversations SET updated_at=now(),
       codex_thread=CASE WHEN $2 THEN NULL ELSE codex_thread END,
@@ -1133,11 +1135,13 @@ export class AgentWorker {
           await recordImageOutput(stage, runUrl, imageName(), (output, url) =>
             recordConversationImage(output, image, item.prompt, ref, url, signal, sink));
         };
-        const reusedTranscript = () => {
+        const reusedTranscript = async () => {
           const compatible = item.piConnection ? item.piConnection === revision : !custom;
-          const inherited = fork?.checkpoint?.runtime === 'pi' && fork.connection === revision && fork.transcript
-            ? forkPiTranscript(fork.transcript, fork.checkpoint.leaf, stage.directory) : undefined;
-          return (compatible ? item.piSession : null) ?? inherited ?? null;
+          if (compatible && item.piSession != null) return item.piSession;
+          if (fork?.checkpoint?.runtime !== 'pi' || fork.connection !== revision || !fork.transcript) return null;
+          const { forkPiTranscript } = await import('./pi.ts');
+          signal.throwIfAborted();
+          return forkPiTranscript(fork.transcript, fork.checkpoint.leaf, stage.directory) ?? null;
         };
         const rememberThread = async (threadId: string) => {
           await this.db.query('UPDATE conversations SET codex_thread=$2,codex_host=$3,codex_tools_revision=$4 WHERE id=$1',
@@ -1166,7 +1170,7 @@ export class AgentWorker {
         };
         if (remote) {
           if (item.goalAction && !remote.description.codex.goals) throw new AppError(409, '请更新执行主机以使用 Codex 原生目标。');
-          const transcript = model ? reusedTranscript() : null;
+          const transcript = model ? await reusedTranscript() : null;
           const result = await transport.request<RemoteTurn>(remote.destination, 'turn', {
             runner: !remote.description.builtinModels && isBuiltinRunner(item.runner) && item.builtinModel === 'pi-local' ? 'pi-local' : item.runner,
             builtinModel: item.builtinModel, builtinLevel: item.builtinLevel, conversationId: item.conversationId,
@@ -1237,7 +1241,9 @@ export class AgentWorker {
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, result.model]);
         } else if (model) {
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, model.model]);
-          const transcript = reusedTranscript();
+          const { runPi } = await import('./pi.ts');
+          signal.throwIfAborted();
+          const transcript = await reusedTranscript();
           const prompt = promptWith(transcript ? transfer : history(recent));
           const result = await runPi(model, stage, prompt, signal, sink, tools, instructions, transcript, charge, item.builtinLevel);
           piSession = result.transcript;
