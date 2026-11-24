@@ -107,6 +107,13 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
       }
       let project = pending.project;
       if (!project) {
+        if (desktop?.sshWorkspaces && host.kind === 'ssh') {
+          const remoteId = await desktop.sshWorkspaces.create(host.destination, pending.request);
+          window.dispatchEvent(new CustomEvent('ssh-workspace-changed', { detail: host.destination }));
+          await desktop.sshWorkspaces.open(host.destination, remoteId);
+          close();
+          return;
+        }
         project = await api<Project>('/projects', json('POST', pending.request));
         pending = { ...pending, project };
         setAttempt(pending);
@@ -164,7 +171,7 @@ export function ProjectCreateDialog({ hosts, startingHost, hostVerified, close, 
             </select>
           </label>}
           {!selectedHost && <label className="field">{sshHosts.length ? uiText("SSH 地址") : uiText("SSH 主机")}
-            <input value={destination} required placeholder={uiText("deployment_host 或 ssh://user@host:22")}
+            <input value={destination} required placeholder={uiText("render-host 或 ssh://user@host:22")}
               spellCheck={false} autoComplete="off" autoCapitalize="none" maxLength={512}
               onChange={event => { setDestination(event.target.value); setRemoteDirectory(''); setListing(undefined); setError(''); }} />
           </label>}

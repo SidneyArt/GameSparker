@@ -43,7 +43,7 @@ function useProjectContextMenu({ configureProject, changeProjectIcon, deleteProj
   Pick<PickerProps, 'configureProject' | 'changeProjectIcon' | 'deleteProject'>) {
   const [request, setRequest] = useState<MenuPosition & { project: Project }>();
   function projectMenuTrigger(project: Project): ButtonHTMLAttributes<HTMLButtonElement> | undefined {
-    if ((!configureProject && !changeProjectIcon && !deleteProject) || project.role !== 'owner') return;
+    if ((!configureProject && !changeProjectIcon && !deleteProject) || project.role !== 'owner' || project.id.startsWith('remote/')) return;
     function open(anchor: HTMLButtonElement, x?: number, y?: number) {
       const bounds = anchor.getBoundingClientRect();
       setRequest({ project, anchor, x: x ?? bounds.left, y: y ?? bounds.bottom });
@@ -190,7 +190,7 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
               {check && <span className="project-picker-check" data-state={check.state} role="img"
                 aria-label={uiText(hostCheckLabel[check.state])} title={[uiText(hostCheckLabel[check.state]), check.detail && uiText(check.detail)].filter(Boolean).join(' · ')} />}
               <span className="truncate" title={name}>{name}</span>
-              <small>{item.projectCount}</small>
+              <small>{check?.workspaceError && !item.projectCount ? '—' : item.projectCount}</small>
             </label>;
           })}
     </div>
@@ -202,7 +202,7 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
       }}>{uiText("清除筛选")}</button>}
     </div>
     <div className="project-picker-results">
-      {!matches.length ? <p className="project-picker-empty">{uiText("没有匹配的项目")}</p> : [...groups].map(([id, items]) => {
+      {!matches.length ? <p className="project-picker-empty">{uiText(preferences.hostIds.map(id => hostChecks?.[id]?.workspaceError).find(Boolean) || "没有匹配的项目")}</p> : [...groups].map(([id, items]) => {
         const host = known.get(id);
         const hostName = nameOf(host);
         return <section className="project-picker-group" key={id} aria-label={hostName}>

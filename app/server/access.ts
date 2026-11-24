@@ -1,3 +1,4 @@
+import { sshRequests } from './ssh-workspace.ts';
 import { execFile } from 'node:child_process';
 import { timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -24,6 +25,12 @@ export function protect(app: FastifyInstance, db: Executor, config: Config) {
   app.decorateRequest('login', '');
   app.decorateRequest('trialSession', null);
   app.addHook('onRequest', async request => {
+    if (sshRequests.has(request.raw)) {
+      if (request.host !== 'workspace.gamesparker.invalid' || request.headers.origin && request.headers.origin !== 'https://workspace.gamesparker.invalid'
+        || request.headers['sec-fetch-site'] === 'cross-site') throw new AppError(403, '工作区来源无效。');
+      request.login = config.owner;
+      return;
+    }
     if (config.desktopWorkspaceToken) {
       const token = request.headers['x-gamesparker-workspace-token'];
       if (typeof token !== 'string' || !sameSecret(token, config.desktopWorkspaceToken)) {

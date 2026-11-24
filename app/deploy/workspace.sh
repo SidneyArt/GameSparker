@@ -39,7 +39,7 @@ ${GAMESPARKER_VISION_URL:+GAMESPARKER_VISION_URL=$GAMESPARKER_VISION_URL}
 ${GAMESPARKER_VISION_MODEL:+GAMESPARKER_VISION_MODEL=$GAMESPARKER_VISION_MODEL}
 ${GAMESPARKER_VISION_KEY:+GAMESPARKER_VISION_KEY=$GAMESPARKER_VISION_KEY}
 GAMESPARKER_CODEX_BIN=$codex
-${GAMESPARKER_NATIVE_AGENT_HOSTS:+GAMESPARKER_NATIVE_AGENT_HOSTS=$GAMESPARKER_NATIVE_AGENT_HOSTS}
+GAMESPARKER_NATIVE_AGENT_HOSTS=${GAMESPARKER_NATIVE_AGENT_HOSTS:-workspace-host}
 ${godot:+GAMESPARKER_GODOT_BIN=$godot}
 ENV
 fi
@@ -53,6 +53,12 @@ if [[ "${1:-}" == "--prepare" ]]; then
 fi
 
 node_bin="$(command -v node)"
+launcher="$HOME/.config/gamesparker/agent-launch"
+mkdir -p "$(dirname "$launcher")"
+temporary="$(mktemp "$launcher.XXXXXX")"
+printf '#!/usr/bin/env bash\nexec %q --env-file=%q %q\n' "$node_bin" "$settings" "$app_dir/server/remote-agent-worker.ts" > "$temporary"
+chmod 700 "$temporary"
+mv -f "$temporary" "$launcher"
 cat > "$systemd_dir/gamesparker.service" <<UNIT
 [Unit]
 Description=GameSparker private workspace
@@ -61,6 +67,8 @@ After=network-online.target
 [Service]
 WorkingDirectory=$app_dir
 EnvironmentFile=$settings
+Environment=GAMESPARKER_SSH_WORKSPACE=true
+Environment=GAMESPARKER_NATIVE_AGENT_HOSTS=workspace-host
 Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart="$node_bin" "$app_dir/server/index.ts"
 Restart=on-failure

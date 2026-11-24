@@ -1,4 +1,3 @@
-// Run with Node 24 and the Playwright package used by prototype/*-check.cjs.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';

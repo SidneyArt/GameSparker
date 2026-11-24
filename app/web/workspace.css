@@ -1,4 +1,3 @@
-/* Workspace geometry follows prototype/GameSparker-ui.html. */
 @property --left-pane { syntax: '<length>'; inherits: false; initial-value: 320px; }
 @property --directory-grid-width { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --detail-grid-width { syntax: '<length>'; inherits: false; initial-value: 0px; }

@@ -125,6 +125,11 @@ export interface DesktopAgentSelection {
 declare global {
   interface Window {
     gameSparkerDesktop?: {
+      sshWorkspaces?: {
+        catalog(destination: string): Promise<{ hostname: string; projects: { id: string; name: string; createdAt: string }[] }>;
+        open(destination: string, id?: string): Promise<void>;
+        create(destination: string, request: { id: string; name: string; location: ProjectLocation }): Promise<string>;
+      };
       agent?: {
         capabilities(): Promise<Capabilities>;
         skills?(projectId: string): Promise<AgentSkill[]>;

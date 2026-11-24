@@ -35,6 +35,12 @@ DATABASE_URL=postgresql://user:password@127.0.0.1:5432/gamesparker
 
 应用默认只监听回环地址。需要从自己的其他设备访问时，通过 `GAMESPARKER_BIND` 指定本机的 Tailscale 监听地址，通过 `GAMESPARKER_OWNER` 指定所有者登录名。若使用自定义访问地址，通过 `GAMESPARKER_ORIGIN` 设置完整来源。便捷脚本只在首次运行时写入环境文件，之后直接编辑环境文件并重启服务。
 
+## 在多台设备打开同一 SSH 工作区
+
+在保存工程的 Linux 账号下运行 `bash app/deploy/workspace.sh`。服务通过该账号私有的 Unix 套接字提供工程列表、资源和会话。桌面客户端使用系统 OpenSSH 配置及已验证的主机密钥连接，需要目标主机提供 Python 3.8 或更新版本。从「主机管理 → 添加主机」填写该账号的 SSH 地址。连接后可在工程选择器打开已有工程，也可在主机概览打开完整远程工作区。各台设备的 SSH 别名可以不同，应核对远端主机名和登录账号。
+
+工程目录、数据库和素材存储都属于运行服务的账号。更换客户端后，连接相同服务即可继续工作。仅能登录 SSH 时，可在目标账号检查 `systemctl --user status gamesparker.service`。更新服务时重新运行安装脚本，已有数据库和素材目录继续使用。
+
 ## 配置模型和 Agent
 
 在「设置 → 插件管理 → Blender」可以管理当前工程的开关，选择要配置的执行主机，检测 Blender 或填写可执行文件的绝对路径。本机和 SSH 主机各自保存设置，初始为关闭。启用后可在会话输入 `/` 并选择 Blender。编辑已有模型时，可以在消息里指定工程内的文件名。Agent 在工程所在主机后台建模，保留原文件。点击候选的「预览与批注」可以继续调整，点击「保存到工程」会写入同名 GLB 和可编辑的 Blender 场景。已有模型的格式及外部依赖由该主机 Blender 的导入器处理。
@@ -102,7 +108,7 @@ llama-server -m Qwen3-VL-Embedding-8B.Q4_K_M.gguf \
 
 可从 SSH 工程右键菜单打开工程设置，再点「主机模型设置」。同一 SSH 主机的工程共用 Agent 接入、Codex 登录、额度和服务模型。工程会话与素材索引记录由项目服务保存。
 
-工作区服务所在的主机可以在生产环境文件中用 `GAMESPARKER_NATIVE_AGENT_HOSTS` 声明指向自身、使用同一运行账号的 SSH 地址，多个地址用逗号分隔。其余 SSH 主机将本仓库的 `app` 目录放到 `~/.local/share/gamesparker/app`，用 Node.js 24 和 `npm ci` 安装依赖。工作区服务账号通过 OpenSSH 配置、密钥和已确认的主机指纹连接该地址。远程运行时读取目标账号的 `~/.config/gamesparker/production.env`，并使用目标账号上的 Codex，目标主机只需启动模型服务。
+工作区服务可在生产环境文件中用 `GAMESPARKER_NATIVE_AGENT_HOSTS` 声明指向同一账号的 SSH 别名，多个地址以逗号分隔。工作区安装脚本会登记当前 Node.js、配置文件和 Agent 程序的位置。SSH 工程的技能、模型设置和执行进程使用目标账号的运行环境。
 
 ## Windows 客户端
 
@@ -134,7 +140,6 @@ npm --prefix app run test:all
 - 选择“从模板创作”，使用像素道具图标模板。文生图从描述生成素材，参考图编辑固定选中版本。任务保存模型原图、提示词、模型和检查记录。通过检查的候选是 256 × 256 RGBA PNG，四周有至少 12 px 透明留白。本机模型生成的底色无法可靠去除时，最多再生成两次，并保留每次原图和失败原因。
 - 项目列表只显示本人拥有的工程。已连接 SVN 的工程可在资源详情中直接确认最新草稿入库，批注随对应版本保留。
 
-首次配置的步骤保存、连接检测和起点选择参考了 [OhMyGame 首次配置源码](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/renderer/onboarding.tsx) 与 [状态存储源码](https://github.com/WhiteTowerAI/ohmygame/blob/35648c4e90c85f7f0610a046560e45f9086ae094/src/daemon/onboarding.ts)。
 
 ### 用 Godot 独立验证历史交付 ZIP
 

@@ -51,6 +51,13 @@ if (workspacePage) ipcRenderer.on('desktop:terminal-event', (_event, data) => {
   for (const listener of terminalListeners) listener(data);
 });
 if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
+  ...(window.location.origin === 'https://workspace.gamesparker.invalid' && {
+    sshWorkspaces: {
+      catalog: destination => ipcRenderer.invoke('ssh-workspace:catalog', destination),
+      open: (destination, id) => ipcRenderer.invoke('ssh-workspace:open', destination, id),
+      create: (destination, request) => ipcRenderer.invoke('ssh-workspace:create', destination, request),
+    },
+  }),
   agent: {
     capabilities: () => ipcRenderer.invoke('desktop:agent:capabilities'),
     skills: projectId => ipcRenderer.invoke('desktop:agent:skills', projectId),

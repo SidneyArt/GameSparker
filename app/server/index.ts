@@ -14,6 +14,7 @@ import type { FastifyRequest } from 'fastify';
 import staticFiles from '@fastify/static';
 import sharp from 'sharp';
 import { z } from 'zod';
+import { listenForSsh, sshRequests } from './ssh-workspace.ts';
 import { protect, requireProject } from './access.ts';
 import { AgentWorker, conversationResumeCommand, createConversation, editLatestRun, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
 import { selectOutput } from './agent-outputs.ts';
@@ -132,8 +133,9 @@ app.get('/api/bootstrap', async (request, reply) => {
     projectsFor(db, request.login),
   ]);
   const canCreate = request.login === config.owner;
-  return { setup: setup.rows[0] ?? { status: 'pending', step: 'welcome', runner: 'pi' }, projects, canCreate,
-    executionHost: canCreate ? { name: hostname(), sshAliases: config.nativeAgentHosts } : undefined };
+  return { setup: setup.rows[0] ?? { status: 'pending', step: 'welcome', runner: 'pi' },
+    projects: sshRequests.has(request.raw) ? projects.filter(p => p.location?.host.kind !== 'local' && !p.localSample) : projects, canCreate,
+    executionHost: canCreate ? { name: hostname(), sshAliases: config.nativeAgentHosts, desktopWorkspace: Boolean(config.desktopWorkspaceToken) } : undefined };
 });
 
 app.put('/api/onboarding', async request => {
@@ -894,7 +896,9 @@ async function runBrowser(request: FastifyRequest) {
 app.get(runPath + '/browser', async (request, reply) => {
   const channel = await runBrowser(request);
   const abort = new AbortController();
-  const close = () => abort.abort();
+  let closeSsh: (() => void) | undefined;
+app.addHook('preClose', async () => closeSsh?.());
+const close = () => abort.abort();
   reply.raw.once('close', close);
   try {
     return reply.header('Cache-Control', 'private, no-store').send(channel ? await channel.next(abort.signal) : { done: true });
@@ -1071,9 +1075,14 @@ app.addHook('onClose', async () => {
   if (database.close) await database.close();
   else await db.end();
 });
+let closeSsh: (() => void) | undefined;
+app.addHook('preClose', async () => closeSsh?.());
 const close = () => { void app.close().then(() => { if (desktopParent) process.exit(0); }); };
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, close);
 const address = await app.listen({ host: config.host, port: config.port });
+if (process.platform === 'linux' && process.env.GAMESPARKER_SSH_WORKSPACE === 'true' && !config.trial && !config.desktopWorkspaceToken) {
+  closeSsh = await listenForSsh(app);
+}
 if (config.desktopWorkspaceToken) {
   if (desktopParent) {
     desktopParent.once('message', close);

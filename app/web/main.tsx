@@ -58,7 +58,7 @@ function App() {
   useEffect(() => { localStorage.setItem('gamesparker-agent-followup', followupMode); }, [followupMode]);
   const theme = themePreference === 'system' ? systemTheme : themePreference;
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
-  const [projectId, setProjectId] = useState(localStorage.getItem('gamesparker-project') ?? '');
+  const [projectId, setProjectId] = useState(() => new URLSearchParams(location.search).get('project') || localStorage.getItem('gamesparker-project') || '');
   const [homeVisible, setHomeVisible] = useState(false);
   const [agentNotification, setAgentNotification] = useState<AgentNotificationTarget>();
   const [notificationError, setNotificationError] = useState('');
@@ -97,8 +97,28 @@ function App() {
   const project = projects?.find(item => item.id === projectId) ?? projects?.[0];
   const notificationProjectId = projects?.find(item => item.id === agentNotification?.projectId)?.id;
   const executionHost = bootstrap?.executionHost;
-  const hosts = useMemo(() => projectHostEntries(projects ?? [], hostRegistrations, location.host, executionHost), [projects, hostRegistrations, executionHost]);
+
   const { checks, check: checkHost, verified: hostVerified } = useHostChecks();
+  const remoteProjects = useMemo(() => hostRegistrations.flatMap(({ destination }) =>
+    (checks[projectHostId({ kind: 'ssh', destination })]?.projects ?? []).map(item => ({
+      ...item, id: 'remote/' + encodeURIComponent(destination) + '/' + item.id, remoteId: item.id, destination,
+      tutorial: false, role: 'owner' as const, location: { host: { kind: 'ssh' as const, destination }, directory: '', svnUrl: null },
+    }))), [hostRegistrations, checks]);
+  const listedProjects = useMemo(() => [...projects ?? [], ...remoteProjects], [projects, remoteProjects]);
+  const hosts = useMemo(() => projectHostEntries(listedProjects, hostRegistrations, location.host, executionHost), [listedProjects, hostRegistrations, executionHost]);
+  useEffect(() => {
+    if (!bootstrap?.canCreate || !desktop?.sshWorkspaces) return;
+    const refresh = () => { for (const { destination } of hostRegistrations) void checkHost({ kind: 'ssh', destination }); };
+    refresh();
+    window.addEventListener('focus', refresh);
+    const changed = (event: Event) => {
+      const destination = (event as CustomEvent<string>).detail;
+      if (hostRegistrations.some(host => host.destination === destination)) refresh();
+      else if (destination) setHostRegistrations(current => saveProjectHost(current, destination));
+    };
+    window.addEventListener('ssh-workspace-changed', changed);
+    return () => { window.removeEventListener('focus', refresh); window.removeEventListener('ssh-workspace-changed', changed); };
+  }, [bootstrap?.canCreate, hostRegistrations, checkHost]);
   const [desktopIdentity, setDesktopIdentity] = useState<DesktopIdentity>();
   useEffect(() => {
     desktop?.identity?.().then(setDesktopIdentity).catch(() => {});
@@ -122,17 +142,20 @@ function App() {
   useEffect(() => { storeProjectListPreferences(projectPreferences); }, [projectPreferences]);
   useEffect(() => {
     if (!projects) return;
-    const validProjects = new Set(projects.map(item => item.id));
+    const validProjects = new Set(listedProjects.map(item => item.id));
     setProjectPreferences(current => {
       const hostIds = [...new Set(current.hostIds.flatMap(id => {
         const host = findProjectHost(hosts, id);
         return host ? [host.id] : [];
       }))];
-      const order = current.order.filter(id => validProjects.has(id));
+      const order = current.order.filter(id => validProjects.has(id) || remoteHostStillRegistered(id));
+      function remoteHostStillRegistered(id: string) {
+        return id.startsWith('remote/') && hostRegistrations.some(host => id.startsWith('remote/' + encodeURIComponent(host.destination) + '/'));
+      }
       return hostIds.length === current.hostIds.length && hostIds.every((id, i) => id === current.hostIds[i]) && order.length === current.order.length
         ? current : { hostIds, order };
     });
-  }, [hosts, projects]);
+  }, [hosts, projects, listedProjects, hostRegistrations]);
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -212,11 +235,16 @@ function App() {
     } catch (cause) { setError(describeError(cause)); throw cause; }
   }
   const choose = useCallback((id: string) => {
+    const remote = remoteProjects.find(item => item.id === id);
+    if (remote && desktop?.sshWorkspaces) {
+      void desktop.sshWorkspaces.open(remote.destination, remote.remoteId).catch(e => setNotificationError(describeError(e)));
+      return;
+    }
     setHomeVisible(false);
     setHostManagerPage(undefined);
     setProjectId(id);
     localStorage.setItem('gamesparker-project', id);
-  }, []);
+  }, [remoteProjects]);
   const clearAgentNotification = useCallback((target: AgentNotificationTarget, message?: string) => {
     if (message) setNotificationError(message);
     setAgentNotification(current => current === target ? undefined : current);
@@ -262,6 +290,9 @@ function App() {
   }
   function setup() {
     if (!bootstrap) return;
+    const url = new URL(location.href);
+    url.searchParams.delete('project');
+    window.history.replaceState(null, '', url);
     setHostManagerPage(undefined);
     void saveSetup({ ...bootstrap.setup, status: 'pending', step: 'welcome' }).catch(cause => setError(describeError(cause)));
   }
@@ -293,7 +324,7 @@ function App() {
     hostId: currentHostId ?? 'service', section: 'overview' } });
   const settingsInWorkspace = Boolean(project && bootstrap.setup.status !== 'pending');
   const hostManager = hostManagerPage && <HostManagementDialog key={hostManagerPage.revision}
-    embedded={settingsInWorkspace} backLabel={uiText(settingsInWorkspace && homeVisible ? '返回主页' : '返回工作区')} localHostname={desktopIdentity?.hostname}
+    embedded={settingsInWorkspace} backLabel={uiText(settingsInWorkspace && homeVisible ? '返回主页' : '返回工作区')} localHostname={uiText("本机")}
     hosts={hosts} canManage={Boolean(manageHosts)} language={language} onLanguage={setLanguage}
     fonts={fonts} onFonts={setFonts}
     followupMode={followupMode} onFollowupMode={setFollowupMode}
@@ -309,13 +340,13 @@ function App() {
     <TrialEntry trial={bootstrap.trial} error={error} enter={enterTrial} appSettings={appSettings} />
     {hostManager}
   </>;
-  if (bootstrap.setup.status === 'pending') return <>
+  if (bootstrap.setup.status === 'pending' && !(project && new URLSearchParams(location.search).get('project') === project.id)) return <>
     <FirstRun setup={bootstrap.setup} save={saveSetup} finish={finish} canCreate={bootstrap.canCreate} hosts={hosts}
       hostVerified={hostVerified} manageHosts={manageHosts} appSettings={appSettings} />
     {hostManager}
   </>;
   return <>
-    {project && projects ? <Workspace key={project.id} project={project} projects={projects} runner={bootstrap.setup.runner} followupMode={followupMode} choose={choose}
+    {project && projects ? <Workspace key={project.id} project={project} projects={listedProjects} runner={bootstrap.setup.runner} followupMode={followupMode} choose={choose}
       agentNotification={agentNotification?.projectId === project.id ? agentNotification : undefined} onAgentNotificationHandled={clearAgentNotification}
       hosts={hosts} hostChecks={hostChecks} projectPreferences={projectPreferences} onProjectPreferences={setProjectPreferences} manageHosts={manageHosts}
       create={create} help={setup} appSettings={appSettings} openPlugins={openPlugins} settings={manageHosts ? () => openModelSettings(project) : undefined}
@@ -325,9 +356,9 @@ function App() {
       canCreate={bootstrap.canCreate} connection={connection} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
       theme={theme} themePreference={themePreference} onTheme={setThemePreference}
       showHome={() => { setHostManagerPage(undefined); setHomeVisible(true); }} settingsPanel={hostManager}
-      localHostname={desktopIdentity?.hostname} clientVersion={desktopIdentity?.version ?? workspacePackage.version}
+      localHostname={uiText("本机")} clientVersion={desktopIdentity?.version ?? workspacePackage.version}
       home={homeVisible ? <HomeScreen create={bootstrap.canCreate ? () => create() : undefined} /> : undefined} /> :
-      <main className="splash"><Brand name /><p>{uiText("暂无可打开的项目。")}</p><div className="row">
+      <main className="splash"><Brand name /><p>{uiText("暂无可打开的项目。")}</p>{remoteProjects.map(item => <button key={item.id} onClick={() => choose(item.id)}>{item.name}</button>)}<div className="row">
         {bootstrap.canCreate && <button className="primary" onClick={() => create()}>{uiText("新建工程")}</button>}
         {manageHosts && <button onClick={manageHosts}>{uiText("主机管理")}</button>}
         {openPlugins && <button onClick={openPlugins}>{uiText('插件管理')}</button>}

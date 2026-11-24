@@ -1,6 +1,6 @@
 # Tiny Swords 测试工程
 
-使用 Pixel Frog 的本机授权素材测试 GameSparker。
+使用 Pixel Frog 的 Tiny Swords 素材目录测试 GameSparker。
 
 - 在资产库查看地形图集、角色动画、UI 和 Aseprite 源文件。
 - 搜索 `Skull` 或切换“敌人包”标签，检查跨子目录筛选。
