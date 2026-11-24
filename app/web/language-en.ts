@@ -1399,6 +1399,7 @@ export const english: Readonly<Record<string, string>> = {
   "无法读取 3D 模型文件。": "Could not read the 3D model file.",
   "无法读取这次拖入的素材引用。": "You can't read the input references that you dragged in this time.",
   "无法读取资产库": "Unable to read asset bank",
+  "有 {0} 个本机素材无法读取。{1} · {2}": "Could not read {0} local assets. {1} · {2}",
   "无法访问剪贴板": "Could not access clipboard",
   "无法加载 Markdown。": "Could not load Markdown.",
   "无法加载候选图片。": "Could not load the candidate image.",

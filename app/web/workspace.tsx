@@ -25,6 +25,7 @@ import { SearchControls, SemanticSearchCriteria, SemanticSearchFeedback, useSema
 import type { SearchImage } from './semantic-search.tsx';
 import { VersionFoldersDialog } from './version-folders.tsx';
 import { localProjectLibrary } from './local-project-library.ts';
+import type { LibraryGallery } from './local-project-library.ts';
 import { useRepositoryStatus } from './repository-status.ts';
 import { VersionManagement } from './version-management.tsx';
 import { ProjectPicker, ProjectPickerPopover, ProjectRail, projectHostForCreation } from './project-picker.tsx';
@@ -233,7 +234,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     try { localStorage.setItem(foldCreaseKey, show ? 'on' : 'off'); } catch {}
   }
   const boardEditors = useRef(new Map<string, { flush(): Promise<void> }>());
-  const lastGallery = useRef(empty);
+  const lastGallery = useRef<LibraryGallery>(empty);
   const terminals = useRef(new Map<string, Promise<TerminalLocation>>());
   useEffect(() => {
     const active = terminals.current;
@@ -457,7 +458,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   const lastTag = asset?.tags.at(-1);
   const waiting = gallery.assets.some(item => item.tagStatus === 'queued' || item.tagStatus === 'running');
 
-  const readGallery = useMemo(() => localLibrary?.gallery ?? revalidatingApi<Gallery>(prefix + '/gallery'), [localLibrary, prefix]);
+  const readGallery = useMemo(() => localLibrary?.gallery ?? revalidatingApi<LibraryGallery>(prefix + '/gallery'), [localLibrary, prefix]);
   const refresh = useCallback(async () => {
     if (!online) return;
     const requests = galleryRequests.current;
@@ -467,6 +468,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
       if (requests !== galleryRequests.current || request <= requests.applied) return;
       requests.applied = request;
       setLibraryError('');
+      if (next.localIndexIssue && next.localIndexIssue !== lastGallery.current.localIndexIssue) setNotice(next.localIndexIssue);
       lastGallery.current = next;
       setLoaded(current => current?.revision === connection.revision && current.gallery === next
         ? current : { revision: connection.revision, gallery: next });
@@ -481,7 +483,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
       }
       throw cause;
     }
-  }, [online, readGallery, connection.revision, connection.retry, remoteProject, localLibrary]);
+  }, [online, readGallery, connection.revision, connection.retry, remoteProject, localLibrary, setNotice]);
   useEffect(() => {
     void refresh().catch(() => {});
     return () => { galleryRequests.current = { sent: 0, applied: 0 }; };
