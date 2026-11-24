@@ -115,6 +115,7 @@ export interface ProjectDirectoryBridge {
   supportsWhiteboards?: boolean;
   supportsModelOverwrite?: boolean;
   supportsModelOutputs?: boolean;
+  supportsSvnFileChanges?: boolean;
   choose(): Promise<ProjectDirectoryChoice | null>;
   browse(host: ProjectHost, directory?: string): Promise<ProjectDirectoryListing>;
   prepare(input: ProjectLocation & { choiceId?: string; initializeGit?: boolean }): Promise<{ id: string; location: ProjectLocation }>;

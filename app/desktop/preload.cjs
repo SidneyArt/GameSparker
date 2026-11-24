@@ -227,6 +227,7 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     supportsWhiteboards: true,
     supportsModelOverwrite: true,
     supportsModelOutputs: true,
+    supportsSvnFileChanges: true,
     choose: () => navigator.userActivation.isActive ? projectDirectory('choose') : Promise.resolve(null),
     browse: (host, directory) => chooseProjectDirectory('browse', host, directory),
     prepare: input => input?.host?.kind === 'local'
@@ -244,7 +245,7 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     createLocalFolder: (projectId, relative) => projectDirectory('createLocalFolder', projectId, relative),
     changeLocalEntry: (projectId, change) => projectDirectory('changeLocalEntry', projectId, change),
     localSample: projectId => projectDirectory('localSample', projectId),
-    vcs: (id, provider, action, value) => ['status','files','fileStatus','history','branches','revisions','revisionFiles','repositoryPath','revisionDiff','diff','stagedDiff','previewFile'].includes(action)
+    vcs: (id, provider, action, value) => ['status','files','fileStatus','fileStatusChanges','history','branches','revisions','revisionFiles','repositoryPath','revisionDiff','diff','stagedDiff','previewFile'].includes(action)
       ? projectDirectory('vcs', id, provider, action, value) : chooseProjectDirectory('vcs', id, provider, action, value),
     svn: (projectId, action, argument) => action === 'status' ? projectDirectory('svn', projectId, action)
       : chooseProjectDirectory('svn', projectId, action, argument),

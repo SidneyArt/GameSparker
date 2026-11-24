@@ -92,6 +92,47 @@ try {
     assert.equal(await scroll.getAttribute('data-windowed'), null);
     assert.equal(await scroll.locator('[data-asset]').count(), 1);
     assert.deepEqual(errors, []);
+    if (layout === 'grid') {
+      const verdict = await page.evaluate(async () => {
+        const { readRepositoryStatus } = await import('/web/repository-status.ts');
+        const source = `<status><target path=".">
+          <entry path="Assets/Edit &amp; Review.md"><wc-status item="modified" props="none"/></entry>
+          <entry path="Assets/Properties.md"><wc-status item="normal" props="modified"/></entry>
+          <entry path="Assets/Conflict.md"><wc-status item="normal" props="normal" tree-conflicted="true"/></entry>
+          <entry path="New Folder"><wc-status item="unversioned" props="none"/></entry>
+          <entry path="Cache"><wc-status item="ignored" props="none"/></entry>
+          <entry path="Vendor"><wc-status item="external" props="none"/></entry>
+          <entry path="Removed Folder"><wc-status item="missing" props="none"/></entry>
+          <entry path="OneExternal.md"><wc-status item="normal" props="none" file-external="true"/></entry>
+        </target></status>`;
+        const paths = [
+          'Assets/Clean.md','Assets/Edit & Review.md','Assets/Properties.md','Assets/Conflict.md',
+          'New Folder/Sub/New.md','Cache/Ignored.md','Vendor/External.md','Removed Folder/Previous.md','OneExternal.md',
+        ];
+        const assets = paths.map(path => {
+          const components = path.split('/');
+          const filename = components.pop();
+          return { folder: components.join('/'), latest: { filename } };
+        });
+        const status = readRepositoryStatus('svn', source, assets, true);
+        const legacy = readRepositoryStatus('svn', source, assets);
+        const git = readRepositoryStatus('git', JSON.stringify({ changes: '?? A.md\0', tracked: 'B.md\0', branch: 'main' }), []);
+        return {
+          flags: paths.map(path => status.marks.get(path) ?? null),
+          changed: status.rows.map(row => [row.path, row.flag]),
+          legacyClean: legacy.marks.has('Assets/Clean.md'),
+          git: [...git.marks.entries()],
+        };
+      });
+      assert.deepEqual(verdict.flags, ['=', 'M', 'M', 'C', '?', 'I', null, null, '=']);
+      assert.deepEqual(verdict.changed, [
+        ['Assets/Edit & Review.md','M'], ['Assets/Properties.md','M'], ['Assets/Conflict.md','C'],
+        ['New Folder/Sub/New.md','?'], ['Removed Folder','!'],
+      ]);
+      assert.equal(verdict.legacyClean, false);
+      assert.deepEqual(verdict.git, [['B.md','='], ['A.md','?']]);
+      console.log('SVN sparse replies keep clean, ignored, external, missing and untracked states distinct.');
+    }
     console.log(layout + ': bounded rendering, full-range selection, focus, drag, narrow layout, and filtering passed.');
     await page.close();
   }
