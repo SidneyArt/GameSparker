@@ -71,7 +71,17 @@ async function startLocalWorkspace(app, utilityProcess) {
             const entry = url.pathname === '/' && request.method === 'GET';
             if ((initiator && initiator !== url.origin && !(entry && initiator === localWorkspaceUrl.origin))
               || (!entry && request.headers.get('sec-fetch-site') === 'cross-site')) return new Response(null, { status: 403 });
-            if (url.pathname.startsWith('/api/')) return remote.request(url.pathname + url.search, request);
+            if (url.pathname.startsWith('/api/')) {
+              const response = await remote.request(url.pathname + url.search, request);
+              const policy = response.headers.get('content-security-policy');
+              if (response.ok && response.headers.get('content-type')?.startsWith('text/html') &&
+                  policy?.startsWith('sandbox allow-scripts;') && /\/(?:html-preview|html-game)$/.test(url.pathname)) {
+                const headers = new Headers(response.headers);
+                headers.set('content-security-policy', policy.replace(/frame-ancestors 'self'(?=;|$)/, "frame-ancestors 'self' " + localWorkspaceUrl.origin));
+                return new Response(response.body, {status:response.status, headers});
+              }
+              return response;
+            }
             if (!entry && !(request.method === 'GET' && url.pathname.startsWith('/assets/'))) return new Response(null, { status: 404 });
           }
           if (!remote && url.origin !== localWorkspaceUrl.origin) return session.fetch(request, { bypassCustomProtocolHandlers: true });

@@ -106,12 +106,12 @@ function PixelAlgorithmSelect({ algorithm, select, disabled }: { algorithm: Pixe
   </fieldset>;
 }
 
-async function readSource(url: string, signal: AbortSignal) {
+async function readSource(url: string, signal: AbortSignal, cropping: boolean) {
   const assetUrl = new URL(url, location.href);
   if (assetUrl.origin !== location.origin) throw new Error('无法读取此项目素材。');
   const response = await fetch(assetUrl, { credentials: 'same-origin', redirect: 'error', signal });
   if (!response.ok) throw new Error('无法读取此项目素材。');
-  if (Number(response.headers.get('content-length')) > maxBytes) throw new Error('请选择不超过 24 MiB 的图片。');
+  if (!cropping && Number(response.headers.get('content-length')) > maxBytes) throw new Error('请选择不超过 24 MiB 的图片。');
   return response.blob();
 }
 
@@ -270,16 +270,16 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
     saveAttempts.current = {};
 
     async function load() {
-      const blob = await readSource(url, signal);
+      const blob = await readSource(url, signal, cropping);
       signal.throwIfAborted();
-      if (blob.size > maxBytes) throw new Error('请选择不超过 24 MiB 的图片。');
+      if (!cropping && blob.size > maxBytes) throw new Error('请选择不超过 24 MiB 的图片。');
       const bitmap = await createImageBitmap(blob).catch(() => {
         throw new Error('无法读取当前图片。');
       });
       try {
         signal.throwIfAborted();
         const { width, height } = bitmap;
-        if (Math.max(width, height) > maxDimension) throw new Error('图片的宽和高需在 4096 px 以内。');
+        if (!cropping && Math.max(width, height) > maxDimension) throw new Error('图片的宽和高需在 4096 px 以内。');
         const canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;

@@ -137,6 +137,25 @@ async function openWorkspace(workspace, localService) {
   });
   ipcMain.handle('desktop:identity', event => fromWorkspace(event) ? { hostname: hostname(), version: app.getVersion() } : undefined);
   const dragFiles = fileDragCache({ tempRoot: app.getPath('temp'), origin: workspace.origin, fetchAsset });
+  const remoteCopyCaches = new Map();
+  ipcMain.handle('desktop:copy-files', async (event, files, remoteOrigin) => {
+    if (!fromWorkspace(event)) throw Error('工作区来源无效。');
+    let cache = dragFiles;
+    if (remoteOrigin) {
+      const url = new URL(remoteOrigin);
+      const client = localService?.projectHosts.get(url.hostname);
+      if (!client || url.origin !== remoteOrigin || url.protocol !== 'https:') throw Error('远程工作区未连接。');
+      if (!remoteCopyCaches.has(url.origin)) remoteCopyCaches.set(url.origin,fileDragCache({
+        tempRoot:app.getPath('temp'), origin:url.origin, fetchAsset:address=>client.request(new URL(address).pathname),
+      }));
+      cache = remoteCopyCaches.get(url.origin);
+    }
+    const token = await cache.prepare(files);
+    let written;
+    if (!cache.start(token, paths=>{written=require('./file-clipboard.cjs').writeFileDrop(paths);})) throw Error('请重新选择文件。');
+    await written;
+  });
+  ipcMain.handle('desktop:paste-files',event=>{if(fromWorkspace(event))workspaceContents.paste();});
   const dragIcon = nativeImage.createFromPath(icon).resize({ width: 24 });
   let fileDragActive = false;
   ipcMain.handle('desktop:file-drag:prepare', async (event, files) => {
@@ -243,6 +262,11 @@ async function openWorkspace(workspace, localService) {
     bind: (projectId, preparationId) => projectDirectories.bind(projectId, preparationId),
     link: projectId => projectDirectories.link(projectId),
     probeLocal: projectId => projectDirectories.probeLocal(projectId),
+    locateFile: async (projectId, relative) => {
+      const entry = await projectDirectories.locateFile(projectId,relative);
+      if (entry.file) shell.showItemInFolder(entry.file);
+      else if (await shell.openPath(entry.directory)) throw Error('无法打开文件夹。');
+    },
     localCatalog: localLibrary.catalog,
     readLocal: localLibrary.read,
     saveLocal: localLibrary.save,

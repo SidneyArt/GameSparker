@@ -78,8 +78,9 @@ async function localSvn(args, directory) {
     const { stdout } = await exec(binary, [command, '--non-interactive', '--no-auth-cache', ...options], {
       cwd: directory, encoding: 'buffer', windowsHide: true, timeout: 120_000, maxBuffer: 2 * 1024 * 1024,
     });
-    const decoded = decoder.decode(stdout);
+    const decoded = args.includes('--xml') ? stdout.toString('utf8') : decoder.decode(stdout);
     const output = command === 'status' ? decoded.replace(/[\r\n]+$/, '') : decoded.trim();
+    if (args.includes('--xml')) return output;
     return output.length <= 65_536 ? output : output.slice(0, 65_536) + '\n…';
   } catch (error) {
     if (error.killed) throw new Error('SVN 操作超时，请查看工作副本状态后重试。');
@@ -247,6 +248,24 @@ class ProjectDirectories {
     }
   }
 
+  async locateFile(projectId, relative) {
+    checkProjectId(projectId);
+    const parts = addParts(relative);
+    return this.folders.withManagedLink(projectId, async link => {
+      if (link.host.kind !== 'local' || !sameLocation(link,await this.loadLocation(projectId))) throw Error('本机目录未连接。');
+      const root = await localDirectory(link.directory, []);
+      let current = root;
+      for (const part of parts) {
+        const next = path.join(current,part);
+        const info = await lstat(next).catch(error=>{if(error.code!=='ENOENT')throw error;});
+        if (!info) return {directory:current};
+        if (info.isSymbolicLink() || !within(root,await realpath(next))) throw Error('无法定位工程目录外的文件。');
+        current=next;
+      }
+      return {file:current};
+    });
+  }
+
   vcs(projectId, provider, action, value) {
     checkProjectId(projectId);
     const args = require('./vcs-command.cjs').versionCommand(provider, action, value);
@@ -254,8 +273,36 @@ class ProjectDirectories {
       if (!sameLocation(link, await this.loadLocation(projectId)) || Boolean(link.svnUrl) !== (provider === 'svn')) throw Error('工程版本管理设置不匹配。');
       if (link.host.kind === 'ssh') return this.ssh(link.host.destination, 'vcs', { directory: link.directory, provider, args, svnUrl: link.svnUrl });
       const cwd = await localDirectory(link.directory, []);
+      if (action === 'previewFile') {
+        const parts = addParts(value);
+        const parent = await localDirectory(cwd, parts.slice(0,-1));
+        const target = path.join(parent, parts.at(-1));
+        const info = await lstat(target);
+        if (!info.isFile() || info.isSymbolicLink() || !within(cwd, await realpath(target))) throw Error('仅支持预览工程内的普通文件。');
+        const handle = await require('node:fs/promises').open(target,'r');
+        try {
+          const buffer = Buffer.alloc(65536);
+          const {bytesRead} = await handle.read(buffer);
+          const bytes = buffer.subarray(0,bytesRead);
+          return {output: bytes.includes(0) ? '二进制文件 · '+info.size+' B' : bytes.toString('utf8') + (info.size > bytesRead ? '\n…' : '')};
+        } finally { await handle.close(); }
+      }
       if (provider === 'svn') {
         await workingCopy(cwd, link.svnUrl, this.localSvn);
+        if (args[0] === 'commitSelected') {
+          const targets = new Set(args.slice(2));
+          for (const file of args.slice(2)) {
+            const status = await this.localSvn(['status','--depth','empty','--', file+'@'], cwd);
+            if (status.startsWith('?') || !status.trim()) await manageLocalSvn(link,'add',file,this.localSvn);
+            if (status.startsWith('!')) await this.localSvn(['delete','--', file+'@'], cwd);
+            let parent = path.posix.dirname(file);
+            while (parent !== '.') {
+              if ((await this.localSvn(['status','--depth','empty','--',parent+'@'],cwd)).startsWith('A')) targets.add(parent);
+              parent = path.posix.dirname(parent);
+            }
+          }
+          return {output: await this.localSvn(['commit','--force-log','-m',args[1],'--depth','empty','--',...Array.from(targets,p=>p+'@')],cwd)};
+        }
         return { output: await this.localSvn(args, cwd) };
       }
       const binary = await vcsBinary('git');
@@ -264,6 +311,11 @@ class ProjectDirectories {
       const marker = await lstat(path.join(cwd,'.git')).catch(e => { if (e.code !== 'ENOENT') throw e; });
       if (action === 'init' ? marker || await lstat(path.join(cwd,'.svn')).catch(() => null)
           : !marker || await realpath((await git(['rev-parse','--show-toplevel'])).trim()) !== cwd) throw Error('请选择匹配的工程仓库根目录。');
+      if (action === 'fileStatus') {
+        const changes = await git(['status','--porcelain=v1','-z','--no-renames','--untracked-files=all','--ignored=matching']);
+        const tracked = await git(['ls-files','--cached','-z']);
+        return {output:JSON.stringify({changes,tracked})};
+      }
       return { output: await git(args) };
     });
   }

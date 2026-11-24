@@ -6,7 +6,7 @@ import { Icon } from './workspace-chrome.tsx';
 
 export type LibraryEntryTarget = { asset: Asset } | { folder: string };
 export type LibraryEntryAction = 'copy' | 'rename' | 'delete';
-export const libraryEntryLabel = { copy: '复制素材', rename: '重命名', delete: '删除' } as const;
+export const libraryEntryLabel = { copy: '创建副本', rename: '重命名', delete: '删除' } as const;
 export const assetLibraryPath = (asset: Asset) => [asset.folder, asset.latest.filename].filter(Boolean).join('/');
 
 export function LibraryEntryDialog({ target, action, assets, disk, submit, onClose }: {

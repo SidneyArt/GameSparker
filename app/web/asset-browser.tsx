@@ -16,6 +16,7 @@ import { MediaThumbnail } from './media-thumbnail.tsx';
 import { SearchEdgePulse, useSearchResultCount } from './semantic-search.tsx';
 import { Icon, PanelResize, ToolPopover } from './workspace-chrome.tsx';
 import type { IconName } from './workspace-chrome.tsx';
+import { statusLabels } from './repository-status.ts';
 import { stepOption } from './wheel-select.ts';
 
 export type AssetScope = 'all' | 'favorites' | 'recent';
@@ -26,6 +27,17 @@ const scopeIcons: Record<AssetScope, IconName> = { all: 'grid', favorites: 'book
 const states = { draft: '草稿', published: '已入库' } as const;
 export const assetState = (v: Version) => v.state;
 export const assetStateLabel = (v: Version) => uiText(states[assetState(v)]);
+const markIcons:Record<string, IconName> = {
+  '=':'check', published:'check', '?':'circle', draft:'edit', M:'edit', A:'plus', D:'minus', '!':'minus',
+  C:'bolt', R:'refresh', T:'refresh', I:'minus', S:'layers', P:'layers',
+};
+function FileStatusIcon({asset, marks, cloud}:{asset:Asset; marks?:ReadonlyMap<string,string>; cloud?:boolean}) {
+  const path=[asset.folder,asset.latest.filename].filter(Boolean).join('/');
+  const flag=marks?.get(path) ?? (cloud?asset.latest.state:undefined);
+  if(!flag)return null;
+  const label=uiText(statusLabels[flag] || flag);
+  return <span role="img" aria-label={label} title={label} className="file-status-icon" data-status={flag}><Icon name={markIcons[flag] ?? 'document'}/></span>;
+}
 const thumbnailSize = { min: 104, max: 272, step: 8 };
 
 const sizeFields = { minWidth: '最小宽度', maxWidth: '最大宽度', minHeight: '最小高度', maxHeight: '最大高度' };
@@ -421,10 +433,12 @@ interface BrowserProps {
   onThumb: Dispatch<SetStateAction<number>>;
   scrollRef: RefObject<HTMLDivElement | null>;
   notices: ReactNode;
+  fileMarks?:ReadonlyMap<string,string>;
+  cloudMarks?:boolean;
   fileDrag?: AssetFileDragActions;
 }
 
-export function AssetBrowser({ versioned = true, scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, onTagAdd, query, fileDrag,
+export function AssetBrowser({ fileMarks, cloudMarks, versioned = true, scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, onTagAdd, query, fileDrag,
   searchRevealKey, searchPulseKey, onSearchPulseComplete, searchControls, searchCriteria, searchFeedback, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const selectionAnchor = useRef<string>(undefined);
   useEffect(() => {
@@ -580,7 +594,7 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
     </div>}
     {pending && <p className="empty-note" role="status">{uiText("正在匹配主色…")}</p>}
     {failures > 0 && <p className="empty-note" role="status">{failures}{" " + uiText("项素材暂时无法读取主色。")}</p>}
-    <AssetCollection versioned={versioned} assets={assets} folder={folder} folders={folders} selection={selection} selectionAnchor={selectionAnchor} location={location}
+    <AssetCollection fileMarks={fileMarks} cloudMarks={cloudMarks} versioned={versioned} assets={assets} folder={folder} folders={folders} selection={selection} selectionAnchor={selectionAnchor} location={location}
       searchFeedback={searchFeedback} searchRevealKey={searchRevealKey} searchPending={pending || Boolean(semanticPending)}
       searchPulseKey={searchPulseKey} onSearchPulseComplete={onSearchPulseComplete}
       favorites={favorites} layout={layout} thumb={thumb} scrollRef={scrollRef} fileDrag={fileDrag}
@@ -591,7 +605,7 @@ export function AssetBrowser({ versioned = true, scope, folder, folders, include
   </>;
 }
 
-type CollectionProps = Pick<BrowserProps, 'versioned' | 'assets' | 'folder' | 'folders' | 'selection' | 'location' | 'searchFeedback' | 'searchRevealKey'
+type CollectionProps = Pick<BrowserProps, 'fileMarks' | 'cloudMarks' | 'versioned' | 'assets' | 'folder' | 'folders' | 'selection' | 'location' | 'searchFeedback' | 'searchRevealKey'
   | 'searchPulseKey' | 'onSearchPulseComplete' | 'favorites' | 'layout' | 'thumb' | 'scrollRef' | 'fileDrag'
   | 'onPick' | 'onSelect' | 'onFavorite' | 'onOpenFolder' | 'onContext' | 'onClearSelection'> & {
   emptyMessage?: string;
@@ -599,7 +613,7 @@ type CollectionProps = Pick<BrowserProps, 'versioned' | 'assets' | 'folder' | 'f
   selectionAnchor: RefObject<string | undefined>;
 };
 
-const AssetCollection = memo(function AssetCollection({ versioned, assets: results, folder, folders, selection, selectionAnchor, location, favorites, layout, thumb, scrollRef, fileDrag,
+const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, versioned, assets: results, folder, folders, selection, selectionAnchor, location, favorites, layout, thumb, scrollRef, fileDrag,
   onPick, onSelect, onFavorite, onOpenFolder, onContext, onClearSelection, emptyMessage, searchFeedback, searchRevealKey, searchPending, searchPulseKey, onSearchPulseComplete }: CollectionProps) {
   useLanguage();
   const resultCount = useSearchResultCount(results.length, searchRevealKey);
@@ -707,10 +721,10 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
             <td><div className="asset-list-controls">{selectionButton(item, 'asset-selection')}
               <button className="plain asset-list-name" aria-haspopup="menu" onClick={event => {
                 event.stopPropagation(); pickAsset(item, event);
-              }}><span className="table-thumb"><MediaThumbnail version={item.latest} asset={item} /></span><span className="truncate" title={item.latest.filename}>{item.latest.filename}</span></button>
+              }}><span className="table-thumb"><MediaThumbnail version={item.latest} asset={item} /><FileStatusIcon asset={item} marks={fileMarks} cloud={cloudMarks}/></span><span className="truncate" title={item.latest.filename}>{item.latest.filename}</span></button>
             </div></td>
             <td>{mimeNames[item.latest.mime]}</td>
-            {versioned && <><td>V{item.latest.ordinal}</td><td><span className="badge">{assetStateLabel(item.latest)}</span></td></>}
+            {versioned && <><td><small className="asset-version-number">V{item.latest.ordinal}</small></td><td><span className="badge">{assetStateLabel(item.latest)}</span></td></>}
             <td className="truncate" title={item.latest.author}>{item.latest.author}</td>
           </AssetDragSource>)}
         </tbody>
@@ -736,7 +750,8 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
               if (event.key === ' ') { event.preventDefault(); selectionAnchor.current = item.id; onSelect([item], 'toggle'); }
             }}>
             <div className="thumbnail checker"><MediaThumbnail version={item.latest} asset={item} />
-              <small className="thumb-format">{mimeNames[item.latest.mime]}</small>{versioned && <small className="thumb-version">V{item.latest.ordinal}</small>}
+              <small className="thumb-format">{mimeNames[item.latest.mime]}</small>
+              <FileStatusIcon asset={item} marks={fileMarks} cloud={cloudMarks}/>
               {selectionButton(item, 'asset-selection thumb-selection')}
               <div className="card-actions">
                 <button className="plain-icon" data-marked={marked} aria-pressed={marked} aria-label={marked ? uiText("取消收藏") : uiText("收藏")}
@@ -745,6 +760,7 @@ const AssetCollection = memo(function AssetCollection({ versioned, assets: resul
             </div>
             <div className="asset-card-title"><strong className="truncate" title={item.latest.filename}>{item.latest.filename}</strong>
               <div className="asset-caption-meta"><small>{mediaKind(item.latest.mime) === 'image' ? `${item.latest.width} × ${item.latest.height}` : uiText(mediaLabels[mediaKind(item.latest.mime) ?? 'image'])}</small>
+                {versioned && <small className="asset-version-number">V{item.latest.ordinal}</small>}
                 {versioned && <i className="status-dot" data-state={assetState(item.latest)} title={assetStateLabel(item.latest)} />}</div>
             </div>
           </AssetDragSource>;

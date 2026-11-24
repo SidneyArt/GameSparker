@@ -158,6 +158,10 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     ? ipcRenderer.invoke('desktop:open-in-photoshop', filePath) : Promise.resolve(null),
   openInExplorer: target => navigator.userActivation.isActive
     ? ipcRenderer.invoke('desktop:open-in-explorer', target) : Promise.resolve({ status: 'cancelled' }),
+  fileClipboard: {
+    copy: (files, origin) => navigator.userActivation.isActive ? ipcRenderer.invoke('desktop:copy-files', files, origin) : Promise.reject(new Error('请在资源库中复制文件。')),
+    paste: () => navigator.userActivation.isActive ? ipcRenderer.invoke('desktop:paste-files') : Promise.reject(new Error('请在资源库中粘贴文件。')),
+  },
   fileDrag: {
     prepare: async files => {
       const result = await ipcRenderer.invoke('desktop:file-drag:prepare', files);
@@ -214,6 +218,7 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     bind: (projectId, preparationId) => projectDirectory('bind', projectId, preparationId),
     link: projectId => projectDirectory('link', projectId),
     probeLocal: projectId => projectDirectory('probeLocal', projectId),
+    locateFile: (id, path) => chooseProjectDirectory('locateFile',id,path),
     localCatalog: projectId => projectDirectory('localCatalog', projectId),
     readLocal: (projectId, relative, digest) => projectDirectory('readLocal', projectId, relative, digest),
     saveLocalModel: (projectId, intent, recover) => projectDirectory('saveLocalModel', projectId, intent, recover),
@@ -222,7 +227,7 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     createLocalFolder: (projectId, relative) => projectDirectory('createLocalFolder', projectId, relative),
     changeLocalEntry: (projectId, change) => projectDirectory('changeLocalEntry', projectId, change),
     localSample: projectId => projectDirectory('localSample', projectId),
-    vcs: (id, provider, action, value) => ['status','files','history','branches'].includes(action)
+    vcs: (id, provider, action, value) => ['status','files','fileStatus','history','branches','revisions','revisionFiles','repositoryPath','revisionDiff','diff','stagedDiff','previewFile'].includes(action)
       ? projectDirectory('vcs', id, provider, action, value) : chooseProjectDirectory('vcs', id, provider, action, value),
     svn: (projectId, action, argument) => action === 'status' ? projectDirectory('svn', projectId, action)
       : chooseProjectDirectory('svn', projectId, action, argument),

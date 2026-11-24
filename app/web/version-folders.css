@@ -42,3 +42,26 @@
 .svn-changes code { overflow-wrap: anywhere; }
 .svn-changes button { margin-left: auto; flex: none; }
 .svn-form .row { justify-content: flex-end; }
+
+.sc-tabs { justify-content:flex-start; }
+.sc-tabs [aria-pressed=true] { background:var(--active); }
+.sc-commit { display:grid; gap:6px; }
+.sc-commit textarea { width:100%; min-height:3.6em; resize:vertical; }
+.sc-commit button { justify-self:end; }
+.sc-list { border:1px solid var(--line); background:var(--panel); border-radius:7px; overflow:hidden; min-width:0; }
+.sc-list h3, .sc-list > p, .sc-list > header { padding:7px 10px; margin:0; font-size:inherit; }
+.sc-file { display:flex; align-items:center; padding:2px 8px; gap:6px; }
+.sc-file:hover, .sc-file:focus-within { background:var(--active); }
+.sc-file button, .sc-revision { background:transparent; }
+.sc-file .sc-name, .sc-list .sc-revision { justify-content:flex-start; text-align:start; min-width:0; }
+.sc-file .sc-name { flex:1; }
+.sc-name span, .sc-name small, .sc-list header strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sc-name small, .sc-revision small { color:var(--muted); }
+.sc-revision { width:100%; flex-wrap:wrap; padding:7px 10px; }
+.sc-revision small { margin-left:auto; }
+.sc-list input { width:14px; height:14px; }
+.sc-diff { overflow:auto; max-height:45vh; font:12px/1.6 Consolas,monospace; padding:8px; margin:0; background:var(--base); }
+.sc-diff [data-line="+"] { color:var(--success, #77aa8b); }
+.sc-diff [data-line="-"] { color:var(--danger, #d67777); }
+.sc-operations summary { cursor:pointer; padding-block:5px; }
+.sc-operations .row { justify-content:flex-start; flex-wrap:wrap; }

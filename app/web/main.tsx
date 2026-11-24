@@ -69,6 +69,23 @@ function App() {
     document.documentElement.dataset.projectContent = '';
     return () => window.removeEventListener('message', update);
   }, []);
+  useEffect(() => {
+    if (!remote || !desktop?.fileClipboard) return;
+    const origin = new URL(remote.url).origin;
+    const handle = (event:MessageEvent) => {
+      const frame = remoteFrame.current;
+      if (!frame || frame.hidden || event.source !== frame.contentWindow || event.origin !== origin || event.data?.kind !== 'asset-clipboard') return;
+      const reply = event.ports[0];
+      if (!reply) return;
+      const {action,files} = event.data;
+      const bridge = desktop!.fileClipboard!;
+      const request = action === 'paste' ? bridge.paste() : action === 'copy' && Array.isArray(files) && files.length &&
+        files.every(item=>item?.projectId===remote.id) ? bridge.copy(files,origin) : Promise.reject(Error('文件选择无效。'));
+      void request.then(()=>reply.postMessage({ok:true}),error=>reply.postMessage({error:describeError(error)})).finally(()=>reply.close());
+    };
+    window.addEventListener('message',handle);
+    return ()=>window.removeEventListener('message',handle);
+  },[remote]);
   function syncTheme() {
     if (remote) remoteFrame.current?.contentWindow?.postMessage({ theme: themePreference }, new URL(remote.url).origin);
   }
