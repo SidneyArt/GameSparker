@@ -1683,34 +1683,34 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
           <AgentModelMenu caps={caps} models={models} selected={selection} disabled={selectionDisabled} trial={trial} triggerRef={modelTrigger}
               onPick={(provider, model) => void switchRunner(provider, model)} />
             {runner === 'codex' ? <>
-              {(codexEfforts.length > 0 || effort) && <ComposerMenu label={uiText("推理强度")} icon="layers" compact value={effort ?? ''} disabled={selectionDisabled || !codexEfforts.length} items={[
+              {(codexEfforts.length > 0 || effort) && <ComposerMenu label={uiText("推理强度")} icon="layers" compact="late" value={effort ?? ''} disabled={selectionDisabled || !codexEfforts.length} items={[
                 ...(effort && !codexEfforts.includes(effort) ? [{ value: effort, label: codexReasoningName(effort), detail: '当前不可用', disabled: true }] : []),
                 ...codexEfforts.map(option => ({ value: option, label: codexReasoningName(option) })),
               ]} onPick={option => void switchRunner('codex', { codexPreferences: { effort: option, serviceTier: speed } })} />}
-              <ComposerMenu label={uiText("速度")} icon="bolt" compact value={speed} disabled={selectionDisabled || !codexChoice} items={[
+              <ComposerMenu label={uiText("速度")} icon="bolt" compact="early" value={speed} disabled={selectionDisabled || !codexChoice} items={[
                 ...(!codexTiers.some(tier => tier.id === speed) ? [{ value: speed, label: speedNames[speed] ?? speed, detail: '当前不可用', disabled: true }] : []),
                 ...codexTiers.map(tier => ({ value: tier.id, label: speedNames[tier.id] ?? tier.name })),
               ]} onPick={option => void switchRunner('codex', { codexPreferences: { effort, serviceTier: option } })} />
-            </> : isAcpRunner(runner) ? externalEffort && <ComposerMenu label={uiText("推理强度")} icon="layers" compact
+            </> : isAcpRunner(runner) ? externalEffort && <ComposerMenu label={uiText("推理强度")} icon="layers" compact="late"
                 value={externalEffort} disabled={selectionDisabled || !external?.available || !acpEfforts.length} items={[
                   ...(!acpEfforts.some(item => item.id === externalEffort) ? [{ value: externalEffort, label: reasoningName(externalEffort), detail: 'Unavailable', disabled: true }] : []),
                   ...acpEfforts.map(item => ({ value: item.id, label: reasoningName(item.id, item.name) })),
                 ]} onPick={value => void switchRunner(runner, { acpEffort: value })} />
-            : builtinEffort && <ComposerMenu label={uiText("推理强度")} icon="layers" compact
+            : builtinEffort && <ComposerMenu label={uiText("推理强度")} icon="layers" compact="late"
                 value={builtinEffort} disabled={selectionDisabled || !builtinEfforts.length} items={[
                   ...(!builtinEfforts.includes(builtinEffort) ? [{ value: builtinEffort, label: reasoningName(builtinEffort), detail: 'Unavailable', disabled: true }] : []),
                   ...builtinEfforts.map(level => ({ value: level, label: reasoningName(level) })),
                 ]} onPick={value => void switchRunner(runner, { builtinLevel: value as ReasoningLevel })} />}
-            {!planMode && permissionOptions.length > 1 && <ComposerMenu label={uiText("权限")} icon={permissions[permissionMode].icon} compact
+            {!planMode && permissionOptions.length > 1 && <ComposerMenu label={uiText("权限")} icon={permissions[permissionMode].icon} compact="early"
               value={permissionMode} disabled={selectionDisabled} items={permissionOptions.map(mode => ({ value: mode, ...permissions[mode], detail: uiText(permissions[mode].detail) }))}
               onPick={value => void switchRunner(runner, { permissionMode: value as AgentPermissionMode })} />}
           </>}
         </div>
           {!trial && !imageTask && <button type="button" className="composer-trigger composer-plan" aria-label={uiText('计划模式')}
             title={uiText(canPlan ? '计划模式' : '当前 Agent 不支持计划模式。')} aria-pressed={planMode} disabled={selectionDisabled || !canPlan}
-            onClick={togglePlan}><Icon name="checklist" /><span>Plan</span></button>}
+            onClick={togglePlan}><Icon name="checklist" /></button>}
           {activeId && <ComposerMenu label={uiText('运行中发送方式')} icon={sendMode === 'steer' ? 'target' : 'clock'}
-            compact value={sendMode} disabled={disabled}
+            compact="early" value={sendMode} disabled={disabled}
             items={[
               { value: 'steer', label: uiText('引导'), icon: 'target', disabled: !canSteerDraft,
                 detail: !plainFollowup ? '带附件、引用、模板或技能的消息须排队发送。'

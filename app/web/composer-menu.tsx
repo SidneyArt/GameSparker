@@ -29,7 +29,7 @@ interface Props {
   groups?: readonly ComposerMenuGroup[];
   value?: string;
   disabled?: boolean;
-  compact?: boolean;
+  compact?: 'early' | 'late';
   emphasis?: boolean;
   triggerRef?: RefObject<HTMLButtonElement | null>;
   onPick(value: string): void;

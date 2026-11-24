@@ -91,9 +91,12 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
       {visible.map((item, index) => {
         const current = item.id === currentId;
         const outside = !matches.has(item.id);
+        const host = findProjectHost(hosts, projectHostId(item.location?.host));
+        const local = (item.location?.host.kind ?? host?.host?.kind) === 'local';
+        const hostLabel = uiText(local ? '本机' : '远程主机');
         const menu = projectMenuTrigger(item);
-        return <button key={item.id} type="button" className="project-tile" {...menu} aria-label={item.name}
-          title={outside ? item.name + uiText(" · 当前项目（筛选之外）") : item.name} data-outside-filter={outside || undefined}
+        return <button key={item.id} type="button" className="project-tile" {...menu} aria-label={item.name} aria-description={hostLabel}
+          title={item.name + " · " + hostLabel + (outside ? uiText(" · 当前项目（筛选之外）") : "")} data-outside-filter={outside || undefined}
           aria-current={current ? 'page' : undefined} onClick={() => choose(item.id)} draggable={visible.length > 1}
           aria-keyshortcuts={visible.length > 1 ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           data-dragging={dragId === item.id || undefined} data-drop={drop?.id === item.id ? drop.after ? 'after' : 'before' : undefined}
@@ -126,7 +129,10 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
             const after = event.key === 'ArrowDown';
             const target = visible[index + (after ? 1 : -1)];
             if (target) { event.preventDefault(); reorder(item.id, target.id, after); }
-          }}><ProjectIcon project={item} /></button>;
+          }}>
+          <ProjectIcon project={item} />
+          <span className="project-host-badge" aria-hidden="true"><Icon name={local ? 'monitor' : 'hosts'} /></span>
+        </button>;
       })}
     </nav>
     {projectMenu}
