@@ -306,7 +306,7 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
     </form> : section !== 'hosts' && selected && page ? <section className="host-configuration-page">
         {page.section === 'overview' ? <>
           <h3 className="settings-section-title">{uiText("连接信息")}</h3>
-          <HostLogoEditor key={selected.id} host={selected} save={value => saveAppearance(selected.id, value)} />
+          <HostLogoEditor key={selected.id} host={selected} label={uiText("更换主机图标")} save={value => saveAppearance(selected.id, value)} />
           <dl className="host-facts">
             <div><dt>{uiText("连接方式")}</dt><dd>{selected.host?.kind === 'ssh' ? 'SSH' : selected.host ? uiText("本机目录") : uiText("工作区连接")}</dd></div>
             <div><dt>{selected.host?.kind === 'local' ? uiText("文件位置") : uiText("地址")}</dt><dd>{selected.host?.kind === 'local' ? uiText(address) : address}</dd></div>
@@ -335,7 +335,7 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
         <button type="button" onClick={() => edit()}><Icon name="plus" />{uiText("添加主机")}</button>
       </div>
       <div className="host-manager-list">
-        <div className="host-manager-columns" aria-hidden="true"><span>{uiText("主机")}</span><span>{uiText("状态")}</span><span>{uiText("工程")}</span></div>
+        <div className="host-manager-columns" aria-hidden="true"><span>{uiText("图标")}</span><span>{uiText("主机")}</span><span>{uiText("状态")}</span><span>{uiText("工程")}</span></div>
         {rows.map(entry => {
           const host = entry.host;
           const status = checks[entry.id];
@@ -346,8 +346,8 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
             : status?.state ?? (connectedBackend ? 'available' : undefined);
           const name = machineName(entry) || projectHostName(entry);
           return <section className="host-manager-row" key={entry.id} aria-label={name}>
+            <HostLogoEditor host={entry} save={value => saveAppearance(entry.id, value)} />
             <div className="host-manager-identity">
-              <HostLogo host={entry} />
               <div className="host-manager-info">
                 <strong className="truncate" title={name}>{name}</strong>
                 {host?.kind === 'ssh' && host.destination !== name && <code className="truncate" title={host.destination}>{host.destination}</code>}

@@ -25,6 +25,7 @@ import { SearchControls, SemanticSearchCriteria, SemanticSearchFeedback, useSema
 import type { SearchImage } from './semantic-search.tsx';
 import { VersionFoldersDialog } from './version-folders.tsx';
 import { localProjectLibrary } from './local-project-library.ts';
+import { useRepositoryStatus } from './repository-status.ts';
 import { VersionManagement } from './version-management.tsx';
 import { ProjectPicker, ProjectPickerPopover, ProjectRail, projectHostForCreation } from './project-picker.tsx';
 import { findProjectHost, projectHostId } from './project-hosts.ts';
@@ -43,6 +44,8 @@ import { Icon, PanelResize, ToolPopover, useViewportWidth } from './workspace-ch
 import { stepOption } from './wheel-select.ts';
 import { TrialFooter } from './trial.tsx';
 import type { ConnectionSnapshot } from './project-connection.ts';
+import { copyText } from './agent-copy.tsx';
+import type { DesktopDragAsset } from './desktop.ts';
 import { desktop } from './desktop.ts';
 import type { BrowserState, BrowserTarget, TerminalLocation, Theme, ThemePreference } from './desktop.ts';
 
@@ -305,7 +308,13 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const shortcuts = useDirectoryShortcuts(project.id, gallery.assets, setError);
-  const [notice, setNotice] = useState('');
+  const [notice, updateNotice] = useState<{ text:string }>();
+  const setNotice = useCallback((text: string) => updateNotice(text ? {text} : undefined), []);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => updateNotice(undefined), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const fileDrag = useMemo(() => {
     const bridge = desktop?.fileDrag;
     if (!bridge?.referencesFor) return;
@@ -322,6 +331,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       onNotice: setNotice,
     };
   }, [gallery.assets, selectedReferences]);
+  const pasteDestination = useRef<{folder:string; expires:number} | undefined>(undefined);
   const uploadInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const modelPictureQueue = useRef(Promise.resolve());
@@ -416,6 +426,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   } : undefined;
   const canWriteProject = project.role === 'owner' && (!trial || trial.state === 'active');
   const editable = canWriteProject && online;
+  const repositoryStatus=useRepositoryStatus(project,gallery.assets,editable && !screen && (versionsVisible || assetVisible));
   const dialogPane = pane === 'projects' || editable ? pane : null;
   useLayoutEffect(() => {
     const dialog = workspaceDialog.current;
@@ -868,13 +879,14 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     });
   }
 
-  async function importAssets(files: File[], updated?: Reference) {
+  async function importAssets(files: File[], updated?: Reference, destination = folder ?? '', pasted = false) {
     if (!files.length || !editable || busy) return;
     const selectedFolder = asset?.folder ?? folder ?? '';
     await perform(async () => {
       let last: Reference | undefined;
       const failures: string[] = [];
       const list = updated ? files.slice(0, 1) : files;
+      const usedNames = new Set(pasted ? gallery.assets.map(a=>[a.folder,a.latest.filename].join('/').toLowerCase()) : []);
       let imported = 0, duplicates = 0;
       for (const [position, file] of list.entries()) {
         if (updated && !versioned && asset && formatForFilename(file.name)?.[1] !== asset.latest.mime) {
@@ -882,9 +894,18 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         }
         if (list.length >= 20 && position % 20 === 0) setNotice(uiText('正在导入 {0} / {1} 项素材…', position + 1, list.length));
         const relative = updated ? '' : file.webkitRelativePath.split('/').slice(0, -1).join('/');
-        const targetFolder = [updated ? selectedFolder : (folder ?? ''), relative].filter(Boolean).join('/');
-        const params = new URLSearchParams({ filename: localLibrary && updated && asset ? asset.latest.filename : file.name, folder: targetFolder, operationId: operationId() });
-        if (relative || localLibrary) params.set('preservePath', '1');
+        const targetFolder = [updated ? selectedFolder : destination, relative].filter(Boolean).join('/');
+        let filename = localLibrary && updated && asset ? asset.latest.filename : file.name;
+        if (pasted) {
+          const dot = filename.lastIndexOf('.');
+          const stem = dot > 0 ? filename.slice(0,dot) : filename;
+          const extension = dot > 0 ? filename.slice(dot) : '';
+          for (let suffix=2; usedNames.has([targetFolder,filename].join('/').toLowerCase()); suffix++) filename = stem + ' (' + suffix + ')' + extension;
+          usedNames.add([targetFolder,filename].join('/').toLowerCase());
+        }
+        const params = new URLSearchParams({ filename, folder: targetFolder, operationId: operationId() });
+        if (relative || localLibrary || pasted) params.set('preservePath', '1');
+        if (pasted) params.set('createOnly','1');
         if (updated) params.set('baseVersionId', updated.versionId);
         try {
           if (boardUpgrade && formatForFilename(file.name)?.[1] === whiteboardMime) throw new Error(boardUpgrade);
@@ -1098,7 +1119,52 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
 
   useEffect(() => {
     if (screen) return;
+    const libraryTarget = (target:EventTarget|null) => isLibrary && assetVisible && panes.focus===assetSide && target instanceof Element &&
+      (target===document.body || !!target.closest('.workspace-main, .directory')) &&
+      !target.closest('input,textarea,select,[contenteditable]:not([contenteditable=false])') && !document.querySelector(':popover-open,dialog[open]');
+    function paste(event:ClipboardEvent) {
+      const destination=pasteDestination.current;
+      pasteDestination.current=undefined;
+      const fromMenu=!!destination && destination.expires>Date.now();
+      if (!editable || busy || event.defaultPrevented || (!fromMenu && !libraryTarget(event.target))) return;
+      const files=Array.from(event.clipboardData?.files ?? []);
+      if (files.length) {event.preventDefault();void importAssets(files,undefined,fromMenu?destination.folder:folder??'',true);}
+      else if (fromMenu) setNotice('剪贴板中没有文件。');
+    }
     function shortcuts(event: KeyboardEvent) {
+      if(event.defaultPrevented || event.isComposing || event.altKey) return;
+      const mod=event.ctrlKey || event.metaKey, key=event.key.toLowerCase();
+      const inEditor=event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable=false]),.terminal-pane,.cm-editor');
+      if(!inEditor && !document.querySelector(':popover-open, dialog[open]')) {
+        const group=panes[panes.focus];
+        let jump:(()=>void)|undefined;
+        if(mod && key===',' && !event.shiftKey && !embeddedProject) jump=appSettings;
+        if(mod && event.shiftKey && key==='g') jump=()=>navigate('versions');
+        if(mod && event.shiftKey && key==='e') jump=()=>navigate('assets');
+        if(mod && key==='tab' && group.ids.length>1) {
+          const next=group.ids.indexOf(group.active??'')+(event.shiftKey?-1:1);
+          jump=()=>activate(group.ids[(next+group.ids.length)%group.ids.length]);
+        }
+        if(mod && key==='w' && group.active && !event.shiftKey) jump=()=>void closeWorkspaceTabs([group.active!]);
+        if(key==='f1' && !embeddedProject) jump=help;
+        if(jump){event.preventDefault();if(!event.repeat)jump();return;}
+      }
+      if (libraryTarget(event.target) && !busy && !window.getSelection()?.toString()) {
+        const selected=gallery.assets.filter(a=>selectedReferences.has(a.id));
+        const single=selected.length===1?selected[0]:undefined;
+        let run:(()=>void)|undefined;
+        if(mod && key==='c' && selected.length && (event.shiftKey || desktop?.fileClipboard || embeddedProject)) run=()=>event.shiftKey?copyPaths(selected):copyFiles(selected);
+        if(mod && !event.shiftKey && key==='a') run=()=>selectAssets(visible,'replace');
+        if(mod && !event.shiftKey && key==='i' && editable) run=()=>uploadInput.current?.click();
+        if(!mod && key==='enter' && single && !(event.target instanceof Element && event.target.closest('button,a'))) run=()=>pick(single,true);
+        if(!mod && key==='f5') run=()=>void refresh().catch(e=>setError(describeError(e)));
+        if(single && editable && (!localProject || desktop?.projectDirectories?.changeLocalEntry)) {
+          if(!mod && key==='f2') run=()=>setEntryDialog({action:'rename',target:{asset:single}});
+          if(!mod && key==='delete') run=()=>setEntryDialog({action:'delete',target:{asset:single}});
+          if(mod && !event.shiftKey && key==='d') run=()=>setEntryDialog({action:'copy',target:{asset:single}});
+        }
+        if(run){event.preventDefault();if(!event.repeat)run();return;}
+      }
       if (event.target instanceof Element && event.target.closest('.terminal-pane')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && online && !event.defaultPrevented
         && !document.querySelector(':popover-open, dialog[open]')) {
@@ -1128,8 +1194,8 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       if (detailCompact && detailsDrawer) setDetailsDrawer(false);
       else if (large && assetVisible && panes.focus === assetSide) closePreview();
     }
-    window.addEventListener('keydown', shortcuts);
-    return () => window.removeEventListener('keydown', shortcuts);
+    window.addEventListener('keydown', shortcuts); window.addEventListener('paste',paste);
+    return () => {window.removeEventListener('keydown', shortcuts); window.removeEventListener('paste',paste);};
   });
 
   const favorite = useCallback((id: string) => {
@@ -1194,16 +1260,41 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     setAssetMenu({ target, anchor, x: bounds?.left ?? event.clientX, y: bounds?.bottom ?? event.clientY });
   }, []);
 
+  async function clipboardCommand(action:'copy'|'paste',files?:DesktopDragAsset[]) {
+    if (desktop?.fileClipboard) return action==='paste' ? desktop.fileClipboard.paste() : desktop.fileClipboard.copy(files!);
+    if (embeddedProject) {
+      return new Promise<void>((resolve,reject)=>{
+        const channel = new MessageChannel();
+        const timer=setTimeout(()=>{channel.port1.close();reject(Error(uiText('剪贴板操作超时。')));},65000);
+        channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();e.data.ok?resolve():reject(Error(e.data.error));};
+        parent.postMessage({kind:'asset-clipboard',action,files},'https://workspace.gamesparker.invalid',[channel.port2]);
+      });
+    }
+    throw Error(uiText('复制原文件到系统剪贴板需要 Windows 客户端。'));
+  }
+  function copyFiles(items:Asset[]) {
+    void clipboardCommand('copy',items.map(({projectId,latest})=>({projectId,fileUrl:latest.fileUrl,filename:latest.filename,sha256:latest.sha256,bytes:latest.bytes})))
+      .then(()=>setNotice(uiText('已复制 {0} 个文件',items.length))).catch(e=>setError(describeError(e)));
+  }
+  function copyPaths(items:Asset[]) {
+    void copyText(items.map(a=>assetLibraryPath(a)).join('\n')).then(()=>setNotice('已复制资源路径')).catch(e=>setError(describeError(e)));
+  }
+  function menuSelection(item:Asset) { return selectedReferences.has(item.id) ? gallery.assets.filter(a=>selectedReferences.has(a.id)) : [item]; }
+  function pasteFiles(directory:string) {
+    pasteDestination.current={folder:directory,expires:Date.now()+2500};
+    void clipboardCommand('paste').catch(e=>{pasteDestination.current=undefined;setError(describeError(e));});
+  }
+
   function assetMenuItems(target: AssetMenuTarget): AssetMenuItem[] {
     const localEditNeedsUpdate = localProject && !desktop?.projectDirectories?.changeLocalEntry;
     const cannotEdit = busy || !ready;
     const rename: AssetMenuItem = {
-      label: uiText("重命名"), icon: 'edit', disabled: cannotEdit || localEditNeedsUpdate,
+      label: uiText("重命名"), hint:"F2", icon: 'edit', disabled: cannotEdit || localEditNeedsUpdate,
       title: localEditNeedsUpdate ? uiText("请更新 Windows 客户端") : undefined,
       run: () => setEntryDialog({ target, action: 'rename' }),
     };
     const remove: AssetMenuItem = {
-      label: uiText("删除"), icon: 'trash', disabled: cannotEdit || localEditNeedsUpdate, separator: true, destructive: true,
+      label: uiText("删除"), hint:"Del", icon: 'trash', disabled: cannotEdit || localEditNeedsUpdate, separator: true, destructive: true,
       title: localEditNeedsUpdate ? uiText("请更新 Windows 客户端") : undefined,
       run: () => setEntryDialog({ target, action: 'delete' }),
     };
@@ -1225,8 +1316,11 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         { label: uiText("在项目目录中定位"), icon: 'folderLocate', run: () => locateAsset(asset) },
         ...(!remoteProject ? [explorer] : []),
         { label: image ? uiText("下载原图") : uiText("下载原文件"), icon: 'download', href: asset.latest.fileUrl + '?download=1' },
+        { label:uiText('复制文件'), icon:'copy', hint:'Ctrl+C', disabled:!desktop?.fileClipboard && !embeddedProject, run:()=>copyFiles(menuSelection(asset)) },
+        { label:uiText('复制资源路径'), icon:'folder', hint:'Ctrl+Shift+C', run:()=>copyPaths(menuSelection(asset)) },
         ...(editable ? [
-          { label: uiText("复制素材"), icon: 'copy' as const, separator: true, disabled: cannotEdit || Boolean(boardUpgrade && asset.latest.mime === whiteboardMime),
+          ...((desktop?.fileClipboard || embeddedProject) ? [{label:uiText('粘贴文件'),icon:'import' as const,hint:'Ctrl+V',disabled:cannotEdit,run:()=>pasteFiles(asset.folder)}] : []),
+          { label: uiText("创建副本"), hint:'Ctrl+D', icon: 'copy' as const, separator: true, disabled: cannotEdit || Boolean(boardUpgrade && asset.latest.mime === whiteboardMime),
             run: () => setEntryDialog({ target, action: 'copy' }) },
           rename,
           { label: uiText("新建白板"), icon: 'whiteboard' as const, disabled: cannotEdit, run: () => void createWhiteboard(asset.folder) },
@@ -1240,6 +1334,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     const items: AssetMenuItem[] = [];
     if (!target.background) items.push({ label: uiText("打开文件夹"), icon: 'folder', run: () => changeFolder(target.folder) });
     else if (editable) items.push({ label: uiText("导入素材"), icon: 'import', disabled: busy, run: () => uploadInput.current?.click() });
+    if (editable && (desktop?.fileClipboard || embeddedProject)) items.push({label:uiText('粘贴文件'),icon:'import',hint:'Ctrl+V',disabled:cannotEdit,run:()=>pasteFiles(target.folder)});
     if (target.disclosure) items.push({
       label: target.disclosure.expanded ? uiText("折叠子文件夹") : uiText("展开子文件夹"),
       icon: 'down', run: target.disclosure.toggle,
@@ -1325,7 +1420,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     directoryVisible && 'directory-docked'].filter(Boolean).join(' ');
   const notices = <>
     {error && <p className="main-alert error" role="alert">{uiText(error)} <button aria-label={uiText("关闭提示")} onClick={() => setError('')}>×</button></p>}
-    {notice && <p className="main-alert" role="status">{uiText(notice)} <button aria-label={uiText("关闭提示")} onClick={() => setNotice('')}>×</button></p>}
+
   </>;
 
   const picker = {
@@ -1414,7 +1509,16 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
     <section className="pane-content pane-version" data-side={sideOf(panes, 'versions')} aria-label={uiText("版本管理")} hidden={!versionsVisible}>
       {(versionsVisible || openedVersions) && online && <VersionManagement key={project.id} project={project} editable={editable}
         configure={configureProject && !project.tutorial && project.location ? () => configureProject(project, !project.location?.svnUrl) : undefined}
-        create={canCreate ? createOnFilteredHost : undefined} changed={refresh} />}
+        visible={versionsVisible && !screen} status={repositoryStatus} locate={path => {
+          const item = gallery.assets.find(a=>[a.folder,a.latest.filename].filter(Boolean).join('/')===path);
+          if (item) locateAsset(item);
+          else {
+            activate('assets'); clearSearch(); setFilters(blankFilters);
+            let directory=path;
+            while(directory && !gallery.folders.includes(directory)) directory=directory.split('/').slice(0,-1).join('/');
+            openFavoriteFolder(directory); setNotice(path);
+          }
+        }} create={canCreate ? createOnFilteredHost : undefined} changed={refresh} />}
       {!online && <p className="empty-note">{uiText("工程主机未连接")}</p>}
     </section>
     {browserTabs.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}
@@ -1488,6 +1592,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
           if (!assetDropReferences(event.dataTransfer)) void importAssets(Array.from(event.dataTransfer.files));
         } catch (cause) { setError(describeError(cause)); }
       }}>
+    {isLibrary && notice && <p className="main-alert library-toast" role="status">{uiText(notice.text)} <button aria-label={uiText("关闭提示")} onClick={() => setNotice('')}>×</button></p>}
       {!isLibrary && notices}
       <div className="workspace-scene" ref={previewScene} data-library={isLibrary || undefined} key={large ? 'preview' : 'library'}>
       {!ready ? <div className="host-empty" role="status">{libraryError ? <>
@@ -1526,7 +1631,7 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
         </div>
       </> : asset ? <p className="empty-note" role="status">{uiText("正在加载素材…")}</p>
         : <div className="host-empty" role="status"><strong>{uiText("工程目录中已找不到此素材")}</strong><button onClick={closePreview}>{uiText("返回资产库")}</button></div>
-      : <AssetBrowser versioned={versioned} scope={scope} folder={folder} folders={childFolders} selection={selectedReferences} location={assetLocation}
+      : <AssetBrowser fileMarks={repositoryStatus.marks} cloudMarks={versioned && !project.location} versioned={versioned} scope={scope} folder={folder} folders={childFolders} selection={selectedReferences} location={assetLocation}
         includeSubfolders={includeSubfolders} onIncludeSubfolders={searching ? undefined : next => {
           setIncludeSubfolders(next);
           previousScroll.current = 0;

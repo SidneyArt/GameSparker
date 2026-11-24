@@ -9,7 +9,7 @@
 .host-manager-search input::placeholder { color: var(--muted); }
 .host-manager-tools button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .host-manager-columns, .host-manager-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(118px, .45fr) minmax(64px, .18fr) 68px;
+  display: grid; grid-template-columns: 32px minmax(0, 1fr) minmax(118px, .45fr) minmax(64px, .18fr) 68px;
   align-items: center; gap: 0 12px; padding-inline: 12px; border-bottom: 1px solid var(--line);
 }
 .host-manager-columns { min-height: 31px; background: var(--surface); color: var(--muted); font-size: var(--settings-font-small); }
@@ -185,10 +185,10 @@
   .host-model-summary > :is(.host-model-chevron, .host-model-mark) { grid-row: span 2; }
   .host-model-status { grid-column: 3; justify-content: flex-start; }
   .host-manager-columns { display: none; }
-  .host-manager-row { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; padding-inline: 8px; }
-  .host-manager-status { padding-inline-start: 29px; }
+  .host-manager-row { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 3px 8px; padding-inline: 8px; }
+  .host-manager-status { grid-column: 2; }
   .host-manager-count { justify-self: end; }
-  .host-row-actions { grid-row: 1; grid-column: 2; }
+  .host-row-actions { grid-row: 1; grid-column: 3; }
   .host-model-heading .host-model-summary { padding-inline: 6px; column-gap: 5px; }
   .host-model-heading .host-provider-switch { margin-inline: 4px; }
   .host-model-editor { padding-inline: 8px; }

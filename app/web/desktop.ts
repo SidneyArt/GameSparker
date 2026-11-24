@@ -104,6 +104,7 @@ export interface ProjectDirectoryBridge {
   bind(projectId: string, preparationId: string): Promise<void>;
   link(projectId: string): Promise<ProjectDirectoryLink | null>;
   probeLocal?(projectId: string): Promise<string | null>;
+  locateFile?(id:string,path:string):Promise<void>;
   localCatalog?(projectId: string): Promise<{ files: { relative: string; sha256: string }[]; folders: string[] }>;
   readLocal?(projectId: string, relative: string, digest: string): Promise<Uint8Array<ArrayBuffer>>;
   saveLocalModel?(projectId: string, intent: import('../shared/contracts.ts').BlenderSaveIntent, recover: boolean):
@@ -153,6 +154,7 @@ declare global {
       openMediaResult?(hostId: string, jobId: string): Promise<void>;
       openInPhotoshop?(filePath: string): Promise<{ filename: string } | { error: string } | null>;
       openInExplorer?(target: ExplorerRequest): Promise<ExplorerResult>;
+      fileClipboard?: { copy(files: DesktopDragAsset[], origin?:string):Promise<void>; paste():Promise<void> };
       fileDrag?: {
         prepare(items: DesktopDragAsset[]): Promise<string>;
         start(token: string): void;

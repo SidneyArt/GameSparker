@@ -344,11 +344,15 @@ def svn(*args, cwd):
                                 cwd=cwd, stdin=subprocess.DEVNULL, stdout=output,
                                 stderr=subprocess.STDOUT, timeout=90, check=False)
         output.seek(0)
-        detail = output.read(65537).decode('utf-8', errors='replace')
+        limit = 4 * 1024**2 if '--xml' in args else 65536
+        raw = output.read(limit + 1)
+        if '--xml' in args and len(raw) > limit:
+            raise ValueError('版本状态过大。')
+        detail = raw.decode('utf-8', errors='replace')
         detail = detail.rstrip('\r\n') if args[0] == 'status' else detail.strip()
     if result.returncode:
         raise ValueError('SVN 操作失败。' + ('\n' + detail[:2000] if detail else ''))
-    return detail if len(detail) < 65537 else detail[:65536] + '\n…'
+    return detail if '--xml' in args or len(detail) < 65537 else detail[:65536] + '\n…'
 
 
 def working_copy(directory, url):
@@ -632,8 +636,32 @@ def execute(request):
             return write_asset(root, payload, extensions)
         if operation == 'vcs':
             args = payload['args']
+            if args[0] == 'previewFile':
+                *parents, name = relative_parts(args[1], allow_hidden=True)
+                with open_directory(root, parents) as parent:
+                    with os.fdopen(os.open(name, FILE_FLAGS | os.O_NONBLOCK, dir_fd=parent), 'rb') as source:
+                        info = os.fstat(source.fileno())
+                        if not stat.S_ISREG(info.st_mode):
+                            raise ValueError('仅支持普通文件。')
+                        data = source.read(65536)
+                        output = f'二进制文件 · {info.st_size} B' if b'\0' in data else data.decode('utf-8','replace') + ('\n…' if info.st_size > len(data) else '')
+                        return {'output': output}
             if payload['provider'] == 'svn':
                 working_copy(directory, svn_url(payload['svnUrl']))
+                if args[0] == 'commitSelected':
+                    targets = set(args[2:])
+                    for file in args[2:]:
+                        status = svn('status','--depth','empty','--',file+'@',cwd=directory)
+                        if status.startswith('?') or not status.strip() or 'W155010' in status:
+                            manage_svn(root,directory,{**payload,'action':'add','message':file})
+                        if status.startswith('!'):
+                            svn('delete','--',file+'@',cwd=directory)
+                        parent = os.path.dirname(file)
+                        while parent:
+                            if svn('status','--depth','empty','--',parent+'@',cwd=directory).startswith('A'):
+                                targets.add(parent)
+                            parent = os.path.dirname(parent)
+                    args = ['commit','--force-log','-m',args[1],'--depth','empty','--',*[p+'@' for p in sorted(targets)]]
                 return {'output': svn(*args, cwd=directory)}
             def git(argv):
                 result = subprocess.run(['git', '--literal-pathspecs', *argv], cwd=directory,
@@ -647,6 +675,10 @@ def execute(request):
                     raise ValueError('工程目录已经连接版本管理。')
             elif os.path.realpath(git(['rev-parse', '--show-toplevel']).strip()) != directory:
                 raise ValueError('请选择 Git 仓库根目录。')
+            if args[0] == 'fileStatus':
+                changes = git(['status','--porcelain=v1','-z','--no-renames','--untracked-files=all','--ignored=matching'])
+                tracked = git(['ls-files','--cached','-z'])
+                return {'output': json.dumps({'changes': changes, 'tracked': tracked}, ensure_ascii=False)}
             return {'output': git(args)}
         if operation == 'svn':
             return manage_svn(root, directory, payload)

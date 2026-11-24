@@ -75,14 +75,19 @@ export function HomeScreen({ create }: { create?: () => void }) {
           </div>
         </section>
         <section aria-labelledby="version-tutorial"><h2 id="version-tutorial">{uiText('教程')}</h2>
+          <details><summary>{uiText('常用快捷键')}</summary>
+            <p>{uiText('在资源库中，Ctrl+C 复制选中文件，Ctrl+Shift+C 复制工程相对路径，Ctrl+V 粘贴到当前文件夹。Ctrl+A 全选当前显示的资源，Ctrl+D 创建副本，F2 重命名，Delete 删除。')}</p>
+            <p>{uiText('Ctrl+Shift+E 打开资源库，Ctrl+Shift+G 打开版本管理。Ctrl+Tab 和 Ctrl+Shift+Tab 切换当前面板的页签，Ctrl+W 关闭当前页签。F1 打开帮助，Ctrl+, 打开设置。')}</p>
+            <p>{uiText('Ctrl+I 导入文件，Ctrl+K 搜索资源，F5 刷新资源库。Enter 打开选中的资源，预览时用左右方向键切换，Esc 返回。Ctrl+Enter 提交已暂存或勾选的改动。')}</p>
+          </details>
           <details><summary>Git · 文件、提交与分支</summary>
             <p>新建目录工程，在「版本管理」中选择 Git。已有仓库先查看文件状态，新目录选择「初始化仓库」。</p>
-            <p>「暂存文件」每行输入一个相对路径，再选择「提交暂存区」填写说明。一次提交保存一批文件。「取消暂存」保留工作区修改。首次提交前请在执行主机配置 Git 用户名和邮箱。</p>
+            <p>更改列表自动更新。点击文件查看差异，用右侧的 + 暂存，填写说明后提交。提交历史可展开查看每批文件，右键可定位。「取消暂存」保留工作区修改。首次提交前请在执行主机配置 Git 用户名和邮箱。</p>
             <p>在「提交历史」复制哈希，用「回退提交」生成反向提交。创建分支会同时切换到新分支。新仓库先添加远端 origin，然后首次推送当前分支。已有上游的分支可以直接拉取和推送。</p>
           </details>
           <details><summary>SVN · 工作副本与修订</summary>
             <p>新建工程或进入连接设置，填写仓库或 trunk 的 URL，选择空目录检出，也可绑定相同 URL 的工作副本。凭据由执行主机的 SVN 客户端管理。</p>
-            <p>先更新工作副本，再刷新状态。新文件先添加到 SVN。「提交选定文件」首行填写说明，之后每行一个相对路径；新加入的父目录也要选入。整批提交会产生一个修订号。</p>
+            <p>工作副本会自动检测更改。勾选本次要提交的文件，填写说明后提交。新目录旁的 + 可展开管理其中的文件。点击文件查看差异，展开历史修订可查看这次提交的文件。</p>
             <p>回退时填写历史中的修订号，反向合并后检查并提交。创建分支前请在仓库根建立 branches 目录，从干净的工作副本创建分支，再用新工程检出对应的分支 URL。</p>
           </details>
         </section>
