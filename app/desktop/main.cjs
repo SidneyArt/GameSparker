@@ -1,5 +1,5 @@
 const electron = require('electron');
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, protocol, screen, session, shell } = electron;
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, protocol, screen, session, shell, utilityProcess } = electron;
 const { createHash } = require('node:crypto');
 const { mkdtempSync, readFileSync } = require('node:fs');
 const { mkdir, realpath, rmdir, unlink } = require('node:fs/promises');
@@ -445,7 +445,7 @@ app.whenReady().then(async () => {
       if (window.isMinimized()) window.restore();
       window.focus();
     });
-    const localService = await startLocalWorkspace(app);
+    const localService = await startLocalWorkspace(app, utilityProcess);
     app.once('will-quit', event => {
       event.preventDefault();
       void localService.stop().finally(() => app.quit());

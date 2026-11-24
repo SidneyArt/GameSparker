@@ -63,6 +63,7 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
     const [{ connectAgentProcess }, { AppError }, executable] = await Promise.all([
       import(modules['remote-agent-transport']), import(modules.config), resolveCodexBin(),
     ]);
+    if (window.isDestroyed()) throw new AppError(503, '工作区已关闭。');
     if (connection && !connection.closed) return connection;
     connection = connectAgentProcess(launch(executable), () => { connection = undefined; },
       () => new AppError(503, '本机 Agent 未响应。请检查桌面客户端和本机智能体的安装。'), '无法启动本机 Agent。');
