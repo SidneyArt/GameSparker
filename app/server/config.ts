@@ -6,12 +6,13 @@ import type { LevelMapping, ProviderApi, ProviderRetry } from '../shared/builtin
 const url = z.url({ protocol: /^https?$/ });
 const modelName = z.string().trim().min(1).max(240).optional();
 const contextWindow = z.coerce.number().int().min(4096).max(262144);
+const databaseUrl = z.string().min(1);
 const localUrl = url.refine(value => {
   const endpoint = new URL(value);
   return ['127.0.0.1', '[::1]'].includes(endpoint.hostname) && !endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash;
 }, 'A local model endpoint must use a loopback address.');
 const envSchema = z.object({
-  DATABASE_URL: z.string().min(1),
+  DATABASE_URL: databaseUrl.optional(),
   GAMESPARKER_BIND: z.string().default('127.0.0.1'),
   GAMESPARKER_PORT: z.coerce.number().int().min(1).max(65535).default(8770),
   GAMESPARKER_ORIGIN: url.optional(),
@@ -39,6 +40,7 @@ const envSchema = z.object({
   GAMESPARKER_CODEX_BIN: z.string().default('codex'),
   GAMESPARKER_NATIVE_AGENT_HOSTS: z.string().default(''),
   GAMESPARKER_DESKTOP_AGENT: z.stringbool().default(false),
+  GAMESPARKER_DESKTOP_WORKSPACE_TOKEN: z.string().min(32).optional(),
   GAMESPARKER_GODOT_BIN: z.string().optional(),
   GAMESPARKER_TRIAL_SECRET: z.string().min(32).optional(),
   GAMESPARKER_TRIAL_MINUTES: z.coerce.number().int().min(1).max(1440).default(1440),
@@ -57,7 +59,12 @@ export interface ModelConfig {
 
 export function readConfig(env: NodeJS.ProcessEnv) {
   const options = envSchema.parse(env);
-  const loopback = ['127.0.0.1', '::1'].includes(options.GAMESPARKER_BIND);
+  const desktopWorkspaceToken = options.GAMESPARKER_DESKTOP_WORKSPACE_TOKEN;
+  const database = desktopWorkspaceToken === undefined
+    ? { databaseUrl: databaseUrl.parse(options.DATABASE_URL), desktopWorkspaceToken }
+    : { databaseUrl: undefined, desktopWorkspaceToken };
+  const host = desktopWorkspaceToken ? '127.0.0.1' : options.GAMESPARKER_BIND;
+  const loopback = ['127.0.0.1', '::1'].includes(host);
   const trial = options.GAMESPARKER_TRIAL_SECRET ? {
     secret: options.GAMESPARKER_TRIAL_SECRET,
     activeMinutes: options.GAMESPARKER_TRIAL_MINUTES,
@@ -66,14 +73,13 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     versions: options.GAMESPARKER_TRIAL_VERSIONS,
     modelCalls: options.GAMESPARKER_TRIAL_MODEL_CALLS,
   } : null;
-  const databaseName = URL.canParse(options.DATABASE_URL) ? new URL(options.DATABASE_URL).pathname.slice(1) : '';
+  const databaseName = database.databaseUrl && URL.canParse(database.databaseUrl) ? new URL(database.databaseUrl).pathname.slice(1) : '';
   const trialDatabase = /^gamesparker_trial(?:_[a-z0-9_]+)?$/.test(databaseName);
   if (Boolean(trial) !== trialDatabase) throw new Error('The gamesparker_trial database is exclusive to trial mode.');
   if (!trial && !loopback && !options.GAMESPARKER_OWNER) {
     throw new Error('GAMESPARKER_OWNER is required when serving a private network address.');
   }
-  const host = options.GAMESPARKER_BIND;
-  const port = options.GAMESPARKER_PORT;
+  const port = desktopWorkspaceToken ? 0 : options.GAMESPARKER_PORT;
   const origin = new URL(options.GAMESPARKER_ORIGIN ?? `http://${host === '::1' ? '[::1]' : host}:${port}`);
   const model = (prefix: 'GAMESPARKER_PI' | 'GAMESPARKER_PI_LOCAL' | 'GAMESPARKER_VISION', context: number): ModelConfig | null => {
     const endpoint = options[`${prefix}_URL`];
@@ -87,7 +93,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   const localOnly = Boolean(trial) || options.GAMESPARKER_LOCAL_ONLY;
   if (localOnly) localUrl.optional().parse(options.GAMESPARKER_VISION_URL);
   return {
-    databaseUrl: options.DATABASE_URL,
+    ...database,
     host, port, origin,
     trial, localOnly,
     owner: options.GAMESPARKER_OWNER ?? 'local-owner',

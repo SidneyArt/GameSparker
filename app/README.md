@@ -104,21 +104,22 @@ llama-server -m Qwen3-VL-Embedding-8B.Q4_K_M.gguf \
 
 工作区服务所在的主机可以在生产环境文件中用 `GAMESPARKER_NATIVE_AGENT_HOSTS` 声明指向自身、使用同一运行账号的 SSH 地址，多个地址用逗号分隔。其余 SSH 主机将本仓库的 `app` 目录放到 `~/.local/share/gamesparker/app`，用 Node.js 24 和 `npm ci` 安装依赖。工作区服务账号通过 OpenSSH 配置、密钥和已确认的主机指纹连接该地址。远程运行时读取目标账号的 `~/.config/gamesparker/production.env`，并使用目标账号上的 Codex，目标主机只需启动模型服务。
 
-## Windows 客户端试用
+## Windows 客户端
 
-Windows 客户端在独立窗口打开同一个 GameSparker 网页，使用同一套登录、项目和版本。选中素材与版本，在「资源操作」中选择「选择本机保存目录」，再点「下载原图」或「用 Photoshop 打开」。后者会把原图保存到目录，再交给本机安装的 Photoshop。首次操作时也可以直接选目录。同名文件会按顺序另存为 `素材 (2).png` 等副本。保存目录在一次运行中有效，重启后可重新选择。网页和客户端均可从左下角切换浅色和深色，客户端的右上角窗口按钮也会切换颜色。
+双击 `GameSparker.exe` 会启动内置的本机工作区。项目列表、版本记录和工作区管理的素材保存在 `%APPDATA%\GameSparker\workspace`，可以离线新建和打开本机工程。绑定目录的文件保存在所选目录。SSH 工程和在线模型仍使用各自配置的连接。
 
-在 Windows 上用 Node.js 24 构建和测试两端。把示例地址改成要连接的工作区根地址。
+选中素材与版本，在「资源操作」中选择「选择本机保存目录」，再点「下载原图」或「用 Photoshop 打开」。后者会把原图保存到目录，再交给本机安装的 Photoshop。首次操作时也可以直接选目录。同名文件会按顺序另存为 `素材 (2).png` 等副本。保存目录在一次运行中有效，重启后可重新选择。网页和客户端均可从左下角切换浅色和深色，客户端的右上角窗口按钮也会切换颜色。
+
+在 Windows 上用 Node.js 24 构建和测试两端。
 
 ```powershell
 npm --prefix app ci
 npm --prefix app/desktop ci
-$env:GAMESPARKER_DESKTOP_URL = 'https://gamesparker.example.com'
-npm --prefix app run build:all
+npm --prefix app/desktop run build
 npm --prefix app run test:all
 ```
 
-桌面包位于 `app/desktop/dist/<版本>/GameSparker-win32-x64`。保留该目录里的文件，双击 `GameSparker.exe` 启动。可编辑同目录的 `workspace-url.txt` 切换工作区。这个试用包支持 HTTPS、本机回环地址和 Tailscale IPv4 地址。未设置地址时连接 `http://127.0.0.1:8770`。
+桌面包位于 `app/desktop/dist/<版本>/GameSparker-win32-x64`，需保留整个目录。要连接已有的工作区，把根地址写入可执行文件旁的 `workspace-url.txt`，或设置 `GAMESPARKER_DESKTOP_URL`。支持 HTTPS、本机回环地址和 Tailscale IPv4 地址。将设置改为 `local` 可切回本机工作区。
 
 ## 工作流
 

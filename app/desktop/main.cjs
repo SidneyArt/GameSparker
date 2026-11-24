@@ -6,7 +6,7 @@ const { mkdir, realpath, rmdir, unlink } = require('node:fs/promises');
 const { hostname } = require('node:os');
 const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
-const { assetDownloadUrl, isAssetDownload, matchesLocalAsset, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset } = require('./local-save.cjs');
+const { assetDownloadUrl, isAssetDownload, matchesLocalAsset, saveDownloadedAsset, saveLocalAsset } = require('./local-save.cjs');
 const { findPhotoshop, openPhotoshop } = require('./photoshop.cjs');
 const { ProjectDirectories } = require('./project-directories.cjs');
 const { fileShortcuts } = require('./file-shortcuts.cjs');
@@ -19,6 +19,7 @@ const { registerBrowserTabs, previewScheme } = require('./browser-tabs.cjs');
 const { registerLocalAgent } = require('./local-agent.cjs');
 const { registerProjectTerminals } = require('./project-terminals.cjs');
 const { desktopLanguage } = require('./language.cjs');
+const { localWorkspaceUrl, parseWorkspaceSetting, startLocalWorkspace } = require('./workspace-service.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: previewScheme, privileges: { standard: true, secure: true } }]);
 
@@ -31,18 +32,16 @@ const caption = (light, zoom = 1) => ({
 });
 
 function configuredWorkspace() {
-  if (process.env.GAMESPARKER_DESKTOP_URL) return parseWorkspaceUrl(process.env.GAMESPARKER_DESKTOP_URL);
-  if (app.isPackaged) {
-    try {
-      return parseWorkspaceUrl(readFileSync(path.join(path.dirname(process.execPath), 'workspace-url.txt'), 'utf8'));
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
+  if (process.env.GAMESPARKER_DESKTOP_URL) return parseWorkspaceSetting(process.env.GAMESPARKER_DESKTOP_URL);
+  if (!app.isPackaged) return new URL('http://127.0.0.1:8770');
+  try {
+    return parseWorkspaceSetting(readFileSync(path.join(path.dirname(process.execPath), 'workspace-url.txt'), 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
   }
-  return parseWorkspaceUrl('http://127.0.0.1:8770');
 }
 
-async function openWorkspace(workspace) {
+async function openWorkspace(workspace, localService) {
   let directory;
   let choosing = false;
   let choosingProject = false;
@@ -56,6 +55,7 @@ async function openWorkspace(workspace) {
   const versionFolders = new VersionFolders(path.join(userData, 'version-folders-' + workspaceKey + '.json'));
   await versionFolders.load();
   const browserSession = session.fromPartition(partition);
+  localService?.connect(browserSession);
   browserSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   browserSession.setPermissionCheckHandler(() => false);
   Menu.setApplicationMenu(null);
@@ -344,7 +344,7 @@ async function openWorkspace(workspace) {
   workspaceContents.setWindowOpenHandler(({ url }) => {
     if (URL.canParse(url)) {
       const target = new URL(url);
-      if (!target.username && !target.password && (target.origin === workspace.origin || target.origin === 'https://auth.openai.com')) {
+      if (!target.username && !target.password && ((!localService && target.origin === workspace.origin) || target.origin === 'https://auth.openai.com')) {
         void shell.openExternal(target.href).catch(() => showError('无法在系统浏览器中打开链接。'));
       }
     }
@@ -384,6 +384,16 @@ async function openWorkspace(workspace) {
     });
   });
 
+  if (localService) {
+    await workspaceContents.loadURL(workspace.href);
+    void localService.exited.then(() => {
+      if (window.isDestroyed()) return;
+      dialog.showErrorBox('GameSparker', `本机项目服务已退出，请重新打开 GameSparker。\n日志位于 ${localService.logPath}`);
+      app.quit();
+    });
+    return;
+  }
+
   let reconnecting = false;
   const loadReconnectPage = () => workspaceContents.loadFile(path.join(__dirname, 'reconnecting.html'), { query: { lang: language.current() } });
   const lifetime = new AbortController();
@@ -420,7 +430,27 @@ app.whenReady().then(async () => {
   try {
     app.setAppUserModelId('com.gamesparker.desktop');
     if (process.platform === 'win32') app.setToastActivatorCLSID('{B412403B-42C4-4E98-9EAD-6805D092D227}');
-    await openWorkspace(configuredWorkspace());
+    const workspace = configuredWorkspace();
+    if (workspace) {
+      await openWorkspace(workspace);
+      return;
+    }
+    if (!app.requestSingleInstanceLock()) {
+      app.quit();
+      return;
+    }
+    app.on('second-instance', () => {
+      const [window] = BrowserWindow.getAllWindows();
+      if (!window) return;
+      if (window.isMinimized()) window.restore();
+      window.focus();
+    });
+    const localService = await startLocalWorkspace(app);
+    app.once('will-quit', event => {
+      event.preventDefault();
+      void localService.stop().finally(() => app.quit());
+    });
+    await openWorkspace(localWorkspaceUrl, localService);
   } catch (error) {
     dialog.showErrorBox('GameSparker 启动失败', error.message);
     app.quit();
