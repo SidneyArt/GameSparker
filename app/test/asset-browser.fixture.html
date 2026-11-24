@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8" />
+<title>GameSparker asset browser tests</title>
+<style>
+  html, body, #root { width: 100%; height: 100%; margin: 0; }
+  #root > .workspace { display: flex; flex-direction: column; }
+</style>
+<div id="root"></div>
+<script type="module">
+  import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+  import { createRoot } from 'react-dom/client';
+  import '../web/styles.css';
+  import '../web/workspace.css';
+  import { AssetBrowser, blankFilters } from '../web/asset-browser.tsx';
+
+  const size = 5000;
+  const folders = Array.from({ length: 11 }, (_, index) => 'Folder ' + (index + 1));
+  const all = Array.from({ length: size }, (_, index) => {
+    const id = 'asset-' + (index + 1);
+    const filename = id + (index % 5 ? '.html' : '.md');
+    return {
+      id, name: filename, projectId: 'fixture', folder: '', description: '', tags: [], commentCount: 0,
+      latest: { id: id + '-v1', filename, mime: index % 5 ? 'text/html' : 'text/markdown', ordinal: 1, state: 'draft',
+        width: 0, height: 0, bytes: 42, baseId: null, sha256: '0'.repeat(64), author: 'Fixture', alpha: false, note: '', createdAt: '2026-01-01' },
+      publishedId: null, tagStatus: null, tagError: null, createdAt: '2026-01-01', updatedAt: '2026-01-01',
+    };
+  });
+  const noop = () => {};
+  createRoot(document.querySelector('#root')).render(React.createElement(Fixture));
+
+  function Fixture() {
+    const [layout, setLayout] = useState(new URLSearchParams(location.search).get('layout') === 'list' ? 'list' : 'grid');
+    const [thumb, setThumb] = useState(128);
+    const [term, setTerm] = useState('');
+    const [filters, setFilters] = useState(blankFilters);
+    const [selection, setSelection] = useState(new Map());
+    const [favorites, setFavorites] = useState([]);
+    const [locate, setLocate] = useState();
+    const [notice, setNotice] = useState('');
+    const scrollRef = useRef(null);
+    const visible = useMemo(() => term ? all.filter(asset => asset.name.includes(term)) : all, [term]);
+    useLayoutEffect(() => {
+      window.assetFixture = { count: size, highlight: id => setLocate({ id }), size: setThumb, layout: setLayout,
+        visibleCount: visible.length, selected: [...selection.keys()] };
+    });
+    return React.createElement('main', { className: 'workspace' }, React.createElement(AssetBrowser, {
+      assets: visible, folders: term ? [] : folders, folder: '', scope: 'all', searchControls: React.createElement('input', {
+        'aria-label': 'Fixture search', value: term, onChange: event => { scrollRef.current.scrollTop = 0; setTerm(event.target.value); },
+      }), query: term, clearSearch: () => setTerm(''), tags: [], directoryVisible: true, failures: 0,
+      includeSubfolders: false, onOpenDirectory: noop, notices: notice && React.createElement('output', { 'data-fixture-notice': '' }, notice), location: locate, layout, thumb, onLayout: setLayout, onThumb: setThumb, scrollRef,
+      pending: false, onSearchPulseComplete: noop, filters, onFilters: setFilters,
+      selection, favorites, onFavorite: id => setFavorites(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]),
+      onContext: (event, target) => { event.preventDefault(); event.stopPropagation(); setNotice(target.asset?.id ?? target.folder); },
+      onPick: (asset, large) => { if (large) setNotice('open ' + asset.id); else setSelection(new Map([[asset.id, { assetId: asset.id }]])); },
+      onOpenFolder: path => setNotice('open ' + path), onClearSelection: () => setSelection(new Map()),
+      onSelect: (assets, mode) => setSelection(previous => {
+        const next = mode === 'replace' ? new Map() : new Map(previous);
+        for (const asset of assets) {
+          if (mode === 'toggle' && next.has(asset.id)) next.delete(asset.id);
+          else next.set(asset.id, { assetId: asset.id, versionId: asset.latest.id });
+        }
+        return next;
+      }),
+    }));
+  }
+</script>
+</html>
