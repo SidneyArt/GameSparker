@@ -76,7 +76,8 @@ async function localSvn(args, directory) {
   const [command, ...options] = args;
   try {
     const { stdout } = await exec(binary, [command, '--non-interactive', '--no-auth-cache', ...options], {
-      cwd: directory, encoding: 'buffer', windowsHide: true, timeout: 120_000, maxBuffer: 2 * 1024 * 1024,
+      cwd: directory, encoding: 'buffer', windowsHide: true, timeout: 120_000,
+      maxBuffer: (command === 'status' && options.includes('--xml') ? 32 : 2) * 1024 * 1024,
     });
     const decoded = args.includes('--xml') ? stdout.toString('utf8') : decoder.decode(stdout);
     const output = command === 'status' ? decoded.replace(/[\r\n]+$/, '') : decoded.trim();
@@ -341,7 +342,7 @@ class ProjectDirectories {
         return { output: JSON.stringify({ changes, tracked, branch: branch.trim() }) };
       }
       return { output: await git(args) };
-    }, { readOnly: action === 'fileStatus' });
+    }, { readOnly: action === 'fileStatus' || action === 'fileStatusChanges' });
   }
 
   svn(projectId, action, argument) {

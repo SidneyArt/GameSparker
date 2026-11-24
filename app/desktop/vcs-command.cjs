@@ -25,6 +25,7 @@ function versionCommand(provider, action, value = '') {
   }
   if (action === 'previewFile') return ['previewFile', file()];
   if (provider === 'svn') {
+    if (action === 'fileStatusChanges') return ['status','--xml','--no-ignore','--ignore-externals','--','.'];
     if (action === 'fileStatus') return ['status','--xml','--verbose','--no-ignore','--ignore-externals','--','.'];
     if (action === 'files') return ['status','--xml','--ignore-externals','--','.'];
     if (action === 'revisions') return ['log','--xml','-r','HEAD:1','-l','40','--','.'];

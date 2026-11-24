@@ -360,20 +360,23 @@ def svn(*args, cwd):
     binary = shutil.which('svn') or shutil.which('svn', path=os.path.expanduser('~/.local/bin'))
     if binary is None:
         raise ValueError('远程主机未安装 SVN 命令行客户端。')
+    as_xml = '--xml' in args
+    limit = 65536
+    if as_xml:
+        limit = (32 if args[0] == 'status' else 4) * 1024**2
     with tempfile.TemporaryFile() as output:
         result = subprocess.run([binary, args[0], '--non-interactive', '--no-auth-cache', *args[1:]],
                                 cwd=cwd, stdin=subprocess.DEVNULL, stdout=output,
                                 stderr=subprocess.STDOUT, timeout=90, check=False)
         output.seek(0)
-        limit = 4 * 1024**2 if '--xml' in args else 65536
         raw = output.read(limit + 1)
-        if '--xml' in args and len(raw) > limit:
+        if as_xml and len(raw) > limit:
             raise ValueError('版本状态过大。')
         detail = raw.decode('utf-8', errors='replace')
         detail = detail.rstrip('\r\n') if args[0] == 'status' else detail.strip()
     if result.returncode:
         raise ValueError('SVN 操作失败。' + ('\n' + detail[:2000] if detail else ''))
-    return detail if '--xml' in args or len(detail) < 65537 else detail[:65536] + '\n…'
+    return detail if as_xml or len(detail) < 65537 else detail[:65536] + '\n…'
 
 
 def working_copy(directory, url):
@@ -747,7 +750,7 @@ def main():
         response = {'error': '远程 SVN 操作超时，请查看工作副本状态后重试。'}
     except (TypeError, ValueError, OSError, KeyError) as error:
         response = {'status': 409, 'error': str(error)[:2500]}
-    print(json.dumps(response, ensure_ascii=True, separators=(',', ':')))
+    sys.stdout.buffer.write((json.dumps(response, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8', errors='backslashreplace'))
 
 
 if __name__ == '__main__':

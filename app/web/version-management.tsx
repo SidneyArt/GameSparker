@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Project } from '../shared/contracts.ts';
 import { describeError } from './api.ts';
 import { desktop } from './desktop.ts';
@@ -69,6 +69,7 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
   const loaded=!!files;
   const [tab,setTab] = useState<'files'|'history'>('files');
   const [selected,check] = useState<string[]>([]);
+  const selectedPaths = useMemo(() => new Set(selected), [selected]);
   const [message,setMessage] = useState('');
   const [result,setResult] = useState('');
   const [error,setError] = useState('');
@@ -90,7 +91,10 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
   useEffect(()=>{
     if (!files) return;
     const paths=new Set(files.map(file=>file.path));
-    check(current=>current.filter(path=>paths.has(path)));
+    check(current=>{
+      const available=current.filter(path=>paths.has(path));
+      return available.length===current.length ? current : available;
+    });
   },[files]);
   useEffect(() => {
     if (!visible || tab !== 'history') return;
@@ -132,7 +136,7 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
   function fileRow(file:Change, id?:string) {
     const name = file.path.split('/').at(-1);
     return <div className="sc-file" data-selectable={provider==='svn' && !id || undefined} data-history={id ? true : undefined} key={file.path} onContextMenu={e=>{e.preventDefault();setMenu({position:{anchor:e.currentTarget,x:e.clientX,y:e.clientY},file});}}>
-      {provider==='svn' && !id && <input type="checkbox" aria-label={uiText('选择')+' '+file.path} checked={selected.includes(file.path)} disabled={busy} onChange={e=>check(e.target.checked?[...selected,file.path]:selected.filter(p=>p!==file.path))}/>}
+      {provider==='svn' && !id && <input type="checkbox" aria-label={uiText('选择')+' '+file.path} checked={selectedPaths.has(file.path)} disabled={busy} onChange={e=>check(e.target.checked?[...selected,file.path]:selected.filter(p=>p!==file.path))}/>}
       <button className="sc-name" title={file.path} onClick={()=>void show(file,id)}><Icon name="document"/><span>{name}</span><small>{file.path.slice(0,-(name?.length || 0))}</small></button>
       <code data-flag={file.flag} title={uiText(statusLabels[file.flag] || file.flag)}>{file.flag}</code>
       {!id && provider==='git' && <button disabled={busy} aria-label={uiText(file.staged?'取消暂存':'暂存文件')+' '+file.path} title={uiText(file.staged?'取消暂存':'暂存文件')} onClick={()=>void execute(file.staged?'unstage':'stage',file.path)}>{file.staged?'−':'+'}</button>}

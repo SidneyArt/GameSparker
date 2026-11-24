@@ -46,9 +46,8 @@ function sshArguments(target) {
   return args;
 }
 
-function runWorker(target, input, operation, native) {
+function runWorker(target, input, operation, native, outputLimit) {
   const args = [...sshArguments(target), remoteCommand];
-  const outputLimit = ['read', 'revision'].includes(operation) ? maxEncoded + 1024 : 16 * 1024 * 1024;
   const timeout = operation === 'prepare' || operation === 'svn' ? 135_000 : 45_000;
   return new Promise((resolve, reject) => {
     const process = spawn(native ? 'python3' : 'ssh', native ? ['-c', bootstrap] : args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -103,7 +102,10 @@ async function sshOperation(destination, operation, payload = {}, native = false
   const input = JSON.stringify({ operation, payload: data, extensions });
   const limit = operation === 'createFiles' ? 128 * 1024 * 1024 : ['write', 'save'].includes(operation) ? maxEncoded + 8_192 : 8_192;
   if (input.length > limit) throw new Error('远程操作数据过多。');
-  const result = await runWorker(target, input, operation, native);
+  const svnStatus = operation === 'vcs' && data.provider === 'svn' && Array.isArray(data.args) &&
+    data.args[0] === 'status' && data.args.includes('--xml');
+  const outputLimit = ['read', 'revision'].includes(operation) ? maxEncoded + 1024 : (svnStatus ? 48 : 16) * 1024 * 1024;
+  const result = await runWorker(target, input, operation, native, outputLimit);
   if (operation === 'read' || operation === 'revision') {
     if (typeof result !== 'string') throw new Error('无法读取远程文件。');
     const bytes = Buffer.from(result, 'base64');

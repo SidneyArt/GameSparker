@@ -124,6 +124,10 @@ test('local SVN checks the working-copy root and permits deliberate non-recursiv
   await assert.rejects(directories.svn(projectId, 'add', 'outside'), /普通文件或文件夹/);
   const { scanId } = await folders.scan(prepared.id);
   await assert.rejects(directories.svn(projectId, 'update'), /正在操作/);
+  await directories.vcs(projectId, 'svn', 'fileStatusChanges');
+  assert.deepEqual(args.at(-1), ['status','--xml','--no-ignore','--ignore-externals','--','.']);
+  await directories.vcs(projectId, 'svn', 'fileStatus');
+  assert.deepEqual(args.at(-1), ['status','--xml','--verbose','--no-ignore','--ignore-externals','--','.']);
   await folders.finish(scanId);
   await directories.svn(projectId, 'add', '我的素材');
   assert.deepEqual(args.at(-1), ['add', '--force', '--depth', 'empty', '--parents', '--', path.join(directory, '我的素材') + '@']);
