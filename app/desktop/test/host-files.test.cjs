@@ -1,10 +1,57 @@
 const assert = require('node:assert/strict');
+const { execFile, spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
+const { once } = require('node:events');
 const { mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { setTimeout: sleep } = require('node:timers/promises');
+const { promisify } = require('node:util');
 const { sshOperation } = require('../project-ssh.cjs');
+
+test('SSH connection checks and catalog reads do not wait on unrelated directory locks', {
+  skip: process.platform !== 'linux', timeout: 15_000,
+}, async t => {
+  const sandbox = await mkdtemp(path.join(tmpdir(), 'gamesparker-host-lock-'));
+  const directory = path.join(sandbox, 'project');
+  await mkdir(directory);
+  const oldState = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = path.join(sandbox, 'state');
+  t.after(async () => {
+    if (oldState === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = oldState;
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  await writeFile(path.join(directory, 'note.md'), 'working copy');
+  for (const [lock, operation] of [['LOCK_EX', 'probe'], ['LOCK_SH', 'catalog']]) {
+    const script = [
+      'import fcntl,os,sys',
+      'directory=os.open(sys.argv[1],os.O_RDONLY | os.O_DIRECTORY)',
+      'fcntl.flock(directory,getattr(fcntl,sys.argv[2]))',
+      'print("locked",flush=True)',
+      'sys.stdin.buffer.read(1)',
+      'os.close(directory)',
+    ].join('\n');
+    const holder = spawn('python3', ['-c', script, directory, lock]);
+    const exited = once(holder, 'close');
+    let request;
+    const deadline = new AbortController();
+    try {
+      await Promise.race([once(holder.stdout, 'data'), exited.then(() => { throw Error('Directory lock fixture exited'); })]);
+      request = sshOperation('native', operation, { directory }, true);
+      const timeout = Symbol('blocked');
+      const result = await Promise.race([request, sleep(1500, timeout, { signal: deadline.signal })]);
+      assert.notEqual(result, timeout, operation + ' waited for ' + lock);
+      if (operation === 'probe') assert.equal(typeof result.hostname, 'string');
+      else assert.deepEqual(result.files.map(file => file.relative), ['note.md']);
+    } finally {
+      deadline.abort();
+      holder.stdin.end();
+      await Promise.allSettled([exited, request]);
+    }
+  }
+});
 
 test('SSH library entry edits preserve bytes, reject stale files, and put directory trees in trash', { skip: process.platform !== 'linux' }, async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'gamesparker-ssh-entry-'));
@@ -23,6 +70,29 @@ test('SSH library entry edits preserve bytes, reject stale files, and put direct
   await change({ source: '新目录' });
   assert.equal(await readFile(path.join(directory, '.gamesparker-trash', operationId, '新目录', '子目录', '计划.md'), 'utf8'), '内容');
   await assert.rejects(stat(path.join(directory, '新目录')), { code: 'ENOENT' });
+});
+
+test('host catalog continues when a file disappears during the scan', { skip: process.platform !== 'linux' }, async t => {
+  const sandbox = await mkdtemp(path.join(tmpdir(), 'gamesparker-host-scan-'));
+  t.after(() => rm(sandbox, { recursive: true, force: true }));
+  const directory = path.join(sandbox, 'project');
+  await mkdir(directory);
+  await writeFile(path.join(directory, 'keep.md'), 'keep');
+  await writeFile(path.join(directory, 'removed.md'), 'removed');
+  const script = [
+    'import json,os,runpy,sys',
+    'execute=runpy.run_path(sys.argv[1])["execute"]',
+    'original=execute.__globals__["read_regular"]',
+    'def read(directory,name):',
+    ' if name == "removed.md": os.unlink(name,dir_fd=directory)',
+    ' return original(directory,name)',
+    'execute.__globals__["read_regular"]=read',
+    'print(json.dumps(execute({"operation":"catalog","payload":{"directory":sys.argv[2]},"extensions":[".md"]})))',
+  ].join('\n');
+  const { stdout } = await promisify(execFile)('python3', ['-c', script, path.join(__dirname, '../project-ssh-worker.py'), directory], {
+    env: { ...process.env, XDG_STATE_HOME: path.join(sandbox, 'state') },
+  });
+  assert.deepEqual(JSON.parse(stdout).files.map(file => file.relative), ['keep.md']);
 });
 
 test('SSH project preparation creates and retries only its own named root', { skip: process.platform !== 'linux' }, async t => {
