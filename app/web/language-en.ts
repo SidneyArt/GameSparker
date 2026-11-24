@@ -1,5 +1,9 @@
 export const english: Readonly<Record<string, string>> = {
   '工作区不可用': 'Workspace unavailable',
+  '配置 Agent': 'Set up an agent',
+  '展开供应商完成配置，然后选择用于新会话的 Agent。': 'Open a provider to configure the agent for new chats.',
+  '使用此 Agent 并进入首页': 'Use this agent and open home',
+  '进入首页': 'Open home',
   '打开主页': 'Open home',
   '主页': 'Home',
   '返回主页': 'Back to home',

@@ -2,7 +2,7 @@ import { getLanguage, uiText } from './language.ts';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { AgentFollowupMode, AgentNotificationTarget, Asset, Comment, Gallery, LibraryEntryChange, MarkdownExcerpt, MarkdownQuote, Project, ProjectHost, Reference, Region, Runner, Tag, TrialStatus, Version } from '../shared/contracts.ts';
-import { exampleAssetFilename, maxAgentReferences, projectUsesVersions } from '../shared/contracts.ts';
+import { maxAgentReferences, projectUsesVersions } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, matchesSemanticKind, mediaAccept, mediaKind, mimeNames, semanticAssetMetadata } from '../shared/media.ts';
 import { whiteboardMime } from '../shared/whiteboard.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
@@ -87,7 +87,6 @@ interface Props {
 
 const empty: Gallery = { assets: [], tags: [], folders: [], quota: { limit: 1, used: 0 } };
 const tagStatus = { queued: '等待匹配标签', running: '正在识别图片', matched: '已匹配项目标签', empty: '没有匹配的标签', failed: '标签匹配失败', superseded: '已保留手动标签' };
-const spritePrompt = '用引用素材制作一张 128 × 128 的透明 PNG 道具图标，保留像素边缘，检查实际尺寸和透明区域。';
 const versionLabel = (item: Version) => `V${item.ordinal}`;
 const themeOptions = [
   ['light', 'sun', '浅色主题'],
@@ -287,7 +286,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
       onNotice: setNotice,
     };
   }, [gallery.assets, selectedReferences]);
-  const [tour, setTour] = useState(project.tutorial && !localStorage.getItem(`gamesparker-tour:${project.id}`) ? 1 : 0);
   const uploadInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const modelPictureQueue = useRef(Promise.resolve());
@@ -1284,8 +1282,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const previewIndex = large && asset ? visible.findIndex(item => item.id === asset.id) : -1;
   const childFolders = useMemo(() => folder === null || filesOnly || filtering ? [] : gallery.folders
     .filter(item => item && item.split('/').slice(0, -1).join('/') === folder), [folder, filesOnly, filtering, gallery.folders]);
-  const tourSample = tour > 0 ? gallery.assets.find(item => item.latest.filename === exampleAssetFilename)
-    ?? gallery.assets.find(item => item.latest.filename === 'regular_07.png') : undefined;
   const showBackdrop = detailCompact && detailsVisible;
   const shellClasses = ['workspace', 'split-workspace', trial && 'trial-workspace', singlePane && 'single-pane',
     agentVisible && 'agent-visible', detailsDocked && 'details-docked',
@@ -1294,18 +1290,6 @@ export function Workspace({ project, projects, hosts, hostChecks, projectPrefere
   const notices = <>
     {error && <p className="main-alert error" role="alert">{uiText(error)} <button aria-label={uiText("关闭提示")} onClick={() => setError('')}>×</button></p>}
     {notice && <p className="main-alert" role="status">{uiText(notice)} <button aria-label={uiText("关闭提示")} onClick={() => setNotice('')}>×</button></p>}
-    {tour > 0 && editable && <div className="tour" role="region" aria-label={uiText("示例工程引导")}>
-      <strong>{uiText(['预览一张素材', '交给 Agent', '查看版本管理'][tour - 1])}</strong>
-      <span>{[tourSample ? uiText('打开{0}，查看源文件。', tourSample.name) : uiText('加载示例素材。'),
-        uiText('将图标固定到会话，试做透明道具。'), uiText('在版本管理中查看工程的 SVN 连接。')][tour - 1]}</span>
-      <button disabled={tour <= 2 && !tourSample} onClick={() => {
-        if (tour === 1 && tourSample) pick(tourSample, true);
-        if (tour === 2 && tourSample) { void attachRef({ assetId: tourSample.id, versionId: tourSample.latest.id }); suggest({ id: operationId(), text: uiText(spritePrompt) }); }
-        if (tour === 3) { navigate('versions'); localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }
-        else setTour(tour + 1);
-      }}>{uiText(['打开素材', '引用示例', '打开版本管理'][tour - 1])}</button>
-      <button aria-label={uiText("结束引导")} onClick={() => { localStorage.setItem(`gamesparker-tour:${project.id}`, 'done'); setTour(0); }}>×</button>
-    </div>}
   </>;
 
   const picker = {
