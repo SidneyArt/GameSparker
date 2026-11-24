@@ -1,4 +1,6 @@
 import { uiText } from './language.ts';
+import { HostLogo } from './host-logo.tsx';
+import { createPortal } from 'react-dom';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes } from 'react';
 import type { Project, ProjectHost } from '../shared/contracts.ts';
@@ -72,6 +74,12 @@ function useProjectContextMenu({ configureProject, changeProjectIcon, deleteProj
 
 export function ProjectRail({ projects, currentId, hosts, preferences, onPreferences, choose, ...actions }: PickerProps) {
   const { projectMenu, projectMenuTrigger } = useProjectContextMenu(actions);
+  const [hover, setHover] = useState<{ project: Project; left: number; top: number }>();
+  function showTip(project: Project, tile: HTMLElement) {
+    const box = tile.getBoundingClientRect();
+    setHover({ project, left: box.right + 7, top: Math.min(box.top, window.innerHeight - 64) });
+  }
+  const tipHost = hover && findProjectHost(hosts, projectHostId(hover.project.location?.host));
   const dragging = useRef<string>(undefined);
   const [dragId, setDragId] = useState<string>();
   const [drop, setDrop] = useState<{ id: string; after: boolean }>();
@@ -85,7 +93,7 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
     setDragId(undefined); setDrop(undefined);
   }
   return <>
-    <nav className="project-rail" aria-label={uiText("项目")} onDragLeave={event => {
+    <nav className="project-rail" aria-label={uiText("项目")} onScroll={() => setHover(undefined)} onDragLeave={event => {
       if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDrop(undefined);
     }}>
       {visible.map((item, index) => {
@@ -96,12 +104,14 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
         const hostLabel = uiText(local ? '本机' : '远程主机');
         const menu = projectMenuTrigger(item);
         return <button key={item.id} type="button" className="project-tile" {...menu} aria-label={item.name} aria-description={hostLabel}
-          title={item.name + " · " + hostLabel + (outside ? uiText(" · 当前项目（筛选之外）") : "")} data-outside-filter={outside || undefined}
+          onPointerEnter={e => { if (e.pointerType === 'mouse' && !dragging.current) showTip(item, e.currentTarget); }}
+          onPointerLeave={() => setHover(undefined)} onFocus={e => { if (e.currentTarget.matches(':focus-visible')) showTip(item, e.currentTarget); }}
+          onBlur={() => setHover(undefined)} data-outside-filter={outside || undefined}
           aria-current={current ? 'page' : undefined} onClick={() => choose(item.id)} draggable={visible.length > 1}
           aria-keyshortcuts={visible.length > 1 ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           data-dragging={dragId === item.id || undefined} data-drop={drop?.id === item.id ? drop.after ? 'after' : 'before' : undefined}
           onDragStart={event => {
-            dragging.current = item.id;
+            setHover(undefined); dragging.current = item.id;
             setDragId(item.id);
             event.dataTransfer.effectAllowed = 'move';
             event.dataTransfer.setData('application/x-gamesparker-project', item.id);
@@ -131,10 +141,13 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
             if (target) { event.preventDefault(); reorder(item.id, target.id, after); }
           }}>
           <ProjectIcon project={item} />
-          <span className="project-host-badge" aria-hidden="true"><Icon name={local ? 'monitor' : 'hosts'} /></span>
+          <span className="project-host-badge" aria-hidden="true"><HostLogo host={host} /></span>
         </button>;
       })}
     </nav>
+    {hover && !projectMenu && createPortal(<div className="project-host-tip" role="tooltip" style={{ left: hover.left, top: hover.top }}>
+      <strong>{hover.project.name}</strong><span><HostLogo host={tipHost} />{tipHost?.hostname || (tipHost && projectHostName(tipHost)) || uiText('远程主机')}</span>
+    </div>, document.body)}
     {projectMenu}
   </>;
 }

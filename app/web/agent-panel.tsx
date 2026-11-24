@@ -126,9 +126,9 @@ function builtinChoices(caps: Capabilities | undefined, trial?: boolean): Builti
 const imageBackends = { codex: 'Codex Image', local: 'Stable Diffusion v1.5' };
 const speedNames: Readonly<Record<string, string>> = { default: 'Standard', fast: 'Fast', priority: 'Fast', ultrafast: 'Ultrafast' };
 const permissions = {
-  default: { label: 'Ask for approval', detail: '需要授权的操作由你批准', icon: 'shield' },
-  'auto-review': { label: 'Approve for me', detail: '由 Codex 审查符合条件的批准请求', icon: 'shieldCheck' },
-  'full-access': { label: 'Full access', detail: '允许在执行主机上操作，无需逐次批准', icon: 'shieldOff' },
+  default: { tone: undefined, label: 'Ask for approval', detail: '需要授权的操作由你批准', icon: 'shield' },
+  'auto-review': { tone: 'approval', label: 'Approve for me', detail: '由 Codex 审查符合条件的批准请求', icon: 'shieldCheck' },
+  'full-access': { tone: 'unrestricted', label: 'Full access', detail: '允许在执行主机上操作，无需逐次批准', icon: 'shieldOff' },
 } as const;
 const reasoningNames: Readonly<Record<string, string>> = {
   off: 'Off', none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra',
@@ -1687,7 +1687,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
                 ...(effort && !codexEfforts.includes(effort) ? [{ value: effort, label: codexReasoningName(effort), detail: '当前不可用', disabled: true }] : []),
                 ...codexEfforts.map(option => ({ value: option, label: codexReasoningName(option) })),
               ]} onPick={option => void switchRunner('codex', { codexPreferences: { effort: option, serviceTier: speed } })} />}
-              <ComposerMenu label={uiText("速度")} icon="bolt" compact="early" value={speed} disabled={selectionDisabled || !codexChoice} items={[
+              <ComposerMenu label={uiText("速度")} icon="bolt" tone={speed === 'default' ? undefined : 'accent'} compact="early" value={speed} disabled={selectionDisabled || !codexChoice} items={[
                 ...(!codexTiers.some(tier => tier.id === speed) ? [{ value: speed, label: speedNames[speed] ?? speed, detail: '当前不可用', disabled: true }] : []),
                 ...codexTiers.map(tier => ({ value: tier.id, label: speedNames[tier.id] ?? tier.name })),
               ]} onPick={option => void switchRunner('codex', { codexPreferences: { effort, serviceTier: option } })} />
@@ -1701,7 +1701,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
                   ...(!builtinEfforts.includes(builtinEffort) ? [{ value: builtinEffort, label: reasoningName(builtinEffort), detail: 'Unavailable', disabled: true }] : []),
                   ...builtinEfforts.map(level => ({ value: level, label: reasoningName(level) })),
                 ]} onPick={value => void switchRunner(runner, { builtinLevel: value as ReasoningLevel })} />}
-            {!planMode && permissionOptions.length > 1 && <ComposerMenu label={uiText("权限")} icon={permissions[permissionMode].icon} compact="early"
+            {!planMode && permissionOptions.length > 1 && <ComposerMenu label={uiText("权限")} icon={permissions[permissionMode].icon} tone={permissions[permissionMode].tone} compact="early"
               value={permissionMode} disabled={selectionDisabled} items={permissionOptions.map(mode => ({ value: mode, ...permissions[mode], detail: uiText(permissions[mode].detail) }))}
               onPick={value => void switchRunner(runner, { permissionMode: value as AgentPermissionMode })} />}
           </>}

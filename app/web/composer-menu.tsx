@@ -9,6 +9,7 @@ export interface ComposerMenuItem {
   value: string;
   label: string;
   detail?: string;
+  tone?: Props['tone'];
   icon?: IconName;
   logo?: ReactNode;
   disabled?: boolean;
@@ -31,6 +32,7 @@ interface Props {
   disabled?: boolean;
   compact?: 'early' | 'late';
   emphasis?: boolean;
+  tone?: 'accent' | 'approval' | 'unrestricted';
   triggerRef?: RefObject<HTMLButtonElement | null>;
   onPick(value: string): void;
 }
@@ -49,7 +51,7 @@ export function positionComposerMenu(popup: HTMLElement, anchor: DOMRect, prefer
   popup.style.setProperty('--menu-height', `${Math.max(0, upward ? above : below)}px`);
 }
 
-export function ComposerMenu({ label, icon, logo, items = [], groups, value, disabled, compact, emphasis, triggerRef, onPick }: Props) {
+export function ComposerMenu({ label, icon, logo, items = [], groups, value, disabled, compact, emphasis, tone, triggerRef, onPick }: Props) {
   const popupId = useId();
   const ownTrigger = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? ownTrigger;
@@ -99,7 +101,7 @@ export function ComposerMenu({ label, icon, logo, items = [], groups, value, dis
   }, [open]);
 
   function renderItems(rows: readonly ComposerMenuItem[]) {
-    return rows.map(item => <button key={item.value} type="button" className="composer-menu-item" disabled={item.disabled} tabIndex={-1}
+    return rows.map(item => <button key={item.value} type="button" className="composer-menu-item" data-tone={item.tone} disabled={item.disabled} tabIndex={-1}
       role={value === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={value === undefined ? undefined : value === item.value}
       onClick={() => {
         popup.current?.hidePopover();
@@ -115,7 +117,7 @@ export function ComposerMenu({ label, icon, logo, items = [], groups, value, dis
   return <div className="composer-picker" data-compact={compact || undefined} data-action={value === undefined || undefined}>
     <button ref={trigger} type="button" className="composer-trigger" aria-label={title} title={title} aria-haspopup="menu"
       aria-expanded={open} aria-controls={popupId} popoverTarget={popupId} disabled={disabled}
-      data-emphasis={emphasis || undefined} onKeyDown={event => {
+      data-tone={tone} data-emphasis={emphasis || undefined} onKeyDown={event => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
           if (!popup.current?.matches(':popover-open')) event.currentTarget.click();

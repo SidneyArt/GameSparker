@@ -113,6 +113,28 @@ async function openWorkspace(workspace, localService) {
       && frame && URL.canParse(frame.url) && new URL(frame.url).origin === workspace.origin;
   }
   if (localService) require('./ssh-workspace.cjs').registerSshWorkspaces({ ipcMain, fromWorkspace, window, localService });
+  let captionDrag;
+  ipcMain.on('desktop:caption-drag', (event, phase, x, y) => {
+    if (!fromWorkspace(event) || window.isFullScreen()) return;
+    if (phase === 'maximize') {
+      if (window.isMaximized()) window.unmaximize(); else window.maximize();
+      return;
+    }
+    if (phase === 'end') { captionDrag = undefined; return; }
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (phase === 'start') { captionDrag = { x, y, bounds: window.getBounds() }; return; }
+    if (phase !== 'move' || !captionDrag) return;
+    let dx = x - captionDrag.x, dy = y - captionDrag.y;
+    if (window.isMaximized()) {
+      if (Math.abs(dx) + Math.abs(dy) < 5) return;
+      const fraction = (captionDrag.x - captionDrag.bounds.x) / captionDrag.bounds.width;
+      window.unmaximize();
+      const bounds = window.getNormalBounds();
+      captionDrag = { x, y, bounds: { ...bounds, x: x - bounds.width * fraction, y: y - 16 } };
+      dx = dy = 0;
+    }
+    window.setPosition(Math.round(captionDrag.bounds.x + dx), Math.round(captionDrag.bounds.y + dy));
+  });
   ipcMain.handle('desktop:identity', event => fromWorkspace(event) ? { hostname: hostname(), version: app.getVersion() } : undefined);
   const dragFiles = fileDragCache({ tempRoot: app.getPath('temp'), origin: workspace.origin, fetchAsset });
   const dragIcon = nativeImage.createFromPath(icon).resize({ width: 24 });

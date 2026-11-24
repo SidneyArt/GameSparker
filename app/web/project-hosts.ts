@@ -12,7 +12,10 @@ export interface ProjectHostRegistration {
   name: string;
 }
 
+export interface HostAppearance { color: string; image?: string }
+
 export interface ProjectHostEntry {
+  appearance?: HostAppearance;
   id: string;
   host: ProjectHost | null;
   name: string;
