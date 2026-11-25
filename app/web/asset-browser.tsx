@@ -1,5 +1,5 @@
 import { uiText, useLanguage } from './language.ts';
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, Dispatch, DragEvent, KeyboardEvent, MouseEvent, PointerEvent, ReactNode, RefObject, SetStateAction } from 'react';
 import type { Asset, Gallery, Reference, Tag, Version } from '../shared/contracts.ts';
 import { mediaKind, mediaLabels, mimeNames } from '../shared/media.ts';
@@ -170,18 +170,24 @@ function useDirectorySection(key: string, initialHeight: number) {
   return { height, closed, collapse, resize };
 }
 
+const parentFolder = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+
 export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts, selectedAssetIds, openAssetShortcut, recent, scope, folder, reveal, enabled, busy, compact, onScope, onFolder,
   onOpenFavoriteFolder, onToggleFavoriteFolder, onShowFavoriteFolders, onContext, onImport, onImportFolder,
   onVersionFolders, onFolderAdd }: DirectoryProps) {
-  const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const [closed, setClosed] = useState(() => new Map<string, boolean>());
+  const [focusedFolder, setFocusedFolder] = useState<string>();
   const [folderDraft, setFolderDraft] = useState<{ parent: string; name: string; error?: string }>();
   const [creatingFolder, setCreatingFolder] = useState(false);
   const favoriteSection = useDirectorySection('gamesparker-folder-favorites-height', 112);
   const shortcutSection = useDirectorySection('gamesparker-shortcuts-height', 108);
   const [availableHeight, setAvailableHeight] = useState(320);
   const directoryContent = useRef<HTMLDivElement>(null);
+  const directoryScroll = useRef<HTMLDivElement>(null);
+  const folderForm = useRef<HTMLFormElement>(null);
   const activeScopeRow = useRef<HTMLButtonElement>(null);
   const revealedFolderRow = useRef<HTMLDivElement>(null);
+  const nextFocus = useRef<{ path: string; backwards: boolean } | undefined>(undefined);
   const paneHeight = Math.max(0, availableHeight - 16);
   const lowerSpace = paneHeight - Math.min(156, Math.floor(paneHeight / 2));
   const headerHeight = Math.min(34, Math.floor(lowerSpace / 2));
@@ -204,18 +210,86 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
     observer.observe(content);
     return () => observer.disconnect();
   }, []);
+  const tree = useMemo(() => {
+    if (compact) return;
+    const children = new Map<string, string[]>();
+    const counts = new Map<string, number>();
+    for (const item of gallery.folders) {
+      if (!item) continue;
+      const parent = parentFolder(item);
+      const siblings = children.get(parent);
+      if (siblings) siblings.push(item);
+      else children.set(parent, [item]);
+    }
+    for (const asset of gallery.assets) {
+      let path = asset.folder;
+      for (;;) {
+        counts.set(path, (counts.get(path) ?? 0) + 1);
+        if (!path) break;
+        path = parentFolder(path);
+      }
+    }
+    return { children, counts };
+  }, [compact, gallery.folders, gallery.assets]);
+  const { rows, indices } = useMemo(() => {
+    const rows: { path: string; depth: number; hasChildren: boolean; isClosed: boolean }[] = [];
+    const indices = new Map<string, number>();
+    function visit(path: string, depth: number) {
+      const children = tree?.children.get(path);
+      const isClosed = closed.get(path) ?? depth >= 2;
+      indices.set(path, rows.length);
+      rows.push({ path, depth, hasChildren: Boolean(children?.length), isClosed });
+      if (!isClosed && children) for (const child of children) visit(child, depth + 1);
+    }
+    if (tree) visit('', 0);
+    return { rows, indices };
+  }, [tree, closed]);
+  const indexOf = (path?: string) => path === undefined ? -1 : indices.get(path) ?? -1;
+  const revealIndex = indexOf(reveal?.folder);
+  const draftIndex = enabled ? indexOf(folderDraft?.parent) : -1;
+  const expandedRow = rows[draftIndex]?.isClosed === false ? draftIndex : -1;
+  const windowed = !compact && gallery.folders.length >= 150;
+  const { setCollection, slices, scrollTo } = useAssetWindow(directoryScroll, 'list', thumbnailSize.min, windowed,
+    { row: expandedRow, content: folderForm });
+  const rowAt = (index: number) => directoryScroll.current?.querySelector<HTMLElement>('[data-directory-index="' + index + '"]');
+  const focusStops = (entry: HTMLElement) => [...entry.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)')];
+
+  function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    if (!windowed || event.key !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    const entry = event.target instanceof Element && event.target.closest<HTMLElement>('[data-directory-index]');
+    if (!entry) return;
+    const backwards = event.shiftKey;
+    const stops = focusStops(entry);
+    const index = Number(entry.dataset.directoryIndex) + (backwards ? -1 : 1);
+    if (event.target !== (backwards ? stops[0] : stops.at(-1)) || !rows[index] || rowAt(index)) return;
+    event.preventDefault();
+    nextFocus.current = { path: rows[index].path, backwards };
+    scrollTo(index, false);
+  }
+
+  useLayoutEffect(() => {
+    const next = nextFocus.current;
+    if (!next) return;
+    const index = indexOf(next.path);
+    if (index < 0) { nextFocus.current = undefined; return; }
+    const entry = rowAt(index);
+    if (!entry) return;
+    nextFocus.current = undefined;
+    const stops = focusStops(entry);
+    (next.backwards ? stops.at(-1) : stops[0])?.focus({ preventScroll: true });
+  });
+
+  useLayoutEffect(() => {
+    if (!reveal?.folder) return;
+    const parts = reveal.folder.split('/');
+    setClosed(current => {
+      const next = new Map(current);
+      for (let depth = 0; depth < parts.length; depth++) next.set(parts.slice(0, depth).join('/'), false);
+      return next;
+    });
+  }, [reveal]);
   useLayoutEffect(() => {
     if (!reveal) return;
-    if (reveal.folder) {
-      const parts = reveal.folder.split('/');
-      setClosed(current => {
-        const next = { ...current };
-        for (let depth = 0; depth < parts.length; depth++) {
-          next[parts.slice(0, depth).join('/')] = false;
-        }
-        return next;
-      });
-    }
     let animation: Animation | undefined;
     const frame = requestAnimationFrame(() => {
       const locatingFolder = reveal.folder !== undefined;
@@ -231,25 +305,7 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
       animation = row.animate(reducedMotion ? [highlight, highlight] : [{ ...highlight, offset: 0.35 }], 720);
     });
     return () => { cancelAnimationFrame(frame); animation?.cancel(); };
-  }, [reveal]);
-  const folders = new Map<string, string[]>();
-  const counts = new Map<string, number>();
-  if (!compact) {
-    for (const item of gallery.folders) {
-      if (!item) continue;
-      const parent = item.split('/').slice(0, -1).join('/');
-      const siblings = folders.get(parent);
-      if (siblings) siblings.push(item);
-      else folders.set(parent, [item]);
-    }
-    for (const asset of gallery.assets) {
-      const parts = asset.folder ? asset.folder.split('/') : [];
-      for (let count = 0; count <= parts.length; count++) {
-        const ancestor = parts.slice(0, count).join('/');
-        counts.set(ancestor, (counts.get(ancestor) ?? 0) + 1);
-      }
-    }
-  }
+  }, [reveal, revealIndex]);
   const navCounts = { all: gallery.assets.length, favorites, recent };
   async function submitFolder() {
     if (!folderDraft || creatingFolder) return;
@@ -266,20 +322,18 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
     } catch (cause) { setFolderDraft({ ...folderDraft, error: describeError(cause) }); }
     finally { setCreatingFolder(false); }
   }
-  function branch(path: string, depth: number) {
-    const name = path.split('/').at(-1) || uiText('根目录');
-    const children = folders.get(path) ?? [];
-    const addingHere = enabled && folderDraft?.parent === path;
-    const hasChildren = children.length > 0;
-    const isClosed = closed[path] ?? (depth >= 2);
+  function folderEntry(index: number) {
+    const { path, depth, hasChildren, isClosed } = rows[index];
+    const name = path.slice(path.lastIndexOf('/') + 1) || uiText('根目录');
+    const addingHere = expandedRow === index && folderDraft?.parent === path;
     const canAdd = enabled && !busy && !creatingFolder && path.length < maxProjectPath - 1;
-    function toggle() { setClosed(current => ({ ...current, [path]: !(current[path] ?? (depth >= 2)) })); }
+    function toggle() { setClosed(current => new Map(current).set(path, !(current.get(path) ?? depth >= 2))); }
     function addFolder() {
-      setClosed(current => ({ ...current, [path]: false }));
+      setClosed(current => new Map(current).set(path, false));
       setFolderDraft({ parent: path, name: '' });
     }
-    return <div key={path}>
-      <div className="directory-row" ref={reveal?.folder === path ? revealedFolderRow : undefined}
+    return <div key={'folder:' + path} data-directory-index={index} onFocus={() => setFocusedFolder(path)}>
+      <div className="directory-row" data-entry-index={index} ref={reveal?.folder === path ? revealedFolderRow : undefined}
         data-active={scope === 'all' && folder === path} style={{ '--depth': depth } as CSSProperties}
         onContextMenu={event => onContext(event, { folder: path, disclosure: hasChildren ? { expanded: !isClosed, toggle } : undefined,
           addFolder: canAdd ? addFolder : undefined })}
@@ -296,36 +350,31 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
             onFolder(path, hasChildren && event.detail === 1 && !touch);
           }}><Icon name="folder" /><span className="truncate">{name}</span></button>
         <span className="directory-row-end">
-          <small>{counts.get(path) ?? 0}</small>
+          <small>{tree?.counts.get(path) ?? 0}</small>
           {enabled && <button type="button" className="plain-icon directory-add" aria-label={uiText("在 {0} 下新建文件夹", name)}
             title={uiText("新建子文件夹")} disabled={!canAdd} onClick={addFolder}><Icon name="plus" /></button>}
         </span>
       </div>
-      {(children.length > 0 || addingHere) && <div className="directory-branch" data-expanded={!isClosed} inert={isClosed}>
-        <div>
-          {addingHere && <form className="directory-folder-form" style={{ '--depth': depth + 1 } as CSSProperties}
-            onSubmit={event => { event.preventDefault(); void submitFolder(); }}
-            onKeyDown={event => {
-              if (event.key === 'Escape' && !creatingFolder) { event.preventDefault(); setFolderDraft(undefined); }
-            }}>
-            <div className="directory-folder-input"><input aria-label={uiText("新文件夹名称")} placeholder={uiText("文件夹名称")} autoFocus
-              value={folderDraft.name} disabled={creatingFolder} maxLength={maxProjectPath - (path ? path.length + 1 : 0)}
-              onChange={event => setFolderDraft({ parent: path, name: event.target.value })} />
-              <button type="submit" className="plain-icon" aria-label={uiText("创建文件夹")} disabled={creatingFolder || !folderDraft.name.trim()}><Icon name="check" /></button>
-              <button type="button" className="plain-icon" aria-label={uiText("取消新建文件夹")} disabled={creatingFolder}
-                onClick={() => setFolderDraft(undefined)}><Icon name="close" /></button>
-            </div>
-            {folderDraft.error && <small className="error" role="alert">{folderDraft.error}</small>}
-          </form>}
-          {children.map(child => branch(child, depth + 1))}
+      {addingHere && <form ref={folderForm} className="directory-folder-form" style={{ '--depth': depth + 1 } as CSSProperties}
+        onSubmit={event => { event.preventDefault(); void submitFolder(); }}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && !creatingFolder) { event.preventDefault(); setFolderDraft(undefined); }
+        }}>
+        <div className="directory-folder-input"><input aria-label={uiText("新文件夹名称")} placeholder={uiText("文件夹名称")} autoFocus
+          value={folderDraft.name} disabled={creatingFolder} maxLength={maxProjectPath - (path ? path.length + 1 : 0)}
+          onChange={event => setFolderDraft({ parent: path, name: event.target.value })} />
+          <button type="submit" className="plain-icon" aria-label={uiText("创建文件夹")} disabled={creatingFolder || !folderDraft.name.trim()}><Icon name="check" /></button>
+          <button type="button" className="plain-icon" aria-label={uiText("取消新建文件夹")} disabled={creatingFolder}
+            onClick={() => setFolderDraft(undefined)}><Icon name="close" /></button>
         </div>
-      </div>}
+        {folderDraft.error && <small className="error" role="alert">{folderDraft.error}</small>}
+      </form>}
     </div>;
   }
   return <div id="asset-directory" className="directory-content" data-compact={compact} ref={directoryContent}
     style={{ '--folder-favorites-height': displayedFavoritesHeight + 'px', '--shortcuts-height': displayedShortcutsHeight + 'px',
       '--directory-section-min': headerHeight + 'px' } as CSSProperties}>
-    <div className="directory-main">
+    <div className="directory-main" ref={directoryScroll}>
       {enabled && <div className="asset-actions" title={compact ? uiText("导入素材") : undefined}>
         {!compact && <button className="primary" disabled={busy} onClick={onImport}><Icon name="import" />{uiText("导入素材")}</button>}
         <ToolPopover label="" title={compact ? uiText("导入素材") : uiText("更多导入方式")} icon={compact ? 'import' : 'down'}>{close => <>
@@ -349,7 +398,12 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
       {compact ? <div className="directory-scopes">
         <button type="button" className="directory-scope" data-active={folder === ''} aria-label={uiText("根目录")}
           title={uiText("根目录")} onClick={() => onFolder('')} onContextMenu={event => onContext(event, { folder: '' })}><Icon name="folder" /></button>
-      </div> : <div className="directory-tree">{branch('', 0)}</div>}
+      </div> : <div className="directory-tree" ref={setCollection} onKeyDown={navigate}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusedFolder(undefined); }}>
+        {slices(rows.length, [revealIndex, expandedRow, indexOf(focusedFolder), indexOf(nextFocus.current?.path)]).flatMap((slice, index) =>
+          'space' in slice ? [<div key={'space-' + index} aria-hidden="true" style={{ height: slice.space }} />]
+            : Array.from({ length: slice.end - slice.start }, (_, offset) => folderEntry(slice.start + offset)))}
+      </div>}
     </div>
     {compact ? <div className="directory-favorites-compact directory-scopes">
       <button type="button" className="directory-scope" aria-label={uiText("收藏文件夹")} title={uiText("收藏文件夹")}

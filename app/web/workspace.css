@@ -663,8 +663,7 @@
 .directory-chevron { display: grid; place-items: center; flex: 0 0 15px; width: 15px; min-height: 25px; padding: 0; background: transparent; color: #94a0ad; }
 .directory-chevron .icon { width: 9px; height: 9px; }
 .directory-chevron[aria-expanded='false'] .icon { transform: rotate(-90deg); }
-.directory-tree > div > .directory-row > .directory-chevron { margin-inline-start: -5px; }
-.directory-branch:not([data-expanded='true']) { display: none; }
+.directory-tree > [data-directory-index='0'] > .directory-row > .directory-chevron { margin-inline-start: -5px; }
 
 .workspace-main { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }
 .workspace-scene { display: flex; flex: 1; min-height: 0; flex-direction: column; }
