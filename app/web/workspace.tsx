@@ -7,7 +7,8 @@ import { formatForFilename, imageMimes, matchesSemanticKind, mediaAccept, mediaK
 import { whiteboardMime } from '../shared/whiteboard.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import type { SemanticKind } from '../shared/media.ts';
-import { api, describeError, fileSize, json, operationId, revalidatingApi } from './api.ts';
+import { api, apiList, describeError, fileSize, json, operationId, revalidatingApi } from './api.ts';
+import { RenderErrorBoundary } from './render-error-boundary.tsx';
 import { AgentPanel, useAgentRuntime } from './agent-panel.tsx';
 import { useAgentBrowser } from './agent-browser.ts';
 import { AgentHistory, AgentSessionTabs, useAgentSessions } from './agent-sessions.tsx';
@@ -197,6 +198,9 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled, home, settingsPanel, showHome, localHostname, clientVersion }: Props) {
   const screen = settingsPanel ? 'settings' : home ? 'home' : undefined;
   const versioned = projectUsesVersions(project);
+  const projectDirectory = project.location?.directory;
+  const rootFolderName = projectDirectory?.split(project.location?.host.kind === 'ssh' ? '/' : /[\\/]/).filter(Boolean).at(-1)
+    || projectDirectory || project.name;
   const online = connection.state === 'connected';
   const [loaded, setLoaded] = useState<{ revision: number; gallery: Gallery }>();
   const ready = online && loaded?.revision === connection.revision;
@@ -423,7 +427,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     attach: note => attachNote(note,version?.filename),
     async save(input) {
       const note = await api<VisualNote>(versionPath + '/visual-notes',json('POST',input));
-      void api<Comment[]>(versionPath + '/comments').then(rows => {
+      void apiList<Comment>(versionPath + '/comments').then(rows => {
         if (currentVersionPath.current === versionPath) setComments(rows);
         if (version) updateReferenceCount(version.id, rows.length);
       }).catch(cause => setError(describeError(cause)));
@@ -534,7 +538,9 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   useEffect(() => {
     if (!online || !selection || (!versioned && selection.versionId === asset?.latest.id)) { setVersions([]); return; }
     const controller = new AbortController();
-    void api<Version[]>(`${prefix}/assets/${selection.assetId}/versions`, { signal: controller.signal }).then(setVersions)
+    void apiList<Version>(`${prefix}/assets/${selection.assetId}/versions`, { signal: controller.signal }).then(rows => {
+      if (!controller.signal.aborted) setVersions(rows);
+    })
       .catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); });
     return () => controller.abort();
   }, [prefix, online, versioned, selection?.assetId, selection?.versionId, asset?.latest.id]);
@@ -543,10 +549,13 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     if (!online || !selection) return;
     const controller = new AbortController();
     const url = `${prefix}/assets/${selection.assetId}/versions/${selection.versionId}`;
-    void api<Comment[]>(url + '/comments', { signal: controller.signal }).then(rows => {
+    void apiList<Comment>(url + '/comments', { signal: controller.signal }).then(rows => {
+      if (controller.signal.aborted) return;
       setComments(rows); updateReferenceCount(selection.versionId, rows.length);
     }).catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); });
-    void api<string[]>(url + '/palette', { signal: controller.signal }).then(setPalette).catch(() => {});
+    void apiList<string>(url + '/palette', { signal: controller.signal }).then(colors => {
+      if (!controller.signal.aborted) setPalette(colors);
+    }).catch(() => {});
     return () => controller.abort();
   }, [prefix, online, selection?.assetId, selection?.versionId]);
 
@@ -753,7 +762,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
       let count = item.commentCount;
       if (version.id !== ref.versionId) {
         const source = `${prefix}/assets/${ref.assetId}/versions`;
-        const [rows, notes] = await Promise.all([api<Version[]>(source), api<Comment[]>(`${source}/${ref.versionId}/comments`)]);
+        const [rows, notes] = await Promise.all([apiList<Version>(source), apiList<Comment>(`${source}/${ref.versionId}/comments`)]);
         const pinned = rows.find(entry => entry.id === ref.versionId);
         if (!pinned) throw new Error('引用的素材内容已不可用。');
         version = pinned;
@@ -1591,7 +1600,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         </button>
         {directoryVisible && <strong className="truncate" title={project.name}>{project.name}</strong>}
       </header>
-      <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} favoriteFolders={availableFavoriteFolders} recent={Math.min(recentAssetLimit, gallery.assets.length)}
+      <AssetDirectory gallery={gallery} rootName={rootFolderName} favorites={favoriteAssets.length} favoriteFolders={availableFavoriteFolders} recent={Math.min(recentAssetLimit, gallery.assets.length)}
         shortcuts={shortcuts} selectedAssetIds={selections.map(ref => ref.assetId)} openAssetShortcut={asset => pick(asset, true)}
         scope={scope} folder={folder} reveal={directoryReveal} enabled={editable} busy={busy} compact={!directoryVisible}
         onScope={changeScope} onFolder={changeFolder} onContext={showAssetMenu}
@@ -1629,6 +1638,11 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
           {isImage && !compare && <small className="preview-dimensions" title={uiText("尺寸")}>{version.width} × {version.height}</small>}
         </header>
         <div className="asset-preview-view">
+          <RenderErrorBoundary resetKey={version.id + (compare ? ':' + compare.id : '')} fallback={retry =>
+            <div className="host-empty" role="alert">
+              <strong>{uiText("无法打开素材预览")}</strong>
+              <button type="button" onClick={retry}><Icon name="refresh" />{uiText("重试")}</button>
+            </div>}>
           {isImage ? <Preview annotationActions={annotationActions}
             imageTools={{ canSave: editable && ready, save: saveProcessedImage, overwrite: version.id === asset.latest.id ? overwriteProcessedImage : undefined }}
             asset={asset} version={version} versions={versions} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate}
@@ -1649,6 +1663,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
               saveTrim={canTrim ? saveTrimmedVersion : undefined}
               saveModel={editable && version.id === asset.latest.id && (versioned || version.mime === 'model/gltf-binary') ? saveEditedVersion : undefined}
               onModelPictures={editable ? (item, views) => { void saveModelPictures(item.fileUrl, views).catch(() => {}); } : undefined} />}
+          </RenderErrorBoundary>
           {!compare && previewIndex >= 0 && visible.length > 1 && <AssetPreviewSteps key={'asset-steps:' + version.id} assets={visible} index={previewIndex}
             disabled={busy} open={item => open({ assetId: item.id, versionId: item.latest.id }, true, 'preview', false)} />}
         </div>
@@ -1817,7 +1832,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         </div>}
         <footer className="detail-actions">
           {canConfirm && <button className="primary" disabled={busy} onClick={() => void perform(async () => {
-            await api(versionPath! + '/publish', json('POST', {})); await refresh(); setVersions(await api<Version[]>(assetPath! + '/versions')); setNotice('已确认提交资源库。');
+            await api(versionPath! + '/publish', json('POST', {})); await refresh(); setVersions(await apiList<Version>(assetPath! + '/versions')); setNotice('已确认提交资源库。');
           })}>{uiText("确认提交资源库")}</button>}
           {selected && editable && <button className="outline-control detail-agent-action" onClick={() => void attachRef(selected)}><Icon name="link" />{uiText("引用给 Agent")}</button>}
           {editable && selected && imageMimes.includes(selected.version.mime) && <button className="primary creative-action" title={uiText("使用像素道具模板")} onClick={() => {

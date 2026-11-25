@@ -120,6 +120,9 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
   const drawing = marking && !readOnly;
   const [draft, setDraft] = useState<Region | null>(null);
   const [channel, setChannel] = useState('RGBA');
+  const [failedSource, setFailedSource] = useState<string>();
+  const src = channel === 'RGBA' ? version.thumbnailUrl ?? version.fileUrl : version.fileUrl.replace(/\/file$/, `/channels/${channel}`);
+  const imageFailed = failedSource === src;
   const [backdrop, setBackdrop] = useState<ImageBackground>('checker');
   const [asepriteOpen, setAsepriteOpen] = useState(false);
   const [tool, setTool] = useState<{ id: ImageTool; versionId: string }>();
@@ -147,11 +150,12 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
     setPlaying(!matchMedia('(prefers-reduced-motion: reduce)').matches);
   }, [version.id]);
   useEffect(() => {
-    if (!showSequence || !playing || comparing) return;
+    if (!showSequence || !playing || comparing || imageFailed) return;
     const timer = window.setInterval(() => setFrameIndex(current => (current + 1) % frames), 1000 / fps);
     return () => window.clearInterval(timer);
-  }, [showSequence, playing, comparing, frames, fps]);
+  }, [showSequence, playing, comparing, imageFailed, frames, fps]);
   useEffect(() => {
+    if (imageFailed) return;
     const area = stage.current, panel = popup.current;
     const anchor = selectedComment && frame.current?.querySelector(`[data-comment-id="${selectedComment.id}"]`);
     if (!area || !anchor || !panel) return;
@@ -168,16 +172,18 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
     observer.observe(area);
     observer.observe(panel);
     return () => observer.disconnect();
-  }, [selectedComment, zoom, pan, comparing, showSequence]);
+  }, [selectedComment, zoom, pan, comparing, showSequence, imageFailed]);
 
   const point = (event: ReactPointerEvent) => {
-    const box = frame.current!.getBoundingClientRect();
+    const box = frame.current?.getBoundingClientRect();
+    if (!box?.width || !box.height) return;
     return { x: Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)), y: Math.min(1, Math.max(0, (event.clientY - box.top) / box.height)) };
   };
   function start(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 || (event.target as HTMLElement).closest('button, .comment-tip')) return;
+    if (imageFailed || event.button !== 0 || (event.target as HTMLElement).closest('button, .comment-tip')) return;
     if (drawing && !frame.current?.contains(event.target as Node)) return;
     const origin = drawing ? point(event) : { x: event.clientX - pan.x, y: event.clientY - pan.y };
+    if (!origin) return;
     drag.current = { mode: drawing ? 'draw' : 'pan', ...origin, moved: false };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
@@ -191,6 +197,7 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
       return;
     }
     const end = point(event);
+    if (!end) return;
     setDraft({ x: Math.min(end.x, origin.x), y: Math.min(end.y, origin.y), w: Math.abs(end.x - origin.x), h: Math.abs(end.y - origin.y) });
   }
   function finish() {
@@ -199,7 +206,6 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
   }
   const transform = `translate(${pan.x}px, ${pan.y}px) scale(var(--preview-scale))`;
   const regionStyle = (rect: Region) => ({ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.w * 100}%`, height: `${rect.h * 100}%` });
-  const src = channel === 'RGBA' ? version.thumbnailUrl ?? version.fileUrl : version.fileUrl.replace(/\/file$/, `/channels/${channel}`);
   function changeZoom(by: number, pivot?: { x: number; y: number }) {
     setView(current => {
       const zoom = Math.max(30, Math.min(300, current.zoom + by));
@@ -243,6 +249,8 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
     </div>;
   }
 
+  const image = <img key={src} className={showSequence ? "sequence-strip" : undefined} src={src} alt={version.filename} decoding="async" draggable={false}
+    onError={() => { setFailedSource(src); drag.current = null; setDraft(null); setDrawing(false); }} />;
   return <>
     <div className="image-view-stage" data-annotation-viewport="image">
       <div className="image-view-toolbar" role="group" aria-label={uiText("视图设置")}>
@@ -273,8 +281,8 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
         }}><Icon name={showSequence ? 'image' : 'play'} />{showSequence ? uiText("原图预览") : uiText("序列帧预览")}</button>}
         </div>
         <div className="image-view-actions">
-          {annotationActions && !readOnly && <AnnotationButton actions={annotationActions} capture={captureImageNote} />}
-          {!readOnly && !annotationActions && <button className="plain-icon" aria-label={uiText("框选批注")} title={uiText("框选批注")} aria-pressed={drawing} onClick={() => {
+          {annotationActions && !readOnly && <AnnotationButton actions={annotationActions} disabled={imageFailed} capture={captureImageNote} />}
+          {!readOnly && !annotationActions && <button className="plain-icon" disabled={imageFailed} aria-label={uiText("框选批注")} title={uiText("框选批注")} aria-pressed={drawing} onClick={() => {
             if (!drawing && showSequence) { setSequenceMode(false); setView(fittedView); }
             setDrawing(!drawing); highlight(null);
           }}><Icon name="square" /></button>}
@@ -282,30 +290,32 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
       </div>
     <div ref={stage} className={`preview-canvas ${backdrop} ${drawing ? 'drawing' : ''}`} onPointerDown={start} onPointerMove={move}
       onPointerUp={finish} onPointerCancel={() => { drag.current = null; setDraft(null); }} onWheel={event => {
-        if (!event.deltaY || drag.current) return;
+        if (imageFailed || !event.deltaY || drag.current) return;
         const bounds = event.currentTarget.getBoundingClientRect();
         changeZoom(event.deltaY < 0 ? 10 : -10, {
           x: event.clientX - bounds.left - bounds.width / 2,
           y: event.clientY - bounds.top - bounds.height / 2,
         });
       }}>
-      <div className="image-frame" ref={frame} style={{
+      {imageFailed ? <div className="host-empty preview-load-error" role="alert">
+        <strong>{uiText("图片加载失败")}</strong>
+        <button type="button" onClick={() => setFailedSource(undefined)}><Icon name="refresh" />{uiText("重试")}</button>
+      </div> : <div className="image-frame" ref={frame} style={{
         transform, '--preview-scale': zoom / 100, '--aspect': aspect,
         '--frame-count': frames, '--frame-index': frameIndex,
       } as React.CSSProperties}>
-        {showSequence ? <span className="sequence-clip"><img key={version.id} className="sequence-strip" src={src} alt={version.filename} draggable={false} /></span>
-          : <img key={version.id} src={src} alt={version.filename} draggable={false} />}
+        {showSequence ? <span className="sequence-clip">{image}</span> : image}
         {!showSequence && comments.map(comment => comment.region && <button key={comment.id} className="annotation" type="button" data-comment-id={comment.id} style={regionStyle(comment.region)}
           data-highlighted={highlighted === comment.id} data-resolved={comment.resolved} aria-label={uiText("查看区域 {0} 的批注", comment.number)} onClick={() => locate(comment.id)}
           onPointerEnter={() => !drawing && highlight(comment.id)} onPointerLeave={() => highlight(null)} onFocus={() => highlight(comment.id)} onBlur={() => highlight(null)}>
           <span>{comment.number}</span>
         </button>)}
         {(draft ?? region) && <div className="annotation pending" style={regionStyle((draft ?? region)!)} />}
-      </div>
-      {selectedComment && !drawing && <div ref={popup} role="tooltip" className="comment-tip" style={{ left: tip.x, top: Math.max(8, tip.y), visibility: tip.visible ? 'visible' : 'hidden' }}>{selectedComment.text}</div>}
+      </div>}
+      {selectedComment && !drawing && !imageFailed && <div ref={popup} role="tooltip" className="comment-tip" style={{ left: tip.x, top: Math.max(8, tip.y), visibility: tip.visible ? 'visible' : 'hidden' }}>{selectedComment.text}</div>}
     </div>
     </div>
-    {showSequence ? <SequenceControls frames={frames} counts={frameCounts} fps={fps} playing={playing} frame={frameIndex}
+    {showSequence && !imageFailed ? <SequenceControls frames={frames} counts={frameCounts} fps={fps} playing={playing} frame={frameIndex}
       setPlaying={setPlaying} setFrames={count => { setFrameIndex(0); setFrameCount(count); }} setFps={setFps}
       seek={index => { setPlaying(false); setFrameIndex(index); }} />
       : <footer className="preview-foot">{uiText("滚轮缩放 · 拖动平移")}</footer>}

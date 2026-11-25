@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { DesktopUpdate, DesktopUpdateState } from './desktop.ts';
 import { uiText, useLanguage } from './language.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './update-button.css';
+
+const NotesMarkdown = lazy(() => import('./agent-markdown.tsx'));
 
 function useDesktopUpdate(bridge: DesktopUpdate) {
   const [state, setState] = useState<DesktopUpdateState>();
@@ -127,6 +129,12 @@ export function UpdateSettings({ bridge }: { bridge: DesktopUpdate }) {
   return <section className="account-update">
     <h3>{uiText('软件更新')}</h3>
     <p role="status" className={phase === 'error' ? 'error' : 'muted'}>{updateStatusText(state)}</p>
+    {state?.notes && <details className="account-update-notes" key={state.version}>
+      <summary>{uiText('更新内容')}</summary>
+      <div className="account-update-notes-body">
+        <Suspense fallback={<p>{state.notes}</p>}><NotesMarkdown answer={state.notes} /></Suspense>
+      </div>
+    </details>}
     <div className="account-update-actions">
       <button type="button" disabled={locked || phase === 'disabled'} className={install ? 'primary' : undefined}
         onClick={() => void run(install ? bridge.install : check, '无法启动更新，请重试。')}>

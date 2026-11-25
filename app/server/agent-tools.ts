@@ -23,8 +23,9 @@ import { imageMimes, maxHtmlBytes, mediaKind } from '../shared/media.ts';
 export type SteerTurn = (id: string, prompt: string) => Promise<void>;
 
 export interface TurnSink {
-  text(delta: string): void;
-  commentary?(delta: string): void;
+  text(delta: string, settlesStream?: boolean): void;
+  commentary?(delta: string, settlesStream?: boolean): void;
+  streamText?(delta: string): void;
   thinking?(): void;
   tool(event: ToolEvent): void;
   activity?(): void;

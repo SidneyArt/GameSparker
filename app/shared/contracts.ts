@@ -466,6 +466,7 @@ export interface AgentRun {
   imageGeneration: ImageGeneration | null;
   model: string | null;
   answer: string;
+  streamingText?: string;
   tools: ToolEvent[];
   work?: AgentWorkEntry[];
   candidate: Candidate | null;
@@ -483,5 +484,6 @@ export interface AgentProgress {
   delta: string;
   toolOffset: number;
   tools: ToolEvent[];
+  streamingText?: { offset: number; delta: string };
   work?: { offset: number; tail?: { offset: number; delta: string }; entries: AgentWorkEntry[] };
 }

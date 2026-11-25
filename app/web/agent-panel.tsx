@@ -112,6 +112,12 @@ interface Props {
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
 const waiting = (run: AgentRun) => run.queuedByUser && run.status === 'queued';
+function RunAnswer({ answer, streamingText }: Pick<AgentRun, 'answer' | 'streamingText'>) {
+  const text = answer + (streamingText ?? '');
+  return text ? <div className="agent-answer" data-quote-role={streamingText ? undefined : 'assistant'}>
+    <Suspense fallback={<p>{text}</p>}><AgentMarkdown answer={text} /></Suspense>
+  </div> : null;
+}
 const queueHasContext = (run: AgentRun) => Boolean(run.goalAction || run.references.length || run.markdownQuote || run.conversationQuotes?.length
   || run.imageTask || run.skillId || run.plugin);
 type Sending = { chips?: { name: string; key: string; attachment?: DraftAttachment; imageUrl?: string }[]; id: string; prompt: string; editId?: string; plugin?: BuiltinPluginId; mode?: AgentFollowupMode };
@@ -241,6 +247,7 @@ export function useAgentRuntime(project: Project, readOnly: boolean, trial: bool
   const [capabilitiesError, setCapabilitiesError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const probe = useRef<AbortController>(undefined);
+  const lastRevision = useRef(revision);
   const onDesktop = !trial && projectRunsOnDesktop(project);
   const sshHost = !trial && project.location?.host.kind === 'ssh' ? project.location.host.destination : undefined;
   const executionHost = onDesktop ? '本机' : sshHost;
@@ -266,7 +273,9 @@ export function useAgentRuntime(project: Project, readOnly: boolean, trial: bool
     }
   }, [executionHost, runtimePrefix, project.role, readOnly, onDesktop]);
   useEffect(() => {
-    void refresh().catch(() => {});
+    const changed = lastRevision.current !== revision;
+    lastRevision.current = revision;
+    void refresh(changed).catch(() => {});
     return () => probe.current?.abort();
   }, [refresh, revision]);
   return { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop, attempt,
@@ -1595,9 +1604,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
           <RunActivity run={run} />
           {active(run) && writable && run.approvals?.map(approval => <RunApproval key={approval.id} approval={approval}
             path={endpoint + '/runs/' + run.id + '/approvals/' + approval.id} />)}
-          {run.answer && <div className="agent-answer" data-quote-role="assistant">
-            <Suspense fallback={null}><AgentMarkdown answer={run.answer} /></Suspense>
-          </div>}
+          <RunAnswer answer={run.answer} streamingText={run.streamingText} />
           {run.error && <p className="error" role="alert">{uiText(run.error)}</p>}
           {run.imageGeneration && !run.candidate && <a className="original-image" href={run.imageGeneration.original.fileUrl} target="_blank" rel="noreferrer">{uiText("查看模型原图")}</a>}
           {Boolean(run.imageGeneration?.previous?.length) && <details className="disclosure"><summary>{uiText("重试原图")}</summary>

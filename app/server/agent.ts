@@ -449,7 +449,7 @@ interface RemoteTurn {
   image?: { bytes: string; providerRef?: string };
 }
 
-type RunOutput = Pick<AgentRun, 'answer' | 'tools' | 'goalProgressRevision'> & { work: AgentWorkEntry[] };
+type RunOutput = Pick<AgentRun, 'answer' | 'streamingText' | 'tools' | 'goalProgressRevision'> & { work: AgentWorkEntry[] };
 type ActiveRun = {
   controller: AbortController;
   output: RunOutput;
@@ -913,8 +913,14 @@ export class AgentWorker {
       progressTimer = undefined;
       this.progressEvents.emit(item.id, output);
     };
+    const publishSoon = () => { progressTimer ??= setTimeout(publish, 40); };
+    const clearStreamingText = () => {
+      if (!output.streamingText) return;
+      output.streamingText = undefined;
+      publishSoon();
+    };
     const flush = (force = false) => {
-      progressTimer ??= setTimeout(publish, 40);
+      publishSoon();
       if (!force && Date.now() < nextUpdateAt) return;
       nextUpdateAt = Date.now() + 220;
       const text = output.answer, events = JSON.stringify(output.tools), work = JSON.stringify(output.work);
@@ -953,14 +959,24 @@ export class AgentWorker {
       const generated = generatedAssets(this.db, this.files, publishScope, item.conversationId, stage, id => this.directory(id), userInstructions, signal);
       const sink = {
         activity,
-        text(delta: string) {
+        streamText(delta: string) {
+          const visible = output.streamingText ?? '';
+          const text = delta.slice(0, 60_000 - visible.length);
+          if (!text) return;
+          output.streamingText = visible + text;
+          activity();
+          publishSoon();
+        },
+        text(delta: string, settlesStream?: boolean) {
+          if (settlesStream) clearStreamingText();
           if (!delta) return;
           activity();
           if (output.answer.length >= 60_000) return;
           output.answer += delta.slice(0, 60_000 - output.answer.length);
           flush();
         },
-        commentary(delta: string) {
+        commentary(delta: string, settlesStream?: boolean) {
+          if (settlesStream) clearStreamingText();
           activity();
           const text = delta.replaceAll('\u0000', '').slice(0, 40_000 - workLength);
           if (!text) return;
@@ -1199,13 +1215,19 @@ export class AgentWorker {
             requestedConnection: remoteBuiltinModel(remote.description, item.runner, item.builtinModel)?.revision,
             text: promptWith(transcript ? transfer : history(recent)),
             resumeText: promptWith(transfer),
-            streamImages: nativeImage, reportActivity: interactive, reportWork: true, goalAction: item.goalAction ?? undefined,
+            streamImages: nativeImage, streamText: true, reportActivity: interactive, reportWork: true, goalAction: item.goalAction ?? undefined,
             ...codexInput,
           }, {
             signal,
             onEvent: async (event, value) => {
               if (event === 'text' && typeof value === 'string') sink.text(value);
               if (event === 'commentary' && typeof value === 'string') sink.commentary(value);
+              if (event === 'streamText' && value && typeof value === 'object' && 'delta' in value && typeof value.delta === 'string') {
+                const phase = 'phase' in value ? value.phase : undefined;
+                if (phase === 'answer') sink.text(value.delta, true);
+                else if (phase === 'commentary') sink.commentary(value.delta, true);
+                else if (phase === undefined) sink.streamText(value.delta);
+              }
               if (event === 'thinking' && value === true) sink.thinking();
               if (event === 'tool' && value && typeof value === 'object') sink.tool(value as ToolEvent);
               if (event === 'thread' && typeof value === 'string' && item.runner === 'codex') await rememberThread(value);
@@ -1337,6 +1359,7 @@ export class AgentWorker {
         running.approvals.close();
         this.browsers.close(item.id);
         this.desktopAgents.close(item.id);
+        clearStreamingText();
         if (progressTimer) { clearTimeout(progressTimer); publish(); }
         await pending;
         await running.stage?.releaseLibraryAssets().catch(this.onError);

@@ -63,6 +63,7 @@ export interface DesktopUpdateState {
   phase: 'disabled' | 'idle' | 'checking' | 'available' | 'downloading' | 'installing' | 'blocked' | 'error';
   checked?: true;
   version?: string;
+  notes?: string;
   progress?: number;
   error?: string;
 }

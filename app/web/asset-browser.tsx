@@ -4,7 +4,7 @@ import type { CSSProperties, Dispatch, DragEvent, KeyboardEvent, MouseEvent, Poi
 import type { Asset, Gallery, Reference, Tag, Version } from '../shared/contracts.ts';
 import { mediaKind, mediaLabels, mimeNames } from '../shared/media.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
-import { api, describeError } from './api.ts';
+import { api, apiList, describeError } from './api.ts';
 import type { OpenAssetMenu } from './asset-context-menu.tsx';
 import { AssetDragSource } from './asset-file-drag.tsx';
 import { assetDragMime } from './asset-drop.ts';
@@ -103,7 +103,7 @@ export function useColorFilter(candidates: Asset[], color: string, accuracy: num
           const { sha256, fileUrl } = item.latest;
           let colors = cache.current.get(sha256);
           if (!colors) {
-            colors = await api<string[]>(fileUrl.slice('/api'.length).replace(/\/file$/, '/palette'), { signal: request.signal });
+            colors = await apiList<string>(fileUrl.slice('/api'.length).replace(/\/file$/, '/palette'), { signal: request.signal });
             cache.current.set(sha256, colors);
           }
           if (colors.some(hex => toRgb(hex).reduce((sum, value, index) => sum + (value - target[index]) ** 2, 0) <= maxDistance ** 2)) matches.add(item.id);
@@ -125,6 +125,7 @@ export function useColorFilter(candidates: Asset[], color: string, accuracy: num
 
 interface DirectoryProps {
   gallery: Gallery;
+  rootName: string;
   favorites: number;
   favoriteFolders: string[];
   shortcuts: DirectoryShortcuts;
@@ -171,7 +172,7 @@ function useDirectorySection(key: string, initialHeight: number) {
 
 const parentFolder = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
-export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts, selectedAssetIds, openAssetShortcut, recent, scope, folder, reveal, enabled, busy, compact, onScope, onFolder,
+export function AssetDirectory({ gallery, rootName, favorites, favoriteFolders, shortcuts, selectedAssetIds, openAssetShortcut, recent, scope, folder, reveal, enabled, busy, compact, onScope, onFolder,
   onOpenFavoriteFolder, onToggleFavoriteFolder, onShowFavoriteFolders, onContext, onImport, onImportFolder,
   onVersionFolders, onFolderAdd }: DirectoryProps) {
   const [closed, setClosed] = useState(() => new Map<string, boolean>());
@@ -323,7 +324,7 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
   }
   function folderEntry(index: number) {
     const { path, depth, hasChildren, isClosed } = rows[index];
-    const name = path.slice(path.lastIndexOf('/') + 1) || uiText('根目录');
+    const name = path.slice(path.lastIndexOf('/') + 1) || rootName;
     const addingHere = expandedRow === index && folderDraft?.parent === path;
     const canAdd = enabled && !busy && !creatingFolder && path.length < maxProjectPath - 1;
     function toggle() { setClosed(current => new Map(current).set(path, !(current.get(path) ?? depth >= 2))); }
@@ -395,8 +396,8 @@ export function AssetDirectory({ gallery, favorites, favoriteFolders, shortcuts,
       </div>
       <hr className="directory-root-divider" />
       {compact ? <div className="directory-scopes">
-        <button type="button" className="directory-scope" data-active={folder === ''} aria-label={uiText("根目录")}
-          title={uiText("根目录")} onClick={() => onFolder('')} onContextMenu={event => onContext(event, { folder: '' })}><Icon name="folder" /></button>
+        <button type="button" className="directory-scope" data-active={folder === ''} aria-label={rootName}
+          title={rootName} onClick={() => onFolder('')} onContextMenu={event => onContext(event, { folder: '' })}><Icon name="folder" /></button>
       </div> : <div className="directory-tree" ref={setCollection} onKeyDown={navigate}
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusedFolder(undefined); }}>
         {slices(rows.length, [revealIndex, expandedRow, indexOf(focusedFolder), indexOf(nextFocus.current?.path)]).flatMap((slice, index) =>
@@ -769,7 +770,7 @@ const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, v
     }
     selectionAnchor.current = item.id;
     if (additive) onSelect([item], 'toggle');
-    else onPick(item, event.detail === 0);
+    else if (event.detail < 2) onPick(item, event.detail === 0);
   }
 
   function selectionButton(item: Asset, className: string) {

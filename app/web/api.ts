@@ -1,6 +1,8 @@
 import { desktop } from './desktop.ts';
 import { uiText } from './language.ts';
 
+const unreadableResponse = '项目服务返回了无法读取的响应。';
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const localSettings = '/hosts/local/agent-settings/';
   if (path === '/hosts/local/capabilities' || path.startsWith(localSettings)) {
@@ -12,12 +14,29 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     init?.signal?.throwIfAborted();
     return result as T;
   }
-  return jsonResponse<T>(await fetch('/api' + path, init));
+  return jsonResponse<T>(await fetch('/api' + path, init), init?.signal);
 }
 
-async function jsonResponse<T>(response: Response): Promise<T> {
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error ?? uiText('请求失败（{0}）', response.status), { cause: response.status });
+export async function apiList<T>(path: string, init?: RequestInit): Promise<T[]> {
+  const data = await api<unknown>(path, init);
+  if (!Array.isArray(data)) throw new Error(uiText(unreadableResponse));
+  return data as T[];
+}
+
+async function jsonResponse<T>(response: Response, signal?: AbortSignal | null): Promise<T> {
+  signal?.throwIfAborted();
+  if (response.status === 204) return undefined as T;
+  const data = await response.json().catch((cause: unknown) => {
+    // The request can be cancelled after fetch has delivered its headers.
+    signal?.throwIfAborted();
+    if (response.ok) throw new Error(uiText(unreadableResponse), { cause });
+    return undefined;
+  });
+  signal?.throwIfAborted();
+  if (!response.ok) {
+    const message = typeof data?.error === 'string' ? data.error : uiText('请求失败（{0}）', response.status);
+    throw new Error(message, { cause: response.status });
+  }
   return data as T;
 }
 
