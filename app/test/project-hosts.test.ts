@@ -77,8 +77,9 @@ test('host filters retain the saved project order and discard obsolete settings'
   const order = moveProject(projects, defaults.order, 'c', 'a', false);
   assert.deepEqual(order, ['c', 'a', 'b', 'd']);
   assert.deepEqual(moveProject(projects, order, 'c', 'b', true), ['a', 'b', 'c', 'd']);
-  storeProjectListPreferences({ hostIds: ['local', 'ssh:render-host'], order }, storage);
+  storeProjectListPreferences({ hostIds: ['local', 'ssh:render-host'], order, hiddenProjectIds: ['b', 'b'] }, storage);
   const saved = loadProjectListPreferences(storage);
+  assert.deepEqual(saved.hiddenProjectIds, ['b']);
   assert.deepEqual(visibleProjects(projects, saved).map(({ id }) => id), ['c', 'a', 'b']);
   const legacy = loadProjectListPreferences(memoryStorage({
     'gamesparker-project-list': JSON.stringify({ hostIds: ['unassigned'], groupByHost: false, projectIds: ['b'], sort: 'name' }),

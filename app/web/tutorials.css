@@ -1,0 +1,54 @@
+.tutorial-screen .home-bar { gap: 12px; }
+.tutorial-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  app-region: no-drag;
+}
+.tutorial-back .icon { transform: rotate(180deg); }
+.tutorial-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(174px, 22%);
+  min-height: 0;
+  width: min(1160px, 100%);
+  justify-self: center;
+}
+.tutorial-scroll {
+  overflow: auto;
+  min-width: 0;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+.markdown-content.tutorial-article {
+  --md-measure: 740px;
+  --md-text-size: max(15px, var(--content-font-size));
+  --md-leading: 1.7;
+  padding: clamp(20px, 4vw, 50px);
+  overflow: visible;
+  background: transparent;
+}
+.tutorial-article img { width: 100%; display: block; border-radius: 10px; border: 1px solid var(--line); }
+.workspace .tutorial-article h1 { margin-block: 0 22px; font-size: clamp(24px, 4vw, 38px); }
+.workspace .tutorial-article h2 { margin-block: 28px 10px; }
+.tutorial-article :is(h1, h2, h3, h4, h5, h6):focus { outline: none; }
+.tutorial-outline { align-self: start; margin: 32px 12px 0 0; padding-inline: 12px; border-inline-start: 1px solid var(--line); }
+.tutorial-outline h2 { margin: 0 0 10px; font-size: var(--content-font-size); }
+.tutorial-outline nav { display: grid; gap: 3px; max-height: 44dvh; overflow: auto; }
+.tutorial-outline nav button {
+  text-align: start;
+  background: transparent;
+  color: var(--muted);
+  padding: 6px 9px;
+}
+.tutorial-outline nav button:hover { background: var(--action-ghost-hover); }
+.tutorial-outline nav button[aria-current] { background: color-mix(in srgb, var(--blue) 19%, var(--panel)); color: var(--text); }
+.tutorial-outline-toggle { display: none; }
+@media (max-width: 780px) {
+  .tutorial-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .tutorial-outline { grid-row: 1; margin: 0; padding: 6px 20px; border: 0; border-block-end: 1px solid var(--line); }
+  .tutorial-outline h2, .tutorial-outline nav[data-open='false'] { display: none; }
+  .tutorial-outline-toggle { display: flex; align-items: center; gap: 7px; }
+  .tutorial-outline-toggle[aria-expanded='true'] .icon { transform: rotate(180deg); }
+  .tutorial-outline nav { margin-block-start: 5px; max-height: 25dvh; }
+}

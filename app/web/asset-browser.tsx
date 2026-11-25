@@ -44,11 +44,10 @@ const thumbnailSize = { min: 104, max: 272, step: 8 };
 const sizeFields = { minWidth: '最小宽度', maxWidth: '最大宽度', minHeight: '最小高度', maxHeight: '最大高度' };
 const filterNames = { color: '颜色', tags: '标签', size: '尺寸', comment: '批注', date: '日期', type: '类型', format: '格式', status: '状态' };
 type FilterName = keyof typeof filterNames;
-const assetTypeOptions: Readonly<Record<string, string>> = { ...mediaLabels, alpha: '带透明通道', opaque: '无透明通道' };
 const choices: Record<Exclude<FilterName, 'color' | 'tags' | 'size'>, Readonly<Record<string, string>>> = {
   comment: { with: '有批注', without: '无批注' },
   date: { '1': '过去 24 小时', '7': '最近七天', '30': '最近一个月', '90': '最近 90 天' },
-  type: assetTypeOptions,
+  type: mediaLabels,
   format: mimeNames,
   status: states,
 };
@@ -72,12 +71,12 @@ const isActive = (filters: AssetFilters, key: FilterName) =>
 export function hasAssetFilters(filters: AssetFilters) { return filterKeys.some(key => isActive(filters, key)); }
 
 export function matchesAsset(item: Asset, filters: AssetFilters, term: string) {
-  const { width, height, alpha, mime } = item.latest;
+  const { width, height, mime } = item.latest;
   const kind = mediaKind(mime);
   const { minWidth = 0, maxWidth = Infinity, minHeight = 0, maxHeight = Infinity } = filters.size;
   return (!filters.format || mime === filters.format)
     && (!filters.status || assetState(item.latest) === filters.status)
-    && (!filters.type || filters.type === kind || (kind === 'image' && filters.type === (alpha ? 'alpha' : 'opaque')))
+    && (!filters.type || filters.type === kind)
     && (!filters.comment || (item.commentCount > 0) === (filters.comment === 'with'))
     && (!filters.date || Date.parse(item.updatedAt) >= Date.now() - Number(filters.date) * 86400000)
     && (!Object.keys(filters.size).length || (kind === 'image' && width >= minWidth && width <= maxWidth && height >= minHeight && height <= maxHeight))

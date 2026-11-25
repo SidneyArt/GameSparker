@@ -3,7 +3,6 @@
   padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text);
   box-shadow: 0 20px 70px #0006; text-align: left; cursor: auto;
 }
-.visual-note-dialog::backdrop { background: #101318ab; }
 .visual-note-dialog > header, .visual-note-dialog > footer { padding: 8px 12px; }
 .visual-note-dialog > header, .visual-note-buttons, .visual-note-toolbar { display: flex; gap: 6px; align-items: center; }
 .visual-note-dialog > header { justify-content: space-between; }
