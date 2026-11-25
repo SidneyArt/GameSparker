@@ -13,9 +13,9 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
   overflow: hidden;
   border: 0;
   border-radius: 50%;
@@ -26,9 +26,9 @@
 .rail-update button.rail-update-indicator:hover:enabled {
   background: var(--update-hover);
 }
-.rail-update-indicator > .icon { width: 17px; height: 17px; }
+.rail-update-indicator > .icon { width: 14px; height: 14px; }
 .rail-update-ring {
-  width: 18px;
+  width: 15px;
   aspect-ratio: 1;
   background: conic-gradient(currentColor var(--update-progress), #ffffff52 0);
   border-radius: 50%;
