@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
+const { Server } = require('node:http');
+const { join } = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const test = require('node:test');
 const { accountSettings } = require('../account-settings.cjs');
@@ -51,6 +53,11 @@ test('packaging accepts only HTTPS endpoints and public Supabase keys', () => {
   const env = { GAMESPARKER_SUPABASE_URL: settings.url, GAMESPARKER_SUPABASE_PUBLISHABLE_KEY: settings.key };
   assert.deepEqual(accountSettings(env), settings);
   assert.equal(accountSettings({}), null);
+  const release = join(__dirname, '..', 'account-public-config.json');
+  const packaged = accountSettings({}, release);
+  assert.match(packaged.url, /^https:\/\/[a-z0-9]+\.supabase\.co$/);
+  assert.match(packaged.key, /^sb_publishable_/);
+  assert.deepEqual(accountSettings(env, release), settings);
   assert.throws(() => accountSettings({ ...env, GAMESPARKER_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_test' }), /配置无效/);
   assert.throws(() => accountSettings({ ...env, GAMESPARKER_SUPABASE_URL: 'http://example.test' }), /配置无效/);
   assert.throws(() => accountSettings({ ...env, GAMESPARKER_SUPABASE_PUBLISHABLE_KEY: encode({}) + '.' + encode({ role: 'service_role' }) + '.fake' }), /配置无效/);
@@ -67,6 +74,7 @@ for (const provider of ['google', 'github']) {
     assert.equal(link().searchParams.get('code_challenge_method').toLowerCase(), 's256');
     const callback = new URL(link().searchParams.get('redirect_to'));
     assert.equal(callback.hostname, '127.0.0.1');
+    assert.ok(Number(callback.port) >= 49_152 && Number(callback.port) <= 65_535);
     assert.match(callback.pathname, /^\/auth\/callback\/[\w-]{30,}$/);
     const wrong = new URL('/unrelated', callback);
     assert.equal((await fetch(wrong)).status, 404);
@@ -83,6 +91,23 @@ for (const provider of ['google', 'github']) {
     assert.equal((await account.state()).profile, null);
   });
 }
+
+test('the browser callback retries when a dynamic port is already in use', async t => {
+  const { account, link } = fixture(t, 'google');
+  const listen = Server.prototype.listen;
+  const listenMock = t.mock.method(Server.prototype, 'listen', function (port, host) {
+    assert.equal(host, '127.0.0.1');
+    assert.ok(port >= 49_152 && port <= 65_535);
+    if (listenMock.mock.callCount() === 0) {
+      queueMicrotask(() => this.emit('error', Object.assign(new Error('Address in use'), { code: 'EADDRINUSE' })));
+      return this;
+    }
+    return listen.call(this, port, host);
+  });
+  await account.start('google');
+  assert.ok(listenMock.mock.callCount() >= 2);
+  assert.ok(link().searchParams.has('redirect_to'));
+});
 
 test('cancellation and expiry release the loopback and allow a new attempt', async t => {
   const { account, link, exchanges } = fixture(t, 'google', 100);

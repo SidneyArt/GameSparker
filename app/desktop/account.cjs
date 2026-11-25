@@ -1,4 +1,5 @@
-const { randomBytes, createHash } = require('node:crypto');
+const { randomBytes, randomInt, createHash } = require('node:crypto');
+const { once } = require('node:events');
 const { createServer } = require('node:http');
 const { mkdir, readFile, writeFile, rename, rm } = require('node:fs/promises');
 const path = require('node:path');
@@ -57,10 +58,15 @@ async function openCallback(onResult) {
     server.close();
   });
   server.maxConnections = 8;
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => { server.off('error', reject); resolve(); });
-  });
+  // Use IANA's dynamic range so browser restrictions on registered ports cannot block sign-in.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await once(server.listen(randomInt(49_152, 65_536), '127.0.0.1'), 'listening');
+      break;
+    } catch (error) {
+      if (attempt === 8 || !['EADDRINUSE', 'EACCES'].includes(error.code)) throw error;
+    }
+  }
   return {
     url: 'http://127.0.0.1:' + server.address().port + callback,
     close() { server.close(); server.closeAllConnections(); },
