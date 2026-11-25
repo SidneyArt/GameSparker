@@ -1,7 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { parse } from 'yaml';
 
 export async function installedDeepSeek() {
   if (process.platform !== 'win32') return;
@@ -21,6 +20,7 @@ export async function installedDeepSeek() {
     if (contents !== undefined) {
       args.push('--patch', patch);
       try {
+        const { parse } = await import('yaml');
         const layers: unknown = parse(contents, { logLevel: 'silent' });
         if (Array.isArray(layers)) {
           const settings = layers.findLast(entry => entry?.id === 'agent-default-model')?.config;

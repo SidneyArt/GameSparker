@@ -39,7 +39,6 @@ import { CodexRuntime, codexGoalSchema } from './codex-runtime.ts';
 import { AcpRuntime } from './acp-runtime.ts';
 import type { CodexCheckpoint, CodexTurnImage } from './codex-runtime.ts';
 import { decodeImageBytes } from './codex-image.ts';
-import { workspaceTools } from './agent-tools.ts';
 import type { SteerTurn } from './agent-tools.ts';
 import { recordConversationImage, recordImageOutput, runCodexChatImage, runImageTask, runLocalChatImage } from './image-task.ts';
 import { appendOutputs, findOutput, outputDirectory, outputFields, outputFor, readOutputFile, selectOutput, updateOutputField } from './agent-outputs.ts';
@@ -1034,6 +1033,8 @@ export class AgentWorker {
             ORDER BY r.created_at DESC,r.id DESC LIMIT 1`,
           [item.projectId, item.login, item.conversationId, runId ?? null, outputId ?? null, kind])).rows[0];
         };
+        const { workspaceTools } = await import('./agent-tools.ts');
+        signal.throwIfAborted();
         const availableTools = workspaceTools(this.db, this.files, item.projectId, item.login, stage, signal, canGenerate, versioned, async (offset, outputId) => {
           const previous = await previousOutput('game', outputId);
           if (!previous) return { found: false };

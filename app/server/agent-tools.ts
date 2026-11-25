@@ -1,4 +1,4 @@
-import { blenderListSchema, blenderToolSchema, type BlenderToolInput } from './blender.ts';
+import { blenderListSchema, blenderToolSchema, type BlenderToolInput } from './blender-schema.ts';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type pg from 'pg';

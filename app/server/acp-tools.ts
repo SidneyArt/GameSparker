@@ -1,9 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
 import { AppError } from './config.ts';
 import type { TurnMeasurements } from './agent-metrics.ts';
@@ -11,6 +8,12 @@ import type { TurnMeasurements } from './agent-metrics.ts';
 export const workspaceMcpName = 'gamesparker';
 
 export async function startAcpTools(tools: ReturnType<typeof workspaceTools>, signal: AbortSignal, sink: TurnSink, timing: TurnMeasurements) {
+  const [{ Server }, { StreamableHTTPServerTransport }, { CallToolRequestSchema, ListToolsRequestSchema }] = await Promise.all([
+    import('@modelcontextprotocol/sdk/server/index.js'),
+    import('@modelcontextprotocol/sdk/server/streamableHttp.js'),
+    import('@modelcontextprotocol/sdk/types.js'),
+  ]);
+  signal.throwIfAborted();
   const path = '/' + randomUUID();
   let authority = '';
   const http = createServer((request, response) => {
