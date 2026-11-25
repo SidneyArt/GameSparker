@@ -6,18 +6,28 @@ import { api, describeError, json, operationId } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
 import { desktop } from './desktop.ts';
 import bytePlusLogo from './media-provider-logos/byteplus.svg';
+import doubaoLogo from './media-provider-logos/doubao.png';
+import elevenLabsLogo from './media-provider-logos/elevenlabs.svg';
+import hyper3dLogo from './media-provider-logos/hyper3d.webp';
+import meshyLogo from './media-provider-logos/meshy.webp';
 import miniMaxLogo from './media-provider-logos/minimax.svg';
 import openRouterDarkLogo from './media-provider-logos/openrouter-dark.svg';
 import openRouterLightLogo from './media-provider-logos/openrouter-light.svg';
+import tripoLogo from './media-provider-logos/tripo.svg';
 import volcengineLogo from './media-provider-logos/volcengine.svg';
 import './generation-settings.css';
 
-const mediaProviderLogos: Partial<Record<MediaProvider, { src: string; lightSrc?: string }>> = {
+const mediaProviderLogos: Record<MediaProvider, { src: string; lightSrc?: string }> = {
   openrouter: { src: openRouterDarkLogo, lightSrc: openRouterLightLogo },
   byteplus: { src: bytePlusLogo },
   minimaxCN: { src: miniMaxLogo },
   minimaxGlobal: { src: miniMaxLogo },
   ark: { src: volcengineLogo },
+  hyper3d: { src: hyper3dLogo },
+  meshy: { src: meshyLogo },
+  tripo: { src: tripoLogo },
+  doubao: { src: doubaoLogo },
+  elevenlabs: { src: elevenLabsLogo },
 };
 
 export function GenerationSettings({ group, catalog, hostId, endpoint, onSaved }: {
@@ -48,10 +58,8 @@ export function GenerationSettings({ group, catalog, hostId, endpoint, onSaved }
       return <div className="media-provider" key={id}><button type="button" className="media-provider-heading" aria-expanded={editing === id}
         onClick={() => setEditing(editing === id ? undefined : id)}><Icon name="down" />
         <span className="media-provider-logo" aria-hidden="true">
-          {logo ? <>
-            <img src={logo.src} alt="" className={logo.lightSrc ? 'logo-on-dark' : undefined} />
-            {logo.lightSrc && <img src={logo.lightSrc} alt="" className="logo-on-light" />}
-          </> : <Icon name={id === 'meshy' ? 'box' : 'chip'} />}
+          <img src={logo.src} alt="" className={logo.lightSrc ? 'logo-on-dark' : undefined} />
+          {logo.lightSrc && <img src={logo.lightSrc} alt="" className="logo-on-light" />}
         </span>
         <strong>{uiText(mediaPresets[id].name)}</strong>
         <small>{saved ? saved.enabled ? uiText("已配置") : uiText("已停用") : uiText("未连接")}</small></button>
