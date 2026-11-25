@@ -115,6 +115,14 @@ test('notes for the verified update remain available while downloading and insta
     response: endpoint => endpoint === latest ? fixtureRelease({ body: title + '\n' + metadata }) : undefined,
   });
   assert.deepEqual(await legacy.updates.check(), { phase: 'available', version });
+
+  const installed = await fixture(t, {
+    currentVersion: version,
+    response: endpoint => endpoint === latest ? fixtureRelease({ body: notes }) : undefined,
+  });
+  assert.deepEqual(await installed.updates.check(), { phase: 'idle', checked: true, version, notes });
+  await installed.updates.install();
+  assert.deepEqual(installed.requests.map(([endpoint]) => endpoint), [latest]);
 });
 
 test('reports missing GitHub CLI, login, and repository authorization separately and allows retry', async t => {
