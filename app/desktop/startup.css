@@ -9,11 +9,11 @@
   place-content: center;
   justify-items: center;
   gap: 12px;
-  background: #202124;
-  color: var(--text, #e6ebf2);
+  background: var(--base, #202123);
+  color: var(--text, #dcdde0);
   font-family: 'Segoe UI', sans-serif;
 }
-:root[data-theme='light'] #startup { background: var(--base, #fff); }
+:root[data-theme='light'] #startup { background: var(--base, #fff); color: var(--text, #242529); --brand-mark: #303338; }
 @media (prefers-color-scheme: light) {
   #startup[data-native] { background: #fff; color: #242529; --brand-mark: #303338; }
 }

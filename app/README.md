@@ -55,9 +55,9 @@ Google 的 Web OAuth 客户端使用 Supabase 项目 URL 作为已获授权的 J
 
 ## Windows 发布与更新
 
-日常开发提交到 `dev`。GitHub Actions 在推送和提交到 `main` 的 PR 中运行构建和测试。验证通过后把 `dev` 合并入 `main`，由 `main` 的工作流把提交交给发布仓库构建。发布仓库为新提交生成带版本号的 Windows 安装器并发布签名清单。 [Windows 正式包](https://github.com/SidneyArt/GameSparker-Releases/releases/latest)
+日常开发提交到 `dev`。GitHub Actions 在推送到 `dev` 和发起合并至 `main` 的 PR 时运行构建和测试。验证通过并合并后，`main` 的工作流生成 Windows 安装器和签名清单，并发布到 GameSparker 私有仓库的 Releases。 [Windows 正式包](https://github.com/SidneyArt/GameSparker/releases/latest)
 
-从早期便携版升级时，先安装一次正式 Windows 安装包。后续有新版本时，侧栏底部出现更新按钮。点击后会下载并校验安装器，关闭并重新打开 GameSparker。Windows 安装器按用户安装，账号和项目数据沿用现有目录。
+从旧发布渠道或便携版迁移时，先从 Releases 安装一次新版 Windows 安装包。应用内更新复用本机 GitHub CLI 的登录。使用具有 GameSparker 仓库读取权限的账号执行 `gh auth login` 后，有新版本时侧栏底部会显示更新按钮。点击后会下载并校验安装器，关闭并重新打开 GameSparker。也可以登录 GitHub 后在 Releases 页面下载。Windows 安装器按用户安装，账号和项目数据沿用现有目录。
 
 本地运行 `npm --prefix app/desktop run build` 生成完整便携目录。运行 `npm --prefix app/desktop run build:installer` 还会在 `app/desktop/dist/<version>/release/` 生成 NSIS 安装器。正式发布工作流使用 `UPDATE_SIGNING_KEY` 签发清单，客户端用随包分发的公钥校验。
 
