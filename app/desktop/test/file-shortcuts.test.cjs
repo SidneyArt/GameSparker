@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { mkdtemp, rm, unlink, writeFile } = require('node:fs/promises');
+const { mkdtemp, realpath, rm, unlink, writeFile } = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
@@ -19,12 +19,12 @@ test('file shortcuts keep chosen HTML and programs scoped to the project across 
   assert.deepEqual(await links.add('first', html), page);
   const reopened = fileShortcuts(db);
   assert.equal((await reopened.list('first')).length, 2);
-  assert.deepEqual(await reopened.resolve('first', page.id), { kind: 'html', filename: html });
+  assert.deepEqual(await reopened.resolve('first', page.id), { kind: 'html', filename: await realpath(html) });
   await assert.rejects(reopened.resolve('second', game.id), /当前工程/);
   await assert.rejects(reopened.resolve('first', exe), /当前工程/);
   await assert.rejects(reopened.add('first', db), /HTML/);
   await reopened.remove('second', game.id);
-  assert.equal((await reopened.resolve('first', game.id)).filename, exe);
+  assert.equal((await reopened.resolve('first', game.id)).filename, await realpath(exe));
   await reopened.remove('first', game.id);
   await assert.rejects(reopened.resolve('first', game.id), /当前工程/);
   await unlink(html);
