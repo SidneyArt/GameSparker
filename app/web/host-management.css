@@ -78,7 +78,7 @@
 .host-model-status i[data-state="ready"] { color: var(--green); }
 .host-model-status i[data-state="checking"] { color: var(--blue); }
 .host-model-status i[data-state="unavailable"] { color: #c26f62; }
-.host-management-dialog .host-model-chevron { width: 13px; height: 13px; color: var(--muted); transform: rotate(-90deg); }
+.host-model-summary .host-model-chevron { width: 13px; height: 13px; color: var(--muted); transform: rotate(-90deg); }
 .host-model-summary[aria-expanded="true"] .host-model-chevron { transform: none; }
 .host-model-editor { padding: 10px 14px 12px; border-top: 1px solid var(--line); }
 .host-model-error { display: grid; gap: 8px; justify-items: start; }

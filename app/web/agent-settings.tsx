@@ -11,11 +11,11 @@ import { groupUses, mediaGroups, availableProviders } from '../shared/media-serv
 import type { MediaCatalog } from '../shared/media-services.ts';
 import { GenerationSettings } from './generation-settings.tsx';
 
-const providerRows = ['pi', 'codex', ...acpRunners] as const;
-type ProviderRow = typeof providerRows[number];
+export const providerRows = ['pi', 'codex', ...acpRunners] as const;
+export type ProviderRow = typeof providerRows[number];
 const mediaTabs = { vision: '图片识别与标签', image: '图像生成与编辑', ...mediaGroups, semantic: '语义搜索' } as const;
 type MediaTab = keyof typeof mediaTabs;
-interface HostProviders { enabled: Partial<Record<Runner, boolean>> }
+export interface HostProviders { enabled: Partial<Record<Runner, boolean>> }
 
 export type ModelSection = 'providers' | 'services' | 'generation';
 const mediaRows = {
@@ -23,8 +23,8 @@ const mediaRows = {
   generation: ['image', 'video', 'model3d', 'audio'],
 } as const satisfies Record<Exclude<ModelSection, 'providers'>, readonly MediaTab[]>;
 
-export function HostModelSettings({ hostId, section, onChanged, onChoose, choosing }: {
-  onChoose?(runner: Runner): void; choosing?: boolean; hostId: string; section: ModelSection; onChanged?(): void;
+export function HostModelSettings({ hostId, section, onChanged }: {
+  hostId: string; section: ModelSection; onChanged?(): void;
 }) {
   const [catalog, setCatalog] = useState<BuiltinCatalog>();
   const [services, setServices] = useState<MediaSettings & { semantic: { model: string } | null }>();
@@ -115,21 +115,29 @@ export function HostModelSettings({ hostId, section, onChanged, onChoose, choosi
       {provider && <button type="button" className="host-provider-switch" role="switch" aria-label={runnerNames[key]}
         aria-checked={active ?? false} disabled={saving} onClick={() => void toggle(key)}><span /></button>}</div>
       {open && <div className="host-model-editor" id={disclosure + key}>
-        {external ? <AcpConnection runner={external} endpoint={endpoint} state={state} onChecked={result => {
-          setChecked(previous => ({ ...previous, [external]: result })); changed();
-        }} /> : key === 'semantic' ? <SemanticConnection endpoint={endpoint} onChanged={changed} />
+        {provider ? <AgentProviderConfiguration runner={key} hostId={hostId} catalog={catalog} state={state} onChanged={changed}
+          onCatalogSaved={next => { setCatalog(next); changed(); }}
+          onChecked={result => {
+            if (external) setChecked(previous => ({ ...previous, [external]: result }));
+            changed();
+          }} /> : key === 'semantic' ? <SemanticConnection endpoint={endpoint} onChanged={changed} />
           : key === 'vision' || key === 'image' ? <MediaConnection endpoint={endpoint} kind={key} onChanged={changed} />
           : generator ? services?.generation ? <GenerationSettings group={key} hostId={hostId} endpoint={endpoint} catalog={services.generation}
             onSaved={next => setServices(value => value && { ...value, generation: next })} /> : <small>{uiText("请更新该主机的 GameSparker 服务以配置生成模型。")}</small>
-          : key === 'codex' ? <CodexLogin endpoint={endpoint} onChanged={changed} /> : catalog &&
-          <BuiltinModelCatalog catalog={catalog} endpoint={endpoint} onSaved={next => {
-            setCatalog(next); changed();
-          }} />}
+          : null}
       </div>}
-      {open && provider && onChoose && <div className="setup-provider-actions"><button type="button" onClick={changed}>{uiText("重新检测")}</button><button className="primary" disabled={choosing || saving || !active || !(state?.available || key === 'pi' && capabilities?.['pi-local']?.available)}
-        onClick={() => onChoose(key === 'pi' && !state?.available ? 'pi-local' : key)}>{uiText('使用此 Agent 并进入首页')}</button></div>}
     </section>;
   })}</div>;
+}
+
+export function AgentProviderConfiguration({ runner, hostId, catalog, state, onCatalogSaved, onChanged, onChecked }: {
+  runner: ProviderRow; hostId: string; catalog?: BuiltinCatalog; state?: AcpCapability;
+  onCatalogSaved(next: BuiltinCatalog): void; onChanged(): void; onChecked(result?: AcpCapability): void;
+}) {
+  const endpoint = '/hosts/' + encodeURIComponent(hostId) + '/agent-settings';
+  if (isAcpRunner(runner)) return <AcpConnection runner={runner} endpoint={endpoint} state={state} onChecked={onChecked} />;
+  if (runner === 'codex') return <CodexLogin endpoint={endpoint} onChanged={onChanged} />;
+  return catalog && <BuiltinModelCatalog catalog={catalog} endpoint={endpoint} onSaved={onCatalogSaved} />;
 }
 
 const acpHelp = {
@@ -174,7 +182,10 @@ function AcpConnection({ runner, endpoint, state, onChecked }: {
     try {
       const next = await api<AcpCapability>(endpoint + '/acp/check', json('POST', { runner }));
       setResult(next); onChecked(next);
-    } catch (cause) { setResult({ available: false, detail: describeError(cause) }); }
+    } catch (cause) {
+      const failed = { available: false, detail: describeError(cause) };
+      setResult(failed); onChecked(failed);
+    }
     finally { setBusy(undefined); }
   }
   return <div className="settings-acp">
