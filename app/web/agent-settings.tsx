@@ -108,6 +108,7 @@ export function HostModelSettings({ hostId, section, onChanged, onChoose, choosi
         <small className="host-model-status" title={state?.detail ? uiText(state.detail) : detail}>
           {provider && <span className="host-model-state"><i data-state={indicator} aria-hidden="true" />{uiText(status)}</span>}
           {provider && detail && <span aria-hidden="true">·</span>}
+          {key === 'image' && services?.image.codex && !services.image.url && <AgentProviderLogo runner="codex" />}
           {detail && <span className="truncate">{detail}</span>}
         </small>
       </button>
@@ -244,7 +245,7 @@ function MediaConnection({ endpoint, kind, onChanged }: { endpoint: string; kind
       <label className="field">API Key<input type="password" autoComplete="new-password" value={key} disabled={busy}
         placeholder={view?.vision.hasKey && url === view.vision.url ? uiText("已保存，留空继续使用") : uiText("按服务要求填写")} onChange={event => setKey(event.target.value)} /></label>
     </> : <label className="agent-setting-check"><input type="checkbox" checked={codex} disabled={busy}
-      onChange={event => setCodex(event.target.checked)} />{uiText("允许使用 Codex Image")}</label>}
+      onChange={event => setCodex(event.target.checked)} /><AgentProviderLogo runner="codex" />{uiText("允许使用 Codex Image")}</label>}
     <div className="row">
       <button className="primary" disabled={busy}>{uiText("保存")}</button>
       <button type="button" disabled={busy} onClick={() => void save(true)}>{uiText("恢复主机默认")}</button>
