@@ -32,6 +32,8 @@ test('native goal runs preserve drafts and ordinary Plan, skill and queue settin
       await pool.query("INSERT INTO project_members(project_id,login,role) VALUES($1,$2,'owner')", [projectId, owner]);
       const { id } = await createConversation(pool, projectId, owner, 'codex');
       const other = await createConversation(pool, projectId, owner, 'codex');
+      const readPending = async (conversationId: string) =>
+        (await listConversations(pool, projectId, owner)).find(item => item.id === conversationId)?.hasPendingRuns;
       const plan = await updateConversation(pool, projectId, owner, id, { planMode: true, permissionMode: 'full-access' });
       assert.equal(plan.planMode, true);
 
@@ -43,9 +45,14 @@ test('native goal runs preserve drafts and ordinary Plan, skill and queue settin
       assert.equal(run.planMode, true);
       assert.equal(run.permissionMode, 'default');
       assert.equal(run.skillId, skillId);
+      assert.equal(await readPending(id), true);
+      assert.equal(await readPending(other.id), false);
       assert.equal((await enqueue(skillId)).id, run.id);
       await assert.rejects(enqueue('b'.repeat(64)), { statusCode: 409 });
+      await pool.query("UPDATE agent_runs SET state='running' WHERE id=$1", [runId]);
+      assert.equal(await readPending(id), true);
       await pool.query("UPDATE agent_runs SET state='succeeded',answer='Plan steps' WHERE id=$1", [runId]);
+      assert.equal(await readPending(id), false);
       const fork = await forkConversation(pool, projectId, owner, id, runId, randomUUID());
       assert.equal(fork.goal, null);
       const normal = await updateConversation(pool, projectId, owner, id, { planMode: false });

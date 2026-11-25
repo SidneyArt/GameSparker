@@ -91,7 +91,10 @@ type RunCheckpoint = (CodexCheckpoint & { runtime: 'codex'; host?: string; tools
   | { runtime: 'acp'; runner: AcpRunner; sessionId: string; host?: string; permissionMode?: AgentPermissionMode; projectDirectory?: string };
 
 export async function listConversations(db: Executor, projectId: string, login: string) {
-  return (await db.query<Conversation>(`SELECT ${conversationFields} FROM conversations WHERE project_id=$1 AND login=$2 ORDER BY updated_at DESC`, [projectId, login])).rows;
+  return (await db.query<Conversation>(`SELECT ${conversationFields}, EXISTS (
+    SELECT 1 FROM agent_runs r WHERE r.conversation_id=c.id AND r.state IN ('queued','running')
+  ) AS "hasPendingRuns"
+    FROM conversations c WHERE c.project_id=$1 AND c.login=$2 ORDER BY c.updated_at DESC`, [projectId, login])).rows;
 }
 
 export async function createConversation(db: Executor, projectId: string, login: string, runner: Runner, codexModel?: string | null,

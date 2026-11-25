@@ -1497,6 +1497,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
           if (handle) composerAttachments.current.set(session.id, handle);
           else composerAttachments.current.delete(session.id);
         }}
+        selectedSession={agent.active === session.id}
         hidden={!agentVisible || agent.history || agent.active !== session.id} readOnly={readOnly} trial={Boolean(trial)} showCodexQuota={Boolean(settings)}
         onRemove={id => agent.updateTabs(tab => tab.id === session.id
           ? { ...tab, references: tab.references.filter(item => item.versionId !== id) } : tab)}

@@ -456,7 +456,7 @@ export class CodexRuntime {
       }
       const calls = new Map<string, Promise<unknown>>();
       const fileChanges = new Map<string, string[]>();
-      const commandProcesses = new Set<string>();
+      const commandProcesses = new Map<string, Set<string>>();
       const measurements = new TurnMeasurements();
       let lastTotals: TokenCounts | undefined;
       let context: AgentTurnMetrics['context'];
@@ -509,9 +509,14 @@ export class CodexRuntime {
           }
         }
         if (turnId && (event.turn?.id ?? event.turnId) && (event.turn?.id ?? event.turnId) !== turnId) return;
-        if (turnId && event.turnId === turnId && event.item?.type === 'commandExecution' && typeof event.item.processId === 'string' && event.item.processId) {
-          if (method === 'item/started') commandProcesses.add(event.item.processId);
-          if (method === 'item/completed' && event.item.status === 'completed') commandProcesses.delete(event.item.processId);
+        if (event.turnId && event.item?.type === 'commandExecution' && typeof event.item.processId === 'string' && event.item.processId) {
+          // Command notifications can arrive before the turn/start reply identifies the turn.
+          if (method === 'item/started') {
+            const processes = commandProcesses.get(event.turnId) ?? new Set<string>();
+            processes.add(event.item.processId);
+            commandProcesses.set(event.turnId, processes);
+          }
+          if (method === 'item/completed' && event.item.status === 'completed') commandProcesses.get(event.turnId)?.delete(event.item.processId);
         }
         if (method === 'turn/started' || method === 'item/started' || method === 'item/completed' ||
           method === 'turn/plan/updated' || method === 'item/commandExecution/outputDelta' && event.delta) sink.activity?.();
@@ -583,6 +588,7 @@ export class CodexRuntime {
           sink.text('\n\n' + item.text);
         }
         if (method === 'turn/completed' && event.turn) {
+          commandProcesses.delete(event.turn.id);
           pendingText.flush(event.turn.status === 'completed' ? 'answer' : 'commentary');
           sink.setSteering?.();
           lastTurn = event.turn;
@@ -692,10 +698,11 @@ export class CodexRuntime {
           await threadGoal(rpc, threadId, { action: 'pause' }, AbortSignal.timeout(3000), 'automatic').then(receiveGoal, () => {});
         }
         if (signal.aborted && !completed && turnId && !rpc.closed) {
+          const processes = commandProcesses.get(turnId);
           const interrupted = await rpc.request('turn/interrupt', { threadId, turnId }, AbortSignal.timeout(2000)).then(() => true, () => false);
-          if (interrupted) {
+          if (interrupted && processes?.size) {
             const cleanup = AbortSignal.timeout(2000);
-            await Promise.allSettled([...commandProcesses].map(processId =>
+            await Promise.allSettled([...processes].map(processId =>
               rpc.request('thread/backgroundTerminals/terminate', { threadId, processId }, cleanup)));
           }
         }
