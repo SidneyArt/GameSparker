@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>卡通消消乐</title>
+<title>糖果三消</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#32224b;color:#fff1d5;font:16px system-ui}main{max-width:620px;margin:auto;padding:26px 16px}h1{margin:0}.head{display:flex;align-items:center;justify-content:space-between;gap:12px}p{color:#f0d6ee}.board{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;padding:11px;background:#543970;border:4px solid #aa76b3;border-radius:18px}button{font:inherit;cursor:pointer;background:#6f4e91;border:2px solid #8c65a6;color:inherit;border-radius:9px;padding:6px 12px}.gem{aspect-ratio:1;min-width:0;padding:0;font-size:clamp(16px,6vw,34px);box-shadow:inset 0 -4px #452d5b}.gem[aria-pressed="true"]{border-color:#ffe793;background:#92629e}
 </style>
-<main><div class="head"><h1>卡通消消乐</h1><button id="reset">重新开始</button></div><p>点击两个相邻的棋子交换，横向或纵向连成三个即可消除。</p><div class="board" aria-label="棋盘"></div><p id="score" role="status"></p></main>
+<main><div class="head"><h1>糖果三消</h1><button id="reset">重新开始</button></div><p>点击两个相邻的棋子交换，横向或纵向连成三个即可消除。</p><div class="board" aria-label="棋盘"></div><p id="score" role="status"></p></main>
 <script>
 const size = 6;
 const gems = ['🍓','🍋','🍇','🍊','🍒'];
