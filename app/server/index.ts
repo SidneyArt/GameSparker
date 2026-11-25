@@ -597,16 +597,23 @@ app.get(versionPath + '/file', async (request, reply) => {
 app.get(versionPath + '/thumbnail', async (request, reply) => {
   const { id } = await project(request);
   const { version, hostBacked } = await loadVersion(db, id, reference.parse(request.params));
+  const wanted = () => !reply.raw.destroyed;
   reply.header('Cache-Control', hostBacked ? 'private, no-store' : 'private, max-age=3600');
   if (needsRasterThumbnail(version.mime, version.width, version.height)) {
     const etag = '"gs-raster-v1-' + version.sha256 + '"';
     reply.header('Cache-Control', 'private, no-cache').header('ETag', etag);
     if (request.headers['if-none-match'] === etag) return reply.code(304).send();
-    const thumb = await rasterThumbnail(version.sha256, () => files.read(version.sha256, version.id), version.mime);
+    const thumb = await rasterThumbnail(version.sha256,
+      () => hostBacked ? files.read(version.sha256, version.id) : files.path(version.sha256), version.mime, wanted);
     return reply.type(thumb.mime).send(thumb.bytes);
   }
   if (mediaKind(version.mime) === 'video') {
-    const poster = await files.withVersionPath(version.sha256,version.id,path => videoPoster(path, version.mime,version.sha256));
+    const etag = '"gs-video-poster-v1-' + version.sha256 + '"';
+    if (hostBacked) reply.header('Cache-Control', 'private, no-cache');
+    reply.header('ETag', etag);
+    if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+    const poster = await videoPoster(version.sha256, version.mime,
+      render => hostBacked ? files.withVersionPath(version.sha256, version.id, render) : render(files.path(version.sha256)), wanted);
     return reply.type('image/jpeg').send(poster);
   }
   if (hostBacked) await readHostVersion(db, version.sha256, version.id, { verifyOnly: true });
