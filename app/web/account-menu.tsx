@@ -1,9 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { describeError } from './api.ts';
 import { Brand } from './brand.tsx';
-import type { AccountProvider, AccountState, DesktopAccount } from './desktop.ts';
+import type { AccountProvider, AccountState, DesktopAccount, DesktopUpdate } from './desktop.ts';
 import { uiText } from './language.ts';
 import { Icon } from './workspace-chrome.tsx';
+import { UpdateSettings } from './update-button.tsx';
 import googleMark from './google-sign-in.png';
 import githubMark from './github-sign-in.svg';
 import './account-menu.css';
@@ -22,7 +23,7 @@ function ProfileAvatar({ profile }: { profile: NonNullable<AccountState['profile
     : Array.from(name)[0]?.toUpperCase();
 }
 
-export function AccountMenu({ bridge }: { bridge: DesktopAccount }) {
+export function AccountMenu({ bridge, update }: { bridge: DesktopAccount; update?: DesktopUpdate }) {
   const [state, setState] = useState<AccountState>();
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -89,6 +90,7 @@ export function AccountMenu({ bridge }: { bridge: DesktopAccount }) {
         {(error || state?.error) && <p role={state?.available === false ? 'status' : 'alert'}
           className={state?.available === false ? 'muted' : 'error'}>{uiText(error || state?.error || '')}</p>}
       </div>
+      {update && <UpdateSettings bridge={update} />}
     </dialog>}
   </>;
 }

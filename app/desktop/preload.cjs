@@ -149,6 +149,8 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     check: () => ipcRenderer.invoke('desktop:update:check'),
     install: () => navigator.userActivation.isActive
       ? ipcRenderer.invoke('desktop:update:install') : Promise.reject(new Error('请点击更新按钮。')),
+    openReleases: () => navigator.userActivation.isActive
+      ? ipcRenderer.invoke('desktop:update:openReleases') : Promise.reject(new Error('请点击发布页按钮。')),
     subscribe: callback => {
       const listener = (_event, state) => callback(state);
       ipcRenderer.on('desktop:update-state', listener);

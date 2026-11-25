@@ -217,6 +217,7 @@ async function openWorkspace(workspace, startingService) {
       ? readFileSync(path.join(__dirname, 'update-public-key.pem'), 'utf8') : undefined,
     downloadDirectory: path.join(userData, 'updates'),
     install: installer => installUpdate(window, installer),
+    openExternal: url => shell.openExternal(url),
   });
   void updates.check();
   const updateTimer = setInterval(() => void updates.check(), 4 * 60 * 60 * 1000);
