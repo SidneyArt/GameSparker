@@ -286,7 +286,7 @@ function localProjectLibrary(directories, origin, load, exportFbx, modelBackupDi
   async function mkdir(id, relative) {
     await localDirectory(await root(id), folderParts(relative), true);
   }
-  async function changeEntry(id, change) {
+  async function changeEntry(id, change, expectedDirectory) {
     const { operationId, source, target, file } = change ?? {};
     if (!uuid.test(operationId) || (file && !digest.test(file.sha256))) throw new Error('素材操作无效。');
     const parts = file ? checkRelative : folderParts;
@@ -303,6 +303,7 @@ function localProjectLibrary(directories, origin, load, exportFbx, modelBackupDi
     }
     return directories.folders.withManagedLink(id, async () => {
       const directory = await root(id);
+      if (expectedDirectory && path.relative(expectedDirectory, directory)) throw new Error('本机工程目录已变更，请重新发送。');
       const before = path.join(await localDirectory(directory, sourceParts.slice(0, -1)), sourceParts.at(-1));
       const after = path.join(await localDirectory(directory, targetParts.slice(0, -1), target === undefined), targetParts.at(-1));
       const [original, existing] = await Promise.all([entryStat(before), entryStat(after)]);

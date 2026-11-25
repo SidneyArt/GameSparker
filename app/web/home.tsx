@@ -80,6 +80,11 @@ export function HomeScreen({ create }: { create?: () => void }) {
             <p>{uiText('Ctrl+Shift+E 打开资源库，Ctrl+Shift+G 打开版本管理。Ctrl+Tab 和 Ctrl+Shift+Tab 切换当前面板的页签，Ctrl+W 关闭当前页签。F1 打开帮助，Ctrl+, 打开设置。')}</p>
             <p>{uiText('Ctrl+I 导入文件，Ctrl+K 搜索资源，F5 刷新资源库。Enter 打开选中的资源，预览时用左右方向键切换，Esc 返回。Ctrl+Enter 提交已暂存或勾选的改动。')}</p>
           </details>
+          <details><summary>{uiText('用 Agent 批量整理资源')}</summary>
+            <p>{uiText('先看效果时，可以说「生成三张道具图标，先只预览」。下一轮可以直接说「把前两张存到 icons/items/，第三张再调亮一点」。')}</p>
+            <p>{uiText('目标已经确定时，可以说「生成三份关卡说明，全部存到 docs/levels/」或「用这版替换 docs/levels/intro.md」。')}</p>
+            <p>{uiText('使用 Git 的工程可以继续说「只暂存并提交刚保存的三个文件，提交说明写‘补充关卡说明’」。')}</p>
+          </details>
           <details><summary>Git · 文件、提交与分支</summary>
             <p>新建目录工程，在「版本管理」中选择 Git。已有仓库先查看文件状态，新目录选择「初始化仓库」。</p>
             <p>更改列表自动更新。点击文件查看差异，用右侧的 + 暂存，填写说明后提交。提交历史可展开查看每批文件，右键可定位。「取消暂存」保留工作区修改。首次提交前请在执行主机配置 Git 用户名和邮箱。</p>

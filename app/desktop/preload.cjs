@@ -263,6 +263,11 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     locateFile: (id, path) => chooseProjectDirectory('locateFile',id,path),
     localCatalog: projectId => projectDirectory('localCatalog', projectId),
     readLocal: (projectId, relative, digest) => projectDirectory('readLocal', projectId, relative, digest),
+    saveAgentOutput: async (...args) => {
+      const result = await ipcRenderer.invoke('desktop:agent:saveOutput', ...args);
+      if (result.error) throw new Error(result.error, { cause: result.status });
+      return result.ref;
+    },
     saveLocalModel: (projectId, intent, recover) => projectDirectory('saveLocalModel', projectId, intent, recover),
     saveLocalModelFile: (projectId, intent, recover) => projectDirectory('saveLocalModelFile', projectId, intent, recover),
     saveLocal: (projectId, changes) => projectDirectory('saveLocal', projectId, changes),

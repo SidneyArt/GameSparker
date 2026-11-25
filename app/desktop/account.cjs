@@ -48,14 +48,14 @@ async function openCallback(onResult) {
     }
     handled = true;
     const accepted = await onResult(denied ? null : codes[0]);
-    const message = accepted ? '登录成功，可以关闭此页面并返回 GameSparker。' : '登录未完成，请返回 GameSparker。';
+    const message = accepted ? '登录成功，可以关闭此页面并返回 Game Sparker。' : '登录未完成，请返回 Game Sparker。';
     reply.writeHead(accepted ? 200 : 400, {
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
       'Cache-Control': 'no-store',
       'Referrer-Policy': 'no-referrer',
       'Connection': 'close',
-    }).end('<!doctype html><meta charset="utf-8"><title>GameSparker</title><p>' + message + '</p>');
+    }).end('<!doctype html><meta charset="utf-8"><title>Game Sparker</title><p>' + message + '</p>');
     server.close();
   });
   server.maxConnections = 8;
@@ -79,7 +79,7 @@ function accountProfile(session) {
   if (!user?.id) return null;
   const { full_name, name, preferred_username, user_name, avatar_url, picture } = user.user_metadata ?? {};
   const nameForDisplay = [full_name, name, preferred_username, user_name, user.email]
-    .find(value => typeof value === 'string' && value.trim())?.trim().slice(0, 100) || 'GameSparker';
+    .find(value => typeof value === 'string' && value.trim())?.trim().slice(0, 100) || 'Game Sparker';
   const avatar = [avatar_url, picture]
     .map(value => typeof value === 'string' && value.length <= 2048 ? URL.parse(value) : null)
     .find(url => url && avatarOrigins.has(url.origin) && !url.username && !url.password);

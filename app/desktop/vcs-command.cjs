@@ -31,14 +31,15 @@ function versionCommand(provider, action, value = '') {
   }
   if (action === 'previewFile') return ['previewFile', file()];
   if (provider === 'svn') {
+    if (action === 'agentStatus') return ['agentStatus'];
     if (action === 'fileStatusChanges') return ['status','--xml','--no-ignore','--ignore-externals','--','.'];
     if (action === 'fileStatus') return ['status','--xml','--verbose','--no-ignore','--ignore-externals','--','.'];
     if (action === 'files') return ['status','--xml','--ignore-externals','--','.'];
     if (action === 'revisions') return ['log','--xml','-r','HEAD:1','-l','40','--','.'];
     if (action === 'repositoryPath') return ['info','--show-item','relative-url','--','.'];
     if (action === 'revisionFiles' && /^[1-9]\d*$/.test(value)) return ['log','--xml','-v','-r',value,'--','^/'];
-    if (action === 'diff') return ['diff','--internal-diff','--',file()];
-    if (action === 'addFiles') return ['add','--force','--depth','empty','--parents','--',...paths().map(p=>p+'@')];
+    if (action === 'diff') return ['diff','--internal-diff','--','./'+file()];
+    if (action === 'addFiles') return ['add','--force','--depth','empty','--parents','--',...paths().map(p=>'./'+p+'@')];
     if (action === 'update') return ['update','--ignore-externals','--','.'];
     if (action === 'discard') return ['revert', '--depth', 'empty', '--', ...paths().map(p=>p+'@')];
     if (action === 'commitSelected') {
@@ -90,6 +91,13 @@ function versionCommand(provider, action, value = '') {
     case 'commit':
       if (value.trim()) return ['commit', '-m', value];
       break;
+    case 'commitSelected': {
+      const input = JSON.parse(value);
+      if (typeof input?.message !== 'string' || !input.message.trim() || input.message.includes('\0') ||
+          !Array.isArray(input.paths) || !input.paths.length || input.paths.some(p => typeof p !== 'string' || /[\x00-\x1f]/.test(p))) break;
+      value = input.paths.join('\n');
+      return ['commit', '--only', '-m', input.message, '--', ...paths()];
+    }
     case 'stage':
     case 'unstage': {
       return action === 'stage' ? ['add', '-A', '--', ...paths()] : ['reset', '-q', '--', ...paths()];
@@ -97,4 +105,30 @@ function versionCommand(provider, action, value = '') {
   }
   throw Error('请检查版本管理操作和输入。');
 }
-module.exports = { maxGitStatusBytes, maxSvnCommitBytes, versionCommand };
+
+// Translate the scoped Agent protocol on the host that actually owns the checkout.
+function agentVersionOperation(provider, { operation, paths = [], message } = {}) {
+  const git = provider === 'git';
+  if (!git && provider !== 'svn') throw Error('工程版本管理设置不匹配。');
+  if (!Array.isArray(paths) || paths.length > 100 || paths.some(p => typeof p !== 'string' || !p || p.length > 420 ||
+      /[<>:"\\|?*\x00-\x1f]/.test(p) || p.split('/').some(part => !part || part.endsWith('.') || part.endsWith(' ') ||
+        /^\.(?:git|svn|gamesparker(?:[-.].*)?)$/i.test(part)))) throw Error('请选择工程内的具体文件。');
+  if (['diff', 'stagedDiff'].includes(operation) ? paths.length !== 1 :
+      ['stage', 'unstage', 'commit'].includes(operation) ? !paths.length : paths.length) throw Error('此操作的文件范围无效。');
+  if (['commit', 'commitStaged'].includes(operation)) {
+    if (typeof message !== 'string' || !message.trim() || message.length > 2048 || message.includes('\0')) throw Error('请填写提交说明。');
+  } else if (message !== undefined) throw Error('仅提交操作需要说明。');
+  const files = [...new Set(paths)];
+  switch (operation) {
+    case 'status': return { action: git ? 'files' : 'agentStatus' };
+    case 'diff': return { action: 'diff', value: files[0] };
+    case 'history': return { action: 'history' };
+    case 'stage': return { action: git ? 'stage' : 'addFiles', value: files.join('\n') };
+    case 'commit': return { action: 'commitSelected', value: JSON.stringify(git ? { message, paths: files } : { message, files }) };
+    case 'stagedDiff': if (git) return { action: 'stagedDiff', value: files[0] }; break;
+    case 'unstage': if (git) return { action: 'unstage', value: files.join('\n') }; break;
+    case 'commitStaged': if (git) return { action: 'commit', value: message }; break;
+  }
+  throw Error('当前版本管理不支持此操作。');
+}
+module.exports = { agentVersionOperation, maxGitStatusBytes, maxSvnCommitBytes, versionCommand };

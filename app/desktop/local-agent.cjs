@@ -8,6 +8,7 @@ const { createInterface } = require('node:readline');
 const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
 const { promisify } = require('node:util');
+const { agentVersionOperation } = require('./vcs-command.cjs');
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const maxFrame = 64 * 1024 ** 2;
@@ -40,7 +41,7 @@ Get-AppxPackage -Name 'OpenAI.Codex' | Where-Object PackageFamilyName -eq 'OpenA
   } catch { /* Fall back to the CLI on PATH when the desktop package is unavailable. */ }
 }
 
-function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, request, directoryFor, writeAsset }) {
+function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, request, directoryFor, writeAsset, changeEntry, repository }) {
   const root = app.isPackaged ? join(process.resourcesPath, 'agent-runtime') : join(__dirname, '..');
   const modules = Object.fromEntries(['remote-agent-transport', 'agent-host', 'config'].map(name =>
     [name, pathToFileURL(join(root, 'server', name + '.ts')).href]));
@@ -95,14 +96,24 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
             (turned ? packet.params.conversationId !== conversationId : !packet.params.threadId)) {
           throw new Error('本机 Codex 目标请求无效。');
         }
-      } else if (packet.method === 'writeAsset') {
-        if ((!turned && !(selection.image && packet.params?.previous === null)) || !uuid.test(packet.id)) throw new Error('本机 Agent 写入请求无效。');
+      } else if (['writeAsset', 'changeAsset', 'repository'].includes(packet.method)) {
+        const imageSave = selection.image && packet.method === 'writeAsset' && packet.params?.previous === null;
+        if ((!turned && !imageSave) || !uuid.test(packet.id)) throw new Error('本机 Agent 文件请求无效。');
         let reply;
         try {
-          await writeAsset(projectId, directory, packet.params);
-          reply = { id: packet.id, result: null };
+          let result = null;
+          if (packet.method === 'writeAsset') await writeAsset(projectId, directory, packet.params);
+          else if (packet.method === 'changeAsset') {
+            if (!packet.params?.file || !uuid.test(packet.params.file.assetId) || !uuid.test(packet.params.file.versionId)) throw Error('请选择具体的素材文件。');
+            await changeEntry(projectId, packet.params, directory);
+          } else {
+            const { provider, query } = packet.params;
+            const { action, value } = agentVersionOperation(provider, query);
+            result = await repository(projectId, provider, action, value, directory);
+          }
+          reply = { id: packet.id, result };
         } catch (error) {
-          reply = { id: packet.id, error: { status: 409, message: error.code ? '无法写入本机素材。' : error.message } };
+          reply = { id: packet.id, error: { status: 409, message: error.stderr?.toString().trim().slice(0, 1600) || (error.code ? '本机工程文件操作失败。' : error.message) } };
         }
         await post(Buffer.from(JSON.stringify(reply) + '\n'));
         continue;
@@ -156,6 +167,80 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
     }
   }
 
+  // Historical previews have no live Agent process. Keep a file-only channel open
+  // while the service transaction waits for the bound project directory to acknowledge the write.
+  async function saveOutput(projectId, runId, kind, outputId, body) {
+    const paths = { file: 'output-file/save', game: 'html-game/save', image: 'save' };
+    if (!uuid.test(projectId) || !uuid.test(runId) || !Object.hasOwn(paths, kind)
+      || (kind === 'file' || outputId !== undefined) && !uuid.test(outputId)
+      || typeof body?.folder !== 'string' || typeof body.filename !== 'string'
+      || (body.base && (!uuid.test(body.base.assetId) || !uuid.test(body.base.versionId)))) {
+      return { status: 400, error: '候选文件保存请求无效。' };
+    }
+    const directory = await directoryFor(projectId);
+    if (!directory) return { status: 409, error: '请先在这台设备上绑定工程目录。' };
+    const channelId = randomUUID(), key = randomUUID();
+    const headers = { 'x-gamesparker-agent-key': key, 'x-gamesparker-save-output': '1',
+      'x-gamesparker-agent-assets': '1', 'x-gamesparker-agent-create-assets': '1',
+      'x-gamesparker-agent-device': createHash('sha256').update(JSON.stringify([hostname(), dataDir, directory])).digest('hex') };
+    const prefix = new URL('/api/projects/' + projectId + '/', workspace.origin);
+    const channel = new URL('desktop-agent/' + channelId, prefix).href;
+    const target = new URL('runs/' + runId + '/' + paths[kind], prefix);
+    if (outputId) target.searchParams.set('output', outputId);
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(115_000)]);
+    jobs.set(channelId, controller);
+    let opened = false;
+    try {
+      const stream = await request(channel, { headers, signal });
+      if (!stream.ok || !stream.body) return { status: stream.status || 503, error: '无法连接本机素材目录。' };
+      if (stream.headers.get('x-gamesparker-save-output') !== '1') {
+        return { status: 409, error: '请更新工作区服务后再保存到本机工程。' };
+      }
+      opened = true;
+      const post = postReplies(channel, headers, signal);
+      async function writeRequestedFile() {
+        const lines = createInterface({ input: Readable.fromWeb(stream.body), crlfDelay: Infinity });
+        for await (const line of lines) {
+          if (!line) continue;
+          if (Buffer.byteLength(line) > maxFrame) throw new Error('候选文件过大。');
+          const packet = JSON.parse(line);
+          if (!uuid.test(packet.id) || packet.method !== 'writeAsset') throw new Error('候选文件写入请求无效。');
+          let reply = { id: packet.id, result: null };
+          try {
+            if (!body.base && packet.params?.relative !== [body.folder, body.filename].filter(Boolean).join('/').normalize('NFC')) {
+              throw new Error('候选文件保存位置已改变。');
+            }
+            await writeAsset(projectId, directory, packet.params);
+          } catch (cause) {
+            reply = { id: packet.id, error: { status: 409, message: cause.code ? '本机工程文件写入失败。' : cause.message } };
+          }
+          await post(Buffer.from(JSON.stringify(reply) + '\n'));
+        }
+      }
+      void writeRequestedFile().catch(() => controller.abort());
+      const options = { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Origin: workspace.origin,
+        'x-gamesparker-save-channel': channelId, 'x-gamesparker-agent-key': key }, body: JSON.stringify(body) };
+      async function save() {
+        const response = await request(target.href, options);
+        const ref = await response.json();
+        if (!response.ok) return { status: response.status, error: ref.error || '无法保存候选文件。' };
+        if (!uuid.test(ref.assetId) || !uuid.test(ref.versionId)) throw new Error('未收到保存文件的确认。');
+        return { ref };
+      }
+      // Replay the same output and destination if the service committed but its acknowledgement was lost.
+      const first = await save().catch(() => null);
+      if (first && !(first.status >= 500 || first.status === 408)) return first;
+      return await save();
+    } catch {
+      return { status: 503, error: '未收到本机保存确认，请重试。' };
+    } finally {
+      if (opened) await request(channel, { method: 'DELETE', headers, signal: AbortSignal.timeout(3000) }).catch(() => {});
+      controller.abort();
+      jobs.delete(channelId);
+    }
+  }
+
   async function prepare(projectId, runId, selection) {
     if (!uuid.test(projectId) || !uuid.test(runId) || !runners.has(selection?.runner) || !modes.has(selection?.permissionMode)
       || (selection.image !== undefined && !['local', 'codex'].includes(selection.image))) throw new Error('本机 Agent 请求无效。');
@@ -169,7 +254,7 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
     const signal = controller.signal;
     const device = createHash('sha256').update(JSON.stringify([hostname(), dataDir, directory])).digest('hex');
     const headers = { 'x-gamesparker-agent-key': key, 'x-gamesparker-agent-device': device,
-      'x-gamesparker-agent-assets': '1', 'x-gamesparker-agent-create-assets': '1' };
+      'x-gamesparker-agent-assets': '1', 'x-gamesparker-agent-create-assets': '1', 'x-gamesparker-agent-library-operations': '1' };
     const url = new URL('/api/projects/' + projectId + '/desktop-agent/' + runId, workspace.origin).href;
     const opening = setTimeout(() => controller.abort(), 15_000);
     try {
@@ -220,6 +305,7 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
       return (await local()).request('settings', { verb, path, body });
     },
     prepare,
+    saveOutput,
     release: runId => { jobs.get(runId)?.abort(); },
   };
   for (const [action, handler] of Object.entries(handlers)) {

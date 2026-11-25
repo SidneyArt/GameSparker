@@ -445,7 +445,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   const remoteProject = project.location?.host.kind === 'ssh' || connection.source === 'ssh';
   const localProject = project.location?.host.kind === 'local';
   const boardUpgrade = localProject && !desktop?.projectDirectories?.supportsWhiteboards
-    ? '编辑本机白板需要 GameSparker Windows 客户端 0.1.25 或更高版本。' : undefined;
+    ? '编辑本机白板需要 Game Sparker Windows 客户端 0.1.25 或更高版本。' : undefined;
   const localLibrary = useMemo(() => localProject ? localProjectLibrary(project.id, desktop?.projectDirectories) : undefined, [project.id, localProject]);
   function saveFile<T extends Reference>(work: () => Promise<T>) {
     return localLibrary ? localLibrary.save(work, ref => [ref]) : work();
