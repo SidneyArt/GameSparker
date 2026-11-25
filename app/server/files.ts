@@ -46,12 +46,19 @@ export async function inspectImage(buffer: Buffer): Promise<ImageObject> {
   }
 }
 
+export interface FileByteRange {
+  start: number;
+  end: number;
+}
+
+type ReadHostFile = (digest: string, versionId: string, range?: FileByteRange) => Promise<Buffer | undefined>;
+
 export class FileObjects {
   readonly root: string;
   readonly trial: boolean;
-  private readonly readHost?: (digest: string, versionId: string) => Promise<Buffer | undefined>;
+  private readonly readHost?: ReadHostFile;
 
-  constructor(root: string, trial = false, readHost?: (digest: string, versionId: string) => Promise<Buffer | undefined>) {
+  constructor(root: string, trial = false, readHost?: ReadHostFile) {
     this.root = root;
     this.trial = trial;
     this.readHost = readHost;
@@ -66,7 +73,7 @@ export class FileObjects {
     return join(this.root, digest.slice(0, 2), digest);
   }
 
-  async hostBytes(digest: string, versionId: string) { return this.readHost?.(digest, versionId); }
+  async hostBytes(digest: string, versionId: string, range?: FileByteRange) { return this.readHost?.(digest, versionId, range); }
 
   async read(digest: string, versionId?: string) {
     const bytes = versionId ? await this.hostBytes(digest, versionId) : undefined;

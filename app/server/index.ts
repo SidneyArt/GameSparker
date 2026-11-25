@@ -71,7 +71,7 @@ const database = config.databaseUrl === undefined
   : { pool: await openDatabase(config.databaseUrl), close: undefined };
 const db = database.pool;
 const files = new FileObjects(join(config.dataDir, 'objects'), Boolean(config.trial),
-  config.trial ? undefined : (digest, versionId) => readHostVersion(db,digest,versionId));
+  config.trial ? undefined : (digest, versionId, range) => readHostVersion(db, digest, versionId, { range }));
 await agentSettings.load();
 const semanticSearch = new SemanticSearch(db, files);
 const releaseTrialWorker = config.trial ? await holdTrialWorker(db) : undefined;
@@ -564,16 +564,17 @@ app.get(versionPath + '/file', async (request, reply) => {
   reply.type(kind === 'markdown' ? version.mime + '; charset=utf-8' : version.mime)
     .header('Cache-Control', 'private, no-store').header('ETag', `"${version.sha256}"`);
   if (query.download || kind === 'html') reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(version.filename)}`);
-  const hostBytes = await files.hostBytes(version.sha256,version.id);
   if (kind === 'audio' || kind === 'video') {
     reply.header('Accept-Ranges', 'bytes');
     if (request.headers.range && (!request.headers['if-range'] || request.headers['if-range'] === `"${version.sha256}"`)) {
       const range = readByteRange(request.headers.range, version.bytes);
       if (!range) return reply.code(416).header('Content-Range', `bytes */${version.bytes}`).send();
+      const hostBytes = await files.hostBytes(version.sha256, version.id, range);
       return reply.code(206).header('Content-Range', `bytes ${range.start}-${range.end}/${version.bytes}`)
-        .header('Content-Length', range.end - range.start + 1).send(hostBytes ? hostBytes.subarray(range.start,range.end+1) : createReadStream(files.path(version.sha256), range));
+        .header('Content-Length', range.end - range.start + 1).send(hostBytes ?? createReadStream(files.path(version.sha256), range));
     }
   }
+  const hostBytes = await files.hostBytes(version.sha256, version.id);
   reply.header('Content-Length', version.bytes);
   return reply.send(hostBytes ?? createReadStream(files.path(version.sha256)));
 });
@@ -592,7 +593,7 @@ app.get(versionPath + '/thumbnail', async (request, reply) => {
     const poster = await files.withVersionPath(version.sha256,version.id,path => videoPoster(path, version.mime,version.sha256));
     return reply.type('image/jpeg').send(poster);
   }
-  if (hostBacked) await readHostVersion(db, version.sha256, version.id, true);
+  if (hostBacked) await readHostVersion(db, version.sha256, version.id, { verifyOnly: true });
   const row = (await db.query<{ thumb: Buffer; ready: boolean }>(
     'SELECT COALESCE(cover, views[1]) AS thumb, cover IS NOT NULL AS ready FROM model_previews WHERE version_id=$1', [version.id],
   )).rows[0];

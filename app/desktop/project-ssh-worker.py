@@ -297,7 +297,7 @@ def read_asset(root, payload, extensions, verify_only=False):
         content, _ = read_regular(directory, name)
     if hashlib.sha256(content).hexdigest() != expected:
         raise ValueError('主机文件已更改，请重新打开最新版本。')
-    return True if verify_only else base64.b64encode(content).decode('ascii')
+    return True if verify_only else content
 
 
 def write_asset(root, payload, extensions):
@@ -756,7 +756,7 @@ def execute(request):
                 content = file.read(MAX_BYTES + 1)
             if len(content) > MAX_BYTES or hashlib.sha256(content).hexdigest() != digest:
                 raise ValueError('主机上的历史版本校验失败。')
-            return base64.b64encode(content).decode('ascii')
+            return content
         if operation == 'save':
             write_asset(root, payload, extensions)
             preserve(object_store(directory), checksum(payload['sha256']), base64.b64decode(payload['bytes'], validate=True))
@@ -853,7 +853,7 @@ def main():
         message = sys.stdin.buffer.read(MAX_REQUEST + 1)
         if len(message) > MAX_REQUEST:
             raise ValueError('远程操作数据过多。')
-        response = {'result': execute(json.loads(message))}
+        result = execute(json.loads(message))
     except FileNotFoundError:
         response = {'status': 404, 'error': '主机上的目录或文件不存在。'}
     except PermissionError:
@@ -866,6 +866,12 @@ def main():
         response = {'error': '远程 SVN 操作超时，请查看工作副本状态后重试。'}
     except (TypeError, ValueError, OSError, KeyError) as error:
         response = {'status': 409, 'error': str(error)[:2500]}
+    else:
+        if isinstance(result, bytes):
+            sys.stdout.buffer.write(b'\x00')
+            sys.stdout.buffer.write(result)
+            return
+        response = {'result': result}
     sys.stdout.buffer.write((json.dumps(response, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8', errors='backslashreplace'))
 
 

@@ -47,11 +47,14 @@ function sshArguments(target) {
   return args;
 }
 
-function runWorker(target, input, native, outputLimit, timeout) {
+function runWorker(target, input, native, outputLimit, timeout, file) {
   const args = [...sshArguments(target), remoteCommand];
   return new Promise((resolve, reject) => {
     const process = spawn(native ? 'python3' : 'ssh', native ? ['-c', bootstrap] : args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const chunks = [];
+    const hash = file && createHash('sha256');
+    let binary = false;
+    let fileBytes = 0;
     let bytes = 0;
     let stderr = '';
     let failure;
@@ -61,9 +64,26 @@ function runWorker(target, input, native, outputLimit, timeout) {
     };
     const timer = setTimeout(() => abort('连接远程主机超时。'), timeout);
     process.stdout.on('data', chunk => {
+      if (failure) return;
+      const first = bytes === 0;
+      // File replies start with a NUL byte. Worker errors still use JSON.
+      if (first && file) binary = chunk[0] === 0;
       bytes += chunk.length;
-      if (bytes > outputLimit) abort('远程主机返回的数据过多。');
-      else chunks.push(chunk);
+      if (bytes > (file && !binary ? 16 * 1024 : outputLimit)) {
+        abort('远程主机返回的数据过多。');
+        return;
+      }
+      if (!binary) {
+        chunks.push(chunk);
+        return;
+      }
+
+      const content = first ? chunk.subarray(1) : chunk;
+      hash.update(content);
+      const start = file.range ? Math.max(0, file.range.start - fileBytes) : 0;
+      const end = file.range ? Math.min(content.length, file.range.end + 1 - fileBytes) : content.length;
+      if (start < end) chunks.push(content.subarray(start, end));
+      fileBytes += content.length;
     });
     process.stderr.on('data', chunk => {
       if (stderr.length < 2048) stderr += chunk.toString('utf8').slice(0, 2048 - stderr.length);
@@ -79,9 +99,16 @@ function runWorker(target, input, native, outputLimit, timeout) {
       if (failure) return reject(failure);
       if (code !== 0) return reject(new Error('SSH 连接失败。' + (stderr.trim() ? '\n' + stderr.trim() : '')));
       try {
+        if (binary) {
+          if (hash.digest('hex') !== file.sha256 || (file.range && file.range.end >= fileBytes)) {
+            throw new Error('远程文件已变更，请重新扫描。');
+          }
+          resolve(Buffer.concat(chunks));
+          return;
+        }
         const response = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (typeof response?.error === 'string') throw Object.assign(new Error(response.error), { statusCode: response.status });
-        if (!response || !Object.hasOwn(response, 'result')) throw new Error('无法读取远程主机返回的数据。');
+        if (file || !response || !Object.hasOwn(response, 'result')) throw new Error('无法读取远程主机返回的数据。');
         resolve(response.result);
       } catch (error) {
         reject(error instanceof SyntaxError ? new Error('无法读取远程主机返回的数据。') : error);
@@ -91,7 +118,7 @@ function runWorker(target, input, native, outputLimit, timeout) {
   });
 }
 
-async function sshOperation(destination, operation, payload = {}, native = false) {
+async function sshOperation(destination, operation, payload = {}, native = false, range) {
   if (!operations.has(operation) || !payload || typeof payload !== 'object') throw new Error('远程操作无效。');
   const target = parseSshDestination(destination);
   const data = { ...payload };
@@ -107,17 +134,10 @@ async function sshOperation(destination, operation, payload = {}, native = false
   if ((selectedCommit ? Buffer.byteLength(input) : input.length) > limit) throw new Error('远程操作数据过多。');
   const svnStatus = svnCommand === 'status' && data.args.includes('--xml');
   const gitStatus = operation === 'vcs' && data.provider === 'git' && data.args?.[0] === 'fileStatus';
-  const outputLimit = ['read', 'revision'].includes(operation) ? maxEncoded + 1024 : (gitStatus ? 96 : svnStatus ? 48 : 16) * 1024 * 1024;
+  const file = operation === 'read' || operation === 'revision' ? { sha256: data.sha256, range } : undefined;
+  const outputLimit = file ? maxBytes + 1 : (gitStatus ? 96 : svnStatus ? 48 : 16) * 1024 * 1024;
   const timeout = selectedCommit ? 15 * 60_000 : operation === 'prepare' || operation === 'svn' ? 135_000 : 45_000;
-  const result = await runWorker(target, input, native, outputLimit, timeout);
-  if (operation === 'read' || operation === 'revision') {
-    if (typeof result !== 'string') throw new Error('无法读取远程文件。');
-    const bytes = Buffer.from(result, 'base64');
-    if (bytes.length > maxBytes || createHash('sha256').update(bytes).digest('hex') !== data.sha256) {
-      throw new Error('远程文件已变更，请重新扫描。');
-    }
-    return bytes;
-  }
+  const result = await runWorker(target, input, native, outputLimit, timeout, file);
   if (operation !== 'write') return result;
 }
 

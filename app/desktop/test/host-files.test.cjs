@@ -136,7 +136,7 @@ test('host catalog, revision history, guarded writes, and batch rollback', { ski
     else process.env.XDG_STATE_HOME = oldState;
     await rm(sandbox, { recursive: true, force: true });
   });
-  const call = (operation, payload = {}) => sshOperation('native', operation, { directory, ...payload }, true);
+  const call = (operation, payload = {}, range) => sshOperation('native', operation, { directory, ...payload }, true, range);
   const hash = value => createHash('sha256').update(value).digest('hex');
   await mkdir(path.join(directory, 'empty'));
   await writeFile(path.join(directory, 'note.md'), 'old');
@@ -160,6 +160,21 @@ test('host catalog, revision history, guarded writes, and batch rollback', { ski
   await assert.rejects(call('createFiles', { files: [entry('first.md', 'created'), entry('note.md', 'conflict')] }));
   await assert.rejects(readFile(path.join(directory, 'first.md')), { code: 'ENOENT' });
   assert.equal(await readFile(path.join(directory, 'note.md'), 'utf8'), 'new');
+  const media = Buffer.alloc(192 * 1024);
+  for (let offset = 0; offset < media.length; offset++) media[offset] = offset % 251;
+  const wav = path.join(directory, '音频.wav');
+  await writeFile(wav, media);
+  await call('catalog');
+  const range = { start: 63 * 1024 + 13, end: 129 * 1024 + 23 };
+  const audio = { relative: '音频.wav', sha256: hash(media) };
+  assert.deepEqual(await call('read', audio), media);
+  assert.deepEqual(await call('read', audio, range), media.subarray(range.start, range.end + 1));
+  assert.deepEqual(await call('revision', { sha256: audio.sha256 }, range), media.subarray(range.start, range.end + 1));
+  media[media.length - 1] ^= 1;
+  await writeFile(wav, media);
+  await assert.rejects(call('read', audio, range), { statusCode: 409 });
+  await assert.rejects(call('read', { ...audio, relative: 'missing.wav' }, range), { statusCode: 404 });
+
   await assert.rejects(call('read', { relative: '../note.md', sha256: hash('new') }));
   await assert.rejects(call('save', { relative: 'outside/note.md', sha256: hash('bad'), bytes: Buffer.from('bad') }));
 });
