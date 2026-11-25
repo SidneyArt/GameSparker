@@ -1,6 +1,38 @@
 const assert = require('node:assert/strict');
+const { createServer } = require('node:net');
 const test = require('node:test');
 const { workspaceClient } = require('../ssh-workspace.cjs');
+
+test('disposing a workspace prevents SSH requests waiting for credentials from opening a tunnel', { timeout: 7000 }, async t => {
+  let connections = 0;
+  const server = createServer(socket => {
+    connections++;
+    socket.on('error', () => {});
+    socket.end();
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const reading = Promise.withResolvers();
+  const finishRead = Promise.withResolvers();
+  let reads = 0;
+  const client = workspaceClient('ssh://127.0.0.1:' + server.address().port, async () => {
+    reads++;
+    reading.resolve();
+    return finishRead.promise;
+  });
+  t.after(() => client.close());
+  const request = client.request('/api/bootstrap', { signal: AbortSignal.timeout(3000) });
+  await reading.promise;
+  client.close();
+  finishRead.resolve('');
+  await assert.rejects(request, { name: 'AbortError' });
+  await assert.rejects(client.request('/api/bootstrap'), { name: 'AbortError' });
+  assert.equal(reads, 1);
+  assert.equal(connections, 0);
+});
 
 const destination = process.env.GAMESPARKER_TEST_SSH_WORKSPACE;
 test('independent desktop connections read the same SSH workspace and can reuse an idle connection', { skip: !destination }, async t => {

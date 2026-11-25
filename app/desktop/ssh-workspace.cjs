@@ -22,6 +22,7 @@ const relayCommand = 'python3 -c \'exec(__import__("base64").b64decode("' + Buff
 
 function workspaceClient(destination, getPassword = () => '') {
   const target = parseSshDestination(destination);
+  const lifetime = new AbortController();
   const agent = new http.Agent({ keepAlive: true, maxSockets: 12, maxFreeSockets: 2, timeout: 120_000 });
   agent.createConnection = () => {
     const child = spawn('ssh', [...sshArguments(target), relayCommand], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
@@ -42,7 +43,10 @@ function workspaceClient(destination, getPassword = () => '') {
     return stream;
   };
   async function request(path, init = {}) {
+    const signal = init.signal ? AbortSignal.any([init.signal, lifetime.signal]) : lifetime.signal;
+    lifetime.signal.throwIfAborted();
     const password = await getPassword();
+    lifetime.signal.throwIfAborted();
     return new Promise((resolve, reject) => {
       const headers = { host: authority };
       if (password) headers.authorization = 'Bearer ' + Buffer.from(password).toString('base64');
@@ -52,7 +56,7 @@ function workspaceClient(destination, getPassword = () => '') {
       }
       if (init.body instanceof ReadableStream) headers['transfer-encoding'] = 'chunked';
       else if (init.body != null) headers['content-length'] = String(Buffer.byteLength(init.body));
-      const req = http.request({ agent, hostname: authority, path, method: init.method || 'GET', headers, signal: init.signal }, res => {
+      const req = http.request({ agent, hostname: authority, path, method: init.method || 'GET', headers, signal }, res => {
         const status = res.statusCode;
         const outputHeaders = new Headers();
         for (const [key, value] of Object.entries(res.headers)) {
@@ -63,7 +67,9 @@ function workspaceClient(destination, getPassword = () => '') {
           resolve(new Response(null, { status, headers: outputHeaders }));
         } else resolve(new Response(Readable.toWeb(res), { status, headers: outputHeaders }));
       });
-      req.on('error', () => reject(new Error(unavailable)));
+      req.on('error', () => reject(
+        signal.aborted && signal.reason?.name === 'AbortError' ? signal.reason : new Error(unavailable),
+      ));
       if (init.body instanceof ReadableStream) {
         const body = Readable.fromWeb(init.body);
         body.on('error', error => req.destroy(error));
@@ -81,7 +87,10 @@ function workspaceClient(destination, getPassword = () => '') {
     const aliases = Array.isArray(executionHost.sshAliases) ? executionHost.sshAliases : [];
     return { projects, hostname: executionHost.name, native: aliases[0], aliases };
   }
-  return { request, catalog, destination: target.normalized, close: () => agent.destroy() };
+  return { request, catalog, destination: target.normalized, close() {
+    lifetime.abort();
+    agent.destroy();
+  } };
 }
 
 function registerSshWorkspaces({ ipcMain, fromWorkspace, window, localService }) {
