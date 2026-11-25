@@ -45,7 +45,7 @@ const root = document.getElementById('root')!;
 const startup = document.getElementById('startup');
 startup?.setAttribute('aria-label', uiText('正在打开工作区'));
 if (embeddedProject) { startup?.remove(); root.inert = false; }
-else playStartup(startup);
+const startupFinished = embeddedProject ? undefined : playStartup(startup);
 
 function App() {
   const language = useLanguage();
@@ -228,16 +228,17 @@ function App() {
   }, [theme]);
   useLayoutEffect(() => {
     if (waitingForBootstrap) return;
-    root.inert = false;
-    if (!startup?.isConnected) return;
-    if (error || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      startup.remove();
-      return;
-    }
-    startup.inert = true;
-    const fade = startup.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: 'ease-out', fill: 'forwards' });
-    const dismiss = () => startup.remove();
-    void fade.finished.then(dismiss, dismiss);
+    const dismiss = () => { startup?.remove(); root.inert = false; };
+    if (!startup?.isConnected || error || !startupFinished) { dismiss(); return; }
+    let cancelled = false;
+    void startupFinished.then(() => {
+      if (cancelled || !startup.isConnected) return;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) { dismiss(); return; }
+      startup.inert = true;
+      const fade = startup.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: 'ease-out', fill: 'forwards' });
+      void fade.finished.then(dismiss, dismiss);
+    });
+    return () => { cancelled = true; };
   }, [waitingForBootstrap, error]);
   useEffect(() => {
     const preference = matchMedia('(prefers-color-scheme: dark)');
@@ -493,6 +494,8 @@ function playStartup(screen: HTMLElement | null) {
     void sound?.play().catch(() => {});
   });
   screen.dataset.playing = '';
+  const animations = screen.getAnimations({ subtree: true });
+  if (animations.length) return Promise.allSettled(animations.map(animation => animation.finished));
 }
 
 createRoot(root).render(<App />);

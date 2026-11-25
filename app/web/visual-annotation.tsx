@@ -303,9 +303,13 @@ function MarkBadges({ marks, width, height, change, advance, end, disabled, focu
   })}</div>;
 }
 
-function NoteViewerImage({ note, onDoubleClick }: { note: VisualNote; onDoubleClick?(): void }) {
+function NoteViewerImage({ note, onDoubleClick, onBlankClick }: {
+  note: VisualNote; onDoubleClick?(): void; onBlankClick?(): void;
+}) {
   const size = markSize(note.width, note.height);
-  return <div className="visual-note-stage"><div className="visual-note-frame" style={{ aspectRatio: note.width / note.height, '--aspect': note.width / note.height } as CSSProperties}
+  return <div className="visual-note-stage" onClick={event => {
+    if (event.target === event.currentTarget) onBlankClick?.();
+  }}><div className="visual-note-frame" style={{ aspectRatio: note.width / note.height, '--aspect': note.width / note.height } as CSSProperties}
     onDoubleClick={event => {
       if (!onComment(event.target)) onDoubleClick?.();
     }}>
@@ -317,25 +321,22 @@ function NoteViewerImage({ note, onDoubleClick }: { note: VisualNote; onDoubleCl
 function EnlargedNote({ note, close }: { note: VisualNote; close(): void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (!ref.current?.open) ref.current?.showModal(); }, []);
-  return <dialog ref={ref} className="visual-note-dialog visual-note-viewer visual-note-enlarged" aria-label={uiText("画面批注大图")} onClose={close}
+  return <dialog ref={ref} className="visual-note-dialog visual-note-viewer visual-note-enlarged" aria-label={uiText("画面批注大图")} closedby="any" onClose={close}
     onKeyDown={event => {
       if (event.key !== 'Escape') return;
       event.preventDefault(); event.stopPropagation();
       event.currentTarget.close();
-    }}
-    onClick={event => {
-      if (event.target === event.currentTarget) event.currentTarget.close();
     }}>
     <header><strong>{uiText("画面批注")}</strong><button type="button" className="plain visual-note-enlarged-close" title={uiText("关闭大图 · Esc")}
       onClick={() => ref.current?.close()}><Icon name="close" />{uiText("关闭大图")}</button></header>
-    <NoteViewerImage note={note} onDoubleClick={() => ref.current?.close()} />
+    <NoteViewerImage note={note} onDoubleClick={() => ref.current?.close()} onBlankClick={() => ref.current?.close()} />
   </dialog>;
 }
 
 export function VisualNoteViewer({ note, close }: { note: VisualNote; close(): void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [enlarged, setEnlarged] = useState(false);
-  return <><PaneDialog dialogRef={ref} withinPreview className="visual-note-dialog visual-note-viewer" onClose={close} aria-label={uiText("查看画面批注")}>
+  return <><PaneDialog dialogRef={ref} withinPreview className="visual-note-dialog visual-note-viewer" closedby="any" onClose={close} aria-label={uiText("查看画面批注")}>
     <header><strong>{uiText("画面批注")}</strong><div className="visual-note-toolbar">
       <button type="button" className="plain-icon" aria-label={uiText("放大批注图片")} onClick={() => setEnlarged(true)}><Icon name="fullscreen" /></button>
       <button type="button" className="plain-icon" aria-label={uiText("关闭批注")} onClick={() => ref.current?.close()}><Icon name="close" /></button>

@@ -45,8 +45,7 @@ export function AttachmentImageDialog({ preview, close }: { preview: AttachmentI
   }, [preview.source]);
   useEffect(() => { dialog.current?.showModal(); }, []);
   const src = typeof preview.source === 'string' ? preview.source : fileUrl;
-  return createPortal(<dialog ref={dialog} className="agent-image-dialog" aria-label={uiText("图片预览")} onClose={close}
-    onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+  return createPortal(<dialog ref={dialog} className="agent-image-dialog" aria-label={uiText("图片预览")} closedby="any" onClose={close}>
     <div className="agent-image-content">
       <header>
         <span className="truncate" title={preview.name}>{preview.name}</span>

@@ -240,9 +240,7 @@ function SearchImageCriterion({ image, clear }: { image: SearchImage; clear(): v
         <Icon name="close" />
       </button>
     </span>
-    <dialog ref={preview} className="agent-image-dialog" aria-label={uiText("参考图预览")} onClick={event => {
-      if (event.target === event.currentTarget) event.currentTarget.close();
-    }}>
+    <dialog ref={preview} className="agent-image-dialog" aria-label={uiText("参考图预览")} closedby="any">
       <div className="agent-image-content">
         <header>
           <span className="truncate" title={title}>{title}</span>

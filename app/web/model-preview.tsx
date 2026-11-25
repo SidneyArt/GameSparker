@@ -1027,6 +1027,19 @@ export function AgentModelPreview({ version, theme, active, expanded, expand, cl
     if (inPane) closeButton.current?.focus({ preventScroll: true });
   }, [inPane, mount]);
   useLayoutEffect(() => () => mount.remove(), [mount]);
+  useEffect(() => {
+    const viewer = surface.current;
+    if (!inPane || !viewer) return;
+
+    const dismiss = (event: globalThis.PointerEvent) => {
+      if (!event.isPrimary || event.button !== 0 || event.composedPath().includes(viewer)
+        || document.querySelector('dialog[open], :popover-open')) return;
+      clearAnnotationRequest();
+      close();
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    return () => document.removeEventListener('pointerdown', dismiss, true);
+  }, [inPane, clearAnnotationRequest, close]);
 
   function collapse() {
     clearAnnotationRequest();

@@ -104,9 +104,8 @@ export function CandidatePreviewDialog({ preview, close, attach, annotationActio
 
   const { image } = preview;
   const activeRegion = dragged ?? pending;
-  return <PaneDialog dialogRef={dialog} className="agent-image-dialog" aria-label={uiText("图片预览")} onClose={event => { if (event.target === event.currentTarget) close(); }} onClick={event => {
-    if (event.target === event.currentTarget) event.currentTarget.close();
-  }}>
+  return <PaneDialog dialogRef={dialog} className="agent-image-dialog" aria-label={uiText("图片预览")} closedby="any"
+    onClose={event => { if (event.target === event.currentTarget) close(); }}>
     <div className="agent-image-content">
       <div className="candidate-view-stage">
         <div className="model-viewport-actions">
