@@ -128,7 +128,7 @@ function builtinChoices(caps: Capabilities | undefined, trial?: boolean): Builti
       maxReferences: id === 'pi-local' ? 1 : undefined }] : [];
   });
 }
-const imageBackends = { codex: 'Codex Image', local: 'Stable Diffusion v1.5' };
+const imageBackends = { codex: 'Codex Image', local: '主机图像服务' };
 const speedNames: Readonly<Record<string, string>> = { default: 'Standard', fast: 'Fast', priority: 'Fast', ultrafast: 'Ultrafast' };
 const permissions = {
   default: { tone: undefined, label: 'Ask for approval', detail: '需要授权的操作由你批准', icon: 'shield' },
@@ -1589,7 +1589,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
           <div className="agent-message-actions"><AgentCopy text={message.text} label={uiText('复制')} /></div>
         </div>)}
         <div className="assistant-message"><header>{run.imageTask ? <Icon name="spark" /> : <AgentProviderLogo runner={run.runner} />}
-          <strong>{run.imageTask ? imageBackends[run.imageTask.backend] : runnerNames[run.runner]}</strong>
+          <strong>{run.imageTask ? uiText(imageBackends[run.imageTask.backend]) : runnerNames[run.runner]}</strong>
           {run.planMode && <small className="agent-plan-label">Plan</small>}
           {run.model && <small>{englishLabel(run.model, null, 'Model')}</small>}</header>
           <RunActivity run={run} />
@@ -1673,7 +1673,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
             { value: 'edit', label: uiText("参考图编辑"), detail: '在一张引用素材的基础上修改' },
           ]} onPick={mode => setImageTask({ ...imageTask, mode: mode as ImageTask['mode'] })} />
           <ComposerMenu label={uiText("图像模型")} icon="chip" value={imageTask.backend} disabled={disabled}
-            items={(trial ? ['local'] as const : ['codex', 'local'] as const).map(backend => ({ value: backend, label: imageBackends[backend] }))}
+            items={(trial ? ['local'] as const : ['codex', 'local'] as const).map(backend => ({ value: backend, label: uiText(imageBackends[backend]) }))}
             onPick={backend => setImageTask({ ...imageTask, backend: backend as ImageTask['backend'] })} />
         </div>
         <small>{imageCapability?.detail ?? uiText("正在检测图像模型")}</small>

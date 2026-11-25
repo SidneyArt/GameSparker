@@ -213,7 +213,7 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GAMESPARKER_')));
   const env: NodeJS.ProcessEnv = { ...cleanEnv, HOME: directory, USERPROFILE: directory,
     DATABASE_URL: 'postgres://unused.invalid/unused', GAMESPARKER_DATA_DIR: directory,
-    GAMESPARKER_PI_URL: url, GAMESPARKER_PI_MODEL: 'fixture-pi', GAMESPARKER_CODEX_BIN: process.execPath, GAMESPARKER_LOCAL_ONLY: 'false',
+    GAMESPARKER_PI_URL: url, GAMESPARKER_PI_MODEL: 'fixture-pi', GAMESPARKER_CODEX_BIN: process.execPath, GAMESPARKER_CODEX_IMAGE: 'true', GAMESPARKER_LOCAL_ONLY: 'false',
     GAMESPARKER_DSH_BIN: dsh, GAMESPARKER_DSH_PROFILE: 'acp' };
   const child = spawn(process.execPath, [fileURLToPath(new URL('../server/remote-agent-worker.ts', import.meta.url))], {
     env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,

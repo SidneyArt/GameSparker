@@ -107,9 +107,9 @@ test('mixed library references preserve original files, text and format details'
   const root = await mkdtemp(join(tmpdir(), 'gamesparker-library-references-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const files = new FileObjects(join(root, 'objects'));
-  const filenames = ['forest_leaf.png', 'pbr_model_credits.md', 'camp_lantern.glb', 'ember_loop.aseprite', 'forest_rain.wav', 'river_crossing.mp4'];
+  const filenames = ['test-crystal.png', 'test-notes.md', 'test-cube.glb', 'test-sprite.aseprite', 'test-tone.wav', 'test-pattern.mp4'];
   const samples = await Promise.all(filenames.map(async filename => {
-    const bytes = await readFile(new URL(`../examples/${filename}`, import.meta.url));
+    const bytes = await readFile(new URL(`./fixtures/media/${filename}`, import.meta.url));
     const object = await inspectMedia(bytes, filename);
     await files.write(object, bytes);
     const id = randomUUID();
@@ -128,7 +128,7 @@ test('mixed library references preserve original files, text and format details'
   });
   const context = turnPrompt('查看所选文件', references, 6, [], undefined, await stage.attachmentContext());
   for (const filename of filenames) assert(context.includes(filename));
-  assert(context.includes('PBR 与骨骼动画样本'));
+  assert(context.includes('媒体格式验收'));
   const quote = { ...markdown.snapshot, filename: markdown.snapshot.version.filename, ordinal: 2, startLine: 1, endLine: 1, text: '已选文字' };
   const unversioned = turnPrompt('查看文件', references, 6, [], quote, '', false);
   assert(!unversioned.includes('"version":'));
@@ -137,7 +137,7 @@ test('mixed library references preserve original files, text and format details'
   const signal = new AbortController().signal;
   const modelDetails = await stage.formatDetails(model.snapshot.versionId, signal);
   assert(modelDetails && 'sceneElements' in modelDetails);
-  assert.match(modelDetails.sceneElements ?? '', /lantern/i);
+  assert.match(modelDetails.sceneElements ?? '', /Fixture Cube/i);
   const spriteDetails = await stage.formatDetails(sprite.snapshot.versionId, signal);
   assert(spriteDetails && 'frameCount' in spriteDetails && (spriteDetails.frameCount ?? 0) > 1);
   for (const sample of [model, sprite, audio, video]) {

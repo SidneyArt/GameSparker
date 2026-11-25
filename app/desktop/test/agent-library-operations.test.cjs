@@ -87,7 +87,7 @@ test('Agent rename and delete validate the latest revision, persist to the proje
   try {
     const pool = database.pool, files = new FileObjects(path.join(temporary, 'objects')), owner = 'asset-owner';
     const library = localProjectLibrary(manager);
-    await createProject(pool, files, owner, 'Temporary', 1024 * 1024, false, { id: projectId, location });
+    await createProject(pool, owner, 'Temporary', { id: projectId, location });
     const stage = async (name, content, base) => saveAsset(pool, files, {
       projectId, actor: owner, operationId: randomUUID(), filename: name, folder: 'docs', bytes: Buffer.from(content),
       reuseExactPath: true, base, writeDesktop: (relative, sha256, previous, bytes) =>
@@ -130,7 +130,7 @@ test('candidate save receipts follow the local disk write, including conflicts, 
   let base, game, candidate, image;
   try {
     const { pool } = database;
-    await createProject(pool, files, actor, 'Test', 1024 * 1024, false, { id: projectId, location });
+    await createProject(pool, actor, 'Test', { id: projectId, location });
     await pool.query("INSERT INTO conversations(id,project_id,login,runner) VALUES($1,$2,$3,'pi')", [conversation, projectId, actor]);
     await pool.query("INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot) VALUES($1,$2,'pi','succeeded','save','[]')", [runId, conversation]);
     base = await saveAsset(pool, files, { projectId, actor, filename: 'game.html', folder: '', bytes: Buffer.from(original), operationId: randomUUID() });

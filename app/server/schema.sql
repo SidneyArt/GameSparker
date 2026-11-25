@@ -10,9 +10,11 @@ CREATE TABLE IF NOT EXISTS projects (
   name text NOT NULL,
   created_by text NOT NULL,
   tutorial boolean NOT NULL DEFAULT false,
-  quota_bytes bigint NOT NULL CHECK (quota_bytes > 0),
+  quota_bytes bigint CHECK (quota_bytes > 0),
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Older workspaces may retain the former storage ceiling for backward compatibility.
+ALTER TABLE projects ALTER COLUMN quota_bytes DROP NOT NULL;
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS location jsonb
   CHECK (location IS NULL OR (NOT tutorial AND jsonb_typeof(location) = 'object'));
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS local_sample boolean NOT NULL DEFAULT false CHECK (NOT local_sample OR tutorial);

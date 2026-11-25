@@ -175,7 +175,7 @@ test('Blender exports editable scene pairs and FBX, imports project models and c
       const files = new FileObjects(join(directory, 'objects'));
       const actor = 'blender-test-' + randomUUID();
       try {
-        const project = await createProject(db, files, actor, 'Blender save', 150 * 1024 ** 2);
+        const project = await createProject(db, actor, 'Blender save');
         const chat = randomUUID(), runId = randomUUID(), other = randomUUID(), localRun = randomUUID(), separate = randomUUID();
         await db.query("INSERT INTO conversations(id,project_id,login,runner) VALUES($1,$2,$3,'pi')", [chat, project.id, actor]);
         const candidate = { filename: 'Tower.glb', bytes: first.glb.length, sha256: first.glbInfo.sha256,
@@ -237,7 +237,7 @@ test('Blender exports editable scene pairs and FBX, imports project models and c
         assert.equal((await db.query('SELECT 1 FROM assets WHERE project_id=$1', [project.id])).rowCount, 9);
 
         await checks.test('a tutorial sample with a desktop copy accepts model saves from that desktop', async () => {
-          const sample = await createProject(db, files, actor, 'Sample save', 150 * 1024 ** 2);
+          const sample = await createProject(db, actor, 'Sample save');
           const sampleChat = randomUUID(), sampleRun = randomUUID();
           await db.query('UPDATE projects SET tutorial=true WHERE id=$1', [sample.id]);
           await db.query("INSERT INTO conversations(id,project_id,login,runner) VALUES($1,$2,$3,'pi')", [sampleChat, sample.id, actor]);
@@ -254,7 +254,7 @@ test('Blender exports editable scene pairs and FBX, imports project models and c
         });
 
         await checks.test('confirmed model overwrites are scoped to the selected directory, filename and version', async () => {
-          const target = await createProject(db, files, actor, 'Model overwrite', 150 * 1024 ** 2);
+          const target = await createProject(db, actor, 'Model overwrite');
           const conversation = randomUUID();
           const hostedRun = randomUUID(), localOverwriteRun = randomUUID();
           await db.query("INSERT INTO conversations(id,project_id,login,runner) VALUES($1,$2,$3,'pi')", [conversation, target.id, actor]);

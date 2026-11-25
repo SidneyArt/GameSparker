@@ -15,7 +15,6 @@ docker exec gamesparker-postgres-1 pg_isready -U gamesparker -d gamesparker
 if [[ ! -e "$settings" ]]; then
   password="$(node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))')"
   secret="$(node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))')"
-  godot="${GAMESPARKER_GODOT_BIN:-$(command -v godot || command -v godot4 || true)}"
   cat > "$settings" <<ENV
 DATABASE_URL=postgresql://gamesparker_trial_runtime:$password@127.0.0.1:55432/gamesparker_trial
 GAMESPARKER_TRIAL_SECRET=$secret
@@ -23,7 +22,6 @@ GAMESPARKER_BIND=${GAMESPARKER_BIND:-127.0.0.1}
 GAMESPARKER_PORT=${GAMESPARKER_TRIAL_PORT:-8771}
 ${GAMESPARKER_TRIAL_ORIGIN:+GAMESPARKER_ORIGIN=$GAMESPARKER_TRIAL_ORIGIN}
 GAMESPARKER_DATA_DIR=$data_dir
-GAMESPARKER_PROJECT_BYTES=104857600
 GAMESPARKER_TRIAL_MINUTES=1440
 GAMESPARKER_TRIAL_EXPORT_MINUTES=1440
 GAMESPARKER_TRIAL_PROJECTS=8
@@ -37,7 +35,6 @@ ${GAMESPARKER_IMAGE_LOCAL_URL:+GAMESPARKER_IMAGE_LOCAL_URL=$GAMESPARKER_IMAGE_LO
 ${GAMESPARKER_VISION_URL:+GAMESPARKER_VISION_URL=$GAMESPARKER_VISION_URL}
 ${GAMESPARKER_VISION_MODEL:+GAMESPARKER_VISION_MODEL=$GAMESPARKER_VISION_MODEL}
 ${GAMESPARKER_VISION_KEY:+GAMESPARKER_VISION_KEY=$GAMESPARKER_VISION_KEY}
-${godot:+GAMESPARKER_GODOT_BIN=$godot}
 ENV
 fi
 

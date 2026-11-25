@@ -28,8 +28,6 @@ import type { RemoteRunProfile } from './agent-host.ts';
 import { asepriteImage, asepriteInfo } from './aseprite.ts';
 import { AppError, readConfig } from './config.ts';
 import { databaseSnapshot, openDatabase, openDesktopDatabase, transaction } from './database.ts';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { FileObjects, maxImageBytes } from './files.ts';
 import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-task.ts';
 import { templateIds } from '../desktop/project-templates.cjs';
@@ -52,7 +50,7 @@ import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { agentPermissionModes, blenderFileFormats, builtinPluginIds, conversationGoalLimit, conversationTitleLimit, exampleProjectName, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, maxHostSkillBytes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
+import { agentPermissionModes, blenderFileFormats, builtinPluginIds, conversationGoalLimit, conversationTitleLimit, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, maxHostSkillBytes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
 import { agentProgressCursor, agentProgressSince } from '../shared/agent-progress.ts';
 import type { AgentRun, Capabilities, Capability, Project, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
@@ -151,12 +149,6 @@ app.put('/api/onboarding', async request => {
   return setup;
 });
 
-async function godotVersion() {
-  if (!config.godotBin) return null;
-  const { stdout } = await promisify(execFile)(config.godotBin, ['--headless', '--version'], { timeout: 5000, windowsHide: true });
-  return stdout.trim();
-}
-
 let capabilities: { until: number; value: Promise<Capabilities> } | undefined;
 function checkCapabilities(refresh = false) {
   if (!refresh && capabilities && capabilities.until > Date.now()) return capabilities.value;
@@ -181,11 +173,10 @@ function checkCapabilities(refresh = false) {
     loaded.then(() => describeBuiltinModels(agentSettings)),
     codex,
     check(vision && (() => checkModel(vision)), '图像标签模型可用', '图像标签模型未就绪', vision?.model),
-    check(godotVersion, 'Godot 可以执行导入验证', '尚未找到可用的 Godot'),
     localImage,
     loaded.then(() => agents.acp.capabilities(agentSettings)),
     loaded.then(() => config.trial ? { available: false, detail: '试用工程不支持 Blender 插件。' } : probeBlender(agentSettings.blender())),
-  ]).then(([builtin, codex, vision, godot, localImage, acp, blender]) => {
+  ]).then(([builtin, codex, vision, localImage, acp, blender]) => {
     const status = (runner: 'pi' | 'pi-local') => {
       const available = runner === 'pi' ? builtin.builtinModels.some(choice => choice.available) : Boolean(builtin[runner]?.available);
       return provider(runner, { available, defaultBuiltinModel: builtin[runner]?.id, model: builtin[runner]?.model,
@@ -193,7 +184,7 @@ function checkCapabilities(refresh = false) {
     };
     return {
       builtinModels: builtin.builtinModels.map(({ revision, ...choice }) => choice),
-      pi: status('pi'), 'pi-local': status('pi-local'), codex: { ...provider('codex', codex), skills: !config.trial && config.codexChat, goals: !config.trial && codex.goals }, vision, godot, localImage, acp,
+      pi: status('pi'), 'pi-local': status('pi-local'), codex: { ...provider('codex', codex), skills: !config.trial && config.codexChat, goals: !config.trial && codex.goals }, vision, localImage, acp,
       blender: { available: blender.available, detail: blender.available ? 'Blender 可以执行后台建模。' : blender.detail },
       codexImage: { available: config.codexImage && codex.available,
         detail: config.codexImage ? (codex.available ? 'Codex 已连接，提交后运行图像工具' : 'Codex 尚未连接') : 'Codex Image 已关闭' },
@@ -306,16 +297,16 @@ app.post('/api/projects', async (request, reply) => {
   const { name, tutorial, id, location, initializeGit, templateId } = z.object({ name: z.string().optional(), tutorial: z.boolean().default(false),
     id: identifier.optional(), location: projectLocation.optional(), initializeGit: z.boolean().optional(),
     templateId: z.string().refine(value => templateIds.includes(value), '模板工程不存在。').optional() }).parse(request.body);
-  if (!tutorial && !location) throw new AppError(400, '请选择工程主机和目录。');
-  if (tutorial && location) throw new AppError(400, '示例工程使用内置素材。');
-  const remote = location?.host.kind === 'ssh';
-  if (templateId && (!remote || tutorial || location.svnUrl)) throw new AppError(400, '模板工程需要新的目录，可选 Git。');
-  const rawName = name ?? (remote ? '' : exampleProjectName);
+  if (tutorial) throw new AppError(400, '当前版本未提供内置入门工程。');
+  if (!location) throw new AppError(400, '请选择工程主机和目录。');
+  const remote = location.host.kind === 'ssh';
+  if (templateId && (!remote || location.svnUrl)) throw new AppError(400, '模板工程需要新的目录，可选 Git。');
+  const rawName = name ?? '';
   if (remote && (rawName !== rawName.trim() || rawName.length > 80 || !validProjectNamePart(rawName))) {
     throw new AppError(400, '项目名称必须符合文件夹命名规则。');
   }
   const projectName = remote ? rawName : text(80).parse(rawName);
-  return reply.code(201).send(await createProject(db, files, request.login, projectName, config.quota, tutorial, { id, location, initializeGit, templateId }));
+  return reply.code(201).send(await createProject(db, request.login, projectName, { id, location, initializeGit, templateId }));
 });
 
 app.post('/api/projects/:projectId/delete-challenge', async (request, reply) => {

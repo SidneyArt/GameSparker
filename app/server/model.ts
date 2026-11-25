@@ -87,7 +87,7 @@ export async function translateModelText(model: ModelConfig, instruction: string
 
 export async function imagePromptInEnglish(model: ModelConfig, prompt: string, signal: AbortSignal) {
   const result = await translateModelText(model,
-    'Translate the art brief into a short English Stable Diffusion prompt. Preserve the object, requested edits, materials and colors. Reply only with the English prompt.',
+    'Translate the art brief into a short English image-generation prompt. Preserve the object, requested edits, materials and colors. Reply only with the English prompt.',
     prompt.slice(0, 4000), 180, AbortSignal.any([signal, AbortSignal.timeout(25_000)]));
   if (!result) throw new AppError(502, '语言模型未能翻译绘图需求。');
   return result.slice(0, 1000);
