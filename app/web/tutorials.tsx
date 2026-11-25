@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm';
 import { uiText } from './language.ts';
 import type { Language } from './language.ts';
 import { markdownHeadings } from './markdown-live.ts';
+import { MarkdownOutline } from './markdown-outline.tsx';
 import { Icon } from './workspace-chrome.tsx';
 import './markdown-preview.css';
 import './tutorials.css';
@@ -97,17 +98,13 @@ export function TutorialReader({ id, language, onBack }: { id: string; language:
           <div><Markdown skipHtml remarkPlugins={[remarkGfm]} components={components}>{source}</Markdown></div>
         </article>
       </main>
-      <aside className="tutorial-outline">
-        <h2>{uiText('章节大纲')}</h2>
+      <aside className="tutorial-outline" data-open={outlineOpen}>
         <button className="tutorial-outline-toggle" type="button" aria-expanded={outlineOpen}
           onClick={() => setOutlineOpen(value => !value)}>
           {uiText('章节大纲')}<Icon name="down" />
         </button>
-        <nav aria-label={uiText('章节大纲')} data-open={outlineOpen}>
-          {headings.map(heading => <button type="button" key={heading.key}
-            aria-current={heading.from === active ? 'location' : undefined}
-            onClick={() => jump(heading.from)}>{heading.title}</button>)}
-        </nav>
+        <MarkdownOutline headings={headings} current={headings.find(item => item.from === active)}
+          jump={heading => jump(heading.from)} />
       </aside>
     </div>
   </div>;
