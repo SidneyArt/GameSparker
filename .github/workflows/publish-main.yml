@@ -166,12 +166,7 @@ jobs:
           if (Test-Path -LiteralPath $authoredNotes -PathType Leaf) {
             $notesContent = (Get-Content -LiteralPath $authoredNotes -Raw -Encoding utf8).Trim()
           } else {
-            $previousTag = gh release view --repo $repo --json tagName --jq .tagName 2>$null
-            $subjects = if ($LASTEXITCODE -eq 0 -and $previousTag -cmatch '^v\d+\.\d+\.\d+$') {
-              git log -12 --no-merges --format='%s' "$previousTag..$env:GITHUB_SHA"
-            }
-            if (!$subjects) { $subjects = git log -1 --format='%s' $env:GITHUB_SHA }
-            $notesContent = ($subjects | ForEach-Object { "- $_" }) -join [Environment]::NewLine
+            $notesContent = 'No release notes were provided for this version.'
           }
           @($notesContent, '', "Source-Commit: $env:GITHUB_SHA") |
             Set-Content -LiteralPath $notes -Encoding utf8
