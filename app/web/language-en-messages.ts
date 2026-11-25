@@ -4,6 +4,7 @@ export const englishMessages: Readonly<Record<string, string>> = {
   '下载更新失败，请检查网络后重试。': 'Could not download the update. Check your connection and try again.',
   '更新文件完整性验证失败，请重新下载。': 'The update failed its integrity check. Download it again.',
   '无法启动安装程序，请重试。': 'Could not start the installer. Try again.',
+  '工程有未保存的更改，请保存后重试更新。': 'Save your project changes, then try updating again.',
   // Workspace and connection status
   '请点击手机预览按钮。': 'Click the phone preview button.',
   '请先打开可试玩的 HTML 文件。': 'Open a playable HTML file first.',
