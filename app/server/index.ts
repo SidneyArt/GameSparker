@@ -32,6 +32,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { FileObjects, maxImageBytes } from './files.ts';
 import { checkImageWorker, imageTaskSchema, maxImageAttempts } from './image-task.ts';
+import { templateIds } from '../desktop/project-templates.cjs';
 import { addComment, commentsFor, copyAsset, createProject, folderPath, gallery, identifier, indexLocalWhiteboard, loadVersion, projectsFor, publishDraft,
   recordFolders, refreshHostCatalog, regionSchema, replaceTags, saveAsset, saveImage, setAssetTag, updateAsset, updateProjectSettings, versionsFor } from './library.ts';
 import { changeLibraryEntry } from './library-entries.ts';
@@ -138,6 +139,7 @@ app.get('/api/bootstrap', async (request, reply) => {
   const canCreate = request.login === config.owner;
   return { setup: setup.rows[0] ?? { status: 'pending', step: 'welcome', runner: 'pi' },
     projects: sshRequests.has(request.raw) ? projects.filter(p => p.location?.host.kind !== 'local' && !p.localSample) : projects, canCreate,
+    projectTemplates: canCreate ? templateIds : undefined,
     executionHost: canCreate ? { name: hostname(), sshAliases: config.nativeAgentHosts, desktopWorkspace: Boolean(config.desktopWorkspaceToken) } : undefined };
 });
 
@@ -301,17 +303,19 @@ app.post('/api/projects/:projectId/directory/svn', async request => {
 
 app.post('/api/projects', async (request, reply) => {
   if (config.trial || request.login !== config.owner) throw new AppError(403, '当前账号无法新建项目。');
-  const { name, tutorial, id, location, initializeGit } = z.object({ name: z.string().optional(), tutorial: z.boolean().default(false),
-    id: identifier.optional(), location: projectLocation.optional(), initializeGit: z.boolean().optional() }).parse(request.body);
+  const { name, tutorial, id, location, initializeGit, templateId } = z.object({ name: z.string().optional(), tutorial: z.boolean().default(false),
+    id: identifier.optional(), location: projectLocation.optional(), initializeGit: z.boolean().optional(),
+    templateId: z.string().refine(value => templateIds.includes(value), '模板工程不存在。').optional() }).parse(request.body);
   if (!tutorial && !location) throw new AppError(400, '请选择工程主机和目录。');
   if (tutorial && location) throw new AppError(400, '示例工程使用内置素材。');
   const remote = location?.host.kind === 'ssh';
+  if (templateId && (!remote || tutorial || location.svnUrl)) throw new AppError(400, '模板工程需要新的目录，可选 Git。');
   const rawName = name ?? (remote ? '' : exampleProjectName);
   if (remote && (rawName !== rawName.trim() || rawName.length > 80 || !validProjectNamePart(rawName))) {
     throw new AppError(400, '项目名称必须符合文件夹命名规则。');
   }
   const projectName = remote ? rawName : text(80).parse(rawName);
-  return reply.code(201).send(await createProject(db, files, request.login, projectName, config.quota, tutorial, { id, location, initializeGit }));
+  return reply.code(201).send(await createProject(db, files, request.login, projectName, config.quota, tutorial, { id, location, initializeGit, templateId }));
 });
 
 app.post('/api/projects/:projectId/delete-challenge', async (request, reply) => {

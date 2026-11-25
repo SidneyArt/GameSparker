@@ -10,24 +10,28 @@ import type { ProjectHostEntry } from './project-hosts.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './project-create.css';
 
+export interface ProjectTemplate { id: string; title: string; cover: string; description: string }
+
 interface CreationAttempt {
-  request: { id: string; name: string; location: ProjectLocation; initializeGit: boolean };
+  request: { id: string; name: string; location: ProjectLocation; initializeGit: boolean; templateId?: string };
   preparationId?: string;
   project?: Project;
   bound?: boolean;
 }
 
-export function ProjectCreateDialog({ openRemote, hosts, startingHost, hostVerified, close, created }: {
+export function ProjectCreateDialog({ openRemote, hosts, startingHost, template, hostVerified, close, created }: {
   openRemote(destination: string, id: string): Promise<void>;
   hosts: readonly ProjectHostEntry[]; startingHost?: ProjectHost; hostVerified(host: ProjectHost): void;
+  template?: ProjectTemplate;
   close(): void; created(project: Project): void | Promise<void>;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const bridge = desktop?.projectDirectories;
-  const [name, setName] = useState('');
-  const [kind, setKind] = useState<ProjectHost['kind']>(bridge && startingHost?.kind !== 'ssh' ? 'local' : 'ssh');
+  const canUseLocal = Boolean(bridge && (!template || bridge.supportsTemplates));
+  const [name, setName] = useState(() => template ? uiText(template.title) : '');
+  const [kind, setKind] = useState<ProjectHost['kind']>(canUseLocal && startingHost?.kind !== 'ssh' ? 'local' : 'ssh');
   const [destination, setDestination] = useState(startingHost?.kind === 'ssh' ? startingHost.destination : '');
   const [hostId, setHostId] = useState(startingHost?.kind === 'ssh' ? projectHostId(startingHost) : '');
   const [choice, setChoice] = useState<ProjectDirectoryChoice>();
@@ -44,8 +48,8 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, hostVerif
   const selectedHost = sshHosts.find(item => item.id === hostId)?.host;
   const host: ProjectHost = kind === 'local' ? { kind } : selectedHost ?? { kind, destination: destination.trim() };
   const directory = kind === 'local' ? choice?.directory ?? '' : remoteDirectory;
-  const projectName = kind === 'ssh' ? name : name.trim();
-  const nameError = kind === 'ssh' && name && (name !== name.trim() || !validProjectNamePart(name))
+  const projectName = kind === 'ssh' || template ? name : name.trim();
+  const nameError = (kind === 'ssh' || template) && name && (name !== name.trim() || !validProjectNamePart(name))
     ? '请输入有效的文件夹名称。请检查特殊字符、系统保留名称，以及名称首尾的空白或圆点。' : '';
   const parentDirectory = remoteDirectory.trim();
   const remoteRoot = parentDirectory.startsWith('/') && projectName && !nameError
@@ -91,7 +95,7 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, hostVerif
   }
 
   async function submit() {
-    if ((host.kind === 'local' && !bridge) || busy || (!attempt && !ready)) return;
+    if ((host.kind === 'local' && !canUseLocal) || busy || (!attempt && !ready)) return;
     setActivity('create');
     setError('');
     let pending = attempt;
@@ -101,10 +105,11 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, hostVerif
         const location = { host, directory: directory.trim(), svnUrl: useSvn ? svnUrl.trim() : null };
         const initializeGit = provider === 'git';
         if (kind === 'local') {
-          const prepared = await bridge!.prepare({ ...location, initializeGit, choiceId: choice?.id });
+          const prepared = await bridge!.prepare({ ...location, initializeGit, choiceId: choice?.id,
+            ...(template && { templateId: template.id, projectName }) });
           pending = { request: { id, name: projectName, initializeGit, location: prepared.location }, preparationId: prepared.id };
         } else {
-          pending = { request: { id, name: projectName, initializeGit, location }, bound: true };
+          pending = { request: { id, name: projectName, initializeGit, location, templateId: template?.id }, bound: true };
         }
         setAttempt(pending);
       }
@@ -138,10 +143,14 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, hostVerif
   return <dialog className="agent-settings-dialog project-create-dialog" ref={dialog} aria-labelledby={id + '-title'}
     onCancel={event => { event.preventDefault(); void dismiss(); }}>
     <header className="agent-settings-title">
-      <h2 id={id + '-title'}>{uiText("新建工程")}</h2>
+      <h2 id={id + '-title'}>{uiText(template ? '创建模板工程' : '新建工程')}</h2>
       <button type="button" className="plain-icon" aria-label={uiText("关闭")} disabled={busy} onClick={() => void dismiss()}><Icon name="close" /></button>
     </header>
     <form className="project-create-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
+      {template && <div className="project-template-summary">
+        <img src={template.cover} alt="" />
+        <div><strong>{uiText(template.title)}</strong><p>{uiText(template.description)}</p></div>
+      </div>}
       <fieldset disabled={busy || Boolean(attempt)}>
         <div className="field">
           <label htmlFor={id + '-name'}>{uiText("项目名称")}</label>
@@ -153,16 +162,17 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, hostVerif
         <div className="field">
           <span id={id + '-host'}>{uiText("工程位置")}</span>
           <div className="project-host-options" role="group" aria-labelledby={id + '-host'}>
-            <button type="button" disabled={!bridge} title={bridge ? undefined : uiText("本机目录需使用桌面客户端")} aria-pressed={kind === 'local'} onClick={() => { setKind('local'); setError(''); }}><Icon name="monitor" />{uiText("本机")}</button>
+            <button type="button" disabled={!canUseLocal} title={canUseLocal ? undefined : uiText(template ? '本机模板需要新版桌面客户端' : '本机目录需使用桌面客户端')} aria-pressed={kind === 'local'} onClick={() => { setKind('local'); setError(''); }}><Icon name="monitor" />{uiText("本机")}</button>
             <button type="button" aria-pressed={kind === 'ssh'} onClick={() => { setKind('ssh'); setError(''); }}><Icon name="link" />{uiText("SSH 远程主机")}</button>
           </div>
         </div>
         {kind === 'local' ? <div className="field">
-          <label htmlFor={id + '-directory'}>{uiText("本机目录")}</label>
+          <label htmlFor={id + '-directory'}>{uiText(template ? '本机父目录' : '本机目录')}</label>
           <div className="project-directory-picker">
             <input id={id + '-directory'} readOnly value={directory} placeholder={uiText("选择一个本机目录")} />
             <button type="button" onClick={() => void chooseDirectory()}><Icon name="folder" />{uiText("选择目录")}</button>
           </div>
+          {template && <small className="project-root-preview">{uiText('将在所选目录下创建与项目同名的文件夹。')}</small>}
         </div> : <>
           {sshHosts.length > 0 && <label className="field">{uiText("SSH 主机")}<select value={selectedHost ? hostId : ''} onChange={event => {
               setHostId(event.target.value); setRemoteDirectory(''); setListing(undefined); setError('');
@@ -208,9 +218,9 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, hostVerif
           </div>}
         </>}
         <label className="field">{uiText("版本管理")}<select value={provider} onChange={event => setProvider(event.target.value)}>
-            <option value="auto">{uiText("保留目录现状")}</option>
+            <option value="auto">{uiText(template ? '不启用' : '保留目录现状')}</option>
             <option value="git">Git</option>
-            <option value="svn">SVN</option>
+            {!template && <option value="svn">SVN</option>}
           </select>
         </label>
         {useSvn && <>
@@ -226,7 +236,7 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, hostVerif
           {attempt?.project && !attempt.bound ? uiText("稍后连接") : uiText("取消")}
         </button>
         <button className="primary" disabled={busy || (!attempt && !ready)}>
-          {activity === 'create' ? uiText("正在创建…") : attempt ? uiText("重试") : uiText("创建工程")}
+          {activity === 'create' ? uiText("正在创建…") : attempt ? uiText("重试") : uiText(template ? '创建模板工程' : '创建工程')}
         </button>
       </footer>
     </form>
