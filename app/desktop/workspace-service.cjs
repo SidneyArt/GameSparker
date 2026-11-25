@@ -74,7 +74,10 @@ async function startLocalWorkspace(app, utilityProcess, signal) {
             if ((initiator && initiator !== url.origin && !(entry && initiator === localWorkspaceUrl.origin))
               || (!entry && request.headers.get('sec-fetch-site') === 'cross-site')) return new Response(null, { status: 403 });
             if (url.pathname.startsWith('/api/')) {
-              const response = await remote.request(url.pathname + url.search, request);
+              const response = await remote.request(url.pathname + url.search, request).catch(error => {
+                if (request.signal.aborted || error?.name === 'AbortError') return new Response(null, { status: 503 });
+                throw error;
+              });
               const policy = response.headers.get('content-security-policy');
               if (response.ok && response.headers.get('content-type')?.startsWith('text/html') &&
                   policy?.startsWith('sandbox allow-scripts;') && /\/(?:html-preview|html-game)$/.test(url.pathname)) {

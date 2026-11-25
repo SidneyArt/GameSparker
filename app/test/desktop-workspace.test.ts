@@ -8,6 +8,7 @@ import test from 'node:test';
 import type { Gallery, Project } from '../shared/contracts.ts';
 
 type RequestHandler = (request: Request) => Promise<Response>;
+type ProjectHosts = Map<string, { request(path: string, request: Request): Promise<Response> }>;
 const nodeProcess = {
   fork(entry: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) {
     const child = fork(entry, args, { cwd: options.cwd, env: options.env, execArgv: [], stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
@@ -18,12 +19,14 @@ const { localWorkspaceUrl, startLocalWorkspace } = createRequire(import.meta.url
   localWorkspaceUrl: URL;
   startLocalWorkspace(app: { isPackaged: false; getPath: () => string }, utilityProcess: typeof nodeProcess): Promise<{
     connect(session: { protocol: { handle(scheme: string, handler: RequestHandler): void } }): void;
+    projectHosts: ProjectHosts;
     stop(): Promise<void>;
     exited: Promise<number | null>;
   }>;
 };
 
-async function withWorkspace(profile: string, run: (request: (path: string, init?: RequestInit) => Promise<Response>) => Promise<void>) {
+async function withWorkspace(profile: string,
+  run: (request: (path: string, init?: RequestInit) => Promise<Response>, hosts: ProjectHosts) => Promise<void>) {
   const service = await startLocalWorkspace({ isPackaged: false, getPath: () => profile }, nodeProcess);
   try {
     let respond: RequestHandler | undefined;
@@ -33,12 +36,31 @@ async function withWorkspace(profile: string, run: (request: (path: string, init
     } } });
     assert.ok(respond);
     const request = respond;
-    await run((path, init) => request(new Request(new URL(path, localWorkspaceUrl), { signal: AbortSignal.timeout(10_000), ...init })));
+    await run((path, init) => request(new Request(new URL(path, localWorkspaceUrl), { signal: AbortSignal.timeout(10_000), ...init })), service.projectHosts);
   } finally {
     await service.stop();
     assert.equal(await service.exited, 0);
   }
 }
+
+
+test('closing an SSH request does not raise a protocol handler error', { timeout: 30_000 }, async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'gamesparker-workspace-cancel-'));
+  try {
+    await withWorkspace(profile, async (request, hosts) => {
+      const host = 'fixture.gamesparker-ssh.invalid';
+      const url = 'https://' + host + '/api/bootstrap';
+      hosts.set(host, { request: async () => { throw new DOMException('Workspace closed', 'AbortError'); } });
+      assert.equal((await request(url)).status, 503);
+
+      const failure = new Error('SSH transport failed');
+      hosts.set(host, { request: async () => { throw failure; } });
+      await assert.rejects(request(url), error => error === failure);
+    });
+  } finally {
+    await rm(profile, { recursive: true, force: true });
+  }
+});
 
 test('the desktop starts a private workspace and retains its projects and sample assets after restart', { timeout: 45_000 }, async () => {
   const profile = await mkdtemp(join(tmpdir(), 'gamesparker-workspace-test-'));
