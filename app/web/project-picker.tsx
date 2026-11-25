@@ -10,7 +10,7 @@ import type { HostCheck } from './host-management.tsx';
 import { findProjectHost, moveProject, orderProjects, projectHostId, projectHostName, visibleProjects } from './project-hosts.ts';
 import type { ProjectHostEntry, ProjectListPreferences } from './project-hosts.ts';
 import { ProjectIcon } from './project-icon.tsx';
-import { Icon } from './workspace-chrome.tsx';
+import { Icon, ToolPopover } from './workspace-chrome.tsx';
 import './project-picker.css';
 
 interface PickerProps {
@@ -41,11 +41,12 @@ export function projectHostForCreation(hosts: ProjectHostEntry[], preferences: P
   return hosts.find(host => host.id === preferences.hostIds[0])?.host ?? undefined;
 }
 
-function useProjectContextMenu({ configureProject, changeProjectIcon, deleteProject }:
-  Pick<PickerProps, 'configureProject' | 'changeProjectIcon' | 'deleteProject'>) {
+function useProjectContextMenu({ configureProject, changeProjectIcon, deleteProject, hideProject }:
+  Pick<PickerProps, 'configureProject' | 'changeProjectIcon' | 'deleteProject'> & { hideProject?(item: Project): void }) {
   const [request, setRequest] = useState<MenuPosition & { project: Project }>();
+  const canEdit = (project: Project) => project.role === 'owner' && !project.id.startsWith('remote/');
   function projectMenuTrigger(project: Project): ButtonHTMLAttributes<HTMLButtonElement> | undefined {
-    if ((!configureProject && !changeProjectIcon && !deleteProject) || project.role !== 'owner' || project.id.startsWith('remote/')) return;
+    if (!hideProject && !(canEdit(project) && (configureProject || changeProjectIcon || deleteProject))) return;
     function open(anchor: HTMLButtonElement, x?: number, y?: number) {
       const bounds = anchor.getBoundingClientRect();
       setRequest({ project, anchor, x: x ?? bounds.left, y: y ?? bounds.bottom });
@@ -64,17 +65,23 @@ function useProjectContextMenu({ configureProject, changeProjectIcon, deleteProj
     };
   }
   const items: AssetMenuItem[] = [];
-  if (request && changeProjectIcon) items.push({ label: uiText("更换图标"), icon: 'image', run: () => changeProjectIcon(request.project) });
-  if (request && configureProject) items.push({ label: uiText("工程设置"), icon: 'settings', run: () => configureProject(request.project) });
-  if (request && deleteProject) items.push({ label: uiText("删除工程"), icon: 'trash', separator: true, destructive: true, run: () => deleteProject(request.project) });
+  if (request && hideProject) items.push({ label: uiText('从侧栏隐藏'), icon: 'eyeOff', run: () => hideProject(request.project) });
+  if (request && canEdit(request.project)) {
+    if (changeProjectIcon) items.push({ label: uiText("更换图标"), icon: 'image', run: () => changeProjectIcon(request.project) });
+    if (configureProject) items.push({ label: uiText("工程设置"), icon: 'settings', run: () => configureProject(request.project) });
+    if (deleteProject) items.push({ label: uiText("删除工程"), icon: 'trash', separator: true, destructive: true, run: () => deleteProject(request.project) });
+  }
   const projectMenu = request && items.length > 0 && <ContextMenu name={request.project.name} className="project-context-menu"
     request={request} onClose={() => setRequest(current => current === request ? undefined : current)} items={items} />;
   return { projectMenu, projectMenuTrigger };
 }
 
 export function ProjectRail({ projects, currentId, hosts, preferences, onPreferences, choose, ...actions }: PickerProps) {
-  const { projectMenu, projectMenuTrigger } = useProjectContextMenu(actions);
   const [hover, setHover] = useState<{ project: Project; left: number; top: number }>();
+  const { projectMenu, projectMenuTrigger } = useProjectContextMenu({ ...actions, hideProject(item) {
+    setHover(undefined);
+    onPreferences({ ...preferences, hiddenProjectIds: [...(preferences.hiddenProjectIds ?? []), item.id] });
+  } });
   function showTip(project: Project, tile: HTMLElement) {
     const box = tile.getBoundingClientRect();
     setHover({ project, left: box.right + 7, top: Math.min(box.top, window.innerHeight - 64) });
@@ -83,8 +90,8 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
   const dragging = useRef<string>(undefined);
   const [dragId, setDragId] = useState<string>();
   const [drop, setDrop] = useState<{ id: string; after: boolean }>();
-  const matches = new Set(visibleProjects(projects, preferences, hosts).map(item => item.id));
-  const visible = orderProjects(projects, preferences.order).filter(item => item.id === currentId || matches.has(item.id));
+  const hidden = new Set(preferences.hiddenProjectIds);
+  const visible = orderProjects(projects, preferences.order).filter(item => !hidden.has(item.id));
   function reorder(id: string, target: string, after: boolean) {
     onPreferences({ ...preferences, order: moveProject(projects, preferences.order, id, target, after) });
   }
@@ -98,7 +105,6 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
     }}>
       {visible.map((item, index) => {
         const current = item.id === currentId;
-        const outside = !matches.has(item.id);
         const host = findProjectHost(hosts, projectHostId(item.location?.host));
         const local = (item.location?.host.kind ?? host?.host?.kind) === 'local';
         const hostLabel = uiText(local ? '本机' : '远程主机');
@@ -106,7 +112,7 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
         return <button key={item.id} type="button" className="project-tile" {...menu} aria-label={item.name} aria-description={hostLabel}
           onPointerEnter={e => { if (e.pointerType === 'mouse' && !dragging.current) showTip(item, e.currentTarget); }}
           onPointerLeave={() => setHover(undefined)} onFocus={e => { if (e.currentTarget.matches(':focus-visible')) showTip(item, e.currentTarget); }}
-          onBlur={() => setHover(undefined)} data-outside-filter={outside || undefined}
+          onBlur={() => setHover(undefined)}
           aria-current={current ? 'page' : undefined} onClick={() => choose(item.id)} draggable={visible.length > 1}
           aria-keyshortcuts={visible.length > 1 ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           data-dragging={dragId === item.id || undefined} data-drop={drop?.id === item.id ? drop.after ? 'after' : 'before' : undefined}
@@ -158,6 +164,7 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
   const query = search.trim().normalize('NFC').toLowerCase();
   const known = new Map(hosts.map(item => [item.id, item]));
   const selected = Boolean(preferences.hostIds.length);
+  const hiddenProjectIds = preferences.hiddenProjectIds ?? [];
   const nameOf = (host?: ProjectHostEntry) => host
     ? (host.host?.kind === 'local' ? localHostname : host.hostname || hostChecks?.[host.id]?.hostname) || projectHostName(host)
     : uiText('服务主机');
@@ -170,6 +177,8 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
 
   function openRow(item: Project) {
     const current = item.id === currentId;
+    const hidden = hiddenProjectIds.includes(item.id);
+    const visibilityLabel = uiText(hidden ? '在侧栏显示 {0}' : '从侧栏隐藏 {0}', item.name);
     return <li key={item.id}>
       <button className="project-picker-row" type="button" {...projectMenuTrigger(item)} aria-current={current ? 'page' : undefined}
         onClick={() => choose(item.id)} title={item.location?.directory || item.name}>
@@ -179,16 +188,24 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
         </span>
         {current && <Icon name="check" className="project-picker-current" />}
       </button>
+      <button type="button" className="plain-icon project-picker-visibility" data-hidden={hidden}
+        title={visibilityLabel} aria-label={visibilityLabel}
+        onClick={() => onPreferences({ ...preferences, hiddenProjectIds: toggleId(hiddenProjectIds, item.id) })}>
+        <Icon name={hidden ? 'eyeOff' : 'eye'} />
+      </button>
     </li>;
   }
 
   return <div className="project-picker-content">
+    <div className="project-picker-toolbar">
       <label className="project-picker-search">
         <Icon name="search" />
         <input type="search" aria-label={uiText("搜索项目")} placeholder={uiText("搜索项目")} value={search}
           onChange={event => setSearch(event.target.value)} />
       </label>
-    <div className="project-picker-choices" role="group" aria-label={uiText("按主机筛选")}>
+      <ToolPopover label={selected ? uiText('主机（{0}）', preferences.hostIds.length) : uiText('主机')}
+        title={uiText('按主机筛选')} icon="hosts" selected={selected} menuWidth={260}>
+      {() => <div className="project-picker-choices" role="group" aria-label={uiText("按主机筛选")}>
           <button className="project-picker-all" type="button" aria-pressed={!preferences.hostIds.length}
             onClick={() => onPreferences({ ...preferences, hostIds: [] })}>{uiText("所有主机")}{!preferences.hostIds.length && <Icon name="check" />}
           </button>
@@ -204,6 +221,8 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
               <small>{check?.workspaceError && !item.projectCount ? '—' : item.projectCount}</small>
             </label>;
           })}
+      </div>}
+      </ToolPopover>
     </div>
     <div className="project-picker-display">
       <small role="status">{matches.length}{" " + uiText("个项目")}</small>
@@ -259,7 +278,7 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
         panel.current?.style.setProperty('--project-picker-top', Math.max(8, anchor.top) + 'px');
         panel.current?.style.setProperty('--project-picker-left', anchor.right + 9 + 'px');
       }}>
-      <Icon name="grid" />
+      <Icon name="projectFilter" />
     </button>
     <div className="project-picker-popover" id={id} ref={panel} popover="auto" role="dialog" aria-label={uiText("筛选与切换项目")}
       onToggle={event => {
@@ -274,7 +293,8 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
       {open && <ProjectPicker {...props} preferences={preferences} onPreferences={next => {
         if (!scoped) return props.onPreferences(next);
         setScoped(next.hostIds);
-        if (next.showHostIcons !== props.preferences.showHostIcons) props.onPreferences({ ...props.preferences, showHostIcons: next.showHostIcons });
+        const { hostIds: _scoped, ...nextPreferences } = next;
+        props.onPreferences({ ...nextPreferences, hostIds: props.preferences.hostIds });
       }} choose={id => { close(); props.choose(id); }}
         configureProject={props.configureProject ? item => { close(); props.configureProject?.(item); } : undefined}
         changeProjectIcon={props.changeProjectIcon ? item => { close(); props.changeProjectIcon?.(item); } : undefined}

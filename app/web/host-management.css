@@ -132,7 +132,8 @@
 .settings-screen .settings-sidebar nav button[aria-current] { background: var(--action-selected); }
 .settings-host-picker { display: flex; align-items: center; gap: 6px; padding: 2px 7px; margin-bottom: 3px; }
 .settings-host-picker .icon { color: var(--muted); }
-.settings-host-picker select { flex: 1; width: 0; }
+.settings-host-picker select { flex: 1; width: 0; height: var(--control-height); }
+.settings-host-picker .host-logo { width: var(--control-height); height: var(--control-height); }
 .settings-scroll { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-inline: clamp(12px, 2.5vw, 24px); }
 .settings-content { container: settings-content / inline-size; max-width: 688px; margin-inline: auto; padding-block: 22px 28px; }
 :root[data-theme='dark'] .settings-content { --settings-section-gap: 21px; }

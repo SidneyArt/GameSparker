@@ -41,9 +41,15 @@ const icon = path.join(__dirname, 'gamesparker.ico');
 // Match the workspace header's 40 px content area plus the 1 px top edge.
 const captionHeight = 41;
 // Keep these background colors in sync with the web theme's --topbar-fill.
-const caption = (light, zoom = 1) => ({
-  color: light ? '#f9f9f9' : '#242529', symbolColor: light ? '#242529' : '#d5d8dd', height: Math.round(captionHeight * zoom),
-});
+function caption(light, zoom = 1, shades = 0) {
+  // Composite each dialog's #0a0b10b9 backdrop over the title bar fill.
+  const base = light ? [249, 249, 249] : [36, 37, 41];
+  const shade = [10, 11, 16];
+  const transmission = (70 / 255) ** shades;
+  const color = '#' + base.map((value, i) =>
+    Math.round(shade[i] + (value - shade[i]) * transmission).toString(16).padStart(2, '0')).join('');
+  return { color, symbolColor: light && !shades ? '#242529' : '#d5d8dd', height: Math.round(captionHeight * zoom) };
+}
 const workspaceBackground = light => light ? '#ffffff' : '#202123';
 
 async function installUpdate(window, installer) {
@@ -154,6 +160,7 @@ async function openWorkspace(workspace, startingService) {
     webPreferences: { session: browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: path.join(__dirname, 'preload.cjs') } });
   const workspaceContents = window.webContents;
+  let captionShades = 0;
   if (startingService) {
     const previous = await theme.restoreLegacy(workspaceContents);
     if (window.isDestroyed()) return;
@@ -472,7 +479,7 @@ async function openWorkspace(workspace, startingService) {
     if (window.isDestroyed()) return;
     const light = !nativeTheme.shouldUseDarkColors;
     window.setBackgroundColor(workspaceBackground(light));
-    window.setTitleBarOverlay(caption(light, workspaceContents.getZoomFactor()));
+    window.setTitleBarOverlay(caption(light, workspaceContents.getZoomFactor(), captionShades));
   }
   function zoomWorkspace(event, input) {
     if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return false;
@@ -488,6 +495,17 @@ async function openWorkspace(workspace, startingService) {
     return true;
   }
   workspaceContents.on('did-finish-load', updateWindowTheme);
+  workspaceContents.on('did-start-navigation', details => {
+    if (details.isMainFrame && !details.isSameDocument && captionShades) {
+      captionShades = 0;
+      updateWindowTheme();
+    }
+  });
+  ipcMain.on('desktop:caption-shade', (event, shades) => {
+    if (!fromWorkspace(event) || !Number.isSafeInteger(shades) || shades < 0 || shades === captionShades) return;
+    captionShades = shades;
+    updateWindowTheme();
+  });
   nativeTheme.on('updated', updateWindowTheme);
   window.once('closed', () => nativeTheme.off('updated', updateWindowTheme));
   ipcMain.on('desktop:set-theme', (event, preference) => {

@@ -37,6 +37,7 @@ export function findProjectHost(hosts: readonly ProjectHostEntry[], id: string) 
 
 export interface ProjectListPreferences {
   showHostIcons?: boolean;
+  hiddenProjectIds?: string[];
   hostIds: string[];
   order: string[];
 }
@@ -162,9 +163,11 @@ export function loadProjectListPreferences(storage?: Pick<Storage, 'getItem'>): 
   try {
     const saved = JSON.parse((storage ?? localStorage).getItem(projectListKey) ?? 'null') as Partial<ProjectListPreferences> | null;
     if (!saved) return defaults;
+    const hiddenProjectIds = filterIds(saved.hiddenProjectIds);
     return {
       hostIds: [...new Set(filterIds(saved.hostIds).map(id => id === 'unassigned' ? serviceHostId : id))],
       order: filterIds(saved.order),
+      ...(hiddenProjectIds.length ? { hiddenProjectIds } : {}),
       ...(saved.showHostIcons === false ? { showHostIcons: false } : {}),
     };
   } catch { return defaults; }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import type { DesktopUpdate, DesktopUpdateState } from './desktop.ts';
 import { uiText, useLanguage } from './language.ts';
 import { Icon } from './workspace-chrome.tsx';
@@ -77,14 +78,12 @@ export function UpdateButton({ bridge }: { bridge: DesktopUpdate }) {
   const message = failed && state?.error ? uiText(state.error) : label;
   return <>
     {label && <div className="rail-update" data-phase={phase}>
-      {downloading || installing
+      {downloading || installing || (pending && available)
         ? <div className="rail-update-indicator" title={label}
           role={downloading ? 'progressbar' : undefined} aria-label={downloading ? uiText('正在下载更新…') : undefined}
-          aria-valuenow={percent} aria-hidden={installing || undefined}>
-          {percent === undefined ? <Icon name={installing ? 'refresh' : 'download'} /> : <>
-            <progress aria-hidden="true" max={100} value={percent} />
-            <span>{percent}%</span>
-          </>}
+          aria-valuenow={percent} aria-hidden={installing || undefined}
+          style={{ '--update-progress': (percent ?? 0) + '%' } as CSSProperties}>
+          <span className="rail-update-ring" aria-hidden="true" />
         </div>
         : <button className="rail-update-indicator" type="button" aria-label={label}
           title={failed ? message + ' · ' + label : label} disabled={pending} onClick={() => void update()}>
@@ -132,7 +131,8 @@ export function UpdateSettings({ bridge }: { bridge: DesktopUpdate }) {
       <button type="button" disabled={locked || phase === 'disabled'} className={install ? 'primary' : undefined}
         onClick={() => void run(install ? bridge.install : check, '无法启动更新，请重试。')}>
         <Icon name={install ? 'download' : 'refresh'} />
-        {install ? updateInstallLabel(state?.version) : uiText('检查更新')}
+        {phase === 'downloading' || phase === 'installing' ? updateStatusText(state)
+          : install ? updateInstallLabel(state?.version) : uiText('检查更新')}
       </button>
       {bridge.openReleases && phase !== 'disabled' && <button type="button" disabled={pending}
         onClick={() => void run(async () => { await bridge.openReleases?.(); }, '无法打开 GitHub 发布页。')}>

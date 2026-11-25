@@ -32,6 +32,25 @@ let fileDragPointer = null;
 let activeFileDrag;
 const preparedFileDrags = new Map();
 if (workspacePage) {
+  // Only dialogs in this top-level workspace shade the native window caption.
+  let shades = 0;
+  function syncCaptionShade() {
+    const next = document.querySelectorAll('dialog:modal').length;
+    if (next !== shades) {
+      shades = next;
+      ipcRenderer.send('desktop:caption-shade', shades);
+    }
+  }
+  window.addEventListener('DOMContentLoaded', () => {
+    const containsDialog = node => node.nodeType === Node.ELEMENT_NODE
+      && (node.localName === 'dialog' || node.querySelector('dialog'));
+    const captionObserver = new MutationObserver(records => {
+      if (records.some(record => record.type === 'attributes' ? record.target.localName === 'dialog'
+        : [...record.addedNodes, ...record.removedNodes].some(containsDialog))) syncCaptionShade();
+    });
+    captionObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
+    syncCaptionShade();
+  }, { once: true });
   let captionPointer;
   window.addEventListener('pointerdown', event => {
     if (!event.isTrusted || event.button !== 0 || !event.target.closest?.('.remote-window-grip i')) return;
