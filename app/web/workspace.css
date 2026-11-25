@@ -1413,6 +1413,7 @@
 .checker { background: repeating-conic-gradient(#2e3034 0% 25%, #26292d 0% 50%) 0 0 / 18px 18px; }
 .thumbnail.checker { background: var(--asset-item-fill, var(--surface)); }
 .preview-canvas { --image-boundary: #d9e3f24d; min-height: 0; flex: 1; position: relative; overflow: hidden; display: grid; place-items: center; container-type: size; touch-action: none; }
+.preview-load-error { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 :is(.preview-canvas, .image-preview-background).dark { background: #1e2023; }
 :is(.preview-canvas, .image-preview-background).light { background: #d1d5da; --image-boundary: #24252940; }
 :is(.preview-canvas, .image-preview-background).black { background: #000000; }

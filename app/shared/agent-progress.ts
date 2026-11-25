@@ -1,11 +1,11 @@
 import type { AgentProgress, AgentRun } from './contracts.ts';
 
-type RunOutput = Pick<AgentRun, 'answer' | 'tools' | 'work'>;
+type RunOutput = Pick<AgentRun, 'answer' | 'tools' | 'work' | 'streamingText'>;
 
 export function agentProgressCursor(output: RunOutput) {
   const tail = output.work?.at(-1);
   return { answer: output.answer.length, tools: output.tools.length, work: output.work?.length ?? 0,
-    tail: tail?.kind === 'commentary' ? tail.text.length : 0 };
+    tail: tail?.kind === 'commentary' ? tail.text.length : 0, streamingText: output.streamingText ?? '' };
 }
 
 export function agentProgressSince(output: RunOutput, cursor: ReturnType<typeof agentProgressCursor>, includeWork: boolean): AgentProgress | undefined {
@@ -19,7 +19,12 @@ export function agentProgressSince(output: RunOutput, cursor: ReturnType<typeof 
     const entries = output.work.slice(cursor.work);
     if (tail || entries.length) progress.work = { offset: cursor.work, entries, ...(tail && { tail: { offset: cursor.tail, delta: tail } }) };
   }
-  if (delta || tools.length || progress.work) return progress;
+  const streamingText = output.streamingText ?? '';
+  if (includeWork && cursor.streamingText !== streamingText) {
+    const offset = streamingText.startsWith(cursor.streamingText) ? cursor.streamingText.length : 0;
+    progress.streamingText = { offset, delta: streamingText.slice(offset) };
+  }
+  if (delta || tools.length || progress.work || progress.streamingText) return progress;
 }
 
 export function applyAgentProgress(output: RunOutput, progress: AgentProgress): RunOutput {
@@ -33,9 +38,12 @@ export function applyAgentProgress(output: RunOutput, progress: AgentProgress): 
     }
     work.push(...patch.entries);
   }
+  const streamed = progress.streamingText;
+  const streamingText = streamed ? (output.streamingText ?? '').slice(0, streamed.offset) + streamed.delta : output.streamingText;
   return {
     answer: progress.delta ? output.answer.slice(0, progress.answerOffset) + progress.delta : output.answer,
     tools: progress.tools.length ? [...output.tools.slice(0, progress.toolOffset), ...progress.tools] : output.tools,
     work,
+    ...(streamingText !== undefined && { streamingText }),
   };
 }

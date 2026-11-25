@@ -5,14 +5,17 @@ export function bufferTurnText(sink: TurnSink) {
   let pending = '';
   return {
     append(delta: string) {
-      pending += delta.slice(0, 60_000 - pending.length);
+      const text = delta.slice(0, 60_000 - pending.length);
+      if (!text) return;
+      pending += text;
+      sink.streamText?.(text);
     },
     flush(phase: 'commentary' | 'answer') {
       if (!pending) return;
       const text = pending;
       pending = '';
-      if (phase === 'commentary' && sink.commentary) sink.commentary(text);
-      else sink.text(text);
+      if (phase === 'commentary' && sink.commentary) sink.commentary(text, true);
+      else sink.text(text, true);
     },
   };
 }

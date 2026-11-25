@@ -453,9 +453,9 @@ export class CodexRuntime {
       };
       let imageFailure = false, legacyStreamed = false;
       let separateAnswer = false;
-      const answerText = (text: string) => {
+      const answerText = (text: string, settlesStream?: boolean) => {
         if (separateAnswer) { sink.text('\n\n'); separateAnswer = false; }
-        sink.text(text);
+        sink.text(text, settlesStream);
       };
       const pendingText = bufferTurnText({ ...sink, text: answerText });
       let message: { id: string; phase?: MessagePhase | null; hasText: boolean } | undefined;

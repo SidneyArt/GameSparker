@@ -34,3 +34,29 @@ test('legacy streams omit work deltas and answer-only updates reuse the displaye
   assert.equal(updated.tools, start.tools);
   assert.equal(updated.answer, next.answer);
 });
+
+test('unclassified text streams and settles into work or the answer without duplication', () => {
+  const start = { answer: '', tools: [], work: [] as AgentWorkEntry[] };
+  const first = { ...start, streamingText: '先检' };
+  const partial = agentProgressSince(first, agentProgressCursor(start), true);
+  assert.deepEqual(partial?.streamingText, { offset: 0, delta: '先检' });
+  assert.deepEqual(applyAgentProgress(start, partial!), first);
+  assert.equal(agentProgressSince(first, agentProgressCursor(start), false), undefined);
+
+  const second = { ...first, streamingText: '先检查。' };
+  const appended = agentProgressSince(second, agentProgressCursor(first), true);
+  assert.deepEqual(appended?.streamingText, { offset: first.streamingText.length, delta: '查。' });
+  assert.deepEqual(applyAgentProgress(first, appended!), second);
+
+  const tool: ToolEvent = { name: 'find_assets', phase: 'finished' };
+  const inspected = { ...start, tools: [tool], work: [{ kind: 'commentary', text: '先检查。', afterTools: 0 }] as AgentWorkEntry[],
+    streamingText: '找到' };
+  const work = agentProgressSince(inspected, agentProgressCursor(second), true);
+  assert.deepEqual(work?.streamingText, { offset: 0, delta: '找到' });
+  assert.deepEqual(applyAgentProgress(second, work!), inspected);
+
+  const finished = { ...inspected, answer: '找到素材。', streamingText: '' };
+  const final = agentProgressSince(finished, agentProgressCursor(inspected), true);
+  assert.deepEqual(final?.streamingText, { offset: 0, delta: '' });
+  assert.deepEqual(applyAgentProgress(inspected, final!), finished);
+});

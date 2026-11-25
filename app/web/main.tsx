@@ -4,6 +4,7 @@ import { projectRunsOnDesktop } from '../shared/contracts.ts';
 import type { AgentFollowupMode, AgentNotificationTarget, Project, ProjectHost, ProjectLocation, Setup, TrialStatus } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
 import { Brand } from './brand.tsx';
+import { RenderErrorBoundary } from './render-error-boundary.tsx';
 import { HomeScreen } from './home.tsx';
 import { FirstRun } from './setup.tsx';
 import { ProjectCreateDialog } from './project-create.tsx';
@@ -66,6 +67,9 @@ function App() {
   const [remote, setRemote] = useState<SshProject>();
   const [browsingHost, setBrowsingHost] = useState<string>();
   const [embeddedVisible, setEmbeddedVisible] = useState(true);
+  const [capabilitiesRevision, setCapabilitiesRevision] = useState(0);
+  const refreshCapabilities = useCallback(() => setCapabilitiesRevision(value => value + 1), []);
+  const parentCapabilitiesRevision = useRef(0);
   const remoteFrame = useRef<HTMLIFrameElement>(null);
   const dragRanges = useRemoteWindowDrag(embeddedProject, remoteFrame, remote?.url);
   useRemoteTerminalHost(remoteFrame, remote);
@@ -76,11 +80,16 @@ function App() {
       if (event.source !== parent || event.origin !== 'https://workspace.gamesparker.invalid') return;
       if (['light', 'dark', 'system'].includes(event.data?.theme)) setThemePreference(event.data.theme);
       if (typeof event.data?.visible === 'boolean') setEmbeddedVisible(event.data.visible);
+      const revision = event.data?.capabilitiesRevision;
+      if (Number.isSafeInteger(revision) && revision > parentCapabilitiesRevision.current) {
+        parentCapabilitiesRevision.current = revision;
+        refreshCapabilities();
+      }
     };
     window.addEventListener('message', update);
     document.documentElement.dataset.projectContent = '';
     return () => window.removeEventListener('message', update);
-  }, []);
+  }, [refreshCapabilities]);
   useEffect(() => {
     if (!remote || !desktop?.fileClipboard) return;
     const origin = new URL(remote.url).origin;
@@ -98,9 +107,10 @@ function App() {
     window.addEventListener('message',handle);
     return ()=>window.removeEventListener('message',handle);
   },[remote]);
-  function syncTheme() {
+  function syncRemoteWorkspace() {
     const frame = remoteFrame.current;
-    if (remote && frame) frame.contentWindow?.postMessage({ theme: themePreference, visible: !frame.hidden }, new URL(remote.url).origin);
+    if (remote && frame) frame.contentWindow?.postMessage(
+      { theme: themePreference, visible: !frame.hidden, capabilitiesRevision }, new URL(remote.url).origin);
   }
   const [systemTheme, setSystemTheme] = useState<Theme>(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   const [followupMode, setFollowupMode] = useState<AgentFollowupMode>(() =>
@@ -123,7 +133,7 @@ function App() {
   const [projectToDelete, setProjectToDelete] = useState<Project>();
   const configuringProject = projectSettings?.project;
   const [hostManagerPage, setHostManagerPage] = useState<SettingsTarget & { revision: number }>();
-  useLayoutEffect(syncTheme, [remote, themePreference, homeVisible, Boolean(hostManagerPage)]);
+  useLayoutEffect(syncRemoteWorkspace, [remote, themePreference, homeVisible, Boolean(hostManagerPage), capabilitiesRevision]);
   const [hostLooks, setHostLooks] = useState<Record<string, HostAppearance>>(() => {
     try { return JSON.parse(localStorage.getItem('gamesparker-host-appearance') || '{}') ?? {}; } catch { return {}; }
   });
@@ -133,8 +143,6 @@ function App() {
   }, [hostLooks]);
   const [hostRegistrations, setHostRegistrations] = useState(() => loadProjectHosts());
   const [projectPreferences, setProjectPreferences] = useState(() => loadProjectListPreferences());
-  const [capabilitiesRevision, setCapabilitiesRevision] = useState(0);
-  const refreshCapabilities = useCallback(() => setCapabilitiesRevision(value => value + 1), []);
   const admission = useRef(0);
   const catalog = bootstrap?.projects;
   const sampleId = bootstrap && !bootstrap.trial
@@ -455,7 +463,7 @@ function App() {
       {remote && !hostManager && !homeVisible && <div aria-hidden="true" className="remote-window-grip">
         {dragRanges.map(range => <i key={range.left} style={range} />)}
       </div>}
-      {remote && <iframe key={remote.url} ref={remoteFrame} className="remote-project-content" title={remote.name} src={remote.url} onLoad={syncTheme}
+      {remote && <iframe key={remote.url} ref={remoteFrame} className="remote-project-content" title={remote.name} src={remote.url} onLoad={syncRemoteWorkspace}
         hidden={Boolean(hostManager || homeVisible)} sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-modals" />}
       {(homeVisible || !remote) && <HomeScreen create={bootstrap.canCreate ? () => create() : undefined}
         createTemplate={bootstrap.canCreate ? createTemplate : undefined} />}
@@ -509,4 +517,16 @@ function playStartup(screen: HTMLElement | null) {
   if (animations.length) return Promise.allSettled(animations.map(animation => animation.finished));
 }
 
-createRoot(root).render(<App />);
+function WorkspaceRecovery() {
+  useLayoutEffect(() => {
+    startup?.remove();
+    root.inert = false;
+  }, []);
+  return <main className="splash" role="alert">
+    <Brand name />
+    <strong>{uiText("工作区遇到了错误")}</strong>
+    <button type="button" onClick={() => location.reload()}>{uiText("重新加载工作区")}</button>
+  </main>;
+}
+
+createRoot(root).render(<RenderErrorBoundary fallback={() => <WorkspaceRecovery />}><App /></RenderErrorBoundary>);
