@@ -39,3 +39,6 @@
 }
 .project-delete-dialog .project-delete-submit { background: #a43730; color: #fff; }
 .project-delete-dialog .project-delete-submit:hover:not(:disabled) { background: #9a2722; }
+.project-template-summary { display: flex; min-width: 0; align-items: center; gap: 12px; margin-bottom: 4px; }
+.project-template-summary img { width: 110px; height: 64px; flex: none; object-fit: cover; border-radius: 6px; }
+.project-template-summary p { margin: 4px 0 0; color: var(--muted); }

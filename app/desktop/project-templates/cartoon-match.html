@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>卡通消消乐</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#32224b;color:#fff1d5;font:16px system-ui}main{max-width:620px;margin:auto;padding:26px 16px}h1{margin:0}.head{display:flex;align-items:center;justify-content:space-between;gap:12px}p{color:#f0d6ee}.board{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;padding:11px;background:#543970;border:4px solid #aa76b3;border-radius:18px}button{font:inherit;cursor:pointer;background:#6f4e91;border:2px solid #8c65a6;color:inherit;border-radius:9px;padding:6px 12px}.gem{aspect-ratio:1;min-width:0;padding:0;font-size:clamp(16px,6vw,34px);box-shadow:inset 0 -4px #452d5b}.gem[aria-pressed="true"]{border-color:#ffe793;background:#92629e}
+</style>
+<main><div class="head"><h1>卡通消消乐</h1><button id="reset">重新开始</button></div><p>点击两个相邻的棋子交换，横向或纵向连成三个即可消除。</p><div class="board" aria-label="棋盘"></div><p id="score" role="status"></p></main>
+<script>
+const size = 6;
+const gems = ['🍓','🍋','🍇','🍊','🍒'];
+const names = ['草莓','柠檬','葡萄','橙子','樱桃'];
+const board = document.querySelector('.board');
+const scoreText = document.querySelector('#score');
+const tiles = Array.from({ length: size * size }, () => Math.floor(Math.random() * gems.length));
+let pick = -1, score = 0;
+function matches() {
+  const found = new Set();
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = y * size + x;
+    for (const step of [1, size]) {
+      if ((step === 1 ? x : y) + 2 >= size) continue;
+      if (tiles[i] === tiles[i + step] && tiles[i] === tiles[i + 2 * step])
+        for (let k = 0; k < 3; k++) found.add(i + k * step);
+    }
+  }
+  return found;
+}
+function settle(points) {
+  for (let rows = matches(); rows.size; rows = matches()) {
+    if (points) score += rows.size * 10;
+    for (let x = 0; x < size; x++) {
+      const column = tiles.filter((_, i) => i % size === x && !rows.has(i));
+      while (column.length < size) column.unshift(Math.floor(Math.random() * gems.length));
+      column.forEach((value, y) => tiles[y * size + x] = value);
+    }
+  }
+}
+const swap = (a, b) => [tiles[a], tiles[b]] = [tiles[b], tiles[a]];
+function canMove() {
+  return tiles.some((_, i) => [i % size < size - 1 ? i + 1 : -1, i + size].some(j => {
+    if (j < 0 || j >= tiles.length) return false;
+    swap(i, j);
+    const possible = matches().size > 0;
+    swap(i, j);
+    return possible;
+  }));
+}
+function shuffle() {
+  do {
+    tiles.forEach((_, i) => tiles[i] = Math.floor(Math.random() * gems.length));
+    settle(false);
+  } while (!canMove());
+}
+function render() {
+  board.querySelectorAll('button').forEach((button, i) => {
+    button.textContent = gems[tiles[i]];
+    button.setAttribute('aria-label', (i + 1) + ' · ' + names[tiles[i]]);
+    button.setAttribute('aria-pressed', i === pick);
+  });
+  scoreText.textContent = '得分 ' + score;
+}
+tiles.forEach((_, i) => {
+  const button = document.createElement('button');
+  button.className = 'gem';
+  button.onclick = () => {
+    if (pick === i) pick = -1;
+    else if (pick >= 0 && Math.abs(pick % size - i % size) + Math.abs(Math.floor(pick / size) - Math.floor(i / size)) === 1) {
+      swap(pick, i);
+      if (!matches().size) swap(i, pick);
+      else {
+        settle(true);
+        if (!canMove()) shuffle();
+      }
+      pick = -1;
+    } else pick = i;
+    render();
+  };
+  board.append(button);
+});
+document.querySelector('#reset').onclick = () => { pick = -1; score = 0; shuffle(); render(); };
+shuffle();
+render();
+</script></html>

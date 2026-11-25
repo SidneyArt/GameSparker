@@ -267,6 +267,7 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
     finish: (id, baseline) => versionFolder('finish', id, baseline),
   },
   projectDirectories: {
+    supportsTemplates: true,
     supportsWhiteboards: true,
     supportsModelOverwrite: true,
     supportsModelOutputs: true,

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { templateSeed } from '../desktop/project-templates.cjs';
 import type pg from 'pg';
 import type { Asset, BlenderFileFormat, BlenderOverwriteTarget, BlenderSavedFiles, Comment, Gallery, Project, ProjectLocation, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
 import { exampleAssetFilename, projectRunsOnDesktop, projectUsesVersions } from '../shared/contracts.ts';
@@ -83,7 +84,7 @@ async function tutorialAssets(includeMedia: boolean) {
   }));
 }
 
-interface ProjectCreation { id?: string; location?: ProjectLocation; initializeGit?: boolean }
+interface ProjectCreation { id?: string; location?: ProjectLocation; initializeGit?: boolean; templateId?: string }
 
 export async function createProjectRecord(db: Executor, files: FileObjects, login: string, name: string, quota: number,
   tutorial: boolean, creation: ProjectCreation = {}) {
@@ -135,8 +136,10 @@ export async function createProject(pool: pg.Pool, files: FileObjects, login: st
       previous.location.host.destination !== location.host.destination || Boolean(previous.location.svnUrl) !== Boolean(location.svnUrl))) {
       throw new AppError(409, '项目编号已用于另一个项目。');
     }
+    const seed = creation.templateId && await templateSeed(creation.templateId);
     const prepared = await hostDirectoryOperation<{ directory: string; svnUrl: string | null }>(location, 'prepare', {
       projectName: name, projectId: id, svnUrl: location.svnUrl, initializeGit: creation.initializeGit, expectedDirectory: previous?.location?.directory,
+      ...(seed ? { templateSeed: seed } : {}),
     });
     return createProjectRecord(db, files, login, name, quota, tutorial, { id, location: { ...location, ...prepared } });
   });

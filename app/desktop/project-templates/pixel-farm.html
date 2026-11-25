@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>像素田园</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#273e37;color:#fff8d8;font:16px system-ui}main{max-width:640px;margin:auto;padding:32px 18px}h1{margin:0 0 8px}p{line-height:1.5;color:#e3e9d3}.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:22px 0 12px}button{font:inherit;cursor:pointer;border:2px solid #4a674b;background:#395747;color:inherit;padding:8px 12px}button[aria-pressed="true"]{border-color:#fcc869;background:#604e36}.field{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;padding:10px;border:5px solid #415c36;background:#668b4a}.plot{aspect-ratio:1;min-width:0;padding:0;border:0;background:#805a3c;box-shadow:inset 0 -5px #5c3e2a;font-size:clamp(16px,5vw,32px)}.plot[data-state="growing"]{background:#62554b}.plot[data-state="ready"]{background:#775641}
+</style>
+<main>
+<h1>像素田园</h1><p>选择工具，再点击田块。播种后浇水，果实成熟时即可收获。</p>
+<div class="toolbar" aria-label="工具"><button data-tool="plant" aria-pressed="true">播种</button><button data-tool="water" aria-pressed="false">浇水</button><button data-tool="harvest" aria-pressed="false">收获</button></div>
+<div class="field" aria-label="田地"></div><p id="score" role="status">已收获 0 枚果实</p>
+</main>
+<script>
+const field = document.querySelector('.field');
+const tools = [...document.querySelectorAll('[data-tool]')];
+const marks = { empty: '', seed: '·', growing: '🌱', ready: '🍓' };
+const labels = { empty: '空地', seed: '已播种', growing: '生长中', ready: '已成熟' };
+let tool = 'plant';
+let harvested = 0;
+tools.forEach(button => button.onclick = () => {
+  tool = button.dataset.tool;
+  tools.forEach(item => item.setAttribute('aria-pressed', item === button));
+});
+for (let cell = 1; cell <= 24; cell++) {
+  const plot = document.createElement('button');
+  plot.className = 'plot';
+  function show(state) {
+    plot.dataset.state = state;
+    plot.textContent = marks[state];
+    plot.setAttribute('aria-label', '田块 ' + cell + ' · ' + labels[state]);
+  }
+  show('empty');
+  plot.onclick = () => {
+    const state = plot.dataset.state;
+    if (tool === 'plant' && state === 'empty') show('seed');
+    if (tool === 'water' && state === 'seed') {
+      show('growing');
+      setTimeout(() => show('ready'), 1400);
+    }
+    if (tool === 'harvest' && state === 'ready') {
+      show('empty');
+      document.querySelector('#score').textContent = '已收获 ' + (++harvested) + ' 枚果实';
+    }
+  };
+  field.append(plot);
+}
+</script></html>

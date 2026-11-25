@@ -1,12 +1,13 @@
 const { execFile } = require('node:child_process');
 const { createHash, randomUUID } = require('node:crypto');
-const { lstat, mkdtemp, opendir, readdir, realpath, rm, rmdir, stat, writeFile } = require('node:fs/promises');
+const { lstat, mkdir, mkdtemp, opendir, readdir, realpath, rm, rmdir, stat, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { promisify } = require('node:util');
 const { gzip } = require('node:zlib');
 const { normalizeSshDestination, sshOperation } = require('./project-ssh.cjs');
-const { invalidPathPart, localDirectory, within } = require('./version-folders.cjs');
+const { invalidPathPart, localDirectory, within, writeLocalAsset } = require('./version-folders.cjs');
+const { readTemplate } = require('./project-templates.cjs');
 const iconv = require('iconv-lite');
 const { planSvnCommit, readSvnStatus } = require('./svn-commit.cjs');
 const { maxGitStatusBytes, versionCommand } = require('./vcs-command.cjs');
@@ -329,8 +330,31 @@ class ProjectDirectories {
     if (this.preparing.has(key)) throw new Error('正在准备此工程目录，请稍后再试。');
     this.preparing.add(key);
     try {
-      const prepared = host.kind === 'local' ? await prepareLocal(directory, url, this.localSvn, input.initializeGit === true)
+      let prepared;
+      if (input.templateId !== undefined) {
+        if (host.kind !== 'local' || url || typeof input.projectName !== 'string' || !input.projectName ||
+          input.projectName.length > 80 || invalidPathPart(input.projectName) ||
+          input.projectName.startsWith('.') || input.projectName !== input.projectName.trim()) {
+          throw new Error('请选择模板工程的有效名称和父目录。');
+        }
+        const seed = await readTemplate(input.templateId);
+        const targetDirectory = path.join(await localDirectory(directory, []), input.projectName);
+        try { await mkdir(targetDirectory); }
+        catch (error) {
+          if (error.code === 'EEXIST') throw new Error('父目录中已存在同名文件或文件夹，请更换项目名称。');
+          throw error;
+        }
+        try {
+          prepared = await prepareLocal(targetDirectory, null, this.localSvn, input.initializeGit === true);
+          await writeLocalAsset(path.join(targetDirectory, 'index.html'), seed);
+        } catch (error) {
+          await rmdir(targetDirectory).catch(() => {});
+          throw error;
+        }
+      } else {
+        prepared = host.kind === 'local' ? await prepareLocal(directory, url, this.localSvn, input.initializeGit === true)
         : await this.ssh(host.destination, 'prepare', { directory, svnUrl: url, ...(input.initializeGit === true && { initializeGit: true }) });
+      }
       const location = { host, directory: checkDirectory(prepared?.directory), svnUrl: repositoryUrl(prepared?.svnUrl) };
       if (host.kind === 'ssh' && !location.directory.startsWith('/')) throw new Error('远程工程目录无效。');
       if ((location.svnUrl === null) !== (url === null)) throw new Error('无法验证工程的 SVN 设置。');
