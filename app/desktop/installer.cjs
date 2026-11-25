@@ -2,6 +2,9 @@ const { Arch, Platform, build } = require('electron-builder');
 const path = require('node:path');
 const { version } = require('./package.json');
 
+// Balanced compression keeps Electron release builds practical on Windows runners.
+process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL ??= '3';
+
 const output = path.join(__dirname, 'dist', version);
 build({
   projectDir: __dirname,

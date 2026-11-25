@@ -1,13 +1,14 @@
 const electron = require('electron');
 const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, protocol, screen, session, shell, utilityProcess } = electron;
-const { createHash } = require('node:crypto');
-const { spawn } = require('node:child_process');
+const { createHash, randomUUID } = require('node:crypto');
+const { execFile } = require('node:child_process');
 const { once } = require('node:events');
-const { mkdtempSync, readFileSync } = require('node:fs');
+const { existsSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs');
 const { mkdir, realpath, rmdir, unlink } = require('node:fs/promises');
 const { hostname } = require('node:os');
 const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
+const { promisify } = require('node:util');
 const { assetDownloadUrl, isAssetDownload, matchesLocalAsset, saveDownloadedAsset, saveLocalAsset } = require('./local-save.cjs');
 const { findPhotoshop, openPhotoshop } = require('./photoshop.cjs');
 const { ProjectDirectories } = require('./project-directories.cjs');
@@ -37,23 +38,51 @@ const caption = (light, zoom = 1) => ({
 
 async function installUpdate(window, installer) {
   // Wait for Electron to release the executable and shut down its workspace before starting NSIS.
-  const command = [
-    '$parentProcess = Get-Process -Id ([int]$env:GAMESPARKER_UPDATE_PARENT) -ErrorAction SilentlyContinue',
-    'if ($parentProcess -and !$parentProcess.WaitForExit(120000)) { exit 1 }',
+  const attempt = path.join(path.dirname(installer), randomUUID());
+  const ready = attempt + '.started';
+  const permission = attempt + '.install-ready';
+  const encode = lines => Buffer.from(lines.join('\n'), 'utf16le').toString('base64');
+  const helper = encode([
+    '$ErrorActionPreference = "Stop"',
+    '$parentProcess = Get-Process -Id ([int]$env:GAMESPARKER_UPDATE_PARENT)',
+    '[IO.File]::WriteAllText($env:GAMESPARKER_UPDATE_READY, "1")',
+    'if (!$parentProcess.WaitForExit(120000)) { exit 1 }',
+    'if (!(Test-Path -LiteralPath $env:GAMESPARKER_UPDATE_PERMISSION -PathType Leaf)) { exit 1 }',
+    'Remove-Item -LiteralPath $env:GAMESPARKER_UPDATE_PERMISSION -Force',
     "Start-Process -FilePath $env:GAMESPARKER_UPDATE_INSTALLER -ArgumentList '/S','--updated','--force-run' -WindowStyle Hidden",
-  ].join('\n');
+  ]);
+  const bootstrap = encode([
+    '$ErrorActionPreference = "Stop"',
+    "$helper = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand',$env:GAMESPARKER_UPDATE_HELPER -WindowStyle Hidden -PassThru",
+    '[Console]::Write($helper.Id.ToString())',
+  ]);
   const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const child = spawn(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')], {
-    env: { ...process.env, GAMESPARKER_UPDATE_PARENT: String(process.pid), GAMESPARKER_UPDATE_INSTALLER: installer },
-    detached: true, stdio: 'ignore', windowsHide: true,
-  });
-  await once(child, 'spawn');
+  const permit = () => writeFileSync(permission, '', { flag: 'wx' });
+  let helperPid;
   try {
+    const { stdout } = await promisify(execFile)(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', bootstrap], {
+      windowsHide: true, timeout: 12_000,
+      env: {
+        ...process.env, GAMESPARKER_UPDATE_PARENT: String(process.pid), GAMESPARKER_UPDATE_INSTALLER: installer,
+        GAMESPARKER_UPDATE_HELPER: helper, GAMESPARKER_UPDATE_READY: ready, GAMESPARKER_UPDATE_PERMISSION: permission,
+      },
+    });
+    const pid = Number(stdout);
+    if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) throw new Error('Update helper did not start');
+    helperPid = pid;
+    for (let i = 0; i < 100 && !existsSync(ready); i++) await wait(100);
+    if (!existsSync(ready)) throw new Error('Update helper did not acquire the application process');
+    await unlink(ready);
+    window.once('closed', permit);
     await quitForUpdate(app, window);
-    child.unref();
   } catch (error) {
-    child.kill();
+    if (helperPid) {
+      try { process.kill(helperPid); } catch { /* The helper already exited. */ }
+    }
+    await unlink(ready).catch(() => {});
     throw error;
+  } finally {
+    window.removeListener('closed', permit);
   }
 }
 
