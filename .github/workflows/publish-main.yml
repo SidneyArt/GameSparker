@@ -111,12 +111,13 @@ jobs:
           if (!(Test-Path -LiteralPath (Join-Path $env:SMOKE_INSTALL_DIR 'GameSparker.exe') -PathType Leaf)) {
             throw 'Installer did not place the desktop executable'
           }
-          $shell = New-Object -ComObject WScript.Shell
-          $link = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Game Sparker.lnk'
-          if (!(Test-Path -LiteralPath $link -PathType Leaf) -or
-              $shell.CreateShortcut($link).TargetPath -ne (Join-Path $env:SMOKE_INSTALL_DIR 'GameSparker.exe')) {
-            throw 'The Game Sparker desktop shortcut must launch the installed client'
-          }
+          $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+          $link = Join-Path $desktop 'Game Sparker.lnk'
+          if (!(Test-Path -LiteralPath $link -PathType Leaf)) { throw "Desktop shortcut missing at $link" }
+          $folder = (New-Object -ComObject Shell.Application).Namespace($desktop)
+          $target = $folder.ParseName('Game Sparker.lnk').ExtendedProperty('System.Link.TargetParsingPath')
+          $expected = Join-Path $env:SMOKE_INSTALL_DIR 'GameSparker.exe'
+          if ($target -ne $expected) { throw "Desktop shortcut points to '$target', expected '$expected'" }
           @'
           const assert = require('node:assert/strict');
           const { createRequire } = require('node:module');

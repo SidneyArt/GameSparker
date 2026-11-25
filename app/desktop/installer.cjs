@@ -24,8 +24,6 @@ build({
       perMachine: false,
       deleteAppDataOnUninstall: false,
       differentialPackage: false,
-      // Extract straight to the install directory instead of copying a second tree from TEMP.
-      useZip: true,
     },
   },
 }).catch(error => { console.error(error.message); process.exitCode = 1; });
