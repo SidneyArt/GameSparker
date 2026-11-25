@@ -1,5 +1,6 @@
 const { createHash, createPublicKey, verify } = require('node:crypto');
 const { createWriteStream } = require('node:fs');
+const { once } = require('node:events');
 const { mkdir, rename, rm } = require('node:fs/promises');
 const path = require('node:path');
 const { Readable, Transform } = require('node:stream');
@@ -17,7 +18,25 @@ const zh = {
   download: '下载更新失败，请检查网络后重试。',
   integrity: '更新文件完整性验证失败，请重新下载。',
   install: '无法启动安装程序，请重试。',
+  unsaved: '工程有未保存的更改，请保存后重试更新。',
 };
+
+async function quitForUpdate(app, window) {
+  const lifetime = new AbortController();
+  const options = { signal: lifetime.signal };
+  try {
+    const closing = Promise.race([
+      once(window, 'closed', options),
+      once(window.webContents, 'will-prevent-unload', options).then(() => {
+        throw Object.assign(new Error(zh.unsaved), { code: 'UPDATE_UNSAVED_CHANGES' });
+      }),
+    ]);
+    app.quit();
+    await closing;
+  } finally {
+    lifetime.abort();
+  }
+}
 
 function configuration(repository, publicKey, currentVersion) {
   if (typeof repository !== 'string' || !/^[a-z\d][a-z\d-]*\/[a-z\d._-]+$/i.test(repository) ||
@@ -163,8 +182,8 @@ function createUpdates({ currentVersion, repository, publicKey, downloadDirector
       error = zh.install;
       update({ phase: 'installing', version });
       await install(target);
-    } catch {
-      update({ phase: 'error', version, error });
+    } catch (cause) {
+      update({ phase: 'error', version, error: cause?.code === 'UPDATE_UNSAVED_CHANGES' ? zh.unsaved : error });
     } finally {
       await rm(partial, { force: true }).catch(() => {});
       controller = undefined;
@@ -203,4 +222,4 @@ function registerUpdates({ ipcMain, window, fromWorkspace, ...options }) {
   return updates;
 }
 
-module.exports = { createUpdates, registerUpdates };
+module.exports = { createUpdates, quitForUpdate, registerUpdates };

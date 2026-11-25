@@ -1,10 +1,21 @@
 const assert = require('node:assert/strict');
 const { createHash, generateKeyPairSync, sign } = require('node:crypto');
+const { EventEmitter } = require('node:events');
 const { mkdtemp, readFile, readdir, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { createUpdates } = require('../update.cjs');
+const { createUpdates, quitForUpdate } = require('../update.cjs');
+
+test('an unsaved workspace can cancel an update and open a new quit attempt', async () => {
+  const window = new EventEmitter();
+  window.webContents = new EventEmitter();
+  const app = { quit() { window.webContents.emit('will-prevent-unload'); } };
+  await assert.rejects(quitForUpdate(app, window), { code: 'UPDATE_UNSAVED_CHANGES' });
+  assert.equal(window.listenerCount('closed'), 0);
+  await quitForUpdate({ quit() { window.emit('closed'); } }, window);
+  assert.equal(window.webContents.listenerCount('will-prevent-unload'), 0);
+});
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const pinnedKey = publicKey.export({ type: 'spki', format: 'pem' });

@@ -21,7 +21,7 @@ const { registerBrowserTabs, previewScheme } = require('./browser-tabs.cjs');
 const { registerLocalAgent } = require('./local-agent.cjs');
 const { registerProjectTerminals, sshTerminalLocation } = require('./project-terminals.cjs');
 const { registerAccount } = require('./account.cjs');
-const { registerUpdates } = require('./update.cjs');
+const { quitForUpdate, registerUpdates } = require('./update.cjs');
 const { desktopLanguage } = require('./language.cjs');
 const { localWorkspaceUrl, parseWorkspaceSetting, startLocalWorkspace } = require('./workspace-service.cjs');
 
@@ -35,7 +35,7 @@ const caption = (light, zoom = 1) => ({
   color: light ? '#f9f9f9' : '#242529', symbolColor: light ? '#242529' : '#d5d8dd', height: Math.round(captionHeight * zoom),
 });
 
-async function installUpdate(installer) {
+async function installUpdate(window, installer) {
   // Wait for Electron to release the executable and shut down its workspace before starting NSIS.
   const command = [
     '$parentProcess = Get-Process -Id ([int]$env:GAMESPARKER_UPDATE_PARENT) -ErrorAction SilentlyContinue',
@@ -48,8 +48,13 @@ async function installUpdate(installer) {
     detached: true, stdio: 'ignore', windowsHide: true,
   });
   await once(child, 'spawn');
-  child.unref();
-  app.quit();
+  try {
+    await quitForUpdate(app, window);
+    child.unref();
+  } catch (error) {
+    child.kill();
+    throw error;
+  }
 }
 
 function configuredWorkspace() {
@@ -166,7 +171,7 @@ async function openWorkspace(workspace, startingService) {
     publicKey: app.isPackaged && process.platform === 'win32' && process.arch === 'x64'
       ? readFileSync(path.join(__dirname, 'update-public-key.pem'), 'utf8') : undefined,
     downloadDirectory: path.join(userData, 'updates'),
-    install: installUpdate,
+    install: installer => installUpdate(window, installer),
   });
   void updates.check();
   const updateTimer = setInterval(() => void updates.check(), 4 * 60 * 60 * 1000);
