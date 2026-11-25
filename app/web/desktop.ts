@@ -60,15 +60,17 @@ export interface DesktopAccount {
 }
 
 export interface DesktopUpdateState {
-  phase: 'disabled' | 'idle' | 'checking' | 'available' | 'downloading' | 'installing' | 'error';
+  phase: 'disabled' | 'idle' | 'checking' | 'available' | 'downloading' | 'installing' | 'blocked' | 'error';
+  checked?: true;
   version?: string;
   progress?: number;
   error?: string;
 }
 export interface DesktopUpdate {
   state(): Promise<DesktopUpdateState>;
-  check(): Promise<void>;
+  check(): Promise<DesktopUpdateState | void>;
   install(): Promise<void>;
+  openReleases?(): Promise<void>;
   subscribe(callback: (state: DesktopUpdateState) => void): () => void;
 }
 
