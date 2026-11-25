@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import test from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,6 +21,27 @@ test('custom media posts to the configured endpoint and validates the binary res
   }]]);
   assert.deepEqual(result, { data: png, mime });
   await assert.rejects(run(id, 'image', 'local-image', [['', Response.json({ unexpected: true }), 'POST']]), /文件类型/);
+});
+
+test('custom media can wait on the configured endpoint and read a chunked artifact', async () => {
+  const server = createServer((_request, reply) => {
+    setTimeout(() => {
+      reply.setHeader('Content-Type', 'video/mp4');
+      reply.write(Buffer.from([1, 2]));
+      reply.end(Buffer.from([3, 4]));
+    }, 25);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const result = await generateMedia({ id: 'custom-6de574e2-0382-4004-818f-6a421ca687bb',
+      url: 'http://127.0.0.1:' + address.port, key: '', model: 'local-video', voice: '' },
+    'video', 'example', { signal: AbortSignal.timeout(1500) });
+    assert.deepEqual(result, { data: Buffer.from([1, 2, 3, 4]), mime: 'video/mp4' });
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
 });
 
 type Step = [path: string, payload: unknown, method: string, check?: (init: RequestInit) => void];

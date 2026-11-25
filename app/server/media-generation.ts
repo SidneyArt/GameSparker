@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AppError } from './config.ts';
 import { isCustomMediaProvider, mediaExtensions, mediaPresets, meshyTextTo3DModels } from '../shared/media-services.ts';
@@ -39,6 +42,31 @@ async function bytes(response: Response, limit: number) {
   return Buffer.concat(parts, size);
 }
 const maxAudio = 24 * 1024 ** 2;
+function requestCustomMedia(url: string, headers: Record<string, string>, body: string, signal: AbortSignal): Promise<Response> {
+  // Large local models can spend several minutes loading and rendering before sending any headers.
+  const send = url.startsWith('https:') ? httpsRequest : httpRequest;
+  return new Promise((resolve, reject) => {
+    const request = send(url, { method: 'POST', headers: { ...headers, 'Content-Length': Buffer.byteLength(body).toString() }, signal }, incoming => {
+      const status = incoming.statusCode ?? 502;
+      const mime = incoming.headers['content-type'];
+      if (status < 200 || status >= 300) {
+        incoming.destroy();
+        resolve(new Response(null, { status: status < 200 ? 502 : status }));
+        return;
+      }
+      if (status === 204 || status === 205) {
+        incoming.resume();
+        resolve(new Response(null, { status }));
+        return;
+      }
+      const stream = Readable.toWeb(incoming) as ReadableStream<Uint8Array>;
+      resolve(new Response(stream, { status, headers: mime ? { 'Content-Type': mime } : {} }));
+    });
+    request.once('error', reject);
+    request.end(body);
+  });
+}
+
 function decodeAudio(value: unknown) {
   const data = required(value, '音频数据');
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length % 4 === 1) throw new AppError(502, '音频数据编码无效。');
@@ -51,9 +79,10 @@ export async function generateMedia(connection: Connection, use: MediaUse, promp
   const { id, url, key, model, voice } = connection;
   const api = options.fetch ?? fetch;
   if (isCustomMediaProvider(id)) {
-    const response = await api(url, { method: 'POST', redirect: 'error', signal: options.signal,
-      headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) },
-      body: JSON.stringify({ use, model, prompt, ...(use === 'speech' && voice ? { voice } : {}) }) });
+    const headers = { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) };
+    const body = JSON.stringify({ use, model, prompt, ...(use === 'speech' && voice ? { voice } : {}) });
+    const response = options.fetch ? await options.fetch(url, { method: 'POST', redirect: 'error', signal: options.signal, headers, body })
+      : await requestCustomMedia(url, headers, body, options.signal);
     const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
     const expected = use === 'model3d' ? 'model/' : use === 'image' || use === 'video' ? use + '/' : 'audio/';
     if (!response.ok || !mime.startsWith(expected) || !Object.hasOwn(mediaExtensions, mime)) {
