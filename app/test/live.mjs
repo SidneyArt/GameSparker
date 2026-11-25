@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
-import { exampleAssetFilename, exampleProjectName } from '../shared/contracts.ts';
 
 // This check writes to a verification database. It calls real configured providers.
 const base = process.env.GAMESPARKER_TEST_URL ?? 'http://127.0.0.1:18770';
@@ -33,24 +32,13 @@ console.log('Capabilities', Object.fromEntries(Object.entries(caps).map(([k, val
 assert(caps.pi.available && caps.vision.available);
 const setup = await request('/onboarding', 'PUT', { status: 'pending', step: 'connect', runner: 'pi' });
 assert.deepEqual((await request('/bootstrap')).setup, setup);
-const tutorial = await request('/projects', 'POST', { tutorial: true });
-const tutorialGallery = await request(`/projects/${tutorial.id}/gallery`);
-if (tutorial.name === exampleProjectName) {
-  const filenames = new Set(tutorialGallery.assets.map(item => item.latest.filename));
-  for (const filename of ['camp_lantern.glb', 'coin_chime.wav', 'ember_loop.aseprite', 'ember_loop.png',
-    'forest_leaf.png', 'forest_rain.wav', 'media_guide.md', 'river_crossing.mp4', 'trail_ember.png', 'trail_marker.obj', exampleAssetFilename]) {
-    assert(filenames.has(filename), `Missing tutorial sample ${filename}`);
-  }
-} else {
-  assert(tutorialGallery.assets.some(item => item.latest.filename === 'regular_07.png'));
-}
 const project = await request('/projects', 'POST', { name: `集成验证 ${new Date().toISOString()}`,
   location: { host: { kind: 'local' }, directory: '/gamesparker-live-test/' + randomUUID(), svnUrl: 'https://svn.example.test/verification' } });
 const prefix = `/projects/${project.id}`;
 const existingTags = new Set((await request(prefix + '/gallery')).tags.map(tag => tag.id));
 
 async function upload(name) {
-  const bytes = await readFile(new URL('../examples/' + name, import.meta.url));
+  const bytes = await readFile(new URL('./fixtures/media/' + name, import.meta.url));
   const query = new URLSearchParams({ operationId: randomUUID(), filename: name, folder: 'verify/input' });
   const ref = await request(`${prefix}/assets?${query}`, 'POST', bytes, true);
   assert.deepEqual(await request(`${prefix}/assets?${query}`, 'POST', bytes, true), ref);
@@ -58,7 +46,7 @@ async function upload(name) {
 }
 function versionPath(ref) { return `${prefix}/assets/${ref.assetId}/versions/${ref.versionId}`; }
 
-const fire = await upload('trail_ember.png');
+const fire = await upload('test-ember.png');
 const tagged = await until(async () => (await request(`${prefix}/gallery`)).assets.find(asset => asset.id === fire.assetId),
   asset => ['matched', 'empty', 'failed'].includes(asset?.tagStatus), 100);
 console.log('Automatic tagging', tagged.tagStatus, tagged.tags.map(tag => tag.name));
@@ -76,7 +64,7 @@ async function publishAndCheck(ref) {
 }
 console.log('Published original PNG', await publishAndCheck(fire));
 
-const sample = await upload(exampleAssetFilename);
+const sample = await upload('test-crystal.png');
 const comment = await request(versionPath(sample) + '/comments', 'POST', { text: '验收第 1 处，保留右下角亮色。', region: { x: .25, y: .25, w: .25, h: .25 } });
 assert.equal(comment.number, 1);
 

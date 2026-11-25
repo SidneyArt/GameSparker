@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { access, mkdir, utimes, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -54,7 +54,7 @@ try {
   assert.equal((await owner.call('/bootstrap')).trial.state, 'ready');
   const initial = await owner.call('/trial/start', { body: { id: firstId } });
   const project = initial.projects[0], root = '/projects/' + project.id;
-  assert.equal(initial.trial.versions.used, 3);
+  assert.equal(initial.trial.versions.used, 0);
   assert.equal(initial.trial.modelCalls.used, 0);
   assert.equal((await owner.call('/trial/start', { body: { id: randomUUID() } })).projects[0].id, project.id);
   assert.equal((await new Client().call('/trial/start', { body: { id: firstId } })).projects[0].id, project.id);
@@ -69,6 +69,12 @@ try {
   assert(caps.pi.available && caps.vision.available && caps.localImage.available);
   assert(!caps.codex.available && !caps.codexImage.available);
 
+  assert.deepEqual((await owner.call(root + '/gallery')).assets, []);
+  const upload = (client, endpoint, bytes, width) => client.call(endpoint + '/assets?' + new URLSearchParams({
+    operationId: randomUUID(), filename: 'trial-' + width + '.png',
+  }), { body: bytes, mime: 'image/png', status: 201 });
+  const sampleBytes = await readFile(new URL('./fixtures/media/test-crystal.png', import.meta.url));
+  await upload(owner, root, sampleBytes, 64);
   const baseline = (await owner.call(root + '/gallery')).assets;
   const formerReviewer = new Client();
   const oldKey = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '');
@@ -80,14 +86,8 @@ try {
   await formerReviewer.call(protectedVersion + '/file', { status: 401 });
   await formerReviewer.call(protectedVersion + '/comments', { status: 401 });
   await formerReviewer.call(protectedVersion + '/comments', { body: { text: '访问已结束' }, status: 401 });
-  assert.deepEqual(baseline.map(item => item.latest.filename).sort(), ['forest_leaf.png', 'trail_ember.png', 'waystone.png']);
-  const sample = baseline.find(item => item.latest.filename === 'waystone.png');
-  assert(sample);
-  const sampleBytes = await owner.call(root + '/assets/' + sample.id + '/versions/' + sample.latest.id + '/file', { binary: true });
+  const sample = baseline[0];
   const uploadedBytes = await sharp(sampleBytes).resize(81, 81, { kernel: 'nearest' }).png().toBuffer();
-  const upload = (client, endpoint, bytes, width) => client.call(endpoint + '/assets?' + new URLSearchParams({
-    operationId: randomUUID(), filename: 'trial-' + width + '.png',
-  }), { body: bytes, mime: 'image/png', status: 201 });
   const uploaded = await upload(owner, root, uploadedBytes, 81);
   const shared = await upload(other, otherRoot, uploadedBytes, 81);
   const tag = await until(async () => (await owner.call(root + '/gallery')).assets.find(item => item.id === uploaded.assetId),
@@ -155,14 +155,14 @@ try {
   assert.equal(history[1].sha256, sha(candidate));
   assert.equal((await owner.call(version(second) + '/publish', { body: {} })).version.state, 'published');
   assert.equal(sha(await owner.call(version(second) + '/file', { binary: true })), sha(resized));
-  assert.equal((await owner.call('/bootstrap')).trial.versions.used, 6);
+  assert.equal((await owner.call('/bootstrap')).trial.versions.used, 4);
+  await db.query('UPDATE trial_workspaces SET version_limit=4 WHERE project_id=$1', [project.id]);
   await owner.call(root + '/assets?' + new URLSearchParams({ operationId: randomUUID(), filename: 'extra.png' }),
     { body: await sharp(candidate).resize(191, 191).png().toBuffer(), mime: 'image/png', status: 409 });
 
   await until(async () => (await owner.call(root + '/gallery')).assets.find(item => item.id === first.assetId),
     item => ['matched', 'empty', 'failed'].includes(item.tagStatus));
   const usage = (await owner.call('/bootstrap')).trial;
-  assert(usage.bytes.used >= candidate.length + resized.length);
   const ledger = (await db.query('SELECT kind,count(*)::integer AS count FROM trial_model_calls WHERE project_id=$1 GROUP BY kind', [project.id])).rows;
   assert(ledger.some(entry => entry.kind === 'image' && entry.count >= 1));
   assert(ledger.some(entry => entry.kind === 'pi' && entry.count >= 2));
@@ -171,14 +171,7 @@ try {
   await owner.call(jobUrl, { body: { id: randomUUID(), prompt, references: [], imageTask: task }, status: 429 });
   await owner.call(jobUrl, { body: { id: generatedId, prompt, references: [], imageTask: task }, status: 202 });
   assert.equal((await owner.call('/bootstrap')).trial.modelCalls.used, usage.modelCalls.used);
-  const otherBudget = (await other.call('/bootstrap')).trial;
-  await db.query('UPDATE projects SET quota_bytes=$2 WHERE id=$1', [otherStart.projects[0].id, otherBudget.bytes.used]);
-  const storage = await other.call(otherRoot + '/assets?' + new URLSearchParams({ operationId: randomUUID(), filename: 'storage.png' }),
-    { body: resized, mime: 'image/png', status: 409 });
-  assert.match(storage.error, /空间不足/);
-  assert.equal((await other.call('/bootstrap')).trial.versions.used, otherBudget.versions.used);
-  await db.query('UPDATE projects SET quota_bytes=$2 WHERE id=$1', [otherStart.projects[0].id, otherBudget.bytes.limit]);
-  console.log('Runtime budgets', JSON.stringify({ bytes: usage.bytes, versions: usage.versions, calls: ledger }));
+  console.log('Runtime budgets', JSON.stringify({ versions: usage.versions, calls: ledger }));
 
   await db.query("UPDATE trial_workspaces SET expires_at=clock_timestamp()-interval '1 second' WHERE project_id=$1", [project.id]);
   const readonly = await owner.call('/bootstrap');
@@ -190,7 +183,7 @@ try {
   const exported = JSON.parse(Buffer.from(archive['manifest.json']).toString()).versions;
   const saved = exported.find(entry => entry.versionId === second.versionId);
   assert.equal(sha(archive[saved.path]), sha(resized));
-  assert.equal(exported.length, 6);
+  assert.equal(exported.length, 4);
 
   await db.query("UPDATE trial_workspaces SET export_until=clock_timestamp()-interval '1 second',expires_at=clock_timestamp()-interval '1 minute' WHERE project_id=$1", [project.id]);
   await owner.call(root + '/trial-export', { status: 410 });

@@ -15,7 +15,7 @@ try {
   let page = await browser.newPage({ viewport: { width: 480, height: 640 }, reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  const ase = await readFile(new URL('../examples/ember_loop.aseprite', import.meta.url));
+  const ase = await readFile(new URL('./fixtures/media/test-sprite.aseprite', import.meta.url));
   const durations = asepriteInfo(ase).frames.map(frame => frame.duration);
   await page.route('**/api/fixture/sprite-info', route => route.fulfill({ json: durations }));
   await page.route('**/api/fixture/sprite-frames/*', async route => route.fulfill({ contentType: 'image/png',
@@ -200,7 +200,7 @@ try {
   await button('画面批注').click();
   await checkViewport('.model-body');
   assert.deepEqual(await editor.locator('.visual-note-frame').boundingBox(), bounds, 'frozen scene keeps its original position and size');
-  assert.match(await save(), /camp_lantern.glb/);
+  assert.match(await save(), /test-cube.glb/);
   const color = await rgb(...point);
   assert(!(color[2] > color[0] + 50 && color[1] > color[0] + 30), 'measurement color is absent from the frozen GLB view');
   await show('video');
@@ -228,8 +228,8 @@ try {
   await page.evaluate(() => Object.defineProperty(window, 'CropTarget', { value: undefined }));
   await button('画面批注').click();
   await page.getByRole('alert').filter({ hasText: '区域捕获' }).waitFor();
-  await page.getByLabel('选择批注截图').setInputFiles(fileURLToPath(new URL('../examples/forest_leaf.png', import.meta.url)));
-  assert.match(await save(), /导入截图 forest_leaf.png/);
+  await page.getByLabel('选择批注截图').setInputFiles(fileURLToPath(new URL('./fixtures/media/test-crystal.png', import.meta.url)));
+  assert.match(await save(), /导入截图 test-crystal.png/);
   assert.deepEqual(errors, []);
   console.log('Visual preview annotation checks passed.');
 } finally {

@@ -93,7 +93,7 @@ interface Props {
   onAgentNotificationHandled?(target: AgentNotificationTarget, error?: string): void;
 }
 
-const empty: Gallery = { assets: [], tags: [], folders: [], quota: { limit: 1, used: 0 } };
+const empty: Gallery = { assets: [], tags: [], folders: [] };
 const recentAssetLimit = 8;
 const tagStatus = { queued: '等待匹配标签', running: '正在识别图片', matched: '已匹配项目标签', empty: '没有匹配的标签', failed: '标签匹配失败', superseded: '已保留手动标签' };
 const versionLabel = (item: Version) => `V${item.ordinal}`;
@@ -1851,8 +1851,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     {connection.state === 'reconnecting' && <div className="host-reconnecting" role="status"><i aria-hidden="true" />{uiText("正在重新连接")}</div>}
     <footer className="statusbar">{trial ? <TrialFooter trial={trial} projectId={project.id} /> : <>
       <span className="app-version" title={uiText("当前版本")}>v{clientVersion}</span>
-      <span className="edge">{ready && `${fileSize(gallery.quota.used)} / ${fileSize(gallery.quota.limit)}`}</span>
-      <button onClick={help}>{uiText("首次设置与帮助")}</button>
+      <button className="edge" onClick={help}>{uiText("首次设置与帮助")}</button>
     </>}</footer>
     {isLibrary && assetMenu && <AssetContextMenu request={assetMenu} items={assetMenuItems(assetMenu.target)}
       onClose={() => setAssetMenu(current => current === assetMenu ? undefined : current)} />}

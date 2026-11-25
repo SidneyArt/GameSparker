@@ -101,7 +101,7 @@ test('reports missing GitHub CLI, login, and repository authorization separately
   for (const [code, reason] of [
     ['GH_CLI_MISSING', /找不到 GitHub CLI/],
     ['GH_AUTH_REQUIRED', /gh auth login/],
-    ['GH_REPOSITORY_ACCESS', /私有仓库/],
+    ['GH_REPOSITORY_ACCESS', /发布信息/],
   ]) {
     let blocked = true;
     const { updates, states, installs, requests } = await fixture(t, {

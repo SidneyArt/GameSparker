@@ -1,7 +1,7 @@
 import { getLanguage, uiText } from './language.ts';
 import { useState } from 'react';
 import type { TrialStatus } from '../shared/contracts.ts';
-import { fileSize, operationId } from './api.ts';
+import { operationId } from './api.ts';
 import { Brand } from './brand.tsx';
 
 function minutes(value: number) {
@@ -28,8 +28,8 @@ export function TrialEntry({ trial, error, enter, appSettings }: {
     <section className="trial-card">
     <Brand name />
     <h1>{uiText("限额试用")}</h1>
-      <p>{uiText("打开林地营地示例，试用素材预览、智能搜索和 Agent 创作。")}</p>
-      <p className="muted">{fileSize(trial.bytes.limit)} · {trial.versions.limit}{" " + uiText("个版本 ·") + " "}{trial.modelCalls.limit}{" " + uiText("次 AI 调用")}</p>
+      <p>{uiText("创建空白试用工程，导入自己的素材。")}</p>
+      <p className="muted">{trial.versions.limit}{" " + uiText("个版本 ·") + " "}{trial.modelCalls.limit}{" " + uiText("次 AI 调用")}</p>
       <p className="muted">{uiText("试用") + " "}{minutes(trial.activeMinutes)}{" " + uiText("· 到期后") + " "}{minutes(trial.exportMinutes)}{uiText("内可导出")}</p>
     {reclaiming && <p role="status">{uiText("试用已结束，项目正在回收。")}</p>}
     {trial.state === 'reclaimed' && <p role="status">{uiText("上次试用项目已回收。")}</p>}
@@ -48,7 +48,7 @@ export function TrialFooter({ trial, projectId }: { trial: TrialStatus; projectI
   return <>
     <span className="trial-state">{readonly ? uiText("试用已到期 · 只读") : uiText("限额试用")}</span>
     <span className="trial-usage" title={trial.modelCalls.reserved + uiText(" 次 AI 排队预留")}>
-      {fileSize(trial.bytes.used)} / {fileSize(trial.bytes.limit)}{" " + uiText("· 版本") + " "}{trial.versions.used}/{trial.versions.limit} · AI {trial.modelCalls.used}/{trial.modelCalls.limit}
+      {uiText("版本")} {trial.versions.used}/{trial.versions.limit} · AI {trial.modelCalls.used}/{trial.modelCalls.limit}
       {trial.modelCalls.reserved > 0 && ' +' + trial.modelCalls.reserved + uiText(" 排队")}
     </span>
     {date && <span className="trial-expiry">{readonly ? uiText("可导出至") : uiText("试用至")} {new Date(date).toLocaleString(getLanguage(), {

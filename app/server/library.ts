@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { templateSeed } from '../desktop/project-templates.cjs';
 import type pg from 'pg';
 import type { Asset, BlenderFileFormat, BlenderOverwriteTarget, BlenderSavedFiles, Comment, Gallery, Project, ProjectLocation, Reference, ReferenceSnapshot, Region, Tag, Version } from '../shared/contracts.ts';
-import { exampleAssetFilename, projectRunsOnDesktop, projectUsesVersions } from '../shared/contracts.ts';
+import { projectRunsOnDesktop, projectUsesVersions } from '../shared/contracts.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { asepriteMime, formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
 import { needsRasterThumbnail } from '../shared/media.ts';
@@ -23,7 +22,7 @@ import { copyCandidateNotes, noteJson } from './visual-annotations.ts';
 import { updateOutputField } from './agent-outputs.ts';
 import { inspectMedia } from './media.ts';
 import type { ProjectSettingsUpdate } from './project-location.ts';
-import { requireTrialVersions, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
+import { requireTrialVersions } from './trial-budget.ts';
 
 export const identifier = z.uuid();
 export const folderPath = z.string().max(maxProjectPath).refine(value => !value || value.split('/').every(validProjectNamePart), '项目目录路径无效。');
@@ -36,23 +35,6 @@ const defaultTags: ReadonlyArray<[string, string]> = [
   ['像素画', '风格'], ['透明背景', '属性'], ['UI', '用途'], ['图标', '用途'], ['按钮', '用途'],
   ['角色', '用途'], ['道具', '用途'], ['地形', '用途'], ['场景', '用途'], ['特效', '用途'], ['建筑', '用途'],
 ];
-
-const tutorialPngs = [
-  [exampleAssetFilename, '路标晶石', 'source/icons', ['像素画', '透明背景', '道具', '图标']],
-  ['trail_ember.png', '营火余烬', 'source/vfx', ['像素画', '透明背景', '特效']],
-  ['forest_leaf.png', '林地羽叶', 'source/icons', ['像素画', '透明背景', '道具']],
-] as const;
-
-const tutorialMedia = [
-  ['ember_loop.png', '营火余烬 · 序列帧', 'examples/2d', ['像素画', '透明背景', '特效']],
-  ['ember_loop.aseprite', '营火余烬 · Aseprite', 'examples/2d', ['像素画', '透明背景', '特效']],
-  ['camp_lantern.glb', '营地提灯', 'examples/models', ['道具']],
-  ['trail_marker.obj', '林间路标石', 'examples/models', ['道具']],
-  ['coin_chime.wav', '金币提示音', 'examples/audio', []],
-  ['forest_rain.wav', '林间雨声', 'examples/audio', []],
-  ['river_crossing.mp4', '小船过河', 'examples/video', ['像素画', '场景']],
-  ['media_guide.md', '多媒体样本说明', 'examples/docs', []],
-] as const;
 
 export async function projectsFor(db: Executor, login: string) {
   return (await db.query<Project>(`${ownedProjects} WHERE m.login=$1
@@ -76,33 +58,16 @@ export async function updateProjectSettings(db: Executor, id: string, login: str
   return saved;
 }
 
-async function tutorialAssets(includeMedia: boolean) {
-  const samples = includeMedia ? [...tutorialPngs, ...tutorialMedia] : tutorialPngs;
-  return Promise.all(samples.map(async ([filename, label, folder, names]) => {
-    const bytes = await readFile(new URL('../examples/' + filename, import.meta.url));
-    return { object: await inspectMedia(bytes, filename), bytes, filename, label, folder, names };
-  }));
-}
-
 interface ProjectCreation { id?: string; location?: ProjectLocation; initializeGit?: boolean; templateId?: string }
 
-export async function createProjectRecord(db: Executor, files: FileObjects, login: string, name: string, quota: number,
-  tutorial: boolean, creation: ProjectCreation = {}) {
-  if (tutorial) {
-    await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`tutorial:${login}`]);
-    const existing = (await projectsFor(db, login)).find(project => project.tutorial);
-    if (existing) return existing;
-  }
-  const examples = tutorial ? await tutorialAssets(!files.trial) : [];
-  if (examples.reduce((bytes, item) => bytes + item.object.bytes, 0) > quota) throw new AppError(409, '项目额度不足以放入示例素材。');
-  await files.lockWrites(db);
+export async function createProjectRecord(db: Executor, login: string, name: string, creation: ProjectCreation = {}) {
   const id = creation.id ?? randomUUID();
   const location = creation.location ?? null;
-  const created = await db.query(`INSERT INTO projects (id,name,created_by,tutorial,quota_bytes,location) VALUES ($1,$2,$3,$4,$5,$6)
-    ON CONFLICT (id) DO NOTHING`, [id, name, login, tutorial, quota, location]);
+  const created = await db.query(`INSERT INTO projects (id,name,created_by,location) VALUES ($1,$2,$3,$4)
+    ON CONFLICT (id) DO NOTHING`, [id, name, login, location]);
   if (!created.rowCount) {
     const retry = await db.query(`SELECT 1 FROM projects WHERE id=$1 AND name=$2 AND created_by=$3
-      AND tutorial=$4 AND location IS NOT DISTINCT FROM $5::jsonb`, [id, name, login, tutorial, location]);
+      AND NOT tutorial AND location IS NOT DISTINCT FROM $4::jsonb`, [id, name, login, location]);
     if (!retry.rowCount) throw new AppError(409, '项目编号已用于另一个项目。');
     return requireProject(db, id, login, 'owner');
   }
@@ -110,25 +75,16 @@ export async function createProjectRecord(db: Executor, files: FileObjects, logi
   for (const [tag, group] of defaultTags) {
     await db.query('INSERT INTO tags (id,project_id,name,group_name) VALUES ($1,$2,$3,$4)', [randomUUID(), id, tag, group]);
   }
-  for (const sample of examples) {
-    await files.write(sample.object, sample.bytes);
-    await recordObject(db, sample.object);
-    if (files.trial) await db.query('INSERT INTO trial_baseline_objects(sha256) VALUES ($1) ON CONFLICT DO NOTHING', [sample.object.sha256]);
-    const ref = await insertInitial(db, id, login, sample.label, sample.folder, sample.filename, sample.object, false, true);
-    await db.query(`INSERT INTO asset_tags (asset_id,tag_id)
-      SELECT $1,id FROM tags WHERE project_id=$2 AND name=ANY($3::text[])`, [ref.assetId, id, sample.names]);
-  }
   return requireProject(db, id, login);
 }
 
-export async function createProject(pool: pg.Pool, files: FileObjects, login: string, name: string, quota: number,
-  tutorial = false, creation: ProjectCreation = {}) {
+export async function createProject(pool: pg.Pool, login: string, name: string, creation: ProjectCreation = {}) {
   return transaction(pool, async db => {
     const id = (creation.id ?? randomUUID()).toLowerCase();
     const location = creation.location;
     // A retry with the same ID must finish before a conflicting request can prepare a directory.
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`project-creation:${id}`]);
-    if (location?.host.kind !== 'ssh') return createProjectRecord(db, files, login, name, quota, tutorial, { id, location });
+    if (location?.host.kind !== 'ssh') return createProjectRecord(db, login, name, { id, location });
 
     const { rows: [previous] } = await db.query<{ name: string; createdBy: string; location: ProjectLocation | null }>(
       'SELECT name, created_by AS "createdBy", location FROM projects WHERE id=$1', [id]);
@@ -141,7 +97,7 @@ export async function createProject(pool: pg.Pool, files: FileObjects, login: st
       projectName: name, projectId: id, svnUrl: location.svnUrl, initializeGit: creation.initializeGit, expectedDirectory: previous?.location?.directory,
       ...(seed ? { templateSeed: seed } : {}),
     });
-    return createProjectRecord(db, files, login, name, quota, tutorial, { id, location: { ...location, ...prepared } });
+    return createProjectRecord(db, login, name, { id, location: { ...location, ...prepared } });
   });
 }
 
@@ -213,15 +169,13 @@ export async function projectAssetCount(db: Executor, projectId: string) {
 }
 
 export async function gallery(db: Executor, projectId: string): Promise<Gallery> {
-  const [assets, versions, selectedTags, tags, folders, budget] = await Promise.all([
+  const [assets, versions, selectedTags, tags, folders] = await Promise.all([
     db.query<AssetRow>(`${selectAsset} WHERE a.project_id=$1 AND NOT a.host_missing ORDER BY a.updated_at DESC,a.name,a.id`, [projectId]),
     db.query<VersionRow>(`${selectVersion} WHERE a.project_id=$1 AND v.id=a.latest_id`, [projectId]),
     db.query<Tag & { assetId: string }>(`SELECT at.asset_id AS "assetId", t.id,t.name,t.group_name AS "group"
       FROM asset_tags at JOIN tags t ON t.id=at.tag_id WHERE t.project_id=$1 ORDER BY t.name`, [projectId]),
     listTags(db, projectId),
     db.query<{ path: string }>('SELECT path FROM folders WHERE project_id=$1 ORDER BY path', [projectId]),
-    db.query<{ used: number; limit: number }>(`SELECT (${usedBytes})::float8 AS used,quota_bytes::float8 AS limit
-      FROM projects WHERE id=$1`, [projectId]),
   ]);
   const latest = new Map(versions.rows.map(row => [row.id, toVersion(projectId, row)]));
   const tagsByAsset = new Map<string, Tag[]>();
@@ -234,18 +188,8 @@ export async function gallery(db: Executor, projectId: string): Promise<Gallery>
       const version = latest.get(latestId);
       return version ? [{ ...asset, latest: version, tags: tagsByAsset.get(asset.id) ?? [] }] : [];
     }),
-    tags, folders: folders.rows.map(row => row.path), quota: budget.rows[0],
+    tags, folders: folders.rows.map(row => row.path),
   };
-}
-
-const usedBytes = `${versionObjectBytes} + ${reservedStageBytes}`;
-
-async function checkQuota(db: Executor, projectId: string, object: ImageObject) {
-  const row = (await db.query<{ limit: number; used: number; already: boolean }>(`SELECT quota_bytes::float8 AS limit,
-    (${usedBytes})::float8 AS used,EXISTS(SELECT 1 FROM asset_versions v JOIN assets a ON a.id=v.asset_id
-    WHERE a.project_id=$1 AND v.sha256=$2) AS already FROM projects WHERE id=$1 FOR UPDATE`, [projectId, object.sha256])).rows[0];
-  if (!row) throw new AppError(404, '找不到该项目。');
-  if (!row.already && row.used + object.bytes > row.limit) throw new AppError(409, '项目空间不足。请释放空间或调整额度后重试。');
 }
 
 async function recordObject(db: Executor, image: ImageObject, stored = true) {
@@ -481,7 +425,6 @@ export async function saveBlenderFiles(pool: pg.Pool, files: FileObjects, projec
       const indexed = overwrite ? (adoptedOverwrite ? target : undefined) : existing.find(row => row.filename === filename);
       if (indexed) result[extension] = { assetId: indexed.assetId, versionId: indexed.versionId };
       else {
-        await checkQuota(db, projectId, object);
         if (!location) await files.write(object, bytes);
         await recordObject(db, object, !location);
         const provenance = { runId, ...(outputId && { outputId }), ...(location && { hostFile: relative }) };
@@ -574,7 +517,6 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
       }
       return replay.result;
     }
-    await checkQuota(db, input.projectId, object);
     let ref: Reference | undefined;
     if (!input.base && (input.reuseExactPath || (!input.provenance && !input.createOnly))) {
       ref = (await db.query<Reference>(`SELECT a.id AS "assetId",v.id AS "versionId" FROM assets a

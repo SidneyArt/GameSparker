@@ -14,10 +14,8 @@ GameSparker/
 │   ├── desktop/        # Electron、Windows 本机能力和 SSH 连接
 │   ├── shared/         # 接口契约、媒体类型和数据校验
 │   ├── deploy/         # Linux 部署、推理服务辅助脚本和备份
-│   ├── test/           # 应用测试与独立环境验收脚本
-│   └── examples/       # 内置示例素材
+│   └── test/           # 应用测试与独立环境验收脚本
 ├── docs/              # 文档索引与品牌素材
-├── test-projects/      # 用于开发和验证的工程
 └── .github/workflows/ # 开发检查与 Windows 正式发布
 ```
 
@@ -102,4 +100,4 @@ flowchart LR
 
 - `npm --prefix app run build` 检查 TypeScript 并生成 Vite 前端产物。 `npm --prefix app run test:all` 运行工作区和桌面端的回归测试。真实数据库、模型和第三方服务的验收使用独立环境。 [验收配置](./app/README.md#验证)
 - `npm --prefix app/desktop run build` 打包 Windows 客户端、React 前端、本机服务和数据库初始化资源。 [桌面构建入口](./app/desktop/build.cjs)
-- 开发由 `dev` 和合入 `main` 的 PR 触发检查。正式发布从 `main` 生成 Windows 安装包和签名更新清单，上传到 GameSparker 私有 Releases。桌面启动时检查更新，之后每 15 分钟检查一次。下载前验证更新清单签名，下载后核对安装包的大小和 SHA-256。私有发布访问使用运行 Game Sparker 的 Windows 用户的 GitHub CLI 登录。 [开发检查](./.github/workflows/dev-check.yml) · [发布工作流](./.github/workflows/publish-main.yml) · [更新实现](./app/desktop/update.cjs)
+- 开发由 `dev` 和合入 `main` 的 PR 触发检查。正式发布从 `main` 生成 Windows 安装包和签名更新清单，上传到 GitHub Releases。桌面启动时检查更新，之后每 15 分钟检查一次。下载前验证更新清单签名，下载后核对安装包的大小和 SHA-256。[开发检查](./.github/workflows/dev-check.yml) · [发布工作流](./.github/workflows/publish-main.yml) · [更新实现](./app/desktop/update.cjs)

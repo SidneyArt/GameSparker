@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { Gallery, Project } from '../shared/contracts.ts';
+import { openDesktopDatabase } from '../server/database.ts';
 
 type RequestHandler = (request: Request) => Promise<Response>;
 type ProjectHosts = Map<string, { request(path: string, request: Request): Promise<Response> }>;
@@ -62,34 +64,56 @@ test('closing an SSH request does not raise a protocol handler error', { timeout
   }
 });
 
-test('the desktop starts a private workspace and retains its projects and sample assets after restart', { timeout: 45_000 }, async () => {
+test('the desktop retains user projects and assets after restart without enforcing an old storage ceiling', { timeout: 60_000 }, async () => {
   const profile = await mkdtemp(join(tmpdir(), 'gamesparker-workspace-test-'));
+  const media = new URL('./fixtures/media/', import.meta.url);
+  const importAsset = async (request: (path: string, init?: RequestInit) => Promise<Response>, id: string, filename: string) => {
+    const query = new URLSearchParams({ operationId: randomUUID(), filename });
+    const response = await request(`/api/projects/${id}/assets?${query}`, {
+      method: 'POST', headers: { 'Content-Type': 'image/png', Origin: localWorkspaceUrl.origin },
+      body: new Uint8Array(await readFile(new URL(filename, media))),
+    });
+    assert.equal(response.status, 201, await response.text());
+  };
   try {
     let projectId = '';
     await withWorkspace(profile, async request => {
       const health = await request('/api/health');
       assert.equal(health.status, 200);
-      const created = await request('/api/projects', {
+      const sample = await request('/api/projects', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Origin: localWorkspaceUrl.origin },
         body: JSON.stringify({ tutorial: true }),
+      });
+      assert.equal(sample.status, 400);
+      const created = await request('/api/projects', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Origin: localWorkspaceUrl.origin },
+        body: JSON.stringify({ name: 'My project', location: { host: { kind: 'local' }, directory: profile, svnUrl: null } }),
       });
       const record = await created.text();
       assert.equal(created.status, 201, record);
       const project: Project = JSON.parse(record);
       projectId = project.id;
+      const fresh: Gallery = await (await request(`/api/projects/${projectId}/gallery`)).json();
+      assert.deepEqual(fresh.assets, []);
+      await importAsset(request, projectId, 'test-crystal.png');
     });
+    const database = await openDesktopDatabase(join(profile, 'workspace'));
+    try { await database.pool.query('UPDATE projects SET quota_bytes=1 WHERE id=$1', [projectId]); }
+    finally { await database.close(); }
     await withWorkspace(profile, async request => {
       const bootstrap = await request('/api/bootstrap');
       assert.equal(bootstrap.status, 200);
       const { projects }: { projects: Project[] } = await bootstrap.json();
       assert.deepEqual(projects.map(project => project.id), [projectId]);
+      await importAsset(request, projectId, 'test-ember.png');
       const path = `/api/projects/${projectId}/gallery`;
       const response = await request(path);
       assert.equal(response.status, 200);
       const etag = response.headers.get('etag');
       assert.ok(etag);
       const gallery: Gallery = await response.json();
-      assert.ok(gallery.assets.some(asset => asset.latest.filename === 'waystone.png'));
+      assert.deepEqual(gallery.assets.map(asset => asset.latest.filename).sort(), ['test-crystal.png', 'test-ember.png']);
+      assert.equal('quota' in gallery, false);
       const unchanged = await request(path, { headers: { 'If-None-Match': etag } });
       assert.equal(unchanged.status, 304);
       assert.equal(await unchanged.text(), '');
@@ -106,7 +130,7 @@ test('the desktop starts a private workspace and retains its projects and sample
       const folderEtag = updated.headers.get('etag')!;
       assert.equal((await request(path, { headers: { 'If-None-Match': folderEtag } })).status, 304);
 
-      const asset = changed.assets.find(item => item.latest.filename === 'waystone.png')!;
+      const asset = changed.assets.find(item => item.latest.filename === 'test-crystal.png')!;
       const comment = await request('/api/projects/' + projectId + '/assets/' + asset.id + '/versions/' + asset.latest.id + '/comments', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Origin: localWorkspaceUrl.origin },
         body: JSON.stringify({ text: 'Check the updated comment count' }),

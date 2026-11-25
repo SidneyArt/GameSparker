@@ -6,7 +6,6 @@ import { markBadge, markBadgeTextColor, markCaption, markColorPattern, markInk, 
 import type { CandidateKind, VisualMark, VisualNote } from '../shared/visual-annotations.ts';
 import { AppError } from './config.ts';
 import { transaction, type Executor } from './database.ts';
-import { reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
 
 const unit = z.number().min(0).max(1);
 const point = z.object({ x: unit, y: unit });
@@ -77,9 +76,6 @@ export async function createVisualNote(pool: pg.Pool, projectId: string, login: 
   return transaction(pool, async db => {
     const id = randomUUID();
     await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
-    const quota = (await db.query<{ fits: boolean }>(`SELECT ${versionObjectBytes} + ${reservedStageBytes} + $2 <= quota_bytes AS fits
-      FROM projects WHERE id=$1`, [projectId,png.length])).rows[0];
-    if (!quota?.fits) throw new AppError(409, '工程剩余空间不足以保存批注截图。');
     let versionIds: string[];
     if ('runId' in source) {
       const legacy = (await db.query<{ saved: string[] }>(`SELECT array_remove(ARRAY[${savedVersions(source.kind)}],NULL) AS saved

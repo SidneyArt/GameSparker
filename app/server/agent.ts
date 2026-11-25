@@ -48,7 +48,7 @@ import { appendOutputs, findOutput, outputDirectory, outputFields, outputFor, re
 import { allowsOutputWrite, maySaveAllOutputs, outputFilename, publishLegacyImage, publishLibraryOutput, requestedLibrarySaves, resolveLibrarySave } from './agent-library-save.ts';
 import type { LibraryPublishScope } from './agent-library-save.ts';
 import type { CandidateKind } from '../shared/visual-annotations.ts';
-import { chargeTrialModel, reserveTrialRun, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
+import { chargeTrialModel, reserveTrialRun } from './trial-budget.ts';
 import type { ModelCallKind } from './trial-budget.ts';
 import { imageTaskTimeout, interactiveTurnIdleTimeout, interactiveTurnTimeout, shortAgentRunTimeout, watchAgentRun } from './agent-deadline.ts';
 
@@ -351,13 +351,6 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       }
     }
     const stageBytes = config.trial ? await reserveTrialRun(db, projectId, snapshot) : 0;
-    if (!config.trial && attachments.length) {
-      const quota = (await db.query<{ used: number; limit: number }>(`SELECT (${versionObjectBytes} + ${reservedStageBytes})::float8 AS used,
-        quota_bytes::float8 AS limit FROM projects WHERE id=$1`, [projectId])).rows[0];
-      if (!quota || quota.used + attachments.reduce((total, item) => total + item.bytes.length, 0) > quota.limit) {
-        throw new AppError(409, '项目空间不足，无法保存本轮附件。');
-      }
-    }
     await db.query(`INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot,image_task,stage_bytes,
       requested_model,requested_codex_preferences,requested_connection,markdown_quote,conversation_quotes,builtin_model,builtin_level,requested_acp_effort,permission_mode,desktop_agent,requested_plugin,plan_mode,requested_skill,queued_by_user,codex_goal_action,created_at)
       VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,clock_timestamp())`,
@@ -1350,13 +1343,6 @@ export class AgentWorker {
         await rm(join(this.directory(item.id), 'pi-session.jsonl'), { force: true }).catch(this.onError);
         if (this.config.trial) await this.measureStage(item.id).catch(this.onError);
         await transaction(this.db, async db => {
-          if (this.config.trial && status === 'succeeded' && piSession) {
-            const quota = (await db.query<{ limit: string }>('SELECT quota_bytes AS "limit" FROM projects WHERE id=$1 FOR UPDATE', [item.projectId])).rows[0];
-            const { used } = (await db.query<{ used: number }>(`SELECT (${versionObjectBytes} + ${reservedStageBytes})::float8 AS used`, [item.projectId])).rows[0];
-            if (used + Buffer.byteLength(piSession) - Buffer.byteLength(item.piSession ?? '') > Number(quota?.limit ?? 0)) {
-              status = 'failed'; candidate = null; error = '试用存储不足，无法保存本轮会话。';
-            }
-          }
           const finished = await db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,metrics=$7,checkpoint=$8,work=$9,updated_at=now(),completed_at=now()
             WHERE id=$1 AND state='running'`,
           [item.id, status, output.answer, JSON.stringify(output.tools), candidate, error, metrics, status === 'succeeded' ? checkpoint : null, JSON.stringify(output.work)]);

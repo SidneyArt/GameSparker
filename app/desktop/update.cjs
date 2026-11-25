@@ -20,7 +20,7 @@ const zh = {
   check: '检查更新失败，请稍后重试。',
   missingCli: '找不到 GitHub CLI。请安装 GitHub CLI，或在浏览器中下载更新。',
   login: 'GitHub CLI 未登录或登录已失效。请运行 gh auth login。',
-  access: 'GitHub CLI 的账号无法读取 GameSparker 私有仓库。请检查仓库权限。',
+  access: '当前 GitHub CLI 账号无法读取 Game Sparker 的发布信息。请检查 GitHub 访问权限。',
   download: '下载更新失败，请检查网络后重试。',
   integrity: '更新文件完整性验证失败，请重新下载。',
   install: '无法启动安装程序，请重试。',

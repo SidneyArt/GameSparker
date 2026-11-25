@@ -1,10 +1,10 @@
 # GameSparker 正式版
 
-GameSparker 使用 PostgreSQL、版本化素材库、标签识别队列、Agent 任务和 Godot 校验。首次进入可选择并配置 Agent 供应商，完成后进入首页。首次设置也可从工作区底部打开。
+Game Sparker 提供版本化素材库、标签识别和 Agent 会话。Windows 本机工作区使用内嵌数据库，Linux 部署使用 PostgreSQL。首次进入可选择并配置 Agent 供应商，完成后进入首页。首次设置也可从工作区底部打开。
 
 ## 从源码包复现
 
-从仓库导出 `app` 即可获得独立源码包。包内有部署脚本、道具制作模板、Godot 校验工程以及三张示例像素素材。 [素材与依赖来源](素材与依赖来源.md)
+从仓库导出 `app` 即可获得独立源码包。包内含客户端、工作区服务、部署脚本和道具制作模板。 [素材与依赖来源](素材与依赖来源.md)
 
 ```sh
 git archive --format=zip --prefix=GameSparker/ -o GameSparker-source.zip HEAD app
@@ -16,7 +16,7 @@ git archive --format=zip --prefix=GameSparker/ -o GameSparker-source.zip HEAD ap
 bash app/deploy/workspace.sh
 ```
 
-默认打开 `http://127.0.0.1:8770/`。首次运行生成 `~/.config/gamesparker/production.env`，数据库使用 Docker 命名卷，素材默认保存在 `~/.local/state/gamesparker/production`。安装 Godot 4 后，脚本会在 PATH 中查找 `godot` 或 `godot4`，也可用 `GAMESPARKER_GODOT_BIN` 指定目标系统的可执行文件。
+默认打开 `http://127.0.0.1:8770/`。首次运行生成 `~/.config/gamesparker/production.env`，数据库使用 Docker 命名卷，素材默认保存在 `~/.local/state/gamesparker/production`。
 
 在已有 PostgreSQL 的环境中，也可以在 `app` 目录安装依赖并构建。将环境文件中的示例数据库地址替换为自己实例的连接串。
 
@@ -55,15 +55,17 @@ Google 的 Web OAuth 客户端使用 Supabase 项目 URL 作为已获授权的 J
 
 ## Windows 发布与更新
 
-日常开发提交到 `dev`。GitHub Actions 在推送到 `dev` 和发起合并至 `main` 的 PR 时运行构建和测试。验证通过并合并后，`main` 的工作流生成 Windows 安装器和签名清单，并发布到 GameSparker 私有仓库的 Releases。
+日常开发提交到 `dev`。GitHub Actions 在推送到 `dev` 和发起合并至 `main` 的 PR 时运行构建和测试。验证通过并合并后，`main` 的工作流生成 Windows 安装器和签名清单，并发布到 GitHub Releases。
 
-从旧发布渠道或便携版迁移时，先从 Releases 安装一次新版 Windows 安装包。应用内更新复用运行 GameSparker 的 Windows 账号所保存的 GitHub CLI 登录。使用具有 GameSparker 仓库读取权限的账号执行 `gh auth login` 后，有新版本时头像上方会显示更新按钮。点击后会下载并校验安装器，关闭并重新打开 GameSparker。
+从旧发布渠道或便携版迁移时，先从 Releases 安装一次新版 Windows 安装包。检测到新版时，头像上方会显示更新按钮。点击后会下载并校验安装器，安装完成后重新打开 Game Sparker。
 
-头像菜单中的「软件更新」可以手动检查版本，并查看 GitHub CLI 安装、登录或仓库权限问题。直接下载时，在系统浏览器使用有仓库读取权限的 GitHub 账号打开 Releases。Windows 安装器按用户安装，账号和项目数据沿用现有目录。 [Windows 正式包](https://github.com/SidneyArt/GameSparker/releases/latest)
+头像菜单中的「软件更新」可以手动检查版本。安装器也可从 Releases 下载。Windows 安装器按用户安装，账号和项目数据沿用现有目录。 [Windows 正式包](https://github.com/SidneyArt/GameSparker/releases/latest)
 
 本地运行 `npm --prefix app/desktop run build` 生成完整便携目录。运行 `npm --prefix app/desktop run build:installer` 还会在 `app/desktop/dist/<version>/release/` 生成 NSIS 安装器。正式发布工作流使用 `UPDATE_SIGNING_KEY` 签发清单，客户端用随包分发的公钥校验。
 
 ## 配置模型和 Agent
+
+模型服务需要在每台执行主机上配置。按需填写服务地址、模型 ID 和密钥，或使用相应工具的账号登录。
 
 在「设置 → 插件管理 → Blender」可以管理当前工程的开关，选择要配置的执行主机，检测 Blender 或填写可执行文件的绝对路径。本机和 SSH 主机各自保存设置，初始为关闭。启用后可在会话输入 `/` 并选择 Blender。编辑已有模型时，可以在消息里指定工程内的文件名。Agent 在工程所在主机后台建模，保留原文件。点击候选的「预览与批注」可以继续调整，点击「保存到工程」会写入同名 GLB 和可编辑的 Blender 场景。已有模型的格式及外部依赖由该主机 Blender 的导入器处理。
 
@@ -111,22 +113,11 @@ GameSparker Agent 通过 Pi SDK 保存和续接原生会话。Codex 直接连接
 
 点击搜索框内的「AI 模式」开启语义搜索。用描述搜索图片、视频、音频、3D 模型和 Markdown，也可在搜索框粘贴、拖入或上传 PNG、JPEG、WebP 图片来查找相似图片和视频。首次搜索某一目录时会建立索引，结果会随进度出现。视频索引使用 FFmpeg 抽帧，3D 模型使用浏览器生成的多角度预览，音频内容由 CLAP 检索。
 
-在应用主机上用 llama.cpp 加载 [Qwen3-VL-Embedding-8B 的 Q4_K_M 和 FP16 投影文件](https://huggingface.co/mradermacher/Qwen3-VL-Embedding-8B-GGUF/tree/main)。以下示例为本机搜索服务提供 OpenAI 兼容的文字和图片向量端点。
+在对应主机的「服务模型 → 语义搜索」填写你已部署的向量服务地址和模型 ID。文字与图像使用兼容的嵌入向量接口。音频服务可单独填写。保存后点击「测试连接」。
 
-```sh
-llama-server -m Qwen3-VL-Embedding-8B.Q4_K_M.gguf \
-  --mmproj Qwen3-VL-Embedding-8B.mmproj-f16.gguf \
-  --alias gamesparker-qwen3-vl-embedding --host 127.0.0.1 --port 8782 \
-  --embeddings --pooling last --ctx-size 4096 --batch-size 4096 --ubatch-size 4096 --parallel 1 --gpu-layers 99
-```
+### 接入自己的图像服务
 
-在目标主机的「服务模型 → 语义搜索」填入 `http://127.0.0.1:8782/v1` 和模型 ID。在独立目录安装 `@huggingface/transformers@4.3.2`，将 `app/deploy/clap-embedding.mjs` 放入该目录并用 Node.js 24 启动，可在 `http://127.0.0.1:8783` 接入 CPU 音频向量服务。搜索中文音频描述时，会优先用配置的主机语言模型翻译关键词。用「测试连接」检查两个向量服务。
-
-### 可选的本机推理进程
-
-可以使用已有的兼容模型 API，或用容器启动本机推理。使用 `app/deploy/vllm-model.sh` 时，先设置与目标硬件兼容的 `GAMESPARKER_VLLM_IMAGE` 并拉取镜像，再为 `GAMESPARKER_MODEL_WEIGHTS` 指定权重目录。视觉配置默认发布在回环端口 8000，模型 ID 取自 `GAMESPARKER_VISION_MODEL`。设置 `GAMESPARKER_MODEL_PROFILE=pi-local` 可启动本机 Agent 模型，默认端口 8001，模型 ID 取自 `GAMESPARKER_PI_LOCAL_MODEL`。使用 `GAMESPARKER_MODEL_PORT` 覆盖外部端口，模型专用的工具调用解析器、推理解析器和 GPU 内存参数作为脚本参数传给 vLLM。启动后用 `/v1/models` 检查服务提供的模型 ID。
-
-图像工作进程使用固定版本的 Stable Diffusion v1.5。在有兼容 CUDA 运行时的机器上，向 `GAMESPARKER_IMAGE_BASE` 提供带 Python 与 PyTorch 的容器镜像，再运行 `bash app/deploy/image-worker.sh`。默认发布在回环端口 7871，可用 `GAMESPARKER_IMAGE_PORT` 覆盖。首次启动下载权重，`/health` 在模型加载后返回就绪。可选的 `GAMESPARKER_IMAGE_TORCH_CU130=true` 仅用于与锁定依赖相匹配的 ARM64 CUDA 13.0 环境。 [Stable Diffusion v1.5 模型卡](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5) · [图像依赖锁](image-worker/cuda-arm64.lock)
+在「资源生成模型」连接所需的供应商，再选择默认模型。使用 Codex Image 时，先绑定 Codex 账号，再启用图像生成。接入自建的主机图像服务时，填写执行主机上的回环地址。应用调用该服务的 `GET /health` 和 `POST /image` 接口。健康检查返回 `model`、`revision` 和支持的 `modes`。生成请求传入 `mode`、`style`、`prompt`、`seed` 和可选的 Base64 `reference`，服务返回模型信息、相同的 `seed` 和 Base64 图片。
 
 ### SSH 工程的 Agent
 
@@ -165,26 +156,9 @@ npm --prefix app run test:all
 - 项目列表只显示本人拥有的工程。已连接 SVN 的工程可在资源详情中直接确认最新草稿入库，批注随对应版本保留。
 
 
-### 用 Godot 独立验证历史交付 ZIP
-
-将 `app/godot` 复制到空目录，解压交付 ZIP，使 `manifest.json` 与 `project.godot` 位于同一层。在 Godot 项目管理器导入这个 `project.godot` 后，按 F5 运行主场景。场景按交付清单加载 PNG，并检查尺寸与 SHA-256。
-
-也可用 Godot 4 在命令行验证。从解压的 `GameSparker` 目录执行，将 `delivery_zip` 指向已有的历史交付 ZIP，`GAMESPARKER_GODOT_BIN` 使用上文配置的 Godot 路径。
-
-```sh
-delivery_zip=/path/to/GameSparker-delivery.zip
-godot_check=$(mktemp -d)
-cp -a app/godot/. "$godot_check/"
-unzip "$delivery_zip" -d "$godot_check"
-"$GAMESPARKER_GODOT_BIN" --headless --path "$godot_check" --import
-"$GAMESPARKER_GODOT_BIN" --headless --path "$godot_check" --quit-after 60 -- verify
-```
-
-通过时日志显示 `GAMESPARKER_GODOT_OK` 及加载的图片数。每张图的版本 ID、实际尺寸和文件哈希会出现在对应的 `GAMESPARKER_ASSET` 行。
-
 ## 开设限额试用
 
-试用默认监听 `127.0.0.1:8771`。试用和私有工作区各用自己的数据库账号、项目数据库和文件目录。访客开启后获得林地营地示例工程。示例包含项目原创的路标晶石、营火余烬和林地羽叶，位于 `app/examples`。
+试用默认监听 `127.0.0.1:8771`。试用和私有工作区各用自己的数据库账号、项目数据库和文件目录。访客开启后获得空白工程，可导入自己的素材。
 
 ```sh
 bash app/deploy/workspace.sh --prepare
@@ -193,9 +167,9 @@ bash app/deploy/trial.sh
 
 试用默认启用仅本机模式，可复用上述本机推理进程。首次部署前导出对应的模型变量，或者在部署后编辑试用环境文件。若需修改监听，首次部署可指定 `GAMESPARKER_BIND`、`GAMESPARKER_TRIAL_PORT` 和 `GAMESPARKER_TRIAL_ORIGIN`。
 
-默认同时保留 8 个试用工程。每个工程有 100 MiB 空间、24 个版本和 18 次模型调用，可在 `~/.config/gamesparker/trial.env` 调整新工程的额度。已分配的额度与到期时间保存在工程记录中。到期前可创作 24 小时，到期后有 24 小时查看和导出。项目导出包含 PNG 等源文件、版本和 SHA-256 清单。
+默认同时保留 8 个试用工程。每个工程默认有 24 个版本和 18 次模型调用，可在 `~/.config/gamesparker/trial.env` 调整新工程的额度。已分配的额度与到期时间保存在工程记录中。到期前可创作 24 小时，到期后有 24 小时查看和导出。项目导出包含 PNG 等源文件、版本和 SHA-256 清单。
 
-AI 调用按本机 Pi 请求、标签识别、提示词转换和生图尝试计数。排队先预留调用和暂存空间，处理完成后按实际文件空间结算。到期停止写入和模型任务，导出期限结束后按持久化清单回收。共享素材仍被其他工程引用时会保留。
+AI 调用按本机 Pi 请求、标签识别、提示词转换和生图尝试计数。排队任务会预留一次调用。到期停止写入和模型任务，导出期限结束后按持久化清单回收。共享素材仍被其他工程引用时会保留。
 
 `test/trial-live.mjs` 在隔离验收库验证两个会话之间的项目隔离、本机调用计数、并发版本提交、批注和个人入库。还会推进测试工程的到期时间，并在恢复服务后检查只读导出和文件回收。
 
@@ -221,8 +195,8 @@ npm run build
 npm test
 ```
 
-`test/live.mjs` 用真实模型、图片和数据库验证导入、标签识别和 Agent 候选入库。用 `GAMESPARKER_TEST_RUNNERS=pi-local` 验证单机GameSparker Agent，加上 `GAMESPARKER_TEST_REQUIRE_REPAIR=true` 核对实际失败、修正和复检记录。`test/image-live.mjs` 用两个图像后端各做一次文生图和参考图编辑，并核对原图、透明边界、版本和发布文件哈希。用 `GAMESPARKER_TEST_IMAGE_BACKENDS=local` 验证单机图像后端。请将 `GAMESPARKER_TEST_URL` 指向独立验收数据库的应用实例。这些检查会调用真实模型并提交验收素材。
+`test/live.mjs` 用真实模型、图片和数据库验证导入、标签识别和 Agent 候选入库。用 `GAMESPARKER_TEST_RUNNERS=pi-local` 验证单机GameSparker Agent，加上 `GAMESPARKER_TEST_REQUIRE_REPAIR=true` 核对实际失败、修正和复检记录。`test/image-live.mjs` 用两个图像后端各做一次文生图和参考图编辑，并核对原图、透明边界、版本和发布文件哈希。用 `GAMESPARKER_TEST_IMAGE_BACKENDS=local` 验证单机图像后端。请将 `GAMESPARKER_TEST_URL` 指向独立验收数据库的应用实例。这些检查会调用已配置的模型并提交验收素材。
 
 `test/review-live.mjs` 验证个人工程直接入库、并发确认、拒绝过时草稿和批注保留。`test/package-live.mjs` 验证旧的团队交付和 ZIP 导入接口已下线。设置 `GAMESPARKER_TEST_URL` 指向隔离验收实例。需要认证时同时传入 `GAMESPARKER_TEST_TOKEN`。将 `GAMESPARKER_TEST_DATABASE_URL` 指向该实例的独立测试数据库，还会验证历史成员撤权和旧草稿入库。
 
-在单机验收配置中，`test/live.mjs` 用 Pi 读取路标晶石的指定版本，检查 64 × 64 的初稿，修正为 80 × 80 并复检。`test/image-live.mjs` 的本机后端实测了 256 × 256 道具生成、固定版本编辑和结果文件校验。两个验收都使用本机模型。
+在单机验收配置中，`test/live.mjs` 用 Pi 读取测试图片的指定版本，检查 64 × 64 的初稿，修正为 80 × 80 并复检。`test/image-live.mjs` 的本机后端实测了 256 × 256 道具生成、固定版本编辑和结果文件校验。两个验收都使用本机模型。

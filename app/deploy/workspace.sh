@@ -14,7 +14,6 @@ if [[ ! -e "$settings" ]]; then
   bind="${GAMESPARKER_BIND:-127.0.0.1}"
   password="$(node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))')"
   admin="$(node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))')"
-  godot="${GAMESPARKER_GODOT_BIN:-$(command -v godot || command -v godot4 || true)}"
   codex="${GAMESPARKER_CODEX_BIN:-$(command -v codex || printf '%s' codex)}"
   cat > "$settings" <<ENV
 DATABASE_URL=postgresql://gamesparker:$password@127.0.0.1:55432/gamesparker
@@ -40,7 +39,6 @@ ${GAMESPARKER_VISION_MODEL:+GAMESPARKER_VISION_MODEL=$GAMESPARKER_VISION_MODEL}
 ${GAMESPARKER_VISION_KEY:+GAMESPARKER_VISION_KEY=$GAMESPARKER_VISION_KEY}
 GAMESPARKER_CODEX_BIN=$codex
 GAMESPARKER_NATIVE_AGENT_HOSTS=${GAMESPARKER_NATIVE_AGENT_HOSTS:-workspace-host}
-${godot:+GAMESPARKER_GODOT_BIN=$godot}
 ENV
 fi
 
