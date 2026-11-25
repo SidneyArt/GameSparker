@@ -103,8 +103,10 @@ jobs:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
           $file = Resolve-Path -LiteralPath "app/desktop/dist/$env:RELEASE_VERSION/release/GameSparker-Setup-$env:RELEASE_VERSION.exe"
-          $env:SMOKE_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'GameSparker Installation Smoke'
+          $env:SMOKE_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'Game Sparker 安装测试'
+          $timer = [Diagnostics.Stopwatch]::StartNew()
           $install = Start-Process -FilePath $file.Path -ArgumentList @('/S', "/D=$env:SMOKE_INSTALL_DIR") -WindowStyle Hidden -PassThru -Wait
+          Write-Output ("Windows install elapsed: {0:N1} seconds" -f $timer.Elapsed.TotalSeconds)
           if ($install.ExitCode -ne 0) { throw "Installer returned exit code $($install.ExitCode)" }
           if (!(Test-Path -LiteralPath (Join-Path $env:SMOKE_INSTALL_DIR 'GameSparker.exe') -PathType Leaf)) {
             throw 'Installer did not place the desktop executable'
@@ -124,6 +126,12 @@ jobs:
           assert.equal(app.version, process.env.RELEASE_VERSION);
           assert.equal(app.productName, 'Game Sparker');
           '@ | node
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged app metadata check failed' }
+          Push-Location (Join-Path $env:SMOKE_INSTALL_DIR 'resources/agent-runtime')
+          try {
+            node --input-type=module -e "import './server/agent.ts'; import sharp from 'sharp'; import { PGlite } from '@electric-sql/pglite'; await sharp({create:{width:1,height:1,channels:3,background:'black'}}).png().toBuffer(); const db = await PGlite.create(); await db.query('SELECT 1'); await db.close()"
+            if ($LASTEXITCODE -ne 0) { throw 'Installed workspace runtime check failed' }
+          } finally { Pop-Location }
 
       - name: Sign the update manifest
         if: steps.release.outputs.version != ''
