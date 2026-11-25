@@ -8,41 +8,49 @@ import { asepriteInfo } from './aseprite.ts';
 import { AppError } from './config.ts';
 import { inspectImage, maxImageBytes, sha256 } from './files.ts';
 import type { FileObject } from './files.ts';
+import { thumbnailQueue } from './thumbnail-queue.ts';
 
 const execute = promisify(execFile);
 const videoPosters = new Map<string, Buffer>();
-const pendingPosters = new Map<string, Promise<Buffer>>();
-const posterWorkers = [Promise.resolve(), Promise.resolve()];
-let nextPosterWorker = 0;
+const pendingPosters = new Map<string, { wanted: (() => boolean)[]; result: Promise<Buffer> }>();
+const schedulePoster = thumbnailQueue(2);
 
-export async function videoPoster(path: string, mime: string, key = path) {
+export async function videoPoster(digest: string, mime: string, usePath: (render: (path: string) => Promise<Buffer>) => Promise<Buffer>,
+  wanted = () => true) {
   const input = mime === 'video/mp4' ? 'mov' : mime === 'video/webm' ? 'matroska' : undefined;
   if (!input) throw new AppError(415, '此素材没有视频封面。');
-  const cached = videoPosters.get(key);
+  const cached = videoPosters.get(digest);
   if (cached) {
-    videoPosters.delete(key);
-    videoPosters.set(key, cached);
+    videoPosters.delete(digest);
+    videoPosters.set(digest, cached);
     return cached;
   }
-  const pending = pendingPosters.get(key);
-  if (pending) return pending;
+  const pending = pendingPosters.get(digest);
+  if (pending) {
+    pending.wanted.push(wanted);
+    return pending.result;
+  }
   if (pendingPosters.size >= 32) throw new AppError(429, '视频封面正在生成，请稍后再试。');
-  const worker = nextPosterWorker++ % posterWorkers.length;
-  const job = posterWorkers[worker].then(async () => {
-    const { stdout } = await execute('ffmpeg', ['-nostdin', '-v', 'error', '-threads', '1',
-      '-protocol_whitelist', 'file,pipe', '-f', input, '-i', path, '-map', '0:V:0', '-frames:v', '1',
-      '-vf', 'scale=448:448:force_original_aspect_ratio=decrease', '-c:v', 'mjpeg', '-threads', '1', '-f', 'image2pipe', '-'],
-    { encoding: 'buffer', timeout: 12_000, maxBuffer: 512 * 1024 }).catch(() => {
-      throw new AppError(422, '无法读取视频的开头画面。');
+  const clients = [wanted];
+  const result = schedulePoster(() => {
+    if (!clients.some(client => client())) throw new AppError(499, '视频封面请求已关闭。');
+    return usePath(async path => {
+      const { stdout } = await execute('ffmpeg', ['-nostdin', '-v', 'error', '-threads', '1',
+        '-protocol_whitelist', 'file,pipe', '-f', input, '-i', path, '-map', '0:V:0', '-frames:v', '1',
+        '-vf', 'scale=448:448:force_original_aspect_ratio=decrease', '-c:v', 'mjpeg', '-threads', '1', '-f', 'image2pipe', '-'],
+      { encoding: 'buffer', timeout: 12_000, maxBuffer: 512 * 1024 }).catch(() => {
+        throw new AppError(422, '无法读取视频的开头画面。');
+      });
+      if (!stdout.length) throw new AppError(422, '视频中没有可用于封面的画面。');
+      return stdout;
     });
-    if (!stdout.length) throw new AppError(422, '视频中没有可用于封面的画面。');
-    videoPosters.set(key, stdout);
+  }).then(poster => {
+    videoPosters.set(digest, poster);
     if (videoPosters.size > 128) videoPosters.delete(videoPosters.keys().next().value!);
-    return stdout;
-  }).finally(() => pendingPosters.delete(key));
-  pendingPosters.set(key, job);
-  posterWorkers[worker] = job.then(() => {}, () => {});
-  return job;
+    return poster;
+  }).finally(() => pendingPosters.delete(digest));
+  pendingPosters.set(digest, { wanted: clients, result });
+  return result;
 }
 
 function gltfDocument(source: string) {
