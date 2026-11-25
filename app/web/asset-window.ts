@@ -10,6 +10,8 @@ interface Geometry {
   gap: number;
   origin: number;
   height: number;
+  expandedRow: number;
+  expansionHeight: number;
 }
 
 interface Viewport {
@@ -51,7 +53,10 @@ export function assetSlices(count: number, columns: number, first: number, last:
   return result;
 }
 
-export function useAssetWindow(scrollRef: RefObject<HTMLDivElement | null>, layout: Layout, thumb: number, enabled: boolean) {
+export function useAssetWindow(scrollRef: RefObject<HTMLDivElement | null>, layout: Layout, thumb: number, enabled: boolean,
+  expansion?: { row: number; content: RefObject<HTMLElement | null> }) {
+  const expandedRow = expansion?.row ?? -1;
+  const expandedContent = expansion?.content;
   const collection = useRef<HTMLElement | null>(null);
   const [viewport, setViewport] = useState<Viewport>();
   const refresh = useRef<() => void>(() => {});
@@ -65,14 +70,17 @@ export function useAssetWindow(scrollRef: RefObject<HTMLDivElement | null>, layo
 
     function update() {
       if (!geometry) return;
-      const pitch = geometry.rowSize + geometry.gap;
-      const offset = scroll!.scrollTop - geometry.origin;
-      const first = Math.max(0, Math.floor(offset / pitch) - overscan);
-      const last = Math.max(first + 1, Math.ceil((offset + geometry.height) / pitch) + overscan);
       const current = geometry;
+      const pitch = current.rowSize + current.gap;
+      const offset = scroll!.scrollTop - current.origin;
+      const expansionStart = (current.expandedRow + 1) * pitch;
+      const rowOffset = (position: number) => position - Math.min(current.expansionHeight, Math.max(0, position - expansionStart));
+      const first = Math.max(0, Math.floor(rowOffset(offset) / pitch) - overscan);
+      const last = Math.max(first + 1, Math.ceil(rowOffset(offset + current.height) / pitch) + overscan);
       setViewport(previous => previous?.layout === layout && previous.first === first && previous.last === last &&
         previous.geometry.columns === current.columns && previous.geometry.rowSize === current.rowSize && previous.geometry.gap === current.gap &&
-        previous.geometry.origin === current.origin && previous.geometry.height === current.height
+        previous.geometry.origin === current.origin && previous.geometry.height === current.height &&
+        previous.geometry.expandedRow === current.expandedRow && previous.geometry.expansionHeight === current.expansionHeight
         ? previous : { layout, first, last, geometry: current });
     }
 
@@ -81,7 +89,8 @@ export function useAssetWindow(scrollRef: RefObject<HTMLDivElement | null>, layo
       const rowSize = surface!.querySelector<HTMLElement>('[data-entry-index]')?.getBoundingClientRect().height;
       if (!rowSize || !scroll!.clientHeight) return;
       const columns = layout === 'grid' ? Math.max(1, style.gridTemplateColumns.trim().split(/\s+/).length) : 1;
-      geometry = { columns, rowSize, gap: parseFloat(style.rowGap) || 0, height: scroll!.clientHeight,
+      geometry = { columns, rowSize, gap: parseFloat(style.rowGap) || 0, height: scroll!.clientHeight, expandedRow,
+        expansionHeight: expandedRow < 0 ? 0 : expandedContent?.current?.getBoundingClientRect().height ?? 0,
         origin: scroll!.scrollTop + surface!.getBoundingClientRect().top - scroll!.getBoundingClientRect().top
           - scroll!.clientTop + (parseFloat(style.paddingTop) || 0) };
       update();
@@ -103,14 +112,15 @@ export function useAssetWindow(scrollRef: RefObject<HTMLDivElement | null>, layo
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [enabled, layout, thumb, scrollRef]);
+  }, [enabled, layout, thumb, scrollRef, expandedRow, expandedContent]);
 
   const current = enabled && viewport?.layout === layout ? viewport : undefined;
   const scrollTo = (index: number, centered: boolean) => {
     const scroll = scrollRef.current, dimensions = current?.geometry;
     if (!scroll || !dimensions) return;
-    const { columns, rowSize, gap, origin, height } = dimensions;
-    const rowTop = origin + Math.floor(index / columns) * (rowSize + gap);
+    const { columns, rowSize, gap, origin, height, expandedRow, expansionHeight } = dimensions;
+    const row = Math.floor(index / columns);
+    const rowTop = origin + row * (rowSize + gap) + (row > expandedRow ? expansionHeight : 0);
     if (centered) scroll.scrollTop = rowTop - (height - rowSize) / 2;
     else if (rowTop < scroll.scrollTop) scroll.scrollTop = rowTop;
     else if (rowTop + rowSize > scroll.scrollTop + height) scroll.scrollTop = rowTop + rowSize - height;
