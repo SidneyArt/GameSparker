@@ -1,6 +1,8 @@
 const electron = require('electron');
 const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, protocol, screen, session, shell, utilityProcess } = electron;
 const { createHash } = require('node:crypto');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const { mkdtempSync, readFileSync } = require('node:fs');
 const { mkdir, realpath, rmdir, unlink } = require('node:fs/promises');
 const { hostname } = require('node:os');
@@ -19,6 +21,7 @@ const { registerBrowserTabs, previewScheme } = require('./browser-tabs.cjs');
 const { registerLocalAgent } = require('./local-agent.cjs');
 const { registerProjectTerminals, sshTerminalLocation } = require('./project-terminals.cjs');
 const { registerAccount } = require('./account.cjs');
+const { quitForUpdate, registerUpdates } = require('./update.cjs');
 const { desktopLanguage } = require('./language.cjs');
 const { localWorkspaceUrl, parseWorkspaceSetting, startLocalWorkspace } = require('./workspace-service.cjs');
 
@@ -32,6 +35,28 @@ const caption = (light, zoom = 1) => ({
   color: light ? '#f9f9f9' : '#242529', symbolColor: light ? '#242529' : '#d5d8dd', height: Math.round(captionHeight * zoom),
 });
 
+async function installUpdate(window, installer) {
+  // Wait for Electron to release the executable and shut down its workspace before starting NSIS.
+  const command = [
+    '$parentProcess = Get-Process -Id ([int]$env:GAMESPARKER_UPDATE_PARENT) -ErrorAction SilentlyContinue',
+    'if ($parentProcess -and !$parentProcess.WaitForExit(120000)) { exit 1 }',
+    "Start-Process -FilePath $env:GAMESPARKER_UPDATE_INSTALLER -ArgumentList '/S','--updated','--force-run' -WindowStyle Hidden",
+  ].join('\n');
+  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const child = spawn(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')], {
+    env: { ...process.env, GAMESPARKER_UPDATE_PARENT: String(process.pid), GAMESPARKER_UPDATE_INSTALLER: installer },
+    detached: true, stdio: 'ignore', windowsHide: true,
+  });
+  await once(child, 'spawn');
+  try {
+    await quitForUpdate(app, window);
+    child.unref();
+  } catch (error) {
+    child.kill();
+    throw error;
+  }
+}
+
 function configuredWorkspace() {
   if (process.env.GAMESPARKER_DESKTOP_URL) return parseWorkspaceSetting(process.env.GAMESPARKER_DESKTOP_URL);
   if (!app.isPackaged) return new URL('http://127.0.0.1:8770');
@@ -39,6 +64,22 @@ function configuredWorkspace() {
     return parseWorkspaceSetting(readFileSync(path.join(path.dirname(process.execPath), 'workspace-url.txt'), 'utf8'));
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
+  }
+}
+
+async function loadDesktopSplash(contents, language) {
+  const lifetime = new AbortController();
+  const animation = Promise.race([
+    once(contents.ipc, 'desktop:startup-finished', { signal: lifetime.signal }),
+    wait(1600, undefined, { signal: lifetime.signal }),
+  ]);
+  try {
+    await Promise.all([contents.loadFile(path.join(__dirname, 'startup.html'), { query: { lang: language } }), animation]);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    lifetime.abort();
   }
 }
 
@@ -64,16 +105,13 @@ async function openWorkspace(workspace, startingService) {
   const height = Math.min(1056, workArea.height);
   const window = new BrowserWindow({ width, height, minWidth: Math.min(420, width), minHeight: Math.min(320, height),
     x: workArea.x + Math.round((workArea.width - width) / 2), y: workArea.y + Math.round((workArea.height - height) / 2), icon,
-    title: 'GameSparker', titleBarStyle: 'hidden', titleBarOverlay: caption(!nativeTheme.shouldUseDarkColors), backgroundColor: '#202124',
+    title: 'GameSparker', titleBarStyle: 'hidden', titleBarOverlay: caption(!nativeTheme.shouldUseDarkColors),
+    backgroundColor: startingService && !nativeTheme.shouldUseDarkColors ? '#ffffff' : '#202124',
     webPreferences: { session: browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: path.join(__dirname, 'preload.cjs') } });
   const workspaceContents = window.webContents;
-  if (startingService) {
-    void workspaceContents.loadFile(path.join(__dirname, 'reconnecting.html'), {
-      query: { lang: language.current(), starting: '1' },
-    }).catch(() => {});
-  }
-  const localService = await startingService;
+  const startup = startingService && loadDesktopSplash(workspaceContents, language.current());
+  const [localService, playedStartup] = await Promise.all([startingService, startup]);
   if (window.isDestroyed()) return;
   localService?.connect(browserSession);
   const fetchAsset = (url, init = {}) => {
@@ -126,6 +164,19 @@ async function openWorkspace(workspace, startingService) {
   }
   if (localService) require('./ssh-workspace.cjs').registerSshWorkspaces({ ipcMain, fromWorkspace, window, localService });
   registerAccount({ ipcMain, window, shell, safeStorage: electron.safeStorage, fromWorkspace, userData, resources: app.isPackaged ? process.resourcesPath : undefined });
+  const updates = registerUpdates({
+    ipcMain, window, fromWorkspace,
+    currentVersion: app.getVersion(),
+    repository: 'SidneyArt/GameSparker-Releases',
+    publicKey: app.isPackaged && process.platform === 'win32' && process.arch === 'x64'
+      ? readFileSync(path.join(__dirname, 'update-public-key.pem'), 'utf8') : undefined,
+    downloadDirectory: path.join(userData, 'updates'),
+    install: installer => installUpdate(window, installer),
+  });
+  void updates.check();
+  const updateTimer = setInterval(() => void updates.check(), 4 * 60 * 60 * 1000);
+  updateTimer.unref();
+  window.once('closed', () => clearInterval(updateTimer));
   let captionDrag;
   ipcMain.on('desktop:caption-drag', (event, phase, x, y) => {
     if (!fromWorkspace(event) || window.isFullScreen()) return;
@@ -453,7 +504,9 @@ async function openWorkspace(workspace, startingService) {
   });
 
   if (localService) {
-    await workspaceContents.loadURL(workspace.href);
+    const entry = new URL(workspace);
+    if (playedStartup) entry.searchParams.set('desktop-splash', 'shown');
+    await workspaceContents.loadURL(entry.href);
     void localService.exited.then(() => {
       if (window.isDestroyed()) return;
       dialog.showErrorBox('GameSparker', `本机项目服务已退出，请重新打开 GameSparker。\n日志位于 ${localService.logPath}`);

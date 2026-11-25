@@ -1,4 +1,11 @@
 export const english: Readonly<Record<string, string>> = {
+  '下载并安装 v{0}': 'Download and install v{0}',
+  '下载并安装更新': 'Download and install update',
+  '重试更新': 'Retry update',
+  '正在下载更新…': 'Downloading update…',
+  '正在下载更新（{0}%）': 'Downloading update ({0}%)',
+  '正在安装更新…': 'Installing update…',
+  '无法启动更新，请重试。': 'Could not start the update. Try again.',
   '在绑定目录的桌面客户端查看。': 'Open the desktop client linked to this folder.',
   '尚未检测': 'Not checked yet',
   '取消解除关联': 'Keep SVN connected',

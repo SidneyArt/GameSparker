@@ -52,8 +52,14 @@ test('freehand, arrows and rectangles are bounded and cannot embed markup in the
   assert.match(reordered, /1\. 矩形 [^\n]+\n2\. 箭头 /);
   const numberedPixels = await sharp(await renderMarkedImage(data, 50, 50, [numbered])).removeAlpha().raw().toBuffer();
   const badge = markBadge(numbered, 50, 50)!;
-  const badgeEdge = (Math.round(badge.y - badge.radius * .6) * 50 + Math.round(badge.x)) * 3;
-  assert(numberedPixels[badgeEdge] === 255 && numberedPixels[badgeEdge + 1] < 130);
+  // Sample the fill on both sides of the numeral, whose rasterization varies with the system font.
+  for (const side of [-.6, .6]) {
+    const x = Math.round(badge.x + badge.radius * side);
+    const y = Math.round(badge.y);
+    const offset = (y * 50 + x) * 3;
+    const [red, green, blue] = numberedPixels.subarray(offset, offset + 3);
+    assert(red >= 245 && green < 130 && blue < 130, `Expected red badge fill at ${x},${y}, got ${red},${green},${blue}`);
+  }
 });
 
 test('model references send the pinned annotated view to vision and its arrow tip to text while preserving source bytes', async () => {

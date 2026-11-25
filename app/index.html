@@ -5,77 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <title>GameSparker</title>
-    <style>
-      #startup {
-        --drop-start: 440ms;
-        --drop-duration: 215ms;
-        --contact: calc(var(--drop-start) + var(--drop-duration));
-        position: fixed;
-        inset: 0;
-        z-index: 30;
-        display: grid;
-        place-content: center;
-        justify-items: center;
-        gap: 12px;
-        background: #202124;
-        color: var(--text, #e6ebf2);
-        font-family: 'Segoe UI', sans-serif;
-      }
-      :root[data-theme='light'] #startup { background: var(--base, #fff); }
-      #startup svg { width: 104px; height: auto; overflow: visible; display: block; }
-      #startup h1 {
-        margin: 0;
-        overflow: clip;
-        font-size: clamp(28px, 5vw, 36px);
-        font-weight: 650;
-        line-height: 1.15;
-        letter-spacing: -.035em;
-      }
-      #startup h1 span { display: inline-block; }
-      #startup-facet { opacity: 0; }
-      @media (prefers-reduced-motion: no-preference) {
-        #startup-ink { stroke-dashoffset: 1; opacity: 0; }
-        #startup-spark, #startup h1 span { opacity: 0; }
-        #startup[data-playing] #startup-ink {
-          animation: startup-write 540ms cubic-bezier(.35,.05,.25,1) both;
-        }
-        #startup[data-playing] #startup-spark {
-          animation: startup-drop var(--drop-duration) var(--drop-start) cubic-bezier(.52,.04,.82,.52) both;
-        }
-        #startup[data-playing] #startup-symbol {
-          animation: startup-seat 130ms var(--contact) ease-out both;
-        }
-        #startup[data-playing] #startup-facet {
-          animation: startup-glint 175ms var(--contact) ease-out both;
-        }
-        #startup[data-playing] h1 span {
-          animation: startup-title 310ms var(--contact) cubic-bezier(.17,.78,.24,1) both;
-        }
-        #startup[data-playing] h1 span + span { animation-delay: calc(var(--contact) + 60ms); }
-      }
-      @keyframes startup-write {
-        from { stroke-dashoffset: 1; opacity: 0; }
-        5% { opacity: 1; }
-        to { stroke-dashoffset: 0; opacity: 1; }
-      }
-      @keyframes startup-drop {
-        from { opacity: 0; transform: translateY(-12px); }
-        32% { opacity: 1; }
-        to { opacity: 1; transform: translateY(0); }
-      }
-      @keyframes startup-seat {
-        from, to { transform: translateY(0); }
-        25% { transform: translateY(.85px); }
-      }
-      @keyframes startup-glint {
-        from, to { opacity: 0; }
-        14% { opacity: .45; }
-      }
-      @keyframes startup-title {
-        from { opacity: 0; transform: translateY(80%); }
-        to { opacity: 1; transform: translateY(0); }
-      }
-    </style>
+    <link rel="stylesheet" href="/desktop/startup.css" />
   </head>
   <body>
     <main id="startup" role="status" aria-label="正在打开工作区">
@@ -93,7 +23,7 @@
         </g>
       </svg>
       <h1 aria-label="GameSparker"><span>Game</span><span>Sparker</span></h1>
-      <audio preload="auto" src="/web/startup-snap.wav" aria-hidden="true"></audio>
+      <audio preload="auto" src="/desktop/startup-snap.wav" aria-hidden="true"></audio>
     </main>
     <div id="root" inert></div>
     <script type="module" src="/web/main.tsx"></script>
