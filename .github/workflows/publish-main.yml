@@ -1,4 +1,5 @@
 name: Publish private Windows release
+run-name: Publish private Windows release
 
 on:
   push:

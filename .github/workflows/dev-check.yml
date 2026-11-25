@@ -1,4 +1,5 @@
 name: Development checks
+run-name: Development checks
 
 on:
   push:
