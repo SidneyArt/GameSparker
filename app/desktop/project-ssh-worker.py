@@ -487,6 +487,10 @@ def prepare_project_root(parent, directory, payload):
     if not isinstance(project_id, str) or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', project_id, re.I):
         raise ValueError('项目编号无效。')
     requested = payload.get('svnUrl')
+    template = payload.get('templateSeed')
+    if template is not None and (requested is not None or not isinstance(template, dict)
+                                 or template.get('relative') != 'index.html'):
+        raise ValueError('模板工程需要新的目录，可选 Git。')
     if requested is not None:
         svn_url(requested)
 
@@ -525,6 +529,8 @@ def prepare_project_root(parent, directory, payload):
             claim = {'projectId': project_id.lower(), 'svnUrl': requested, 'device': identity.st_dev, 'inode': identity.st_ino}
             if payload.get('initializeGit') is True:
                 claim['initializeGit'] = True
+            if template is not None:
+                claim['template'] = checksum(template.get('sha256'))
             if created:
                 os.makedirs(store, mode=0o700, exist_ok=True)
                 receipt = {'claim': claim}
@@ -537,6 +543,8 @@ def prepare_project_root(parent, directory, payload):
                 raise ValueError('无法确认远程工程目录已准备完成。')
             preparing = True
             result = prepare(directory, payload, resume_checkout=not created)
+            if template is not None:
+                write_asset(child, {**template, 'previousSha256': None}, {'.html'})
             save_creation_receipt(record, {**receipt, 'preparedSvnUrl': result['svnUrl']})
             return result
     except Exception as error:

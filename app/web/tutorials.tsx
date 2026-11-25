@@ -12,17 +12,17 @@ import './markdown-preview.css';
 import './tutorials.css';
 
 const articles = import.meta.glob<string>('./tutorials/*.md', { eager: true, import: 'default', query: '?raw' });
-const illustrations = import.meta.glob<string>('./tutorials/*.webp', { eager: true, import: 'default', query: '?url' });
+const screenshots = import.meta.glob<string>('./tutorials/screens/*.webp', { eager: true, import: 'default', query: '?url' });
 
 export const tutorials = [
-  { id: "first-project", caption: { 'zh-CN': "从空目录开始，找到工作区入口。", en: "Start with an empty folder and get to know your workspace." } },
-  { id: "assets", caption: { 'zh-CN': "用一张图片走完整理素材的流程。", en: "Organize and preview an image in your library." } },
-  { id: "first-agent", caption: { 'zh-CN': "选一个供应商，带上素材发出第一条消息。", en: "Choose a provider and send your first message with an attachment." } },
-  { id: "ssh", caption: { 'zh-CN': "用本机客户端管理远程工程。", en: "Browse remote projects from the desktop client." } },
-  { id: "shortcuts", caption: { 'zh-CN': "快速切换面板、导入文件和操作选中项。", en: "Switch panes, import files, and manage selections." } },
-  { id: "batch", caption: { 'zh-CN': "预览、批量保存、精确覆写和提交。", en: "Preview, save in batches, overwrite, and commit." } },
-  { id: "git", caption: { 'zh-CN': "从暂存文件到查看历史和同步分支。", en: "Stage files, inspect history, and sync branches." } },
-  { id: "svn", caption: { 'zh-CN': "检出工程，按文件提交并检查修订。", en: "Check out a project, commit selected files, and inspect revisions." } },
+  { id: "first-project", cover: "template-create", caption: { 'zh-CN': "从空目录开始，找到工作区入口。", en: "Start with an empty folder and get to know your workspace." } },
+  { id: "assets", cover: "library-assets", caption: { 'zh-CN': "用一张图片走完整理素材的流程。", en: "Organize and preview an image in your library." } },
+  { id: "first-agent", cover: "agent-providers", caption: { 'zh-CN': "选一个供应商，带上素材发出第一条消息。", en: "Choose a provider and send your first message with an attachment." } },
+  { id: "ssh", cover: "ssh-add", caption: { 'zh-CN': "用本机客户端管理远程工程。", en: "Browse remote projects from the desktop client." } },
+  { id: "shortcuts", cover: "shortcut-menu", caption: { 'zh-CN': "快速切换面板、导入文件和操作选中项。", en: "Switch panes, import files, and manage selections." } },
+  { id: "batch", cover: "batch-select", caption: { 'zh-CN': "预览、批量保存、精确覆写和提交。", en: "Preview, save in batches, overwrite, and commit." } },
+  { id: "git", cover: "git-changes", caption: { 'zh-CN': "从暂存文件到查看历史和同步分支。", en: "Stage files, inspect history, and sync branches." } },
+  { id: "svn", cover: "svn-changes", caption: { 'zh-CN': "检出工程，按文件提交并检查修订。", en: "Check out a project, commit selected files, and inspect revisions." } },
 ] as const;
 
 export function tutorialContent(id: string, language: Language) {
@@ -30,14 +30,14 @@ export function tutorialContent(id: string, language: Language) {
   return {
     title: source.slice(2, source.indexOf('\n')).trim(),
     source,
-    cover: illustrations['./tutorials/' + id + '.webp'],
+    cover: screenshots['./tutorials/screens/' + tutorials.find(item => item.id === id)?.cover + '.webp'],
   };
 }
 
 const headingsHtml = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
 
 export function TutorialReader({ id, language, onBack }: { id: string; language: Language; onBack(): void }) {
-  const { source, title, cover } = tutorialContent(id, language);
+  const { source, title } = tutorialContent(id, language);
   const headings = useMemo(() => markdownHeadings(source), [source]);
   const [active, setActive] = useState(0);
   const [outlineOpen, setOutlineOpen] = useState(false);
@@ -50,8 +50,12 @@ export function TutorialReader({ id, language, onBack }: { id: string; language:
       ({ node, ...props }: HTMLAttributes<HTMLHeadingElement> & ExtraProps) =>
         createElement(tag, { ...props, tabIndex: -1, 'data-md-heading': node?.position?.start.offset }),
     ])),
-    img: ({ alt }) => <img src={cover} alt={alt ?? ''} width={900} height={520} />,
-  }), [cover]);
+    img: ({ alt, src }) => {
+      const key = typeof src === 'string' ? './tutorials/' + src.replace(/^\.\//, '') : '';
+      const url = screenshots[key];
+      return url ? <img src={url} alt={alt ?? ''} /> : null;
+    },
+  }), []);
 
   useLayoutEffect(() => {
     setActive(0);

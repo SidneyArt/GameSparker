@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { mkdtemp, mkdir, realpath, rm, symlink, writeFile } = require('node:fs/promises');
+const { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
@@ -15,6 +15,26 @@ async function fixture(t) {
   await mkdir(directory);
   return { directory, state: path.join(temporary, 'links.json'), temporary };
 }
+
+test('creates template files in a new child directory without overwriting an existing project', async t => {
+  const { directory, state } = await fixture(t);
+  let location;
+  const manager = new ProjectDirectories(new VersionFolders(state), async () => location);
+  const choice = await manager.choose(directory);
+  const spec = { directory, choiceId: choice.id, host: { kind: 'local' }, svnUrl: null, templateId: 'pixel-farm', projectName: '像素田园' };
+  await assert.rejects(manager.prepare({ ...spec, projectName: '../other' }), /有效名称/);
+  await assert.rejects(manager.prepare({ ...spec, templateId: 'unknown' }), /不存在/);
+  const prepared = await manager.prepare(spec);
+  location = prepared.location;
+  assert.equal(location.directory, path.join(directory, '像素田园'));
+  const id = randomUUID();
+  await manager.bind(id, prepared.id);
+  const entry = path.join(location.directory, 'index.html');
+  assert.match(await readFile(entry, 'utf8'), /<title>像素田园<\/title>/);
+  await writeFile(entry, 'user edit');
+  await assert.rejects(manager.prepare(spec), /同名/);
+  assert.equal(await readFile(entry, 'utf8'), 'user edit');
+});
 
 test('detects the bound directory provider and preserves an existing Git branch on initialization', async t => {
   const { directory, state } = await fixture(t);

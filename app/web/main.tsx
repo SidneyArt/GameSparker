@@ -7,6 +7,7 @@ import { Brand } from './brand.tsx';
 import { HomeScreen } from './home.tsx';
 import { FirstRun } from './setup.tsx';
 import { ProjectCreateDialog } from './project-create.tsx';
+import type { ProjectTemplate } from './project-create.tsx';
 import { ProjectDeleteDialog } from './project-delete.tsx';
 import { ProjectIconDialog } from './project-icon.tsx';
 import { ProjectSettingsDialog } from './project-settings.tsx';
@@ -116,7 +117,7 @@ function App() {
   const [sample, setSample] = useState<SampleSetup>();
   const [error, setError] = useState('');
   const waitingForBootstrap = !bootstrap && !error;
-  const [creating, setCreating] = useState<{ host?: ProjectHost }>();
+  const [creating, setCreating] = useState<{ host?: ProjectHost; template?: ProjectTemplate }>();
   const [projectSettings, setProjectSettings] = useState<{ project: Project; connectSvn?: boolean }>();
   const [projectIcon, setProjectIcon] = useState<Project>();
   const [projectToDelete, setProjectToDelete] = useState<Project>();
@@ -380,6 +381,7 @@ function App() {
     void saveSetup({ ...bootstrap.setup, status: 'pending', step: 'welcome' }).catch(cause => setError(describeError(cause)));
   }
   function create(host?: ProjectHost) { setCreating({ host }); }
+  function createTemplate(template: ProjectTemplate) { setCreating({ template }); }
   function saveHost(destination: string, name: string, replacingId?: string) {
     const id = projectHostId({ kind: 'ssh', destination });
     const moved = replacingId && replacingId !== id;
@@ -455,7 +457,8 @@ function App() {
       </div>}
       {remote && <iframe key={remote.url} ref={remoteFrame} className="remote-project-content" title={remote.name} src={remote.url} onLoad={syncTheme}
         hidden={Boolean(hostManager || homeVisible)} sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-modals" />}
-      {(homeVisible || !remote) && <HomeScreen create={() => create()} />}
+      {(homeVisible || !remote) && <HomeScreen create={bootstrap.canCreate ? () => create() : undefined}
+        createTemplate={bootstrap.canCreate ? createTemplate : undefined} />}
       {hostManager}
     </div> : project && projects ? <Workspace key={project.id} active={embeddedVisible} project={project} projects={listedProjects} runner={bootstrap.setup.runner} followupMode={followupMode} choose={choose}
       agentNotification={agentNotification?.projectId === project.id ? agentNotification : undefined} onAgentNotificationHandled={clearAgentNotification}
@@ -468,7 +471,8 @@ function App() {
       theme={theme} themePreference={themePreference} onTheme={setThemePreference}
       showHome={() => { setHostManagerPage(undefined); setHomeVisible(true); }} settingsPanel={hostManager}
       localHostname={uiText("本机")} clientVersion={desktopIdentity?.version ?? (embeddedProject && new URLSearchParams(location.search).get('clientVersion') || workspacePackage.version)}
-      home={homeVisible ? <HomeScreen create={bootstrap.canCreate ? () => create() : undefined} /> : undefined} /> : null}
+      home={homeVisible ? <HomeScreen create={bootstrap.canCreate ? () => create() : undefined}
+        createTemplate={bootstrap.canCreate ? createTemplate : undefined} /> : undefined} /> : null}
     {sampleId && project?.id === sampleId && sample?.id === sampleId && sample.state !== 'ready' &&
       <div className="sample-setup-notice" role={sample.state === 'failed' ? 'alert' : 'status'}>
         {sample.state === 'failed' ? <>
@@ -486,7 +490,7 @@ function App() {
       openAgentSettings={() => {
         setProjectSettings(undefined); openModelSettings(configuringProject);
       }} />}
-    {creating && <ProjectCreateDialog openRemote={openRemote} hosts={hosts} hostVerified={hostVerified} startingHost={creating.host} close={() => setCreating(undefined)}
+    {creating && <ProjectCreateDialog openRemote={openRemote} hosts={hosts} hostVerified={hostVerified} startingHost={creating.host} template={creating.template} close={() => setCreating(undefined)}
       created={item => { openProject(item); setCreating(undefined); }} />}
     {notificationError && <p className="main-alert notification-error error" role="alert">{notificationError} <button aria-label={uiText("关闭提示")} onClick={() => setNotificationError('')}>×</button></p>}
   </>;
