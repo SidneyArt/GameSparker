@@ -103,6 +103,20 @@ test('the desktop starts a private workspace and retains its projects and sample
       assert.notEqual(updated.headers.get('etag'), etag);
       const changed: Gallery = await updated.json();
       assert.ok(changed.folders.includes('New folder'));
+      const folderEtag = updated.headers.get('etag')!;
+      assert.equal((await request(path, { headers: { 'If-None-Match': folderEtag } })).status, 304);
+
+      const asset = changed.assets.find(item => item.latest.filename === 'waystone.png')!;
+      const comment = await request('/api/projects/' + projectId + '/assets/' + asset.id + '/versions/' + asset.latest.id + '/comments', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Origin: localWorkspaceUrl.origin },
+        body: JSON.stringify({ text: 'Check the updated comment count' }),
+      });
+      assert.ok(comment.ok, await comment.text());
+      const commented = await request(path, { headers: { 'If-None-Match': folderEtag } });
+      assert.equal(commented.status, 200);
+      assert.notEqual(commented.headers.get('etag'), folderEtag);
+      const afterComment: Gallery = await commented.json();
+      assert.equal(afterComment.assets.find(item => item.id === asset.id)?.commentCount, asset.commentCount + 1);
     });
   } finally {
     await rm(profile, { recursive: true, force: true });

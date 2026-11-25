@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import pg from 'pg';
 import type { ProjectLocation } from '../shared/contracts.ts';
@@ -9,7 +10,7 @@ import type { HostCatalog } from '../server/host-directory.ts';
 
 const database = process.env.GAMESPARKER_TEST_DATABASE_URL;
 
-test('a slow SSH catalog lets project writes proceed and discards a snapshot superseded by a save', {
+test('SSH catalog scans avoid holding project locks and retry when a save supersedes a changed snapshot', {
   skip: !database && 'Set GAMESPARKER_TEST_DATABASE_URL to a dedicated test database', timeout: 30_000,
 }, async () => {
   const schema = 'host_catalog_test_' + randomUUID().replaceAll('-', '');
@@ -59,6 +60,20 @@ test('a slow SSH catalog lets project writes proceed and discards a snapshot sup
     assert.deepEqual((await db.query('SELECT latest_id FROM assets WHERE project_id=$1', [id])).rows, [{ latest_id: versionId }]);
     assert.deepEqual((await db.query('SELECT sha256 FROM asset_versions WHERE asset_id=$1 ORDER BY ordinal', [asset.id])).rows, [{ sha256: a }, { sha256: b }]);
     assert.deepEqual((await db.query('SELECT path FROM folders WHERE project_id=$1', [id])).rows, [{ path: 'new' }]);
+
+    const timeout = new AbortController();
+    let steady: Promise<void> | undefined;
+    try {
+      await transaction(db, async tx => {
+        await tx.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [id]);
+        steady = refreshHostCatalog(db, id, async () => updated);
+        const finished = await Promise.race([steady.then(() => true), delay(2000, false, { signal: timeout.signal })]);
+        assert.equal(finished, true, 'An unchanged scan must finish while another writer holds the project lock');
+      });
+    } finally {
+      timeout.abort();
+      await steady;
+    }
   } finally {
     await pool?.end();
     await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE');

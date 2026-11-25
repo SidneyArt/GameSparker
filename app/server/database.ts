@@ -5,6 +5,9 @@ import type { PoolClient } from 'pg';
 
 export type Executor = Pick<PoolClient, 'query'>;
 
+// Include the server start time so a pool reconnect cannot reuse a snapshot from an older server.
+export const databaseSnapshot = "concat_ws('|',pg_postmaster_start_time(),pg_current_snapshot())";
+
 export async function openDatabase(connectionString: string) {
   return initialize(new pg.Pool({ connectionString, max: 12, statement_timeout: 15_000 }));
 }
