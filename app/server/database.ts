@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { access, cp, lstat, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import pg from 'pg';
 import type { PoolClient } from 'pg';
@@ -12,7 +12,7 @@ export async function openDatabase(connectionString: string) {
 export async function openDesktopDatabase(dataDir: string) {
   const { PGlite } = await import('@electric-sql/pglite');
   const { createPgConfig } = await import('@electric-sql/pglite/node-postgres');
-  const database = await PGlite.create(join(dataDir, 'database'));
+  const database = await PGlite.create(await desktopDatabaseDirectory(dataDir));
   // PGlite has one database session. Give each replacement pg client a fresh adapter.
   class DesktopClient extends pg.Client {
     constructor() { super(createPgConfig(database)); }
@@ -25,6 +25,35 @@ export async function openDesktopDatabase(dataDir: string) {
     await database.close();
     throw error;
   }
+}
+
+async function desktopDatabaseDirectory(dataDir: string) {
+  const directory = join(dataDir, 'database');
+  try {
+    await lstat(directory);
+    return directory;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+
+  const template = new URL('../database-template/', import.meta.url);
+  try {
+    await access(new URL('PG_VERSION', template));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return directory;
+  }
+
+  // Publish only a complete copy so interruption cannot leave a partial database.
+  await mkdir(dataDir, { recursive: true, mode: 0o700 });
+  const staging = await mkdtemp(join(dataDir, '.database-initializing-'));
+  try {
+    await cp(template, staging, { recursive: true });
+    await rename(staging, directory);
+  } finally {
+    await rm(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+  return directory;
 }
 
 async function initialize(pool: pg.Pool) {

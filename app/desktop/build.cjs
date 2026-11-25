@@ -1,5 +1,6 @@
 const { execFileSync } = require('node:child_process');
 const { cp, mkdtemp, rm, writeFile } = require('node:fs/promises');
+const { createRequire } = require('node:module');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { version } = require('./package.json');
@@ -19,6 +20,9 @@ async function build() {
       'desktop/vcs-command.cjs', 'desktop/project-ssh.cjs', 'desktop/project-ssh-worker.py', 'desktop/local-save.cjs'];
     for (const file of files) await cp(path.join(source, file), path.join(runtime, file), { recursive: true });
     runNpm(runtime, 'ci', '--omit=dev', '--no-audit', '--no-fund');
+    const { PGlite } = createRequire(path.join(runtime, 'package.json'))('@electric-sql/pglite');
+    const databaseTemplate = await PGlite.create(path.join(runtime, 'database-template'));
+    await databaseTemplate.close();
     const extraResource = [runtime];
     if (account) {
       const filename = path.join(temporary, 'account-config.json');
