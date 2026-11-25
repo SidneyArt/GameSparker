@@ -1,7 +1,6 @@
 import { lstat, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { parse } from 'yaml';
 import { z } from 'zod';
 import { maxHostSkillBytes, maxHostSkillFiles } from '../shared/contracts.ts';
 import { validProjectNamePart } from '../shared/project-paths.ts';
@@ -36,6 +35,7 @@ export async function installHostSkill(body: unknown) {
     throw new AppError(400, '请选择包含一个根目录 SKILL.md 的技能。');
   }
   const frontmatter = main.bytes.toString('utf8').match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+  const { parse } = await import('yaml');
   let name: string;
   try {
     if (!frontmatter) throw new Error();
