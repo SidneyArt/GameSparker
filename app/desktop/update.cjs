@@ -199,8 +199,9 @@ function createUpdates({ currentVersion, repository, publicKey, downloadDirector
       const version = typeof latest?.tag_name === 'string' && latest.tag_name.startsWith('v') && latest.tag_name.slice(1);
       if (!version || !versionRegex.test(version) || latest.draft !== false || latest.prerelease !== false ||
           !Array.isArray(latest.assets)) throw new Error('Invalid GitHub release');
+      const notes = releaseNotes(latest.body, version);
       if (!newerVersion(version, currentVersion)) {
-        update({ phase: 'idle', checked: true });
+        update({ phase: 'idle', checked: true, ...(version === currentVersion && notes && { version, notes }) });
         return snapshot;
       }
       const manifest = releaseAsset(latest.assets, manifestName);
@@ -208,7 +209,7 @@ function createUpdates({ currentVersion, repository, publicKey, downloadDirector
       const candidate = await signedRelease(body, config.key);
       const installer = releaseAsset(latest.assets, 'GameSparker-Setup-' + version + '.exe');
       if (candidate.version !== version || installer.size !== candidate.size) throw new Error('Signed update does not match its release');
-      release = { ...candidate, installerId: installer.id, notes: releaseNotes(latest.body, version) };
+      release = { ...candidate, installerId: installer.id, notes };
       update({ phase: 'available', version });
     } catch (error) {
       const reason = blockedReason(error);
