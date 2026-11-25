@@ -14,7 +14,7 @@ import { hostDirectoryOperation, projectHostDirectory } from './host-directory.t
 import type { HostCatalog } from './host-directory.ts';
 import { ownedProjects, projectPlugins, projectVersionMode, requireProject } from './access.ts';
 import { AppError } from './config.ts';
-import { transaction } from './database.ts';
+import { databaseSnapshot, transaction } from './database.ts';
 import type { Executor } from './database.ts';
 import { inspectImage, sha256 } from './files.ts';
 import type { FileObject, FileObjects, ImageObject } from './files.ts';
@@ -276,26 +276,40 @@ async function readHostIndex(db: Executor, projectId: string): Promise<HostIndex
   return { rows: assets.rows, folders: folders.rows.map(folder => folder.path) };
 }
 
+async function hostCatalogSource(db: Executor, projectId: string) {
+  const { rows: [row] } = await db.query<{ location: ProjectLocation | null; snapshot: string }>(
+    `SELECT location,${databaseSnapshot} AS snapshot FROM projects WHERE id=$1`, [projectId]);
+  return row?.location?.host.kind === 'ssh' ? { location: row.location, snapshot: row.snapshot } : null;
+}
+
 async function synchronizeHostCatalog(pool: pg.Pool, projectId: string, readCatalog: typeof readHostCatalog) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const location = await projectHostDirectory(pool, projectId);
-    if (!location) return;
+    const source = await hostCatalogSource(pool, projectId);
+    if (!source) return;
+    const { location, snapshot } = source;
     const previous = await readHostIndex(pool, projectId);
     const catalog = await readCatalog(location);
+    const changes = hostCatalogChanges(previous, catalog);
+    if (!changes) {
+      const current = await hostCatalogSource(pool, projectId);
+      if (current && isDeepStrictEqual(location, current.location) &&
+        (snapshot === current.snapshot || isDeepStrictEqual(previous, await readHostIndex(pool, projectId)))) return;
+      continue;
+    }
     const applied = await transaction(pool, async db => {
       const selected = await db.query('SELECT id FROM projects WHERE id=$1 AND location=$2::jsonb FOR UPDATE', [projectId, JSON.stringify(location)]);
       if (!selected.rowCount) return false;
       const current = await readHostIndex(db, projectId);
       // If a save completed during the scan, retry from the new index.
       if (!isDeepStrictEqual(previous, current)) return false;
-      await applyHostCatalog(db, projectId, current, catalog);
+      await applyHostCatalog(db, projectId, changes);
       return true;
     });
     if (applied) return;
   }
 }
 
-async function applyHostCatalog(db: Executor, projectId: string, { rows, folders }: HostIndex, catalog: HostCatalog) {
+function hostCatalogChanges({ rows, folders }: HostIndex, catalog: HostCatalog) {
   const byPath = new Map<string, HostIndexRow>();
   for (const row of rows) if (!byPath.has(row.relative)) byPath.set(row.relative, row);
   const seen = new Set<string>();
@@ -317,6 +331,18 @@ async function applyHostCatalog(db: Executor, projectId: string, { rows, folders
       linked.push({ id, relative: item.relative });
     }
   }
+  const missing = rows.filter(row => !row.host_missing && !seen.has(row.id)).map(row => row.id);
+  const knownFolders = new Set(folders);
+  const scannedFolders = new Set(catalog.folders);
+  const removed = folders.filter(folder => !scannedFolders.has(folder));
+  const added = catalog.folders.filter(folder => !knownFolders.has(folder));
+  if (changed.length || linked.length || missing.length || removed.length || added.length)
+    return { changed, linked, missing, removed, added };
+}
+
+async function applyHostCatalog(db: Executor, projectId: string, {
+  changed, linked, missing, removed, added,
+}: NonNullable<ReturnType<typeof hostCatalogChanges>>) {
   if (changed.length) {
     const input = JSON.stringify(changed);
     await db.query(`INSERT INTO file_objects(sha256,bytes,mime,width,height,alpha,stored)
@@ -333,12 +359,7 @@ async function applyHostCatalog(db: Executor, projectId: string, { rows, folders
   }
   if (linked.length) await db.query(`UPDATE assets a SET host_path=x.relative,host_missing=false
     FROM jsonb_to_recordset($1) AS x(id uuid,relative text) WHERE a.id=x.id`, [JSON.stringify(linked)]);
-  const missing = rows.filter(row => !row.host_missing && !seen.has(row.id)).map(row => row.id);
   if (missing.length) await db.query('UPDATE assets SET host_missing=true WHERE id=ANY($1::uuid[])', [missing]);
-  const knownFolders = new Set(folders);
-  const scannedFolders = new Set(catalog.folders);
-  const removed = folders.filter(folder => !scannedFolders.has(folder));
-  const added = catalog.folders.filter(folder => !knownFolders.has(folder));
   if (removed.length) await db.query('DELETE FROM folders WHERE project_id=$1 AND path=ANY($2::text[])', [projectId, removed]);
   if (added.length) await db.query('INSERT INTO folders(project_id,path) SELECT $1,unnest($2::text[]) ON CONFLICT DO NOTHING', [projectId, added]);
 }

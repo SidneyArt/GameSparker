@@ -27,7 +27,7 @@ import { codexLoginRequired, describeBuiltinModels, remoteAgentCapabilities, rem
 import type { RemoteRunProfile } from './agent-host.ts';
 import { asepriteImage, asepriteInfo } from './aseprite.ts';
 import { AppError, readConfig } from './config.ts';
-import { openDatabase, openDesktopDatabase, transaction } from './database.ts';
+import { databaseSnapshot, openDatabase, openDesktopDatabase, transaction } from './database.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { FileObjects, maxImageBytes } from './files.ts';
@@ -421,20 +421,35 @@ app.delete('/api/projects/:projectId/preview', async request => {
   return requireProject(db, id, request.login, 'owner');
 });
 
-app.get('/api/projects/:projectId/gallery', async (request,reply) => {
+const galleryTags = new Map<string, { snapshot: string; etag: string }>();
+const maxGalleryTags = 128;
+
+app.get('/api/projects/:projectId/gallery', async (request, reply) => {
   const { id } = await project(request);
-  reply.header('Cache-Control','private, no-store');
-  await refreshHostCatalog(db,id);
+  reply.header('Cache-Control', 'private, no-store');
+  await refreshHostCatalog(db, id);
+  const requestedTag = request.headers['if-none-match'];
   const result = await transaction(db, async tx => {
     await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    const catalog = await gallery(tx, id);
-    return config.trial ? { ...catalog, trial: await trialStatus(tx, id, config) } : catalog;
+    if (config.trial) {
+      const catalog = await gallery(tx, id);
+      return { kind: 'trial', catalog: { ...catalog, trial: await trialStatus(tx, id, config) } } as const;
+    }
+    // The validator and the full gallery must see the same committed database snapshot.
+    const { rows: [{ snapshot }] } = await tx.query<{ snapshot: string }>(`SELECT ${databaseSnapshot} AS snapshot`);
+    const cached = galleryTags.get(id);
+    if (cached?.snapshot === snapshot && cached.etag === requestedTag) return { kind: 'unchanged', etag: cached.etag } as const;
+    return { kind: 'read', snapshot, catalog: await gallery(tx, id) } as const;
   });
-  if (config.trial) return result;
-  const body = JSON.stringify(result);
+  if (result.kind === 'trial') return result.catalog;
+  if (result.kind === 'unchanged') return reply.header('ETag', result.etag).code(304).send();
+  const body = JSON.stringify(result.catalog);
   const etag = '"gs-gallery-' + createHash('sha256').update(body).digest('base64url') + '"';
+  galleryTags.delete(id);
+  galleryTags.set(id, { snapshot: result.snapshot, etag });
+  if (galleryTags.size > maxGalleryTags) galleryTags.delete(galleryTags.keys().next().value!);
   reply.header('ETag', etag);
-  if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+  if (requestedTag === etag) return reply.code(304).send();
   return reply.type('application/json; charset=utf-8').send(body);
 });
 
