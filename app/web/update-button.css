@@ -1,41 +1,53 @@
 .rail-update {
   flex: none;
-  --update-ink: var(--blue);
-  --update-surface: color-mix(in srgb, var(--blue) 20%, var(--panel));
+  --update-ink: #fff;
+  --update-surface: #285ccf;
+  --update-hover: #214fb8;
 }
 .rail-update[data-phase='error'] {
   --update-ink: var(--action-danger);
   --update-surface: color-mix(in srgb, var(--action-danger) 15%, var(--panel));
+  --update-hover: color-mix(in srgb, var(--action-danger) 25%, var(--panel));
 }
 .rail-update .rail-update-indicator {
   position: relative;
   display: grid;
   place-items: center;
-  width: 34px;
+  width: 32px;
   height: 32px;
   min-height: 32px;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--update-ink) 38%, transparent);
-  border-radius: 10px;
+  border: 0;
+  border-radius: 50%;
   padding: 0;
   color: var(--update-ink);
   background: var(--update-surface);
 }
 .rail-update button.rail-update-indicator:hover:enabled {
-  background: color-mix(in srgb, var(--update-ink) 30%, var(--panel));
+  background: var(--update-hover);
 }
 .rail-update-indicator > .icon { width: 17px; height: 17px; }
-.rail-update-indicator span { position: relative; font-size: 10px; font-variant-numeric: tabular-nums; font-weight: 650; }
-.rail-update-indicator progress {
-  position: absolute;
-  inset: 0;
-  appearance: none;
-  width: 100%;
-  height: 100%;
-  border: 0;
+.rail-update-ring {
+  width: 18px;
+  aspect-ratio: 1;
+  background: conic-gradient(currentColor var(--update-progress), #ffffff52 0);
+  border-radius: 50%;
+  position: relative;
 }
-.rail-update-indicator progress::-webkit-progress-bar { background: transparent; }
-.rail-update-indicator progress::-webkit-progress-value { background: color-mix(in srgb, var(--update-ink) 22%, transparent); }
+.rail-update-ring::before, .rail-update-ring::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+}
+.rail-update-ring::before { background: var(--update-surface); }
+.rail-update-ring::after {
+  border: 1px solid transparent;
+  border-top-color: currentColor;
+  animation: update-ring-spin 850ms linear infinite;
+}
+@keyframes update-ring-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .rail-update-ring::after { animation: none; } }
 .rail-update-announcement {
   position: absolute;
   width: 1px;
