@@ -11,7 +11,7 @@ async function build() {
   const source = path.join(__dirname, '..');
   const npm = process.env.npm_execpath ?? path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
   const runNpm = (cwd, ...args) => execFileSync(process.execPath, [npm, ...args], { cwd, stdio: 'inherit', windowsHide: true });
-  const account = accountSettings(process.env);
+  const account = accountSettings(process.env, path.join(__dirname, 'account-public-config.json'));
   runNpm(source, 'run', 'build');
   const temporary = await mkdtemp(path.join(tmpdir(), 'gamesparker-desktop-build-'));
   const runtime = path.join(temporary, 'agent-runtime');
