@@ -5,8 +5,8 @@ const channel = 'desktop:terminal:';
 const identifier = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const outputLimit = 64 * 1024;
 
-async function sshTerminalLocation(client, projectId) {
-  const { projects, aliases } = await client.catalog();
+async function sshTerminalLocation(client, projectId, signal) {
+  const { projects, aliases } = await client.catalog(signal);
   const project = projects.find(item => item.id === projectId && item.role === 'owner');
   if (!project || project.localSample || project.location?.host.kind === 'local') {
     throw new Error('当前工程不允许打开终端。');
@@ -65,6 +65,7 @@ function registerProjectTerminals({ ipcMain, window, fromWorkspace, locationFor 
     if (!session) return;
     sessions.delete(id);
     if (focused === id) focused = undefined;
+    session.lookup.abort(new DOMException('终端已关闭。', 'AbortError'));
     for (const subscription of session.subscriptions) subscription.dispose();
     if (session.pty && session.exitCode === undefined) {
       try { session.pty.kill(); } catch {}
@@ -78,11 +79,12 @@ function registerProjectTerminals({ ipcMain, window, fromWorkspace, locationFor 
     start: async (id, projectId, remoteOrigin) => {
       if (typeof projectId !== 'string' || !identifier.test(projectId)) throw new Error('工程标识无效。');
       if (sessions.has(id) || sessions.size >= 16) throw new Error('终端数量已达上限，请先关闭不使用的终端。');
-      const session = { subscriptions: [], output: '', listening: false, awaiting: false, paused: false };
+      const lookup = new AbortController();
+      const session = { lookup, subscriptions: [], output: '', listening: false, awaiting: false, paused: false };
       sessions.set(id, session);
       try {
-        const location = await locationFor(projectId, remoteOrigin);
-        if (sessions.get(id) !== session) throw new Error('终端已关闭。');
+        const location = await locationFor(projectId, remoteOrigin, lookup.signal);
+        lookup.signal.throwIfAborted();
         const shell = command(location);
         const pty = require('node-pty').spawn(shell.binary, shell.args, {
           cwd: shell.cwd, name: 'xterm-256color', cols: 80, rows: 24, useConptyDll: true,

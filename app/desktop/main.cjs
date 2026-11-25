@@ -76,7 +76,11 @@ async function openWorkspace(workspace, startingService) {
   const localService = await startingService;
   if (window.isDestroyed()) return;
   localService?.connect(browserSession);
-  const fetchAsset = (url, init = {}) => browserSession.fetch(url, { ...init, credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(60_000) });
+  const fetchAsset = (url, init = {}) => {
+    const timeout = AbortSignal.timeout(60_000);
+    const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    return browserSession.fetch(url, { ...init, credentials: 'include', redirect: 'error', signal });
+  };
   const localSample = createLocalSample(versionFolders, { userData, workspaceKey, origin: workspace.origin, load: fetchAsset });
   const projectDirectories = new ProjectDirectories(versionFolders, async projectId => {
     const url = new URL('/api/projects/' + projectId + '/location', workspace.origin);
@@ -191,16 +195,16 @@ async function openWorkspace(workspace, startingService) {
   const localAgent = registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, directoryFor: id => projectDirectories.probeLocal(id),
     writeAsset: localLibrary.writeAgentAsset,
     request: (url, options) => browserSession.fetch(url, { ...options, credentials: 'include', redirect: 'error' }) });
-  const terminals = registerProjectTerminals({ ipcMain, window, fromWorkspace, locationFor: async (projectId, remoteOrigin) => {
+  const terminals = registerProjectTerminals({ ipcMain, window, fromWorkspace, locationFor: async (projectId, remoteOrigin, signal) => {
     if (remoteOrigin !== undefined) {
       const origin = typeof remoteOrigin === 'string' && URL.parse(remoteOrigin);
       const client = origin && origin.origin === remoteOrigin && origin.protocol === 'https:'
         ? localService?.projectHosts.get(origin.hostname) : undefined;
       if (!client) throw new Error('请先打开对应的 SSH 工作区。');
-      return sshTerminalLocation(client, projectId);
+      return sshTerminalLocation(client, projectId, signal);
     }
     const url = new URL('/api/bootstrap', workspace.origin);
-    const catalog = JSON.parse(await responseBytes(await fetchAsset(url.href), 4 * 1024 * 1024));
+    const catalog = JSON.parse(await responseBytes(await fetchAsset(url.href, { signal }), 4 * 1024 * 1024));
     const project = Array.isArray(catalog.projects) && catalog.projects.find(item => item.id === projectId && item.role === 'owner');
     if (catalog.trial || !project) throw new Error('当前工程不允许打开终端。');
     if (project.location?.host.kind === 'ssh') return project.location;

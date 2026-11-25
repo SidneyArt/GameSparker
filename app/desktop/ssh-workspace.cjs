@@ -44,9 +44,10 @@ function workspaceClient(destination, getPassword = () => '') {
   };
   async function request(path, init = {}) {
     const signal = init.signal ? AbortSignal.any([init.signal, lifetime.signal]) : lifetime.signal;
-    lifetime.signal.throwIfAborted();
+    const failure = () => signal.aborted && signal.reason?.name === 'AbortError' ? signal.reason : new Error(unavailable);
+    if (signal.aborted) throw failure();
     const password = await getPassword();
-    lifetime.signal.throwIfAborted();
+    if (signal.aborted) throw failure();
     return new Promise((resolve, reject) => {
       const headers = { host: authority };
       if (password) headers.authorization = 'Bearer ' + Buffer.from(password).toString('base64');
@@ -67,9 +68,7 @@ function workspaceClient(destination, getPassword = () => '') {
           resolve(new Response(null, { status, headers: outputHeaders }));
         } else resolve(new Response(Readable.toWeb(res), { status, headers: outputHeaders }));
       });
-      req.on('error', () => reject(
-        signal.aborted && signal.reason?.name === 'AbortError' ? signal.reason : new Error(unavailable),
-      ));
+      req.on('error', () => reject(failure()));
       if (init.body instanceof ReadableStream) {
         const body = Readable.fromWeb(init.body);
         body.on('error', error => req.destroy(error));
@@ -78,8 +77,9 @@ function workspaceClient(destination, getPassword = () => '') {
       } else req.end(init.body);
     });
   }
-  async function catalog() {
-    const response = await request('/api/bootstrap', { signal: AbortSignal.timeout(20_000) });
+  async function catalog(signal) {
+    const timeout = AbortSignal.timeout(20_000);
+    const response = await request('/api/bootstrap', { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     if (response.status === 401) throw new Error('工作区服务密码缺失或不正确。');
     if (!response.ok) throw new Error(unavailable);
     const { projects, executionHost, trial } = await response.json();
