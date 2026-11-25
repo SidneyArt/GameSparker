@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import { useWheelSelect, type WheelDirection } from './wheel-select.ts';
 
 const paths = {
+  user: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0z M5 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2',
   globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M3 12h18 M12 3c-5 5-5 13 0 18 5-5 5-13 0-18z',
   bell: 'M5 16.5h14l-2-3V9a5 5 0 0 0-10 0v4.5z M10 20a2.4 2.4 0 0 0 4 0 M12 2v2',
   image: 'M3 3h18v18H3z M3 17l5-6 4 4 4-7 5 9 M8 7h.01',

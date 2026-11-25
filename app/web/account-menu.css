@@ -11,3 +11,15 @@
 .account-profile { gap: 3px; overflow-wrap: anywhere; }
 .account-profile span { color: var(--muted); }
 .account-content button { justify-content: center; min-height: 34px; }
+.account-providers button { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.account-provider-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  height: 24px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: white;
+}
+.account-provider-mark img { display: block; width: 24px; height: 24px; }
+.account-providers [data-provider='github'] img { width: 18px; height: 18px; object-fit: contain; }

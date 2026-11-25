@@ -3,9 +3,14 @@ import { describeError } from './api.ts';
 import type { AccountProvider, AccountState, DesktopAccount } from './desktop.ts';
 import { uiText } from './language.ts';
 import { Icon } from './workspace-chrome.tsx';
+import googleMark from './google-sign-in.png';
+import githubMark from './github-sign-in.svg';
 import './account-menu.css';
 
-const providers = { google: 'Google', github: 'GitHub' } as const;
+const providers = {
+  google: { name: 'Google', mark: googleMark },
+  github: { name: 'GitHub', mark: githubMark },
+} as const;
 
 export function AccountMenu({ bridge }: { bridge: DesktopAccount }) {
   const [state, setState] = useState<AccountState>();
@@ -43,7 +48,7 @@ export function AccountMenu({ bridge }: { bridge: DesktopAccount }) {
     <button className="account-avatar" type="button" aria-label={uiText('GameSparker 账号')}
       title={profile?.name || uiText('GameSparker 账号')} aria-haspopup="dialog" data-signed-in={!!profile}
       onClick={() => { setError(''); setOpen(true); }}>
-      {profile ? Array.from(profile.name)[0]?.toUpperCase() : uiText('我')}
+      {profile ? Array.from(profile.name)[0]?.toUpperCase() : <Icon name="user" />}
     </button>
     {open && <dialog className="agent-settings-dialog account-dialog" ref={dialog} aria-labelledby={id} onClose={() => setOpen(false)}>
       <header className="agent-settings-title">
@@ -52,7 +57,7 @@ export function AccountMenu({ bridge }: { bridge: DesktopAccount }) {
       </header>
       <div className="account-content">
         {state?.provider ? <>
-          <p role="status">{uiText(state.exchanging ? '正在验证登录…' : '请在系统浏览器完成 {0} 登录。', providers[state.provider])}</p>
+          <p role="status">{uiText(state.exchanging ? '正在验证登录…' : '请在系统浏览器完成 {0} 登录。', providers[state.provider].name)}</p>
           <button type="button" disabled={state.exchanging} onClick={() => void perform(bridge.cancel)}>{uiText('取消登录')}</button>
         </> : profile ? <>
           <div className="account-profile"><strong>{profile.name}</strong>{profile.email && profile.email !== profile.name && <span>{profile.email}</span>}</div>
@@ -61,7 +66,10 @@ export function AccountMenu({ bridge }: { bridge: DesktopAccount }) {
           </button>
         </> : state?.available ? <div className="account-providers">
           {(Object.keys(providers) as AccountProvider[]).map(provider => <button key={provider} type="button" data-provider={provider}
-            onClick={() => void perform(() => bridge.start(provider))}>{uiText('使用 {0} 登录', providers[provider])}</button>)}
+            onClick={() => void perform(() => bridge.start(provider))}>
+            <span className="account-provider-mark"><img src={providers[provider].mark} alt="" /></span>
+            {uiText('使用 {0} 登录', providers[provider].name)}
+          </button>)}
         </div> : !state && !error && <p role="status">{uiText('正在读取账号…')}</p>}
         {(error || state?.error) && <p role={state?.available === false ? 'status' : 'alert'}
           className={state?.available === false ? 'muted' : 'error'}>{uiText(error || state?.error || '')}</p>}
