@@ -2,22 +2,22 @@ import { createRequire } from 'node:module';
 import type { ProjectLocation } from '../shared/contracts.ts';
 import { AppError } from './config.ts';
 import type { Executor } from './database.ts';
-import type { FileObject } from './files.ts';
+import type { FileByteRange, FileObject } from './files.ts';
 
 export const { maxSvnCommitBytes, versionCommand } = createRequire(import.meta.url)('../desktop/vcs-command.cjs') as {
   maxSvnCommitBytes: number;
   versionCommand(provider: string, action: string, value?: string): string[];
 };
 const { sshOperation } = createRequire(import.meta.url)('../desktop/project-ssh.cjs') as {
-  sshOperation: (destination: string, operation: string, payload: object, native: boolean) => Promise<unknown>;
+  sshOperation: (destination: string, operation: string, payload: object, native: boolean, range?: FileByteRange) => Promise<unknown>;
 };
 
-export async function hostDirectoryOperation<T>(location: ProjectLocation, operation: string, payload: Record<string, unknown> = {}): Promise<T> {
+export async function hostDirectoryOperation<T>(location: ProjectLocation, operation: string, payload: Record<string, unknown> = {}, range?: FileByteRange): Promise<T> {
   if (location.host.kind !== 'ssh') throw new AppError(400, '请选择 SSH 主机工程。');
   const destination = location.host.destination;
   const native = (process.env.GAMESPARKER_NATIVE_AGENT_HOSTS ?? '').split(',').some(alias => alias.trim() === destination);
   try {
-    return await sshOperation(destination, operation, { ...payload, directory: location.directory }, native) as T;
+    return await sshOperation(destination, operation, { ...payload, directory: location.directory }, native, range) as T;
   } catch (error) {
     const status = (error as { statusCode?: number }).statusCode;
     throw new AppError(status ?? 503, error instanceof Error ? error.message : '无法连接工程主机。');
@@ -37,7 +37,10 @@ export interface HostCatalog {
   folders: string[];
 }
 
-export async function readHostVersion(db: Executor, digest: string, versionId: string, verifyOnly = false) {
+export async function readHostVersion(db: Executor, digest: string, versionId: string, { verifyOnly = false, range }: {
+  verifyOnly?: boolean;
+  range?: FileByteRange;
+} = {}) {
   const { rows: [row] } = await db.query<{
     location: ProjectLocation | null; relative: string; live: boolean; missing: boolean; archivedOnHost: boolean;
   }>(`SELECT p.location,COALESCE(a.host_path,concat_ws('/',nullif(a.folder,''),v.filename)) AS relative,
@@ -48,11 +51,11 @@ export async function readHostVersion(db: Executor, digest: string, versionId: s
   if (row.location?.host.kind !== 'ssh') return;
   if (row.live && !row.missing) {
     const payload = { relative: row.relative, sha256: digest };
-    if (!verifyOnly) return hostDirectoryOperation<Buffer>(row.location, 'read', payload);
+    if (!verifyOnly) return hostDirectoryOperation<Buffer>(row.location, 'read', payload, range);
     await hostDirectoryOperation(row.location, 'verify', payload);
     return;
   }
-  if (row.archivedOnHost) return hostDirectoryOperation<Buffer>(row.location, 'revision', { sha256: digest });
+  if (row.archivedOnHost) return hostDirectoryOperation<Buffer>(row.location, 'revision', { sha256: digest }, range);
   // Pre-host versions live in the original immutable history. Access still requires a connected host.
   await probeHostDirectory(row.location);
 }
