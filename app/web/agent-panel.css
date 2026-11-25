@@ -361,6 +361,19 @@
 }
 .agent-image-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 12px; }
 .agent-model-actions { gap: var(--control-gap); }
+.agent-batch-save {
+  display: grid; gap: 6px; min-width: 0; margin-block: 8px; padding: 9px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+}
+.agent-batch-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.agent-batch-folder { display: flex; align-items: center; gap: 5px; flex: 1 1 100px; min-width: 0; color: var(--muted); }
+.agent-batch-folder select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.agent-batch-toolbar button { flex: none; }
+.agent-batch-files { min-width: 0; color: var(--muted); font-size: calc(var(--content-font-size) - 2px); }
+.agent-batch-files > div { display: grid; gap: 3px; max-height: 180px; margin-block-start: 5px; overflow: auto; }
+.agent-batch-files label { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text); }
+.agent-batch-save progress { width: 100%; height: 4px; accent-color: var(--blue); }
+.agent-batch-errors { display: grid; gap: 3px; overflow-wrap: anywhere; }
 .agent-saved-results {
   display: grid; gap: 7px; width: 100%; min-width: 0; margin-block: 7px;
   padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel);

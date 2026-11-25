@@ -4,9 +4,11 @@ import { AppError } from './config.ts';
 import type { Executor } from './database.ts';
 import type { FileByteRange, FileObject } from './files.ts';
 
-export const { maxSvnCommitBytes, versionCommand } = createRequire(import.meta.url)('../desktop/vcs-command.cjs') as {
+export type AgentRepositoryQuery = { operation: 'status' | 'history' | 'diff' | 'stagedDiff' | 'stage' | 'unstage' | 'commit' | 'commitStaged'; paths?: string[]; message?: string };
+export const { maxSvnCommitBytes, versionCommand, agentVersionOperation } = createRequire(import.meta.url)('../desktop/vcs-command.cjs') as {
   maxSvnCommitBytes: number;
   versionCommand(provider: string, action: string, value?: string): string[];
+  agentVersionOperation(provider: string, query: AgentRepositoryQuery): { action: string; value?: string };
 };
 const { sshOperation } = createRequire(import.meta.url)('../desktop/project-ssh.cjs') as {
   sshOperation: (destination: string, operation: string, payload: object, native: boolean, range?: FileByteRange) => Promise<unknown>;

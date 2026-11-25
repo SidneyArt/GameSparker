@@ -12,7 +12,9 @@ import { hostDirectoryOperation } from './host-directory.ts';
 const parentPath = (value: string) => value.slice(0, Math.max(0, value.lastIndexOf('/')));
 
 export async function changeLibraryEntry(pool: pg.Pool, projectId: string, actor: string,
-  change: LibraryEntryChange, { checkOnly = false, localWritten = false } = {}) {
+  change: LibraryEntryChange, { checkOnly = false, localWritten = false, changeDesktop, repeatRename = false }: {
+    checkOnly?: boolean; localWritten?: boolean; changeDesktop?(change: LibraryEntryChange): Promise<void>; repeatRename?: boolean;
+  } = {}) {
   const { operationId, source, target, file } = change;
   if (target && (parentPath(source) !== parentPath(target) || target === source
     || (file && extname(source).toLowerCase() !== extname(target).toLowerCase()))) {
@@ -23,7 +25,7 @@ export async function changeLibraryEntry(pool: pg.Pool, projectId: string, actor
   const fingerprint = sha256(JSON.stringify([source, target, file]));
   return transaction(pool, async db => {
     const project = await requireProject(db, projectId, actor, 'owner');
-    if (!checkOnly && projectRunsOnDesktop(project) !== localWritten) throw new AppError(409, '本机工程需要使用桌面客户端修改。');
+    if (!checkOnly && projectRunsOnDesktop(project) !== (localWritten || Boolean(changeDesktop))) throw new AppError(409, '本机工程需要使用桌面客户端修改。');
     await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
     const { rows: [previous] } = await db.query<{ actor: string; fingerprint: string; kind: string }>(
       'SELECT actor,fingerprint,kind FROM operations WHERE project_id=$1 AND id=$2', [projectId, operationId]);
@@ -31,7 +33,7 @@ export async function changeLibraryEntry(pool: pg.Pool, projectId: string, actor
       if (previous.kind !== 'library_entry' || previous.actor !== actor || previous.fingerprint !== fingerprint) {
         throw new AppError(409, '此操作编号已被使用。');
       }
-      return { applied: true };
+      if (!repeatRename || !target || !file) return { applied: true };
     }
     if (file) {
       const { rows: [current] } = await db.query<{ version_id: string; sha256: string; relative: string }>(`
@@ -39,6 +41,7 @@ export async function changeLibraryEntry(pool: pg.Pool, projectId: string, actor
         FROM assets a JOIN asset_versions v ON v.id=a.latest_id
         WHERE a.project_id=$1 AND a.id=$2 AND NOT a.host_missing FOR UPDATE OF a`, [projectId, file.assetId]);
       if (!current) throw new AppError(404, '找不到此素材。');
+      if (previous && current.version_id === file.versionId && current.sha256 === file.sha256 && current.relative === target) return { applied: true };
       if (current.version_id !== file.versionId || current.sha256 !== file.sha256 || current.relative !== source) {
         throw new AppError(409, '素材已有变化，请刷新后重试。');
       }
@@ -87,10 +90,11 @@ export async function changeLibraryEntry(pool: pg.Pool, projectId: string, actor
         WHERE project_id=$1 AND deleted_at IS NULL AND (folder=$2 OR starts_with(folder,$2 || '/'))`, [projectId, source]);
       await db.query(`DELETE FROM folders WHERE project_id=$1 AND (path=$2 OR starts_with(path,$2 || '/'))`, [projectId, source]);
     }
-    if (project.location?.host.kind === 'ssh') {
+    if (changeDesktop) await changeDesktop(change);
+    else if (project.location?.host.kind === 'ssh') {
       await hostDirectoryOperation(project.location, 'changeEntry', { operationId, source, target, sha256: file?.sha256 });
     }
-    await db.query(`INSERT INTO operations(project_id,id,actor,kind,fingerprint,result)
+    if (!previous) await db.query(`INSERT INTO operations(project_id,id,actor,kind,fingerprint,result)
       VALUES($1,$2,$3,'library_entry',$4,'{"applied":true}')`, [projectId, operationId, actor, fingerprint]);
     return { applied: true };
   });

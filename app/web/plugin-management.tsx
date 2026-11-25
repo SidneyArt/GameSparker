@@ -131,7 +131,7 @@ export function PluginManagement({ project: currentProject, host, onHostChanged,
               {blender.settings ? <> {uiText('请在设置中检查 Blender 配置。')}</>
                 : <button type="button" onClick={blender.retry}>{uiText('重试')}</button>}</>
               : blender.action ? uiText('正在保存…')
-              : blender.unavailable ? uiText('请在 GameSparker Windows 客户端中配置本机 Blender。')
+              : blender.unavailable ? uiText('请在 Game Sparker Windows 客户端中配置本机 Blender。')
               : !blender.settings ? uiText('正在读取 Blender 配置…')
               : blender.settings.enabled && !blender.settings.available ? uiText(blender.settings.detail)
               : null}

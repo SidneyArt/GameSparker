@@ -3,7 +3,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, pro
 const { createHash, randomUUID } = require('node:crypto');
 const { execFile } = require('node:child_process');
 const { once } = require('node:events');
-const { existsSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs');
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs');
 const { mkdir, realpath, rmdir, unlink } = require('node:fs/promises');
 const { hostname } = require('node:os');
 const path = require('node:path');
@@ -28,6 +28,14 @@ const { desktopTheme } = require('./theme.cjs');
 const { localWorkspaceUrl, parseWorkspaceSetting, startLocalWorkspace } = require('./workspace-service.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: previewScheme, privileges: { standard: true, secure: true } }]);
+
+// Keep the existing workspace, sign-in and single-instance lock across the display-name change.
+if (!app.commandLine.hasSwitch('user-data-dir')) {
+  const profile = path.join(app.getPath('appData'), 'GameSparker');
+  mkdirSync(profile, { recursive: true });
+  app.setPath('userData', profile);
+  app.setPath('sessionData', profile);
+}
 
 const icon = path.join(__dirname, 'gamesparker.ico');
 // Match the workspace header's 40 px content area plus the 1 px top edge.
@@ -141,7 +149,7 @@ async function openWorkspace(workspace, startingService) {
   const height = Math.min(1056, workArea.height);
   const window = new BrowserWindow({ show: !startingService, width, height, minWidth: Math.min(420, width), minHeight: Math.min(320, height),
     x: workArea.x + Math.round((workArea.width - width) / 2), y: workArea.y + Math.round((workArea.height - height) / 2), icon,
-    title: 'GameSparker', titleBarStyle: 'hidden', titleBarOverlay: caption(!nativeTheme.shouldUseDarkColors),
+    title: app.getName(), titleBarStyle: 'hidden', titleBarOverlay: caption(!nativeTheme.shouldUseDarkColors),
     backgroundColor: workspaceBackground(!nativeTheme.shouldUseDarkColors),
     webPreferences: { session: browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: path.join(__dirname, 'preload.cjs') } });
@@ -182,7 +190,7 @@ async function openWorkspace(workspace, startingService) {
   }
 
   function showError(message) {
-    if (!window.isDestroyed()) void dialog.showMessageBox(window, { type: 'error', title: 'GameSparker', message: language.text(message) });
+    if (!window.isDestroyed()) void dialog.showMessageBox(window, { type: 'error', title: app.getName(), message: language.text(message) });
   }
 
   async function chooseDirectory(title = '选择素材保存目录') {
@@ -290,7 +298,8 @@ async function openWorkspace(workspace, startingService) {
   const exitBrowserFullscreen = registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWorkspace, fetchAsset,
     uiText: language.text, zoomWorkspace });
   const localAgent = registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, directoryFor: id => projectDirectories.probeLocal(id),
-    writeAsset: localLibrary.writeAgentAsset,
+    writeAsset: localLibrary.writeAgentAsset, changeEntry: localLibrary.changeEntry,
+    repository: projectDirectories.vcs.bind(projectDirectories),
     request: (url, options) => browserSession.fetch(url, { ...options, credentials: 'include', redirect: 'error' }) });
   const terminals = registerProjectTerminals({ ipcMain, window, fromWorkspace, locationFor: async (projectId, remoteOrigin, signal) => {
     if (remoteOrigin !== undefined) {
@@ -555,7 +564,7 @@ async function openWorkspace(workspace, startingService) {
     await workspaceContents.loadURL(entry.href);
     void localService.exited.then(() => {
       if (window.isDestroyed()) return;
-      dialog.showErrorBox('GameSparker', `本机项目服务已退出，请重新打开 GameSparker。\n日志位于 ${localService.logPath}`);
+      dialog.showErrorBox(app.getName(), `本机项目服务已退出，请重新打开 Game Sparker。\n日志位于 ${localService.logPath}`);
       app.quit();
     });
     return;
@@ -626,7 +635,7 @@ async function startDesktop() {
     await openWorkspace(localWorkspaceUrl, startingService);
   } catch (error) {
     if (launch.signal.aborted) return;
-    dialog.showErrorBox('GameSparker 启动失败', error.message);
+    dialog.showErrorBox('Game Sparker 启动失败', error.message);
     app.quit();
   }
 }

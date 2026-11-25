@@ -6,7 +6,7 @@ import type { Readable, Writable } from 'node:stream';
 import { AppError } from './config.ts';
 import { imageTaskTimeout, interactiveTurnStopTimeout, interactiveTurnTimeout } from './agent-deadline.ts';
 
-export type AgentHostMethod = 'settings' | 'describe' | 'turn' | 'steer' | 'goal' | 'model' | 'blender' | 'blenderList' | 'skills' | 'writeAsset';
+export type AgentHostMethod = 'settings' | 'describe' | 'turn' | 'steer' | 'goal' | 'model' | 'blender' | 'blenderList' | 'skills' | 'writeAsset' | 'changeAsset' | 'repository';
 type TransportEvent = 'text' | 'commentary' | 'thinking' | 'tool' | 'thread' | 'steerReady' | 'activity' | 'goal' | 'goalReady';
 type TransportCall = 'tool' | 'validation' | 'candidate' | 'approval' | 'image';
 type Launch = (args: string[]) => ChildProcessWithoutNullStreams;

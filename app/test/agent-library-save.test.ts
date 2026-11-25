@@ -3,6 +3,7 @@ import test from 'node:test';
 import type { AgentOutput, Asset } from '../shared/contracts.ts';
 import { requestedLibrarySaves, resolveLibrarySave } from '../server/agent-library-save.ts';
 import { agentLibraryResults, indexAgentLibrary } from '../web/agent-library-results.ts';
+import { saveCandidateReference } from '../web/agent-save-request.ts';
 
 test('only a user instruction to write to the library authorizes an automatic save', () => {
   for (const prompt of [
@@ -39,7 +40,7 @@ test('already indexed outputs omit the save action only when the file and its by
   const sameName = asset('other', 'drafts', archived.name, 'b'.repeat(64));
   const candidate: AgentOutput = { id: 'candidate', kind: 'file', file: { filename: archived.name,
     mime: archived.latest.mime, sha256: archived.latest.sha256, bytes: 20, width: 0, height: 0, alpha: false, fileUrl: '/candidate' } };
-  const run = { id: 'run', candidate: null, outputs: [candidate] };
+  const run = { id: 'run', candidate: null, imageGeneration: null, outputs: [candidate] };
   const assets = [archived, sameName];
   const index = indexAgentLibrary(assets);
   assert.equal(indexAgentLibrary(assets), index);
@@ -55,4 +56,39 @@ test('already indexed outputs omit the save action only when the file and its by
   assert.equal(agentLibraryResults(run, indexAgentLibrary([archived, duplicate])).saved[0].ref.assetId, archived.id);
   candidate.file.saved = { assetId: archived.id, versionId: archived.latest.id };
   assert.equal(agentLibraryResults(run, indexAgentLibrary([])).saved[0].ref.versionId, archived.latest.id);
+});
+
+test('batch save includes current revisions and generated files still missing from the library', () => {
+  const game = { filename: 'game.html', bytes: 64, sha256: 'old' };
+  const model = { filename: 'tree.glb', bytes: 64, sha256: 'glb', blendBytes: 128, blendSha256: 'blend',
+    saved: { glb: { assetId: 'tree', versionId: 'v1' } } };
+  const outputs: AgentOutput[] = [
+    { kind: 'game', id: 'old-game', game },
+    { kind: 'game', id: 'current-game', game: { ...game, sha256: 'new' } },
+    { kind: 'model', id: 'tree-model', model },
+    { kind: 'model', id: 'completed-model', model: { ...model, filename: 'other.glb' }, librarySave: { folder: 'models' } },
+  ];
+  const candidate = { filename: 'sword.png', fileUrl: '/sword', bytes: 80, sha256: 'image', width: 3, height: 3,
+    alpha: true, transparentPixels: true, checks: [] };
+  const results = agentLibraryResults({ id: 'run', outputs, candidate, imageGeneration: null }, indexAgentLibrary([]));
+  assert.deepEqual(results.pending.map(({ key, filename }) => [key, filename]), [
+    ['current-game', 'game.html'], ['tree-model:blend', 'tree.blend'], ['image', 'sword.png'],
+  ]);
+  assert.equal(results.candidates[0].earlierGames?.[0].id, 'old-game');
+});
+
+test('a lost generated-file receipt replays the same write once and a rejected destination is not retried', async () => {
+  const ref = { assetId: 'a', versionId: 'v' };
+  let writes = 0;
+  assert.deepEqual(await saveCandidateReference(async () => {
+    if (++writes === 1) throw new TypeError('connection reset');
+    return ref;
+  }), ref);
+  assert.equal(writes, 2);
+  writes = 0;
+  await assert.rejects(saveCandidateReference(async () => {
+    writes++;
+    throw new Error('conflict', { cause: 409 });
+  }), /conflict/);
+  assert.equal(writes, 1);
 });
