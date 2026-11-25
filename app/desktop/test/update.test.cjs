@@ -5,7 +5,7 @@ const { mkdtemp, readFile, readdir, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { createUpdates, quitForUpdate } = require('../update.cjs');
+const { createUpdates, quitForUpdate, registerUpdates } = require('../update.cjs');
 
 test('an unsaved workspace can cancel an update and open a new quit attempt', async () => {
   const window = new EventEmitter();
@@ -70,7 +70,7 @@ async function fixture(t, { response, ...overrides } = {}) {
 test('checks and downloads the exact signed newer release through the private repository API', async t => {
   const { updates, states, installs, requests } = await fixture(t);
   assert.deepEqual(updates.state(), { phase: 'idle' });
-  await updates.check();
+  assert.deepEqual(await updates.check(), { phase: 'available', version });
   assert.deepEqual(updates.state(), { phase: 'available', version });
   assert.equal(installs.length, 0);
   await Promise.all([updates.install(), updates.install(), updates.check()]);
@@ -86,28 +86,80 @@ test('checks and downloads the exact signed newer release through the private re
 
 test('older versions and missing release signing configuration never offer installation', async t => {
   const current = await fixture(t, { currentVersion: '1.10.0' });
-  await current.updates.check();
-  assert.deepEqual(current.updates.state(), { phase: 'idle' });
+  assert.deepEqual(await current.updates.check(), { phase: 'idle', checked: true });
+  assert.deepEqual(current.updates.state(), { phase: 'idle', checked: true });
   await current.updates.install();
   assert.deepEqual(current.requests.map(([endpoint]) => endpoint), [latest]);
 
   const disabled = await fixture(t, { publicKey: undefined });
-  await disabled.updates.check();
+  assert.deepEqual(await disabled.updates.check(), { phase: 'disabled' });
   assert.equal(disabled.updates.state().phase, 'disabled');
   assert.deepEqual(disabled.requests, []);
 });
 
-test('stays quiet when the GitHub CLI, credentials or private release are unavailable', async t => {
-  for (const code of ['ENOENT', 'GH_NO_ACCESS']) {
+test('reports missing GitHub CLI, login, and repository authorization separately and allows retry', async t => {
+  for (const [code, reason] of [
+    ['GH_CLI_MISSING', /找不到 GitHub CLI/],
+    ['GH_AUTH_REQUIRED', /gh auth login/],
+    ['GH_REPOSITORY_ACCESS', /私有仓库/],
+  ]) {
+    let blocked = true;
     const { updates, states, installs, requests } = await fixture(t, {
-      response: () => { throw Object.assign(new Error('A diagnostic that must never reach the interface'), { code }); },
+      response: () => {
+        if (blocked) throw Object.assign(new Error('A diagnostic that must never reach the interface'), { code });
+      },
     });
-    await updates.check();
+    const result = await updates.check();
     await updates.install();
-    assert.deepEqual(states, [{ phase: 'checking' }, { phase: 'idle' }]);
+    assert.equal(result.phase, 'blocked');
+    assert.match(result.error, reason);
+    assert.deepEqual(states, [{ phase: 'checking' }, result]);
     assert.deepEqual(requests.map(([endpoint]) => endpoint), [latest]);
     assert.deepEqual(installs, []);
+    blocked = false;
+    assert.deepEqual(await updates.check(), { phase: 'available', version });
   }
+});
+
+test('temporary GitHub request failures stay retryable', async t => {
+  const { updates } = await fixture(t, {
+    response: () => { throw Object.assign(new Error('Sensitive network information'), { code: 'GH_REQUEST_FAILED' }); },
+  });
+  assert.deepEqual(await updates.check(), { phase: 'error', error: '检查更新失败，请稍后重试。' });
+});
+
+test('an expired login during download requires checking again after login', async t => {
+  const { updates, installs, requests, downloadDirectory } = await fixture(t, {
+    response: endpoint => {
+      if (endpoint === installerAsset) throw Object.assign(new Error('Credentials expired'), { code: 'GH_AUTH_REQUIRED' });
+    },
+  });
+  await updates.check();
+  await updates.install();
+  assert.equal(updates.state().phase, 'blocked');
+  assert.match(updates.state().error, /gh auth login/);
+  await updates.install();
+  assert.deepEqual(installs, []);
+  assert.deepEqual(await readdir(downloadDirectory), []);
+  assert.deepEqual(requests.map(([endpoint]) => endpoint), [latest, manifestAsset, installerAsset]);
+});
+
+test('the release page IPC only opens the configured URL from the workspace', async () => {
+  const handlers = new Map();
+  const ipcMain = { handle: (name, callback) => handlers.set(name, callback), removeHandler: name => handlers.delete(name) };
+  const window = new EventEmitter();
+  const opened = [];
+  const workspace = {};
+  registerUpdates({
+    ipcMain, window, fromWorkspace: event => event === workspace,
+    currentVersion: '1.2.9', repository, publicKey: pinnedKey, openExternal: url => opened.push(url),
+  });
+  const open = handlers.get('desktop:update:openReleases');
+  await assert.rejects(async () => open({}, 'https://example.com'), /工作区来源无效/);
+  await open(workspace, 'https://example.com');
+  assert.deepEqual(opened, ['https://github.com/SidneyArt/GameSparker/releases/latest']);
+  window.emit('closed');
+  assert.equal(handlers.size, 0);
 });
 
 test('rejects forged or mismatched manifests, drafts and invalid asset IDs before offering updates', async t => {

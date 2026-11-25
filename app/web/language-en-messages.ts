@@ -1,6 +1,10 @@
 // Messages emitted by the project service and desktop bridge, including older clients.
 export const englishMessages: Readonly<Record<string, string>> = {
   '检查更新失败，请稍后重试。': 'Could not check for updates. Try again later.',
+  '找不到 GitHub CLI。请安装 GitHub CLI，或在浏览器中下载更新。': 'GitHub CLI was not found. Install GitHub CLI or download updates in your browser.',
+  'GitHub CLI 未登录或登录已失效。请运行 gh auth login。': 'Your GitHub CLI session is missing or expired. Run gh auth login.',
+  'GitHub CLI 的账号无法读取 GameSparker 私有仓库。请检查仓库权限。': 'The GitHub CLI account cannot read the private GameSparker repository. Check its repository permissions.',
+  '请点击发布页按钮。': 'Click the release page button.',
   '下载更新失败，请检查网络后重试。': 'Could not download the update. Check your connection and try again.',
   '更新文件完整性验证失败，请重新下载。': 'The update failed its integrity check. Download it again.',
   '无法启动安装程序，请重试。': 'Could not start the installer. Try again.',

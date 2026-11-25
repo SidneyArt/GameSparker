@@ -46,3 +46,13 @@
 }
 .account-provider-mark img { display: block; width: 24px; height: 24px; }
 .account-providers [data-provider='github'] img { width: 18px; height: 18px; object-fit: contain; }
+.account-update {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--line);
+}
+.account-update p { overflow-wrap: anywhere; }
+.account-update-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.account-update-actions button { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; }
+.account-update-actions .icon { width: 14px; height: 14px; }
