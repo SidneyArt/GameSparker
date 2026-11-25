@@ -46,7 +46,7 @@ export interface DesktopBrowser {
 export type AccountProvider = 'google' | 'github';
 export interface AccountState {
   available: boolean;
-  profile: { name: string; email: string } | null;
+  profile: { name: string; email: string; avatarUrl?: string } | null;
   provider?: AccountProvider;
   exchanging?: boolean;
   error?: string;

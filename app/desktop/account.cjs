@@ -6,6 +6,7 @@ const path = require('node:path');
 const { accountSettings } = require('./account-settings.cjs');
 
 const providers = { google: 'openid email profile', github: 'read:user user:email' };
+const avatarOrigins = new Set(['https://lh3.googleusercontent.com', 'https://avatars.githubusercontent.com']);
 const authWindowMs = 180_000;
 
 function encryptedStorage(directory, safeStorage) {
@@ -76,10 +77,13 @@ async function openCallback(onResult) {
 function accountProfile(session) {
   const user = session?.user;
   if (!user?.id) return null;
-  const { full_name, name, preferred_username, user_name } = user.user_metadata ?? {};
+  const { full_name, name, preferred_username, user_name, avatar_url, picture } = user.user_metadata ?? {};
   const nameForDisplay = [full_name, name, preferred_username, user_name, user.email]
     .find(value => typeof value === 'string' && value.trim())?.trim().slice(0, 100) || 'GameSparker';
-  return { name: nameForDisplay, email: user.email?.slice(0, 320) || '' };
+  const avatar = [avatar_url, picture]
+    .map(value => typeof value === 'string' && value.length <= 2048 ? URL.parse(value) : null)
+    .find(url => url && avatarOrigins.has(url.origin) && !url.username && !url.password);
+  return { name: nameForDisplay, email: user.email?.slice(0, 320) || '', ...(avatar && { avatarUrl: avatar.href }) };
 }
 
 function createAccount({ settings, storage, openExternal, publish, fetch, timeout = authWindowMs }) {

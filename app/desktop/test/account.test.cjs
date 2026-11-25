@@ -11,7 +11,7 @@ const settings = { url: 'https://gs-test.supabase.co', key: 'sb_publishable_test
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 const token = encode({ alg: 'HS256', typ: 'JWT' }) + '.' + encode({ sub: '123', exp: 2_000_000_000 }) + '.mock';
 
-function fixture(t, provider, timeout, beforeStore) {
+function fixture(t, provider, timeout, beforeStore, metadata) {
   const values = new Map();
   let link;
   const exchanges = [];
@@ -36,7 +36,7 @@ function fixture(t, provider, timeout, beforeStore) {
         assert.equal(challenge, link.searchParams.get('code_challenge'));
         assert.equal(request.auth_code, provider + '-verified-code');
         return Response.json({ access_token: token, refresh_token: 'mock-refresh', expires_in: 7200, token_type: 'bearer',
-          user: { id: '123', email: 'qa@example.test', user_metadata: { name: 'QA ' + provider }, app_metadata: { provider }, aud: 'authenticated' } });
+          user: { id: '123', email: 'qa@example.test', user_metadata: { name: 'QA ' + provider, ...metadata }, app_metadata: { provider }, aud: 'authenticated' } });
       }
       if (url.pathname.endsWith('/logout')) {
         assert.equal(url.searchParams.get('scope'), 'local');
@@ -107,6 +107,25 @@ test('the browser callback retries when a dynamic port is already in use', async
   await account.start('google');
   assert.ok(listenMock.mock.callCount() >= 2);
   assert.ok(link().searchParams.has('redirect_to'));
+});
+
+test('only profile images on the OAuth providers’ HTTPS image origins reach the workspace', async t => {
+  const googleAvatar = 'https://lh3.googleusercontent.com/a/test';
+  const githubAvatar = 'https://avatars.githubusercontent.com/u/123?v=4';
+  for (const [metadata, expected] of [
+    [{ avatar_url: 'https://untrusted.example/avatar', picture: googleAvatar }, googleAvatar],
+    [{ avatar_url: githubAvatar }, githubAvatar],
+    [{ avatar_url: 'https://user:password@avatars.githubusercontent.com/u/123', picture: 'data:image/png;base64,abc' }, undefined],
+  ]) {
+    const { account, link } = fixture(t, 'google', undefined, undefined, metadata);
+    await account.start('google');
+    const callback = new URL(link().searchParams.get('redirect_to'));
+    callback.searchParams.set('code', 'google-verified-code');
+    assert.equal((await fetch(callback)).status, 200);
+    const { profile } = await account.state();
+    assert.ok(profile);
+    assert.equal(profile.avatarUrl, expected);
+  }
 });
 
 test('cancellation and expiry release the loopback and allow a new attempt', async t => {
