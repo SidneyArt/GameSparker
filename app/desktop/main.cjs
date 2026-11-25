@@ -24,6 +24,7 @@ const { registerProjectTerminals, sshTerminalLocation } = require('./project-ter
 const { registerAccount } = require('./account.cjs');
 const { quitForUpdate, registerUpdates } = require('./update.cjs');
 const { desktopLanguage } = require('./language.cjs');
+const { desktopTheme } = require('./theme.cjs');
 const { localWorkspaceUrl, parseWorkspaceSetting, startLocalWorkspace } = require('./workspace-service.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: previewScheme, privileges: { standard: true, secure: true } }]);
@@ -35,6 +36,7 @@ const captionHeight = 41;
 const caption = (light, zoom = 1) => ({
   color: light ? '#f9f9f9' : '#242529', symbolColor: light ? '#242529' : '#d5d8dd', height: Math.round(captionHeight * zoom),
 });
+const workspaceBackground = light => light ? '#ffffff' : '#202123';
 
 async function installUpdate(window, installer) {
   // Wait for Electron to release the executable and shut down its workspace before starting NSIS.
@@ -96,16 +98,19 @@ function configuredWorkspace() {
   }
 }
 
-async function loadDesktopSplash(contents, language) {
+async function loadDesktopSplash(window, language) {
+  const contents = window.webContents;
+  const show = () => { if (!window.isDestroyed()) window.show(); };
   const lifetime = new AbortController();
   const animation = Promise.race([
     once(contents.ipc, 'desktop:startup-finished', { signal: lifetime.signal }),
     wait(1600, undefined, { signal: lifetime.signal }),
   ]);
   try {
-    await Promise.all([contents.loadFile(path.join(__dirname, 'startup.html'), { query: { lang: language } }), animation]);
+    await Promise.all([contents.loadFile(path.join(__dirname, 'startup.html'), { query: { lang: language } }).then(show), animation]);
     return true;
   } catch {
+    show();
     return false;
   } finally {
     lifetime.abort();
@@ -128,20 +133,31 @@ async function openWorkspace(workspace, startingService) {
   const browserSession = session.fromPartition(partition);
   browserSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   browserSession.setPermissionCheckHandler(() => false);
+  const theme = desktopTheme(path.join(userData, 'theme-' + workspaceKey + '.txt'));
+  nativeTheme.themeSource = theme.preference;
   Menu.setApplicationMenu(null);
   const workArea = screen.getPrimaryDisplay().workArea;
   const width = Math.min(1440, workArea.width);
   const height = Math.min(1056, workArea.height);
-  const window = new BrowserWindow({ width, height, minWidth: Math.min(420, width), minHeight: Math.min(320, height),
+  const window = new BrowserWindow({ show: !startingService, width, height, minWidth: Math.min(420, width), minHeight: Math.min(320, height),
     x: workArea.x + Math.round((workArea.width - width) / 2), y: workArea.y + Math.round((workArea.height - height) / 2), icon,
     title: 'GameSparker', titleBarStyle: 'hidden', titleBarOverlay: caption(!nativeTheme.shouldUseDarkColors),
-    backgroundColor: startingService && !nativeTheme.shouldUseDarkColors ? '#ffffff' : '#202124',
+    backgroundColor: workspaceBackground(!nativeTheme.shouldUseDarkColors),
     webPreferences: { session: browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: path.join(__dirname, 'preload.cjs') } });
   const workspaceContents = window.webContents;
-  const startup = startingService && loadDesktopSplash(workspaceContents, language.current());
+  if (startingService) {
+    const previous = await theme.restoreLegacy(workspaceContents);
+    if (window.isDestroyed()) return;
+    if (previous) {
+      nativeTheme.themeSource = previous;
+      updateWindowTheme();
+    }
+  }
+  const startup = startingService && loadDesktopSplash(window, language.current());
   const [localService, playedStartup] = await Promise.all([startingService, startup]);
   if (window.isDestroyed()) return;
+  if (playedStartup) workspaceContents.navigationHistory.clear();
   localService?.connect(browserSession);
   const fetchAsset = (url, init = {}) => {
     const timeout = AbortSignal.timeout(60_000);
@@ -196,7 +212,7 @@ async function openWorkspace(workspace, startingService) {
   const updates = registerUpdates({
     ipcMain, window, fromWorkspace,
     currentVersion: app.getVersion(),
-    repository: 'SidneyArt/GameSparker-Releases',
+    repository: 'SidneyArt/GameSparker',
     publicKey: app.isPackaged && process.platform === 'win32' && process.arch === 'x64'
       ? readFileSync(path.join(__dirname, 'update-public-key.pem'), 'utf8') : undefined,
     downloadDirectory: path.join(userData, 'updates'),
@@ -445,7 +461,7 @@ async function openWorkspace(workspace, startingService) {
   function updateWindowTheme() {
     if (window.isDestroyed()) return;
     const light = !nativeTheme.shouldUseDarkColors;
-    window.setBackgroundColor(light ? '#ffffff' : '#202124');
+    window.setBackgroundColor(workspaceBackground(light));
     window.setTitleBarOverlay(caption(light, workspaceContents.getZoomFactor()));
   }
   function zoomWorkspace(event, input) {
@@ -465,7 +481,7 @@ async function openWorkspace(workspace, startingService) {
   nativeTheme.on('updated', updateWindowTheme);
   window.once('closed', () => nativeTheme.off('updated', updateWindowTheme));
   ipcMain.on('desktop:set-theme', (event, preference) => {
-    if (!fromWorkspace(event) || !['light', 'dark', 'system'].includes(preference)) return;
+    if (!fromWorkspace(event) || !theme.update(preference)) return;
     nativeTheme.themeSource = preference;
     updateWindowTheme();
   });
@@ -581,7 +597,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', () => {
     const [window] = BrowserWindow.getAllWindows();
-    if (!window) return;
+    if (!window || (!window.isVisible() && !window.isMinimized())) return;
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();

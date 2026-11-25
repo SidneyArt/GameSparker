@@ -1,7 +1,7 @@
 {
   "name": "gamesparker-windows",
   "productName": "GameSparker",
-  "version": "0.1.95",
+  "version": "0.1.96",
   "private": true,
   "main": "main.cjs",
   "scripts": {
