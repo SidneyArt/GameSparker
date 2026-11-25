@@ -44,7 +44,7 @@ export function AgentResourcePreview({ file, outputId, projectId, assets, theme,
     return frozen(canvas, file.filename);
   }
 
-  return <PaneDialog dialogRef={dialog} className="agent-image-dialog agent-resource-dialog" aria-label={file.filename}
+  return <PaneDialog dialogRef={dialog} className="agent-image-dialog agent-resource-dialog" aria-label={file.filename} closedby="any"
     onClose={event => { if (event.currentTarget === event.target) close(); }}>
     <div className="agent-image-content">
       <header>

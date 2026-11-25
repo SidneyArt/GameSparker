@@ -49,7 +49,8 @@ export function AsepritePreview({ version, backdrop, onBackdrop, close, annotati
     const timer = setTimeout(() => setFrame((frame + 1) % durations.length), Math.max(16, durations[frame]));
     return () => clearTimeout(timer);
   }, [playing, loaded, frame, durations, error]);
-  return <PaneDialog className="sequence-dialog" dialogRef={dialog} aria-label={uiText("Aseprite 序列帧预览")} onClose={event => { if (event.target === event.currentTarget) close(); }}>
+  return <PaneDialog className="sequence-dialog" dialogRef={dialog} aria-label={uiText("Aseprite 序列帧预览")} closedby="any"
+    onClose={event => { if (event.target === event.currentTarget) close(); }}>
     <header><strong>{uiText("Aseprite 序列帧")}</strong>
       <button className="plain-icon" type="button" aria-label={uiText("关闭序列帧预览")} onClick={() => dialog.current?.close()}><Icon name="close" /></button>
     </header>
