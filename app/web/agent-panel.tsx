@@ -99,6 +99,7 @@ interface Props {
   refreshConversations(): Promise<unknown>;
   runtime: ReturnType<typeof useAgentRuntime>;
   hostname?: string;
+  selectedSession: boolean;
   hidden: boolean;
   readOnly?: boolean;
   trial?: boolean;
@@ -268,7 +269,7 @@ export function useAgentRuntime(project: Project, readOnly: boolean, trial: bool
 }
 
 export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevision, followupMode, references, markdownQuote, selected, onReference, onRemove, onReferencesSent, onRemoveMarkdownQuote, openPlugins, onInspect, onSaved, onPreviewSaved, onLocateSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, gallery, readGallery, suggestion, attachmentRef, onDropReferences,
-  sessionId, conversation, createConversation, openConversation, remember, onFork, refreshConversations, runtime, hidden, readOnly, trial, showCodexQuota, theme, saveModel, notificationRun }: Props) {
+  sessionId, conversation, createConversation, openConversation, remember, onFork, refreshConversations, runtime, selectedSession, hidden, readOnly, trial, showCodexQuota, theme, saveModel, notificationRun }: Props) {
   const [runner, setRunner] = useState(conversation?.runner ?? defaultRunner);
   const [builtinModel, setBuiltinModel] = useState(conversation?.builtinModel ?? null);
   const [builtinLevel, setBuiltinLevel] = useState(conversation?.builtinLevel ?? null);
@@ -819,12 +820,18 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     if (templateOpen && !disabled && !hidden) composerInput.current?.focus();
   }, [templateOpen, disabled, hidden]);
 
+  const historyPath = conversation && `${endpoint}/conversations/${conversation.id}/runs`;
+  // Older hosts may omit the pending flag, so restore those conversations eagerly.
+  const restoreHistory = selectedSession || conversation?.hasPendingRuns !== false;
+  useEffect(() => () => {
+    historyRequest.current?.abort();
+    historyRequest.current = undefined;
+  }, [historyPath]);
   useEffect(() => {
-    if (!conversation) return;
+    if (!historyPath || !restoreHistory || historyRequest.current) return;
     const controller = new AbortController();
     historyRequest.current = controller;
-    const id = conversation.id;
-    void api<AgentRun[]>(`${endpoint}/conversations/${id}/runs`, { signal: controller.signal }).then(rows => {
+    void api<AgentRun[]>(historyPath, { signal: controller.signal }).then(rows => {
       if (controller.signal.aborted) return;
       setRuns(current => {
         const turns = new Map(rows.map(run => [run.id, run]));
@@ -834,17 +841,17 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     })
       .catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => historyRequest.current?.abort();
-  }, [endpoint, conversation?.id]);
+  }, [historyPath, restoreHistory]);
 
   async function reloadHistory() {
-    if (!conversation) return;
+    if (!historyPath) return;
+    const firstLoad = !historyRequest.current;
     historyRequest.current?.abort();
     const controller = new AbortController();
     historyRequest.current = controller;
     const original = new Map(runs.map(run => [run.id, run]));
     try {
-      const rows = await api<AgentRun[]>(`${endpoint}/conversations/${conversation.id}/runs`, { signal: controller.signal });
+      const rows = await api<AgentRun[]>(historyPath, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setRuns(current => {
         const local = new Map(current.map(run => [run.id, run]));
@@ -858,6 +865,9 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
         return [...history, ...[...local.values()].filter(run => !original.has(run.id) || run !== original.get(run.id))];
       });
       setError('');
+    } catch (cause) {
+      if (firstLoad && !controller.signal.aborted) historyRequest.current = undefined;
+      throw cause;
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }

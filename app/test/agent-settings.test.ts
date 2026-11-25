@@ -109,6 +109,7 @@ test('Codex keeps native user messages, context and model preferences on the sam
     const { createInterface } = require('node:readline');
     const { existsSync, readFileSync, writeFileSync } = require('node:fs');
     const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
+    const terminations = [];
     let quotaReads = 0;
     createInterface({ input: process.stdin }).on('line', line => {
       const { id, method, params } = JSON.parse(line);
@@ -143,21 +144,26 @@ test('Codex keeps native user messages, context and model preferences on the sam
         writeFileSync('turn.json', JSON.stringify(params));
         result = { turn: { id: 'turn' } };
       }
-      if (method === 'thread/backgroundTerminals/terminate') writeFileSync('terminated.json', JSON.stringify(params));
+      if (method === 'thread/backgroundTerminals/terminate') {
+        terminations.push(params);
+        writeFileSync('terminated.json', JSON.stringify(terminations));
+      }
+      if (method === 'turn/start' && params.input[0].text === 'stop this shell command') {
+        const threadId = params.threadId;
+        const item = (processId, status) => ({ type: 'commandExecution', processId, status });
+        const notify = (method, turnId, item) => send({ method, params: { threadId, turnId, item } });
+        notify('item/started', 'turn', item('finished-process', 'inProgress'));
+        notify('item/completed', 'turn', item('finished-process', 'completed'));
+        notify('item/started', 'previous-turn', item('previous-process', 'inProgress'));
+        notify('item/started', 'turn', item('active-process', 'inProgress'));
+        send({ id, result });
+        send({ method: 'item/agentMessage/delta', params: { threadId, turnId: 'turn', delta: 'shell ready' } });
+        return;
+      }
       send({ id, result });
       if (method === 'turn/start') {
         const threadId = params.threadId;
         if (params.input[0].text === 'crash on this turn') return setTimeout(() => process.exit(1), 30);
-        if (params.input[0].text === 'stop this shell command') {
-          const item = (processId, status) => ({ type: 'commandExecution', processId, status });
-          const notify = (method, turnId, item) => send({ method, params: { threadId, turnId, item } });
-          notify('item/started', 'turn', item('finished-process', 'inProgress'));
-          notify('item/completed', 'turn', item('finished-process', 'completed'));
-          notify('item/started', 'previous-turn', item('previous-process', 'inProgress'));
-          notify('item/started', 'turn', item('active-process', 'inProgress'));
-          send({ method: 'item/agentMessage/delta', params: { threadId, turnId: 'turn', delta: 'shell ready' } });
-          return;
-        }
         send({ method: 'item/agentMessage/delta', params: { threadId, turnId: 'turn', delta: '测试完成。' } });
         const last = { totalTokens: 75, inputTokens: 60, cachedInputTokens: 30, outputTokens: 15 };
         const total = { totalTokens: 150, inputTokens: 120, cachedInputTokens: 60, outputTokens: 30 };
@@ -211,7 +217,7 @@ test('Codex keeps native user messages, context and model preferences on the sam
     sink: { text: () => stop.abort(new Error('operator stopped')), tool() {} },
   }), { message: 'operator stopped' });
   assert.deepEqual(JSON.parse(await readFile(join(directory, 'terminated.json'), 'utf8')),
-    { threadId: run.checkpoint.threadId, processId: 'active-process' });
+    [{ threadId: run.checkpoint.threadId, processId: 'active-process' }]);
   assert.equal((await runtime.run(continuation)).checkpoint.threadId, run.checkpoint.threadId);
   const branch = await runtime.run({ directory, stage: new AgentStage(directory, []), model: 'fixture',
     fork: { threadId: 'source', turnId: 'source-turn' }, text: 'fallback history', resumeText: 'resume', instructions: '',

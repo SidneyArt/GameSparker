@@ -319,6 +319,7 @@ export interface Conversation {
   goal?: CodexGoal | null;
   draft: string;
   archived: boolean;
+  hasPendingRuns?: boolean;
   updatedAt: string;
 }
 
