@@ -11,21 +11,21 @@ import './home.css';
 const templates = [
   {
     id: 'pixel-farm',
-    title: '像素田园',
+    title: '像素农场',
     caption: '2D 像素 · 休闲种田',
     cover: pixelFarm,
     description: '可直接试玩的种田原型，带播种、浇水和收获循环。',
   },
   {
     id: 'realistic-interior',
-    title: '写实家居',
+    title: '午后客厅',
     caption: '3D 写实 · 家居互动',
     cover: realisticInterior,
     description: '可切换灯光、材质和视角的室内交互原型。',
   },
   {
     id: 'cartoon-match',
-    title: '卡通消消乐',
+    title: '糖果三消',
     caption: '欧美卡通 · 三消解谜',
     cover: cartoonMatch,
     description: '交换相邻棋子连成三消，体验连锁消除和计分。',
@@ -66,7 +66,7 @@ export function HomeScreen({ create, createTemplate }: { create?: () => void; cr
           <div className="home-grid">
             {templates.map(example => <button key={example.id} type="button" className="home-example" aria-haspopup="dialog"
               disabled={!createTemplate} onClick={() => createTemplate?.(example)}>
-              <img src={example.cover} alt="" width="800" height="533" />
+              <img src={example.cover} alt="" width="1280" height="720" />
               <span className="home-example-label">
                 <span><strong>{uiText(example.title)}</strong><small>{uiText(example.caption)}</small></span>
                 <Icon name="arrow" />
