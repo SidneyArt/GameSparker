@@ -1,11 +1,10 @@
 const { createHash } = require('node:crypto');
 const { link, lstat, mkdir: makeDirectory, readFile, readdir, rename, unlink } = require('node:fs/promises');
 const path = require('node:path');
-const { assetDownloadUrl, assetExtensions } = require('./local-save.cjs');
+const { assetDownloadUrl, assetExtensions, fingerprintLocalAsset, localAssetStamp, maxAssetBytes: maxBytes } = require('./local-save.cjs');
 const { checkRelative, invalidPathPart, localDirectory, localPath, responseBytes, writeLocalAsset } = require('./version-folders.cjs');
 
 const supported = new Set(Object.values(assetExtensions).flat());
-const maxBytes = 24 * 1024 ** 2;
 const concurrentCatalogReads = 4;
 const digest = /^[a-f0-9]{64}$/;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -42,13 +41,13 @@ function localProjectLibrary(directories, origin, load, exportFbx, modelBackupDi
     async function indexFile(file, relative, extension) {
       const info = await entryStat(file);
       if (!info?.isFile() || info.size > BigInt(maxBytes) || info.size === 0n && extension !== '.md' && extension !== '.markdown') return;
-      const stamp = [info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].join('-');
+      const stamp = localAssetStamp(info);
       const known = previous.get(relative);
       if (known?.stamp === stamp) return { relative, stamp, sha256: known.sha256 };
-      const bytes = await fileBytes(file).catch(error => {
+      const fingerprint = await fingerprintLocalAsset(file, info).catch(error => {
         if (error.code !== 'ENOENT') throw error;
       });
-      if (bytes) return { relative, stamp, sha256: hash(bytes) };
+      if (fingerprint) return { relative, stamp, sha256: fingerprint.sha256 };
     }
     async function collectFiles() {
       if (!pending.length) return;

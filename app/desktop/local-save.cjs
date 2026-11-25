@@ -1,6 +1,6 @@
 const { createHash } = require('node:crypto');
 const { constants, createWriteStream } = require('node:fs');
-const { copyFile, lstat, mkdtemp, readFile, realpath, rmdir, unlink } = require('node:fs/promises');
+const { copyFile, lstat, mkdtemp, open, realpath, rmdir, unlink } = require('node:fs/promises');
 const path = require('node:path');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
@@ -65,10 +65,40 @@ async function saveLocalAsset(stagedFile, directory, original, mime, stemLimit =
   throw new Error('此目录中同名副本过多，请换一个目录。');
 }
 
+const localAssetStamp = info => [info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].join('-');
+const readFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+const changedAsset = '本机素材已有变化，请刷新后重试。';
+
+async function fingerprintLocalAsset(file, observed) {
+  const info = observed ?? await lstat(file, { bigint: true });
+  if (!info.isFile() || info.size > BigInt(maxAssetBytes)) throw new Error('文件不受支持或超过 24 MiB。');
+
+  const stamp = localAssetStamp(info);
+  const handle = await open(file, readFlags);
+  try {
+    const opened = await handle.stat({ bigint: true });
+    if (!opened.isFile() || localAssetStamp(opened) !== stamp) throw new Error(changedAsset);
+
+    const bytes = Number(info.size);
+    const buffer = Buffer.allocUnsafe(Math.min(bytes, 256 * 1024));
+    const hash = createHash('sha256');
+    let remaining = bytes;
+    while (remaining > 0) {
+      const { bytesRead } = await handle.read(buffer, 0, Math.min(remaining, buffer.length), null);
+      if (!bytesRead) throw new Error(changedAsset);
+      hash.update(buffer.subarray(0, bytesRead));
+      remaining -= bytesRead;
+    }
+    if (localAssetStamp(await lstat(file, { bigint: true })) !== stamp) throw new Error(changedAsset);
+    return { bytes, sha256: hash.digest('hex') };
+  } finally {
+    await handle.close();
+  }
+}
+
 async function matchesLocalAsset(file, sha256) {
   try {
-    const info = await lstat(file);
-    return info.isFile() && info.size <= maxAssetBytes && createHash('sha256').update(await readFile(file)).digest('hex') === sha256;
+    return (await fingerprintLocalAsset(file)).sha256 === sha256;
   } catch {
     return false;
   }
@@ -107,4 +137,4 @@ async function saveDownloadedAsset(response, directory, tempRoot, { imageOnly = 
   }
 }
 
-module.exports = { assetDownloadUrl, assetExtensions, isAssetDownload, matchesLocalAsset, maxAssetBytes, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset };
+module.exports = { assetDownloadUrl, assetExtensions, fingerprintLocalAsset, isAssetDownload, localAssetStamp, matchesLocalAsset, maxAssetBytes, parseWorkspaceUrl, saveDownloadedAsset, saveLocalAsset };
