@@ -5,21 +5,31 @@ import { groupAgentOutputs } from './agent-output-cards.ts';
 
 interface ResourceMatch { filename: string; sha256: string; saved?: Reference }
 interface SavedResource { ref: Reference; filename: string; folder?: string; mime: string }
+interface AgentLibraryIndex {
+  byId: ReadonlyMap<string, Asset>;
+  byContent: ReadonlyMap<string, readonly Asset[]>;
+}
+const libraryIndexes = new WeakMap<readonly Asset[], AgentLibraryIndex>();
 const resourceKey = (filename: string, sha256: string) => JSON.stringify([filename.normalize('NFC'), sha256]);
 
-export function indexAgentLibrary(assets: readonly Asset[]) {
-  const byId = new Map(assets.map(asset => [asset.id, asset]));
+export function indexAgentLibrary(assets: readonly Asset[]): AgentLibraryIndex {
+  const cached = libraryIndexes.get(assets);
+  if (cached) return cached;
+  const byId = new Map<string, Asset>();
   const byContent = new Map<string, Asset[]>();
   for (const asset of assets) {
+    byId.set(asset.id, asset);
     const key = resourceKey(asset.latest.filename, asset.latest.sha256);
     const matches = byContent.get(key);
     if (matches) matches.push(asset);
     else byContent.set(key, [asset]);
   }
-  return { byId, byContent };
+  const index = { byId, byContent };
+  libraryIndexes.set(assets, index);
+  return index;
 }
 
-function lookup(index: ReturnType<typeof indexAgentLibrary>, file: ResourceMatch, folder?: string): SavedResource | undefined {
+function lookup(index: AgentLibraryIndex, file: ResourceMatch, folder?: string): SavedResource | undefined {
   if (file.saved) {
     const asset = index.byId.get(file.saved.assetId);
     const savedVersion = asset?.latest.id === file.saved.versionId ? asset.latest : undefined;
@@ -34,7 +44,7 @@ function lookup(index: ReturnType<typeof indexAgentLibrary>, file: ResourceMatch
 }
 
 export function agentLibraryResults(run: Pick<AgentRun, 'id' | 'outputs' | 'candidate' | 'htmlGame' | 'blenderModel'>,
-  index: ReturnType<typeof indexAgentLibrary>) {
+  index: AgentLibraryIndex) {
   const saved = new Map<string, SavedResource>();
   const modelExports: { model: BlenderModel; outputId?: string; saveError?: string }[] = [];
   const remember = (file: ResourceMatch, folder?: string) => {

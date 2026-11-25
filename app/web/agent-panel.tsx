@@ -1,5 +1,5 @@
 import { getLanguage, uiText, useLanguage } from './language.ts';
-import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, Ref } from 'react';
 import { conversationGoalLimit, iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, outputQuery, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes, supportsPlanMode } from '../shared/contracts.ts';
 import type { AgentApproval, AgentNotificationTarget, AgentPermissionMode, AgentProgress, AgentRun, BlenderFileFormat, BlenderSavedFiles, BlenderSaveIntent, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, Gallery, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
@@ -295,7 +295,6 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const slashId = useId();
   const { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop } = runtime;
   const [runs, setRuns] = useState<AgentRun[]>([]);
-  const libraryIndex = useMemo(() => indexAgentLibrary(gallery.assets), [gallery.assets]);
   const historyRequest = useRef<AbortController>(undefined);
   const [modeOverride, setModeOverride] = useState<{ runId: string; mode: AgentFollowupMode; defaultMode: AgentFollowupMode }>();
   const [loading, setLoading] = useState(Boolean(conversation));
@@ -1430,7 +1429,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   }
 
   function renderResults(run: AgentRun) {
-    const results = agentLibraryResults(run, libraryIndex);
+    if (!run.outputs?.length && !run.candidate && !run.htmlGame && !run.blenderModel) return null;
+    const results = agentLibraryResults(run, indexAgentLibrary(gallery.assets));
     return <>
       {results.saved.length > 0 && <section className="agent-saved-results" aria-label={uiText('已保存到资源库')}>
         <header><Icon name="check" /><strong>{uiText('已保存到资源库')}</strong></header>

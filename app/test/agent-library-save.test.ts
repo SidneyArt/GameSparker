@@ -40,9 +40,14 @@ test('already indexed outputs omit the save action only when the file and its by
   const candidate: AgentOutput = { id: 'candidate', kind: 'file', file: { filename: archived.name,
     mime: archived.latest.mime, sha256: archived.latest.sha256, bytes: 20, width: 0, height: 0, alpha: false, fileUrl: '/candidate' } };
   const run = { id: 'run', candidate: null, outputs: [candidate] };
-  const matches = agentLibraryResults(run, indexAgentLibrary([archived, sameName]));
+  const assets = [archived, sameName];
+  const index = indexAgentLibrary(assets);
+  assert.equal(indexAgentLibrary(assets), index);
+  const matches = agentLibraryResults(run, index);
   assert.equal(matches.candidates.length, 0);
   assert.deepEqual(matches.saved.map(file => file.ref), [{ assetId: archived.id, versionId: archived.latest.id }]);
+  const renamed = asset(archived.id, archived.folder, '敌人数值新版.md', archived.latest.sha256);
+  assert.equal(agentLibraryResults(run, indexAgentLibrary([renamed, sameName])).candidates.length, 1);
 
   const duplicate = asset('duplicate', 'drafts', archived.name, archived.latest.sha256);
   assert.equal(agentLibraryResults(run, indexAgentLibrary([archived, duplicate])).candidates.length, 1);
