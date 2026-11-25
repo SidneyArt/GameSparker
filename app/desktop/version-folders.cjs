@@ -2,11 +2,10 @@ const { createHash, randomUUID } = require('node:crypto');
 const { constants } = require('node:fs');
 const { copyFile, lstat, mkdir, readFile, readdir, realpath, rename, unlink, writeFile } = require('node:fs/promises');
 const path = require('node:path');
-const { assetDownloadUrl, assetExtensions, matchesLocalAsset } = require('./local-save.cjs');
+const { assetDownloadUrl, assetExtensions, fingerprintLocalAsset, matchesLocalAsset, maxAssetBytes: maximum } = require('./local-save.cjs');
 const { sshOperation } = require('./project-ssh.cjs');
 
 const formats = new Set(Object.values(assetExtensions).flat());
-const maximum = 24 * 1024 ** 2;
 const expiration = 15 * 60_000;
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const digest = /^[\da-f]{64}$/i;
@@ -72,8 +71,7 @@ async function listFiles(root) {
       else if (entry.isFile() && formats.has(path.extname(entry.name).toLowerCase())) {
         if (items.length >= 5000) throw new Error('一个本机版本目录最多扫描 5000 个素材。');
         try {
-          const buffer = await readRegular(file);
-          items.push({ relative, sha256: hash(buffer), bytes: buffer.length });
+          items.push({ relative, ...await fingerprintLocalAsset(file) });
         } catch (error) {
           items.push({ relative, error: error.message });
         }

@@ -1,12 +1,13 @@
 const assert = require('node:assert/strict');
 const { createHash, randomUUID } = require('node:crypto');
-const { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } = require('node:fs/promises');
+const { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, truncate, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { tmpdir } = require('node:os');
 const test = require('node:test');
 const { ProjectDirectories } = require('../project-directories.cjs');
 const { VersionFolders } = require('../version-folders.cjs');
 const { localProjectLibrary } = require('../local-project-library.cjs');
+const { fingerprintLocalAsset, maxAssetBytes } = require('../local-save.cjs');
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -45,6 +46,33 @@ test('zero-length Markdown is still an indexed project file', async t => {
   const fingerprint = hash('');
   assert.deepEqual((await library.catalog('fixture')).files, [{ relative: 'empty.md', sha256: fingerprint }]);
   assert.equal((await library.read('fixture', 'empty.md', fingerprint)).length, 0);
+});
+
+test('catalog hashes the entire file across chunks and refreshes files with newer content', async t => {
+  const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'gamesparker-asset-fingerprint-')));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const library = localProjectLibrary({ link: () => ({ host: { kind: 'local' }, directory }) }, 'https://workspace.example');
+  const relative = '大素材.mp4';
+  const filename = path.join(directory, relative);
+  const oversized = path.join(directory, 'oversized.mp4');
+  const chunkSize = 256 * 1024;
+  const content = Buffer.alloc(chunkSize * 2 + 17, 0x6a);
+  content[chunkSize] = 0xf5;
+  content[2 * chunkSize] = 0xa1;
+  await writeFile(filename, content);
+  await writeFile(oversized, '');
+  await truncate(oversized, maxAssetBytes + 1);
+  const firstDigest = hash(content);
+  assert.deepEqual((await library.catalog('fixture')).files, [{ relative, sha256: firstDigest }]);
+  assert.deepEqual(await library.read('fixture', relative, firstDigest), content);
+
+  const oldStat = await lstat(filename, { bigint: true });
+  const updated = Buffer.concat([content, Buffer.from([0xd2])]);
+  await writeFile(filename, updated);
+  await assert.rejects(fingerprintLocalAsset(filename, oldStat), /已有变化/);
+  const nextDigest = hash(updated);
+  assert.deepEqual((await library.catalog('fixture')).files, [{ relative, sha256: nextDigest }]);
+  assert.deepEqual(await library.read('fixture', relative, nextDigest), updated);
 });
 
 test('local libraries write and index whiteboards as distinct files and preserve outside edits', async t => {
