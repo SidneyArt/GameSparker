@@ -235,7 +235,7 @@ async function openWorkspace(workspace, startingService) {
     openExternal: url => shell.openExternal(url),
   });
   void updates.check();
-  const updateTimer = setInterval(() => void updates.check(), 4 * 60 * 60 * 1000);
+  const updateTimer = setInterval(() => void updates.check(), 15 * 60_000);
   updateTimer.unref();
   window.once('closed', () => clearInterval(updateTimer));
   let captionDrag;

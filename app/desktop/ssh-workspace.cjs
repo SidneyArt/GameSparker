@@ -82,10 +82,10 @@ function workspaceClient(destination, getPassword = () => '') {
     const response = await request('/api/bootstrap', { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     if (response.status === 401) throw new Error('工作区服务密码缺失或不正确。');
     if (!response.ok) throw new Error(unavailable);
-    const { projects, executionHost, trial } = await response.json();
+    const { projects, executionHost, trial, projectTemplates } = await response.json();
     if (!Array.isArray(projects) || !executionHost || trial) throw new Error(unavailable);
     const aliases = Array.isArray(executionHost.sshAliases) ? executionHost.sshAliases : [];
-    return { projects, hostname: executionHost.name, native: aliases[0], aliases };
+    return { projects, hostname: executionHost.name, native: aliases[0], aliases, projectTemplates };
   }
   return { request, catalog, destination: target.normalized, close() {
     lifetime.abort();
@@ -149,10 +149,11 @@ function registerSshWorkspaces({ ipcMain, fromWorkspace, window, localService })
   ipcMain.handle('ssh-workspace:create', async (event, destination, spec) => {
     if (!fromWorkspace(event)) throw new Error('工作区来源无效。');
     const client = get(destination);
-    const { native } = await client.catalog();
+    const { native, projectTemplates } = await client.catalog();
     if (!native) throw new Error('请在工作区服务中配置工程所在主机的运行别名。');
+    if (spec.templateId !== undefined && !projectTemplates?.includes(spec.templateId)) throw new Error('请先将远程工作区服务更新到支持模板工程的版本。');
     const response = await client.request('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: spec.id, name: spec.name, initializeGit: spec.initializeGit === true, location: { host: { kind: 'ssh', destination: native },
+      body: JSON.stringify({ id: spec.id, name: spec.name, initializeGit: spec.initializeGit === true, templateId: spec.templateId, location: { host: { kind: 'ssh', destination: native },
         directory: spec.location.directory, svnUrl: spec.location.svnUrl } }), signal: AbortSignal.timeout(150_000) });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || '远程工程创建失败。');
