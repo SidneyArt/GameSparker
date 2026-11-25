@@ -1,10 +1,11 @@
-import { getLanguage, uiText } from './language.ts';
-import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { getLanguage, uiText, useLanguage } from './language.ts';
+import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, Ref } from 'react';
 import { conversationGoalLimit, iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, outputQuery, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes, supportsPlanMode } from '../shared/contracts.ts';
 import type { AgentApproval, AgentNotificationTarget, AgentPermissionMode, AgentProgress, AgentRun, BlenderFileFormat, BlenderSavedFiles, BlenderSaveIntent, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, Gallery, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
 import type { AgentOutput, BlenderModel, Candidate, CandidateFile, HtmlGame, ImageGeneration } from '../shared/contracts.ts';
 import type { AgentFollowupMode, AgentSkill, BuiltinPluginId, GoalChange } from '../shared/contracts.ts';
+import { applyAgentProgress } from '../shared/agent-progress.ts';
 import { asepriteMime, imageMimes, mediaKind, mimeNames } from '../shared/media.ts';
 import { AttachmentImageDialog, AttachmentChip, encodeAttachment, isAttachmentImage, SentAttachment } from './agent-attachment.tsx';
 import type { AttachmentImage, DraftAttachment } from './agent-attachment.tsx';
@@ -156,7 +157,8 @@ const toolNames: Readonly<Record<string, string>> = {
   browser_list_devices: '查看设备预设', browser_set_device: '切换预览设备', browser_check_layout: '检查设备布局',
   browser_click: '点击网页', browser_type: '在网页输入', browser_press: '在网页按键', browser_screenshot: '截取网页',
 };
-function RunActivity({ run }: { run: AgentRun }) {
+const RunActivity = memo(function RunActivity({ run }: { run: AgentRun }) {
+  useLanguage();
   const [clock, setClock] = useState(Date.now);
   const running = active(run);
   useEffect(() => {
@@ -171,14 +173,14 @@ function RunActivity({ run }: { run: AgentRun }) {
     : run.status === 'cancelled' ? '已停止' : run.status === 'failed' ? '处理失败' : '本轮已完成';
   const label = <><span className="agent-activity-dot" data-running={running} /><strong>{uiText(status)}</strong><small>{elapsed}</small></>;
   return <>{running && <div className="agent-activity-line">{label}</div>}
-    {(run.tools.length > 0 || Boolean(run.work?.length)) && <RunWorkLog run={run} />}</>;
+    {(run.tools.length > 0 || Boolean(run.work?.length)) && <RunWorkLog tools={run.tools} work={run.work} />}</>;
+});
 
-}
-
-function RunWorkLog({ run }: { run: AgentRun }) {
+const RunWorkLog = memo(function RunWorkLog({ tools, work }: Pick<AgentRun, 'tools' | 'work'>) {
+  useLanguage();
   const entries = [
-    ...(run.work ?? []).map((note, index) => ({ key: 'note-' + index, order: note.afterTools * 2, note })),
-    ...run.tools.map((tool, index) => ({ key: 'tool-' + index, order: index * 2 + 1, tool })),
+    ...(work ?? []).map((note, index) => ({ key: 'note-' + index, order: note.afterTools * 2, note })),
+    ...tools.map((tool, index) => ({ key: 'tool-' + index, order: index * 2 + 1, tool })),
   ].sort((left, right) => left.order - right.order);
   return <ul className="agent-work-log" aria-label={uiText('工作记录')} tabIndex={0}>
     {entries.map(entry => {
@@ -199,7 +201,7 @@ function RunWorkLog({ run }: { run: AgentRun }) {
       </li>;
     })}
   </ul>;
-}
+});
 
 function RunApproval({ approval, path }: { approval: AgentApproval; path: string }) {
   const [busy, setBusy] = useState(false);
@@ -352,6 +354,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const chatVisible = useRef(false);
   chatVisible.current = !hidden;
   const latestRun = timeline.at(-1);
+  const deferHistory = timeline.length > 24;
   const templateOpen = imageTask !== null;
   const imageCapability = imageTask?.backend === 'local' ? caps?.localImage : caps?.codexImage;
   const models = builtinChoices(caps, trial);
@@ -572,6 +575,21 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     resize.observe(box); resize.observe(rows);
     return () => { resize.disconnect(); cancelRunJump(); runHighlight.current?.cancel(); };
   }, [hidden]);
+  useLayoutEffect(() => {
+    if (hidden || !deferHistory || !messageRows.current) return;
+    // Measure the real height before skipping offscreen layout so message navigation keeps its offsets.
+    const resize = new ResizeObserver(entries => {
+      for (const { target, contentRect } of entries) {
+        if (!(target instanceof HTMLElement) || !contentRect.height) continue;
+        const height = contentRect.height + 'px';
+        if (target.style.getPropertyValue('--agent-history-height') === height) continue;
+        target.style.setProperty('--agent-history-height', height);
+        target.dataset.historyMeasured = 'true';
+      }
+    });
+    for (const row of messageRows.current.querySelectorAll('[data-history-turn] > .assistant-message')) resize.observe(row);
+    return () => resize.disconnect();
+  }, [hidden, deferHistory, timeline.length, latestRun?.id]);
   useLayoutEffect(() => {
     const input = composerInput.current, tokens = composerTokens.current;
     if (!input || !tokens) return;
@@ -879,16 +897,14 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       }
     }
     function connect() {
-      source = new EventSource('/api' + path + '/events');
+      source = new EventSource('/api' + path + '/events?progress=work');
       source.onmessage = event => applyRun(JSON.parse(event.data) as AgentRun);
       source.addEventListener('progress', event => {
-        const { delta, tools, answerOffset, toolOffset } = JSON.parse((event as MessageEvent<string>).data) as AgentProgress;
+        const progress = JSON.parse((event as MessageEvent<string>).data) as AgentProgress;
         setRuns(rows => rows.map(item => item.id !== runId || !active(item) ? item : {
-          ...item, status: 'running',
-          answer: delta ? item.answer.slice(0, answerOffset) + delta : item.answer,
-          tools: tools.length ? [...item.tools.slice(0, toolOffset), ...tools] : item.tools,
+          ...item, ...applyAgentProgress(item, progress), status: 'running',
         }));
-        if (tools.length) applyTools(tools, toolOffset);
+        if (progress.tools.length) applyTools(progress.tools, progress.toolOffset);
       });
       source.onerror = () => {
         if (source.readyState !== EventSource.CLOSED || controller.signal.aborted) return;
@@ -1472,7 +1488,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       <div className="messages" ref={messages} aria-label={uiText("会话消息")} onScroll={event => updateScrollPosition(event.currentTarget)}>
       <div ref={messageRows}>
       {loading && <small className="agent-loading" role="status">{uiText("正在读取会话…")}</small>}
-      {timeline.map(run => <article className="run" key={run.id} data-agent-run={run.id}>
+      {timeline.map(run => <article className="run" key={run.id} data-agent-run={run.id}
+        data-history-turn={(deferHistory && run !== latestRun && !active(run)) || undefined}>
         <div className="agent-user-turn">
         <div className="user-message" data-editing={editing?.runId === run.id || undefined}>
           {run.references.some(ref => !ref.candidateRunId) && <div className="agent-sent-assets">{run.references.filter(ref => !ref.candidateRunId).map(ref =>
