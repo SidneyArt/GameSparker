@@ -59,6 +59,19 @@ export interface DesktopAccount {
   subscribe(callback: (state: AccountState) => void): () => void;
 }
 
+export interface DesktopUpdateState {
+  phase: 'disabled' | 'idle' | 'checking' | 'available' | 'downloading' | 'installing' | 'error';
+  version?: string;
+  progress?: number;
+  error?: string;
+}
+export interface DesktopUpdate {
+  state(): Promise<DesktopUpdateState>;
+  check(): Promise<void>;
+  install(): Promise<void>;
+  subscribe(callback: (state: DesktopUpdateState) => void): () => void;
+}
+
 export interface TerminalLocation { label: string; directory: string }
 export type TerminalEvent = { id: string } & (
   { type: 'data'; data: string } | { type: 'exit'; code: number } | { type: 'error'; message: string }
@@ -166,6 +179,7 @@ declare global {
       browser?: DesktopBrowser;
       terminal?: DesktopTerminal;
       account?: DesktopAccount;
+      update?: DesktopUpdate;
       notifications?: {
         permission(): Promise<NotificationPermission | 'unsupported'>;
         allow(enabled: boolean): Promise<NotificationPermission | 'unsupported'>;
