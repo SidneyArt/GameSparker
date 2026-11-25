@@ -32,7 +32,7 @@ async function build() {
     const outputs = await packager({ dir: __dirname, out: path.join(__dirname, 'dist', version), name: 'GameSparker',
       platform: 'win32', arch: 'x64', icon: path.join(__dirname, 'gamesparker.ico'), extraResource,
       download: { checksums: require('electron/checksums.json') },
-      asar: { unpackDir: 'node_modules/node-pty' }, overwrite: true, ignore: /^\/(?:dist|test|build\.cjs)(?:\/|$)/ });
+      asar: { unpackDir: 'node_modules/node-pty' }, overwrite: true, ignore: /^\/(?:dist|test|build\.cjs|installer\.cjs|sign-update\.cjs)(?:\/|$)/ });
     for (const output of outputs) {
       await writeFile(path.join(output, 'workspace-url.txt'), 'local\n');
       console.log(path.join(output, 'GameSparker.exe'));

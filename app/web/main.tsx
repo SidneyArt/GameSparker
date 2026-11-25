@@ -45,7 +45,14 @@ const root = document.getElementById('root')!;
 const startup = document.getElementById('startup');
 startup?.setAttribute('aria-label', uiText('正在打开工作区'));
 if (embeddedProject) { startup?.remove(); root.inert = false; }
-const startupFinished = embeddedProject ? undefined : playStartup(startup);
+const entryUrl = new URL(location.href);
+const playedStartup = desktop && entryUrl.searchParams.get('desktop-splash') === 'shown';
+if (playedStartup) {
+  startup?.setAttribute('data-static', '');
+  entryUrl.searchParams.delete('desktop-splash');
+  history.replaceState(history.state, '', entryUrl);
+}
+const startupFinished = embeddedProject ? undefined : playedStartup ? Promise.resolve() : playStartup(startup);
 
 function App() {
   const language = useLanguage();

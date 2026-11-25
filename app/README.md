@@ -53,6 +53,14 @@ Google 的 Web OAuth 客户端使用 Supabase 项目 URL 作为已获授权的 J
 
 运行 `npm --prefix app/desktop run build` 时，构建从 `desktop/account-public-config.json` 读取 GameSparker 的 Supabase URL 和发布密钥。测试其他项目时，可同时设置 `GAMESPARKER_SUPABASE_URL` 与 `GAMESPARKER_SUPABASE_PUBLISHABLE_KEY` 覆盖构建配置，也可将这两个变量传给开发环境中的桌面进程。账号会话由 Windows 加密存储。流程参考 [OhMyGame 的桌面认证实现](https://github.com/WhiteTowerAI/ohmygame/blob/main/src/desktop/oauth.ts)。
 
+## Windows 发布与更新
+
+日常开发提交到 `dev`。GitHub Actions 在推送和提交到 `main` 的 PR 中运行构建和测试。验证通过后把 `dev` 合并入 `main`，由 `main` 的工作流把提交交给发布仓库构建。发布仓库为新提交生成带版本号的 Windows 安装器并发布签名清单。 [Windows 正式包](https://github.com/SidneyArt/GameSparker-Releases/releases/latest)
+
+从早期便携版升级时，先安装一次正式 Windows 安装包。后续有新版本时，侧栏底部出现更新按钮。点击后会下载并校验安装器，关闭并重新打开 GameSparker。Windows 安装器按用户安装，账号和项目数据沿用现有目录。
+
+本地运行 `npm --prefix app/desktop run build` 生成完整便携目录。运行 `npm --prefix app/desktop run build:installer` 还会在 `app/desktop/dist/<version>/release/` 生成 NSIS 安装器。正式发布工作流使用 `UPDATE_SIGNING_KEY` 签发清单，客户端用随包分发的公钥校验。
+
 ## 配置模型和 Agent
 
 在「设置 → 插件管理 → Blender」可以管理当前工程的开关，选择要配置的执行主机，检测 Blender 或填写可执行文件的绝对路径。本机和 SSH 主机各自保存设置，初始为关闭。启用后可在会话输入 `/` 并选择 Blender。编辑已有模型时，可以在消息里指定工程内的文件名。Agent 在工程所在主机后台建模，保留原文件。点击候选的「预览与批注」可以继续调整，点击「保存到工程」会写入同名 GLB 和可编辑的 Blender 场景。已有模型的格式及外部依赖由该主机 Blender 的导入器处理。

@@ -126,14 +126,17 @@
 .rail-footer { margin-top: auto; }
 .rail-create-project, .rail-footer .plain-icon { color: var(--muted); }
 .utility-rail .account-avatar {
-  width: 31px;
-  height: 31px;
-  min-height: 31px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
   padding: 0;
   border-radius: 50%;
   background: var(--action-secondary);
   color: var(--text);
 }
+.utility-rail .account-avatar > .icon { width: 19px; height: 19px; }
 .utility-rail .account-avatar:hover:enabled { background: var(--action-secondary-hover); }
 
 .topbar {
