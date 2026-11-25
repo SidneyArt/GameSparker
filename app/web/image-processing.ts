@@ -4,7 +4,7 @@ export const imageToolNames = { 'pixel-art': '像素风格处理工具', outline
 export type ImageTool = keyof typeof imageToolNames;
 export type ImagePixels = { width: number; height: number; data: Uint8ClampedArray };
 export type ProcessedImage = { width: number; height: number; data: Uint8ClampedArray<ArrayBuffer> };
-export type ImageOutlineOptions = { width: number; color: string; solidColor?: boolean; inwardOffset?: number };
+export type ImageOutlineOptions = { width: number; color: string; solidColor?: boolean; inwardOffset?: number; trimOutside?: boolean };
 export type ImageCrop = { x: number; y: number; width: number; height: number };
 export type ImageConversion = { tool: 'pixel-art'; options: PixelArtOptions }
   | { tool: 'outline'; options: ImageOutlineOptions } | { tool: 'crop'; options: ImageCrop };

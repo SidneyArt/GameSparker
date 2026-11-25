@@ -7,10 +7,11 @@ const url = z.url({ protocol: /^https?$/ });
 const modelName = z.string().trim().min(1).max(240).optional();
 const contextWindow = z.coerce.number().int().min(4096).max(262144);
 const databaseUrl = z.string().min(1);
-const localUrl = url.refine(value => {
+export const modelApiUrl = url.refine(value => {
   const endpoint = new URL(value);
-  return ['127.0.0.1', '[::1]'].includes(endpoint.hostname) && !endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash;
-}, 'A local model endpoint must use a loopback address.');
+  return !endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash;
+}, '请填写不含账号、查询参数或片段的 HTTP 或 HTTPS API 地址。')
+  .transform(value => new URL(value).href.replace(/\/+$/, ''));
 const envSchema = z.object({
   DATABASE_URL: databaseUrl.optional(),
   GAMESPARKER_BIND: z.string().default('127.0.0.1'),
@@ -19,23 +20,23 @@ const envSchema = z.object({
   GAMESPARKER_OWNER: z.string().min(1).optional(),
   GAMESPARKER_ADMIN_TOKEN: z.string().min(32).optional(),
   GAMESPARKER_DATA_DIR: z.string().default('.data'),
-  GAMESPARKER_PI_URL: url.optional(),
+  GAMESPARKER_PI_URL: modelApiUrl.optional(),
   GAMESPARKER_PI_MODEL: modelName,
   GAMESPARKER_PI_KEY: z.string().optional(),
   GAMESPARKER_PI_CONTEXT: contextWindow.default(32768),
-  GAMESPARKER_PI_LOCAL_URL: localUrl.optional(),
+  GAMESPARKER_PI_LOCAL_URL: modelApiUrl.optional(),
   GAMESPARKER_PI_LOCAL_MODEL: modelName,
   GAMESPARKER_PI_LOCAL_KEY: z.string().optional(),
   GAMESPARKER_PI_LOCAL_CONTEXT: contextWindow.default(8192),
-  GAMESPARKER_IMAGE_LOCAL_URL: localUrl.optional(),
+  GAMESPARKER_IMAGE_LOCAL_URL: modelApiUrl.optional(),
   GAMESPARKER_CODEX_IMAGE: z.stringbool().default(false),
   GAMESPARKER_LOCAL_ONLY: z.stringbool().default(false),
-  GAMESPARKER_VISION_URL: url.optional(),
+  GAMESPARKER_VISION_URL: modelApiUrl.optional(),
   GAMESPARKER_VISION_MODEL: modelName,
   GAMESPARKER_VISION_KEY: z.string().optional(),
-  GAMESPARKER_EMBEDDING_URL: localUrl.optional(),
+  GAMESPARKER_EMBEDDING_URL: modelApiUrl.optional(),
   GAMESPARKER_EMBEDDING_MODEL: modelName,
-  GAMESPARKER_AUDIO_EMBEDDING_URL: localUrl.optional(),
+  GAMESPARKER_AUDIO_EMBEDDING_URL: modelApiUrl.optional(),
   GAMESPARKER_CODEX_BIN: z.string().default('codex'),
   GAMESPARKER_NATIVE_AGENT_HOSTS: z.string().default(''),
   GAMESPARKER_DESKTOP_AGENT: z.stringbool().default(false),
@@ -84,15 +85,14 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     if (!endpoint) return null;
     const name = options[`${prefix}_MODEL`];
     if (!name) throw new Error(`${prefix}_MODEL is required when ${prefix}_URL is configured.`);
-    return { url: endpoint.replace(/\/+$/, ''), model: name, key: options[`${prefix}_KEY`], context };
+    return { url: endpoint, model: name, key: options[`${prefix}_KEY`], context };
   };
   const local = model('GAMESPARKER_PI_LOCAL', options.GAMESPARKER_PI_LOCAL_CONTEXT);
   const piLocal = local && { ...local, maxReferences: 1 };
   const localOnly = Boolean(trial) || options.GAMESPARKER_LOCAL_ONLY;
-  if (localOnly) localUrl.optional().parse(options.GAMESPARKER_VISION_URL);
   const semantic = options.GAMESPARKER_EMBEDDING_URL && options.GAMESPARKER_EMBEDDING_MODEL ? {
-    url: options.GAMESPARKER_EMBEDDING_URL.replace(/\/+$/, ''), model: options.GAMESPARKER_EMBEDDING_MODEL,
-    audioUrl: options.GAMESPARKER_AUDIO_EMBEDDING_URL?.replace(/\/+$/, ''),
+    url: options.GAMESPARKER_EMBEDDING_URL, model: options.GAMESPARKER_EMBEDDING_MODEL,
+    audioUrl: options.GAMESPARKER_AUDIO_EMBEDDING_URL,
   } : null;
   return {
     ...database,
@@ -104,7 +104,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     dataDir: trial ? resolve(options.GAMESPARKER_DATA_DIR, 'trial-data', databaseName) : resolve(options.GAMESPARKER_DATA_DIR),
     pi: localOnly ? piLocal : model('GAMESPARKER_PI', options.GAMESPARKER_PI_CONTEXT),
     piLocal,
-    imageLocalUrl: options.GAMESPARKER_IMAGE_LOCAL_URL?.replace(/\/+$/, ''),
+    imageLocalUrl: options.GAMESPARKER_IMAGE_LOCAL_URL,
     codexChat: !localOnly,
     codexImage: !localOnly && options.GAMESPARKER_CODEX_IMAGE,
     vision: model('GAMESPARKER_VISION', 4096),

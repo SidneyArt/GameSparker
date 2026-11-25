@@ -17,7 +17,7 @@ async function build() {
   const runtime = path.join(temporary, 'agent-runtime');
   try {
     const files = ['package.json', 'package-lock.json', 'server', 'shared', 'dist',
-      'desktop/vcs-command.cjs', 'desktop/project-ssh.cjs', 'desktop/project-ssh-worker.py', 'desktop/local-save.cjs',
+      'desktop/vcs-command.cjs', 'desktop/project-ssh.cjs', 'desktop/project-ssh-worker.py', 'desktop/local-save.cjs', 'desktop/version-folders.cjs',
       'desktop/project-templates.cjs', 'desktop/project-templates'];
     for (const file of files) await cp(path.join(source, file), path.join(runtime, file), { recursive: true });
     runNpm(runtime, 'ci', '--omit=dev', '--no-audit', '--no-fund');

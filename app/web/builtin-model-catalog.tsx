@@ -56,7 +56,7 @@ export function BuiltinModelCatalog({ catalog, endpoint, onSaved }: CatalogProps
     if (!editing) return null;
     const { original, initial } = editing;
     const previous = original.providers.find(item => item.id === initial.id);
-    return <ProviderEditor key={initial.id} initial={initial} previous={previous} endpoint={endpoint} localOnly={catalog.localOnly}
+    return <ProviderEditor key={initial.id} initial={initial} previous={previous} endpoint={endpoint}
       saving={busy} stale={conflict} cancel={cancel} onSave={draft => void apply(original, previous
         ? original.providers.map(item => item.id === draft.id ? draft : item) : [...original.providers, draft])} />;
   }
@@ -94,8 +94,8 @@ export function BuiltinModelCatalog({ catalog, endpoint, onSaved }: CatalogProps
   </div>;
 }
 
-function ProviderEditor({ initial, previous, endpoint, localOnly, saving, stale, onSave, cancel }: {
-  initial: BuiltinProviderInput; previous?: BuiltinProvider; endpoint: string; localOnly: boolean; saving: boolean; stale: boolean;
+function ProviderEditor({ initial, previous, endpoint, saving, stale, onSave, cancel }: {
+  initial: BuiltinProviderInput; previous?: BuiltinProvider; endpoint: string; saving: boolean; stale: boolean;
   onSave(draft: BuiltinProviderInput): void; cancel(): void;
 }) {
   const [draft, setDraft] = useState(initial);
@@ -179,9 +179,8 @@ function ProviderEditor({ initial, previous, endpoint, localOnly, saving, stale,
             onChange={event => update({ id: event.target.value })} /></label>
         </div>
         <label className="field">{uiText("API 地址")}<input type="url" required maxLength={1000} value={draft.url}
-          placeholder={localOnly ? 'http://127.0.0.1:8000/v1' : protocol === 'google-generative-ai' ? 'https://generativelanguage.googleapis.com/v1beta' : 'https://api.example.com/v1'}
+          placeholder={protocol === 'google-generative-ai' ? 'https://generativelanguage.googleapis.com/v1beta' : 'https://api.example.com/v1'}
           onChange={event => { update({ url: event.target.value }); setChoices(undefined); }} /></label>
-        {localOnly && <small>{uiText("此主机支持 127.0.0.1 和 [::1] 地址。")}</small>}
         <div className="builtin-provider-options"><label className="field">{uiText("API 协议")}<select aria-label={uiText("API 协议")} value={protocol}
           onChange={event => changeApi(event.target.value as ProviderApi)}>{providerApis.map(api => <option value={api} key={api}>{apiNames[api]}</option>)}</select></label>
           <RetryOptions value={draft.retry} onChange={retry => update({ retry })} /></div>

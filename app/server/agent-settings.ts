@@ -9,7 +9,7 @@ import type { ProviderApi } from '../shared/builtin-models.ts';
 import { acpRunners, isAcpRunner, isBuiltinRunner } from '../shared/contracts.ts';
 import type { AgentConnectionInput, AgentConnections, BuiltinRunner, Runner } from '../shared/contracts.ts';
 import type { BuiltinCatalog, BuiltinCatalogInput, BuiltinProviderInput } from '../shared/builtin-models.ts';
-import { AppError } from './config.ts';
+import { AppError, modelApiUrl } from './config.ts';
 import type { Config, ModelConfig } from './config.ts';
 import { mediaPresets, mediaProviderIds, availableProviders, isCustomMediaProvider } from '../shared/media-services.ts';
 import type { MediaCatalog, MediaUse, MediaProvider } from '../shared/media-services.ts';
@@ -118,20 +118,12 @@ export function connectionRevision(model: ModelConfig) {
   return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 }
 
-function normalizeUrl(runner: BuiltinRunner, input: string) {
-  const url = URL.canParse(input) ? new URL(input) : null;
-  if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+function normalizeUrl(input: string) {
+  const parsed = modelApiUrl.safeParse(input);
+  if (!parsed.success) {
     throw new AppError(400, '请填写不含账号、查询参数或片段的 HTTP 或 HTTPS API 地址。');
   }
-  if (runner === 'pi-local' && !['127.0.0.1', '[::1]'].includes(url.hostname)) {
-    throw new AppError(400, '本机模型的 API 地址必须使用 127.0.0.1 或 [::1]。');
-  }
-  return url.href.replace(/\/+$/, '');
-}
-
-function isLoopback(address: string) {
-  const url = URL.parse(address);
-  return Boolean(url && ['127.0.0.1', '[::1]'].includes(url.hostname));
+  return parsed.data;
 }
 
 export class AgentSettings {
@@ -175,15 +167,10 @@ export class AgentSettings {
         levels: model.levels, defaultLevel: model.defaultLevel }] };
   }
 
-  private storedEntries(saved: Saved): BuiltinProviderInput[] {
+  private entries(saved = this.saved): BuiltinProviderInput[] {
     if (saved.builtin && !this.config.trial) return saved.builtin.providers;
     const runners: BuiltinRunner[] = this.config.localOnly && (!saved.pi || this.config.trial) ? ['pi-local'] : ['pi', 'pi-local'];
     return runners.flatMap(runner => this.legacyProvider(runner, saved) ?? []);
-  }
-
-  private entries(saved = this.saved) {
-    const providers = this.storedEntries(saved);
-    return this.config.localOnly ? providers.filter(p => isLoopback(p.url)) : providers;
   }
 
   private builtinEnabled(saved = this.saved) {
@@ -195,14 +182,14 @@ export class AgentSettings {
   private providerKey(provider: BuiltinProviderInput) {
     if (provider.key !== undefined) return provider.key ?? undefined;
     const fallback = provider.id === 'pi-local' || provider.id === 'pi' ? this.baseline(provider.id) : undefined;
-    return fallback && normalizeUrl('pi', fallback.url) === normalizeUrl('pi', provider.url) ? fallback.key : undefined;
+    return fallback && normalizeUrl(fallback.url) === normalizeUrl(provider.url) ? fallback.key : undefined;
   }
 
   builtinCatalog(): BuiltinCatalog {
     const providers = this.entries().map(provider => {
       const { key: _secret, ...publicFields } = provider;
       const baseline = provider.id === 'pi' || provider.id === 'pi-local' ? this.legacyProvider(provider.id, {}) : undefined;
-      const defaultModels = baseline && normalizeUrl('pi', baseline.url) === normalizeUrl('pi', provider.url) ? baseline.models : undefined;
+      const defaultModels = baseline && normalizeUrl(baseline.url) === normalizeUrl(provider.url) ? baseline.models : undefined;
       return { ...publicFields, defaultModels, hasKey: Boolean(this.providerKey(provider)) };
     });
     const enabled = this.builtinEnabled();
@@ -211,8 +198,8 @@ export class AgentSettings {
   }
 
   builtinCredentials(input: { providerId?: string; url: string; key?: string | null; api?: ProviderApi }) {
-    const url = normalizeUrl(this.config.localOnly ? 'pi-local' : 'pi', input.url);
-    const provider = this.entries().find(p => p.id === input.providerId && normalizeUrl('pi', p.url) === url);
+    const url = normalizeUrl(input.url);
+    const provider = this.entries().find(p => p.id === input.providerId && normalizeUrl(p.url) === url);
     return { url, api: input.api ?? provider?.api, key: input.key === undefined && provider ? this.providerKey(provider) : input.key ?? undefined };
   }
 
@@ -229,17 +216,14 @@ export class AgentSettings {
       if (this.builtinCatalog().revision !== input.revision) throw new AppError(409, '模型目录已更新，请重新打开设置后再保存。');
       const prior = new Map(this.entries().map(provider => [provider.id, provider]));
       const providers = input.providers.map(provider => {
-        const url = normalizeUrl(this.config.localOnly ? 'pi-local' : 'pi', provider.url);
+        const url = normalizeUrl(provider.url);
         const previous = prior.get(provider.id);
-        const retained = previous && normalizeUrl('pi', previous.url) === url ? previous.key : null;
+        const retained = previous && normalizeUrl(previous.url) === url ? previous.key : null;
         // The earlier client sent model fields back intact but omitted both provider options.
         return { ...(!input.optionsVersion && previous && { api: previous.api, retry: previous.retry }),
           ...provider, url, key: provider.key === undefined ? retained : provider.key };
       });
-      // A temporary local-only policy hides existing external endpoints without erasing them.
-      const hidden = this.config.localOnly ? this.storedEntries(next).filter(p => !isLoopback(p.url)) : [];
-      const combined = [...providers, ...hidden];
-      const parsed = builtinCatalogSchema.parse({ ...input, providers: combined });
+      const parsed = builtinCatalogSchema.parse({ ...input, providers });
       for (const provider of providers) {
         if (provider.api === 'google-generative-ai' && !this.providerKey(provider)) throw new AppError(400, 'Gemini API 需要 API 密钥。');
       }
@@ -262,7 +246,7 @@ export class AgentSettings {
   private preferredModel(runner: Runner, models: ReturnType<AgentSettings['builtinModels']>) {
     const preferred = this.builtIn(runner);
     if (!preferred) return;
-    return models.find(entry => entry.id === preferred && (preferred !== 'pi-local' || isLoopback(entry.config.url)))
+    return models.find(entry => entry.id === preferred)
       ?? (preferred === 'pi' || this.config.localOnly ? models[0] : undefined);
   }
 
@@ -305,7 +289,7 @@ export class AgentSettings {
         return;
       }
       if (isBuiltinRunner(runner)) {
-        const providers = this.storedEntries(next);
+        const providers = this.entries(next);
         if (runner === 'pi' || this.config.localOnly) this.storeCatalog(next, enabled, providers);
         else this.storeCatalog(next, this.builtinEnabled(next), providers.map(p => p.id === runner ? { ...p, enabled } : p));
         return;
@@ -360,8 +344,8 @@ export class AgentSettings {
 
   changeSemantic(input: z.infer<typeof semanticConnectionSchema> | null) {
     return this.update(saved => {
-      if (input) saved.semantic = { ...input, url: normalizeUrl('pi-local', input.url),
-        audioUrl: input.audioUrl && normalizeUrl('pi-local', input.audioUrl) };
+      if (input) saved.semantic = { ...input, url: normalizeUrl(input.url),
+        audioUrl: input.audioUrl && normalizeUrl(input.audioUrl) };
       else delete saved.semantic;
     }).then(() => this.semantic());
   }
@@ -399,12 +383,11 @@ export class AgentSettings {
     return this.update(saved => {
       const entries = { ...saved.generators };
       if (input) {
-        const url = normalizeUrl(this.config.localOnly ? 'pi-local' : 'pi', input.url);
+        const url = normalizeUrl(input.url);
         const previous = entries[id];
         const secret = input.key === undefined && previous?.url === url ? previous.key : input.key;
         if (isCustomMediaProvider(id)) {
           if (!input.name || !Object.keys(input.models).length) throw new AppError(400, '请填写供应商名称和至少一个模型 ID。');
-          if (secret && !isLoopback(url) && !url.startsWith('https:')) throw new AppError(400, '带密钥的自定义远程服务需要使用 HTTPS。');
         } else {
           const supported = mediaPresets[id].models;
           if (!secret || !Object.keys(input.models).length) throw new AppError(400, '请填写 API 密钥和至少一个模型 ID。');
@@ -437,40 +420,37 @@ export class AgentSettings {
     const entry = id && this.saved.generators?.[id];
     const model = entry?.models[use];
     if (!id || !model || !entry?.enabled || (!isCustomMediaProvider(id) && !entry.key)) throw new AppError(409, '请先为该用途配置并启用服务模型。');
-    if (this.config.localOnly && !isLoopback(entry.url)) throw new AppError(403, '当前主机仅允许本机模型。');
     return { id, model, url: entry.url, key: entry.key ?? '', voice: entry.voice };
   }
 
   changeVision(input: z.infer<typeof visionConnectionSchema> | null) {
     return this.update(saved => {
       if (!input) { delete saved.vision; return; }
-      const normalize = (url: string) => normalizeUrl(this.config.localOnly ? 'pi-local' : 'pi', url);
-      const url = normalize(input.url);
+      const url = normalizeUrl(input.url);
       const current = this.vision();
-      const retained = current && normalize(current.url) === url ? current.key : undefined;
+      const retained = current && normalizeUrl(current.url) === url ? current.key : undefined;
       saved.vision = { ...input, url, key: input.key === undefined ? retained : input.key };
     }).then(() => this.mediaSettings());
   }
 
   changeImage(input: z.infer<typeof imageConnectionSchema> | null) {
     return this.update(saved => {
-      if (input) saved.image = { url: input.url && normalizeUrl('pi-local', input.url), codex: input.codex && !this.config.localOnly };
+      if (input) saved.image = { url: input.url && normalizeUrl(input.url), codex: input.codex && !this.config.localOnly };
       else delete saved.image;
     }).then(() => this.mediaSettings());
   }
 
   credentials(runner: BuiltinRunner, input: Pick<AgentConnectionInput, 'url' | 'key' | 'api'>) {
-    if (this.config.localOnly && runner === 'pi') throw new AppError(403, '当前只允许使用本机模型。');
-    const url = normalizeUrl(runner, input.url);
+    const url = normalizeUrl(input.url);
     const existing = this.configuredModel(runner);
-    const sameEndpoint = existing && normalizeUrl(runner, existing.url) === url ? existing : undefined;
+    const sameEndpoint = existing && normalizeUrl(existing.url) === url ? existing : undefined;
     return { url, key: input.key === undefined ? sameEndpoint?.key : input.key ?? undefined,
       api: input.api ?? sameEndpoint?.api ?? defaultApi };
   }
 
-  change(runner: BuiltinRunner, input: AgentConnectionInput | null) {
+  change(requestedRunner: BuiltinRunner, input: AgentConnectionInput | null) {
+    const runner = this.config.localOnly ? 'pi-local' : requestedRunner;
     return this.update(next => {
-      if (this.config.localOnly && runner === 'pi') throw new AppError(403, '当前只允许使用本机模型。');
       if (input) {
         input = agentConnectionSchema.parse(input);
         if (input.api === 'google-generative-ai' && !this.credentials(runner, input).key) throw new AppError(400, 'Gemini API 需要 API 密钥。');
@@ -488,7 +468,7 @@ export class AgentSettings {
       } else {
         const provider = providers[index];
         const extra = provider.models.filter(model => model.id !== runner);
-        if (extra.length && replacement && (normalizeUrl('pi', replacement.url) !== normalizeUrl('pi', provider.url)
+        if (extra.length && replacement && (normalizeUrl(replacement.url) !== normalizeUrl(provider.url)
           || (replacement.api ?? defaultApi) !== (provider.api ?? defaultApi) || JSON.stringify(replacement.retry) !== JSON.stringify(provider.retry))) {
           throw new AppError(409, '此接口下有多个模型，请在GameSparker Agent 设置中编辑提供商。');
         }

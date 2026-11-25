@@ -30,7 +30,7 @@ interface Props {
   annotationActions?: AnnotationActions;
   imageTools?: {
     canSave: boolean;
-    save(file: File, folder: string, operation: string): Promise<void>;
+    save(file: File, folder: string, operation: string): Promise<string>;
     overwrite?(file: File, operation: string): Promise<void>;
   };
 }

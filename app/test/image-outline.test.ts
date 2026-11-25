@@ -59,4 +59,25 @@ test('an offset greater than the outline width positions the stroke fully inside
   assert.deepEqual([result.width, result.height], [5, 5]);
   const row = 2 * result.width * 4;
   assert.deepEqual(Array.from(result.data.subarray(row, row + result.width * 4)), [original, ink, original, ink, original].flat());
+  const trimmed = expandImageOutline(source, { color: '#f5c020', width: 1, inwardOffset: 2, trimOutside: true });
+  const clear = [0, 0, 0, 0];
+  assert.deepEqual(Array.from(trimmed.data.subarray(row, row + trimmed.width * 4)), [clear, ink, original, ink, clear].flat());
+});
+
+test('trimming removes faint exterior pixels and keeps a stroke that extends beyond the silhouette', () => {
+  const solid = [52, 90, 167, 255], faded = [255, 0, 0, 3], ink = [245, 192, 32, 255];
+  const width = 7;
+  const source = { width, height: 7, data: new Uint8ClampedArray(width * 7 * 4) };
+  for (let y = 2; y <= 4; y++) for (let x = 2; x <= 4; x++) source.data.set(solid, (y * width + x) * 4);
+  source.data.set(faded, (3 * width) * 4);
+  const options = { color: '#f5c020', width: 2, inwardOffset: 1 };
+  const clean = expandImageOutline(source, { ...options, trimOutside: true });
+  const original = expandImageOutline(source, options);
+  const at = (image: typeof clean, x: number) => [...image.data.subarray((4 * image.width + x) * 4, (4 * image.width + x + 1) * 4)];
+  assert.deepEqual(at(clean, 1), [0, 0, 0, 0]);
+  assert.deepEqual(at(original, 1), faded);
+  assert.deepEqual(at(clean, 2), ink);
+  assert.deepEqual(at(clean, 4), solid);
+  assert.deepEqual(expandImageOutline(source, { ...options, inwardOffset: 0, trimOutside: true }),
+    expandImageOutline(source, { ...options, inwardOffset: 0 }));
 });

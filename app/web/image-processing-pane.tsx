@@ -26,7 +26,7 @@ type LoadedImage = {
 };
 type Conversion = { image: LoadedImage; settings: string; result: ProcessedImage };
 type SaveAction = 'overwrite' | 'new';
-type SaveAttempt = { result: ProcessedImage; filename: string; folder: string; mime: string; id: string; file?: File };
+type SaveAttempt = { result: ProcessedImage; filename: string; folder: string; mime: string; id: string; file?: File; savedAs?: string };
 
 const maxBytes = 24 * 1024 ** 2;
 const maxDimension = 4096;
@@ -191,6 +191,11 @@ async function encodeImage(result: ProcessedImage, filename: string, mime: strin
   const context = canvas.getContext('2d');
   if (!context) throw new Error('无法生成图片文件。');
   context.putImageData(new ImageData(result.data, result.width, result.height), 0, 0);
+  if (mime === 'image/jpeg') {
+    context.globalCompositeOperation = 'destination-over';
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, result.width, result.height);
+  }
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, mime, 1));
   if (blob?.type !== mime) throw new Error('无法生成 ' + (mimeNames[mime] ?? '该格式的') + ' 图片。');
   return new File([blob], filename, { type: blob.type });
@@ -199,7 +204,7 @@ async function encodeImage(result: ProcessedImage, filename: string, mime: strin
 export function ImageProcessingPane({ tool, source: { url, filename: sourceFilename, folder, mime }, background, onBackground, canSave, save, overwrite, close }: {
   tool: ImageTool; source: ImageSource; canSave: boolean;
   background: ImageBackground; onBackground(next: ImageBackground): void;
-  save(file: File, folder: string, operation: string): Promise<void>;
+  save(file: File, folder: string, operation: string): Promise<string>;
   overwrite?(file: File, operation: string): Promise<void>;
   close(): void;
 }) {
@@ -219,6 +224,7 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
   const [outlineColor, setOutlineColor] = useState('#ffffff');
   const [solidOutlineColor, setSolidOutlineColor] = useState(false);
   const [inwardOffset, setInwardOffset] = useState(0);
+  const [trimOutside, setTrimOutside] = useState(false);
   const [singleCrop, setSingleCrop] = useState(true);
   const [compareMode, setCompareMode] = useState<'split' | 'wipe'>('split');
   const [divider, setDivider] = useState(50);
@@ -234,9 +240,9 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
   const conversion = useMemo<ImageConversion | undefined>(() => {
     if (cropping) return crop && { tool: 'crop', options: crop };
     return outline
-      ? { tool: 'outline', options: { width: size, color: outlineColor, solidColor: solidOutlineColor, inwardOffset } }
+      ? { tool: 'outline', options: { width: size, color: outlineColor, solidColor: solidOutlineColor, inwardOffset, trimOutside } }
       : { tool: 'pixel-art', options: { pixelSize: size, palette, dither, algorithm } };
-  }, [cropping, crop, outline, size, outlineColor, solidOutlineColor, inwardOffset, algorithm, palette, dither]);
+  }, [cropping, crop, outline, size, outlineColor, solidOutlineColor, inwardOffset, trimOutside, algorithm, palette, dither]);
   const settings = JSON.stringify(conversion);
   const preview = converted?.image === image ? converted?.result : undefined;
   const result = converted?.settings === settings ? preview : undefined;
@@ -247,9 +253,9 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
       attempt.filename === (action === 'overwrite' ? sourceFilename : exportedName) &&
       attempt.mime === (action === 'overwrite' ? mime : 'image/png'));
   const savedNew = matchesResult('new', saved.new) ? saved.new : undefined;
-  const requiresPng = outline && mime === 'image/jpeg';
+  const flattenOutline = outline && mime === 'image/jpeg';
   const changed = !cropping || Boolean(image && crop && (crop.width !== image.width || crop.height !== image.height));
-  const canOverwrite = Boolean(canSave && overwrite && !requiresPng && changed && result && !saving && !matchesResult('overwrite', saved.overwrite));
+  const canOverwrite = Boolean(canSave && overwrite && changed && result && !saving && !matchesResult('overwrite', saved.overwrite));
   const canSaveAs = Boolean(canSave && changed && result && validName && !saving && !savedNew);
   const minimum = outline ? 1 : image?.minBlock ?? 1;
   const sliderMax = outline ? maxOutlineWidth : pixelSliderMax;
@@ -341,7 +347,7 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
     try {
       const file = attempt.file ??= await encodeImage(result, attempt.filename, attempt.mime);
       if (action === 'overwrite') await overwrite!(file, attempt.id);
-      else await save(file, attempt.folder, attempt.id);
+      else attempt.savedAs = await save(file, attempt.folder, attempt.id);
       setSaved(previous => ({ ...previous, [action]: attempt }));
     } catch (error) { setSaveError({ action, attempt, message: describeError(error) }); }
     finally { setSaving(undefined); }
@@ -388,10 +394,17 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
         {outline && <PixelAmountControl label={uiText('向内偏移')} inputLabel={uiText('向内偏移（像素）')} title={uiText('将整条描边向图像内移动。')}
           value={inwardOffset} min={0} max={maxOutlineWidth} disabled={Boolean(saving)} onChange={setInwardOffset} />}
         <div className="pixel-art-color-options">
-          {outline ? <label className="pixel-art-toggle" title={uiText('描边范围内的半透明边缘也会填成所选颜色。')}>
-            <input type="checkbox" checked={solidOutlineColor} disabled={Boolean(saving)} onChange={event => setSolidOutlineColor(event.currentTarget.checked)} />
-            {uiText('纯色描边')}
-          </label> : <><label className="pixel-art-palette">{uiText("色板")}<select aria-label={uiText("色板")} value={palette} disabled={Boolean(saving)} onChange={event =>
+          {outline ? <>
+            <label className="pixel-art-toggle" title={uiText('描边范围内的半透明边缘也会填成所选颜色。')}>
+              <input type="checkbox" checked={solidOutlineColor} disabled={Boolean(saving)} onChange={event => setSolidOutlineColor(event.currentTarget.checked)} />
+              {uiText('纯色描边')}
+            </label>
+            <label className="pixel-art-toggle" title={uiText('向内偏移后，将描边外侧的原图像素变为透明。')}>
+              <input type="checkbox" checked={inwardOffset > 0 && trimOutside} disabled={inwardOffset === 0 || Boolean(saving)}
+                onChange={event => setTrimOutside(event.currentTarget.checked)} />
+              {uiText('剔除外部像素')}
+            </label>
+          </> : <><label className="pixel-art-palette">{uiText("色板")}<select aria-label={uiText("色板")} value={palette} disabled={Boolean(saving)} onChange={event =>
             setPalette(event.target.value === 'original' ? 'original' : Number(event.target.value) as PixelArtPalette)}>
             {paletteSizes.map(count => <option key={count} value={count}>{uiText("自动 ·") + " "}{count}{" " + uiText("色")}</option>)}
             <option value="original">{uiText("保留颜色")}</option>
@@ -448,17 +461,17 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
           <Icon name="folder" /><span className="truncate">{folder.split('/').at(-1) || uiText("项目根目录")}</span>
         </span>
         <div className="pixel-art-save-actions">
-          <button type="button" disabled={!canOverwrite} title={requiresPng ? uiText('请保存为 PNG，以保留描边周围的透明区域。')
-            : !overwrite ? uiText("请打开最新版本后再覆盖图片。") : undefined}
+          <button type="button" disabled={!canOverwrite} title={!overwrite ? uiText("请打开最新版本后再覆盖图片。") : undefined}
             onClick={() => confirm.current?.showModal()}>{uiText("保存图片")}</button>
           <button type="button" className="primary" disabled={!canSaveAs} onClick={() => void saveImage('new')}>{uiText("保存为新图片")}</button>
         </div>
       </footer>}
       {canSave && <dialog className="modal pixel-art-save-confirm" ref={confirm} aria-labelledby={confirmTitle} aria-describedby={confirmDescription}>
         <h3 id={confirmTitle}>{uiText("确认覆盖图片")}</h3>
-        <p id={confirmDescription}>{uiText("转换结果将替换「")}<strong>{sourceFilename}</strong>{uiText("」的当前内容，保留文件名和格式。")}</p>
+        <p id={confirmDescription}>{uiText("转换结果将替换「")}<strong>{sourceFilename}</strong>{uiText("」的当前内容，保留文件名和格式。")}
+          {flattenOutline && <> {uiText('保存为 JPEG 时，透明区域会填充为白色。')}</>}</p>
         <footer className="row">
-          <button type="button" onClick={() => confirm.current?.close()}>{uiText("取消")}</button>
+          <button type="button" autoFocus onClick={() => confirm.current?.close()}>{uiText("取消")}</button>
           <button type="button" className="primary" disabled={!canOverwrite} onClick={() => {
             confirm.current?.close(); void saveImage('overwrite');
           }}>{uiText("确认覆盖")}</button>
@@ -466,7 +479,7 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
       </dialog>}
       {canSave && !validName && filename.trim() && <p className="error" role="alert">{uiText("请输入有效的 PNG 文件名。")}</p>}
       {saving ? <p role="status">{saving === 'overwrite' ? uiText("正在保存图片…") : uiText("正在保存为新图片…")}</p>
-        : savedNew && <p role="status" className="success">{uiText("已保存「")}{savedNew.filename}」。</p>}
+        : savedNew && <p role="status" className="success">{uiText("已保存「")}{savedNew.savedAs ?? savedNew.filename}」。</p>}
     </> : !loadingError && <p className="empty-note" role="status">{uiText("正在打开图片…")}</p>}
     {problem && <p className="error" role="alert">{uiText(problem)}</p>}
   </section>;

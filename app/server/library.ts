@@ -10,7 +10,7 @@ import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts
 import { asepriteMime, formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
 import { needsRasterThumbnail } from '../shared/media.ts';
 import { maxWhiteboardBytes, whiteboardMime } from '../shared/whiteboard.ts';
-import { hostDirectoryOperation, projectHostDirectory } from './host-directory.ts';
+import { hostDirectoryOperation, projectHostDirectory, uploadFolderNames } from './host-directory.ts';
 import type { HostCatalog } from './host-directory.ts';
 import { ownedProjects, projectPlugins, projectVersionMode, requireProject } from './access.ts';
 import { AppError } from './config.ts';
@@ -343,6 +343,8 @@ export interface Upload {
   autoTag?: boolean;
   preservePath?: boolean;
   createOnly?: boolean;
+  numberOnConflict?: boolean;
+  checkDesktopDirectory?: boolean;
   reuseExactPath?: boolean;
   preserveFormat?: boolean;
   expectedPath?: string;
@@ -490,15 +492,46 @@ export async function currentSavedPath(db: Executor, projectId: string, ref: Ref
   return row.relative;
 }
 
+async function availableUploadName(db: Executor, projectId: string, folder: string, requested: string, location: ProjectLocation | null) {
+  const prefix = folder ? folder + '/' : '';
+  const limit = Math.min(230, maxProjectPath - prefix.length);
+  if (requested.length > limit || !validProjectNamePart(requested)) throw new AppError(400, '文件名无效。');
+  const { rows } = await db.query<{ name: string }>(`SELECT v.filename AS name FROM assets a
+    JOIN asset_versions v ON v.id=a.latest_id
+    WHERE a.project_id=$1 AND lower(a.folder)=lower($2) AND (NOT a.host_missing OR a.host_path IS NOT NULL)
+    UNION ALL
+    SELECT substring(path from char_length($3::text)+1) FROM folders
+    WHERE project_id=$1 AND lower(left(path,char_length($3)))=lower($3)`, [projectId, folder, prefix]);
+  const taken = new Set(rows.map(row => row.name.normalize('NFC').toLowerCase()));
+  if (location) {
+    const names = await uploadFolderNames(location, folder);
+    for (const name of names) taken.add(name.normalize('NFC').toLowerCase());
+  }
+  if (!taken.has(requested.toLowerCase())) return requested;
+  const extension = extname(requested);
+  const stem = basename(requested, extension);
+  for (let number = 1; ; number++) {
+    const suffix = String(number) + extension;
+    const length = limit - suffix.length;
+    if (length < 1) throw new AppError(400, '文件路径太长，请缩短文件名或移动到上层目录。');
+    const shortened = stem.slice(0, length).replace(/[\uD800-\uDBFF]$/, '');
+    const candidate = shortened + suffix;
+    if (validProjectNamePart(candidate) && !taken.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+type SavedFile = Reference & { deduplicated: boolean; filename?: string };
+
 async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload, object: FileObject) {
-  const filename = input.filename.normalize('NFC').trim();
-  if (!filename || filename.length > 230 || /[\\/\u0000-\u001f\u007f]/.test(filename) || ['.', '..'].includes(filename)) {
+  const requested = input.filename.normalize('NFC').trim();
+  if (!requested || requested.length > 230 || /[\\/\u0000-\u001f\u007f]/.test(requested) || ['.', '..'].includes(requested)) {
     throw new AppError(400, '文件名无效。');
   }
   const autoTag = Boolean(input.autoTag) && imageMimes.includes(object.mime);
-  const fingerprint = sha256(JSON.stringify([object.sha256, filename, input.folder, input.base, input.note, input.provenance,
+  const fingerprint = sha256(JSON.stringify([object.sha256, requested, input.folder, input.base, input.note, input.provenance,
     ...(input.preservePath ? [true] : []), ...(input.createOnly ? ['createOnly'] : []),
     ...(input.reuseExactPath ? ['reuseExactPath'] : []),
+    ...(input.numberOnConflict ? ['numberOnConflict'] : []),
     ...(input.copyFrom ? [input.copyFrom] : [])]));
   return transaction(pool, async db => {
     const project = await requireProject(db, input.projectId, input.actor, 'owner');
@@ -506,7 +539,7 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
     const location = project.location?.host.kind === 'ssh' ? project.location : null;
     const directoryFile = Boolean(project.location) || !projectUsesVersions(project);
     const preservePath = directoryFile || input.createOnly || input.reuseExactPath || object.mime === whiteboardMime || Boolean(input.preservePath);
-    const replay = (await db.query<{ actor: string; fingerprint: string; result: Reference & { deduplicated: boolean } }>(
+    const replay = (await db.query<{ actor: string; fingerprint: string; result: SavedFile }>(
       'SELECT actor,fingerprint,result FROM operations WHERE project_id=$1 AND id=$2', [input.projectId, input.operationId])).rows[0];
     if (replay) {
       if (replay.actor !== input.actor || replay.fingerprint !== fingerprint) throw new AppError(409, '操作编号已用于另一次提交。');
@@ -517,6 +550,9 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
       }
       return replay.result;
     }
+    const numbered = input.createOnly && input.numberOnConflict && !input.base;
+    const uploadDirectory = input.checkDesktopDirectory ? project.location ?? null : location;
+    const filename = numbered ? await availableUploadName(db, input.projectId, input.folder, requested, uploadDirectory) : requested;
     let ref: Reference | undefined;
     if (!input.base && (input.reuseExactPath || (!input.provenance && !input.createOnly))) {
       ref = (await db.query<Reference>(`SELECT a.id AS "assetId",v.id AS "versionId" FROM assets a
@@ -600,7 +636,7 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
     } else if (input.writeDesktop && input.reuseExactPath) {
       await input.writeDesktop(requestedPath, object.sha256, null, input.bytes);
     }
-    const result = { ...ref, deduplicated };
+    const result: SavedFile = { ...ref, deduplicated, ...(numbered && { filename }) };
     await db.query(`INSERT INTO operations (project_id,id,actor,kind,fingerprint,result) VALUES ($1,$2,$3,'save_image',$4,$5)`,
       [input.projectId, input.operationId, input.actor, fingerprint, result]);
     return result;

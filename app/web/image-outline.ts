@@ -3,7 +3,7 @@ import type { ImageOutlineOptions, ImagePixels, ProcessedImage } from './image-p
 export const maxOutlineWidth = 128;
 
 export function expandImageOutline(source: ImagePixels, {
-  width: strokeWidth, color, solidColor = false, inwardOffset = 0,
+  width: strokeWidth, color, solidColor = false, inwardOffset = 0, trimOutside = false,
 }: ImageOutlineOptions): ProcessedImage {
   if (!Number.isSafeInteger(strokeWidth) || strokeWidth < 1 || strokeWidth > maxOutlineWidth ||
       !Number.isSafeInteger(inwardOffset) || inwardOffset < 0 || inwardOffset > maxOutlineWidth || !/^#[\da-f]{6}$/i.test(color)) {
@@ -30,6 +30,12 @@ export function expandImageOutline(source: ImagePixels, {
   if (peakAlpha === 0) return { width, height, data };
   // Ignore near-transparent background noise while allowing translucent artwork to define a contour.
   const silhouetteAlpha = Math.max(8, Math.ceil(peakAlpha / 2));
+  const trim = trimOutside && inwardOffset > 0;
+  if (trim) {
+    for (let offset = 0; offset < data.length; offset += 4) {
+      if (data[offset + 3] > 0 && data[offset + 3] < silhouetteAlpha) data.fill(0, offset, offset + 4);
+    }
+  }
   const rgb = [1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16));
   const covered = (x: number, y: number) => x >= 0 && x < source.width && y >= 0 && y < source.height &&
     pixels[(y * source.width + x) * 4 + 3] >= silhouetteAlpha;
@@ -46,9 +52,14 @@ export function expandImageOutline(source: ImagePixels, {
   }
   if (inwardOffset > 0) {
     const innerStart = Math.max(0, inwardOffset - strokeWidth);
+    const outsideSquared = innerStart ** 2;
     // A transparent border makes edge pixels reachable even if the source fills the canvas.
-    visitStroke(source.width + 2, source.height + 2, innerStart, inwardOffset, (x, y) => !covered(x - 1, y - 1), (x, y) => {
+    visitStroke(source.width + 2, source.height + 2, trim ? 0 : innerStart, inwardOffset, (x, y) => !covered(x - 1, y - 1), (x, y, distanceSquared) => {
       const offset = ((y - 1 + padding) * width + x - 1 + padding) * 4;
+      if (distanceSquared <= outsideSquared) {
+        data.fill(0, offset, offset + 4);
+        return;
+      }
       data.set(rgb, offset);
       if (solidColor) data[offset + 3] = 255;
     });
@@ -57,7 +68,7 @@ export function expandImageOutline(source: ImagePixels, {
 }
 
 function visitStroke(width: number, height: number, start: number, radius: number,
-  isSeed: (x: number, y: number) => boolean, paint: (x: number, y: number) => void) {
+  isSeed: (x: number, y: number) => boolean, paint: (x: number, y: number, distanceSquared: number) => void) {
   // Store horizontal distances in pixels, capped one pixel beyond the supported radius.
   const nearest = new Uint8Array(width * height);
   const outside = radius + 1;
@@ -104,7 +115,7 @@ function visitStroke(width: number, height: number, start: number, radius: numbe
       while (closest + 1 < count && boundaries[closest + 1] <= y) closest++;
       const row = rows[closest];
       const distance = (y - row) ** 2 + nearest[row * width + x] ** 2;
-      if (distance > minSquared && distance <= maxSquared) paint(x, y);
+      if (distance > minSquared && distance <= maxSquared) paint(x, y, distance);
     }
   }
 }
