@@ -19,7 +19,6 @@ const envSchema = z.object({
   GAMESPARKER_OWNER: z.string().min(1).optional(),
   GAMESPARKER_ADMIN_TOKEN: z.string().min(32).optional(),
   GAMESPARKER_DATA_DIR: z.string().default('.data'),
-  GAMESPARKER_PROJECT_BYTES: z.coerce.number().int().min(1024 * 1024).max(1024 ** 4).default(2 * 1024 ** 3),
   GAMESPARKER_PI_URL: url.optional(),
   GAMESPARKER_PI_MODEL: modelName,
   GAMESPARKER_PI_KEY: z.string().optional(),
@@ -29,19 +28,18 @@ const envSchema = z.object({
   GAMESPARKER_PI_LOCAL_KEY: z.string().optional(),
   GAMESPARKER_PI_LOCAL_CONTEXT: contextWindow.default(8192),
   GAMESPARKER_IMAGE_LOCAL_URL: localUrl.optional(),
-  GAMESPARKER_CODEX_IMAGE: z.stringbool().default(true),
+  GAMESPARKER_CODEX_IMAGE: z.stringbool().default(false),
   GAMESPARKER_LOCAL_ONLY: z.stringbool().default(false),
   GAMESPARKER_VISION_URL: url.optional(),
   GAMESPARKER_VISION_MODEL: modelName,
   GAMESPARKER_VISION_KEY: z.string().optional(),
   GAMESPARKER_EMBEDDING_URL: localUrl.optional(),
-  GAMESPARKER_EMBEDDING_MODEL: z.string().trim().min(1).max(240).default('gamesparker-qwen3-vl-embedding'),
+  GAMESPARKER_EMBEDDING_MODEL: modelName,
   GAMESPARKER_AUDIO_EMBEDDING_URL: localUrl.optional(),
   GAMESPARKER_CODEX_BIN: z.string().default('codex'),
   GAMESPARKER_NATIVE_AGENT_HOSTS: z.string().default(''),
   GAMESPARKER_DESKTOP_AGENT: z.stringbool().default(false),
   GAMESPARKER_DESKTOP_WORKSPACE_TOKEN: z.string().min(32).optional(),
-  GAMESPARKER_GODOT_BIN: z.string().optional(),
   GAMESPARKER_TRIAL_SECRET: z.string().min(32).optional(),
   GAMESPARKER_TRIAL_MINUTES: z.coerce.number().int().min(1).max(1440).default(1440),
   GAMESPARKER_TRIAL_EXPORT_MINUTES: z.coerce.number().int().min(1).max(10080).default(1440),
@@ -92,6 +90,10 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   const piLocal = local && { ...local, maxReferences: 1 };
   const localOnly = Boolean(trial) || options.GAMESPARKER_LOCAL_ONLY;
   if (localOnly) localUrl.optional().parse(options.GAMESPARKER_VISION_URL);
+  const semantic = options.GAMESPARKER_EMBEDDING_URL && options.GAMESPARKER_EMBEDDING_MODEL ? {
+    url: options.GAMESPARKER_EMBEDDING_URL.replace(/\/+$/, ''), model: options.GAMESPARKER_EMBEDDING_MODEL,
+    audioUrl: options.GAMESPARKER_AUDIO_EMBEDDING_URL?.replace(/\/+$/, ''),
+  } : null;
   return {
     ...database,
     host, port, origin,
@@ -100,21 +102,16 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     localMode: loopback && !options.GAMESPARKER_OWNER,
     adminToken: options.GAMESPARKER_ADMIN_TOKEN,
     dataDir: trial ? resolve(options.GAMESPARKER_DATA_DIR, 'trial-data', databaseName) : resolve(options.GAMESPARKER_DATA_DIR),
-    quota: options.GAMESPARKER_PROJECT_BYTES,
     pi: localOnly ? piLocal : model('GAMESPARKER_PI', options.GAMESPARKER_PI_CONTEXT),
     piLocal,
     imageLocalUrl: options.GAMESPARKER_IMAGE_LOCAL_URL?.replace(/\/+$/, ''),
     codexChat: !localOnly,
     codexImage: !localOnly && options.GAMESPARKER_CODEX_IMAGE,
     vision: model('GAMESPARKER_VISION', 4096),
-    semantic: options.GAMESPARKER_EMBEDDING_URL ? {
-      url: options.GAMESPARKER_EMBEDDING_URL.replace(/\/+$/, ''), model: options.GAMESPARKER_EMBEDDING_MODEL,
-      audioUrl: options.GAMESPARKER_AUDIO_EMBEDDING_URL?.replace(/\/+$/, ''),
-    } : null,
+    semantic,
     codexBin: options.GAMESPARKER_CODEX_BIN,
     nativeAgentHosts: options.GAMESPARKER_NATIVE_AGENT_HOSTS.split(',').map(alias => alias.trim()).filter(Boolean),
     desktopAgent: options.GAMESPARKER_DESKTOP_AGENT,
-    godotBin: options.GAMESPARKER_GODOT_BIN,
   };
 }
 

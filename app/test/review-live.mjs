@@ -24,7 +24,7 @@ async function call(path, { body, status = 200, binary = false } = {}) {
 const location = { host: { kind: 'local' }, directory: '/gamesparker-personal-test/' + randomUUID(), svnUrl: 'https://svn.example.test/verification' };
 const project = await call('/projects', { body: { name: '个人工程入库验收', location }, status: 201 });
 const root = '/projects/' + project.id;
-const file = await readFile(new URL('../examples/waystone.png', import.meta.url));
+const file = await readFile(new URL('./fixtures/media/test-crystal.png', import.meta.url));
 const revised = await sharp(file).resize(80, 80, { kernel: 'nearest' }).png().toBuffer();
 const query = extras => '?' + new URLSearchParams({ operationId: randomUUID(), filename: 'stone.png', folder: 'verify', ...extras });
 const version = ref => root + '/assets/' + ref.assetId + '/versions/' + ref.versionId;

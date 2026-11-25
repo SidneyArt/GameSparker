@@ -14,9 +14,6 @@ export const agentAttachmentsSchema = z.array(z.object({
 })).max(maxAgentReferences).refine(items => new Set(items.map(item => item.id.toLowerCase())).size === items.length, '请避免重复引用同一附件。');
 export type AttachmentInput = z.infer<typeof agentAttachmentsSchema>;
 
-export const storedAttachmentBytes = `COALESCE((SELECT SUM(octet_length(att.content)) FROM agent_run_attachments att
-  JOIN agent_runs r ON r.id=att.run_id JOIN conversations c ON c.id=r.conversation_id WHERE c.project_id=$1),0)`;
-
 export async function prepareAttachments(input: AttachmentInput, projectId: string, runId: string, author: string) {
   const files = input.map(item => ({
     id: item.id.toLowerCase(), filename: item.filename.normalize('NFC'), bytes: Buffer.from(item.data, 'base64'), annotation: item.annotation,

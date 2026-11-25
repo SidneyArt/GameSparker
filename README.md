@@ -11,6 +11,18 @@
   <img src="./docs/assets/branding/game-sparker-cover.webp" alt="An isometric game environment alongside its mesh, sprites, and material samples" width="960">
 </div>
 
+## Game Sparker in use
+
+Browse the asset library and reference a specific file directly in the Agent composer.
+
+![Asset library and Agent composer with an attached environment reference](./docs/assets/screenshots/workspace.webp)
+
+Mark up an asset in the preview and review the changes to project files in version control.
+
+| Visual annotations | Git changes |
+| --- | --- |
+| ![An annotation drawn on a scene reference in the image preview](./docs/assets/screenshots/visual-annotation.webp) | ![Git view showing a diff of a level design file](./docs/assets/screenshots/version-control.webp) |
+
 ## What you can do
 
 | Workspace | What it supports |
@@ -19,6 +31,8 @@
 | Asset library | Import files and folders, tag and search assets, preview images, models, audio, video, Markdown, and HTML, and leave visual annotations. |
 | Agent | Reference specific asset versions and annotations in a session. Preview generated results, save them in batches, or update a file at a specified path. |
 | Git and SVN | Review working-copy changes and history. Stage files in Git or select files to submit in SVN. |
+
+Configure the model endpoints and sign-ins you want to use on each execution host. See [model and Agent configuration](./app/README.md#配置模型和-agent).
 
 ## A typical workflow
 
@@ -30,7 +44,7 @@
 
 ### Windows desktop
 
-1. Sign in to GitHub with access to this private repository and get the installer from [Releases](https://github.com/SidneyArt/GameSparker/releases/latest).
+1. Download the installer from [Releases](https://github.com/SidneyArt/GameSparker/releases/latest).
 2. Open Game Sparker. On first launch, choose and configure an Agent provider.
 3. From Home, select **New Project** or open a **Project Templates** card and choose a destination folder.
 
@@ -57,7 +71,6 @@ The React workspace runs in Electron on Windows and is also served by the Fastif
 | [`app/desktop`](./app/desktop) | Electron shell, local filesystem access, SSH, and Windows packaging |
 | [`app/shared`](./app/shared) | Shared contracts and data formats |
 | [`app/deploy`](./app/deploy) | Linux setup, model service helpers, and backup scripts |
-| [`test-projects`](./test-projects) | Sample projects and verification fixtures |
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for component boundaries, data flows, storage, and release behavior.
 
@@ -73,11 +86,11 @@ npm --prefix app run build
 npm --prefix app/desktop run build
 ```
 
-Development changes go through `dev` and CI checks before merging into `main`. The main release workflow publishes the installer and signed update manifest to this repository’s private Releases. See the [release guide](./app/README.md#windows-发布与更新).
+Development changes go through `dev` and CI checks before merging into `main`. The main release workflow publishes the installer and signed update manifest to GitHub Releases. See the [release guide](./app/README.md#windows-发布与更新).
 
 ## Documentation
 
 - [Documentation index and tutorials](./docs/README.md)
 - [Installation, deployment, and model configuration (中文)](./app/README.md)
 - [Architecture (中文)](./ARCHITECTURE.md)
-- [Third-party assets and dependencies (中文)](./app/素材与依赖来源.md)
+- [Optional integrations and third-party notices (中文)](./app/素材与依赖来源.md)

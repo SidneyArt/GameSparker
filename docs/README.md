@@ -24,4 +24,4 @@
 - [Windows 发布与更新 · Releases and updates](../app/README.md#windows-发布与更新)
 - [模型和 Agent 配置 · Model and Agent configuration](../app/README.md#配置模型和-agent)
 - [备份与恢复 · Backup and restore](../app/README.md#备份与恢复)
-- [素材授权与依赖 · Asset and dependency credits](../app/素材与依赖来源.md)
+- [可选服务与第三方署名 · Optional integrations and third-party notices](../app/素材与依赖来源.md)

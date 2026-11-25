@@ -38,12 +38,12 @@ export const imageTaskSchema = z.object({
 
 export const maxImageAttempts = 3;
 const localIdentity = z.object({ model: z.string().min(1), revision: z.string().min(1) });
-const localBackend = 'Stable Diffusion v1.5';
+const localBackend = 'Configured image service';
 
 export async function checkImageWorker(url: string) {
   const response = await fetch(url + '/health', { signal: AbortSignal.timeout(4000), redirect: 'error' });
   if (!response.ok) return null;
-  const value = localIdentity.extend({ device: z.literal('cuda'), modes: z.array(z.string()) }).parse(await response.json());
+  const value = localIdentity.extend({ modes: z.array(z.string()) }).parse(await response.json());
   return value.modes.includes('generate') && value.modes.includes('edit') ? value.model : null;
 }
 

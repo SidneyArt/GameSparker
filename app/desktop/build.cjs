@@ -16,7 +16,7 @@ async function build() {
   const temporary = await mkdtemp(path.join(tmpdir(), 'gamesparker-desktop-build-'));
   const runtime = path.join(temporary, 'agent-runtime');
   try {
-    const files = ['package.json', 'package-lock.json', 'server', 'shared', 'dist', 'examples',
+    const files = ['package.json', 'package-lock.json', 'server', 'shared', 'dist',
       'desktop/vcs-command.cjs', 'desktop/project-ssh.cjs', 'desktop/project-ssh-worker.py', 'desktop/local-save.cjs',
       'desktop/project-templates.cjs', 'desktop/project-templates'];
     for (const file of files) await cp(path.join(source, file), path.join(runtime, file), { recursive: true });
