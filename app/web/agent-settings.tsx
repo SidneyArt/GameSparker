@@ -251,7 +251,7 @@ function MediaConnection({ endpoint, kind, onChanged }: { endpoint: string; kind
   return <form className="connection-form" onSubmit={event => { event.preventDefault(); void save(); }}>
 
     <label className="field">{kind === 'vision' ? uiText("视觉 API 地址") : uiText("主机图像服务")}<input type="url" value={url} disabled={busy} required={kind === 'vision'}
-      placeholder={kind === 'vision' ? 'http://127.0.0.1:8000/v1' : 'http://127.0.0.1:7871'} onChange={event => setUrl(event.target.value)} /></label>
+      placeholder={kind === 'vision' ? 'https://api.example.com/v1' : 'http://image-worker.example.com:7871'} onChange={event => setUrl(event.target.value)} /></label>
     {kind === 'vision' ? <>
       <label className="field">{uiText("模型 ID")}<input required value={model} disabled={busy} onChange={event => setModel(event.target.value)} /></label>
       <label className="field">API Key<input type="password" autoComplete="new-password" value={key} disabled={busy}
@@ -303,10 +303,10 @@ function SemanticConnection({ endpoint, onChanged }: { endpoint: string; onChang
 
   return <form className="connection-form" onSubmit={event => { event.preventDefault(); void action('save'); }}>
 
-    <label className="field">{uiText("主机 API 地址")}<input type="url" required placeholder="http://127.0.0.1:8782/v1" value={values.url}
+    <label className="field">{uiText("主机 API 地址")}<input type="url" required placeholder="http://embedding.example.com:8782/v1" value={values.url}
       disabled={busy} onChange={event => setValues({ ...values, url: event.target.value })} /></label>
     <label className="field">{uiText("模型 ID")}<input required value={values.model} disabled={busy} onChange={event => setValues({ ...values, model: event.target.value })} /></label>
-    <label className="field">{uiText("音频向量服务")}<input type="url" placeholder="http://127.0.0.1:8783" value={values.audioUrl}
+    <label className="field">{uiText("音频向量服务")}<input type="url" placeholder="http://audio-embedding.example.com:8783" value={values.audioUrl}
       disabled={busy} onChange={event => setValues({ ...values, audioUrl: event.target.value })} /></label>
     <div className="row">
       <button className="primary" disabled={busy}>{uiText("保存")}</button>

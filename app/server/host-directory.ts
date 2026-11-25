@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { readdir } from 'node:fs/promises';
 import type { ProjectLocation } from '../shared/contracts.ts';
 import { AppError } from './config.ts';
 import type { Executor } from './database.ts';
@@ -12,6 +13,9 @@ export const { maxSvnCommitBytes, versionCommand, agentVersionOperation } = crea
 };
 const { sshOperation } = createRequire(import.meta.url)('../desktop/project-ssh.cjs') as {
   sshOperation: (destination: string, operation: string, payload: object, native: boolean, range?: FileByteRange) => Promise<unknown>;
+};
+const { localDirectory } = createRequire(import.meta.url)('../desktop/version-folders.cjs') as {
+  localDirectory: (root: string, parts: string[]) => Promise<string>;
 };
 
 export async function hostDirectoryOperation<T>(location: ProjectLocation, operation: string, payload: Record<string, unknown> = {}, range?: FileByteRange): Promise<T> {
@@ -27,6 +31,16 @@ export async function hostDirectoryOperation<T>(location: ProjectLocation, opera
 }
 
 export const probeHostDirectory = (location: ProjectLocation) => hostDirectoryOperation<{ hostname?: string }>(location, 'probe');
+
+export async function uploadFolderNames(location: ProjectLocation, folder: string) {
+  if (location.host.kind === 'ssh') return hostDirectoryOperation<string[]>(location, 'names', { folder });
+  try {
+    return await readdir(await localDirectory(location.directory, folder ? folder.split('/') : []));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw new AppError(409, '无法读取目标目录，请检查工程目录后重试。');
+  }
+}
 
 export async function projectHostDirectory(db: Executor, projectId: string) {
   const { rows: [row] } = await db.query<{ location: ProjectLocation | null }>(

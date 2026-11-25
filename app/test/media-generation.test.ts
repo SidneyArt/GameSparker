@@ -140,4 +140,14 @@ test('host settings retain scoped keys, route defaults by use and drop disconnec
   await reloaded.changeGenerator('ark', null);
   assert.equal(reloaded.mediaCatalog().defaults.video, undefined);
   assert.equal(reloaded.generationConnection('video').id, 'openrouter');
+  const custom = 'custom-6de574e2-0382-4004-818f-6a421ca687bb';
+  const url = 'http://media-worker.test:8784/generate';
+  await reloaded.changeGenerator(custom, { name: 'Image service', enabled: true, voice: '', models: { image: 'example' }, url, key: 'image-key' });
+  const connection = reloaded.generationConnection('image', custom);
+  const result = await generateMedia(connection, 'image', 'test', { signal: AbortSignal.timeout(1500), fetch: async (target, request) => {
+    assert.equal(target, url);
+    assert.equal(new Headers(request?.headers).get('Authorization'), 'Bearer image-key');
+    return new Response('image', { headers: { 'Content-Type': 'image/png' } });
+  } });
+  assert.deepEqual(result, { data: Buffer.from('image'), mime: 'image/png' });
 });

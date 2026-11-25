@@ -536,9 +536,11 @@ app.post('/api/projects/:projectId/local-directory/whiteboards', { bodyLimit: up
 
 app.post('/api/projects/:projectId/assets', { bodyLimit: uploadLimit }, async (request, reply) => {
   const { id, location } = await project(request, 'owner');
-  const input = upload.extend({ createOnly: z.literal('1').transform(() => true).optional() }).parse(request.query);
+  const { createOnly, ...input } = upload.extend({ createOnly: z.enum(['1', 'numbered']).optional() }).parse(request.query);
   if (!Buffer.isBuffer(request.body)) throw new AppError(400, '缺少素材内容。');
-  return reply.code(201).send(await saveAsset(db, files, { ...input, projectId: id, actor: request.login, bytes: request.body, autoTag: Boolean(config.vision || remoteAgentDestination(config, location)) }));
+  return reply.code(201).send(await saveAsset(db, files, { ...input, createOnly: Boolean(createOnly), numberOnConflict: createOnly === 'numbered',
+    checkDesktopDirectory: Boolean(config.desktopWorkspaceToken), projectId: id, actor: request.login, bytes: request.body,
+    autoTag: Boolean(config.vision || remoteAgentDestination(config, location)) }));
 });
 app.post(path + '/versions', { bodyLimit: uploadLimit }, async (request, reply) => {
   const { id, location } = await project(request, 'owner');

@@ -99,11 +99,11 @@ npm install --prefix "$HOME/.local/share/gamesparker/agent-clis" --save-exact \
 | GameSparker Agent | `GAMESPARKER_PI_URL`、`GAMESPARKER_PI_MODEL`、可选 `GAMESPARKER_PI_KEY` 和 `GAMESPARKER_PI_CONTEXT` |
 | 本机模型 | `GAMESPARKER_PI_LOCAL_URL`、`GAMESPARKER_PI_LOCAL_MODEL`、可选 `GAMESPARKER_PI_LOCAL_KEY` 和 `GAMESPARKER_PI_LOCAL_CONTEXT` |
 | 标签识别 | `GAMESPARKER_VISION_URL`、`GAMESPARKER_VISION_MODEL`、可选 `GAMESPARKER_VISION_KEY` |
-| 图像生成与编辑 | `GAMESPARKER_IMAGE_LOCAL_URL`，使用本机图像工作进程的地址 |
+| 图像生成与编辑 | `GAMESPARKER_IMAGE_LOCAL_URL`，填写执行主机可访问的图像工作进程地址 |
 | 语义搜索 | `GAMESPARKER_EMBEDDING_URL`、`GAMESPARKER_EMBEDDING_MODEL`，可选 `GAMESPARKER_AUDIO_EMBEDDING_URL` |
 | Codex | `GAMESPARKER_CODEX_BIN` 指定 CLI，默认从 PATH 查找 `codex` |
 
-升级既有部署时，在环境文件为每个已配置地址显式填写实际模型 ID。启用仅本机模式的部署应设置 `GAMESPARKER_LOCAL_ONLY=true`。该模式关闭 Codex 和 Codex Image，并要求模型使用回环地址。主机先前保存的接入配置会继续生效。
+升级既有部署时，在环境文件为每个已配置地址显式填写实际模型 ID。模型服务可使用执行主机能访问的 HTTP 或 HTTPS 地址。`GAMESPARKER_LOCAL_ONLY=true` 可用于只开放内置 Agent 运行时的部署。主机先前保存的接入配置会继续生效。
 
 GameSparker Agent 通过 Pi SDK 保存和续接原生会话。Codex 直接连接模型执行主机上的 `codex app-server`，从该主机的运行账号获取模型列表，也可在「智能体供应商 → Codex」绑定账号。两种 Agent 接收当前消息引用的原图与批注快照，共用项目资源工具。Codex 对话中的生图和重绘可直接回传可预览和保存的 PNG 候选。
 
@@ -117,7 +117,7 @@ GameSparker Agent 通过 Pi SDK 保存和续接原生会话。Codex 直接连接
 
 ### 接入自己的图像服务
 
-在「资源生成模型」连接所需的供应商，再选择默认模型。使用 Codex Image 时，先绑定 Codex 账号，再启用图像生成。接入自建的主机图像服务时，填写执行主机上的回环地址。应用调用该服务的 `GET /health` 和 `POST /image` 接口。健康检查返回 `model`、`revision` 和支持的 `modes`。生成请求传入 `mode`、`style`、`prompt`、`seed` 和可选的 Base64 `reference`，服务返回模型信息、相同的 `seed` 和 Base64 图片。
+在「资源生成模型」连接所需的供应商，再选择默认模型。使用 Codex Image 时，先绑定 Codex 账号，再启用图像生成。接入自建图像服务时，填写所选执行主机可访问的服务地址。应用调用该服务的 `GET /health` 和 `POST /image` 接口。健康检查返回 `model`、`revision` 和支持的 `modes`。生成请求传入 `mode`、`style`、`prompt`、`seed` 和可选的 Base64 `reference`，服务返回模型信息、相同的 `seed` 和 Base64 图片。
 
 ### SSH 工程的 Agent
 

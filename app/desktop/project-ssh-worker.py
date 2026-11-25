@@ -758,6 +758,13 @@ def execute(request):
             return {'hostname': os.uname().nodename}
         if operation == 'catalog':
             return catalog(root, directory, extensions)
+        if operation == 'names':
+            folder = payload['folder']
+            try:
+                with open_directory(root, relative_parts(folder) if folder else []) as parent:
+                    return [name for name in os.listdir(parent) if os.path.splitext(name)[1].lower() in extensions]
+            except FileNotFoundError:
+                return []
         if operation == 'revision':
             digest = checksum(payload.get('sha256'))
             with open(os.path.join(object_store(directory), digest), 'rb') as file:

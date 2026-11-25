@@ -1023,11 +1023,12 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
 
   async function saveProcessedImage(file: File, targetFolder: string, operation: string) {
     if (!editable || !ready) throw new Error('当前无法写入工程。');
-    const params = new URLSearchParams({ filename: file.name, folder: targetFolder, operationId: operation, preservePath: '1', createOnly: '1' });
-    await saveFile(() => api<Reference>(prefix + '/assets?' + params, {
+    const params = new URLSearchParams({ filename: file.name, folder: targetFolder, operationId: operation, preservePath: '1', createOnly: 'numbered' });
+    const saved = await saveFile(() => api<Reference & { filename?: string }>(prefix + '/assets?' + params, {
       method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
     }));
     void refresh().catch(cause => setError(describeError(cause)));
+    return saved.filename ?? file.name;
   }
 
   async function overwriteProcessedImage(file: File, operation: string) {

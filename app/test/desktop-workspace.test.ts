@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -141,6 +141,44 @@ test('the desktop retains user projects and assets after restart without enforci
       assert.notEqual(commented.headers.get('etag'), folderEtag);
       const afterComment: Gallery = await commented.json();
       assert.equal(afterComment.assets.find(item => item.id === asset.id)?.commentCount, asset.commentCount + 1);
+    });
+  } finally {
+    await rm(profile, { recursive: true, force: true });
+  }
+});
+
+test('numbered uploads keep the original and use different names for concurrent saves', { timeout: 40_000 }, async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'gamesparker-numbered-files-'));
+  try {
+    const body = new Uint8Array(await readFile(new URL('./fixtures/media/test-crystal.png', import.meta.url)));
+    await withWorkspace(profile, async request => {
+      const headers = { 'Content-Type': 'application/json', Origin: localWorkspaceUrl.origin };
+      const created = await request('/api/projects', { method: 'POST', headers,
+        body: JSON.stringify({ name: 'Numbered files', location: { host: { kind: 'local' }, directory: profile, svnUrl: null } }) });
+      const payload = await created.text();
+      assert.equal(created.status, 201, payload);
+      const project: Project = JSON.parse(payload);
+      const prefix = `/api/projects/${project.id}`;
+      async function write(filename: string, mode: '1' | 'numbered', id = randomUUID()) {
+        const query = new URLSearchParams({ operationId: id, filename, createOnly: mode });
+        const response = await request(prefix + '/assets?' + query, { method: 'POST', body,
+          headers: { ...headers, 'Content-Type': 'application/octet-stream' } });
+        const result = await response.json();
+        assert.equal(response.status, 201, JSON.stringify(result));
+        return result;
+      }
+      const original = await write('Crystal.png', '1');
+      await writeFile(join(profile, 'crystal1.png'), 'not yet indexed');
+      const folder = await request(prefix + '/folders', { method: 'POST', headers, body: JSON.stringify({ folder: 'crystal2.png' }) });
+      assert.equal(folder.status, 200);
+      const operation = randomUUID();
+      const [first, second] = await Promise.all([write('crystal.png', 'numbered', operation), write('crystal.png', 'numbered')]);
+      assert.deepEqual([first.filename, second.filename].sort(), ['crystal3.png', 'crystal4.png']);
+      assert.equal(new Set([first.assetId, second.assetId, original.assetId]).size, 3);
+      assert.deepEqual(await write('crystal.png', 'numbered', operation), first);
+      assert.equal((await write('spare.png', 'numbered')).filename, 'spare.png');
+      const gallery: Gallery = await (await request(prefix + '/gallery')).json();
+      assert.equal(gallery.assets.find(asset => asset.id === original.assetId)?.latest.id, original.versionId);
     });
   } finally {
     await rm(profile, { recursive: true, force: true });

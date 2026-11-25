@@ -78,7 +78,7 @@ test('catalog revisions reject competing edits from separate host connections', 
   assert.notEqual(a.builtinCatalog().revision, original.revision);
 });
 
-test('local-only hosts restrict discovery, saved models and runtime while retaining hidden remote configurations', async t => {
+test('the built-in runtime retains configured APIs regardless of address', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'gamesparker-catalog-policy-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const config = { ...base, GAMESPARKER_DATA_DIR: directory };
@@ -88,22 +88,22 @@ test('local-only hosts restrict discovery, saved models and runtime while retain
   const restricted = new AgentSettings(readConfig({ ...config, GAMESPARKER_LOCAL_ONLY: 'true' }));
   await restricted.load();
   const allowed = restricted.builtinCatalog();
-  assert.deepEqual(allowed.providers.map(p => p.id), ['pi-local']);
-  assert.equal(restricted.model('pi', 'second-chat'), null);
-  assert.throws(() => restricted.builtinCredentials({ providerId: 'other', url: upstream.url }), /127.0.0.1/);
-  await assert.rejects(restricted.changeBuiltin({ ...allowed, providers: [upstream] }), /127.0.0.1/);
-  await restricted.changeBuiltin({ ...allowed, providers: allowed.providers.map(p => ({ ...p, name: 'DGX 本地' })) });
+  assert.deepEqual(allowed.providers.map(p => p.id), ['pi', 'pi-local', 'other']);
+  assert.equal(restricted.model('pi', 'second-chat')?.url, upstream.url);
+  assert.equal(restricted.builtinCredentials({ providerId: 'other', url: upstream.url }).key, 'other-secret');
+  await restricted.changeBuiltin({ ...allowed, providers: allowed.providers.map(p => p.id === 'pi-local'
+    ? { ...p, name: '配置的模型接口', url: 'http://worker.test:8002/v1' } : p) });
   await regular.load();
   assert.equal(regular.model('pi', 'second-chat')?.key, 'other-secret');
-  assert.equal(regular.builtinCatalog().providers.find(p => p.id === 'pi-local')?.name, 'DGX 本地');
+  assert.equal(regular.model('pi-local')?.url, 'http://worker.test:8002/v1');
   const duplicate = { ...upstream, id: 'duplicate' };
   assert.equal(builtinCatalogSchema.safeParse({ ...allowed, providers: [upstream, duplicate] }).success, false);
 
-  // A host can first open a legacy settings file while its local-only policy is active.
+  // An older settings file retains both connections when converted to the catalog.
   const saved = { pi: { url: upstream.url, model: 'legacy-chat', key: 'saved-legacy-key', context: 16384, protocol: 'default', effort: 'off' } };
   await writeFile(join(directory, 'agent-connections.json'), JSON.stringify(saved));
   await restricted.load();
-  assert(!restricted.builtinCatalog().providers.some(p => p.id === 'pi'));
+  assert.equal(restricted.builtinCatalog().providers.find(p => p.id === 'pi')?.url, upstream.url);
   await restricted.changeBuiltin(restricted.builtinCatalog());
   await regular.load();
   assert.equal(regular.model('pi', 'pi')?.key, 'saved-legacy-key');

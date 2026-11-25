@@ -13,7 +13,7 @@ import { forkPiTranscript, runPi } from '../server/pi.ts';
 
 const testConfig = { DATABASE_URL: 'postgresql://localhost/test' };
 
-test('model connections are unconfigured by default and local-only mode keeps its loopback restriction', () => {
+test('model connections are unconfigured by default and accept reachable endpoints in every runtime mode', () => {
   const defaults = new AgentSettings(readConfig(testConfig));
   assert.deepEqual(defaults.image(), { url: '', codex: false });
   assert.equal(defaults.vision(), null);
@@ -25,16 +25,22 @@ test('model connections are unconfigured by default and local-only mode keeps it
     assert.equal(connection.model, '');
   }
   assert.throws(() => readConfig({ ...testConfig, GAMESPARKER_PI_URL: 'https://example.test/v1' }), /GAMESPARKER_PI_MODEL is required/);
-  const env = { ...testConfig, GAMESPARKER_LOCAL_ONLY: 'true', GAMESPARKER_PI_LOCAL_URL: 'http://[::1]:8123/v1/',
-    GAMESPARKER_PI_LOCAL_MODEL: 'custom-local', GAMESPARKER_PI_LOCAL_KEY: 'test-local', GAMESPARKER_PI_LOCAL_CONTEXT: '16384' };
+  const env = { ...testConfig, GAMESPARKER_LOCAL_ONLY: 'true', GAMESPARKER_PI_LOCAL_URL: 'http://worker.test:8123/v1/',
+    GAMESPARKER_PI_LOCAL_MODEL: 'custom-local', GAMESPARKER_PI_LOCAL_KEY: 'test-local', GAMESPARKER_PI_LOCAL_CONTEXT: '16384',
+    GAMESPARKER_VISION_URL: 'https://vision.test/v1', GAMESPARKER_VISION_MODEL: 'vision',
+    GAMESPARKER_IMAGE_LOCAL_URL: 'http://192.168.1.66:7871/',
+    GAMESPARKER_EMBEDDING_URL: 'http://192.168.1.66:8782/v1', GAMESPARKER_EMBEDDING_MODEL: 'embedding',
+    GAMESPARKER_AUDIO_EMBEDDING_URL: 'http://[2001:db8::1]:8783/' };
   const config = readConfig(env);
   assert.equal(config.codexChat, false);
   assert.equal(config.codexImage, false);
-  assert.deepEqual(config.pi, { url: 'http://[::1]:8123/v1', model: 'custom-local', key: 'test-local', context: 16384, maxReferences: 1 });
+  assert.deepEqual(config.pi, { url: 'http://worker.test:8123/v1', model: 'custom-local', key: 'test-local', context: 16384, maxReferences: 1 });
+  assert.equal(config.vision?.url, env.GAMESPARKER_VISION_URL);
+  assert.equal(config.imageLocalUrl, 'http://192.168.1.66:7871');
+  assert.deepEqual(config.semantic, { url: env.GAMESPARKER_EMBEDDING_URL, model: 'embedding', audioUrl: 'http://[2001:db8::1]:8783' });
   const settings = new AgentSettings(config);
   assert.deepEqual(Object.keys(settings.publicSettings()), ['pi-local']);
-  assert.throws(() => settings.credentials('pi', { url: 'https://example.test/v1' }), /本机模型/);
-  assert.throws(() => readConfig({ ...env, GAMESPARKER_VISION_URL: 'https://example.test/v1' }), /loopback/);
+  assert.equal(settings.credentials('pi', { url: 'https://example.test/v1' }).url, 'https://example.test/v1');
 });
 
 test('Agent connection settings persist and keep credentials scoped to the original URL', async t => {
@@ -47,7 +53,7 @@ test('Agent connection settings persist and keep credentials scoped to the origi
     api: 'openai-completions' as const, levels: [{ level: 'high' as const, value: 'high' }], defaultLevel: 'high' as const };
   assert.equal(settings.credentials('pi', { url: input.url }).key, undefined);
   assert.equal(settings.credentials('pi', { url: 'http://localhost:8000/v1/' }).key, 'test-baseline');
-  assert.throws(() => settings.credentials('pi-local', input), /本机模型/);
+  assert.equal(settings.credentials('pi-local', input).url, input.url);
   const visible = await settings.change('pi', input);
   assert.deepEqual(visible.pi, { url: input.url, model: input.model, context: input.context,
     api: input.api, levels: input.levels, defaultLevel: input.defaultLevel, retry: undefined, hasKey: true, custom: true });
@@ -58,6 +64,25 @@ test('Agent connection settings persist and keep credentials scoped to the origi
   assert.equal(restored.credentials('pi', { url: input.url, key: null }).key, undefined);
   await restored.change('pi', null);
   assert.equal(restored.model('pi')?.key, 'test-baseline');
+});
+
+test('service models persist independently on one host and allow private network or hosted APIs', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gamesparker-model-endpoints-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const config = readConfig({ ...testConfig, GAMESPARKER_DATA_DIR: directory, GAMESPARKER_LOCAL_ONLY: 'true' });
+  const settings = new AgentSettings(config);
+  const semantic = { url: 'http://100.64.0.2:8782/v1', model: 'embedding', audioUrl: 'http://[::1]:8783' };
+  await settings.changeSemantic({ ...semantic, url: semantic.url + '/' });
+  await settings.changeVision({ url: 'https://vision.test/api', model: 'vision', key: 'vision-key' });
+  await settings.changeImage({ url: 'http://image-worker.test:7871/', codex: false });
+  for (const url of ['ftp://worker.test', 'https://user:secret@worker.test', 'https://worker.test?q=1', 'https://worker.test#id']) {
+    await assert.rejects(settings.changeSemantic({ ...semantic, url }), /HTTP 或 HTTPS/);
+  }
+  const restored = new AgentSettings(config);
+  await restored.load();
+  assert.deepEqual(restored.semantic(), semantic);
+  assert.equal(restored.vision()?.key, 'vision-key');
+  assert.equal(restored.image().url, 'http://image-worker.test:7871');
 });
 
 test('custom Pi credentials travel literally and reasoning effort reaches the selected model', async t => {
