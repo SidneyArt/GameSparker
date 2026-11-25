@@ -1,15 +1,18 @@
+const { spawn } = require('node:child_process');
 const { createHash, createPublicKey, verify } = require('node:crypto');
 const { createWriteStream } = require('node:fs');
 const { once } = require('node:events');
 const { mkdir, rename, rm } = require('node:fs/promises');
 const path = require('node:path');
-const { Readable, Transform } = require('node:stream');
+const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 
-const github = 'https://github.com';
-const assetOrigins = new Set(['https://release-assets.githubusercontent.com', 'https://objects.githubusercontent.com']);
+const jsonAccept = 'application/vnd.github+json';
+const assetAccept = 'application/octet-stream';
+const inheritedCredentials = new Set(['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GH_DEBUG']);
 const manifestName = 'windows-x64.json';
 const manifestLimit = 16 * 1024;
+const releaseLimit = 2 * 1024 * 1024;
 const installerLimit = 2 ** 31 - 1;
 const versionPattern = '(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})';
 const versionRegex = new RegExp('^' + versionPattern + '$');
@@ -44,31 +47,56 @@ function configuration(repository, publicKey, currentVersion) {
       typeof currentVersion !== 'string' || !versionRegex.test(currentVersion)) return;
   try {
     const key = createPublicKey(publicKey);
-    if (key.asymmetricKeyType === 'ed25519') return { releasePath: '/' + repository + '/releases', key };
+    if (key.asymmetricKeyType === 'ed25519') return { releasePath: 'repos/' + repository + '/releases', key };
   } catch { /* Only a configured release signing key enables the updater. */ }
 }
 
-async function getReleaseFile(fetch, releasePath, file, version, signal) {
-  const taggedPath = releasePath + '/download/v';
-  const versionedPath = version ? taggedPath + version + '/' + file : null;
-  let url = new URL(versionedPath || releasePath + '/latest/download/' + file, github);
-  for (let i = 0; i < 5; i++) {
-    const response = await fetch(url, { redirect: 'manual', cache: 'no-store', signal });
-    if (response.ok && response.body) return response.body;
-    await response.body?.cancel();
-    if (![301, 302, 303, 307, 308].includes(response.status)) throw new Error('Release asset unavailable');
-    const location = response.headers.get('location');
-    if (!location) throw new Error('Release asset redirect missing');
-    const next = new URL(location, url);
-    const isAsset = assetOrigins.has(next.origin);
-    const segments = next.pathname.slice(taggedPath.length).split('/');
-    const isSameReleaseFile = next.origin === github && next.pathname.startsWith(taggedPath) &&
-      segments.length === 2 && versionRegex.test(segments[0]) && segments[1] === file &&
-      (!versionedPath || next.pathname === versionedPath);
-    if (next.username || next.password || (!isAsset && !isSameReleaseFile)) throw new Error('Unexpected release asset redirect');
-    url = next;
+async function* githubResponse(endpoint, accept, signal) {
+  signal.throwIfAborted();
+  // Use GitHub CLI's account for this OS user and keep the credential inside the CLI.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !inheritedCredentials.has(key.toUpperCase())));
+  env.GH_PROMPT_DISABLED = '1';
+  env.GH_NO_UPDATE_NOTIFIER = '1';
+  const child = spawn('gh', ['api', '--hostname', 'github.com', '--method', 'GET', '-H', 'Accept: ' + accept, endpoint], {
+    windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], signal, env,
+  });
+  let failure;
+  let stderr = '';
+  child.on('error', error => { failure = error; });
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', text => { stderr = (stderr + text).slice(-4096); });
+  const exited = new Promise(resolve => child.once('close', resolve));
+  try {
+    yield* child.stdout;
+    const code = await exited;
+    if (failure) throw failure;
+    if (code !== 0) {
+      const quiet = code === 4 || /\(HTTP (401|403|404)\)|\bgh auth login\b/.test(stderr);
+      throw Object.assign(new Error('GitHub release request failed'), { code: quiet ? 'GH_NO_ACCESS' : 'GH_REQUEST_FAILED' });
+    }
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
   }
-  throw new Error('Too many release asset redirects');
+}
+
+async function readJson(body, limit) {
+  let size = 0;
+  const parts = [];
+  for await (const chunk of body) {
+    size += chunk.length;
+    if (size > limit) throw new Error('GitHub release response too large');
+    parts.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(parts).toString('utf8'));
+}
+
+function releaseAsset(assets, name) {
+  const matches = assets.filter(asset => asset?.name === name);
+  const asset = matches[0];
+  if (matches.length !== 1 || asset.state !== 'uploaded' || !Number.isSafeInteger(asset.id) || asset.id <= 0) {
+    throw new Error('GitHub release asset missing or invalid');
+  }
+  return asset;
 }
 
 function base64(value) {
@@ -79,14 +107,7 @@ function base64(value) {
 }
 
 async function signedRelease(body, key) {
-  let size = 0;
-  const parts = [];
-  for await (const chunk of body) {
-    size += chunk.length;
-    if (size > manifestLimit) throw new Error('Update manifest too large');
-    parts.push(chunk);
-  }
-  const envelope = JSON.parse(Buffer.concat(parts).toString('utf8'));
+  const envelope = await readJson(body, manifestLimit);
   const payload = base64(envelope?.payload);
   const signature = base64(envelope?.signature);
   if (signature.length !== 64 || !verify(null, payload, key, signature)) throw new Error('Invalid update signature');
@@ -106,7 +127,7 @@ function newerVersion(candidate, current) {
   return changed !== -1 && components[changed] > installed[changed];
 }
 
-function createUpdates({ currentVersion, repository, publicKey, downloadDirectory, install, publish, fetch = globalThis.fetch }) {
+function createUpdates({ currentVersion, repository, publicKey, downloadDirectory, install, publish, request = githubResponse }) {
   const config = configuration(repository, publicKey, currentVersion);
   let snapshot = { phase: config ? 'idle' : 'disabled' };
   let release;
@@ -125,16 +146,24 @@ function createUpdates({ currentVersion, repository, publicKey, downloadDirector
     update({ phase: 'checking' });
     try {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
-      const body = await getReleaseFile(fetch, config.releasePath, manifestName, null, signal);
-      const candidate = await signedRelease(body, config.key);
-      if (newerVersion(candidate.version, currentVersion)) {
-        release = candidate;
-        update({ phase: 'available', version: candidate.version });
-      } else {
+      const latest = await readJson(request(config.releasePath + '/latest', jsonAccept, signal), releaseLimit);
+      const version = typeof latest?.tag_name === 'string' && latest.tag_name.startsWith('v') && latest.tag_name.slice(1);
+      if (!version || !versionRegex.test(version) || latest.draft !== false || latest.prerelease !== false ||
+          !Array.isArray(latest.assets)) throw new Error('Invalid GitHub release');
+      if (!newerVersion(version, currentVersion)) {
         update({ phase: 'idle' });
+        return;
       }
-    } catch {
-      update({ phase: 'error', error: zh.check });
+      const manifest = releaseAsset(latest.assets, manifestName);
+      const body = request(config.releasePath + '/assets/' + manifest.id, assetAccept, signal);
+      const candidate = await signedRelease(body, config.key);
+      const installer = releaseAsset(latest.assets, 'GameSparker-Setup-' + version + '.exe');
+      if (candidate.version !== version || installer.size !== candidate.size) throw new Error('Signed update does not match its release');
+      release = { ...candidate, installerId: installer.id };
+      update({ phase: 'available', version });
+    } catch (error) {
+      update(error?.code === 'GH_NO_ACCESS' || error?.code === 'ENOENT'
+        ? { phase: 'idle' } : { phase: 'error', error: zh.check });
     } finally {
       controller = undefined;
     }
@@ -142,7 +171,7 @@ function createUpdates({ currentVersion, repository, publicKey, downloadDirector
 
   async function downloadAndInstall() {
     if (!config || !release || closed || controller || snapshot.phase === 'installing') return;
-    const { version, sha256, size } = release;
+    const { version, sha256, size, installerId } = release;
     const partial = path.join(downloadDirectory, 'GameSparker-update.download');
     const target = path.join(downloadDirectory, 'GameSparker-update.exe');
     controller = new AbortController();
@@ -152,7 +181,7 @@ function createUpdates({ currentVersion, repository, publicKey, downloadDirector
       await mkdir(downloadDirectory, { recursive: true });
       await rm(partial, { force: true });
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30 * 60_000)]);
-      const body = await getReleaseFile(fetch, config.releasePath, 'GameSparker-Setup-' + version + '.exe', version, signal);
+      const body = request(config.releasePath + '/assets/' + installerId, assetAccept, signal);
       const hash = createHash('sha256');
       let downloaded = 0;
       let progress = 0;
@@ -173,7 +202,7 @@ function createUpdates({ currentVersion, repository, publicKey, downloadDirector
           done(null, chunk);
         },
       });
-      await pipeline(Readable.fromWeb(body), meter, createWriteStream(partial, { flags: 'wx' }), { signal });
+      await pipeline(body, meter, createWriteStream(partial, { flags: 'wx' }), { signal });
       error = zh.integrity;
       if (downloaded !== size || hash.digest('hex') !== sha256) throw new Error('Installer failed verification');
       signal.throwIfAborted();

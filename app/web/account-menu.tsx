@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { describeError } from './api.ts';
+import { Brand } from './brand.tsx';
 import type { AccountProvider, AccountState, DesktopAccount } from './desktop.ts';
 import { uiText } from './language.ts';
 import { Icon } from './workspace-chrome.tsx';
@@ -61,7 +62,7 @@ export function AccountMenu({ bridge }: { bridge: DesktopAccount }) {
     </button>
     {open && <dialog className="agent-settings-dialog account-dialog" ref={dialog} aria-labelledby={id} onClose={() => setOpen(false)}>
       <header className="agent-settings-title">
-        <h2 id={id}>{uiText('GameSparker 账号')}</h2>
+        <h2 id={id}><Brand />{uiText('GameSparker 账号')}</h2>
         <form method="dialog"><button type="submit" className="plain-icon" aria-label={uiText('关闭')}><Icon name="close" /></button></form>
       </header>
       <div className="account-content">
@@ -82,7 +83,7 @@ export function AccountMenu({ bridge }: { bridge: DesktopAccount }) {
           {(Object.keys(providers) as AccountProvider[]).map(provider => <button key={provider} type="button" data-provider={provider}
             onClick={() => void perform(() => bridge.start(provider))}>
             <span className="account-provider-mark"><img src={providers[provider].mark} alt="" /></span>
-            {uiText('使用 {0} 登录', providers[provider].name)}
+            <span>{uiText('使用 {0} 登录', providers[provider].name)}</span>
           </button>)}
         </div> : !state && !error && <p role="status">{uiText('正在读取账号…')}</p>}
         {(error || state?.error) && <p role={state?.available === false ? 'status' : 'alert'}

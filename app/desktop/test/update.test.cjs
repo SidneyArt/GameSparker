@@ -19,11 +19,12 @@ test('an unsaved workspace can cancel an update and open a new quit attempt', as
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const pinnedKey = publicKey.export({ type: 'spki', format: 'pem' });
-const repository = 'SidneyArt/GameSparker-Releases';
-const releases = 'https://github.com/' + repository + '/releases';
-const latest = releases + '/latest/download/windows-x64.json';
+const repository = 'SidneyArt/GameSparker';
+const releases = 'repos/' + repository + '/releases';
+const latest = releases + '/latest';
+const manifestAsset = releases + '/assets/12';
+const installerAsset = releases + '/assets/23';
 const version = '1.2.10';
-const tagged = releases + '/download/v' + version;
 const installer = Buffer.from('a signed fixture for a GameSparker installer');
 
 function envelope(info, key = privateKey) {
@@ -33,8 +34,15 @@ function envelope(info, key = privateKey) {
 
 const release = { version, size: installer.length, sha256: createHash('sha256').update(installer).digest('hex') };
 const fixtureManifest = () => Response.json(envelope(release));
+const assets = [
+  { name: 'windows-x64.json', id: 12, state: 'uploaded' },
+  { name: 'GameSparker-Setup-' + version + '.exe', id: 23, state: 'uploaded', size: installer.length },
+];
+const fixtureRelease = (overrides = {}) => Response.json({
+  tag_name: 'v' + version, prerelease: false, draft: false, assets, ...overrides,
+});
 
-async function fixture(t, overrides) {
+async function fixture(t, { response, ...overrides } = {}) {
   const downloadDirectory = await mkdtemp(path.join(tmpdir(), 'gamesparker-update-test-'));
   const states = [];
   const installs = [];
@@ -44,10 +52,12 @@ async function fixture(t, overrides) {
     install: async file => { installs.push(await readFile(file)); },
     publish: state => states.push(state),
     ...overrides,
-    fetch: async (url, init) => {
-      assert.equal(init.redirect, 'manual');
-      requests.push(url.href);
-      return overrides.fetch(url.href);
+    request: (endpoint, accept, signal) => {
+      requests.push([endpoint, accept]);
+      assert.equal(signal.aborted, false);
+      const result = response?.(endpoint) ?? (endpoint === latest ? fixtureRelease()
+        : endpoint === manifestAsset ? fixtureManifest() : new Response(installer));
+      return result.body;
     },
   });
   t.after(async () => {
@@ -57,55 +67,71 @@ async function fixture(t, overrides) {
   return { updates, states, installs, requests, downloadDirectory };
 }
 
-test('checks and downloads the exact signed newer release through GitHub redirects', async t => {
-  const asset = 'https://release-assets.githubusercontent.com/github-production-release-asset/fixture?signature=x';
-  const { updates, states, installs, requests } = await fixture(t, { fetch: url => {
-    if (url === latest) return Response.redirect(tagged + '/windows-x64.json');
-    if (url === tagged + '/windows-x64.json') return fixtureManifest();
-    if (url === tagged + '/GameSparker-Setup-' + version + '.exe') return Response.redirect(asset);
-    if (url === asset) return new Response(installer);
-    throw new Error('Unexpected fixture request');
-  } });
+test('checks and downloads the exact signed newer release through the private repository API', async t => {
+  const { updates, states, installs, requests } = await fixture(t);
   assert.deepEqual(updates.state(), { phase: 'idle' });
   await updates.check();
   assert.deepEqual(updates.state(), { phase: 'available', version });
   assert.equal(installs.length, 0);
   await Promise.all([updates.install(), updates.install(), updates.check()]);
-  assert.deepEqual(requests, [latest, tagged + '/windows-x64.json', tagged + '/GameSparker-Setup-' + version + '.exe', asset]);
+  assert.deepEqual(requests, [
+    [latest, 'application/vnd.github+json'],
+    [manifestAsset, 'application/octet-stream'],
+    [installerAsset, 'application/octet-stream'],
+  ]);
   assert.deepEqual(installs, [installer]);
   assert.ok(states.some(state => state.phase === 'downloading' && state.progress === 100));
   assert.deepEqual(updates.state(), { phase: 'installing', version });
 });
 
 test('older versions and missing release signing configuration never offer installation', async t => {
-  const current = await fixture(t, { currentVersion: '1.10.0', fetch: fixtureManifest });
+  const current = await fixture(t, { currentVersion: '1.10.0' });
   await current.updates.check();
   assert.deepEqual(current.updates.state(), { phase: 'idle' });
   await current.updates.install();
-  assert.deepEqual(current.requests, [latest]);
+  assert.deepEqual(current.requests.map(([endpoint]) => endpoint), [latest]);
 
-  const disabled = await fixture(t, { publicKey: undefined, fetch: fixtureManifest });
+  const disabled = await fixture(t, { publicKey: undefined });
   await disabled.updates.check();
   assert.equal(disabled.updates.state().phase, 'disabled');
   assert.deepEqual(disabled.requests, []);
 });
 
-test('rejects forged signatures, invalid size and redirects outside the release repository', async t => {
+test('stays quiet when the GitHub CLI, credentials or private release are unavailable', async t => {
+  for (const code of ['ENOENT', 'GH_NO_ACCESS']) {
+    const { updates, states, installs, requests } = await fixture(t, {
+      response: () => { throw Object.assign(new Error('A diagnostic that must never reach the interface'), { code }); },
+    });
+    await updates.check();
+    await updates.install();
+    assert.deepEqual(states, [{ phase: 'checking' }, { phase: 'idle' }]);
+    assert.deepEqual(requests.map(([endpoint]) => endpoint), [latest]);
+    assert.deepEqual(installs, []);
+  }
+});
+
+test('rejects forged or mismatched manifests, drafts and invalid asset IDs before offering updates', async t => {
   const { privateKey: unrelatedKey } = generateKeyPairSync('ed25519');
-  const cases = [
+  const badMetadata = [
+    () => fixtureRelease({ draft: true }),
+    () => fixtureRelease({ prerelease: true }),
+    () => fixtureRelease({ assets: [{ ...assets[0], id: '../other' }, assets[1]] }),
+    () => fixtureRelease({ assets: [assets[0], assets[0], assets[1]] }),
+  ];
+  const badManifests = [
     () => Response.json(envelope(release, unrelatedKey)),
     () => Response.json(envelope({ ...release, size: 2 ** 31 })),
-    () => Response.redirect('https://example.test/fixture'),
-    () => Response.redirect('https://github.com/DifferentOrg/Other/releases/download/v1.2.10/windows-x64.json'),
+    () => Response.json(envelope({ ...release, size: 1 })),
+    () => Response.json(envelope({ ...release, version: '1.3.0' })),
     () => new Response(Buffer.alloc(16 * 1024 + 1)),
   ];
-  for (const fetch of cases) {
-    const { updates, installs, requests } = await fixture(t, { fetch });
+  for (const response of [...badMetadata, ...badManifests.map(bad => endpoint => endpoint === latest ? fixtureRelease() : bad())]) {
+    const { updates, installs, requests } = await fixture(t, { response });
     await updates.check();
     assert.equal(updates.state().phase, 'error');
     assert.equal(updates.state().version, undefined);
     await updates.install();
-    assert.deepEqual(requests, [latest]);
+    assert.ok(requests.every(([endpoint]) => [latest, manifestAsset].includes(endpoint)));
     assert.deepEqual(installs, []);
   }
 });
@@ -113,9 +139,8 @@ test('rejects forged signatures, invalid size and redirects outside the release 
 test('refuses incorrect installer size or hash and cleans partial files before retry', async t => {
   const sameSizeButWrong = Buffer.alloc(installer.length);
   const downloads = [Buffer.concat([installer, Buffer.from('extra')]), sameSizeButWrong, installer];
-  const { updates, states, installs, downloadDirectory } = await fixture(t, { fetch: url => url === latest
-    ? fixtureManifest()
-    : new Response(downloads.shift()),
+  const { updates, states, installs, downloadDirectory } = await fixture(t, {
+    response: endpoint => endpoint === installerAsset ? new Response(downloads.shift()) : undefined,
   });
   await updates.check();
   for (let i = 0; i < 2; i++) {
