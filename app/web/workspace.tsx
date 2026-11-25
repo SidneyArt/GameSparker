@@ -162,7 +162,6 @@ export function WorkspaceRail({ picker, home, showHome, canCreate, create, manag
   Pick<Props, 'showHome' | 'canCreate' | 'create' | 'manageHosts' | 'appSettings' | 'themePreference' | 'onTheme'> & {
     picker: Parameters<typeof ProjectRail>[0]; home?: boolean; trial?: boolean; openPicker(): void;
   }) {
-  const createOnFilteredHost = () => create(projectHostForCreation(picker.hosts, picker.preferences));
   return <aside className="utility-rail" aria-label={uiText("快捷栏")}>
       <button type="button" className="logo-button" aria-label={uiText("打开主页")} title={uiText("打开主页")}
         aria-current={home ? 'page' : undefined} onClick={showHome}>
@@ -170,7 +169,7 @@ export function WorkspaceRail({ picker, home, showHome, canCreate, create, manag
       </button>
       <ProjectPickerPopover {...picker} create={canCreate ? create : undefined} manageHosts={manageHosts} />
       <ProjectRail {...picker} />
-      {canCreate && <button className="plain-icon rail-create-project" title={uiText("新建工程")} aria-label={uiText("新建工程")} onClick={createOnFilteredHost}><Icon name="plus" /></button>}
+      {canCreate && <button className="plain-icon rail-create-project" title={uiText("新建工程")} aria-label={uiText("新建工程")} onClick={() => create()}><Icon name="plus" /></button>}
       <div className="rail-footer">
         <ToolPopover label="" title={uiText("切换颜色主题")} placement="above" icon={themeOptions.find(([value]) => value === themePreference)?.[1]}
           cycle={direction => {
@@ -1542,7 +1541,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
             while(directory && !gallery.folders.includes(directory)) directory=directory.split('/').slice(0,-1).join('/');
             openFavoriteFolder(directory); setNotice(path);
           }
-        }} create={canCreate ? createOnFilteredHost : undefined} changed={refresh} />}
+        }} create={canCreate ? () => create() : undefined} changed={refresh} />}
       {!online && <p className="empty-note">{uiText("工程主机未连接")}</p>}
     </section>
     {browserTabs.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}

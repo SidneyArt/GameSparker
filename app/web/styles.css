@@ -73,6 +73,17 @@ button.primary:active:enabled { background: var(--action-pressed); }
 :is(button.danger, button.library-delete) { color: var(--action-danger); }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--selection-accent); outline-offset: 2px; }
 :is(button, .button):focus-visible { outline-color: var(--action-focus); }
+:root body :is(.view-mode, .theme-options, .pixel-art-modes, .markdown-modes, .project-host-options,
+  .filter-choice-options, .sc-tabs, .channel-buttons) button[aria-pressed='true'] {
+  color: var(--text);
+  background: color-mix(in srgb, var(--blue) 24%, var(--panel));
+  box-shadow: inset 0 0 0 1px var(--blue);
+  font-weight: 600;
+}
+:root body :is(.view-mode, .theme-options, .pixel-art-modes, .markdown-modes, .project-host-options,
+  .filter-choice-options, .sc-tabs, .channel-buttons) button[aria-pressed='true']:hover:enabled {
+  background: color-mix(in srgb, var(--blue) 32%, var(--panel));
+}
 input:not([type='checkbox'], [type='file'], [type='range']), textarea { background: var(--field-fill); border: 1px solid var(--field-border); border-radius: 6px; min-width: 0; padding: 4px 8px; }
 input[type='checkbox'], input[type='range'] { accent-color: var(--selection-accent); }
 textarea { width: 100%; min-height: 76px; resize: vertical; }
@@ -151,10 +162,9 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: calc(var(--
 :root[data-desktop] .modal {
   --modal-caption-end: max(var(--topbar-height, 46px), calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px)));
 }
-.modal::backdrop { background: #0a0b10b9; }
+dialog::backdrop { background: #0a0b10b9; }
 .agent-settings-dialog { width: min(720px, calc(100% - 28px)); max-height: calc(100dvh - 36px); padding: 0;
   border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); }
-.agent-settings-dialog::backdrop { background: #0a0b10b9; }
 .agent-settings-dialog > p { padding: 20px; }
 .agent-settings-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px;
   border-bottom: 1px solid var(--line); background: var(--base); }
