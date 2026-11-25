@@ -93,6 +93,7 @@ interface Props {
 }
 
 const empty: Gallery = { assets: [], tags: [], folders: [], quota: { limit: 1, used: 0 } };
+const recentAssetLimit = 8;
 const tagStatus = { queued: '等待匹配标签', running: '正在识别图片', matched: '已匹配项目标签', empty: '没有匹配的标签', failed: '标签匹配失败', superseded: '已保留手动标签' };
 const versionLabel = (item: Version) => `V${item.ordinal}`;
 const themeOptions = [
@@ -273,6 +274,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   const filters = useMemo(() => versioned || !savedFilters.status ? savedFilters : { ...savedFilters, status: '' }, [versioned, savedFilters]);
   const folderFavoritesKey = 'gamesparker-folder-favorites:' + project.id;
   const [favorites, setFavorites] = useState(() => loadFavorites('gamesparker-favorites:' + project.id));
+  const favoriteIds = useMemo(() => new Set(favorites), [favorites]);
   const [favoriteFolders, setFavoriteFolders] = useState(() => [...new Set(loadFavorites(folderFavoritesKey).filter(Boolean))]);
   useEffect(() => {
     try { localStorage.setItem(folderFavoritesKey, JSON.stringify(favoriteFolders)); } catch {}
@@ -1213,7 +1215,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   });
 
   const favorite = useCallback((id: string) => {
-    const next = favorites.includes(id) ? favorites.filter(item => item !== id) : [...favorites, id];
+    const next = favoriteIds.has(id) ? favorites.filter(item => item !== id) : [...favorites, id];
     setFavorites(next);
     localStorage.setItem('gamesparker-favorites:' + project.id, JSON.stringify(next));
   }, [favorites, project.id]);
@@ -1339,7 +1341,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
           rename,
           { label: uiText("新建白板"), icon: 'whiteboard' as const, disabled: cannotEdit, run: () => void createWhiteboard(asset.folder) },
         ] : []),
-        { label: favorites.includes(asset.id) ? uiText("取消收藏") : uiText("收藏"), icon: 'bookmark', separator: true, run: () => favorite(asset.id) },
+        { label: favoriteIds.has(asset.id) ? uiText("取消收藏") : uiText("收藏"), icon: 'bookmark', separator: true, run: () => favorite(asset.id) },
         { label: shortcut ? uiText("移除快捷入口") : uiText("添加到快捷入口"), icon: 'bolt',
           run: () => { if (shortcut) void shortcuts.remove(shortcut); else shortcuts.addAssets([asset.id]); } },
         ...(editable ? [remove] : []),
@@ -1371,8 +1373,13 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   }
 
   const canConfirm = versioned && editable && version?.id === asset?.latest.id && version?.state === 'draft';
-  const recent = useMemo(() => gallery.assets.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 8), [gallery.assets]);
-  const favoriteAssets = useMemo(() => gallery.assets.filter(item => favorites.includes(item.id)), [gallery.assets, favorites]);
+  const recent = useMemo(() => {
+    if (scope !== 'recent') return [];
+    return gallery.assets.map(asset => ({ asset, createdAt: Date.parse(asset.createdAt) }))
+      .sort((left, right) => right.createdAt - left.createdAt)
+      .slice(0, recentAssetLimit).map(item => item.asset);
+  }, [gallery.assets, scope]);
+  const favoriteAssets = useMemo(() => gallery.assets.filter(item => favoriteIds.has(item.id)), [gallery.assets, favoriteIds]);
   const availableFavoriteFolders = useMemo(() => {
     const directories = new Set(gallery.folders);
     return favoriteFolders.filter(path => directories.has(path));
@@ -1583,7 +1590,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         </button>
         {directoryVisible && <strong className="truncate" title={project.name}>{project.name}</strong>}
       </header>
-      <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} favoriteFolders={availableFavoriteFolders} recent={recent.length}
+      <AssetDirectory gallery={gallery} favorites={favoriteAssets.length} favoriteFolders={availableFavoriteFolders} recent={Math.min(recentAssetLimit, gallery.assets.length)}
         shortcuts={shortcuts} selectedAssetIds={selections.map(ref => ref.assetId)} openAssetShortcut={asset => pick(asset, true)}
         scope={scope} folder={folder} reveal={directoryReveal} enabled={editable} busy={busy} compact={!directoryVisible}
         onScope={changeScope} onFolder={changeFolder} onContext={showAssetMenu}
@@ -1669,7 +1676,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         searchFeedback={semanticSearch.active && <SemanticSearchFeedback search={semanticSearch} count={visible.length} matchingColor={palettePending}
           belowAccuracy={Boolean(searchHits?.length && !searchRanks.size)} onRetry={() => setSearchRetry(value => value + 1)} onSettings={settings} />}
         clearSearch={clearSearch}
-        filters={filters} onFilters={setFilters} favorites={favorites} onFavorite={favorite} onOpenFolder={changeFolder} onContext={showAssetMenu}
+        filters={filters} onFilters={setFilters} favorites={favoriteIds} onFavorite={favorite} onOpenFolder={changeFolder} onContext={showAssetMenu}
         onPick={pick} onSelect={selectAssets} onClearSelection={select} layout={layout} onLayout={setLayout} thumb={thumb} onThumb={setThumb}
         scrollRef={assetScroll} notices={notices} fileDrag={fileDrag} />}
       </div>
@@ -1721,9 +1728,9 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
             <header className="asset-info-heading">
               <div className="asset-info-title">
                 <h3 title={version.filename}>{version.filename}</h3>
-                <button className="plain-icon" aria-label={favorites.includes(asset.id) ? uiText("取消收藏") : uiText("收藏")}
-                  title={favorites.includes(asset.id) ? uiText("取消收藏") : uiText("收藏")}
-                  aria-pressed={favorites.includes(asset.id)} onClick={() => favorite(asset.id)}><Icon name="bookmark" /></button>
+                <button className="plain-icon" aria-label={favoriteIds.has(asset.id) ? uiText("取消收藏") : uiText("收藏")}
+                  title={favoriteIds.has(asset.id) ? uiText("取消收藏") : uiText("收藏")}
+                  aria-pressed={favoriteIds.has(asset.id)} onClick={() => favorite(asset.id)}><Icon name="bookmark" /></button>
               </div>
               <div className="asset-info-meta"><small>{mimeNames[version.mime]}{versioned && ' · ' + versionLabel(version)}</small>
                 {versioned && <span className="badge asset-info-state" data-state={assetState(version)}>{assetStateLabel(version)}</span>}</div>

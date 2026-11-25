@@ -475,7 +475,7 @@ interface BrowserProps {
   clearSearch(): void;
   filters: AssetFilters;
   onFilters(next: AssetFilters): void;
-  favorites: string[];
+  favorites: ReadonlySet<string>;
   onFavorite(id: string): void;
   onOpenFolder(path: string): void;
   onContext: OpenAssetMenu;
@@ -671,7 +671,9 @@ type CollectionProps = Pick<BrowserProps, 'fileMarks' | 'cloudMarks' | 'versione
 const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, versioned, assets: results, folder, folders, selection, selectionAnchor, location, favorites, layout, thumb, scrollRef, fileDrag,
   onPick, onSelect, onFavorite, onOpenFolder, onContext, onClearSelection, emptyMessage, searchFeedback, searchRevealKey, searchPending, searchPulseKey, onSearchPulseComplete }: CollectionProps) {
   useLanguage();
-  const resultCount = useSearchResultCount(results.length, searchRevealKey);
+  // The viewport already bounds rendering for large collections. Reveal the full scroll range immediately.
+  const windowed = folders.length + results.length > 150;
+  const resultCount = useSearchResultCount(results.length, windowed ? undefined : searchRevealKey);
   const loadingResults = searchPending || resultCount < results.length;
   useEffect(() => {
     if (searchPulseKey && !loadingResults) onSearchPulseComplete(searchPulseKey);
@@ -679,8 +681,6 @@ const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, v
   const assets = resultCount < results.length ? results.slice(0, resultCount) : results;
   const folderPointerType = useRef('');
   const count = folders.length + assets.length;
-  // Small collections keep their natural row sizing.
-  const windowed = count > 150;
   const { setCollection, slices, scrollTo } = useAssetWindow(scrollRef, layout, thumb, windowed);
   const [focused, setFocused] = useState<string>();
   const [dragged, setDragged] = useState<string>();
@@ -692,7 +692,8 @@ const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, v
   function indexOf(key?: string) {
     if (!key) return -1;
     if (key.startsWith('folder:')) return folders.indexOf(key.slice(7));
-    const index = assets.findIndex(asset => asset.id === key.slice(6));
+    const id = key.slice(6);
+    const index = assets.findIndex(asset => asset.id === id);
     return index < 0 ? -1 : folders.length + index;
   }
   const parts = slices(count, [indexOf(focused), indexOf(dragged), tabFocus.current?.index ?? -1]);
@@ -818,7 +819,7 @@ const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, v
       navigate(event);
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
         event.preventDefault();
-        onSelect(assets, 'replace');
+        onSelect(results, 'replace');
       }
     }}>
       {layout === 'list' ? <table className="asset-table" data-current-files={!versioned || undefined}
@@ -871,7 +872,7 @@ const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, v
             </button>;
           }
           const item = assets[index - folders.length];
-          const marked = favorites.includes(item.id), selected = selection.has(item.id);
+          const marked = favorites.has(item.id), selected = selection.has(item.id);
           return <AssetDragSource tag="article" className="asset-card" key={keyAt(index)} {...entry(index)}
             asset={item} actions={fileDrag} data-asset={item.id} data-active={selected} tabIndex={0} aria-label={item.latest.filename}
             onContextMenu={event => onContext(event, { asset: item })}
