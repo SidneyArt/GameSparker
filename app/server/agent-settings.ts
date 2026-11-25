@@ -431,9 +431,9 @@ export class AgentSettings {
     }).then(() => this.mediaCatalog());
   }
 
-  generationConnection(use: MediaUse) {
+  generationConnection(use: MediaUse, provider?: MediaProvider) {
     const catalog = this.mediaCatalog();
-    const id = catalog.defaults[use] ?? availableProviders(catalog, use)[0];
+    const id = provider ?? catalog.defaults[use] ?? availableProviders(catalog, use)[0];
     const entry = id && this.saved.generators?.[id];
     const model = entry?.models[use];
     if (!id || !model || !entry?.enabled || (!isCustomMediaProvider(id) && !entry.key)) throw new AppError(409, '请先为该用途配置并启用服务模型。');

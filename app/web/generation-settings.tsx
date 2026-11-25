@@ -137,6 +137,7 @@ function GenerationTest({ group, endpoint, hostId, catalog }: { group: MediaGrou
   });
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [provider, setProvider] = useState<MediaProvider>();
   const path = endpoint + '/media-jobs';
   useEffect(() => {
     if (!job || job.state !== 'running' || busy) return;
@@ -161,7 +162,7 @@ function GenerationTest({ group, endpoint, hostId, catalog }: { group: MediaGrou
   async function submit() {
     const id = operationId();
     setBusy(true); setError(''); sessionStorage.setItem(sessionKey, id);
-    try { setJob(await api<MediaJob>(path, json('POST', { id, use, prompt }))); }
+    try { setJob(await api<MediaJob>(path, json('POST', { id, use, prompt, provider: selectedProvider || undefined }))); }
     catch (cause) {
       if (cause instanceof Error && typeof cause.cause === 'number' && cause.cause < 500) {
         sessionStorage.removeItem(sessionKey); setJob(null);
@@ -189,12 +190,18 @@ function GenerationTest({ group, endpoint, hostId, catalog }: { group: MediaGrou
   }
   const options = groupUses[group].filter(value => availableProviders(catalog, value).length);
   const selectedUse = options.includes(use) ? use : options[0];
+  const providers = selectedUse ? availableProviders(catalog, selectedUse) : [];
+  const selectedProvider = provider && providers.includes(provider) ? provider : '';
   useEffect(() => { if (selectedUse) setUse(selectedUse); }, [selectedUse]);
   if (!options.length && !job) return null;
   return <details className="media-generation-test" open={job ? true : undefined}><summary>{uiText("生成测试")}</summary>
     <form className="connection-form" onSubmit={e => { e.preventDefault(); void submit(); }}>
       {group === 'audio' && <label className="field">{uiText("用途")}<select aria-label={uiText("用途")} value={selectedUse ?? ''} onChange={e => setUse(e.target.value as MediaUse)}>
         {options.map(value => <option value={value} key={value}>{uiText(mediaUses[value])}</option>)}</select></label>}
+      {providers.length > 1 && <label className="field">{uiText("测试模型")}<select value={selectedProvider} onChange={e => setProvider(e.target.value as MediaProvider || undefined)}>
+        <option value="">{uiText("默认模型")}</option>
+        {providers.map(id => <option value={id} key={id}>{isCustomMediaProvider(id) ? catalog.providers[id]?.name : uiText(mediaPresets[id].name)} · {catalog.providers[id]?.models[selectedUse]}</option>)}
+      </select></label>}
       <label className="field">{selectedUse === 'speech' ? uiText("配音文本") : uiText("生成描述")}<textarea value={prompt} maxLength={3000} required
         onChange={e => setPrompt(e.target.value)} /></label>
       <div className="row"><button className="primary" disabled={busy || job?.state === 'running' || !selectedUse || !prompt.trim()}>{uiText("提交生成测试")}</button>

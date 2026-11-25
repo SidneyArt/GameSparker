@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import { AgentSettings, mediaUseSchema } from './agent-settings.ts';
+import { AgentSettings, mediaProviderSchema, mediaUseSchema } from './agent-settings.ts';
 import { generateMedia } from './media-generation.ts';
 import type { MediaJob } from '../shared/media-services.ts';
 import { AppError } from './config.ts';
 
-const submission = z.strictObject({ id: z.uuid(), use: mediaUseSchema, prompt: z.string().trim().min(1).max(3000) });
+const submission = z.strictObject({ id: z.uuid(), use: mediaUseSchema, prompt: z.string().trim().min(1).max(3000),
+  provider: mediaProviderSchema.optional() });
 type Entry = { view: MediaJob; expires: number; buffer?: Buffer };
 const hosts = new WeakMap<AgentSettings, Map<string, Entry>>();
 const retention = 30 * 60_000;
@@ -15,11 +16,11 @@ export async function mediaJobs(settings: AgentSettings, verb: string, path: str
   if (!jobs) { jobs = new Map(); hosts.set(settings, jobs); }
   for (const [id, entry] of jobs) if (entry.expires < Date.now()) jobs.delete(id);
   if (path === '/media-jobs' && verb === 'POST') {
-    const { id, use, prompt } = submission.parse(body);
+    const { id, use, prompt, provider } = submission.parse(body);
     const prior = jobs.get(id);
     if (prior) return prior.view;
     await settings.load();
-    const connection = settings.generationConnection(use);
+    const connection = settings.generationConnection(use, provider);
     const raced = jobs.get(id);
     if (raced) return raced.view;
     if ([...jobs.values()].filter(entry => entry.view.state === 'running').length >= 2) throw new AppError(429, '已有两项生成测试正在进行。');
