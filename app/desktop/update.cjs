@@ -18,6 +18,9 @@ const versionPattern = '(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8}
 const versionRegex = new RegExp('^' + versionPattern + '$');
 const zh = {
   check: '检查更新失败，请稍后重试。',
+  missingCli: '找不到 GitHub CLI。请安装 GitHub CLI，或在浏览器中下载更新。',
+  login: 'GitHub CLI 未登录或登录已失效。请运行 gh auth login。',
+  access: 'GitHub CLI 的账号无法读取 GameSparker 私有仓库。请检查仓库权限。',
   download: '下载更新失败，请检查网络后重试。',
   integrity: '更新文件完整性验证失败，请重新下载。',
   install: '无法启动安装程序，请重试。',
@@ -47,7 +50,11 @@ function configuration(repository, publicKey, currentVersion) {
       typeof currentVersion !== 'string' || !versionRegex.test(currentVersion)) return;
   try {
     const key = createPublicKey(publicKey);
-    if (key.asymmetricKeyType === 'ed25519') return { releasePath: 'repos/' + repository + '/releases', key };
+    if (key.asymmetricKeyType === 'ed25519') return {
+      releasePath: 'repos/' + repository + '/releases',
+      releasePage: 'https://github.com/' + repository + '/releases/latest',
+      key,
+    };
   } catch { /* Only a configured release signing key enables the updater. */ }
 }
 
@@ -57,9 +64,28 @@ async function* githubResponse(endpoint, accept, signal) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !inheritedCredentials.has(key.toUpperCase())));
   env.GH_PROMPT_DISABLED = '1';
   env.GH_NO_UPDATE_NOTIFIER = '1';
-  const child = spawn('gh', ['api', '--hostname', 'github.com', '--method', 'GET', '-H', 'Accept: ' + accept, endpoint], {
-    windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], signal, env,
-  });
+  const args = ['api', '--hostname', 'github.com', '--method', 'GET', '-H', 'Accept: ' + accept, endpoint];
+  const options = { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], signal, env };
+  const executables = ['gh'];
+  const installedRoot = process.env.ProgramFiles;
+  // Explorer can continue using an old PATH after the GitHub CLI MSI has installed.
+  if (process.platform === 'win32' && installedRoot && path.isAbsolute(installedRoot)) {
+    executables.push(path.join(installedRoot, 'GitHub CLI', 'gh.exe'));
+  }
+  for (const executable of executables) {
+    signal.throwIfAborted();
+    try {
+      yield* githubCommand(executable, args, options);
+      return;
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+    }
+  }
+  throw Object.assign(new Error('GitHub CLI executable not found'), { code: 'GH_CLI_MISSING' });
+}
+
+async function* githubCommand(executable, args, options) {
+  const child = spawn(executable, args, options);
   let failure;
   let stderr = '';
   child.on('error', error => { failure = error; });
@@ -71,8 +97,13 @@ async function* githubResponse(endpoint, accept, signal) {
     const code = await exited;
     if (failure) throw failure;
     if (code !== 0) {
-      const quiet = code === 4 || /\(HTTP (401|403|404)\)|\bgh auth login\b/.test(stderr);
-      throw Object.assign(new Error('GitHub release request failed'), { code: quiet ? 'GH_NO_ACCESS' : 'GH_REQUEST_FAILED' });
+      const status = /\(HTTP ([0-9]{3})\)/.exec(stderr)?.[1];
+      const login = code === 4 || status === '401' || /\bgh auth login\b/.test(stderr);
+      // GitHub may return 404 for a private resource the active account cannot read.
+      const access = status === '404' || status === '403' && !/\brate limit\b/i.test(stderr);
+      throw Object.assign(new Error('GitHub release request failed'), {
+        code: login ? 'GH_AUTH_REQUIRED' : access ? 'GH_REPOSITORY_ACCESS' : 'GH_REQUEST_FAILED',
+      });
     }
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill();
@@ -127,7 +158,15 @@ function newerVersion(candidate, current) {
   return changed !== -1 && components[changed] > installed[changed];
 }
 
-function createUpdates({ currentVersion, repository, publicKey, downloadDirectory, install, publish, request = githubResponse }) {
+function blockedReason(error) {
+  switch (error?.code) {
+    case 'GH_CLI_MISSING': return zh.missingCli;
+    case 'GH_AUTH_REQUIRED': return zh.login;
+    case 'GH_REPOSITORY_ACCESS': return zh.access;
+  }
+}
+
+function createUpdates({ currentVersion, repository, publicKey, downloadDirectory, install, openExternal, publish, request = githubResponse }) {
   const config = configuration(repository, publicKey, currentVersion);
   let snapshot = { phase: config ? 'idle' : 'disabled' };
   let release;
@@ -140,7 +179,7 @@ function createUpdates({ currentVersion, repository, publicKey, downloadDirector
   }
 
   async function check() {
-    if (!config || closed || controller || snapshot.phase === 'installing') return;
+    if (!config || closed || controller || snapshot.phase === 'installing') return snapshot;
     controller = new AbortController();
     release = undefined;
     update({ phase: 'checking' });
@@ -151,8 +190,8 @@ function createUpdates({ currentVersion, repository, publicKey, downloadDirector
       if (!version || !versionRegex.test(version) || latest.draft !== false || latest.prerelease !== false ||
           !Array.isArray(latest.assets)) throw new Error('Invalid GitHub release');
       if (!newerVersion(version, currentVersion)) {
-        update({ phase: 'idle' });
-        return;
+        update({ phase: 'idle', checked: true });
+        return snapshot;
       }
       const manifest = releaseAsset(latest.assets, manifestName);
       const body = request(config.releasePath + '/assets/' + manifest.id, assetAccept, signal);
@@ -162,11 +201,12 @@ function createUpdates({ currentVersion, repository, publicKey, downloadDirector
       release = { ...candidate, installerId: installer.id };
       update({ phase: 'available', version });
     } catch (error) {
-      update(error?.code === 'GH_NO_ACCESS' || error?.code === 'ENOENT'
-        ? { phase: 'idle' } : { phase: 'error', error: zh.check });
+      const reason = blockedReason(error);
+      update(reason ? { phase: 'blocked', error: reason } : { phase: 'error', error: zh.check });
     } finally {
       controller = undefined;
     }
+    return snapshot;
   }
 
   async function downloadAndInstall() {
@@ -212,7 +252,13 @@ function createUpdates({ currentVersion, repository, publicKey, downloadDirector
       update({ phase: 'installing', version });
       await install(target);
     } catch (cause) {
-      update({ phase: 'error', version, error: cause?.code === 'UPDATE_UNSAVED_CHANGES' ? zh.unsaved : error });
+      const reason = blockedReason(cause);
+      if (reason) {
+        release = undefined;
+        update({ phase: 'blocked', error: reason });
+      } else {
+        update({ phase: 'error', version, error: cause?.code === 'UPDATE_UNSAVED_CHANGES' ? zh.unsaved : error });
+      }
     } finally {
       await rm(partial, { force: true }).catch(() => {});
       controller = undefined;
@@ -223,6 +269,9 @@ function createUpdates({ currentVersion, repository, publicKey, downloadDirector
     state: () => snapshot,
     check,
     install: downloadAndInstall,
+    async openReleases() {
+      if (config && !closed) await openExternal?.(config.releasePage);
+    },
     close() {
       closed = true;
       controller?.abort();
@@ -237,7 +286,7 @@ function registerUpdates({ ipcMain, window, fromWorkspace, ...options }) {
       if (!window.isDestroyed()) window.webContents.send('desktop:update-state', state);
     },
   });
-  const methods = ['state', 'check', 'install'];
+  const methods = ['state', 'check', 'install', 'openReleases'];
   for (const method of methods) {
     ipcMain.handle('desktop:update:' + method, event => {
       if (!fromWorkspace(event)) throw new Error('工作区来源无效。');

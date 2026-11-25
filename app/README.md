@@ -55,9 +55,11 @@ Google 的 Web OAuth 客户端使用 Supabase 项目 URL 作为已获授权的 J
 
 ## Windows 发布与更新
 
-日常开发提交到 `dev`。GitHub Actions 在推送到 `dev` 和发起合并至 `main` 的 PR 时运行构建和测试。验证通过并合并后，`main` 的工作流生成 Windows 安装器和签名清单，并发布到 GameSparker 私有仓库的 Releases。 [Windows 正式包](https://github.com/SidneyArt/GameSparker/releases/latest)
+日常开发提交到 `dev`。GitHub Actions 在推送到 `dev` 和发起合并至 `main` 的 PR 时运行构建和测试。验证通过并合并后，`main` 的工作流生成 Windows 安装器和签名清单，并发布到 GameSparker 私有仓库的 Releases。
 
-从旧发布渠道或便携版迁移时，先从 Releases 安装一次新版 Windows 安装包。应用内更新复用本机 GitHub CLI 的登录。使用具有 GameSparker 仓库读取权限的账号执行 `gh auth login` 后，有新版本时侧栏底部会显示更新按钮。点击后会下载并校验安装器，关闭并重新打开 GameSparker。也可以登录 GitHub 后在 Releases 页面下载。Windows 安装器按用户安装，账号和项目数据沿用现有目录。
+从旧发布渠道或便携版迁移时，先从 Releases 安装一次新版 Windows 安装包。应用内更新复用运行 GameSparker 的 Windows 账号所保存的 GitHub CLI 登录。使用具有 GameSparker 仓库读取权限的账号执行 `gh auth login` 后，有新版本时头像上方会显示更新按钮。点击后会下载并校验安装器，关闭并重新打开 GameSparker。
+
+头像菜单中的「软件更新」可以手动检查版本，并查看 GitHub CLI 安装、登录或仓库权限问题。直接下载时，在系统浏览器使用有仓库读取权限的 GitHub 账号打开 Releases。Windows 安装器按用户安装，账号和项目数据沿用现有目录。 [Windows 正式包](https://github.com/SidneyArt/GameSparker/releases/latest)
 
 本地运行 `npm --prefix app/desktop run build` 生成完整便携目录。运行 `npm --prefix app/desktop run build:installer` 还会在 `app/desktop/dist/<version>/release/` 生成 NSIS 安装器。正式发布工作流使用 `UPDATE_SIGNING_KEY` 签发清单，客户端用随包分发的公钥校验。
 
