@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,11 +38,15 @@ async function withWorkspace(profile: string,
     } } });
     assert.ok(respond);
     const request = respond;
-    await run((path, init) => request(new Request(new URL(path, localWorkspaceUrl), { signal: AbortSignal.timeout(10_000), ...init })), service.projectHosts);
+    await run((path, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set('Connection', 'close');
+      return request(new Request(new URL(path, localWorkspaceUrl), { signal: AbortSignal.timeout(10_000), ...init, headers }));
+    }, service.projectHosts);
   } finally {
     await service.stop();
-    assert.equal(await service.exited, 0);
   }
+  assert.equal(await service.exited, 0);
 }
 
 
@@ -148,7 +152,7 @@ test('the desktop retains user projects and assets after restart without enforci
 });
 
 test('numbered uploads keep the original and use different names for concurrent saves', { timeout: 40_000 }, async () => {
-  const profile = await mkdtemp(join(tmpdir(), 'gamesparker-numbered-files-'));
+  const profile = await mkdtemp(join(await realpath(tmpdir()), 'gamesparker-numbered-files-'));
   try {
     const body = new Uint8Array(await readFile(new URL('./fixtures/media/test-crystal.png', import.meta.url)));
     await withWorkspace(profile, async request => {
@@ -170,7 +174,7 @@ test('numbered uploads keep the original and use different names for concurrent 
       const original = await write('Crystal.png', '1');
       await writeFile(join(profile, 'crystal1.png'), 'not yet indexed');
       const folder = await request(prefix + '/folders', { method: 'POST', headers, body: JSON.stringify({ folder: 'crystal2.png' }) });
-      assert.equal(folder.status, 200);
+      assert.equal(folder.status, 200, await folder.text());
       const operation = randomUUID();
       const [first, second] = await Promise.all([write('crystal.png', 'numbered', operation), write('crystal.png', 'numbered')]);
       assert.deepEqual([first.filename, second.filename].sort(), ['crystal3.png', 'crystal4.png']);
