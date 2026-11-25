@@ -3,7 +3,7 @@ const { cp, mkdtemp, rm, writeFile } = require('node:fs/promises');
 const { createRequire } = require('node:module');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
-const { version } = require('./package.json');
+const { productName, version } = require('./package.json');
 const { accountSettings } = require('./account-settings.cjs');
 
 async function build() {
@@ -30,6 +30,7 @@ async function build() {
       extraResource.push(filename);
     }
     const outputs = await packager({ dir: __dirname, out: path.join(__dirname, 'dist', version), name: 'GameSparker',
+      win32metadata: { ProductName: productName, FileDescription: productName },
       platform: 'win32', arch: 'x64', icon: path.join(__dirname, 'gamesparker.ico'), extraResource,
       download: { checksums: require('electron/checksums.json') },
       asar: { unpackDir: 'node_modules/node-pty' }, overwrite: true, ignore: /^\/(?:dist|test|build\.cjs|installer\.cjs|sign-update\.cjs)(?:\/|$)/ });

@@ -423,6 +423,34 @@ export class CodexRuntime {
       let goal: CodexGoal | null | undefined;
       let goalSubmitted = false;
       const images = new Map<string | number, CodexImageItem>();
+      const publishedImages = new Map<string | number, Promise<void>>();
+      const selectedModel = model ?? opened.model ?? null;
+      const readTurnImage = async (item: CodexImageItem) => ({ bytes: await imageFromThread(item, threadId, rpc.environment),
+        providerRef: item.id ?? turnId, model: selectedModel ?? 'Codex Image' });
+      // A model can ask to read, save and stage its native images before turn/completed.
+      // Dynamic tool calls may arrive concurrently. Materialize each item only once.
+      const publishCompletedImages = async () => {
+        if (!options.publishImage || !this.config.codexImage) return;
+        let count = 0;
+        let failure: unknown;
+        for (const [key, item] of images) {
+          signal.throwIfAborted();
+          let pending = publishedImages.get(key);
+          if (!pending) {
+            pending = readTurnImage(item).then(options.publishImage);
+            publishedImages.set(key, pending);
+          }
+          try { await pending; count++; }
+          catch (cause) {
+            signal.throwIfAborted();
+            publishedImages.delete(key);
+            failure = cause;
+            sink.tool({ name: 'Codex Image', phase: 'finished', failed: true,
+              detail: cause instanceof AppError ? cause.message : '无法读取或保存这张候选图。' });
+          }
+        }
+        if (failure && !count) throw failure;
+      };
       let imageFailure = false, legacyStreamed = false;
       let separateAnswer = false;
       const answerText = (text: string) => {
@@ -620,6 +648,7 @@ export class CodexRuntime {
           measurements.beginTool(measurementId);
           sink.tool({ name: tool.name, phase: 'started' });
           try {
+            if (tool.name === 'list_generated_outputs') await publishCompletedImages();
             const result = await tool.execute(call.arguments);
             signal.throwIfAborted();
             const resultText = JSON.stringify(result.value) ?? '';
@@ -668,28 +697,10 @@ export class CodexRuntime {
         } finally { signal.removeEventListener('abort', stop); }
         if (imageFailure && !images.size) throw new AppError(502, 'Codex 图像生成未完成。');
         if (!lastTotals) measurements.endStep();
-        const selectedModel = model ?? opened.model ?? null;
         let image: CodexTurnImage | undefined;
         if (this.config.codexImage && images.size) {
-          const ordered = [...images.values()];
-          const outputs = options.publishImage ? ordered : ordered.slice(-1);
-          let published = 0;
-          let failure: unknown;
-          for (const item of outputs) {
-            signal.throwIfAborted();
-            try {
-              const result = { bytes: await imageFromThread(item, threadId, rpc.environment), providerRef: item.id ?? turnId,
-                model: selectedModel ?? 'Codex Image' };
-              if (options.publishImage) await options.publishImage(result);
-              else image = result;
-              published++;
-            } catch (error) {
-              signal.throwIfAborted();
-              failure = error;
-              sink.tool({ name: 'Codex Image', phase: 'finished', detail: error instanceof AppError ? error.message : '无法读取或保存这张候选图。' });
-            }
-          }
-          if (!published) throw failure;
+          if (options.publishImage) await publishCompletedImages();
+          else image = await readTurnImage([...images.values()].at(-1)!);
         }
         return { model: selectedModel, checkpoint: { threadId, turnId: lastTurn?.id || turnId || '' }, metrics: measurements.snapshot(context), image };
       } catch (error) {

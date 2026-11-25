@@ -50,6 +50,7 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
     createInterface({ input: process.stdin }).on('line', line => {
       const { id, method, params, result: decision } = JSON.parse(line);
       if (id === 'approve') { finish(decision.decision); return; }
+      if (id === 'read-images') { finish(decision.success ? '已读取本轮候选' : '读取失败'); return; }
       if (!id) return;
       let result = {};
       if (method === 'initialize') result = { userAgent: 'codex-cli/0.169.0 fixture' };
@@ -133,12 +134,15 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
           send({ method: 'item/completed', params: { threadId: 'fixture-thread', turnId: 'fixture-turn',
             item: { id: 'fixture-plan', type: 'plan', text: '## Verify references' } } });
         }
-        if (params.input[0].text === '生成三张候选图') {
+        if (params.input[0].text.startsWith('生成三张候选图')) {
           for (const index of [1, 2, 2, 3]) {
             send({ method: 'item/completed', params: { threadId: 'fixture-thread', turnId: 'fixture-turn', item: {
               id: 'image-' + index, type: 'imageGeneration', status: 'completed', result: Buffer.from('image ' + index).toString('base64'),
             } } });
           }
+          if (params.input[0].text.endsWith('并读回')) return send({ id: 'read-images', method: 'item/tool/call', params: {
+            threadId: 'fixture-thread', turnId: 'fixture-turn', callId: 'list-now', tool: 'gamesparker_list_generated_outputs', arguments: {},
+          } });
         }
         finish('远程 Codex 已回复。');
       }
@@ -325,6 +329,11 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
     .map(frame => frame.value as { providerRef: string; bytes: string });
   assert.deepEqual(images.map(image => image.providerRef), ['image-1', 'image-2', 'image-3']);
   assert.deepEqual(images.map(image => Buffer.from(image.bytes, 'base64').toString()), ['image 1', 'image 2', 'image 3']);
+  await ask('images-before-finish', 'turn', { ...multiImage, text: '生成三张候选图并读回', streamImages: true, tools: [{
+    name: 'list_generated_outputs', label: '查看会话生成结果', description: 'List outputs.', schema: { type: 'object', properties: {} },
+  }] });
+  assert.deepEqual(frames.filter(frame => frame.requestId === 'images-before-finish' && frame.call)
+    .map(frame => frame.call), ['image', 'image', 'image', 'tool']);
   const legacyImage = await ask<{ image: { providerRef: string } }>('codex-image-legacy', 'turn', multiImage);
   assert.equal(legacyImage.image.providerRef, 'image-3');
 

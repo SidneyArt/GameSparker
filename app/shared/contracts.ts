@@ -413,7 +413,7 @@ export interface CandidateFile extends Pick<Version, 'filename' | 'mime' | 'byte
   saved?: Reference;
 }
 
-export interface AgentLibrarySave { folder: string; error?: string }
+export interface AgentLibrarySave { folder: string; filename?: string; error?: string }
 
 export type AgentOutput = { id: string; librarySave?: AgentLibrarySave } & (
   { kind: 'image'; image: Candidate; generation: ImageGeneration }

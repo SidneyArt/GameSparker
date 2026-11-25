@@ -105,6 +105,8 @@ npm install --prefix "$HOME/.local/share/gamesparker/agent-clis" --save-exact \
 
 GameSparker Agent 通过 Pi SDK 保存和续接原生会话。Codex 直接连接模型执行主机上的 `codex app-server`，从该主机的运行账号获取模型列表，也可在「智能体供应商 → Codex」绑定账号。两种 Agent 接收当前消息引用的原图与批注快照，共用项目资源工具。Codex 对话中的生图和重绘可直接回传可预览和保存的 PNG 候选。
 
+生成前可以指定去向，例如「生成三个道具图标，作为新文件保存到 items」，也可以先预览，再在同一会话中指定「把第二张覆盖到 items/shield.png」。生成结果支持勾选多项并一次存入同一目录。要把部分改动纳入版本管理，可以直接指定文件，例如「暂存 items/shield.png，提交这一个文件，提交说明写‘更新盾牌图标’」。
+
 ### 语义搜索
 
 点击搜索框内的「AI 模式」开启语义搜索。用描述搜索图片、视频、音频、3D 模型和 Markdown，也可在搜索框粘贴、拖入或上传 PNG、JPEG、WebP 图片来查找相似图片和视频。首次搜索某一目录时会建立索引，结果会随进度出现。视频索引使用 FFmpeg 抽帧，3D 模型使用浏览器生成的多角度预览，音频内容由 CLAP 检索。

@@ -61,10 +61,11 @@ function registerNotifications({ window, fromWorkspace, userData, workspaceKey, 
     if (registered || process.platform !== 'win32' || !app.isPackaged) return;
     const programs = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs');
     await mkdir(programs, { recursive: true });
-    if (!shell.writeShortcutLink(path.join(programs, 'GameSparker.lnk'), {
-      target: process.execPath, cwd: path.dirname(process.execPath), description: 'GameSparker',
+    const name = app.getName();
+    if (!shell.writeShortcutLink(path.join(programs, name + '.lnk'), {
+      target: process.execPath, cwd: path.dirname(process.execPath), description: name,
       appUserModelId: 'com.gamesparker.desktop', toastActivatorClsid: app.toastActivatorCLSID,
-    })) throw new Error('无法向 Windows 注册 GameSparker 通知。');
+    })) throw new Error('无法向 Windows 注册 Game Sparker 通知。');
     registered = true;
   }
   handle('desktop:notification-permission', permission);

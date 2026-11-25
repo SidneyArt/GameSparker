@@ -398,6 +398,7 @@ export interface Upload {
   createOnly?: boolean;
   reuseExactPath?: boolean;
   preserveFormat?: boolean;
+  expectedPath?: string;
   base?: Reference;
   copyFrom?: Reference;
   note?: string;
@@ -533,6 +534,16 @@ export async function indexLocalWhiteboard(pool: pg.Pool, files: FileObjects, in
   });
 }
 
+export async function currentSavedPath(db: Executor, projectId: string, ref: Reference, digest: string, expectedPath?: string) {
+  const { rows: [row] } = await db.query<{ relative: string }>(`SELECT COALESCE(a.host_path,concat_ws('/',nullif(a.folder,''),v.filename)) AS relative
+    FROM assets a JOIN asset_versions v ON v.id=a.latest_id WHERE a.project_id=$1 AND a.id=$2 AND a.latest_id=$3
+    AND a.deleted_at IS NULL AND NOT a.host_missing AND v.sha256=$4`, [projectId, ref.assetId, ref.versionId, digest]);
+  if (!row || expectedPath !== undefined && row.relative !== expectedPath) {
+    throw new AppError(409, '之前保存的目标已有变化，请重新选择最新版。');
+  }
+  return row.relative;
+}
+
 async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload, object: FileObject) {
   const filename = input.filename.normalize('NFC').trim();
   if (!filename || filename.length > 230 || /[\\/\u0000-\u001f\u007f]/.test(filename) || ['.', '..'].includes(filename)) {
@@ -553,6 +564,11 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
       'SELECT actor,fingerprint,result FROM operations WHERE project_id=$1 AND id=$2', [input.projectId, input.operationId])).rows[0];
     if (replay) {
       if (replay.actor !== input.actor || replay.fingerprint !== fingerprint) throw new AppError(409, '操作编号已用于另一次提交。');
+      if (input.expectedPath !== undefined || input.writeDesktop) {
+        const relative = await currentSavedPath(db, input.projectId, replay.result, object.sha256, input.expectedPath);
+        if (location) await hostDirectoryOperation(location, 'verify', { relative, sha256: object.sha256 });
+        else if (input.writeDesktop) await input.writeDesktop(relative, object.sha256, object.sha256, input.bytes);
+      }
       return replay.result;
     }
     await checkQuota(db, input.projectId, object);
@@ -565,7 +581,7 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
     }
     const deduplicated = Boolean(ref);
     const requestedPath = [input.folder, filename].filter(Boolean).join('/');
-    if (!input.base && input.copyFrom && (await db.query(`
+    if (!input.base && (input.copyFrom || input.reuseExactPath) && (await db.query(`
       SELECT 1 FROM folders WHERE project_id=$1 AND lower(path)=lower($2)`, [input.projectId, requestedPath])).rowCount) {
       throw new AppError(409, '目标目录已有同名文件夹。');
     }
@@ -591,6 +607,9 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
           WHERE a.project_id=$1 AND a.id=$2 AND a.deleted_at IS NULL FOR UPDATE OF a`, [input.projectId, base.assetId])).rows[0];
         if (!current) throw new AppError(404, '找不到该素材。');
         if (base.versionId !== current.id) throw new AppError(409, '素材已有更新，请重新打开文件后再保存。');
+        if (input.expectedPath !== undefined && input.expectedPath !== current.relative) {
+          throw new AppError(409, '目标文件的位置已改变，请刷新后重试。');
+        }
         if (mediaKind(current.mime) !== mediaKind(object.mime)) throw new AppError(422, '更新文件必须与原素材类型一致。');
         if ((directoryFile || input.preserveFormat) && current.mime !== object.mime) {
           throw new AppError(422, '更新素材时必须保留原文件格式。');

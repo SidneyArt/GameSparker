@@ -7,7 +7,11 @@ import { Value } from 'typebox/value';
 import { z } from 'zod';
 import { requireProject } from './access.ts';
 import { attachmentExcerpt } from './agent-attachments.ts';
-import type { AgentStage } from './agent-stage.ts';
+import { changeAgentAsset } from './agent-library-operations.ts';
+import type { AgentRepositoryQuery } from './host-directory.ts';
+import type { LibraryEntryChange } from '../shared/contracts.ts';
+import type { AgentStage, ImageRequest } from './agent-stage.ts';
+import type { generatedAssets } from './agent-generated-assets.ts';
 import { AppError } from './config.ts';
 import { sha256, type FileObjects } from './files.ts';
 import { commentsFor, gallery, refreshHostCatalog, listTags, loadVersion, replaceTags, saveAsset, updateAsset, versionsFor, type Upload } from './library.ts';
@@ -54,13 +58,16 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
   signal: AbortSignal, canGenerate: boolean, versioned: boolean, readPreviousGame: (offset: number, outputId?: string) => Promise<unknown>, options: {
     browser?: { run(command: BrowserCommand): Promise<ToolResult>; game(outputId?: string): Promise<BrowserDocument> };
     gameSource?(): Reference | undefined;
+    manageAssets?: { runId: string; changeDesktop?(change: LibraryEntryChange): Promise<void> };
+    repository?(query: AgentRepositoryQuery, offset?: number): Promise<unknown>;
     blender?: {
       list?(input: Static<typeof blenderListSchema>): Promise<unknown>;
       build(input: BlenderToolInput, source?: { filename: string; data: string }): Promise<unknown>;
     };
     runId?: string;
     writeDesktop?: Upload['writeDesktop'];
-    scheduleLibrarySave?(outputId: string, folder: string, filename?: string): Promise<unknown>;
+    generated?: ReturnType<typeof generatedAssets>;
+    generateImage?(request: ImageRequest): Promise<unknown>;
   } = {}): Tool[] {
   const { browser, runId, writeDesktop } = options;
   function tool<T extends TSchema>(name: string, label: string, description: string, schema: T,
@@ -118,6 +125,10 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
   const size = Type.Integer({ minimum: 1, maximum: stage.byteLimit === undefined ? 2048 : 1024 });
   const padding = Type.Integer({ minimum: 0, maximum: 256 });
   const check = Type.Object({ width: size, height: size, requireTransparent: Type.Boolean(), padding: Type.Optional(padding) }, object);
+  const outputKey = Type.String({ pattern: '^(?:legacy:(?:image|game|model):)?[a-f0-9A-F]{8}(?:-[a-f0-9A-F]{4}){3}-[a-f0-9A-F]{12}$' });
+  const destination = Type.Object({ outputId: outputKey, folder: Type.String({ maxLength: 420 }),
+    filename: Type.Optional(Type.String({ minLength: 1, maxLength: 230 })),
+    base: Type.Optional(Type.Object({ assetId: id, versionId: id }, object)) }, object);
   const tools = [
     tool('create_html_game', '制作 HTML 游戏', 'Submit a complete playable single-file HTML game. Inline CSS and JavaScript. Use {{asset:VERSION_ID}} to embed project media. Submit each independent game with its own filename. The latest submission is used by browser_open_game.',
       Type.Object({ filename: Type.String({ minLength: 1, maxLength: 120 }), html: Type.String({ minLength: 1, maxLength: maxHtmlBytes }) }, object),
@@ -153,28 +164,60 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
         const result = await stage.writeResource(filename, bytes, outputId => `/api/projects/${projectId}/runs/${runId}/output-file${outputQuery(outputId)}`);
         return { value: { ...result.file, outputId: result.id } };
       }),
-    ...(options.scheduleLibrarySave ? [tool('save_output_to_library', '保存生成资源到资源库',
-      'Schedule a generated output for saving at the end of this turn. Use only when the user explicitly requests saving to the current project library. Use its outputId and a relative library folder, with an empty folder for the root. An optional filename must preserve the format. Pending saves are not confirmation that a file was written.',
-      Type.Object({ outputId: id, folder: Type.String({ maxLength: 420 }), filename: Type.Optional(Type.String({ minLength: 1, maxLength: 230 })) }, object),
-      async ({ outputId, folder, filename }) => ({ value: await options.scheduleLibrarySave!(outputId.toLowerCase(), folder, filename) }),
-    )] : []),
+    ...(options.generated ? [
+      tool('list_generated_outputs', '查看会话生成结果',
+        'List this conversation’s current and previous generated files, including unsaved previews. Optionally restrict to a runId. Use nextOffset for more results.',
+        Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0 })), runId: Type.Optional(id) }, object),
+        async ({ offset, runId }) => ({ value: await options.generated!.list(offset ?? 0, runId) })),
+      tool('read_generated_output', '读取生成结果',
+        'Inspect an exact generated output listed in this conversation. Returns a versionId for subsequent editing, generation or reads, and a visual preview or a text/binary excerpt. Continue with nextOffset.',
+        Type.Object({ outputId: outputKey, offset: Type.Optional(Type.Integer({ minimum: 0 })) }, object),
+        async ({ outputId, offset = 0 }) => {
+          const versionId = await options.generated!.pin(outputId.toLowerCase());
+          const ref = stage.lookup(versionId);
+          const part = await stage.readAttachmentText(versionId, offset) ?? await stage.readAttachmentChunk(versionId, offset);
+          return { value: { outputId, versionId, filename: ref.version.filename, mime: ref.version.mime, ...part },
+            image: offset ? undefined : await stage.previewImage(versionId) };
+        }),
+      tool('save_output_to_library', '保存生成资源到资源库',
+        'Write one generated result from this conversation immediately when requested. Use an empty folder for root. To update an existing asset, specify its exact path and latest base reference found with find_assets. A filename alone never overwrites.',
+        destination, async input => {
+          const value = await options.generated!.save(input);
+          return { value, action: value.saved ? { type: 'refreshAssets' } : undefined };
+        }),
+      tool('save_generated_outputs', '批量保存生成资源',
+        'Save the user-selected outputs now, with a separate destination and optional exact overwrite base for each. Check each result before reporting success or staging files.',
+        Type.Object({ files: Type.Array(destination, { minItems: 1, maxItems: 64 }) }, object), async ({ files }) => {
+          const results = [];
+          for (const input of files) {
+            signal.throwIfAborted();
+            try { results.push(await options.generated!.save(input)); }
+            catch (cause) {
+              signal.throwIfAborted();
+              if (!(cause instanceof AppError)) throw cause;
+              results.push({ outputId: input.outputId, error: cause.message });
+            }
+          }
+          return { value: { results }, action: results.some(item => 'saved' in item && item.saved) ? { type: 'refreshAssets' } : undefined };
+        }),
+    ] : []),
     tool('read_previous_game', '读取上次游戏', 'Read a playable HTML game in this conversation. Pass outputId to select an exact candidate, or omit it for the latest. Use nextOffset to continue.',
       Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0, maximum: maxHtmlBytes })), outputId: Type.Optional(id) }, object),
       async ({ offset = 0, outputId }) => ({ value: await readPreviousGame(offset, outputId) })),
-    tool('find_assets', '搜索项目资源', 'Search the current project by name, filename, path, description or tag. Returns the exact counts and up to 16 matching assets with IDs for reading or editing. An empty query matches all assets.',
-      Type.Object({ query: Type.String({ maxLength: 160 }) }, object), async ({ query }) => {
+    tool('find_assets', '搜索项目资源', 'Search the current project by name, filename, path, description or tag. An empty query matches all assets. Follow nextOffset to collect stable pages of file IDs and versions before modifying a batch.',
+      Type.Object({ query: Type.String({ maxLength: 160 }), offset: Type.Optional(Type.Integer({ minimum: 0 })) }, object), async ({ query, offset = 0 }) => {
         await refreshHostCatalog(pool, projectId);
         const data = await gallery(pool, projectId);
         const term = query.trim().toLocaleLowerCase();
         const matches = data.assets.filter(item => [item.name, item.folder, item.latest.filename, [item.folder, item.latest.filename].filter(Boolean).join('/'),
           item.description, ...item.tags.map(tag => tag.name)]
           .some(text => text.toLocaleLowerCase().includes(term)));
-        const assets = matches.slice(0, 16).map(item => ({
+        const assets = matches.slice(offset, offset + 32).map(item => ({
           assetId: item.id, versionId: item.latest.id, name: item.name, folder: item.folder, tags: item.tags.map(tag => tag.name),
           filename: item.latest.filename, mime: item.latest.mime, bytes: item.latest.bytes,
           ...(versioned ? { version: item.latest.ordinal, state: item.latest.state } : {}), width: item.latest.width, height: item.latest.height,
         }));
-        return { value: { projectTotal: data.assets.length, totalMatches: matches.length, assets } };
+        return { value: { projectTotal: data.assets.length, totalMatches: matches.length, assets, nextOffset: offset + 32 < matches.length ? offset + 32 : undefined } };
       }),
     tool('open_asset', '读取素材预览', 'Inspect a current-project asset privately. Returns metadata, comments, a text excerpt or an image preview where available. Leaves the user’s asset panel alone.',
       Type.Object({ assetId: id, versionId: id, tab: Type.Optional(versioned ? Type.Union([Type.Literal('info'), Type.Literal('comments'), Type.Literal('versions')])
@@ -253,6 +296,30 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
         return { value, terminate: value.matched };
       }),
   ];
+  const path = Type.String({ minLength: 1, maxLength: 420 });
+  const manage = options.manageAssets;
+  if (manage) {
+    const change = async (versionId: string, source: string, filename?: string) => ({
+      value: await changeAgentAsset(pool, projectId, login, manage.runId, versionId, source, filename, manage.changeDesktop),
+      action: { type: 'refreshAssets' as const },
+    });
+    tools.push(tool('rename_asset', '重命名素材', 'Rename an exact, current library file when the user asks. Use its latest versionId, existing project-relative path, and a new filename in the same folder with the same extension.',
+      Type.Object({ versionId: id, path, filename: Type.String({ minLength: 1, maxLength: 230 }) }, object),
+      input => change(input.versionId, input.path, input.filename)),
+    tool('delete_asset', '删除素材', 'Remove an exact, current library file when requested by the user. Requires the latest versionId and existing project-relative path. Directory projects move the file to project trash.',
+      Type.Object({ versionId: id, path }, object), input => change(input.versionId, input.path)));
+  }
+  const repository = options.repository;
+  if (repository) {
+    tools.push(tool('inspect_repository', '查看版本管理', 'Read the current project repository status, recent history, or a single file diff. stagedDiff is available for Git. Use nextOffset for more results. Git status includes index and workingTree columns.',
+      Type.Object({ operation: Type.Union([Type.Literal('status'), Type.Literal('diff'), Type.Literal('stagedDiff'), Type.Literal('history')]),
+        path: Type.Optional(path), offset: Type.Optional(Type.Integer({ minimum: 0 })) }, object),
+      async ({ operation, path, offset }) => ({ value: await repository({ operation, paths: path ? [path] : [] }, offset) })),
+    tool('update_repository', '修改版本管理', 'When the user requests a VCS action, inspect status and act on exact project-relative file paths. stage batches Git staging or SVN additions. unstage is Git-only. commit takes a message and paths; it commits precisely those working tree files and preserves unrelated Git staging. Stage new Git files first. commitStaged with a message and no paths commits the entire Git index only when explicitly requested. SVN commit publishes the selected changes to the connected repository.',
+      Type.Object({ operation: Type.Union([Type.Literal('stage'), Type.Literal('unstage'), Type.Literal('commit'), Type.Literal('commitStaged')]),
+        paths: Type.Optional(Type.Array(path, { minItems: 1, maxItems: 100 })), message: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })) }, object),
+      async input => ({ value: await repository(input), action: { type: 'refreshAssets' } })));
+  }
   const blender = options.blender;
   if (blender) {
     if (blender.list) tools.push(tool('list_model_files', '查看工程建模文件', 'List ordinary files and directories on the project host for Blender import, including unindexed inputs. Use offset for more entries.',
@@ -319,12 +386,16 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
     Type.Object({ assetId: id }, object), async ({ assetId }) => ({ value: (await versionsFor(pool, projectId, assetId)).slice(0, 24)
       .map(({ id, ordinal, state, width, height, sha256 }) => ({ versionId: id, ordinal, state, width, height, sha256 })) })));
   if (canGenerate) tools.push(tool('generate_image', '生成或重绘图片',
-    'Submit one image request per call, with a distinct .png filename for each requested result. Use versionId for a project or attached reference. Pass width, height and transparency separately. For a horizontal sprite strip set frames to its frame count. The workspace generates the candidates after this turn.',
+    'Generate one image per call, with a distinct .png filename for each requested result. Use versionId for a project file, inspected conversation output or attached reference. Pass width, height and transparency separately. For a horizontal sprite strip set frames to its frame count.',
     Type.Object({ brief: Type.String({ minLength: 1, maxLength: 4000 }), filename: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })), versionId: Type.Optional(id),
       width: Type.Optional(size), height: Type.Optional(size), transparent: Type.Optional(Type.Boolean()),
       frames: Type.Optional(Type.Integer({ minimum: 2, maximum: 16 })) }, object),
     async input => {
       if (input.versionId) await pinAsset(input.versionId);
+      if (options.generateImage) {
+        stage.validateImageRequest(input);
+        return { value: await options.generateImage(input) };
+      }
       await stage.requestImage(input);
       return { value: { status: 'queued', referenceVersion: input.versionId } };
     }));

@@ -1,8 +1,10 @@
+import { generatedAssets } from './agent-generated-assets.ts';
+import { conversationHistory, historyRuns, visibleHistoryRuns } from './agent-history.ts';
 import { blenderFileData, decodeBlenderResult, listBlenderInputs, probeBlender, runBlender } from './blender.ts';
 import { inspectMedia, modelSceneTerms } from './media.ts';
 import { validProjectNamePart } from '../shared/project-paths.ts';
 import type { BlenderFileFormat, BlenderModel, BlenderOverwriteTarget, BlenderSavedFiles, BuiltinPluginId, Project } from '../shared/contracts.ts';
-import { saveBlenderAssets, saveBlenderFiles } from './library.ts';
+import { currentSavedPath, saveBlenderAssets, saveBlenderFiles } from './library.ts';
 import { remoteImageService } from './host-model-runtime.ts';
 import { copyCandidateNotes, visualImage } from './visual-annotations.ts';
 import { readFile, rm, writeFile } from 'node:fs/promises';
@@ -22,6 +24,7 @@ import { AgentBrowsers } from './agent-browser.ts';
 import { DesktopAgents, desktopAgentUnavailable } from './desktop-agent.ts';
 import { projectExecutionPath, TurnApprovals } from './agent-permissions.ts';
 import { requireProject } from './access.ts';
+import { agentRepository } from './agent-library-operations.ts';
 import { AppError } from './config.ts';
 import type { Config, ModelConfig } from './config.ts';
 import type { Executor } from './database.ts';
@@ -42,7 +45,7 @@ import { decodeImageBytes } from './codex-image.ts';
 import type { SteerTurn } from './agent-tools.ts';
 import { recordConversationImage, recordImageOutput, runCodexChatImage, runImageTask, runLocalChatImage } from './image-task.ts';
 import { appendOutputs, findOutput, outputDirectory, outputFields, outputFor, readOutputFile, selectOutput, updateOutputField } from './agent-outputs.ts';
-import { outputFilename, publishLegacyImage, publishLibraryOutput, requestedLibrarySaves, resolveLibrarySave } from './agent-library-save.ts';
+import { allowsOutputWrite, maySaveAllOutputs, outputFilename, publishLegacyImage, publishLibraryOutput, requestedLibrarySaves, resolveLibrarySave } from './agent-library-save.ts';
 import type { LibraryPublishScope } from './agent-library-save.ts';
 import type { CandidateKind } from '../shared/visual-annotations.ts';
 import { chargeTrialModel, reserveTrialRun, reservedStageBytes, versionObjectBytes } from './trial-budget.ts';
@@ -70,22 +73,6 @@ function executionPermission(config: Config, login: string, runner: Runner, mode
   if (!enabled && mode !== 'default') throw new AppError(409, '当前执行主机或账户无法应用所选权限。');
   return enabled ? mode : undefined;
 }
-
-// Each fork pins an existing turn. A branch of a branch follows the same cutoffs
-// without copying files, run records, or messages that came after the selected turn.
-const conversationHistory = `WITH RECURSIVE history(conversation_id, cutoff_at, cutoff_id) AS (
-  SELECT id, NULL::timestamptz, NULL::uuid FROM conversations WHERE project_id=$1 AND login=$2 AND id=$3
-  UNION ALL
-  SELECT parent.id, anchor.created_at, anchor.id FROM history h
-  JOIN conversations child ON child.id=h.conversation_id
-  JOIN agent_runs anchor ON anchor.id=child.fork_run_id
-  JOIN conversations parent ON parent.id=anchor.conversation_id AND parent.project_id=$1 AND parent.login=$2
-)`;
-const historyRuns = `FROM history h JOIN agent_runs r ON r.conversation_id=h.conversation_id
-  AND (h.cutoff_id IS NULL OR (r.created_at,r.id)<=(h.cutoff_at,h.cutoff_id))`;
-const visibleHistoryRuns = `${historyRuns} AND NOT EXISTS (
-  SELECT 1 FROM agent_runs edit WHERE edit.supersedes_run_id=r.id
-    AND (h.cutoff_id IS NULL OR (edit.created_at,edit.id)<=(h.cutoff_at,h.cutoff_id)))`;
 
 type RunCheckpoint = (CodexCheckpoint & { runtime: 'codex'; host?: string; toolsRevision?: string }) | { runtime: 'pi'; leaf: string }
   | { runtime: 'acp'; runner: AcpRunner; sessionId: string; host?: string; permissionMode?: AgentPermissionMode; projectDirectory?: string };
@@ -264,7 +251,7 @@ function validateRunSkill(config: Config, login: string, runner: Runner, imageTa
 }
 
 const planTools = new Set(['find_assets', 'open_asset', 'get_asset_version', 'read_attachment', 'read_previous_game',
-  'list_project_tags', 'list_asset_versions', 'list_model_files', 'browser_snapshot', 'browser_screenshot', 'browser_list_devices']);
+  'list_generated_outputs', 'read_generated_output', 'list_project_tags', 'list_asset_versions', 'list_model_files', 'inspect_repository', 'browser_snapshot', 'browser_screenshot', 'browser_list_devices']);
 const planInstructions = '你在 GameSparker 的计划模式。先检查已有资料与相关文件，再用 Markdown 给出实施步骤和验证方式。'
   + '工具仅用于读取。不要编辑文件、生成资源、启动工作流或改变外部状态。缺少关键信息时在回复中直接提问，等用户继续。';
 
@@ -784,11 +771,12 @@ export class AgentWorker {
     return readOutputFile(this.candidateDirectory(run.id, output?.id), 'game.html', game.sha256);
   }
 
-  async saveGame(run: AgentRun, projectId: string, actor: string, folder: string, base?: Reference, outputId?: string, name?: string) {
+  async saveGame(run: AgentRun, projectId: string, actor: string, folder: string, base?: Reference, outputId?: string, name?: string,
+    writeDesktop?: LibraryPublishScope['writeDesktop']) {
     const output = selectOutput(run, 'game', outputId);
     const game = (output?.game ?? run.htmlGame)!;
     const bytes = await this.readGame(run, undefined, output?.id);
-    if (game.saved) return game.saved;
+    if (game.saved) return this.confirmSavedOutput(projectId, game.saved, bytes, writeDesktop);
     const previous = game.basedOn;
     if (base && !(previous?.assetId === base.assetId && previous.versionId === base.versionId)
       && !run.references.some(ref => !ref.external && ref.version.mime === 'text/html'
@@ -797,7 +785,8 @@ export class AgentWorker {
     if (!validProjectNamePart(filename) || !/\.html?$/i.test(filename)) throw new AppError(400, '请使用有效的 HTML 文件名。');
     const result = await saveAsset(this.db, this.files, { projectId, actor, folder, bytes, base,
       operationId: output?.id ?? sha256(Buffer.from('html-game:' + run.id)).slice(0, 32), filename,
-      provenance: { runId: run.id, ...(output && { outputId: output.id }) }, preservePath: true, preserveFormat: true });
+      provenance: { runId: run.id, ...(output && { outputId: output.id }) }, preservePath: true, preserveFormat: true,
+      writeDesktop, reuseExactPath: Boolean(writeDesktop) });
     return this.finishCandidateSave(run.id, 'game', result, output?.id);
   }
 
@@ -812,9 +801,12 @@ export class AgentWorker {
     return { bytes, mime: image.mime };
   }
 
-  async saveCandidate(run: AgentRun, projectId: string, login: string, folder: string, filename: string, base?: Reference, outputId?: string) {
+  async saveCandidate(run: AgentRun, projectId: string, login: string, folder: string, filename: string, base?: Reference, outputId?: string,
+    writeDesktop?: LibraryPublishScope['writeDesktop']) {
     const output = selectOutput(run, 'image', outputId);
     const bytes = await this.readCandidate(run, output?.id);
+    const saved = (output?.image ?? run.candidate)?.saved;
+    if (saved && writeDesktop) return this.confirmSavedOutput(projectId, saved, bytes, writeDesktop);
     const image = output?.generation ?? run.imageGeneration;
     const referenceVersion = image?.referenceVersionId ?? (run.imageTask ? run.references[0]?.versionId : undefined);
     const source = (output?.image ?? run.candidate)?.source;
@@ -833,7 +825,8 @@ export class AgentWorker {
     };
     const host = remoteAgentDestination(this.config, (await requireProject(this.db, projectId, login, 'owner')).location);
     const result = await saveImage(this.db, this.files, { projectId, actor: login, operationId: output?.id ?? run.id, filename, folder, bytes, base,
-      note: 'Agent 检查通过的候选', provenance, autoTag: Boolean(host || this.config.vision), preservePath: Boolean(output) });
+      note: 'Agent 检查通过的候选', provenance, autoTag: Boolean(host || this.config.vision), preservePath: Boolean(output),
+      writeDesktop, reuseExactPath: Boolean(writeDesktop) });
     return this.finishCandidateSave(run.id, 'image', result, output?.id);
   }
 
@@ -843,15 +836,16 @@ export class AgentWorker {
     return { file, bytes };
   }
 
-  async saveResource(run: AgentRun, projectId: string, actor: string, folder: string, outputId: string, name?: string) {
+  async saveResource(run: AgentRun, projectId: string, actor: string, folder: string, outputId: string, name?: string,
+    writeDesktop?: LibraryPublishScope['writeDesktop']) {
     const { file, bytes } = await this.readResource(run, outputId);
-    if (file.saved) return file.saved;
+    if (file.saved) return this.confirmSavedOutput(projectId, file.saved, bytes, writeDesktop);
     const filename = name ?? file.filename;
     if (!validProjectNamePart(filename) || formatForFilename(filename)?.[1] !== file.mime) {
       throw new AppError(400, '请保留候选的文件格式。');
     }
     const result = await saveAsset(this.db, this.files, { projectId, actor, folder, bytes, filename, operationId: outputId,
-      preservePath: true, provenance: { runId: run.id, outputId } });
+      preservePath: true, provenance: { runId: run.id, outputId }, writeDesktop, reuseExactPath: Boolean(writeDesktop) });
     return this.finishCandidateSave(run.id, 'file', result, outputId);
   }
 
@@ -863,6 +857,15 @@ export class AgentWorker {
       else await db.query("UPDATE agent_runs SET html_game=jsonb_set(html_game,'{saved}',$2::jsonb) WHERE id=$1", [runId, JSON.stringify(result)]);
     });
     return result;
+  }
+
+  private async confirmSavedOutput(projectId: string, ref: Reference, bytes: Buffer, writeDesktop?: LibraryPublishScope['writeDesktop']) {
+    if (writeDesktop) {
+      const digest = sha256(bytes);
+      const relative = await currentSavedPath(this.db, projectId, ref, digest);
+      await writeDesktop(relative, digest, digest, bytes);
+    }
+    return ref;
   }
 
   private async admitNext() {
@@ -950,11 +953,11 @@ export class AgentWorker {
       running.stage = stage;
       const publishScope: LibraryPublishScope = { projectId: item.projectId, actor: item.login, runId: item.id,
         writeDesktop: desktop ? (relative, digest, previous, bytes) => desktop.writeAsset(relative, digest, previous, bytes, signal) : undefined };
-      const scheduledSaves = new Map<string, { folder: string; filename?: string }>();
-      const libraryRequests = async () => {
+      const userInstructions = async () => {
         const { rows: [current] } = await this.db.query<Pick<AgentRun, 'steering'>>('SELECT steering FROM agent_runs WHERE id=$1', [item.id]);
-        return requestedLibrarySaves([item.prompt, ...(current?.steering ?? []).map(message => message.text)].join('\n'));
+        return [item.prompt, ...(current?.steering ?? []).map(message => message.text)].join('\n');
       };
+      const generated = generatedAssets(this.db, this.files, publishScope, item.conversationId, stage, id => this.directory(id), userInstructions, signal);
       const sink = {
         activity,
         text(delta: string) {
@@ -1050,6 +1053,15 @@ export class AgentWorker {
         }, {
           runId: item.id,
           gameSource: () => gameSource,
+          manageAssets: !desktop || desktop.canManageLibrary ? { runId: item.id, changeDesktop: desktop
+            ? change => desktop.request<void>(desktop.destination, 'changeAsset', change, { signal }) : undefined } : undefined,
+          repository: !this.config.trial && (desktop ? desktop.canManageLibrary : project.location?.host.kind === 'ssh')
+            ? async (query, offset) => {
+              const current = await requireProject(this.db, item.projectId, item.login, 'owner');
+              if (!isDeepStrictEqual(current.location, project.location)) throw new AppError(409, '工程目录或版本管理设置已变化，请重新发送。');
+              return agentRepository(current.location, query, desktop
+                ? (provider, operation) => desktop.request(desktop.destination, 'repository', { provider, query: operation }, { signal }) : undefined, offset);
+            } : undefined,
           blender: blenderEnabled ? {
             list: project.location ? async input => {
               const params = { ...input, projectDirectory: projectExecutionPath(project.location, this.config.localMode) };
@@ -1080,14 +1092,22 @@ export class AgentWorker {
             },
           } : undefined,
           writeDesktop: publishScope.writeDesktop,
-          scheduleLibrarySave: async (outputId, folder, filename) => {
-            const result = stage.outputs.find(output => output.id === outputId);
-            if (!result) throw new AppError(404, '请先提交本轮的候选资源。');
-            const chosen = { folder, filename };
-            const destination = resolveLibrarySave(await libraryRequests(), outputFilename(result), result.kind === 'model', chosen);
-            if (!destination) throw new AppError(400, '本轮未明确授权保存到该资源库路径，请保留候选供用户预览。');
-            scheduledSaves.set(outputId, chosen);
-            return { queued: true, outputId, ...destination };
+          generated,
+          generateImage: async request => {
+            signal.throwIfAborted();
+            const source = request.versionId ? stage.lookup(request.versionId) : undefined;
+            const candidateSource = source && !source.external && !source.candidateRunId
+              ? { assetId: source.assetId, versionId: source.versionId, filename: source.version.filename, mime: source.version.mime } : undefined;
+            const codexImage = remote ? remote.description.codexImage && remote.description.codex.available : this.config.codexImage;
+            const localImage = remote ? remote.description.localImage?.available : this.config.imageLocalUrl;
+            const result = await recordImageOutput(stage, runUrl, request.filename ?? imageName(), async (output, url) => {
+              if (codexImage && (!model || !localImage)) return runCodexChatImage(this.config, output, request, url, signal, sink, imageHost);
+              let generation: ImageGeneration | undefined;
+              await runLocalChatImage(this.config, output, request, url, signal, sink, async image => { generation = image; }, charge, imageHost);
+              if (!generation) throw new AppError(422, '没有可用的生成图像。');
+              return generation;
+            }, candidateSource);
+            return { outputId: result.id, filename: result.image.filename, sha256: result.image.sha256 };
           },
           browser: browser && {
             run: command => browser.execute(command, signal),
@@ -1271,29 +1291,6 @@ export class AgentWorker {
           metrics = result.metrics;
           await this.db.query("UPDATE agent_runs SET model=$2 WHERE id=$1 AND state='running'", [item.id, result.model]);
         } else throw new AppError(503, '内置模型配置不可用。');
-        let generationFailure: unknown;
-        for (const request of await stage.imageRequests()) {
-          signal.throwIfAborted();
-          const source = request.versionId ? stage.lookup(request.versionId) : undefined;
-          const candidateSource = source && !source.external && !source.candidateRunId
-            ? { assetId: source.assetId, versionId: source.versionId, filename: source.version.filename, mime: source.version.mime } : undefined;
-          const codexImage = remote ? remote.description.codexImage && remote.description.codex.available : this.config.codexImage;
-          const localImage = remote ? remote.description.localImage?.available : this.config.imageLocalUrl;
-          try {
-            await recordImageOutput(stage, runUrl, request.filename ?? imageName(), async (output, url) => {
-              if (codexImage && (!model || !localImage)) return runCodexChatImage(this.config, output, request, url, signal, sink, imageHost);
-              let generation: ImageGeneration | undefined;
-              await runLocalChatImage(this.config, output, request, url, signal, sink, async image => { generation = image; }, charge, imageHost);
-              if (!generation) throw new AppError(422, '没有可用的生成图像。');
-              return generation;
-            }, candidateSource);
-          } catch (error) {
-            signal.throwIfAborted();
-            generationFailure = error;
-            sink.tool({ name: 'run_image_task', phase: 'finished', detail: error instanceof AppError ? error.message : '无法生成这张候选图。' });
-          }
-        }
-        if (generationFailure && !stage.outputs.length) throw generationFailure;
       }
       signal.throwIfAborted();
       const report = await stage.candidate();
@@ -1302,15 +1299,17 @@ export class AgentWorker {
       }
       if (!report && await stage.hasOutput()) throw new AppError(422, '候选未通过本轮规格检查。请查看工具记录后重试。');
       if (!item.planMode && (stage.outputs.length || candidate)) {
-        const requests = await libraryRequests();
-        if (requests.length) {
+        const prompt = await userInstructions();
+        const requests = requestedLibrarySaves(prompt);
+        if (requests.length && !generated.explicitlyHandled.size && allowsOutputWrite(prompt, false)) {
           const latest = new Map(stage.outputs.map(value => [outputFilename(value).toLocaleLowerCase(), value.id]));
+          const single = latest.size + Number(Boolean(candidate)) === 1;
+          const destinations = single || maySaveAllOutputs(prompt) ? requests : requests.filter(request => request.filename);
           let changed = false;
           for (const [index, value] of stage.outputs.entries()) {
             const name = outputFilename(value);
-            const chosen = scheduledSaves.get(value.id);
-            if (!chosen && latest.get(name.toLocaleLowerCase()) !== value.id) continue;
-            const target = resolveLibrarySave(requests, name, value.kind === 'model', chosen, latest.size === 1 && !candidate);
+            if (latest.get(name.toLocaleLowerCase()) !== value.id) continue;
+            const target = resolveLibrarySave(destinations, name, value.kind === 'model', undefined, single);
             if (!target) continue;
             const saved = await publishLibraryOutput(this.db, this.files, publishScope, stage.directory, value, target, signal,
               requests.some(request => request.filename === target.filename));
@@ -1320,7 +1319,7 @@ export class AgentWorker {
           }
           if (candidate) {
             const filename = candidate.filename ?? `candidate_${item.id.slice(0, 8)}.png`;
-            const target = resolveLibrarySave(requests, filename, false, undefined, latest.size === 0);
+            const target = resolveLibrarySave(destinations, filename, false, undefined, single);
             if (target) {
               signal.throwIfAborted();
               const saved = await publishLegacyImage(this.db, this.files, publishScope, stage.directory, candidate.sha256, target);
