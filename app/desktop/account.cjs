@@ -118,12 +118,12 @@ function createAccount({ settings, storage, openExternal, publish, fetch, timeou
       await ready;
       if (flow !== current) return;
       current.callback = await openCallback(async code => {
-        if (flow !== current) return false;
+        if (flow !== current || !current.flowId) return false;
         clearTimeout(current.timer);
         if (!code) { finish(current, '已取消授权。'); return false; }
         update({ exchanging: true });
         try {
-          const { data, error } = await auth.exchangeCodeForSession(code);
+          const { data, error } = await auth.exchangeCodeForSession(code, { flowId: current.flowId });
           if (error || !data.session?.user) throw new Error('登录失败。');
           finish(current);
           return true;
@@ -146,9 +146,10 @@ function createAccount({ settings, storage, openExternal, publish, fetch, timeou
       });
       if (flow !== current) return;
       const url = !error && data?.url && URL.parse(data.url);
-      if (!url || url.origin !== settings.url || url.pathname !== '/auth/v1/authorize' || url.username || url.password) {
+      if (!url || !data.flowId || url.origin !== settings.url || url.pathname !== '/auth/v1/authorize' || url.username || url.password) {
         throw new Error('登录服务返回了无效的授权地址。');
       }
+      current.flowId = data.flowId;
       await openExternal(url.href);
     } catch {
       current.callback?.close();

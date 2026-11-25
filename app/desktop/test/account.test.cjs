@@ -9,14 +9,18 @@ const settings = { url: 'https://gs-test.supabase.co', key: 'sb_publishable_test
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 const token = encode({ alg: 'HS256', typ: 'JWT' }) + '.' + encode({ sub: '123', exp: 2_000_000_000 }) + '.mock';
 
-function fixture(t, provider, timeout) {
+function fixture(t, provider, timeout, beforeStore) {
   const values = new Map();
   let link;
   const exchanges = [];
   const stateUpdates = [];
   const account = createAccount({
     settings, timeout,
-    storage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) },
+    storage: {
+      getItem: key => values.get(key) ?? null,
+      async setItem(key, value) { await beforeStore?.(key); values.set(key, value); },
+      removeItem: key => values.delete(key),
+    },
     publish: state => stateUpdates.push(state),
     openExternal: async url => { link = new URL(url); },
     fetch: async (target, init) => {
@@ -95,4 +99,29 @@ test('cancellation and expiry release the loopback and allow a new attempt', asy
   assert.equal(state.provider, undefined);
   assert.match(state.error, /超时/);
   assert.equal(exchanges.length, 0);
+});
+
+test('a cancelled sign-in cannot replace the next attempt’s PKCE verifier', { timeout: 5000 }, async t => {
+  const firstSaving = Promise.withResolvers();
+  const finishFirstSave = Promise.withResolvers();
+  let verifierWrites = 0;
+  const { account, link } = fixture(t, 'github', undefined, async key => {
+    if (!key.endsWith('-auth-token-code-verifier') || ++verifierWrites !== 1) return;
+    firstSaving.resolve();
+    await finishFirstSave.promise;
+  });
+  const first = account.start('google');
+  try {
+    await firstSaving.promise;
+    account.cancel();
+    await account.start('github');
+    assert.equal(link().searchParams.get('provider'), 'github');
+  } finally {
+    finishFirstSave.resolve();
+    await first;
+  }
+  const callback = new URL(link().searchParams.get('redirect_to'));
+  callback.searchParams.set('code', 'github-verified-code');
+  assert.equal((await fetch(callback)).status, 200);
+  assert.equal((await account.state()).profile.name, 'QA github');
 });
