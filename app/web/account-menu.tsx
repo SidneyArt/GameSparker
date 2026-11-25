@@ -12,6 +12,15 @@ const providers = {
   github: { name: 'GitHub', mark: githubMark },
 } as const;
 
+function ProfileAvatar({ profile }: { profile: NonNullable<AccountState['profile']> }) {
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const { avatarUrl, name } = profile;
+  return avatarUrl && avatarUrl !== failedUrl
+    ? <img className="account-profile-image" src={avatarUrl} alt="" referrerPolicy="no-referrer"
+      onError={() => setFailedUrl(avatarUrl)} />
+    : Array.from(name)[0]?.toUpperCase();
+}
+
 export function AccountMenu({ bridge }: { bridge: DesktopAccount }) {
   const [state, setState] = useState<AccountState>();
   const [open, setOpen] = useState(false);
@@ -48,7 +57,7 @@ export function AccountMenu({ bridge }: { bridge: DesktopAccount }) {
     <button className="account-avatar" type="button" aria-label={uiText('GameSparker 账号')}
       title={profile?.name || uiText('GameSparker 账号')} aria-haspopup="dialog" data-signed-in={!!profile}
       onClick={() => { setError(''); setOpen(true); }}>
-      {profile ? Array.from(profile.name)[0]?.toUpperCase() : <Icon name="user" />}
+      {profile ? <ProfileAvatar profile={profile} /> : <Icon name="user" />}
     </button>
     {open && <dialog className="agent-settings-dialog account-dialog" ref={dialog} aria-labelledby={id} onClose={() => setOpen(false)}>
       <header className="agent-settings-title">
@@ -60,7 +69,12 @@ export function AccountMenu({ bridge }: { bridge: DesktopAccount }) {
           <p role="status">{uiText(state.exchanging ? '正在验证登录…' : '请在系统浏览器完成 {0} 登录。', providers[state.provider].name)}</p>
           <button type="button" disabled={state.exchanging} onClick={() => void perform(bridge.cancel)}>{uiText('取消登录')}</button>
         </> : profile ? <>
-          <div className="account-profile"><strong>{profile.name}</strong>{profile.email && profile.email !== profile.name && <span>{profile.email}</span>}</div>
+          <div className="account-profile">
+            <div className="account-profile-avatar" aria-hidden="true"><ProfileAvatar profile={profile} /></div>
+            <div className="account-profile-details"><strong>{profile.name}</strong>
+              {profile.email && profile.email !== profile.name && <span>{profile.email}</span>}
+            </div>
+          </div>
           <button type="button" disabled={signingOut} onClick={() => void perform(bridge.signOut, true)}>
             {uiText(signingOut ? '正在退出…' : '退出登录')}
           </button>
