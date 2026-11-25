@@ -100,7 +100,7 @@ export function trialRoutes(app: FastifyInstance, pool: pg.Pool, files: FileObje
       const count = (await db.query<{ count: number }>("SELECT count(*)::integer AS count FROM trial_workspaces WHERE status<>'reclaimed'")).rows[0].count;
       if (count >= settings.maxProjects) throw new AppError(429, '试用名额已满，请稍后再试。');
       const id = randomUUID();
-      const project = await createProjectRecord(db, files, ownerLogin(id), '林地营地 · 试用工程', config.quota, true);
+      const project = await createProjectRecord(db, ownerLogin(id), '试用工程');
       return (await db.query<TrialSession>(`INSERT INTO trial_workspaces(id,project_id,owner_key,expires_at,export_until,version_limit,model_limit)
         VALUES ($1,$2,$3,clock_timestamp()+make_interval(mins=>$4),clock_timestamp()+make_interval(mins=>$4+$5),$6,$7)
         RETURNING id,project_id AS "projectId",'owner' AS role,status AS state,expires_at AS "expiresAt",export_until AS "exportUntil"`,

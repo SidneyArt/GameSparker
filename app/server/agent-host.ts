@@ -110,6 +110,5 @@ export function remoteAgentCapabilities(description?: RemoteAgentDescription, fa
       detail: description?.localImage?.available ? '主机图像模型可用' : '主机图像模型未就绪' },
     vision: { available: Boolean(description?.vision?.available), model: description?.vision?.model,
       detail: description?.vision?.available ? '主机图像标签模型可用' : '主机图像标签模型未就绪' },
-    godot: { available: false, detail: '此连接未提供 Godot 检测。' },
   };
 }

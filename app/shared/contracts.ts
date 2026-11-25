@@ -72,8 +72,6 @@ export interface CodexBinding {
   error?: string;
 }
 export interface CodexWeeklyQuota { usedPercent: number; resetsAt: string | null }
-export const exampleProjectName = '林地营地 · 入门工程';
-export const exampleAssetFilename = 'waystone.png';
 export type Role = 'owner' | 'reviewer';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type TagStatus = 'queued' | 'running' | 'matched' | 'empty' | 'failed' | 'superseded';
@@ -84,7 +82,6 @@ export interface TrialStatus {
   exportMinutes: number;
   expiresAt?: string;
   exportUntil?: string;
-  bytes: { used: number; limit: number };
   versions: { used: number; limit: number };
   modelCalls: { used: number; reserved: number; limit: number };
 }
@@ -133,7 +130,6 @@ export interface Capabilities {
   codexImage: Capability;
   localImage: Capability;
   vision: Capability;
-  godot: Capability;
 }
 
 export const iconTemplate = { id: 'item-icon-v1', name: '像素道具图标', size: 256, padding: 12 } as const;
@@ -246,7 +242,6 @@ export interface Gallery {
   assets: Asset[];
   tags: Tag[];
   folders: string[];
-  quota: { used: number; limit: number };
   trial?: TrialStatus;
 }
 

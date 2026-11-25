@@ -15,6 +15,11 @@ const testConfig = { DATABASE_URL: 'postgresql://localhost/test' };
 
 test('model connections are unconfigured by default and local-only mode keeps its loopback restriction', () => {
   const defaults = new AgentSettings(readConfig(testConfig));
+  assert.deepEqual(defaults.image(), { url: '', codex: false });
+  assert.equal(defaults.vision(), null);
+  assert.equal(defaults.semantic(), null);
+  assert.equal(readConfig({ ...testConfig, GAMESPARKER_EMBEDDING_URL: 'http://127.0.0.1:8782/v1' }).semantic, null);
+  assert.equal(readConfig({ ...testConfig, GAMESPARKER_EMBEDDING_URL: 'http://127.0.0.1:8782/v1', GAMESPARKER_EMBEDDING_MODEL: 'my-model' }).semantic?.model, 'my-model');
   for (const connection of Object.values(defaults.publicSettings())) {
     assert.equal(connection.url, '');
     assert.equal(connection.model, '');

@@ -267,7 +267,7 @@ function MediaConnection({ endpoint, kind, onChanged }: { endpoint: string; kind
 
 function SemanticConnection({ endpoint, onChanged }: { endpoint: string; onChanged(): void }) {
   const path = endpoint + '/semantic';
-  const empty = { url: '', model: 'gamesparker-qwen3-vl-embedding', audioUrl: '' };
+  const empty = { url: '', model: '', audioUrl: '' };
   type Connection = Omit<typeof empty, 'audioUrl'> & { audioUrl?: string };
   const [values, setValues] = useState(empty);
   const [notice, setNotice] = useState('');
@@ -288,8 +288,8 @@ function SemanticConnection({ endpoint, onChanged }: { endpoint: string; onChang
     try {
       if (kind === 'test') {
         const result = await api<{ dimensions: number; model: string; audioDimensions: number }>(path + '/test', json('POST', {}));
-        setNotice(result.audioDimensions ? uiText('连接成功，Qwen {0} 维，CLAP {1} 维。', result.dimensions, result.audioDimensions)
-          : uiText('连接成功，Qwen {0} 维。', result.dimensions));
+        setNotice(result.audioDimensions ? uiText('连接成功，文字和图像向量 {0} 维，音频向量 {1} 维。', result.dimensions, result.audioDimensions)
+          : uiText('连接成功，向量 {0} 维。', result.dimensions));
       } else {
         const connection = await api<Connection | null>(path, kind === 'reset' ? { method: 'DELETE' }
           : json('PUT', { ...values, audioUrl: values.audioUrl.trim() || undefined }));
@@ -305,7 +305,7 @@ function SemanticConnection({ endpoint, onChanged }: { endpoint: string; onChang
     <label className="field">{uiText("主机 API 地址")}<input type="url" required placeholder="http://127.0.0.1:8782/v1" value={values.url}
       disabled={busy} onChange={event => setValues({ ...values, url: event.target.value })} /></label>
     <label className="field">{uiText("模型 ID")}<input required value={values.model} disabled={busy} onChange={event => setValues({ ...values, model: event.target.value })} /></label>
-    <label className="field">{uiText("CLAP 音频服务")}<input type="url" placeholder="http://127.0.0.1:8783" value={values.audioUrl}
+    <label className="field">{uiText("音频向量服务")}<input type="url" placeholder="http://127.0.0.1:8783" value={values.audioUrl}
       disabled={busy} onChange={event => setValues({ ...values, audioUrl: event.target.value })} /></label>
     <div className="row">
       <button className="primary" disabled={busy}>{uiText("保存")}</button>
