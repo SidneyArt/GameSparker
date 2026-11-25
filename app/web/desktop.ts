@@ -141,6 +141,8 @@ export interface ProjectDirectoryBridge {
   locateFile?(id:string,path:string):Promise<void>;
   localCatalog?(projectId: string): Promise<{ files: { relative: string; sha256: string }[]; folders: string[] }>;
   readLocal?(projectId: string, relative: string, digest: string): Promise<Uint8Array<ArrayBuffer>>;
+  saveAgentOutput?(projectId: string, runId: string, kind: 'file' | 'image' | 'game', outputId: string | undefined,
+    body: { folder: string; filename: string; base?: Reference }): Promise<Reference>;
   saveLocalModel?(projectId: string, intent: import('../shared/contracts.ts').BlenderSaveIntent, recover: boolean):
     Promise<{ saved: NonNullable<import('../shared/contracts.ts').BlenderModel['saved']> } | { rejected: string }>;
   saveLocalModelFile?: NonNullable<ProjectDirectoryBridge['saveLocalModel']>;

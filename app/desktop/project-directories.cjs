@@ -387,11 +387,14 @@ class ProjectDirectories {
     });
   }
 
-  vcs(projectId, provider, action, value) {
+  vcs(projectId, provider, action, value, expectedLocalDirectory) {
     checkProjectId(projectId);
     const args = versionCommand(provider, action, value);
     return this.folders.withManagedLink(projectId, async link => {
       if (!sameLocation(link, await this.loadLocation(projectId)) || Boolean(link.svnUrl) !== (provider === 'svn')) throw Error('工程版本管理设置不匹配。');
+      if (expectedLocalDirectory && (link.host.kind !== 'local' || path.relative(expectedLocalDirectory, await localDirectory(link.directory, [])))) {
+        throw Error('本机工程目录已变更，请重新发送。');
+      }
       if (link.host.kind === 'ssh') return this.ssh(link.host.destination, 'vcs', { directory: link.directory, provider, args, svnUrl: link.svnUrl });
       const cwd = await localDirectory(link.directory, []);
       if (action === 'previewFile') {
@@ -410,7 +413,17 @@ class ProjectDirectories {
       }
       if (provider === 'svn') {
         await workingCopy(cwd, link.svnUrl, this.localSvn);
+        if (action === 'agentStatus') {
+          const status = await this.localSvn(['status', '--xml', '--ignore-externals', '--', '.'], cwd);
+          return { output: JSON.stringify(Array.from(readSvnStatus(status).changes, ([file, entry]) => ({
+            path: file, workingCopy: entry.item, properties: entry.props, treeConflict: entry['tree-conflicted'] === 'true',
+          }))) };
+        }
         if (args[0] === 'commitSelected') return commitLocalSvnSelection(cwd, args[1], args.slice(2), this.localSvn);
+        if (action === 'addFiles') {
+          const parents = new Set();
+          for (const file of value.split('\n')) await checkedLocalSvnPath(cwd, file, parents);
+        }
         return { output: await this.localSvn(args, cwd) };
       }
       const marker = await lstat(path.join(cwd,'.git')).catch(e => { if (e.code !== 'ENOENT') throw e; });
@@ -422,6 +435,13 @@ class ProjectDirectories {
       const git = await localGit(cwd);
       if (!marker || await realpath((await git(['rev-parse','--show-toplevel'])).trim()) !== cwd) throw Error('请选择匹配的工程仓库根目录。');
       if (action === 'fileStatus') return { output: JSON.stringify(await gitFileStatus(git, args[1])) };
+      if (expectedLocalDirectory && ['stage', 'unstage', 'commitSelected'].includes(action)) {
+        const files = action === 'commitSelected' ? JSON.parse(value).paths : value.split('\n');
+        for (const file of files) {
+          const entry = await lstat(path.join(cwd, file)).catch(error => { if (error.code !== 'ENOENT') throw error; });
+          if (entry?.isDirectory()) throw Error('请选择具体的变更文件。');
+        }
+      }
       return { output: await git(args) };
     }, { readOnly: action === 'fileStatus' || action === 'fileStatusChanges' });
   }

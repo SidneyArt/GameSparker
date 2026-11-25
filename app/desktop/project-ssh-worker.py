@@ -829,8 +829,18 @@ def execute(request):
                         return {'output': output}
             if payload['provider'] == 'svn':
                 working_copy(directory, svn_url(payload['svnUrl']))
+                if args[0] == 'agentStatus':
+                    report = svn('status', '--xml', '--ignore-externals', '--', '.', cwd=directory)
+                    rows = [{'path': entry.attrib['path'], 'workingCopy': status.get('item'), 'properties': status.get('props'),
+                             'treeConflict': status.get('tree-conflicted') == 'true'}
+                            for entry in ET.fromstring(report).iter('entry') if (status := entry.find('wc-status')) is not None]
+                    return {'output': json.dumps(rows, ensure_ascii=False)}
                 if args[0] == 'commitSelected':
                     return {'output': commit_svn_selection(root, directory, args[1], args[2:])}
+                if args[:6] == ['add', '--force', '--depth', 'empty', '--parents', '--']:
+                    checked = set()
+                    for target in args[6:]:
+                        svn_add_parts(root, target.removeprefix('./').removesuffix('@'), checked)
                 return {'output': svn(*args, cwd=directory)}
             if args[0] == 'fileStatus' and not os.path.lexists(os.path.join(directory, '.git')):
                 state = 'unbound-svn' if os.path.lexists(os.path.join(directory, '.svn')) else 'none'
@@ -842,6 +852,9 @@ def execute(request):
             if args[0] == 'fileStatus':
                 known_tracking = args[1] if len(args) > 1 else None
                 return {'output': json.dumps(git_file_status(directory, known_tracking), ensure_ascii=False)}
+            for file in payload.get('exactFiles', ()):
+                if os.path.isdir(os.path.join(directory, *relative_parts(file, allow_hidden=True))):
+                    raise ValueError('请选择具体的变更文件。')
             return {'output': git(directory, args)}
         if operation == 'svn':
             return manage_svn(root, directory, payload)

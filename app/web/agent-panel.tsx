@@ -17,6 +17,9 @@ import { AgentMessageQueue } from './agent-message-queue.tsx';
 import { AgentMetrics } from './agent-metrics.tsx';
 import { resultFilename } from './agent-output-cards.ts';
 import { agentLibraryResults, indexAgentLibrary } from './agent-library-results.ts';
+import type { PendingResultFile } from './agent-library-results.ts';
+import { AgentBatchSave } from './agent-batch-save.tsx';
+import { saveCandidateReference } from './agent-save-request.ts';
 import type { GameOutput } from './agent-output-cards.ts';
 import { AgentModelMenu, englishLabel, selectedExternalModel } from './agent-model-menu.tsx';
 import { AgentGoalBar, goalShortcut } from './agent-goal.tsx';
@@ -151,7 +154,9 @@ const quoteLines = (quote: MarkdownQuote) => quote.startLine === quote.endLine
   ? uiText('第 {0} 行', quote.startLine) : uiText('第 {0} 至 {1} 行', quote.startLine, quote.endLine);
 const toolNames: Readonly<Record<string, string>> = {
   find_assets: '查找素材', get_asset_version: '读取素材详情', read_attachment: '读取原文件', list_comments: '读取批注',
-  save_output_to_library: '保存生成资源',
+  rename_asset: '重命名素材', delete_asset: '删除素材', inspect_repository: '查看版本管理', update_repository: '修改版本管理',
+  save_output_to_library: '保存生成资源', save_generated_outputs: '批量保存生成资源',
+  list_generated_outputs: '查找生成结果', read_generated_output: '读取生成结果',
   run_action: '处理素材', validate_candidate: '验证候选', generate_image: '生成图像', open_asset: '读取素材预览', save_asset_edit: '保存素材修改',
   create_html_game: '制作 HTML 游戏', read_previous_game: '读取上次游戏',
   browser_open: '打开网页', browser_open_game: '打开游戏试玩', browser_snapshot: '读取网页',
@@ -872,6 +877,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     }
   }
 
+  const refreshSavedHistory = useRef(reloadHistory);
+  refreshSavedHistory.current = reloadHistory;
   useEffect(() => {
     if (!activeId) return;
     const runId = activeId;
@@ -901,6 +908,9 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       if (!active(next)) {
         finished = true; source.close();
         if (next.outputs?.length || next.candidate || next.htmlGame || next.blenderModel) workspaceAction.current({ type: 'refreshAssets' });
+        if (next.tools.some(tool => /^(?:gamesparker_)?(?:save_output_to_library|save_generated_outputs)$/.test(tool.name) && tool.action?.type === 'refreshAssets')) {
+          void refreshSavedHistory.current().catch(cause => setError(describeError(cause)));
+        }
         if (next.goalAction || conversation?.goal) workspaceAction.current({ type: 'refreshGoal' });
         void notifyRun(next, project, chatVisible.current && !document.querySelector('dialog[open]')).catch(() => {});
       }
@@ -1225,42 +1235,49 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     }));
   }
 
-  async function saveImageCandidate(run: AgentRun, image: Candidate, generation: ImageGeneration | undefined, outputId?: string, replace = false) {
+  async function saveOne(work: () => Promise<void>) {
+    setBusy(true); setError('');
+    try {
+      await work();
+      onSaved();
+    } catch (cause) { setError(describeError(cause)); }
+    finally { setBusy(false); }
+  }
+
+  function writeResult(runId: string, kind: 'image' | 'game' | 'file', outputId: string | undefined, body: { folder: string; filename: string; base?: Reference }) {
+    if (project.location?.host.kind === 'local') {
+      const directories = desktop?.projectDirectories;
+      if (!directories?.saveAgentOutput) throw new Error(uiText('请升级桌面客户端后再将生成结果保存到本机工程。'));
+      return directories.saveAgentOutput(project.id, runId, kind, outputId, body);
+    }
+    const route = { image: 'save', game: 'html-game/save', file: 'output-file/save' }[kind];
+    const path = `${endpoint}/runs/${runId}/${route}${outputQuery(outputId)}`;
+    const request = json('POST', body);
+    return saveFile(() => saveCandidateReference(() => api<Reference>(path, request)));
+  }
+
+  async function saveImageCandidate(run: AgentRun, image: Candidate, generation: ImageGeneration | undefined, outputId?: string,
+    replace = false, destination = folder, name?: string) {
     const source = updateSource(run, versioned, image, generation);
     const base = replace && source ? { assetId: source.assetId, versionId: source.versionId } : undefined;
-    const filename = replace && source ? source.filename.replace(/\.[^.]+$/, '') + '.png'
-      : resultFilename(run, image.filename ?? `candidate_${run.id.slice(0, 8)}.png`, outputId);
-    setBusy(true); setError('');
-    try {
-      const ref = await saveFile(() => api<Reference>(`${endpoint}/runs/${run.id}/save${outputQuery(outputId)}`, json('POST', { folder, filename, base })));
-      const saved = { ...image, librarySave: undefined, saved: ref };
-      updateSaved(run.id, outputId && generation ? { id: outputId, kind: 'image', image: saved, generation } : undefined, { candidate: saved });
-      onSaved();
-    } catch (cause) { setError(describeError(cause)); }
-    finally { setBusy(false); }
+    const filename = name ?? (replace && source ? source.filename.replace(/\.[^.]+$/, '') + '.png'
+      : resultFilename(run, image.filename ?? `candidate_${run.id.slice(0, 8)}.png`, outputId));
+    const ref = await writeResult(run.id, 'image', outputId, { folder: destination, filename, base });
+    const saved = { ...image, filename, librarySave: undefined, saved: ref };
+    updateSaved(run.id, outputId && generation ? { id: outputId, kind: 'image', image: saved, generation } : undefined, { candidate: saved });
   }
 
-  async function saveGame(run: AgentRun, game: HtmlGame, outputId?: string, base?: Reference) {
-    const filename = base ? game.filename : resultFilename(run, game.filename, outputId);
-    setBusy(true); setError('');
-    try {
-      const ref = await saveFile(() => api<Reference>(`${endpoint}/runs/${run.id}/html-game/save${outputQuery(outputId)}`, json('POST', { folder, base, filename })));
-      const saved = { ...game, saved: ref };
-      updateSaved(run.id, outputId ? { id: outputId, kind: 'game', game: saved } : undefined, { htmlGame: saved });
-      onSaved();
-    } catch (cause) { setError(describeError(cause)); }
-    finally { setBusy(false); }
+  async function saveGame(run: AgentRun, game: HtmlGame, outputId?: string, base?: Reference, destination = folder, name?: string) {
+    const filename = name ?? (base ? game.filename : resultFilename(run, game.filename, outputId));
+    const ref = await writeResult(run.id, 'game', outputId, { folder: destination, base, filename });
+    const saved = { ...game, filename, saved: ref };
+    updateSaved(run.id, outputId ? { id: outputId, kind: 'game', game: saved } : undefined, { htmlGame: saved });
   }
 
-  async function saveResource(run: AgentRun, output: Extract<AgentOutput, { kind: 'file' }>) {
-    setBusy(true); setError('');
-    try {
-      const filename = resultFilename(run, output.file.filename, output.id);
-      const ref = await saveFile(() => api<Reference>(`${endpoint}/runs/${run.id}/output-file/save${outputQuery(output.id)}`, json('POST', { folder, filename })));
-      updateSaved(run.id, { ...output, librarySave: undefined, file: { ...output.file, saved: ref } });
-      onSaved();
-    } catch (cause) { setError(describeError(cause)); }
-    finally { setBusy(false); }
+  async function saveResource(run: AgentRun, output: Extract<AgentOutput, { kind: 'file' }>, destination = folder,
+    filename = resultFilename(run, output.file.filename, output.id)) {
+    const ref = await writeResult(run.id, 'file', output.id, { folder: destination, filename });
+    updateSaved(run.id, { ...output, librarySave: undefined, file: { ...output.file, filename, saved: ref } });
   }
 
   function showImage(preview: CandidatePreview) {
@@ -1278,8 +1295,16 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     if (!reference) throw new Error('未收到保存文件的确认。');
     const next = { ...model, saved };
     updateSaved(run.id, outputId ? { id: outputId, kind: 'model', model: next } : undefined, { blenderModel: next });
-    setModelSave(undefined);
-    onSaved();
+  }
+
+  function saveBatchFile(run: AgentRun, item: PendingResultFile, destination: string, filename: string) {
+    switch (item.kind) {
+      case 'file': return saveResource(run, item.output, destination, filename);
+      case 'game': return saveGame(run, item.game, item.outputId, undefined, destination, filename);
+      case 'image': return saveImageCandidate(run, item.image, item.generation, item.outputId, false, destination, filename);
+      case 'model': return saveBlender(run, item.model, { folder: destination, format: item.format,
+        basename: filename.slice(0, -(item.format.length + 1)) }, item.outputId);
+    }
   }
   function editPrompt(run: AgentRun) {
     cancelRunJump();
@@ -1330,8 +1355,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     return <ImageCandidateCard image={image} originalUrl={generation?.original.fileUrl} checks={checks}
       open={() => showImage({ runId: run.id, outputId, image, annotations: [] })}>
       {writable && <>
-          <button className="primary" disabled={busy} onClick={() => void saveImageCandidate(run, image, generation, outputId)}>{versioned ? uiText("保存草稿") : uiText("保存到资源库")}</button>
-          {updateSource(run, versioned, image, generation) && <button disabled={busy} onClick={() => void saveImageCandidate(run, image, generation, outputId, true)}>{versioned ? uiText("保存为更新草稿") : uiText("更新原文件")}</button>}
+          <button className="primary" disabled={busy} onClick={() => void saveOne(() => saveImageCandidate(run, image, generation, outputId))}>{versioned ? uiText("保存草稿") : uiText("保存到资源库")}</button>
+          {updateSource(run, versioned, image, generation) && <button disabled={busy} onClick={() => void saveOne(() => saveImageCandidate(run, image, generation, outputId, true))}>{versioned ? uiText("保存为更新草稿") : uiText("更新原文件")}</button>}
         </>}
       {saveError && <small className="error">{uiText(saveError)}</small>}
     </ImageCandidateCard>;
@@ -1342,10 +1367,10 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     return <div className="row">
       <button className="agent-game-play" onClick={() => onPreviewGame({ filename: game.filename, previewUrl })}><Icon name="play" />{uiText("试玩")}</button>
       {writable && <>
-          <button disabled={busy} onClick={() => void saveGame(run, game, outputId)}>{uiText("保存到资源库")}</button>
-          {game.basedOn && <button disabled={busy} onClick={() => void saveGame(run, game, outputId, game.basedOn)}>{uiText("更新上次保存的游戏")}</button>}
+          <button disabled={busy} onClick={() => void saveOne(() => saveGame(run, game, outputId))}>{uiText("保存到资源库")}</button>
+          {game.basedOn && <button disabled={busy} onClick={() => void saveOne(() => saveGame(run, game, outputId, game.basedOn))}>{uiText("更新上次保存的游戏")}</button>}
           {run.references.filter(ref => !ref.external && ref.version.mime === 'text/html' && ref.versionId !== game.basedOn?.versionId).map(ref =>
-            <button key={ref.versionId} disabled={busy} onClick={() => void saveGame(run, game, outputId, ref)}>{uiText("更新") + " "}{ref.version.filename}</button>)}
+            <button key={ref.versionId} disabled={busy} onClick={() => void saveOne(() => saveGame(run, game, outputId, ref))}>{uiText("更新") + " "}{ref.version.filename}</button>)}
         </>}
     </div>;
   }
@@ -1375,7 +1400,11 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       {destination && <BlenderSaveDialog filename={model.filename} initialFolder={destination.folder}
         initialFormat={destination.format} formats={destination.format === 'blend' ? ['blend']
           : (['glb', 'fbx'] as const).filter(format => !model.saved?.[format])}
-        gallery={gallery} readGallery={readGallery} save={value => saveBlender(run, model, value, outputId)} close={() => setModelSave(undefined)} />}
+        gallery={gallery} readGallery={readGallery} save={async value => {
+          await saveBlender(run, model, value, outputId);
+          setModelSave(undefined);
+          onSaved();
+        }} close={() => setModelSave(undefined)} />}
     </>;
   }
 
@@ -1405,7 +1434,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       else setFilePreview({ runId: run.id, outputId: id, file });
     };
     const saveAction = writable && <button className={isImage ? 'primary' : undefined} disabled={busy}
-      onClick={() => void saveResource(run, output)}>{uiText("保存到资源库")}</button>;
+      onClick={() => void saveOne(() => saveResource(run, output))}>{uiText("保存到资源库")}</button>;
     const saveError = output.librarySave?.error && <small className="error">{uiText(output.librarySave.error)}</small>;
     if (isImage) return <ImageCandidateCard image={{ ...file, fileUrl }} open={open}>{saveAction}{saveError}</ImageCandidateCard>;
     return <section className="agent-game-card" aria-label={uiText("候选资源")}>
@@ -1432,8 +1461,12 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     if (!run.outputs?.length && !run.candidate && !run.htmlGame && !run.blenderModel) return null;
     const results = agentLibraryResults(run, indexAgentLibrary(gallery.assets));
     return <>
+      {writable && !active(run) && <AgentBatchSave files={results.pending} initialFolder={folder} gallery={gallery}
+        disabled={busy} setBusy={setBusy} readGallery={readGallery} onSaved={onSaved}
+        readRun={() => api<AgentRun>(`${endpoint}/runs/${run.id}`)}
+        save={(item, destination, filename) => saveBatchFile(run, item, destination, filename)} />}
       {results.saved.length > 0 && <section className="agent-saved-results" aria-label={uiText('已保存到资源库')}>
-        <header><Icon name="check" /><strong>{uiText('已保存到资源库')}</strong></header>
+        <header><Icon name="check" /><strong>{uiText('已保存到资源库')}</strong>{results.saved.length > 1 && <small>{results.saved.length}</small>}</header>
         <ul>{results.saved.map(file => <li key={file.ref.versionId}>
           <div className="agent-saved-file">
             <Icon name={mediaIcon(file.mime)} />

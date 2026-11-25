@@ -63,7 +63,7 @@ export function BlenderSettings({ host }: { host: HostSettings }) {
   const result = detection ?? (!dirty ? settings : undefined);
 
   return <div className="settings-group plugin-host-settings">
-    {unavailable ? <small>{uiText('请在 GameSparker Windows 客户端中配置本机 Blender。')}</small> : settings ? <>
+    {unavailable ? <small>{uiText('请在 Game Sparker Windows 客户端中配置本机 Blender。')}</small> : settings ? <>
       <label className="field">{uiText('可执行文件路径')}
         <input spellCheck={false} autoComplete="off" value={executable} disabled={Boolean(action)} maxLength={4096}
           placeholder={uiText('自动查找已安装的 Blender')} onChange={event => {

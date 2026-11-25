@@ -1,6 +1,6 @@
 const { Arch, Platform, build } = require('electron-builder');
 const path = require('node:path');
-const { version } = require('./package.json');
+const { productName, version } = require('./package.json');
 
 // Balanced compression keeps Electron release builds practical on Windows runners.
 process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL ??= '3';
@@ -13,12 +13,14 @@ build({
   publish: 'never',
   config: {
     appId: 'com.gamesparker.desktop',
-    productName: 'GameSparker',
+    productName,
+    executableName: 'GameSparker',
     directories: { output: path.join(output, 'release') },
     win: { icon: path.join(__dirname, 'gamesparker.ico'), signAndEditExecutable: false },
     nsis: {
       artifactName: 'GameSparker-Setup-${version}.${ext}',
       oneClick: true,
+      shortcutName: productName,
       perMachine: false,
       deleteAppDataOnUninstall: false,
       differentialPackage: false,

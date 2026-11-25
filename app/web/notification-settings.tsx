@@ -24,7 +24,7 @@ export function NotificationSettings() {
     setBusy(true); setNotice(''); setError('');
     try {
       if (kind === 'test') {
-        await showNotification('GameSparker', uiText('这是一条测试通知。'));
+        await showNotification('Game Sparker', uiText('这是一条测试通知。'));
         setNotice('测试通知已发送。');
       } else {
         const next = kind === 'refresh' ? await notificationPermission() : await allowNotifications(permission !== 'granted');

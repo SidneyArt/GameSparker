@@ -56,14 +56,14 @@ export function AccountMenu({ bridge, update }: { bridge: DesktopAccount; update
 
   const profile = state?.profile;
   return <>
-    <button className="account-avatar" type="button" aria-label={uiText('GameSparker 账号')}
-      title={profile?.name || uiText('GameSparker 账号')} aria-haspopup="dialog" data-signed-in={!!profile}
+    <button className="account-avatar" type="button" aria-label={uiText('Game Sparker 账号')}
+      title={profile?.name || uiText('Game Sparker 账号')} aria-haspopup="dialog" data-signed-in={!!profile}
       onClick={() => { setError(''); setOpen(true); }}>
       {profile ? <ProfileAvatar profile={profile} /> : <Icon name="user" />}
     </button>
     {open && <dialog className="agent-settings-dialog account-dialog" ref={dialog} aria-labelledby={id} onClose={() => setOpen(false)}>
       <header className="agent-settings-title">
-        <h2 id={id}><Brand />{uiText('GameSparker 账号')}</h2>
+        <h2 id={id}><Brand />{uiText('Game Sparker 账号')}</h2>
         <form method="dialog"><button type="submit" className="plain-icon" aria-label={uiText('关闭')}><Icon name="close" /></button></form>
       </header>
       <div className="account-content">

@@ -874,10 +874,12 @@ app.get(desktopRunPath, async (request, reply) => {
   const key = identifier.parse(request.headers['x-gamesparker-agent-key']);
   const device = z.string().regex(/^[a-f0-9]{64}$/).parse(request.headers['x-gamesparker-agent-device']);
   const channel = agents.desktopAgents.open(id, { projectId: selected.id, login: request.login }, key, device,
-    request.headers['x-gamesparker-agent-assets'] === '1', request.headers['x-gamesparker-agent-create-assets'] === '1');
+    request.headers['x-gamesparker-agent-assets'] === '1', request.headers['x-gamesparker-agent-create-assets'] === '1',
+    request.headers['x-gamesparker-agent-library-operations'] === '1');
   reply.raw.once('close', () => channel.close());
   // Start checking the desktop worker while the renderer prepares the turn inputs.
-  void channel.profile().catch(() => {});
+  if (request.headers['x-gamesparker-save-output'] === '1') reply.header('X-GameSparker-Save-Output', '1');
+  else void channel.profile().catch(() => {});
   return reply.header('Cache-Control', 'private, no-store').type('application/x-ndjson').send(channel.packets);
 });
 app.post(desktopRunPath, { bodyLimit: 256 * 1024 }, async (request, reply) => {
@@ -888,7 +890,24 @@ app.post(desktopRunPath, { bodyLimit: 256 * 1024 }, async (request, reply) => {
   agents.desktopAgents.get(runId, { projectId, login: request.login }, key).receive(request.body);
   return reply.code(204).send();
 });
+app.delete(desktopRunPath, async (request, reply) => {
+  const key = identifier.parse(request.headers['x-gamesparker-agent-key']);
+  const projectId = idParam(request, 'projectId').toLowerCase();
+  agents.desktopAgents.get(idParam(request, 'runId').toLowerCase(), { projectId, login: request.login }, key).close();
+  return reply.code(204).send();
+});
 const runPath = '/api/projects/:projectId/runs/:runId';
+function candidateDiskWriter(request: FastifyRequest, selected: Project) {
+  if (!projectRunsOnDesktop(selected)) return;
+  const channelId = request.headers['x-gamesparker-save-channel'];
+  const key = request.headers['x-gamesparker-agent-key'];
+  if (!identifier.safeParse(channelId).success || !identifier.safeParse(key).success) {
+    throw new AppError(409, '请使用新版桌面客户端保存到本机工程。');
+  }
+  const channel = agents.desktopAgents.get(String(channelId), { projectId: selected.id, login: request.login }, String(key));
+  return (relative: string, digest: string, previous: string | null, bytes: Buffer) =>
+    channel.writeAsset(relative, digest, previous, bytes, AbortSignal.timeout(90_000));
+}
 app.patch(runPath + '/queue', async request => {
   const { id: projectId } = await project(request, 'owner');
   const { prompt } = z.object({ prompt: text(8000) }).parse(request.body);
@@ -1076,11 +1095,11 @@ app.get(runPath + '/html-game', async (request, reply) => {
   return sendHtmlPreview(reply, await agents.readGame(run, revision, output));
 });
 app.post(runPath + '/html-game/save', async request => {
-  const { id } = await project(request, 'owner');
+  const selected = await project(request, 'owner'), { id } = selected;
   const run = await getRun(db, id, request.login, idParam(request, 'runId'));
   const { folder, base, filename } = z.object({ folder: folderPath, base: reference.optional(), filename: text(230).optional() }).parse(request.body);
   const { output } = outputQuerySchema.parse(request.query);
-  return agents.saveGame(run, id, request.login, folder, base, output, filename);
+  return agents.saveGame(run, id, request.login, folder, base, output, filename, candidateDiskWriter(request, selected));
 });
 app.get(runPath + '/original', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
@@ -1089,11 +1108,11 @@ app.get(runPath + '/original', async (request, reply) => {
   return reply.type(mime).header('Cache-Control', 'private, no-store').send(bytes);
 });
 app.post(runPath + '/save', async request => {
-  const { id } = await project(request, 'owner');
+  const selected = await project(request, 'owner'), { id } = selected;
   const run = await getRun(db, id, request.login, idParam(request, 'runId'));
   const { folder, filename, base } = z.object({ folder: folderPath, filename: text(230), base: reference.optional() }).parse(request.body);
   const { output } = outputQuerySchema.parse(request.query);
-  return agents.saveCandidate(run, id, request.login, folder, filename, base, output);
+  return agents.saveCandidate(run, id, request.login, folder, filename, base, output, candidateDiskWriter(request, selected));
 });
 app.get(runPath + '/output-file', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
@@ -1115,11 +1134,11 @@ app.get(runPath + '/output-file', async (request, reply) => {
   return reply.send(bytes);
 });
 app.post(runPath + '/output-file/save', async request => {
-  const { id } = await project(request, 'owner');
+  const selected = await project(request, 'owner'), { id } = selected;
   const run = await getRun(db, id, request.login, idParam(request, 'runId'));
   const { folder, filename } = z.object({ folder: folderPath, filename: text(230).optional() }).parse(request.body);
   const { output } = z.object({ output: identifier }).parse(request.query);
-  return agents.saveResource(run, id, request.login, folder, output, filename);
+  return agents.saveResource(run, id, request.login, folder, output, filename, candidateDiskWriter(request, selected));
 });
 
 if (config.trial) trialRoutes(app, db, files, config);

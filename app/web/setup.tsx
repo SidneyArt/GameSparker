@@ -128,7 +128,7 @@ export function FirstRun({ hostId, canCreate, runner, finish }: {
   return <main className="provider-setup">
     <header className="provider-setup-header">
       <Brand name />
-      <h1>{uiText(canCreate ? '选择你的 Agent' : '欢迎使用 GameSparker')}</h1>
+      <h1>{uiText(canCreate ? '选择你的 Agent' : '欢迎使用 Game Sparker')}</h1>
       {canCreate && <p>{uiText('添加要使用的 Agent，配置完成后即可进入首页。')}</p>}
     </header>
     {canCreate ? <div className="provider-setup-scroll">

@@ -132,7 +132,7 @@ async function sshOperation(destination, operation, payload = {}, native = false
   const limit = operation === 'createFiles' ? 128 * 1024 * 1024 : ['write', 'save'].includes(operation) ? maxEncoded + 8_192
     : selectedCommit ? maxSvnCommitBytes + 8_192 : 8_192;
   if ((selectedCommit ? Buffer.byteLength(input) : input.length) > limit) throw new Error('远程操作数据过多。');
-  const svnStatus = svnCommand === 'status' && data.args.includes('--xml');
+  const svnStatus = svnCommand === 'agentStatus' || svnCommand === 'status' && data.args.includes('--xml');
   const gitStatus = operation === 'vcs' && data.provider === 'git' && data.args?.[0] === 'fileStatus';
   const file = operation === 'read' || operation === 'revision' ? { sha256: data.sha256, range } : undefined;
   const outputLimit = file ? maxBytes + 1 : (gitStatus ? 96 : svnStatus ? 48 : 16) * 1024 * 1024;
