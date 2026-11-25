@@ -187,7 +187,7 @@ export function WorkspaceRail({ picker, home, showHome, canCreate, create, manag
         <button className="plain-icon" type="button" aria-label={uiText("应用设置")} title={uiText("应用设置")} onClick={appSettings}><Icon name="settings" /></button>
       </div>
       {desktop?.account && !trial ? <AccountMenu bridge={desktop.account} /> : <button className="account-avatar" type="button" aria-label={uiText("当前工程")} title={uiText("当前工程")} aria-haspopup="dialog"
-        onClick={openPicker}>{trial ? uiText("访") : uiText("我")}</button>}
+        onClick={openPicker}>{trial ? uiText("访") : <Icon name="user" />}</button>}
     </aside>;
 }
 
