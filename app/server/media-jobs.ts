@@ -29,11 +29,13 @@ export async function mediaJobs(settings: AgentSettings, verb: string, path: str
     }
     const entry: Entry = { view: { id, state: 'running' }, expires: Infinity };
     jobs.set(id, entry);
+    const started = performance.now();
     void generateMedia(connection, use, prompt, { signal: AbortSignal.timeout(30 * 60_000) }).then(result => {
+      const elapsedMs = Math.round(performance.now() - started);
       if ('data' in result) {
         entry.buffer = result.data;
-        entry.view = { id, state: 'done', mime: result.mime, bytes: result.data.length };
-      } else entry.view = { id, state: 'done', url: result.url };
+        entry.view = { id, state: 'done', mime: result.mime, bytes: result.data.length, elapsedMs };
+      } else entry.view = { id, state: 'done', url: result.url, elapsedMs };
     }, cause => {
       entry.view = { id, state: 'failed', message: cause instanceof AppError ? cause.message
         : cause?.name === 'TimeoutError' || cause?.name === 'AbortError' ? '等待结果超时，请在供应商控制台查看任务。' : '生成请求未完成，请检查主机网络和供应商任务记录。' };

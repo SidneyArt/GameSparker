@@ -1,8 +1,8 @@
-export const mediaGroups = { video: '视频生成', model3d: '3D 模型生成', audio: '音频生成' } as const;
+export const mediaGroups = { image: '图像生成与编辑', video: '视频生成', model3d: '3D 模型生成', audio: '音频生成' } as const;
 export type MediaGroup = keyof typeof mediaGroups;
-export const mediaUses = { video: '视频', model3d: '3D 模型', speech: '配音', sound: '音效', music: '音乐' } as const;
+export const mediaUses = { image: '图片', video: '视频', model3d: '3D 模型', speech: '配音', sound: '音效', music: '音乐' } as const;
 export type MediaUse = keyof typeof mediaUses;
-export const groupUses: Record<MediaGroup, MediaUse[]> = { video: ['video'], model3d: ['model3d'], audio: ['speech', 'sound', 'music'] };
+export const groupUses: Record<MediaGroup, MediaUse[]> = { image: ['image'], video: ['video'], model3d: ['model3d'], audio: ['speech', 'sound', 'music'] };
 
 // Meshy documents the Text to 3D preview model IDs at https://docs.meshy.ai/en/api/text-to-3d.
 export const meshyTextTo3DModels: ReadonlyArray<{ id: string; label: string; modelType?: 'smart-topology' }> = [
@@ -26,17 +26,27 @@ export const mediaPresets = {
   doubao: { name: '豆包语音', url: 'https://openspeech.bytedance.com/api/v3/tts', models: { speech: 'seed-tts-2.0', sound: 'seed-audio-1.0', music: 'seed-audio-1.0' } },
   elevenlabs: { name: 'ElevenLabs', url: 'https://api.elevenlabs.io/v1', models: { speech: 'eleven_flash_v2_5', sound: 'eleven_text_to_sound_v2', music: 'music_v1' } },
 } satisfies Record<string, { name: string; url: string; models: Partial<Record<MediaUse, string>> }>;
-export type MediaProvider = keyof typeof mediaPresets;
-export const mediaProviderIds = Object.keys(mediaPresets) as MediaProvider[];
+export type BuiltinMediaProvider = keyof typeof mediaPresets;
+export type MediaProvider = BuiltinMediaProvider | `custom-${string}`;
+export const mediaProviderIds = Object.keys(mediaPresets) as BuiltinMediaProvider[];
+export function isCustomMediaProvider(id: MediaProvider): id is `custom-${string}` {
+  return id.startsWith('custom-');
+}
 export type MediaModels = Partial<Record<MediaUse, string>>;
-export interface MediaProviderConfig { url: string; models: MediaModels; voice: string; enabled: boolean }
+export interface MediaProviderConfig { url: string; models: MediaModels; voice: string; enabled: boolean; name?: string }
 export interface MediaCatalog {
   providers: Partial<Record<MediaProvider, MediaProviderConfig & { hasKey: boolean }>>;
   defaults: Partial<Record<MediaUse, MediaProvider>>;
 }
 export function availableProviders(catalog: MediaCatalog, use: MediaUse) {
-  return mediaProviderIds.filter(id => catalog.providers[id]?.enabled && catalog.providers[id]?.models[use]);
+  const custom = (Object.keys(catalog.providers) as MediaProvider[]).filter(isCustomMediaProvider);
+  return [...mediaProviderIds, ...custom].filter(id => catalog.providers[id]?.enabled && catalog.providers[id]?.models[use]);
 }
+export const mediaExtensions: Record<string, string> = {
+  'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp',
+  'video/mp4': '.mp4', 'video/webm': '.webm', 'model/gltf-binary': '.glb',
+  'audio/mpeg': '.mp3', 'audio/wav': '.wav', 'audio/x-wav': '.wav', 'audio/flac': '.flac', 'audio/ogg': '.ogg',
+};
 export interface MediaJob {
-  id: string; state: 'running' | 'done' | 'failed'; url?: string; bytes?: number; mime?: string; message?: string;
+  id: string; state: 'running' | 'done' | 'failed'; url?: string; bytes?: number; mime?: string; message?: string; elapsedMs?: number;
 }

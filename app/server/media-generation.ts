@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AppError } from './config.ts';
-import { mediaPresets, meshyTextTo3DModels } from '../shared/media-services.ts';
+import { isCustomMediaProvider, mediaExtensions, mediaPresets, meshyTextTo3DModels } from '../shared/media-services.ts';
 import type { MediaProvider, MediaUse } from '../shared/media-services.ts';
 
 interface Connection { id: MediaProvider; url: string; key: string; model: string; voice: string }
@@ -50,6 +50,20 @@ export async function generateMedia(connection: Connection, use: MediaUse, promp
   options: { signal: AbortSignal; pollMs?: number; fetch?: typeof fetch }): Promise<Artifact> {
   const { id, url, key, model, voice } = connection;
   const api = options.fetch ?? fetch;
+  if (isCustomMediaProvider(id)) {
+    const response = await api(url, { method: 'POST', redirect: 'error', signal: options.signal,
+      headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) },
+      body: JSON.stringify({ use, model, prompt, ...(use === 'speech' && voice ? { voice } : {}) }) });
+    const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
+    const expected = use === 'model3d' ? 'model/' : use === 'image' || use === 'video' ? use + '/' : 'audio/';
+    if (!response.ok || !mime.startsWith(expected) || !Object.hasOwn(mediaExtensions, mime)) {
+      await response.body?.cancel();
+      throw new AppError(502, response.ok ? '自定义供应商返回了不受支持的文件类型。'
+        : '自定义供应商返回 HTTP ' + response.status + '。请查看供应商日志。');
+    }
+    return { data: await bytes(response, expected === 'audio/' ? maxAudio : 48 * 1024 ** 2), mime };
+  }
+  const providerName = mediaPresets[id].name;
   const keyHeader: Record<string, string> = id === 'elevenlabs' ? { 'xi-api-key': key }
     : id === 'doubao' ? { 'X-Api-Key': key, 'X-Api-Request-Id': randomUUID() } : { Authorization: 'Bearer ' + key };
   async function request(path: string, body?: Fields | FormData, extra?: Record<string, string>, download = false) {
@@ -59,7 +73,7 @@ export async function generateMedia(connection: Connection, use: MediaUse, promp
       body: form ? body : body ? JSON.stringify(body) : undefined, signal: options.signal });
     if (!response.ok && !(download && response.status >= 300 && response.status < 400)) {
       await response.body?.cancel();
-      throw new AppError(response.status, mediaPresets[id].name + ' 返回 HTTP ' + response.status +
+      throw new AppError(response.status, providerName + ' 返回 HTTP ' + response.status +
         ([401, 403].includes(response.status) ? '。请检查密钥和模型权限。' : '。请查看供应商控制台。'));
     }
     return response;

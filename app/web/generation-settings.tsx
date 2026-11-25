@@ -1,7 +1,7 @@
 import { uiText } from './language.ts';
 import { useEffect, useState } from 'react';
-import { availableProviders, groupUses, mediaPresets, mediaProviderIds, mediaUses, meshyTextTo3DModels } from '../shared/media-services.ts';
-import type { MediaCatalog, MediaGroup, MediaJob, MediaModels, MediaProvider, MediaUse } from '../shared/media-services.ts';
+import { availableProviders, groupUses, isCustomMediaProvider, mediaExtensions, mediaPresets, mediaProviderIds, mediaUses, meshyTextTo3DModels } from '../shared/media-services.ts';
+import type { BuiltinMediaProvider, MediaCatalog, MediaGroup, MediaJob, MediaModels, MediaProvider, MediaUse } from '../shared/media-services.ts';
 import { api, describeError, json, operationId } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
 import { desktop } from './desktop.ts';
@@ -17,7 +17,7 @@ import tripoLogo from './media-provider-logos/tripo.svg';
 import volcengineLogo from './media-provider-logos/volcengine.svg';
 import './generation-settings.css';
 
-const mediaProviderLogos: Record<MediaProvider, { src: string; lightSrc?: string }> = {
+const mediaProviderLogos: Record<BuiltinMediaProvider, { src: string; lightSrc?: string }> = {
   openrouter: { src: openRouterDarkLogo, lightSrc: openRouterLightLogo },
   byteplus: { src: bytePlusLogo },
   minimaxCN: { src: miniMaxLogo },
@@ -37,6 +37,13 @@ export function GenerationSettings({ group, catalog, hostId, endpoint, onSaved }
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const uses = groupUses[group];
+  const providerName = (id: MediaProvider) => isCustomMediaProvider(id) ? catalog.providers[id]?.name : uiText(mediaPresets[id].name);
+  const ids: MediaProvider[] = mediaProviderIds.filter(id => uses.some(use => Object.hasOwn(mediaPresets[id].models, use)));
+  for (const id of Object.keys(catalog.providers) as MediaProvider[]) {
+    if (isCustomMediaProvider(id) && uses.some(use => catalog.providers[id]?.models[use])) ids.push(id);
+  }
+  const adding = editing && isCustomMediaProvider(editing) && !catalog.providers[editing];
+  function saved(next: MediaCatalog) { onSaved(next); setEditing(undefined); }
   async function setDefault(use: MediaUse, value: string) {
     setBusy(true); setError('');
     try { onSaved(await api<MediaCatalog>(endpoint + '/generation/defaults/' + use, json('PUT', { provider: value || null }))); }
@@ -49,32 +56,37 @@ export function GenerationSettings({ group, catalog, hostId, endpoint, onSaved }
         <select aria-label={uiText('{0}默认模型', uiText(mediaUses[use]))} disabled={busy || !options.length} value={catalog.defaults[use] ?? ''}
           onChange={event => void setDefault(use, event.target.value)}>
           <option value="">{options.length ? uiText("自动 · ") + catalog.providers[options[0]]?.models[use] : uiText("请先连接服务商")}</option>
-          {options.map(id => <option value={id} key={id}>{uiText(mediaPresets[id].name)} · {catalog.providers[id]?.models[use]}</option>)}
+          {options.map(id => <option value={id} key={id}>{providerName(id)} · {catalog.providers[id]?.models[use]}</option>)}
         </select></label>;
     })}</section>
-    <section><h4>{uiText("服务商")}</h4><div className="media-provider-list">{mediaProviderIds.filter(id => uses.some(use => Object.hasOwn(mediaPresets[id].models, use))).map(id => {
+    <section><h4>{uiText("服务商")}</h4><div className="media-provider-list">{ids.map(id => {
       const saved = catalog.providers[id];
-      const logo = mediaProviderLogos[id];
+      const logo = isCustomMediaProvider(id) ? undefined : mediaProviderLogos[id];
       return <div className="media-provider" key={id}><button type="button" className="media-provider-heading" aria-expanded={editing === id}
         onClick={() => setEditing(editing === id ? undefined : id)}><Icon name="down" />
-        <span className="media-provider-logo" aria-hidden="true">
+        {logo && <span className="media-provider-logo" aria-hidden="true">
           <img src={logo.src} alt="" className={logo.lightSrc ? 'logo-on-dark' : undefined} />
           {logo.lightSrc && <img src={logo.lightSrc} alt="" className="logo-on-light" />}
-        </span>
-        <strong>{uiText(mediaPresets[id].name)}</strong>
+        </span>}
+        <strong>{providerName(id)}</strong>
         <small>{saved ? saved.enabled ? uiText("已配置") : uiText("已停用") : uiText("未连接")}</small></button>
-        {editing === id && <ProviderForm id={id} catalog={catalog} endpoint={endpoint} onSaved={next => { onSaved(next); setEditing(undefined); }} />}
+        {editing === id && <ProviderForm id={id} uses={uses} catalog={catalog} endpoint={endpoint} onSaved={savedCatalog => { onSaved(savedCatalog); setEditing(undefined); }} />}
       </div>;
-    })}</div></section>
+    })}</div>
+      <button type="button" aria-expanded={Boolean(adding)} onClick={() => setEditing(adding ? undefined : `custom-${operationId()}`)}>{uiText("添加自定义供应商")}</button>
+      {adding && editing && <ProviderForm key={editing} id={editing} uses={uses} catalog={catalog} endpoint={endpoint} onSaved={saved} />}
+    </section>
     {error && <p role="alert" className="error">{uiText(error)}</p>}
     <GenerationTest group={group} endpoint={endpoint} hostId={hostId} catalog={catalog} />
   </div>;
 }
 
-function ProviderForm({ id, catalog, endpoint, onSaved }: { id: MediaProvider; catalog: MediaCatalog; endpoint: string; onSaved(value: MediaCatalog): void }) {
-  const saved = catalog.providers[id], preset = mediaPresets[id];
-  const [url, setUrl] = useState(saved?.url ?? preset.url);
-  const [models, setModels] = useState<MediaModels>(saved?.models ?? preset.models);
+function ProviderForm({ id, uses, catalog, endpoint, onSaved }: { id: MediaProvider; uses: MediaUse[]; catalog: MediaCatalog; endpoint: string; onSaved(value: MediaCatalog): void }) {
+  const saved = catalog.providers[id], preset = isCustomMediaProvider(id) ? undefined : mediaPresets[id];
+  const fields = preset ? Object.keys(preset.models) as MediaUse[] : uses;
+  const [url, setUrl] = useState(saved?.url ?? preset?.url ?? '');
+  const [name, setName] = useState(saved?.name ?? '');
+  const [models, setModels] = useState<MediaModels>(saved?.models ?? preset?.models ?? {});
   const [key, setKey] = useState(''), [voice, setVoice] = useState(saved?.voice ?? '');
   const [enabled, setEnabled] = useState(saved?.enabled ?? true);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -83,15 +95,18 @@ function ProviderForm({ id, catalog, endpoint, onSaved }: { id: MediaProvider; c
   async function save(remove = false) {
     setBusy(true); setError('');
     try {
-      const data = { url, key: key.trim() || undefined, enabled, voice, models: Object.fromEntries(Object.entries(models).filter(([, value]) => value.trim())) };
+      const data = { url, key: key.trim() || undefined, enabled, voice, name: preset ? undefined : name,
+        models: Object.fromEntries(Object.entries(models).filter(([, value]) => value.trim())) };
       onSaved(await api<MediaCatalog>(endpoint + '/generation/providers/' + id, remove ? { method: 'DELETE' } : json('PUT', data)));
     } catch (cause) { setError(describeError(cause)); } finally { setBusy(false); }
   }
   return <form className="connection-form media-provider-form" onSubmit={event => { event.preventDefault(); void save(); }}>
+    {!preset && <label className="field">{uiText("供应商名称")}<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>}
     <label className="field">{uiText("API 地址")}<input type="url" required value={url} onChange={e => setUrl(e.target.value)} /></label>
-    <label className="field">{uiText("API 密钥")}<input type="password" autoComplete="new-password" required={!retained} value={key} onChange={e => setKey(e.target.value)}
-      placeholder={retained ? uiText("已保存，留空继续使用") : uiText("输入服务商 API 密钥")} /></label>
-    {(Object.keys(preset.models) as MediaUse[]).map(use => <label className="field" key={use}>{use === 'model3d' ? uiText('3D 模型 ID') : uiText('{0}模型 ID', uiText(mediaUses[use]))}<input value={models[use] ?? ''}
+    {!preset && <small>{uiText("填入完整生成接口地址。接口接收 JSON 请求，并直接返回媒体文件。")} <code>POST { '{use, model, prompt, voice?}' }</code></small>}
+    <label className="field">{uiText("API 密钥")}<input type="password" autoComplete="new-password" required={Boolean(preset) && !retained} value={key} onChange={e => setKey(e.target.value)}
+      placeholder={retained ? uiText("已保存，留空继续使用") : preset ? uiText("输入服务商 API 密钥") : uiText("选填")} /></label>
+    {fields.map(use => <label className="field" key={use}>{use === 'model3d' ? uiText('3D 模型 ID') : uiText('{0}模型 ID', uiText(mediaUses[use]))}<input value={models[use] ?? ''}
       placeholder={uiText("填写账户可用的模型 ID")} onChange={e => setModels({ ...models, [use]: e.target.value })} /></label>)}
     {id === 'meshy' && <>
       <div className="row"><button type="button" aria-expanded={showMeshyModels} onClick={() => setShowMeshyModels(value => !value)}>
@@ -105,7 +120,7 @@ function ProviderForm({ id, catalog, endpoint, onSaved }: { id: MediaProvider; c
         </select>
       </label>}
     </>}
-    {'speech' in preset.models && <label className="field">{uiText("配音音色 ID")}<input value={voice} onChange={e => setVoice(e.target.value)} placeholder={uiText("使用语音合成时填写")} /></label>}
+    {fields.includes('speech') && <label className="field">{uiText("配音音色 ID")}<input value={voice} onChange={e => setVoice(e.target.value)} placeholder={uiText("使用语音合成时填写")} /></label>}
     <label className="agent-setting-check"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} />{uiText("启用服务商")}</label>
     <div className="row"><button className="primary" disabled={busy}>{uiText("保存配置")}</button>
       {saved && <button type="button" disabled={busy} onClick={() => void save(true)}>{uiText("断开连接")}</button>}</div>
@@ -168,7 +183,7 @@ function GenerationTest({ group, endpoint, hostId, catalog }: { group: MediaGrou
         parts.push(data); offset += data.length;
       }
       const object = URL.createObjectURL(new Blob(parts, { type: job.mime }));
-      const a = document.createElement('a'); a.href = object; a.download = 'GameSparker-' + job.id + (job.mime === 'video/mp4' ? '.mp4' : '.mp3');
+      const a = document.createElement('a'); a.href = object; a.download = 'GameSparker-' + job.id + (mediaExtensions[job.mime] ?? '.mp3');
       a.click(); setTimeout(() => URL.revokeObjectURL(object), 60_000);
     } catch (cause) { setError(describeError(cause)); } finally { setBusy(false); }
   }
@@ -187,7 +202,7 @@ function GenerationTest({ group, endpoint, hostId, catalog }: { group: MediaGrou
     </form>
     {job?.state === 'running' && <p role="status">{uiText("正在等待供应商返回结果…") + " "}{error && <button type="button" onClick={() => setAttempt(n => n + 1)}>{uiText("重新查询")}</button>}</p>}
     {job?.state === 'failed' && <p role="alert" className="error">{job.message && uiText(job.message)}</p>}
-    {job?.state === 'done' && <p role="status" className="success">{uiText("生成完成") + "　"}{job.url
+    {job?.state === 'done' && <p role="status" className="success">{uiText("生成完成")}{job.elapsedMs !== undefined && ' · ' + (job.elapsedMs / 1000).toFixed(1) + ' s'}{'　'}{job.url
       ? <a href={job.url} target="_blank" rel="noreferrer" onClick={event => {
         if (!desktop?.openMediaResult) return;
         event.preventDefault();

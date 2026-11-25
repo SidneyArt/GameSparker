@@ -10,6 +10,18 @@ import { mediaPresets } from '../shared/media-services.ts';
 import type { MediaProvider, MediaUse } from '../shared/media-services.ts';
 
 const asset = 'https://cdn.example.test/file';
+test('custom media posts to the configured endpoint and validates the binary result', async () => {
+  const id = 'custom-6de574e2-0382-4004-818f-6a421ca687bb';
+  const mime = 'image/png';
+  const png = Buffer.from([137, 80, 78, 71]);
+  const result = await run(id, 'image', 'local-image', [['', new Response(png, { headers: { 'Content-Type': mime } }), 'POST', init => {
+    assert.deepEqual(JSON.parse(String(init.body)), { use: 'image', model: 'local-image', prompt: 'example' });
+    assert.equal(init.redirect, 'error');
+  }]]);
+  assert.deepEqual(result, { data: png, mime });
+  await assert.rejects(run(id, 'image', 'local-image', [['', Response.json({ unexpected: true }), 'POST']]), /文件类型/);
+});
+
 type Step = [path: string, payload: unknown, method: string, check?: (init: RequestInit) => void];
 async function run(id: MediaProvider, use: MediaUse, model: string, steps: Step[]) {
   const connection = { id, model, voice: 'speaker', url: 'https://provider.test/api', key: 'test-only' };

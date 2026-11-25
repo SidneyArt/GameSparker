@@ -13,7 +13,7 @@ import { GenerationSettings } from './generation-settings.tsx';
 
 export const providerRows = ['pi', 'codex', ...acpRunners] as const;
 export type ProviderRow = typeof providerRows[number];
-const mediaTabs = { vision: '图片识别与标签', image: '图像生成与编辑', ...mediaGroups, semantic: '语义搜索' } as const;
+const mediaTabs = { vision: '图片识别与标签', ...mediaGroups, semantic: '语义搜索' } as const;
 type MediaTab = keyof typeof mediaTabs;
 export interface HostProviders { enabled: Partial<Record<Runner, boolean>> }
 
@@ -82,7 +82,7 @@ export function HostModelSettings({ hostId, section, onChanged }: {
   return <div className="host-model-list">{rows.map(key => {
     const provider = isProvider(key);
     const external = provider && isAcpRunner(key) ? key : undefined;
-    const generator = key === 'video' || key === 'model3d' || key === 'audio';
+    const generator = key === 'image' || key === 'video' || key === 'model3d' || key === 'audio';
     const active = provider && (key === 'pi' ? catalog?.enabled : enabled[key]);
     const detected = external ? checked[external] : undefined;
     const state = external ? detected ?? capabilities?.acp?.[external]
@@ -121,9 +121,10 @@ export function HostModelSettings({ hostId, section, onChanged }: {
             if (external) setChecked(previous => ({ ...previous, [external]: result }));
             changed();
           }} /> : key === 'semantic' ? <SemanticConnection endpoint={endpoint} onChanged={changed} />
-          : key === 'vision' || key === 'image' ? <MediaConnection endpoint={endpoint} kind={key} onChanged={changed} />
-          : generator ? services?.generation ? <GenerationSettings group={key} hostId={hostId} endpoint={endpoint} catalog={services.generation}
-            onSaved={next => setServices(value => value && { ...value, generation: next })} /> : <small>{uiText("请更新该主机的 GameSparker 服务以配置生成模型。")}</small>
+          : key === 'vision' ? <MediaConnection endpoint={endpoint} kind={key} onChanged={changed} />
+          : generator ? <>{key === 'image' && <MediaConnection endpoint={endpoint} kind={key} onChanged={changed} />}
+            {services?.generation ? <GenerationSettings group={key} hostId={hostId} endpoint={endpoint} catalog={services.generation}
+              onSaved={next => setServices(value => value && { ...value, generation: next })} /> : <small>{uiText("请更新该主机的 GameSparker 服务以配置生成模型。")}</small>}</>
           : null}
       </div>}
     </section>;

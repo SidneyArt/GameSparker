@@ -11,7 +11,7 @@ import type { AgentConnectionInput, AgentConnections, BuiltinRunner, Runner } fr
 import type { BuiltinCatalog, BuiltinCatalogInput, BuiltinProviderInput } from '../shared/builtin-models.ts';
 import { AppError } from './config.ts';
 import type { Config, ModelConfig } from './config.ts';
-import { mediaPresets, mediaProviderIds, availableProviders } from '../shared/media-services.ts';
+import { mediaPresets, mediaProviderIds, availableProviders, isCustomMediaProvider } from '../shared/media-services.ts';
 import type { MediaCatalog, MediaUse, MediaProvider } from '../shared/media-services.ts';
 
 const endpoint = z.string().trim().min(1).max(1000);
@@ -65,10 +65,10 @@ export const agentConnectionSchema = z.strictObject({ ...modelProbeSchema.shape,
 export const semanticConnectionSchema = z.object({ url: endpoint, model: z.string().trim().min(1).max(240), audioUrl: endpoint.optional() });
 export const visionConnectionSchema = modelProbeSchema.extend({ model: z.string().trim().min(1).max(240) });
 export const imageConnectionSchema = z.object({ url: z.string().trim().max(1000), codex: z.boolean() });
-export const mediaUseSchema = z.enum(['video', 'model3d', 'speech', 'sound', 'music']);
-export const mediaProviderSchema = z.enum(mediaProviderIds);
+export const mediaUseSchema = z.enum(['image', 'video', 'model3d', 'speech', 'sound', 'music']);
+export const mediaProviderSchema = z.union([z.enum(mediaProviderIds), z.templateLiteral(['custom-', z.uuid()])]);
 export const generatorSchema = z.strictObject({ url: endpoint, key, enabled: z.boolean(), voice: z.string().trim().max(140),
-  models: z.partialRecord(mediaUseSchema, z.string().trim().min(1).max(240)) });
+  name: z.string().trim().min(1).max(80).optional(), models: z.partialRecord(mediaUseSchema, z.string().trim().min(1).max(240)) });
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -386,7 +386,7 @@ export class AgentSettings {
 
   mediaCatalog(): MediaCatalog {
     const providers: MediaCatalog['providers'] = {};
-    if (!this.config.trial) for (const id of mediaProviderIds) {
+    if (!this.config.trial) for (const id of Object.keys(this.saved.generators ?? {}) as MediaProvider[]) {
       const entry = this.saved.generators?.[id];
       if (!entry) continue;
       const { key: secret, ...fields } = entry;
@@ -402,8 +402,14 @@ export class AgentSettings {
         const url = normalizeUrl(this.config.localOnly ? 'pi-local' : 'pi', input.url);
         const previous = entries[id];
         const secret = input.key === undefined && previous?.url === url ? previous.key : input.key;
-        if (!secret || !Object.keys(input.models).length) throw new AppError(400, '请填写 API 密钥和至少一个模型 ID。');
-        if (Object.keys(input.models).some(use => !Object.hasOwn(mediaPresets[id].models, use))) throw new AppError(400, '供应商不支持该用途。');
+        if (isCustomMediaProvider(id)) {
+          if (!input.name || !Object.keys(input.models).length) throw new AppError(400, '请填写供应商名称和至少一个模型 ID。');
+          if (secret && !isLoopback(url) && !url.startsWith('https:')) throw new AppError(400, '带密钥的自定义远程服务需要使用 HTTPS。');
+        } else {
+          const supported = mediaPresets[id].models;
+          if (!secret || !Object.keys(input.models).length) throw new AppError(400, '请填写 API 密钥和至少一个模型 ID。');
+          if (Object.keys(input.models).some(use => !Object.hasOwn(supported, use))) throw new AppError(400, '供应商不支持该用途。');
+        }
         entries[id] = { ...input, url, key: secret };
       } else delete entries[id];
       saved.generators = entries;
@@ -430,9 +436,9 @@ export class AgentSettings {
     const id = catalog.defaults[use] ?? availableProviders(catalog, use)[0];
     const entry = id && this.saved.generators?.[id];
     const model = entry?.models[use];
-    if (!id || !model || !entry?.enabled || !entry.key) throw new AppError(409, '请先为该用途配置并启用服务模型。');
+    if (!id || !model || !entry?.enabled || (!isCustomMediaProvider(id) && !entry.key)) throw new AppError(409, '请先为该用途配置并启用服务模型。');
     if (this.config.localOnly && !isLoopback(entry.url)) throw new AppError(403, '当前主机仅允许本机模型。');
-    return { id, model, url: entry.url, key: entry.key, voice: entry.voice };
+    return { id, model, url: entry.url, key: entry.key ?? '', voice: entry.voice };
   }
 
   changeVision(input: z.infer<typeof visionConnectionSchema> | null) {
