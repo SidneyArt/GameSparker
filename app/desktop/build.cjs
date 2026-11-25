@@ -1,5 +1,5 @@
 const { execFileSync } = require('node:child_process');
-const { cp, mkdtemp, rm, writeFile } = require('node:fs/promises');
+const { cp, mkdtemp, readdir, rm, unlink, writeFile } = require('node:fs/promises');
 const { createRequire } = require('node:module');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
@@ -20,6 +20,14 @@ async function build() {
       'desktop/vcs-command.cjs', 'desktop/project-ssh.cjs', 'desktop/project-ssh-worker.py', 'desktop/local-save.cjs'];
     for (const file of files) await cp(path.join(source, file), path.join(runtime, file), { recursive: true });
     runNpm(runtime, 'ci', '--omit=dev', '--no-audit', '--no-fund');
+    // The shipped service runs JavaScript dependencies directly. Declarations and
+    // source maps are useful in development but cost thousands of NTFS file writes.
+    const modules = path.join(runtime, 'node_modules');
+    const metadata = (await readdir(modules, { recursive: true, withFileTypes: true }))
+      .filter(entry => entry.isFile() && /(?:\.d\.(?:ts|mts|cts)|\.(?:js|mjs|cjs|ts|mts|cts)\.map)$/.test(entry.name));
+    for (let i = 0; i < metadata.length; i += 64) {
+      await Promise.all(metadata.slice(i, i + 64).map(entry => unlink(path.join(entry.parentPath, entry.name))));
+    }
     const { PGlite } = createRequire(path.join(runtime, 'package.json'))('@electric-sql/pglite');
     const databaseTemplate = await PGlite.create(path.join(runtime, 'database-template'));
     await databaseTemplate.close();
