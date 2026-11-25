@@ -10,11 +10,22 @@ const chooseProjectDirectory = (action, ...args) => navigator.userActivation.isA
 
 const workspacePage = window === window.top && ['http:', 'https:'].includes(window.location.protocol)
   && ['/', '/index.html'].includes(window.location.pathname);
+if (window === window.top && window.location.protocol === 'file:' && window.location.pathname.endsWith('/startup.html')) {
+  window.addEventListener('load', () => {
+    const screen = document.getElementById('startup');
+    const sound = screen.querySelector('audio');
+    document.documentElement.lang = new URLSearchParams(window.location.search).get('lang') === 'en' ? 'en' : 'zh-CN';
+    if (document.documentElement.lang === 'en') screen.setAttribute('aria-label', 'Opening workspace');
+    screen.querySelector('#startup-spark').addEventListener('animationend', () => { void sound?.play().catch(() => {}); }, { once: true });
+    screen.dataset.playing = '';
+    const animations = screen.getAnimations({ subtree: true });
+    void Promise.allSettled(animations.map(animation => animation.finished)).then(() => ipcRenderer.send('desktop:startup-finished'));
+  }, { once: true });
+}
 if (window === window.top && window.location.protocol === 'file:' && window.location.pathname.endsWith('/reconnecting.html')) {
   window.addEventListener('DOMContentLoaded', () => {
     const params = new URLSearchParams(window.location.search);
     document.documentElement.lang = params.get('lang') === 'en' ? 'en' : 'zh-CN';
-    document.documentElement.toggleAttribute('data-starting', params.has('starting'));
   }, { once: true });
 }
 let fileDragPointer = null;
@@ -131,6 +142,17 @@ if (workspacePage) contextBridge.exposeInMainWorld('gameSparkerDesktop', {
       const listener = (_event, state) => callback(state);
       ipcRenderer.on('desktop:account-state', listener);
       return () => ipcRenderer.removeListener('desktop:account-state', listener);
+    },
+  },
+  update: {
+    state: () => ipcRenderer.invoke('desktop:update:state'),
+    check: () => ipcRenderer.invoke('desktop:update:check'),
+    install: () => navigator.userActivation.isActive
+      ? ipcRenderer.invoke('desktop:update:install') : Promise.reject(new Error('请点击更新按钮。')),
+    subscribe: callback => {
+      const listener = (_event, state) => callback(state);
+      ipcRenderer.on('desktop:update-state', listener);
+      return () => ipcRenderer.removeListener('desktop:update-state', listener);
     },
   },
   terminal: {

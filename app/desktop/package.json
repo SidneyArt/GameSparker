@@ -1,17 +1,19 @@
 {
   "name": "gamesparker-windows",
   "productName": "GameSparker",
-  "version": "0.1.94",
+  "version": "0.1.95",
   "private": true,
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
     "build": "node build.cjs",
+    "build:installer": "npm run build && node installer.cjs",
     "test": "node --test test/*.test.cjs"
   },
   "devDependencies": {
     "@electron/packager": "20.3.0",
-    "electron": "45.4.1"
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",

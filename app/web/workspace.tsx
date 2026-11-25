@@ -49,6 +49,7 @@ import { copyText } from './agent-copy.tsx';
 import type { DesktopDragAsset } from './desktop.ts';
 import { desktop } from './desktop.ts';
 import { AccountMenu } from './account-menu.tsx';
+import { UpdateButton } from './update-button.tsx';
 import { embeddedTerminals } from './remote-terminal.ts';
 import type { BrowserState, BrowserTarget, TerminalLocation, Theme, ThemePreference } from './desktop.ts';
 
@@ -186,6 +187,7 @@ export function WorkspaceRail({ picker, home, showHome, canCreate, create, manag
         {manageHosts && <button className="plain-icon" type="button" aria-label={uiText("主机配置")} title={uiText("主机配置")} onClick={manageHosts}><Icon name="hosts" /></button>}
         <button className="plain-icon" type="button" aria-label={uiText("应用设置")} title={uiText("应用设置")} onClick={appSettings}><Icon name="settings" /></button>
       </div>
+      {desktop?.update && !trial && <UpdateButton bridge={desktop.update} />}
       {desktop?.account && !trial ? <AccountMenu bridge={desktop.account} /> : <button className="account-avatar" type="button" aria-label={uiText("当前工程")} title={uiText("当前工程")} aria-haspopup="dialog"
         onClick={openPicker}>{trial ? uiText("访") : <Icon name="user" />}</button>}
     </aside>;
