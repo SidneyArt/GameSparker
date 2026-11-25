@@ -174,6 +174,7 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   `);
 
   const requests: { path?: string; authorization?: string; body: { model: string; max_tokens?: number; reasoning_effort?: string; messages: { role: string; content: unknown }[] } }[] = [];
+  let streamGate: Promise<void> | undefined;
   const model = createServer(async (request, response) => {
     if (request.url?.startsWith('/v1/sound-generation')) {
       assert.equal(request.headers['xi-api-key'], 'remote-audio-key');
@@ -200,10 +201,16 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
     const delta = tool ? { role: 'assistant', content: '先搜索素材。', tool_calls: [{ index: 0, id: 'fixture-call', type: 'function',
       function: { name: 'find_assets', arguments: '{"query":"sprite"}' } }] } : { role: 'assistant', content: '远程 Pi 已回复。' };
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    for (const [content, finishReason] of [[delta, null], [{}, tool ? 'tool_calls' : 'stop']]) {
+    function writeChunk(content: object, finishReason: 'tool_calls' | 'stop' | null) {
       response.write(`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture-pi',
         choices: [{ index: 0, delta: content, finish_reason: finishReason }] })}\n\n`);
     }
+    if (!tool && streamGate) {
+      writeChunk({ role: 'assistant', content: '远程 Pi ' }, null);
+      await streamGate;
+      writeChunk({ content: '已回复。' }, null);
+    } else writeChunk(delta, null);
+    writeChunk({}, tool ? 'tool_calls' : 'stop');
     response.end('data: [DONE]\n\n');
   }).listen(0, '127.0.0.1');
   await once(model, 'listening');
@@ -232,12 +239,14 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   child.stderr.on('data', chunk => { stderr += String(chunk); });
   const frames: Frame[] = [];
   const steerReady = Promise.withResolvers<void>();
+  const draftReceived = Promise.withResolvers<void>();
   const responses = new Map<string | number, ReturnType<typeof Promise.withResolvers<Frame>>>();
   const send = (frame: object) => child.stdin.write(JSON.stringify(frame) + '\n');
   createInterface({ input: child.stdout }).on('line', line => {
     const frame = JSON.parse(line) as Frame;
     frames.push(frame);
     if (frame.requestId === 'steer-turn' && frame.event === 'steerReady' && frame.value === true) steerReady.resolve();
+    if (frame.requestId === 'pi-stream' && frame.event === 'streamText' && (frame.value as { delta: string }).delta === '远程 Pi ') draftReceived.resolve();
     if (frame.callId) send({ callId: frame.callId, result: frame.call === 'approval' ? true : frame.call === 'tool' ? { value: { matched: true } } : null });
     if (frame.id !== undefined) responses.get(frame.id)?.resolve(frame);
   });
@@ -284,6 +293,22 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   assert(frames.some(frame => frame.requestId === 'pi-turn' && frame.name === 'find_assets' && (frame.value as { query: string }).query === 'sprite'));
   assert(frames.some(frame => frame.requestId === 'pi-turn' && frame.event === 'text' && String(frame.value).includes('远程 Pi 已回复')));
   assert.deepEqual(frames.filter(frame => frame.requestId === 'pi-turn' && frame.event === 'commentary').map(frame => frame.value), ['先搜索素材。']);
+  assert(!frames.some(frame => frame.requestId === 'pi-turn' && frame.event === 'streamText'));
+
+  const completeReply = Promise.withResolvers<void>();
+  streamGate = completeReply.promise;
+  const streaming = ask('pi-stream', 'turn', { ...turn, runner: 'pi', requestedConnection: status.pi.revision, reportWork: true, streamText: true });
+  try {
+    await Promise.race([draftReceived.promise, streaming.then(() => { throw new Error('Reply ended before its first text chunk arrived'); })]);
+  } finally {
+    completeReply.resolve();
+    streamGate = undefined;
+  }
+  await streaming;
+  assert.deepEqual(frames.filter(frame => frame.requestId === 'pi-stream' && frame.event === 'streamText').map(frame => frame.value), [
+    { delta: '先搜索素材。' }, { phase: 'commentary', delta: '先搜索素材。' },
+    { delta: '远程 Pi ' }, { delta: '已回复。' }, { phase: 'answer', delta: '远程 Pi 已回复。' },
+  ]);
 
   const codex = await ask<{ model: string; checkpoint: object }>(4, 'turn', { ...turn, runner: 'codex', requestedModel: 'fixture-codex' });
   assert.equal(codex.model, 'fixture-codex');

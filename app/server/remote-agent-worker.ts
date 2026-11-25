@@ -45,7 +45,7 @@ const turnRequest = z.object({
     data: z.string().max(encodedImageLimit).regex(/^[a-z0-9+/]+={0,2}$/i).refine(value => value.length % 4 === 0) })).max(maxAgentReferences),
   tools: z.array(toolDescriptor).max(40), instructions: text, text, resumeText: text,
   userText: text.optional(), context: text.optional(), resumeContext: text.optional(),
-  streamImages: z.boolean().optional(), reportActivity: z.boolean().optional(), reportWork: z.boolean().optional(),
+  streamImages: z.boolean().optional(), streamText: z.boolean().optional(), reportActivity: z.boolean().optional(), reportWork: z.boolean().optional(),
   goalAction: z.enum(['set', 'resume']).optional(),
   requestedModel: z.string().max(240).nullish(), builtinModel: z.string().min(1).max(160).nullish(), preferences: preferences.nullish(), threadId: codexId.nullish(),
   builtinLevel: z.enum(reasoningLevels).nullish(),
@@ -160,25 +160,32 @@ async function serve() {
       let remaining = 60_000, toolEvents = 0;
       let workRemaining = 40_000;
       let lastActivity = -Infinity;
+      function sendText(phase: 'answer' | 'commentary', delta: string, settlesStream?: boolean) {
+        if (settlesStream && params.streamText) send({ requestId: id, event: 'streamText', value: { phase, delta } });
+        else if (delta) send({ requestId: id, event: phase === 'answer' ? 'text' : 'commentary', value: delta });
+      }
       const sink: TurnSink = {
         activity() {
           if (!params.reportActivity || signal.aborted || performance.now() - lastActivity < 1000) return;
           lastActivity = performance.now();
           send({ requestId: id, event: 'activity', value: true });
         },
-        text(value) {
+        streamText: params.streamText ? delta => {
+          if (!signal.aborted) send({ requestId: id, event: 'streamText', value: { delta } });
+        } : undefined,
+        text(value, settlesStream) {
           if (value) sink.activity?.();
-          if (!remaining || signal.aborted) return;
+          if (signal.aborted) return;
           const text = value.slice(0, remaining);
           remaining -= text.length;
-          if (text) send({ requestId: id, event: 'text', value: text });
+          sendText('answer', text, settlesStream);
         },
-        commentary: params.reportWork ? value => {
+        commentary: params.reportWork ? (value, settlesStream) => {
           sink.activity?.();
-          if (!workRemaining || signal.aborted) return;
+          if (signal.aborted) return;
           const text = value.slice(0, workRemaining);
           workRemaining -= text.length;
-          if (text) send({ requestId: id, event: 'commentary', value: text });
+          sendText('commentary', text, settlesStream);
         } : undefined,
         thinking: params.reportWork ? () => {
           sink.activity?.();

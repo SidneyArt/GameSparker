@@ -53,6 +53,21 @@
   border-top: 1px solid var(--line);
 }
 .account-update p { overflow-wrap: anywhere; }
+.account-update-notes summary { width: fit-content; padding-block: 2px; cursor: pointer; }
+.account-update-notes-body {
+  max-height: min(170px, 35vh);
+  overflow: auto;
+  padding-inline-end: 6px;
+  color: var(--muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+.account-update-notes-body > :first-child { margin-block-start: 4px; }
+.account-update-notes-body > :last-child { margin-block-end: 2px; }
+.account-update-notes-body :is(ul, ol) { padding-inline-start: 18px; }
+.account-update-notes-body li + li { margin-block-start: 4px; }
+.account-update-notes-body :is(h1, h2, h3, h4) { font-size: inherit; }
 .account-update-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .account-update-actions button { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; }
 .account-update-actions .icon { width: 14px; height: 14px; }

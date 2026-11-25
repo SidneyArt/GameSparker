@@ -7,7 +7,7 @@ import { AppError } from './config.ts';
 import { imageTaskTimeout, interactiveTurnStopTimeout, interactiveTurnTimeout } from './agent-deadline.ts';
 
 export type AgentHostMethod = 'settings' | 'describe' | 'turn' | 'steer' | 'goal' | 'model' | 'blender' | 'blenderList' | 'skills' | 'writeAsset' | 'changeAsset' | 'repository';
-type TransportEvent = 'text' | 'commentary' | 'thinking' | 'tool' | 'thread' | 'steerReady' | 'activity' | 'goal' | 'goalReady';
+type TransportEvent = 'text' | 'streamText' | 'commentary' | 'thinking' | 'tool' | 'thread' | 'steerReady' | 'activity' | 'goal' | 'goalReady';
 type TransportCall = 'tool' | 'validation' | 'candidate' | 'approval' | 'image';
 type Launch = (args: string[]) => ChildProcessWithoutNullStreams;
 
@@ -267,7 +267,7 @@ export class AgentHostConnection {
     }
 
     const event = message.event;
-    if (event !== 'text' && event !== 'commentary' && event !== 'thinking' && event !== 'tool'
+    if (event !== 'text' && event !== 'streamText' && event !== 'commentary' && event !== 'thinking' && event !== 'tool'
       && event !== 'thread' && event !== 'steerReady' && event !== 'activity' && event !== 'goal' && event !== 'goalReady') throw protocolError();
     if (!request) return;
     if (request.finishing) throw protocolError();

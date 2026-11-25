@@ -1,5 +1,7 @@
 .rail-update {
   flex: none;
+  /* Match the visible gap above the button, where the settings icon has an inset hit area. */
+  margin-block-end: calc((var(--toolbar-icon-size) - 16px) / 2);
   --update-ink: #fff;
   --update-surface: #285ccf;
   --update-hover: #214fb8;

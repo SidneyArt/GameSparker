@@ -965,9 +965,7 @@ async function runBrowser(request: FastifyRequest) {
 app.get(runPath + '/browser', async (request, reply) => {
   const channel = await runBrowser(request);
   const abort = new AbortController();
-  let closeSsh: (() => void) | undefined;
-app.addHook('preClose', async () => closeSsh?.());
-const close = () => abort.abort();
+  const close = () => abort.abort();
   reply.raw.once('close', close);
   try {
     return reply.header('Cache-Control', 'private, no-store').send(channel ? await channel.next(abort.signal) : { done: true });
@@ -991,7 +989,7 @@ app.get(runPath + '/attachments/:attachmentId', async (request, reply) => {
   return reply.type(ref.version.mime).header('Cache-Control', 'private, no-store').send(bytes);
 });
 function activeRunMetadata(run: AgentRun) {
-  const { answer: _answer, tools: _tools, work: _work, updatedAt: _updatedAt, ...metadata } = run;
+  const { answer: _answer, streamingText: _streamingText, tools: _tools, work: _work, updatedAt: _updatedAt, ...metadata } = run;
   return JSON.stringify(metadata);
 }
 
@@ -1024,6 +1022,7 @@ app.get(runPath + '/events', async (request, reply) => {
       const output = running() ? agents.output(run.id) : undefined;
       if (output && !includeWork) writeProgress(output);
       const current = output ? { ...run, status: 'running' as const, ...output,
+        streamingText: includeWork ? output.streamingText : undefined,
         steerReady: agents.canSteer(run.id), approvals: agents.pendingApprovals(run.id) } : run;
       const incremental = includeWork && Boolean(output);
       const key = incremental ? activeRunMetadata(current) : JSON.stringify(current);

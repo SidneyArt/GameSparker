@@ -97,6 +97,26 @@ test('older versions and missing release signing configuration never offer insta
   assert.deepEqual(disabled.requests, []);
 });
 
+test('notes for the verified update remain available while downloading and installing', async t => {
+  const notes = '- Fixed the blank asset preview.\n- Refreshes the selected host model list.';
+  const metadata = 'Source-Commit: ' + 'a'.repeat(40);
+  const title = 'Game Sparker ' + version + ' for Windows x64.';
+  const { updates, states } = await fixture(t, {
+    response: endpoint => endpoint === latest ? fixtureRelease({
+      body: [title, notes.replaceAll('\n', '\r\n'), metadata].join('\r\n\r\n'),
+    }) : undefined,
+  });
+  assert.deepEqual(await updates.check(), { phase: 'available', version, notes });
+  await updates.install();
+  assert.ok(states.filter(state => state.version === version).every(state => state.notes === notes));
+  assert.deepEqual(updates.state(), { phase: 'installing', version, notes });
+
+  const legacy = await fixture(t, {
+    response: endpoint => endpoint === latest ? fixtureRelease({ body: title + '\n' + metadata }) : undefined,
+  });
+  assert.deepEqual(await legacy.updates.check(), { phase: 'available', version });
+});
+
 test('reports missing GitHub CLI, login, and repository authorization separately and allows retry', async t => {
   for (const [code, reason] of [
     ['GH_CLI_MISSING', /找不到 GitHub CLI/],
