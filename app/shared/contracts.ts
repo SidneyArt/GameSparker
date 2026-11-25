@@ -487,4 +487,5 @@ export interface AgentProgress {
   delta: string;
   toolOffset: number;
   tools: ToolEvent[];
+  work?: { offset: number; tail?: { offset: number; delta: string }; entries: AgentWorkEntry[] };
 }

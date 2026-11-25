@@ -342,7 +342,7 @@
 .conversation-archived-rows > p { padding: 5px 8px; }
 .conversation-list small { flex: none; }
 .messages { position: relative; }
-.run { display: grid; gap: 12px; margin-bottom: 20px; animation: surface-in var(--motion) both; }
+.run { display: grid; gap: 12px; margin-bottom: 20px; animation: surface-in var(--motion); }
 .user-message, .assistant-message { overflow-wrap: anywhere; }
 .user-message { max-width: 90%; justify-self: end; padding: 9px 12px; border-radius: 16px 16px 5px 16px; background: var(--surface); }
 .user-message p, .assistant-message p { white-space: pre-wrap; }

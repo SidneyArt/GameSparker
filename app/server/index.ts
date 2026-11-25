@@ -52,7 +52,8 @@ import { retryTags, startTagWorker } from './tag-jobs.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialStatus, trialUploadBytes } from './trial-budget.ts';
 import { agentPermissionModes, blenderFileFormats, builtinPluginIds, conversationGoalLimit, conversationTitleLimit, exampleProjectName, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, maxHostSkillBytes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
-import type { AgentProgress, AgentRun, Capabilities, Capability, Project, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
+import { agentProgressCursor, agentProgressSince } from '../shared/agent-progress.ts';
+import type { AgentRun, Capabilities, Capability, Project, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 import { needsRasterThumbnail } from '../shared/media.ts';
 import { whiteboardMime } from '../shared/whiteboard.ts';
@@ -968,6 +969,11 @@ app.get(runPath + '/attachments/:attachmentId', async (request, reply) => {
   }
   return reply.type(ref.version.mime).header('Cache-Control', 'private, no-store').send(bytes);
 });
+function activeRunMetadata(run: AgentRun) {
+  const { answer: _answer, tools: _tools, work: _work, updatedAt: _updatedAt, ...metadata } = run;
+  return JSON.stringify(metadata);
+}
+
 app.get(runPath + '/events', async (request, reply) => {
   const { id } = await project(request);
   let run = await getRun(db, id, request.login, idParam(request, 'runId'));
@@ -977,38 +983,42 @@ app.get(runPath + '/events', async (request, reply) => {
   reply.hijack();
   response.writeHead(200, { 'Content-Type': 'text/event-stream;charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
   response.flushHeaders();
-  let answerOffset = 0, toolOffset = 0, lastWrite = Date.now();
+  const includeWork = (request.query as { progress?: string } | undefined)?.progress === 'work';
+  let lastWrite = Date.now();
+  let cursor: ReturnType<typeof agentProgressCursor> | undefined;
+  let streamed: ReturnType<typeof agents.output>;
   const running = () => run.status === 'queued' || run.status === 'running';
-  function writeProgress(output: Pick<AgentRun, 'answer' | 'tools'>) {
-    if (abort.signal.aborted || response.writableNeedDrain || !running()) return;
-    const delta = output.answer.slice(answerOffset), tools = output.tools.slice(toolOffset);
-    if (!delta && !tools.length) return;
-    const progress: AgentProgress = { answerOffset, delta, toolOffset, tools };
+  function writeProgress(output: NonNullable<typeof streamed>) {
+    if (!cursor || abort.signal.aborted || response.writableNeedDrain || !running() || (includeWork && streamed !== output)) return;
+    const progress = agentProgressSince(output, cursor, includeWork);
+    if (!progress) return;
     response.write(`event: progress\ndata: ${JSON.stringify(progress)}\n\n`);
     lastWrite = Date.now();
-    answerOffset = output.answer.length;
-    toolOffset = output.tools.length;
+    cursor = agentProgressCursor(output);
   }
   const unsubscribe = agents.subscribe(run.id, writeProgress);
   let previous = '';
   try {
     while (!abort.signal.aborted) {
       const output = running() ? agents.output(run.id) : undefined;
-      if (output && previous) writeProgress(output);
-      const current = output ? { ...run, status: 'running', ...output,
+      if (output && !includeWork) writeProgress(output);
+      const current = output ? { ...run, status: 'running' as const, ...output,
         steerReady: agents.canSteer(run.id), approvals: agents.pendingApprovals(run.id) } : run;
-      const snapshot = JSON.stringify(current);
-      if (previous !== snapshot && !response.writableNeedDrain) {
+      const incremental = includeWork && Boolean(output);
+      const key = incremental ? activeRunMetadata(current) : JSON.stringify(current);
+      if ((previous !== key || (includeWork && streamed !== output)) && !response.writableNeedDrain) {
+        const snapshot = incremental ? JSON.stringify(current) : key;
         response.write(`data: ${snapshot}\n\n`);
         lastWrite = Date.now();
-        previous = snapshot;
-        answerOffset = current.answer.length;
-        toolOffset = current.tools.length;
-      } else if (Date.now() - lastWrite >= 15_000 && !response.writableNeedDrain) {
+        previous = key;
+        cursor = agentProgressCursor(current);
+        streamed = output;
+      } else if (output && includeWork) writeProgress(output);
+      if (Date.now() - lastWrite >= 15_000 && !response.writableNeedDrain) {
         response.write(': keepalive\n\n');
         lastWrite = Date.now();
       }
-      if (!running() && previous === snapshot) break;
+      if (!running() && previous === key) break;
       await delay(420, null, { signal: abort.signal });
       run = await getRun(db, id, request.login, run.id);
     }
