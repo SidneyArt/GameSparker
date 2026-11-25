@@ -183,10 +183,6 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: calc(var(--
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
 
-.provider-setup { width: min(720px, 100%); margin: auto; padding: 32px 20px; height: 100dvh; overflow: auto; }
-.provider-setup h1 { margin: 24px 0 8px; }
-.provider-setup > p { margin-bottom: 16px; color: var(--muted); }
-.setup-provider-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px; }
 .empty-home { height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
 .empty-home .home-screen { grid-area: auto; }
 .empty-home > .row { padding: 8px 16px; }
