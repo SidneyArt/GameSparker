@@ -63,26 +63,35 @@ function lookup(index: AgentLibraryIndex, file: ResourceMatch, folder?: string):
   return { ref: { assetId: asset.id, versionId: asset.latest.id }, folder: asset.folder, filename: asset.latest.filename, mime: asset.latest.mime };
 }
 
-export function agentLibraryResults(run: Pick<AgentRun, 'id' | 'outputs' | 'candidate' | 'htmlGame' | 'blenderModel' | 'imageGeneration'>,
+export function agentLibraryResults(run: Pick<AgentRun, 'id' | 'status' | 'outputs' | 'candidate' | 'htmlGame' | 'blenderModel' | 'imageGeneration'>,
   index: AgentLibraryIndex) {
-  const saved = new Map<string, SavedResource>();
+  const saved = new Map<string, { file: SavedResource; position: number }>();
+  const positions = new Map(run.outputs?.map((output, position) => [output.id, position]));
   const pending: PendingResultFile[] = [];
   const modelExports: { model: BlenderModel; outputId?: string; saveError?: string }[] = [];
-  const remember = (file: ResourceMatch, folder?: string) => {
+  const remember = (file: ResourceMatch, folder?: string, outputId?: string) => {
     const match = lookup(index, file, folder);
-    if (match) saved.set(match.ref.versionId, match);
-    return match?.ref;
+    if (!match) return undefined;
+    const { assetId, versionId } = match.ref;
+    const previous = saved.get(assetId);
+    const position = outputId ? positions.get(outputId) ?? -1 : -1;
+    const latest = index.byId.get(assetId)?.latest.id;
+    // Grouped game cards can visit older submissions out of order.
+    if (!previous || versionId === latest || (previous.file.ref.versionId !== latest && position >= previous.position)) {
+      saved.set(assetId, { file: match, position });
+    }
+    return match.ref;
   };
 
   function candidateImage(image: Candidate, generation?: ImageGeneration, outputId?: string, folder?: string) {
     const filename = image.filename ?? `candidate_${run.id.slice(0, 8)}.png`;
-    if (remember({ ...image, filename }, folder)) return false;
+    if (remember({ ...image, filename }, folder, outputId)) return false;
     pending.push({ kind: 'image', key: outputId ?? 'image', outputId, filename, image, generation });
     return true;
   }
 
   function candidateGame(game: HtmlGame, outputId?: string, folder?: string) {
-    if (remember(game, folder)) return false;
+    if (remember(game, folder, outputId)) return false;
     pending.push({ kind: 'game', key: outputId ?? 'game', outputId, filename: game.filename, game });
     return true;
   }
@@ -94,7 +103,7 @@ export function agentLibraryResults(run: Pick<AgentRun, 'id' | 'outputs' | 'cand
       const known = model.saved?.[format];
       if (!sha256 && !known) return [];
       const filename = stem + '.' + format;
-      const ref = remember({ filename, sha256: sha256 ?? '', saved: known }, save?.folder);
+      const ref = remember({ filename, sha256: sha256 ?? '', saved: known }, save?.folder, outputId);
       if (!ref && (!save || save.error)) pending.push({ kind: 'model', key: (outputId ?? 'model') + ':' + format,
         outputId, filename, format, model });
       return ref ? [[format, ref]] : [];
@@ -111,12 +120,12 @@ export function agentLibraryResults(run: Pick<AgentRun, 'id' | 'outputs' | 'cand
     const folder = output.librarySave?.folder;
     switch (output.kind) {
       case 'file':
-        if (remember(output.file, folder)) return false;
+        if (remember(output.file, folder, output.id)) return false;
         pending.push({ kind: 'file', key: output.id, outputId: output.id, filename: output.file.filename, output });
         return true;
       case 'image': return candidateImage(output.image, output.generation, output.id, folder);
       case 'game': {
-        card.earlierGames = card.earlierGames?.filter(game => !remember(game.game, game.librarySave?.folder));
+        card.earlierGames = card.earlierGames?.filter(game => !remember(game.game, game.librarySave?.folder, game.id));
         return candidateGame(output.game, output.id, folder);
       }
       case 'model': return candidateModel(output.model, output.id, output.librarySave);
@@ -126,5 +135,12 @@ export function agentLibraryResults(run: Pick<AgentRun, 'id' | 'outputs' | 'cand
   const image = run.candidate && candidateImage(run.candidate, run.imageGeneration ?? undefined, undefined, run.candidate.librarySave?.folder) ? run.candidate : undefined;
   const game = run.htmlGame && candidateGame(run.htmlGame) ? run.htmlGame : undefined;
   const model = run.blenderModel && candidateModel(run.blenderModel) ? run.blenderModel : undefined;
-  return { saved: [...saved.values()], modelExports, candidates, image, game, model, pending };
+  const finalized = run.status === 'succeeded' && saved.size > 0;
+  const exportsByAsset = new Map<string, typeof modelExports[number]>();
+  for (const entry of modelExports) {
+    const ref = entry.model.saved?.glb ?? entry.model.saved?.blend ?? entry.model.saved?.fbx;
+    if (ref && saved.get(ref.assetId)?.file.ref.versionId === ref.versionId) exportsByAsset.set(ref.assetId, entry);
+  }
+  return { saved: [...saved.values()].map(({ file }) => file), modelExports: [...exportsByAsset.values()],
+    candidates, image, game, model, pending, finalized };
 }

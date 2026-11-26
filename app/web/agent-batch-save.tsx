@@ -11,6 +11,7 @@ interface Props {
   gallery: Gallery;
   initialFolder: string;
   disabled: boolean;
+  finalized: boolean;
   setBusy(busy: boolean): void;
   readGallery(): Promise<Gallery>;
   readRun(): Promise<AgentRun>;
@@ -20,7 +21,7 @@ interface Props {
 
 interface SaveFailure { folder: string; filename: string; message: string; unconfirmed: boolean }
 
-export function AgentBatchSave({ files, gallery, initialFolder, disabled, setBusy, readGallery, readRun, save, onSaved }: Props) {
+export function AgentBatchSave({ files: pending, gallery, initialFolder, disabled, finalized, setBusy, readGallery, readRun, save, onSaved }: Props) {
   const [chosenFolder, setFolder] = useState<string>();
   const [excluded, setExcluded] = useState<string[]>([]);
   const [progress, setProgress] = useState<{ done: number; total: number }>();
@@ -29,6 +30,7 @@ export function AgentBatchSave({ files, gallery, initialFolder, disabled, setBus
   const saving = useRef(false);
   const [started, setStarted] = useState(false);
   const folder = chosenFolder ?? initialFolder;
+  const files = finalized && !progress ? pending.filter(file => failures[file.key]) : pending;
   const selected = files.filter(file => !excluded.includes(file.key));
   const failed = files.filter(file => failures[file.key]);
   if (!progress && (!files.length || files.length < 2 && !started)) return null;

@@ -40,7 +40,7 @@ test('already indexed outputs omit the save action only when the file and its by
   const sameName = asset('other', 'drafts', archived.name, 'b'.repeat(64));
   const candidate: AgentOutput = { id: 'candidate', kind: 'file', file: { filename: archived.name,
     mime: archived.latest.mime, sha256: archived.latest.sha256, bytes: 20, width: 0, height: 0, alpha: false, fileUrl: '/candidate' } };
-  const run = { id: 'run', candidate: null, imageGeneration: null, outputs: [candidate] };
+  const run = { id: 'run', status: 'succeeded' as const, candidate: null, imageGeneration: null, outputs: [candidate] };
   const assets = [archived, sameName];
   const index = indexAgentLibrary(assets);
   assert.equal(indexAgentLibrary(assets), index);
@@ -70,11 +70,41 @@ test('batch save includes current revisions and generated files still missing fr
   ];
   const candidate = { filename: 'sword.png', fileUrl: '/sword', bytes: 80, sha256: 'image', width: 3, height: 3,
     alpha: true, transparentPixels: true, checks: [] };
-  const results = agentLibraryResults({ id: 'run', outputs, candidate, imageGeneration: null }, indexAgentLibrary([]));
+  const results = agentLibraryResults({ id: 'run', status: 'failed', outputs, candidate, imageGeneration: null }, indexAgentLibrary([]));
+  assert.equal(results.finalized, false);
   assert.deepEqual(results.pending.map(({ key, filename }) => [key, filename]), [
     ['current-game', 'game.html'], ['tree-model:blend', 'tree.blend'], ['image', 'sword.png'],
   ]);
   assert.equal(results.candidates[0].earlierGames?.[0].id, 'old-game');
+});
+
+test('a completed turn summarizes the final saved version of each asset and leaves other folders distinct', () => {
+  const savedGame = (id: string, assetId: string, versionId: string, filename = 'game.html'): AgentOutput => ({
+    kind: 'game', id, game: { filename, bytes: 64, sha256: id, saved: { assetId, versionId } },
+  });
+  const outputs: AgentOutput[] = [
+    savedGame('first', 'game', 'v1'),
+    savedGame('second', 'game', 'v2'),
+    savedGame('copy', 'separate', 'copy-version'),
+    savedGame('final', 'game', 'v3', 'final.html'),
+    { kind: 'game', id: 'preview', game: { bytes: 64, sha256: 'preview', filename: 'preview.html' } },
+  ];
+  const run = { id: 'run', status: 'succeeded' as const, candidate: null, imageGeneration: null, outputs };
+  const elsewhere = asset('separate', 'examples', 'game.html', 'copy');
+  elsewhere.latest.id = 'copy-version';
+  const index = indexAgentLibrary([elsewhere]);
+  const results = agentLibraryResults(run, index);
+  assert.equal(results.finalized, true);
+  assert.deepEqual(results.saved.map(file => file.ref), [
+    { assetId: 'game', versionId: 'v3' }, { assetId: 'separate', versionId: 'copy-version' },
+  ]);
+  assert.equal(results.saved[1].folder, 'examples');
+  assert.equal(agentLibraryResults({ ...run, status: 'running' }, index).finalized, false);
+  assert.equal(agentLibraryResults({ ...run, outputs: outputs.slice(-1) }, index).finalized, false);
+
+  const latest = asset('game', '', 'final.html', 'second');
+  latest.latest.id = 'v2';
+  assert.equal(agentLibraryResults(run, indexAgentLibrary([latest])).saved[0].ref.versionId, 'v2');
 });
 
 test('a lost generated-file receipt replays the same write once and a rejected destination is not retried', async () => {

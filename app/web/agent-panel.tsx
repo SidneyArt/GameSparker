@@ -1486,12 +1486,12 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     const results = agentLibraryResults(run, indexAgentLibrary(gallery.assets));
     return <>
       {writable && !active(run) && <AgentBatchSave files={results.pending} initialFolder={folder} gallery={gallery}
-        disabled={busy} setBusy={setBusy} readGallery={readGallery} onSaved={onSaved}
+        disabled={busy} finalized={results.finalized} setBusy={setBusy} readGallery={readGallery} onSaved={onSaved}
         readRun={() => api<AgentRun>(`${endpoint}/runs/${run.id}`)}
         save={(item, destination, filename) => saveBatchFile(run, item, destination, filename)} />}
       {results.saved.length > 0 && <section className="agent-saved-results" aria-label={uiText('已保存到资源库')}>
         <header><Icon name="check" /><strong>{uiText('已保存到资源库')}</strong>{results.saved.length > 1 && <small>{results.saved.length}</small>}</header>
-        <ul>{results.saved.map(file => <li key={file.ref.versionId}>
+        <ul>{results.saved.map(file => <li key={file.ref.assetId}>
           <div className="agent-saved-file">
             <Icon name={mediaIcon(file.mime)} />
             <div>
@@ -1510,10 +1510,12 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
           {renderModelSaveOptions(run, model, outputId)}
         </details>)}
       </section>}
-      {results.candidates.map(({ output, earlierGames }) => <Fragment key={output.id}>{renderOutput(run, output, earlierGames)}</Fragment>)}
-      {results.game && renderGame(run, results.game)}
-      {results.model && renderModel(run, results.model)}
-      {results.image && renderImage(run, results.image, run.imageGeneration ?? undefined)}
+      {!results.finalized && <>
+        {results.candidates.map(({ output, earlierGames }) => <Fragment key={output.id}>{renderOutput(run, output, earlierGames)}</Fragment>)}
+        {results.game && renderGame(run, results.game)}
+        {results.model && renderModel(run, results.model)}
+        {results.image && renderImage(run, results.image, run.imageGeneration ?? undefined)}
+      </>}
     </>;
   }
 
