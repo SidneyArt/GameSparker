@@ -170,6 +170,8 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
   const nameOf = (host?: ProjectHostEntry) => host
     ? (host.host?.kind === 'local' ? localHostname : host.hostname || hostChecks?.[host.id]?.hostname) || projectHostName(host)
     : uiText('服务主机');
+  const hostScope = !selected ? uiText('所有主机') : preferences.hostIds.length === 1 && known.has(preferences.hostIds[0])
+    ? nameOf(known.get(preferences.hostIds[0])) : uiText('已选 {0} 台主机', preferences.hostIds.length);
   const hostOf = (project: Project) => findProjectHost(hosts, projectHostId(project.location?.host));
   const matches = visibleProjects(projects, preferences, hosts).filter(project => !query || [
     project.name, project.location?.directory ?? '', nameOf(hostOf(project)), hostOf(project)?.name ?? '',
@@ -232,8 +234,9 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
         <input type="search" aria-label={uiText("搜索项目")} placeholder={uiText("搜索项目")} value={search}
           onChange={event => { setSearch(event.target.value); setChecked([]); }} />
       </label>
-      <ToolPopover label={selected ? uiText('主机（{0}）', preferences.hostIds.length) : uiText('主机')}
-        title={uiText('按主机筛选')} icon="hosts" selected={selected} menuWidth={260}>
+      <ToolPopover label={hostScope} title={uiText('按主机筛选') + ' · ' + hostScope}
+        triggerContent={<span className="project-picker-host-label">{uiText('按主机筛选')}</span>}
+        icon="hosts" selected={selected} menuWidth={330}>
       {() => <div className="project-picker-choices" role="group" aria-label={uiText("按主机筛选")}>
           <button className="project-picker-all" type="button" aria-pressed={!preferences.hostIds.length}
             onClick={() => setHosts([])}>{uiText("所有主机")}{!preferences.hostIds.length && <Icon name="check" />}
@@ -255,12 +258,12 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
     </div>
     <div className="project-picker-display">
       <small>{uiText('{0} 个项目', matches.length)}</small>
-      <label className="project-badge-toggle"><input type="checkbox" checked={preferences.showHostIcons !== false}
-        onChange={event => onPreferences({ ...preferences, showHostIcons: event.target.checked })} />{uiText('显示主机图标')}</label>
       {(selected || query) && <button type="button" className="plain" onClick={() => {
         setSearch('');
         setHosts([]);
       }}>{uiText("清除筛选")}</button>}
+      <label className="project-badge-toggle"><input type="checkbox" checked={preferences.showHostIcons !== false}
+        onChange={event => onPreferences({ ...preferences, showHostIcons: event.target.checked })} />{uiText('显示主机图标')}</label>
     </div>
     {matches.length > 0 && <div className="project-picker-bulk" data-has-selection={selectedProjects.length > 0}>
       <div className="project-picker-bulk-selection">

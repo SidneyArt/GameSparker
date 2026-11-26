@@ -88,12 +88,13 @@ export function HostModelSettings({ hostId, section, onChanged }: {
     const detected = external ? checked[external] : undefined;
     const state = external ? detected ?? capabilities?.acp?.[external]
       : key === 'pi' || key === 'codex' ? capabilities?.[key] : undefined;
-    const serviceSummary = key === 'vision' ? services?.vision.model : key === 'semantic' ? services?.semantic?.model
-      : key === 'image' ? [services?.image.url && uiText('主机图像服务'), services?.image.codex && 'Codex Image'].filter(Boolean).join(' · ')
-      : generator && services?.generation ? groupUses[key].map(use => {
+    const generationSummary = generator && services?.generation ? groupUses[key].map(use => {
         const id = services.generation!.defaults[use] ?? availableProviders(services.generation!, use)[0];
         return id && services.generation!.providers[id]?.models[use];
       }).filter(Boolean).join(' · ') : undefined;
+    const serviceSummary = key === 'vision' ? services?.vision.model : key === 'semantic' ? services?.semantic?.model
+      : key === 'image' ? [services?.image.url && uiText('主机图像服务'), services?.image.codex && 'Codex Image', generationSummary].filter(Boolean).join(' · ')
+      : generationSummary;
     const count = key === 'pi' ? catalog?.providers.reduce((total, item) => total + (item.enabled ? item.models.length : 0), 0) : state?.models?.length;
     const detail = provider ? count ? uiText('{0} 个模型', count) : state?.model : serviceSummary || uiText('未配置');
     const status = !active ? '已停用' : state && !state.disabledByHost ? state.available ? '可用' : '未就绪' : probeFailed ? '未检测' : '检测中';
@@ -122,10 +123,12 @@ export function HostModelSettings({ hostId, section, onChanged }: {
             if (external) setChecked(previous => ({ ...previous, [external]: result }));
             changed();
           }} /> : key === 'semantic' ? <SemanticConnection endpoint={endpoint} onChanged={changed} />
-          : key === 'vision' ? <MediaConnection endpoint={endpoint} kind={key} onChanged={changed} />
-          : generator ? <>{key === 'image' && <MediaConnection endpoint={endpoint} kind={key} onChanged={changed} />}
-            {services?.generation ? <GenerationSettings group={key} hostId={hostId} endpoint={endpoint} catalog={services.generation}
-              onSaved={next => setServices(value => value && { ...value, generation: next })} /> : <small>{uiText("请更新该主机的 GameSparker 服务以配置生成模型。")}</small>}</>
+          : key === 'vision' ? <VisionConnection endpoint={endpoint} onChanged={changed} />
+          : generator && services ? <GenerationSettings group={key} hostId={hostId} endpoint={endpoint} catalog={services.generation}
+            image={key === 'image' ? { value: services.image, onSaved: next => {
+              setServices(value => value && { ...value, image: next }); onChanged?.();
+            } } : undefined}
+            onSaved={next => setServices(value => value && { ...value, generation: next })} />
           : null}
       </div>}
     </section>;
@@ -219,18 +222,17 @@ interface MediaSettings {
   image: { url: string; codex: boolean };
 }
 
-function MediaConnection({ endpoint, kind, onChanged }: { endpoint: string; kind: 'vision' | 'image'; onChanged(): void }) {
+function VisionConnection({ endpoint, onChanged }: { endpoint: string; onChanged(): void }) {
   const path = endpoint + '/media-models';
   const [view, setView] = useState<MediaSettings>();
   const [url, setUrl] = useState('');
   const [model, setModel] = useState('');
   const [key, setKey] = useState('');
-  const [codex, setCodex] = useState(false);
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   function fill(next: MediaSettings) {
-    setView(next); setUrl(next[kind].url); setModel(next.vision.model); setCodex(next.image.codex); setKey('');
+    setView(next); setUrl(next.vision.url); setModel(next.vision.model); setKey('');
   }
   useEffect(() => {
     const request = new AbortController();
@@ -238,12 +240,12 @@ function MediaConnection({ endpoint, kind, onChanged }: { endpoint: string; kind
       .catch(cause => { if (!request.signal.aborted) setError(describeError(cause)); })
       .finally(() => { if (!request.signal.aborted) setBusy(false); });
     return () => request.abort();
-  }, [kind, path]);
+  }, [path]);
   async function save(reset = false) {
     setBusy(true); setError(''); setNotice('');
     try {
-      const data = kind === 'vision' ? { url, model, key: key.trim() || undefined } : { url, codex };
-      fill(await api<MediaSettings>(path + '/' + kind, reset ? { method: 'DELETE' } : json('PUT', data)));
+      const data = { url, model, key: key.trim() || undefined };
+      fill(await api<MediaSettings>(path + '/vision', reset ? { method: 'DELETE' } : json('PUT', data)));
       onChanged();
       setNotice(reset ? '已恢复主机默认。' : '模型设置已保存。');
     } catch (cause) { setError(describeError(cause)); }
@@ -251,15 +253,12 @@ function MediaConnection({ endpoint, kind, onChanged }: { endpoint: string; kind
   }
   return <form className="connection-form media-connection" onSubmit={event => { event.preventDefault(); void save(); }}>
 
-    <label className="field">{kind === 'vision' ? uiText("视觉 API 地址") : uiText("主机图像服务")}<input type="url" value={url} disabled={busy} required={kind === 'vision'}
-      placeholder={kind === 'vision' ? 'https://api.example.com/v1' : 'http://image-worker.example.com:7871'} onChange={event => setUrl(event.target.value)} /></label>
-    {kind === 'vision' ? <>
-      <ModelIdField path={path + '/vision/models'} connection={{ url: url.trim(), key: key.trim() || undefined }}
-        value={model} onChange={setModel} disabled={busy} required />
-      <label className="field">API Key<input type="password" autoComplete="new-password" value={key} disabled={busy}
-        placeholder={view?.vision.hasKey && url === view.vision.url ? uiText("已保存，留空继续使用") : uiText("按服务要求填写")} onChange={event => setKey(event.target.value)} /></label>
-    </> : <label className="agent-setting-check"><input type="checkbox" checked={codex} disabled={busy}
-      onChange={event => setCodex(event.target.checked)} /><AgentProviderLogo runner="codex" />{uiText("允许使用 Codex Image")}</label>}
+    <label className="field">{uiText("视觉 API 地址")}<input type="url" value={url} disabled={busy} required
+      placeholder="https://api.example.com/v1" onChange={event => setUrl(event.target.value)} /></label>
+    <ModelIdField path={path + '/vision/models'} connection={{ url: url.trim(), key: key.trim() || undefined }}
+      value={model} onChange={setModel} disabled={busy} required />
+    <label className="field">API Key<input type="password" autoComplete="new-password" value={key} disabled={busy}
+      placeholder={view?.vision.hasKey && url === view.vision.url ? uiText("已保存，留空继续使用") : uiText("按服务要求填写")} onChange={event => setKey(event.target.value)} /></label>
     <div className="media-settings-actions">
       <button type="button" disabled={busy} onClick={() => void save(true)}>{uiText("恢复主机默认")}</button>
       <button type="submit" className="primary" disabled={busy}>{uiText("保存")}</button>
