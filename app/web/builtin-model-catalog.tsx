@@ -59,6 +59,7 @@ export function BuiltinModelCatalog({ catalog, endpoint, onSaved }: CatalogProps
   const [quick, setQuick] = useState<QuickProviderId>();
   const quickHeading = useId();
   const keyForm = useId();
+  const keyInput = keyForm + '-key';
   const presets = quickProviderIds.filter(id => !catalog.providers.some(item => item.id === id));
   function edit(provider: BuiltinProviderInput) {
     setQuick(undefined);
@@ -121,8 +122,9 @@ export function BuiltinModelCatalog({ catalog, endpoint, onSaved }: CatalogProps
             const value = new FormData(event.currentTarget).get('apiKey');
             if (typeof value === 'string' && value.trim()) void connect(value.trim());
           }}>
-            <label className="field">{uiText('API 密钥')}<input type="password" name="apiKey" autoComplete="new-password"
-              autoFocus required maxLength={4096} disabled={busy || conflict} /></label>
+            <label htmlFor={keyInput}>{uiText('API 密钥')}</label>
+            <input id={keyInput} type="password" name="apiKey" autoComplete="new-password"
+              autoFocus required maxLength={4096} disabled={busy || conflict} />
             <button type="submit" className="primary" disabled={busy || conflict}>{uiText(busy ? '正在连接…' : '连接')}</button>
             {feedback && <div className="builtin-quick-feedback">{feedback}</div>}
           </form>}
