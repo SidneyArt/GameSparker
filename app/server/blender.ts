@@ -1,8 +1,7 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readdir, lstat, realpath, rm, readFile, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readdir, lstat, realpath, rm, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, isAbsolute, join, relative, sep, win32 } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import type { BlenderSettings } from '../shared/contracts.ts';
@@ -116,7 +115,9 @@ export async function runBlender(settings: AgentSettings, value: unknown, signal
     }
     const recipe = join(work, 'scene.json');
     await writeFile(recipe, JSON.stringify({ file, root, operations, exportFbx }));
-    const driver = fileURLToPath(new URL('./blender-driver.py', import.meta.url));
+    // Blender reads its script with the operating system, including when the desktop runtime is archived.
+    const driver = join(work, 'blender-driver.py');
+    await copyFile(new URL('./blender-driver.py', import.meta.url), driver);
     try {
       await execute(found.binary, ['--background', '--disable-autoexec', '--threads', '2',
         '--python-exit-code', '17', '--python', driver, '--', recipe], { cwd: work, timeout: 150_000,

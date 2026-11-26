@@ -3,6 +3,7 @@ const { cp, mkdtemp, readdir, rm, unlink, writeFile } = require('node:fs/promise
 const { createRequire } = require('node:module');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
+const { createPackageWithOptions } = require('@electron/asar');
 const { productName, version } = require('./package.json');
 const { accountSettings } = require('./account-settings.cjs');
 
@@ -32,7 +33,10 @@ async function build() {
     const { PGlite } = createRequire(path.join(runtime, 'package.json'))('@electric-sql/pglite');
     const databaseTemplate = await PGlite.create(path.join(runtime, 'database-template'));
     await databaseTemplate.close();
-    const extraResource = [runtime];
+    // The installer writes the runtime in one pass. Native code still needs a real filesystem path.
+    const archive = path.join(temporary, 'agent-runtime.asar');
+    await createPackageWithOptions(runtime, archive, { unpack: '*.{node,dll,exe,so,dylib}' });
+    const extraResource = [archive, archive + '.unpacked'];
     if (account) {
       const filename = path.join(temporary, 'account-config.json');
       await writeFile(filename, JSON.stringify(account));
@@ -45,7 +49,7 @@ async function build() {
       asar: { unpackDir: 'node_modules/node-pty' }, overwrite: true, ignore: /^\/(?:dist|test|build\.cjs|installer\.cjs|sign-update\.cjs)(?:\/|$)/ });
     for (const output of outputs) {
       await writeFile(path.join(output, 'workspace-url.txt'), 'local\n');
-      console.log(path.join(output, 'GameSparker.exe'));
+      console.log(path.relative(process.cwd(), path.join(output, 'GameSparker.exe')));
     }
   } finally {
     await rm(temporary, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });

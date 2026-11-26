@@ -1,7 +1,7 @@
 .markdown-preview {
   container: markdown-document / inline-size;
   display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0;
-  --md-text-size: clamp(var(--content-font-size), 1.8cqi, calc(var(--content-font-size) + 1px));
+  --md-text-size: var(--markdown-font-size, clamp(var(--content-font-size), 1.8cqi, calc(var(--content-font-size) + 1px)));
   --md-page-padding: clamp(14px, 4cqi, 44px);
   --md-measure: 760px;
   --md-leading: 1.7;
@@ -82,7 +82,7 @@
 .md-editor .cm-selectionBackground, .md-editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
   background: color-mix(in srgb, var(--selection-accent) 32%, transparent);
 }
-.md-editor[data-mode='source'] .cm-scroller { font-family: Consolas, monospace; font-size: calc(var(--content-font-size) - 1px); }
+.md-editor[data-mode='source'] .cm-scroller { font-family: Consolas, monospace; font-size: var(--markdown-font-size, calc(var(--content-font-size) - 1px)); }
 .md-editor[data-mode='source'] .cm-gutters { border: 0; border-inline-end: 1px solid var(--line); background: var(--panel); color: var(--muted); }
 .md-editor[data-mode='source'] .cm-lineNumbers .cm-gutterElement { padding-inline: 9px; font-variant-numeric: tabular-nums; }
 .md-editor[data-mode='source'] .cm-activeLineGutter { background: var(--active); color: var(--blue); }

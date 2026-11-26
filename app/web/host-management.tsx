@@ -276,11 +276,12 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
     </section><section className="settings-font-section" aria-labelledby={`${titleId}-font`}>
       <h3 className="settings-section-title" id={`${titleId}-font`}>{uiText('字号')}</h3>
       <div className="settings-group">
-        {(['general', 'agent'] as const).map(kind => <div className="settings-row" key={kind}>
-          <label htmlFor={'settings-font-' + kind}>{uiText(kind === 'general' ? '常规内容字号' : 'Agent 内容字号')}</label>
-          <select id={'settings-font-' + kind} data-wheel-reverse="" value={fonts[kind]} onChange={event => {
-            onFonts({ ...fonts, [kind]: Number(event.target.value) });
+        {([['general', '常规内容字号'], ['agent', 'Agent 内容字号'], ['markdown', 'Markdown 预览字号']] as const).map(([kind, label]) => <div className="settings-row" key={kind}>
+          <label htmlFor={'settings-font-' + kind}>{uiText(label)}</label>
+          <select id={'settings-font-' + kind} data-wheel-reverse="" value={fonts[kind] ?? ''} onChange={event => {
+            onFonts({ ...fonts, [kind]: event.target.value === '' ? null : Number(event.target.value) });
           }}>
+            {kind === 'markdown' && <option value="">{uiText('跟随常规字号')}</option>}
             {fontSizes[kind].map(size => <option key={size} value={size}>
               {size === defaultFonts[kind] ? uiText('{0} px（默认）', size) : size + ' px'}
             </option>)}

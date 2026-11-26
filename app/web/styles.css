@@ -74,14 +74,14 @@ button.primary:active:enabled { background: var(--action-pressed); }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--selection-accent); outline-offset: 2px; }
 :is(button, .button):focus-visible { outline-color: var(--action-focus); }
 :root body :is(.view-mode, .theme-options, .pixel-art-modes, .markdown-modes, .project-host-options,
-  .filter-choice-options, .sc-tabs, .channel-buttons) button[aria-pressed='true'] {
+  .filter-choice-options, .channel-buttons) button[aria-pressed='true'] {
   color: var(--text);
   background: color-mix(in srgb, var(--blue) 24%, var(--panel));
   box-shadow: inset 0 0 0 1px var(--blue);
   font-weight: 600;
 }
 :root body :is(.view-mode, .theme-options, .pixel-art-modes, .markdown-modes, .project-host-options,
-  .filter-choice-options, .sc-tabs, .channel-buttons) button[aria-pressed='true']:hover:enabled {
+  .filter-choice-options, .channel-buttons) button[aria-pressed='true']:hover:enabled {
   background: color-mix(in srgb, var(--blue) 32%, var(--panel));
 }
 input:not([type='checkbox'], [type='file'], [type='range']), textarea { background: var(--field-fill); border: 1px solid var(--field-border); border-radius: 6px; min-width: 0; padding: 4px 8px; }

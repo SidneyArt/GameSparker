@@ -393,7 +393,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   const panelBudget = assetWidth - (assetWidth <= 720 ? 140 : 270);
   const minLibraryWidth = assetWidth <= 460 ? 220 : 155;
   const directoryBudget = Math.min(panelBudget, assetWidth - minLibraryWidth);
-  const preferredDetail = fitWidth(detailWidth || (wide ? 340 : 320), detailMinimum, 520);
+  const preferredDetail = fitWidth(detailWidth || (wide ? 288 : 264), detailMinimum, 520);
   const directoryMinimum = assetWidth <= 550 ? Math.min(140, Math.max(44, directoryBudget)) : 180;
   const maxDirectory = fitWidth(directoryBudget - (detailsDocked ? preferredDetail : 0), directoryMinimum, 360);
   const directorySize = fitWidth(directoryWidth || (desktop ? 180 : wide ? 200 : viewportWidth < 1440 ? 180 : 188), directoryMinimum, maxDirectory);

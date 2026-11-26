@@ -114,11 +114,11 @@ jobs:
           }
           $desktop = [Environment]::GetFolderPath('DesktopDirectory')
           $link = Join-Path $desktop 'Game Sparker.lnk'
-          if (!(Test-Path -LiteralPath $link -PathType Leaf)) { throw "Desktop shortcut missing at $link" }
+          if (!(Test-Path -LiteralPath $link -PathType Leaf)) { throw 'Desktop shortcut is missing' }
           $folder = (New-Object -ComObject Shell.Application).Namespace($desktop)
           $target = $folder.ParseName('Game Sparker.lnk').ExtendedProperty('System.Link.TargetParsingPath')
           $expected = Join-Path $env:SMOKE_INSTALL_DIR 'GameSparker.exe'
-          if ($target -ne $expected) { throw "Desktop shortcut points to '$target', expected '$expected'" }
+          if ($target -ne $expected) { throw 'Desktop shortcut does not point to the installed executable' }
           @'
           const assert = require('node:assert/strict');
           const { createRequire } = require('node:module');
@@ -129,11 +129,33 @@ jobs:
           assert.equal(app.productName, 'Game Sparker');
           '@ | node
           if ($LASTEXITCODE -ne 0) { throw 'Packaged app metadata check failed' }
-          Push-Location (Join-Path $env:SMOKE_INSTALL_DIR 'resources/agent-runtime')
+          $runtimeCheck = Join-Path $env:RUNNER_TEMP 'gamesparker-runtime-check.mjs'
+          $runtimeOutput = Join-Path $env:RUNNER_TEMP 'gamesparker-runtime-check.out'
+          $runtimeError = Join-Path $env:RUNNER_TEMP 'gamesparker-runtime-check.err'
+          @'
+          import assert from 'node:assert/strict';
+          import { createRequire } from 'node:module';
+          import { join } from 'node:path';
+          import { pathToFileURL } from 'node:url';
+          const runtime = join(process.env.SMOKE_INSTALL_DIR, 'resources', 'agent-runtime.asar');
+          await import(pathToFileURL(join(runtime, 'server', 'agent.ts')).href);
+          const require = createRequire(join(runtime, 'package.json'));
+          const sharp = require('sharp');
+          const png = await sharp({ create: { width: 1, height: 1, channels: 3, background: 'black' } }).png().toBuffer();
+          assert.equal((await sharp(png).metadata()).width, 1);
+          const { PGlite } = require('@electric-sql/pglite');
+          const db = await PGlite.create();
+          try { assert.equal((await db.query('SELECT 1 AS result')).rows[0].result, 1); }
+          finally { await db.close(); }
+          console.log('Installed workspace runtime passed');
+          '@ | Set-Content -LiteralPath $runtimeCheck -Encoding utf8
+          $env:ELECTRON_RUN_AS_NODE = '1'
           try {
-            node --input-type=module -e "import './server/agent.ts'; import sharp from 'sharp'; import { PGlite } from '@electric-sql/pglite'; await sharp({create:{width:1,height:1,channels:3,background:'black'}}).png().toBuffer(); const db = await PGlite.create(); await db.query('SELECT 1'); await db.close()"
-            if ($LASTEXITCODE -ne 0) { throw 'Installed workspace runtime check failed' }
-          } finally { Pop-Location }
+            $runtime = Start-Process -FilePath $expected -ArgumentList ('"{0}"' -f $runtimeCheck) -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput $runtimeOutput -RedirectStandardError $runtimeError
+            if ($runtime.ExitCode -ne 0 -or !(Select-String -LiteralPath $runtimeOutput -Pattern '^Installed workspace runtime passed$' -Quiet)) {
+              throw 'Installed workspace runtime check failed'
+            }
+          } finally { Remove-Item Env:ELECTRON_RUN_AS_NODE }
 
       - name: Sign the update manifest
         if: steps.release.outputs.version != ''
