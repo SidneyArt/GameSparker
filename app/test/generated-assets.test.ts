@@ -100,6 +100,17 @@ test('final outputs save automatically, keep only the latest revision, and respe
     assert.equal(updatedPhoto.latest.filename, 'scene.jpg');
     assert.notEqual(updatedPhoto.latest.id, photo.versionId);
     assert.equal((await sharp(await files.read(updatedPhoto.latest.sha256, updatedPhoto.latest.id)).metadata()).format, 'jpeg');
+    const game = await saveAsset(pool, files, { projectId, actor, folder: 'games', filename: 'original.html',
+      bytes: Buffer.from('<html>Original</html>'), operationId: randomUUID() });
+    const revisions = await turn('继续迭代原游戏。');
+    const gameBase = { assetId: game.assetId, versionId: game.versionId };
+    await revisions.stage.writeHtmlGame('mock-up.html', '<html>First edit</html>', gameBase);
+    const lastGame = await revisions.stage.writeHtmlGame('final.html', '<html>Final edit</html>', gameBase);
+    assert((await revisions.service.finish(null)).changed);
+    const newestGame = (await resources()).find(item => item.id === game.assetId)!;
+    assert.equal(newestGame.latest.filename, 'original.html');
+    assert.equal(newestGame.latest.ordinal, 2);
+    assert.equal(newestGame.latest.sha256, lastGame.game.sha256);
   } finally {
     await database.close();
     await rm(root, { recursive: true, force: true, maxRetries: 5 });

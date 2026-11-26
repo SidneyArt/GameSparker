@@ -130,14 +130,18 @@ export function generatedAssets(pool: pg.Pool, files: FileObjects, scope: Librar
         if (pinned.length > 1 || !pinned.length && previous.length > 1) return;
         source = pinned[0] ?? previous[0];
       }
-      const named = namedUpdates.filter(item => single || item.filename && nameKey(item.filename) === nameKey(name));
-      if (updating && (named.length || source && !creations.length)) {
+      const sourceAsset = source && byId.get(source.assetId);
+      const named = namedUpdates.filter(item => single || item.filename && (
+        nameKey(item.filename) === nameKey(name) || sourceAsset && nameKey(item.filename) === nameKey(sourceAsset.filename)
+          && (item.folder === undefined || item.folder === sourceAsset.folder)));
+      if (updating && (named.length || source && !creations.length && !namedUpdates.length)) {
         const targets = named.flatMap(byPath);
-        const asset = source ? byId.get(source.assetId) : targets[0];
-        if (!asset || named.length && (targets.length !== 1 || targets[0].assetId !== asset.assetId)) return;
+        const asset = named.length ? targets.length === 1 ? targets[0] : undefined : sourceAsset;
+        if (!asset) return;
         const format = type === 'image' && imageMimes.includes(asset.mime) ? asset.filename : name;
         const target = resolveLibrarySave([{ folder: asset.folder, filename: asset.filename }], format, type === 'model', undefined, true);
-        if (target) return { ...target, base: { assetId: asset.assetId, versionId: source?.versionId ?? asset.versionId } };
+        if (target) return { ...target, base: { assetId: asset.assetId,
+          versionId: source?.assetId === asset.assetId ? source.versionId : asset.versionId } };
         return;
       }
       if (namedUpdates.length && updating && !creations.length) return;
@@ -151,12 +155,19 @@ export function generatedAssets(pool: pg.Pool, files: FileObjects, scope: Librar
 
     let changed = false;
     const failure = (name: string) => ({ folder: '', filename: name, error: '无法确定唯一的保存位置，请让 Agent 按准确路径重试。' });
+    const writes = new Map<string, { index: number; output: AgentOutput; name: string; target?: LibrarySaveTarget }>();
     for (const [index, output] of stage.outputs.entries()) {
       signal.throwIfAborted();
       const name = outputFilename(output);
       if (latest.get(nameKey(name)) !== output || explicitlyHandled.has(output.id) || payload(output).saved) continue;
       const source = output.kind === 'game' ? output.game.basedOn : output.kind === 'image' ? output.image.source : undefined;
       const target = targetFor(name, output.kind, source);
+      // Native image generation and HTML experimentation can submit several names
+      // for an edit. Only write the last result for that exact library asset.
+      writes.set(target?.base ? 'base:' + target.base.assetId : output.id, { index, output, name, target });
+    }
+    for (const { index, output, name, target } of writes.values()) {
+      signal.throwIfAborted();
       const saved = target ? await publishLibraryOutput(pool, files, scope, stage.directory, output, target, signal,
         Boolean(target.base || creations.some(item => item.filename === target.filename))) : { ...output, librarySave: failure(name) };
       stage.outputs[index] = saved;
@@ -166,6 +177,7 @@ export function generatedAssets(pool: pg.Pool, files: FileObjects, scope: Librar
       signal.throwIfAborted();
       const filename = candidate.filename ?? `图像-${scope.runId.slice(0, 8)}.png`;
       const target = targetFor(filename, 'image', candidate.source);
+      if (target?.base && writes.has('base:' + target.base.assetId)) return { candidate: null, changed };
       const saved = target ? await publishLegacyImage(pool, files, scope, stage.directory, candidate.sha256, target)
         : { librarySave: failure(filename) };
       candidate = { ...candidate, ...saved, filename };
