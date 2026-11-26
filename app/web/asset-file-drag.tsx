@@ -40,10 +40,11 @@ export function AssetDragSource({ tag: Tag, asset, actions, onDragStart, ...prop
   const suppressClick = useRef(false);
   const [preparing, setPreparing] = useState<Preparation>();
 
-  function prepare() {
+  function prepare(revalidate = false) {
     if (!actions) return;
     const existing = cached.current;
-    if (existing?.versionId === asset.latest.id && existing.prepare === actions.prepare && existing.expires > Date.now()) return existing;
+    if (existing?.versionId === asset.latest.id && existing.prepare === actions.prepare && existing.expires > Date.now()
+      && (!revalidate || !existing.token)) return existing;
     const pending: Preparation = {
       versionId: asset.latest.id, prepare: actions.prepare, promise: actions.prepare(asset), expires: Infinity,
     };
@@ -103,7 +104,7 @@ export function AssetDragSource({ tag: Tag, asset, actions, onDragStart, ...prop
       const button = (event.target as Element).closest('button');
       if (button && !button.classList.contains('asset-list-name')) return;
       clearTimeout(hoverTimer.current);
-      const preparation = prepare();
+      const preparation = prepare(true);
       if (!preparation) return;
       const captured = !preparation.token;
       press.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, captured, moved: false, preparation };

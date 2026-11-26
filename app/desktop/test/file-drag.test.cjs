@@ -86,6 +86,23 @@ test('desktop drag refuses arbitrary URLs and rolls back failed or stale staging
   assert.equal(await readFile(copy, 'utf8'), 'content');
 });
 
+test('desktop drag restages cached selections after the temporary directory is removed', async t => {
+  const tempRoot = await tempDirectory(t);
+  const source = file(6, '素材.md', 'exact original');
+  const cache = fileDragCache({ tempRoot, origin, fetchAsset: async () => source.response() });
+  const first = await cache.prepare([source.item]);
+  await rm(path.join(tempRoot, 'gamesparker-file-drag'), { recursive: true });
+  assert.equal(cache.start(first, () => assert.fail('removed file was used')), false);
+
+  const [recovered, duplicate] = await Promise.all([cache.prepare([source.item]), cache.prepare([source.item])]);
+  assert.notEqual(recovered, first);
+  assert.equal(recovered, duplicate);
+  let dragged;
+  assert.equal(cache.start(recovered, paths => { [dragged] = paths; }), true);
+  assert.equal(path.basename(dragged), '素材.md');
+  assert.equal(await readFile(dragged, 'utf8'), 'exact original');
+});
+
 test('desktop drag preload can start once during a trusted held mouse press', async () => {
   const events = new Map();
   const sent = [];

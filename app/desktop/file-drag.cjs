@@ -55,11 +55,23 @@ function fileDragCache({ tempRoot, origin, fetchAsset, now = Date.now }) {
     if (batch.directory) return rm(batch.directory, { recursive: true, force: true }).catch(() => {});
   }
 
+  async function createBatchDirectory() {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const prepared = root ??= prepareRoot().catch(error => { root = undefined; throw error; });
+      try {
+        const directory = await prepared;
+        if (await realpath(directory) !== directory) throw new Error('拖拽临时目录已变更。');
+        return await mkdtemp(path.join(directory, 'files-'));
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        if (root === prepared) root = undefined;
+      }
+    }
+    throw new Error('无法访问拖拽临时目录。');
+  }
+
   async function stage(batch, requests) {
-    root ??= prepareRoot().catch(error => { root = undefined; throw error; });
-    const directory = await root;
-    if (await realpath(directory) !== directory) throw new Error('拖拽临时目录已变更。');
-    batch.directory = await mkdtemp(path.join(directory, 'files-'));
+    batch.directory = await createBatchDirectory();
     const files = [];
     for (const item of requests) {
       const response = await fetchAsset(item.url);
