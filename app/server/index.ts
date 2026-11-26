@@ -16,7 +16,7 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { listenForSsh, sshRequests } from './ssh-workspace.ts';
 import { protect, requireProject } from './access.ts';
-import { AgentWorker, conversationResumeCommand, createConversation, editLatestRun, enqueueRun, forkConversation, getRun, listConversations, listRuns, updateConversation } from './agent.ts';
+import { AgentWorker, conversationResumeCommand, createConversation, editLatestRun, enqueueRun, forkConversation, getRun, listConversations, listRuns, listSubagents, updateConversation } from './agent.ts';
 import { selectOutput } from './agent-outputs.ts';
 import { agentAttachmentsSchema, readRunAttachment } from './agent-attachments.ts';
 import { browserReply } from './agent-browser.ts';
@@ -52,6 +52,7 @@ import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, 
 import { trialStatus, trialUploadBytes } from './trial-budget.ts';
 import { agentPermissionModes, blenderFileFormats, builtinPluginIds, conversationGoalLimit, conversationTitleLimit, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, maxHostSkillBytes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
 import { agentProgressCursor, agentProgressSince } from '../shared/agent-progress.ts';
+import { agentInputResponse } from './agent-input.ts';
 import type { AgentRun, Capabilities, Capability, Project, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
 import { asepriteMime, hasMinimumClipDuration, imageMimes, maxMarkdownBytes, maxMarkdownQuoteChars, maxSearchImageBytes, mediaKind } from '../shared/media.ts';
 import { needsRasterThumbnail } from '../shared/media.ts';
@@ -773,7 +774,7 @@ const conversationQuotes = z.array(z.object({
   text: text(maxConversationQuoteChars).refine(value => !value.includes('\u0000'), '引用文字格式无效。'),
 })).max(maxConversationQuotes).refine(quotes => quotes.reduce((total, quote) => total + quote.text.length, 0) <= maxConversationQuoteChars,
   `会话引用合计最多 ${maxConversationQuoteChars} 个字符。`);
-app.get(conversations, async request => listConversations(db, (await project(request)).id, request.login));
+app.get(conversations, async request => listConversations(db, (await project(request)).id, request.login, agents));
 app.post(conversations, async request => {
   const { id } = await project(request, 'owner');
   const input = z.object({ runner, builtinModel: builtinModel.optional(), builtinLevel, codexModel: codexModel.optional(),
@@ -809,6 +810,8 @@ app.patch(conversations + '/:conversationId/goal', async request => {
   finally { client?.close(); }
 });
 app.get(conversations + '/:conversationId/runs', async request => listRuns(db, (await project(request)).id, request.login, idParam(request, 'conversationId')));
+app.get(conversations + '/:conversationId/subagents', async request => listSubagents(db, agents, (await project(request)).id,
+  request.login, idParam(request, 'conversationId')));
 app.post(conversations + '/:conversationId/fork', async (request, reply) => {
   const { id } = await project(request, 'owner');
   const input = z.object({ id: identifier, runId: identifier }).parse(request.body);
@@ -959,6 +962,13 @@ app.post(runPath + '/approvals/:approvalId', async request => {
   agents.respondToApproval(run.id, idParam(request, 'approvalId'), allow);
   return { resolved: true };
 });
+app.post(runPath + '/input-requests/:requestId', { bodyLimit: 256 * 1024 }, async request => {
+  const { id } = await project(request, 'owner');
+  const run = await getRun(db, id, request.login, idParam(request, 'runId'));
+  const { answers } = agentInputResponse.parse(request.body);
+  agents.respondToInput(run.id, idParam(request, 'requestId'), answers);
+  return { resolved: true };
+});
 async function runBrowser(request: FastifyRequest) {
   const { id } = await project(request, 'owner');
   const key = identifier.parse(request.headers['x-gamesparker-browser']);
@@ -991,7 +1001,7 @@ app.get(runPath + '/attachments/:attachmentId', async (request, reply) => {
   return reply.type(ref.version.mime).header('Cache-Control', 'private, no-store').send(bytes);
 });
 function activeRunMetadata(run: AgentRun) {
-  const { answer: _answer, streamingText: _streamingText, tools: _tools, work: _work, updatedAt: _updatedAt, ...metadata } = run;
+  const { answer: _answer, streamingText: _streamingText, tools: _tools, work: _work, subagents: _subagents, updatedAt: _updatedAt, ...metadata } = run;
   return JSON.stringify(metadata);
 }
 
@@ -1025,7 +1035,7 @@ app.get(runPath + '/events', async (request, reply) => {
       if (output && !includeWork) writeProgress(output);
       const current = output ? { ...run, status: 'running' as const, ...output,
         streamingText: includeWork ? output.streamingText : undefined,
-        steerReady: agents.canSteer(run.id), approvals: agents.pendingApprovals(run.id) } : run;
+        steerReady: agents.canSteer(run.id), approvals: agents.pendingApprovals(run.id), inputRequests: agents.pendingInputs(run.id) } : run;
       const incremental = includeWork && Boolean(output);
       const key = incremental ? activeRunMetadata(current) : JSON.stringify(current);
       if ((previous !== key || (includeWork && streamed !== output)) && !response.writableNeedDrain) {

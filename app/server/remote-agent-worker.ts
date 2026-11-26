@@ -14,7 +14,8 @@ import { hostModelSettings } from './host-model-settings.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { SteerTurn, TurnSink, workspaceTools } from './agent-tools.ts';
 import { CodexRuntime } from './codex-runtime.ts';
-import type { CodexGoal, GoalChange } from '../shared/contracts.ts';
+import type { AgentInputAnswers, CodexGoal, GoalChange } from '../shared/contracts.ts';
+import { maxTurnSubagents, subagentSnapshot } from './codex-subagents.ts';
 import { AcpRuntime } from './acp-runtime.ts';
 import { AppError, readConfig } from './config.ts';
 import { checkModel } from './model.ts';
@@ -46,6 +47,8 @@ const turnRequest = z.object({
   tools: z.array(toolDescriptor).max(40), instructions: text, text, resumeText: text,
   userText: text.optional(), context: text.optional(), resumeContext: text.optional(),
   streamImages: z.boolean().optional(), streamText: z.boolean().optional(), reportActivity: z.boolean().optional(), reportWork: z.boolean().optional(),
+  reportSubagents: z.boolean().optional(), requestUserInput: z.boolean().optional(),
+  previousSubagents: z.array(subagentSnapshot).max(maxTurnSubagents).optional(),
   goalAction: z.enum(['set', 'resume']).optional(),
   requestedModel: z.string().max(240).nullish(), builtinModel: z.string().min(1).max(160).nullish(), preferences: preferences.nullish(), threadId: codexId.nullish(),
   builtinLevel: z.enum(reasoningLevels).nullish(),
@@ -61,7 +64,7 @@ const turnRequest = z.object({
 
 type RequestId = z.infer<typeof requestId>;
 type Tools = ReturnType<typeof workspaceTools>;
-type Call = 'tool' | 'validation' | 'candidate' | 'approval' | 'image';
+type Call = 'tool' | 'validation' | 'candidate' | 'approval' | 'image' | 'input';
 type Active = { controller: AbortController; done?: Promise<void> };
 type ActiveTurn = { conversationId: string; steer?: SteerTurn; goal?: (change: GoalChange) => Promise<CodexGoal | null> };
 
@@ -165,6 +168,13 @@ async function serve() {
         else if (delta) send({ requestId: id, event: phase === 'answer' ? 'text' : 'commentary', value: delta });
       }
       const sink: TurnSink = {
+        subagent: params.runner === 'codex' && params.reportSubagents ? value => {
+          sink.activity?.();
+          send({ requestId: id, event: 'subagent', value });
+        } : undefined,
+        requestInput: params.runner === 'codex' && params.requestUserInput
+          ? value => call<AgentInputAnswers>(id, signal, 'input', undefined, value) : undefined,
+        cancelInput: params.requestUserInput ? value => send({ requestId: id, event: 'inputCancelled', value }) : undefined,
         activity() {
           if (!params.reportActivity || signal.aborted || performance.now() - lastActivity < 1000) return;
           lastActivity = performance.now();
@@ -217,6 +227,7 @@ async function serve() {
         const result = await codex.run({ directory: join(root, params.conversationId), stage, signal, sink, tools,
           permissionMode: params.permissionMode, projectDirectory: params.projectDirectory, planMode: params.planMode, skillId: params.skillId,
           model: params.requestedModel ?? null, preferences: params.preferences, threadId: params.threadId, fork: params.fork ?? undefined,
+          previousSubagents: params.previousSubagents,
           instructions: params.instructions, text: params.text, resumeText: params.resumeText,
           userText: params.userText, context: params.context, resumeContext: params.resumeContext,
           goalAction: params.goalAction, onGoal: value => send({ requestId: id, event: 'goal', value }),

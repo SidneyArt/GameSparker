@@ -3,14 +3,37 @@ import { blenderConfigSchema } from './agent-settings.ts';
 import { z } from 'zod';
 import { acpRunners, runnerIds } from '../shared/contracts.ts';
 import { AgentSettings, agentConnectionSchema, builtinCatalogSchema, builtinProbeSchema, deepseekKeySchema, imageConnectionSchema,
-  semanticConnectionSchema, visionConnectionSchema, generatorSchema, mediaProviderSchema, mediaUseSchema } from './agent-settings.ts';
+  semanticConnectionSchema, visionConnectionSchema, generatorSchema, mediaProviderSchema, mediaUseSchema, modelProbeSchema } from './agent-settings.ts';
 import { mediaJobs } from './media-jobs.ts';
 import type { AgentWorker } from './agent.ts';
-import { AppError } from './config.ts';
-import { listModels } from './model.ts';
-import { checkEmbedding } from './semantic-search.ts';
+import { AppError, modelApiUrl } from './config.ts';
+import { listElevenLabsSpeechModels, listModels } from './model.ts';
+import { checkEmbedding, embeddingBaseUrl } from './semantic-search.ts';
+import { isCustomMediaProvider, mediaPresets, meshyTextTo3DModels } from '../shared/media-services.ts';
+import type { MediaModelListing, MediaModels, MediaProvider } from '../shared/media-services.ts';
 
 type AgentRuntimeSettings = Pick<AgentWorker, 'codexBinding' | 'startCodexLogin' | 'cancelCodexLogin' | 'codexWeeklyQuota' | 'probeAcp' | 'hostSkills'>;
+const generatorProbe = modelProbeSchema.extend({ use: mediaUseSchema });
+
+async function generationModels(settings: AgentSettings, id: MediaProvider, input: z.infer<typeof generatorProbe>): Promise<MediaModelListing> {
+  const connection = settings.generatorCredentials(id, input);
+  const { use } = input;
+  if (isCustomMediaProvider(id)) {
+    const url = new URL(connection.url);
+    // The saved custom URL names its generation route. Prefer a versioned API root if present.
+    const versioned = url.pathname.match(/^.*?\/v\d+(?=\/|$)/i)?.[0];
+    url.pathname = versioned ?? url.pathname.slice(0, url.pathname.lastIndexOf('/'));
+    const models = await listModels({ ...connection, url: url.href.replace(/\/+$/, '') });
+    return { models, source: 'service' };
+  }
+  const preset: MediaModels = mediaPresets[id].models;
+  if (!Object.hasOwn(preset, use)) throw new AppError(400, '供应商不支持该用途。');
+  if (id === 'openrouter') return { models: await listModels(connection, { path: '/videos/models' }), source: 'service' };
+  if (id === 'ark' || id === 'byteplus') return { models: await listModels(connection, { domain: 'VideoGeneration' }), source: 'service' };
+  if (id === 'elevenlabs' && use === 'speech') return { models: await listElevenLabsSpeechModels(connection), source: 'service' };
+  const configured = preset[use];
+  return { models: id === 'meshy' ? meshyTextTo3DModels.map(model => model.id) : configured ? [configured] : [], source: 'preset' };
+}
 
 export async function hostModelSettings(settings: AgentSettings, runtime: AgentRuntimeSettings, verb: string, path: string, body?: unknown) {
   if (path === '/media-jobs' || path.startsWith('/media-jobs/')) return mediaJobs(settings, verb, path, body);
@@ -60,7 +83,11 @@ export async function hostModelSettings(settings: AgentSettings, runtime: AgentR
   if (path === '/codex-usage' && verb === 'GET') return { weekly: await runtime.codexWeeklyQuota() };
   if (path === '/services' && verb === 'GET') return { ...settings.mediaSettings(), semantic: settings.semantic(), generation: settings.mediaCatalog() };
   if (path.startsWith('/generation/providers/')) {
-    const id = mediaProviderSchema.parse(path.slice('/generation/providers/'.length));
+    const [name, operation, ...extra] = path.slice('/generation/providers/'.length).split('/');
+    if (extra.length) throw new AppError(404, '主机设置项不存在。');
+    const id = mediaProviderSchema.parse(name);
+    if (operation === 'models' && verb === 'POST') return generationModels(settings, id, generatorProbe.parse(body));
+    if (operation) throw new AppError(404, '主机设置项不存在。');
     if (verb === 'PUT') return settings.changeGenerator(id, generatorSchema.parse(body));
     if (verb === 'DELETE') return settings.changeGenerator(id, null);
   }
@@ -70,6 +97,7 @@ export async function hostModelSettings(settings: AgentSettings, runtime: AgentR
     return settings.changeMediaDefault(use, provider);
   }
   if (path === '/media-models' && verb === 'GET') return settings.mediaSettings();
+  if (path === '/media-models/vision/models' && verb === 'POST') return listModels(settings.visionCredentials(modelProbeSchema.parse(body)));
   if (path === '/media-models/vision') {
     if (verb === 'PUT') return settings.changeVision(visionConnectionSchema.parse(body));
     if (verb === 'DELETE') return settings.changeVision(null);
@@ -82,6 +110,10 @@ export async function hostModelSettings(settings: AgentSettings, runtime: AgentR
     if (verb === 'GET') return settings.semantic();
     if (verb === 'PUT') return settings.changeSemantic(semanticConnectionSchema.parse(body));
     if (verb === 'DELETE') return settings.changeSemantic(null);
+  }
+  if (path === '/semantic/models' && verb === 'POST') {
+    const { url } = modelProbeSchema.parse(body);
+    return listModels({ url: embeddingBaseUrl(modelApiUrl.parse(url)) });
   }
   if (path === '/semantic/test' && verb === 'POST') {
     const model = settings.semantic();

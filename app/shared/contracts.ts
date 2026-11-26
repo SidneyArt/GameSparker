@@ -299,6 +299,8 @@ export interface ConversationQuote { runId: string; role: 'user' | 'assistant'; 
 export interface AgentNotificationTarget { projectId: string; conversationId: string; runId: string }
 export const conversationTitleLimit = 120;
 
+export type AgentSessionActivity = 'queued' | 'running' | 'approval' | 'input' | 'failed';
+
 export interface Conversation {
   id: string;
   title: string;
@@ -315,6 +317,7 @@ export interface Conversation {
   draft: string;
   archived: boolean;
   hasPendingRuns?: boolean;
+  activity?: AgentSessionActivity | null;
   updatedAt: string;
 }
 
@@ -337,6 +340,47 @@ export interface AgentApprovalIntent {
 }
 
 export interface AgentApproval extends AgentApprovalIntent { id: string }
+
+export interface AgentQuestion {
+  id: string;
+  header: string;
+  question: string;
+  options: { label: string; description: string }[];
+  isOther: boolean;
+  isSecret: boolean;
+}
+
+export interface AgentInputRequest {
+  id: string;
+  questions: AgentQuestion[];
+  subagentId?: string;
+}
+
+export type AgentInputAnswers = Record<string, { answers: string[] }>;
+
+export type AgentSubagentStatus = 'pending' | 'running' | 'completed' | 'failed' | 'stopped' | 'unknown';
+
+export type AgentSubagentEntry = { id: string } & (
+  { kind: 'message' | 'task'; text: string } |
+  { kind: 'tool'; name: string; detail?: string; phase: ToolEvent['phase']; failed?: boolean }
+);
+
+export interface AgentSubagent {
+  id: string;
+  parentId?: string;
+  name?: string;
+  role?: string;
+  task?: string;
+  model?: string;
+  status: AgentSubagentStatus;
+  entries: AgentSubagentEntry[];
+}
+
+export interface AgentSubagentHistory {
+  agents: AgentSubagent[];
+  waiting: string[];
+  active: boolean;
+}
 
 export type WorkspaceAction =
   | { type: 'openAsset'; reference: Reference; tab: 'info' | 'comments' | 'versions' }
@@ -451,6 +495,8 @@ export interface AgentRun {
   planMode?: boolean;
   skillId?: string | null;
   approvals?: AgentApproval[];
+  inputRequests?: AgentInputRequest[];
+  subagents?: AgentSubagent[];
   queuedByUser?: boolean;
   steerReady?: boolean;
   goalAction?: 'set' | 'resume' | null;
@@ -486,4 +532,5 @@ export interface AgentProgress {
   tools: ToolEvent[];
   streamingText?: { offset: number; delta: string };
   work?: { offset: number; tail?: { offset: number; delta: string }; entries: AgentWorkEntry[] };
+  subagents?: AgentSubagent[];
 }

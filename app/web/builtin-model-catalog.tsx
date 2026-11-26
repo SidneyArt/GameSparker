@@ -5,6 +5,7 @@ import type { BuiltinCatalog, BuiltinCatalogInput, BuiltinModel, BuiltinProvider
 import { ModelOptions, RetryOptions } from './builtin-model-options.tsx';
 import { api, describeError, json, operationId } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
+import { ModelIdField } from './model-id-field.tsx';
 import './builtin-model-catalog.css';
 
 export function saveBuiltinCatalog(endpoint: string, catalog: BuiltinCatalog, providers: readonly BuiltinProviderInput[], enabled = catalog.enabled) {
@@ -203,8 +204,9 @@ function ProviderEditor({ initial, previous, endpoint, saving, stale, onSave, ca
               onDragEnd={() => { dragging.current = null; }} onKeyDown={event => {
                 if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); reorder(model.id, index + (event.key === 'ArrowUp' ? -1 : 1)); }
               }}><span aria-hidden="true">≡</span></button>
-            <label className="field">{uiText("模型 ID")}<input required maxLength={240} value={model.model} placeholder={uiText("服务端模型 ID")}
-              onChange={event => changeModel(model.id, { model: event.target.value })} /></label>
+            <ModelIdField path={endpoint + '/builtin/models'} connection={{ providerId: previous?.id, url: draft.url.trim(), key: draft.key, api: protocol }}
+              value={model.model} placeholder={uiText("服务端模型 ID")} disabled={busy} required
+              onChange={value => changeModel(model.id, { model: value })} />
             <label className="field">{uiText("模型名称")}<input maxLength={240} value={model.name} placeholder={model.model || uiText("同模型 ID")}
               onChange={event => changeModel(model.id, { name: event.target.value })} /></label>
             <button type="button" className="builtin-icon builtin-expand" aria-expanded={expanded === model.id}

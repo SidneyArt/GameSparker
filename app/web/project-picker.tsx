@@ -160,6 +160,8 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
 
 export function ProjectPicker({ projects, currentId, hosts, preferences, hostChecks, localHostname, onPreferences, choose, ...actions }: PickerProps) {
   const [search, setSearch] = useState('');
+  const [checked, setChecked] = useState<string[]>([]);
+  const selectAll = useRef<HTMLInputElement>(null);
   const { projectMenu, projectMenuTrigger } = useProjectContextMenu(actions);
   const query = search.trim().normalize('NFC').toLowerCase();
   const known = new Map(hosts.map(item => [item.id, item]));
@@ -174,12 +176,39 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
     project.location?.host.kind === 'ssh' ? project.location.host.destination : '',
   ].some(value => matchesText(value, query)));
   const groups = Map.groupBy(matches, project => hostOf(project)?.id ?? projectHostId(project.location?.host));
+  const checkedIds = new Set(checked);
+  const selectedProjects = matches.filter(project => checkedIds.has(project.id));
+  const allChecked = matches.length > 0 && selectedProjects.length === matches.length;
+  const hiddenIds = new Set(hiddenProjectIds);
+  const someHidden = selectedProjects.some(project => hiddenIds.has(project.id));
+  const someVisible = selectedProjects.some(project => !hiddenIds.has(project.id));
+  useLayoutEffect(() => {
+    if (selectAll.current) selectAll.current.indeterminate = selectedProjects.length > 0 && !allChecked;
+  }, [selectedProjects.length, allChecked]);
+
+  function setHosts(hostIds: string[]) {
+    setChecked([]);
+    onPreferences({ ...preferences, hostIds });
+  }
+
+  function setSelectedVisibility(hide: boolean) {
+    const ids = new Set(hiddenProjectIds);
+    for (const project of selectedProjects) {
+      if (hide) ids.add(project.id);
+      else ids.delete(project.id);
+    }
+    onPreferences({ ...preferences, hiddenProjectIds: [...ids] });
+  }
 
   function openRow(item: Project) {
     const current = item.id === currentId;
-    const hidden = hiddenProjectIds.includes(item.id);
+    const hidden = hiddenIds.has(item.id);
     const visibilityLabel = uiText(hidden ? '在侧栏显示 {0}' : '从侧栏隐藏 {0}', item.name);
-    return <li key={item.id}>
+    return <li key={item.id} data-checked={checkedIds.has(item.id) || undefined}>
+      <label className="project-picker-checkbox">
+        <input type="checkbox" aria-label={uiText('选择项目 {0}', item.name)} checked={checkedIds.has(item.id)}
+          onChange={() => setChecked(current => toggleId(current, item.id))} />
+      </label>
       <button className="project-picker-row" type="button" {...projectMenuTrigger(item)} aria-current={current ? 'page' : undefined}
         onClick={() => choose(item.id)} title={item.location?.directory || item.name}>
         <ProjectIcon project={item} />
@@ -201,20 +230,20 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
       <label className="project-picker-search">
         <Icon name="search" />
         <input type="search" aria-label={uiText("搜索项目")} placeholder={uiText("搜索项目")} value={search}
-          onChange={event => setSearch(event.target.value)} />
+          onChange={event => { setSearch(event.target.value); setChecked([]); }} />
       </label>
       <ToolPopover label={selected ? uiText('主机（{0}）', preferences.hostIds.length) : uiText('主机')}
         title={uiText('按主机筛选')} icon="hosts" selected={selected} menuWidth={260}>
       {() => <div className="project-picker-choices" role="group" aria-label={uiText("按主机筛选")}>
           <button className="project-picker-all" type="button" aria-pressed={!preferences.hostIds.length}
-            onClick={() => onPreferences({ ...preferences, hostIds: [] })}>{uiText("所有主机")}{!preferences.hostIds.length && <Icon name="check" />}
+            onClick={() => setHosts([])}>{uiText("所有主机")}{!preferences.hostIds.length && <Icon name="check" />}
           </button>
           {hosts.map(item => {
             const check = hostChecks?.[item.id];
             const name = nameOf(item);
             return <label className="project-picker-choice" key={item.id}>
               <input type="checkbox" checked={preferences.hostIds.includes(item.id)} aria-label={name}
-                onChange={() => onPreferences({ ...preferences, hostIds: toggleId(preferences.hostIds, item.id) })} />
+                onChange={() => setHosts(toggleId(preferences.hostIds, item.id))} />
               {check && <span className="project-picker-check" data-state={check.state} role="img"
                 aria-label={uiText(hostCheckLabel[check.state])} title={[uiText(hostCheckLabel[check.state]), check.detail && uiText(check.detail)].filter(Boolean).join(' · ')} />}
               <span className="truncate" title={name}>{name}</span>
@@ -225,14 +254,35 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
       </ToolPopover>
     </div>
     <div className="project-picker-display">
-      <small role="status">{matches.length}{" " + uiText("个项目")}</small>
+      <small>{uiText('{0} 个项目', matches.length)}</small>
       <label className="project-badge-toggle"><input type="checkbox" checked={preferences.showHostIcons !== false}
         onChange={event => onPreferences({ ...preferences, showHostIcons: event.target.checked })} />{uiText('显示主机图标')}</label>
       {(selected || query) && <button type="button" className="plain" onClick={() => {
         setSearch('');
-        onPreferences({ ...preferences, hostIds: [] });
+        setHosts([]);
       }}>{uiText("清除筛选")}</button>}
     </div>
+    {matches.length > 0 && <div className="project-picker-bulk" data-has-selection={selectedProjects.length > 0}>
+      <label className="project-picker-select-all" title={uiText(selected || query ? '全选筛选结果' : '全选项目')}>
+        <input ref={selectAll} type="checkbox" checked={allChecked}
+          aria-label={uiText(selected || query ? '全选筛选结果' : '全选项目')}
+          onChange={event => setChecked(event.target.checked ? matches.map(project => project.id) : [])} />
+        {uiText('全选')}
+      </label>
+      {selectedProjects.length > 0 && <>
+        <small role="status">{uiText('已选 {0} 项', selectedProjects.length)}</small>
+        <div className="project-picker-bulk-actions" role="group" aria-label={uiText('所选项目的侧栏显隐')}>
+          <button type="button" disabled={!someHidden} onClick={() => setSelectedVisibility(false)}
+            aria-label={uiText('在侧栏显示所选项目')} title={uiText('在侧栏显示所选项目')}>
+            <Icon name="eye" />{uiText('显示')}
+          </button>
+          <button type="button" disabled={!someVisible} onClick={() => setSelectedVisibility(true)}
+            aria-label={uiText('从侧栏隐藏所选项目')} title={uiText('从侧栏隐藏所选项目')}>
+            <Icon name="eyeOff" />{uiText('隐藏')}
+          </button>
+        </div>
+      </>}
+    </div>}
     <div className="project-picker-results">
       {!matches.length ? <p className="project-picker-empty">{uiText(preferences.hostIds.map(id => hostChecks?.[id]?.workspaceError).find(Boolean) || "没有匹配的项目")}</p> : [...groups].map(([id, items]) => {
         const host = known.get(id);
@@ -290,7 +340,7 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
         <h2>{uiText("项目")}</h2>
         <button className="plain-icon" type="button" aria-label={uiText("关闭项目列表")} title={uiText("关闭项目列表")} onClick={close}><Icon name="close" /></button>
       </header>
-      {open && <ProjectPicker {...props} preferences={preferences} onPreferences={next => {
+      {open && <ProjectPicker key={scoped?.join(',') ?? 'all'} {...props} preferences={preferences} onPreferences={next => {
         if (!scoped) return props.onPreferences(next);
         setScoped(next.hostIds);
         const { hostIds: _scoped, ...nextPreferences } = next;

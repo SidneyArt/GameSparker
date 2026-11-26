@@ -9,6 +9,7 @@ import { AgentSettings } from '../server/agent-settings.ts';
 import { AgentStage } from '../server/agent-stage.ts';
 import { CodexRuntime } from '../server/codex-runtime.ts';
 import { readConfig } from '../server/config.ts';
+import { hostModelSettings } from '../server/host-model-settings.ts';
 import { forkPiTranscript, runPi } from '../server/pi.ts';
 
 const testConfig = { DATABASE_URL: 'postgresql://localhost/test' };
@@ -83,6 +84,48 @@ test('service models persist independently on one host and allow private network
   assert.deepEqual(restored.semantic(), semantic);
   assert.equal(restored.vision()?.key, 'vision-key');
   assert.equal(restored.image().url, 'http://image-worker.test:7871');
+});
+
+test('service model discovery uses the edited endpoint and keeps saved keys scoped to it', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gamesparker-discover-models-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const requests: { path?: string; key?: string }[] = [];
+  const server = createServer((request, reply) => {
+    requests.push({ path: request.url, key: request.headers.authorization ?? request.headers['xi-api-key'] as string });
+    reply.setHeader('content-type', 'application/json');
+    reply.end(JSON.stringify(request.url === '/speech/v1/models'
+      ? [{ model_id: 'speech', can_do_text_to_speech: true }, { model_id: 'conversion', can_do_text_to_speech: false }]
+      : { data: [{ id: 'fixture-a', domain: 'VideoGeneration' }, { id: 'fixture-b', domain: 'LLM' }] }));
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const address = server.address();
+  assert(address && typeof address !== 'string');
+  const base = 'http://127.0.0.1:' + address.port;
+  const settings = new AgentSettings(readConfig({ ...testConfig, GAMESPARKER_DATA_DIR: directory }));
+  const runtime = {} as Parameters<typeof hostModelSettings>[1];
+  const discover = (path: string, body: object) => hostModelSettings(settings, runtime, 'POST', path, body);
+  await settings.changeVision({ url: base + '/v1', key: 'fixture-secret', model: 'saved' });
+  assert.deepEqual(await discover('/media-models/vision/models', { url: base + '/v1/' }), ['fixture-a', 'fixture-b']);
+  assert.deepEqual(requests.at(-1), { path: '/v1/models', key: 'Bearer fixture-secret' });
+  await discover('/media-models/vision/models', { url: base + '/other/v1' });
+  assert.deepEqual(requests.at(-1), { path: '/other/v1/models', key: undefined });
+  assert.equal(settings.vision()?.model, 'saved');
+  await discover('/semantic/models', { url: base + '/embedding' });
+  assert.deepEqual(requests.at(-1), { path: '/embedding/v1/models', key: undefined });
+  const generation = '/generation/providers/';
+  assert.deepEqual(await discover(generation + 'ark/models', { url: base + '/v3', use: 'video' }),
+    { models: ['fixture-a'], source: 'service' });
+  assert.deepEqual(await discover(generation + 'openrouter/models', { url: base + '/router/v1', use: 'video' }),
+    { models: ['fixture-a', 'fixture-b'], source: 'service' });
+  assert.equal(requests.at(-1)?.path, '/router/v1/videos/models');
+  assert.deepEqual(await discover(generation + 'elevenlabs/models', { url: base + '/speech/v1', use: 'speech', key: 'fixture-key' }),
+    { models: ['speech'], source: 'service' });
+  assert.deepEqual(requests.at(-1), { path: '/speech/v1/models', key: 'fixture-key' });
+  const custom = 'custom-550e8400-e29b-41d4-a716-446655440000';
+  await discover(generation + custom + '/models', { url: base + '/custom/v1/images/generate', use: 'image' });
+  assert.equal(requests.at(-1)?.path, '/custom/v1/models');
+  assert.deepEqual(await discover(generation + 'minimaxCN/models', { url: base, use: 'video' }), { models: ['MiniMax-H3'], source: 'preset' });
 });
 
 test('custom Pi credentials travel literally and reasoning effort reaches the selected model', async t => {

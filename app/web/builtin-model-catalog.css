@@ -52,10 +52,13 @@
 .builtin-delete { padding: 10px; flex-wrap: wrap; }
 .builtin-delete span { margin-right: auto; overflow-wrap: anywhere; }
 .builtin-delete-action { color: var(--text); border-color: var(--line); }
-@container (max-width: 390px) {
-  .builtin-provider-options, .builtin-parameters { grid-template-columns: 1fr; }
+@container (max-width: 550px) {
   .builtin-model-fields { grid-template-columns: auto minmax(0,1fr) auto auto; }
-  .builtin-model-fields label { grid-column: 2; }
+  .builtin-model-fields > .field { grid-column: 2; }
   .builtin-model-fields .builtin-expand { grid-column: 3; grid-row: 1; }
   .builtin-model-fields .builtin-icon:last-child { grid-column: 4; grid-row: 1; }
+}
+@container (max-width: 390px) {
+  .builtin-provider-options, .builtin-parameters { grid-template-columns: 1fr; }
+  .builtin-model-fields > label.field { grid-column: 2 / -1; }
 }

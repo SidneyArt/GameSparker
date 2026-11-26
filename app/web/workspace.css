@@ -842,8 +842,13 @@
   display: flex; align-items: center; gap: 8px; padding: 3px var(--gutter); border-bottom: 1px solid var(--line);
 }
 .asset-selection-summary button { min-height: 24px; padding: 2px 6px; font-size: calc(var(--content-font-size) - 2px); color: var(--muted); }
-.asset-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
+.asset-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
 .asset-scroll[data-windowed] { overflow-anchor: none; }
+.asset-scroll[data-marquee] { user-select: none; }
+.asset-marquee {
+  position: absolute; z-index: 2; pointer-events: none; border: 1px solid var(--selection-accent);
+  background: color-mix(in srgb, var(--selection-accent) 16%, transparent);
+}
 .asset-row-space { pointer-events: none; }
 .asset-gallery > .asset-row-space { grid-column: 1 / -1; }
 .asset-gallery[data-windowed] > [data-entry-index] {

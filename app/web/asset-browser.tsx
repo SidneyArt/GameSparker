@@ -19,6 +19,7 @@ import type { IconName } from './workspace-chrome.tsx';
 import { statusLabels } from './repository-status.ts';
 import { stepOption } from './wheel-select.ts';
 import { useAssetWindow } from './asset-window.ts';
+import { useAssetMarquee } from './asset-marquee.ts';
 
 export type AssetScope = 'all' | 'favorites' | 'recent';
 export type AssetLayout = 'grid' | 'list';
@@ -681,7 +682,14 @@ const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, v
   const assets = resultCount < results.length ? results.slice(0, resultCount) : results;
   const folderPointerType = useRef('');
   const count = folders.length + assets.length;
-  const { setCollection, slices, scrollTo } = useAssetWindow(scrollRef, layout, thumb, windowed);
+  const { setCollection, slices, scrollTo, entriesInRect } = useAssetWindow(scrollRef, layout, thumb, windowed);
+  const marquee = useAssetMarquee(selection, rect => entriesInRect(rect, count).flatMap(index =>
+    index >= folders.length && assets[index - folders.length] ? [assets[index - folders.length]] : []),
+  (selected, mode) => {
+    selectionAnchor.current = selected.at(-1)?.id;
+    onSelect(selected, mode);
+  }, results, layout, count, thumb);
+  const isSelected = (id: string) => marquee.preview ? marquee.preview.ids.has(id) : selection.has(id);
   const [focused, setFocused] = useState<string>();
   const [dragged, setDragged] = useState<string>();
   const tabFocus = useRef<{ index: number; backwards: boolean } | undefined>(undefined);
@@ -774,7 +782,7 @@ const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, v
   }
 
   function selectionButton(item: Asset, className: string) {
-    const selected = selection.has(item.id);
+    const selected = isSelected(item.id);
     const label = uiText(selected ? '取消选择 ' : '选择 ') + item.latest.filename;
     return <button type="button" className={className} aria-label={label} title={label} aria-pressed={selected}
       onDoubleClick={event => event.stopPropagation()} onClick={event => {
@@ -807,6 +815,7 @@ const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, v
   return <>
     <SearchEdgePulse className="library-search-pulse" searching={Boolean(searchPulseKey) && loadingResults} />
     <div className="asset-scroll" ref={scrollRef} data-search-results={searchRevealKey !== undefined || undefined}
+      {...marquee.handlers} data-marquee={marquee.preview ? 'true' : undefined}
       data-windowed={windowed || undefined}
       style={{ '--thumb': thumb + 'px' } as CSSProperties} onClick={clearOnBackground}
       onFocusCapture={windowed ? event => setFocused(entryAt(event.target)?.dataset.entryKey) : undefined}
@@ -843,7 +852,7 @@ const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, v
             }
             const item = assets[index - folders.length];
             return <AssetDragSource tag="tr" key={keyAt(index)} {...entry(index)} aria-rowindex={rowIndex}
-              asset={item} actions={fileDrag} data-asset={item.id} data-active={selection.has(item.id)}
+              asset={item} actions={fileDrag} data-asset={item.id} data-active={isSelected(item.id)}
               onContextMenu={event => onContext(event, { asset: item })}
               onDragStart={event => dragAsset(item, event)}
               onClick={event => pickAsset(item, event)} onDoubleClick={event => {
@@ -872,7 +881,7 @@ const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, v
             </button>;
           }
           const item = assets[index - folders.length];
-          const marked = favorites.has(item.id), selected = selection.has(item.id);
+          const marked = favorites.has(item.id), selected = isSelected(item.id);
           return <AssetDragSource tag="article" className="asset-card" key={keyAt(index)} {...entry(index)}
             asset={item} actions={fileDrag} data-asset={item.id} data-active={selected} tabIndex={0} aria-label={item.latest.filename}
             onContextMenu={event => onContext(event, { asset: item })}
@@ -903,6 +912,9 @@ const AssetCollection = memo(function AssetCollection({ fileMarks, cloudMarks, v
       </div>}
       {emptyMessage && <p className="empty-note">{emptyMessage}</p>}
       {searchFeedback}
+      {marquee.preview && <div className="asset-marquee" aria-hidden="true"
+        style={{ left: marquee.preview.rect.left, top: marquee.preview.rect.top,
+          width: marquee.preview.rect.right - marquee.preview.rect.left, height: marquee.preview.rect.bottom - marquee.preview.rect.top }} />}
     </div>
   </>;
 });

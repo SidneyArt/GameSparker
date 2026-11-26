@@ -16,7 +16,7 @@ import { AppError } from './config.ts';
 import { sha256, type FileObjects } from './files.ts';
 import { commentsFor, gallery, refreshHostCatalog, listTags, loadVersion, replaceTags, saveAsset, updateAsset, versionsFor, type Upload } from './library.ts';
 import { maxAgentReferenceBytes, outputQuery } from '../shared/contracts.ts';
-import type { AgentApprovalIntent, Reference, ReferenceSnapshot, ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
+import type { AgentApprovalIntent, AgentInputAnswers, AgentSubagent, Reference, ReferenceSnapshot, ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
 import type { BrowserCommand, BrowserDocument, BrowserToolImage } from '../shared/browser-control.ts';
 import { imageMimes, maxHtmlBytes, mediaKind } from '../shared/media.ts';
 
@@ -30,6 +30,9 @@ export interface TurnSink {
   tool(event: ToolEvent): void;
   activity?(): void;
   approve?(intent: AgentApprovalIntent): Promise<boolean>;
+  requestInput?(value: unknown): Promise<AgentInputAnswers>;
+  cancelInput?(key: string): void;
+  subagent?(agent: AgentSubagent): void;
   setSteering?(steer?: SteerTurn): void;
 }
 

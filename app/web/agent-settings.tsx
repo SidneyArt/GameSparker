@@ -10,6 +10,7 @@ import { Icon } from './workspace-chrome.tsx';
 import { groupUses, mediaGroups, availableProviders } from '../shared/media-services.ts';
 import type { MediaCatalog } from '../shared/media-services.ts';
 import { GenerationSettings } from './generation-settings.tsx';
+import { ModelIdField } from './model-id-field.tsx';
 
 export const providerRows = ['pi', 'codex', ...acpRunners] as const;
 export type ProviderRow = typeof providerRows[number];
@@ -253,7 +254,8 @@ function MediaConnection({ endpoint, kind, onChanged }: { endpoint: string; kind
     <label className="field">{kind === 'vision' ? uiText("视觉 API 地址") : uiText("主机图像服务")}<input type="url" value={url} disabled={busy} required={kind === 'vision'}
       placeholder={kind === 'vision' ? 'https://api.example.com/v1' : 'http://image-worker.example.com:7871'} onChange={event => setUrl(event.target.value)} /></label>
     {kind === 'vision' ? <>
-      <label className="field">{uiText("模型 ID")}<input required value={model} disabled={busy} onChange={event => setModel(event.target.value)} /></label>
+      <ModelIdField path={path + '/vision/models'} connection={{ url: url.trim(), key: key.trim() || undefined }}
+        value={model} onChange={setModel} disabled={busy} required />
       <label className="field">API Key<input type="password" autoComplete="new-password" value={key} disabled={busy}
         placeholder={view?.vision.hasKey && url === view.vision.url ? uiText("已保存，留空继续使用") : uiText("按服务要求填写")} onChange={event => setKey(event.target.value)} /></label>
     </> : <label className="agent-setting-check"><input type="checkbox" checked={codex} disabled={busy}
@@ -305,7 +307,8 @@ function SemanticConnection({ endpoint, onChanged }: { endpoint: string; onChang
 
     <label className="field">{uiText("主机 API 地址")}<input type="url" required placeholder="http://embedding.example.com:8782/v1" value={values.url}
       disabled={busy} onChange={event => setValues({ ...values, url: event.target.value })} /></label>
-    <label className="field">{uiText("模型 ID")}<input required value={values.model} disabled={busy} onChange={event => setValues({ ...values, model: event.target.value })} /></label>
+    <ModelIdField path={path + '/models'} connection={{ url: values.url.trim() }} value={values.model} disabled={busy}
+      onChange={model => setValues(current => ({ ...current, model }))} required />
     <label className="field">{uiText("音频向量服务")}<input type="url" placeholder="http://audio-embedding.example.com:8783" value={values.audioUrl}
       disabled={busy} onChange={event => setValues({ ...values, audioUrl: event.target.value })} /></label>
     <div className="row">

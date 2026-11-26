@@ -16,13 +16,16 @@ import type pg from 'pg';
 import { isAcpRunner, isBuiltinRunner, maxAgentReferenceBytes, maxAgentReferences, outputQuery, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes, supportsPlanMode } from '../shared/contracts.ts';
 import type { AcpRunner, AgentPermissionMode, CodexGoal, GoalChange, ReasoningLevel } from '../shared/contracts.ts';
 import { modelLevels } from '../shared/builtin-models.ts';
-import type { AgentRun, AgentTurnMetrics, AgentWorkEntry, Candidate, CandidateReference, CodexPreferences, Conversation, ConversationQuote, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
+import type { AgentRun, AgentSubagentHistory, AgentTurnMetrics, AgentWorkEntry, Candidate, CandidateReference, CodexPreferences, Conversation, ConversationQuote, ImageGeneration, ImageTask, MarkdownQuote, MarkdownSelection, Reference, ReferenceSnapshot, Runner, ToolEvent } from '../shared/contracts.ts';
 import { formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
 import { prepareAttachments, readRunAttachment } from './agent-attachments.ts';
 import type { AttachmentInput } from './agent-attachments.ts';
 import { AgentBrowsers } from './agent-browser.ts';
 import { DesktopAgents, desktopAgentUnavailable } from './desktop-agent.ts';
 import { projectExecutionPath, TurnApprovals } from './agent-permissions.ts';
+import { TurnInputs } from './agent-input.ts';
+import { agentSessionActivity } from '../shared/agent-activity.ts';
+import { mergeSubagents } from '../shared/agent-progress.ts';
 import { requireProject } from './access.ts';
 import { agentRepository } from './agent-library-operations.ts';
 import { AppError } from './config.ts';
@@ -39,10 +42,11 @@ import { remoteAgentCapabilities, remoteAgentDestination, remoteAgentRevision, r
 import type { RemoteAgentDescription, RemoteRunProfile } from './agent-host.ts';
 import { RemoteAgentTransport } from './remote-agent-transport.ts';
 import { CodexRuntime, codexGoalSchema } from './codex-runtime.ts';
+import { maxTurnSubagents, subagentSnapshot } from './codex-subagents.ts';
 import { AcpRuntime } from './acp-runtime.ts';
 import type { CodexCheckpoint, CodexTurnImage } from './codex-runtime.ts';
 import { decodeImageBytes } from './codex-image.ts';
-import type { SteerTurn } from './agent-tools.ts';
+import type { SteerTurn, TurnSink } from './agent-tools.ts';
 import { recordConversationImage, recordImageOutput, runCodexChatImage, runImageTask, runLocalChatImage } from './image-task.ts';
 import { appendOutputs, findOutput, outputDirectory, outputFields, outputFor, readOutputFile, selectOutput, updateOutputField } from './agent-outputs.ts';
 import { allowsOutputWrite, maySaveAllOutputs, outputFilename, publishLegacyImage, publishLibraryOutput, requestedLibrarySaves, resolveLibrarySave } from './agent-library-save.ts';
@@ -60,7 +64,7 @@ const runFields = `r.id, r.conversation_id AS "conversationId",r.runner,r.state 
   r.queued_by_user AS "queuedByUser",r.steering,r.codex_goal_action AS "goalAction",
   r.plan_mode AS "planMode",r.requested_skill AS "skillId",r.references_snapshot AS references,r.markdown_quote AS "markdownQuote",
   r.conversation_quotes AS "conversationQuotes",r.image_task AS "imageTask",r.image_generation AS "imageGeneration",r.model,r.builtin_model AS "builtinModel",r.builtin_level AS "builtinLevel",
-  r.permission_mode AS "permissionMode",r.answer,r.tools,r.work,r.candidate,r.html_game AS "htmlGame",r.blender_model AS "blenderModel",
+  r.permission_mode AS "permissionMode",r.answer,r.tools,r.work,r.subagents,r.candidate,r.html_game AS "htmlGame",r.blender_model AS "blenderModel",
   r.error,r.metrics,r.started_at AS "startedAt",r.completed_at AS "completedAt",r.created_at AS "createdAt",r.updated_at AS "updatedAt",${outputFields}`;
 
 function checkRunnerPermission(runner: Runner, mode: AgentPermissionMode) {
@@ -77,11 +81,20 @@ function executionPermission(config: Config, login: string, runner: Runner, mode
 type RunCheckpoint = (CodexCheckpoint & { runtime: 'codex'; host?: string; toolsRevision?: string }) | { runtime: 'pi'; leaf: string }
   | { runtime: 'acp'; runner: AcpRunner; sessionId: string; host?: string; permissionMode?: AgentPermissionMode; projectDirectory?: string };
 
-export async function listConversations(db: Executor, projectId: string, login: string) {
-  return (await db.query<Conversation>(`SELECT ${conversationFields}, EXISTS (
-    SELECT 1 FROM agent_runs r WHERE r.conversation_id=c.id AND r.state IN ('queued','running')
-  ) AS "hasPendingRuns"
-    FROM conversations c WHERE c.project_id=$1 AND c.login=$2 ORDER BY c.updated_at DESC`, [projectId, login])).rows;
+export async function listConversations(db: Executor, projectId: string, login: string, worker?: AgentWorker) {
+  const { rows } = await db.query<Conversation & { run_id: string | null; run_state: AgentRun['status'] | null }>(`
+    SELECT ${conversationFields}, activity.run_id, activity.run_state
+    FROM conversations c
+    LEFT JOIN LATERAL (
+      SELECT r.id AS run_id, r.state AS run_state FROM agent_runs r WHERE r.conversation_id=c.id
+      ORDER BY CASE r.state WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END, r.created_at DESC,r.id DESC LIMIT 1
+    ) activity ON true
+    WHERE c.project_id=$1 AND c.login=$2 ORDER BY c.updated_at DESC`, [projectId, login]);
+  return rows.map(({ run_id, run_state, ...conversation }) => ({
+    ...conversation, hasPendingRuns: run_state === 'running' || run_state === 'queued',
+    activity: agentSessionActivity(run_state ?? undefined, Boolean(run_id && worker?.pendingApprovals(run_id)?.length),
+      Boolean(run_id && worker?.pendingInputs(run_id)?.length)),
+  }));
 }
 
 export async function createConversation(db: Executor, projectId: string, login: string, runner: Runner, codexModel?: string | null,
@@ -165,6 +178,20 @@ const resumeCommands: Partial<Record<Runner, string>> = {
 export async function listRuns(db: Executor, projectId: string, login: string, conversationId: string) {
   return (await db.query<AgentRun>(`${conversationHistory} SELECT ${runFields} ${visibleHistoryRuns} ORDER BY r.created_at,r.id`,
     [projectId, login, conversationId])).rows;
+}
+
+export async function listSubagents(db: Executor, worker: AgentWorker, projectId: string, login: string, conversationId: string): Promise<AgentSubagentHistory> {
+  const { rows } = await db.query<Pick<AgentRun, 'id' | 'subagents' | 'status'>>(`${conversationHistory}
+    SELECT r.id,r.subagents,r.state AS status ${visibleHistoryRuns}
+    WHERE r.runner='codex' AND (jsonb_array_length(r.subagents)>0 OR r.state IN ('queued','running')) ORDER BY r.created_at,r.id`,
+    [projectId, login, conversationId]);
+  const waiting = new Set<string>();
+  const snapshots = rows.flatMap(row => {
+    const live = row.status === 'running' ? worker.output(row.id) : undefined;
+    if (live) for (const { subagentId } of worker.pendingInputs(row.id) ?? []) if (subagentId) waiting.add(subagentId);
+    return live?.subagents ?? row.subagents ?? [];
+  });
+  return { agents: mergeSubagents(undefined, snapshots), waiting: [...waiting], active: rows.some(row => row.status === 'queued' || row.status === 'running') };
 }
 
 export async function getRun(db: Executor, projectId: string, login: string, id: string, lock = false) {
@@ -449,11 +476,12 @@ interface RemoteTurn {
   image?: { bytes: string; providerRef?: string };
 }
 
-type RunOutput = Pick<AgentRun, 'answer' | 'streamingText' | 'tools' | 'goalProgressRevision'> & { work: AgentWorkEntry[] };
+type RunOutput = Pick<AgentRun, 'answer' | 'streamingText' | 'tools' | 'goalProgressRevision' | 'subagents'> & { work: AgentWorkEntry[] };
 type ActiveRun = {
   controller: AbortController;
   output: RunOutput;
   approvals: TurnApprovals;
+  inputs: TurnInputs;
   settled: PromiseWithResolvers<void>;
   activity(): void;
   conversationId: string;
@@ -500,6 +528,12 @@ export class AgentWorker {
 
   directory(id: string) { return join(this.config.dataDir, 'agent-runs', id); }
   pendingApprovals(id: string) { return this.active.get(id)?.approvals.current(); }
+  pendingInputs(id: string) { return this.active.get(id)?.inputs.current(); }
+  respondToInput(runId: string, requestId: string, answers: Record<string, string> | null) {
+    const run = this.active.get(runId);
+    if (!run) throw new AppError(409, 'Agent 的提问已结束。');
+    run.inputs.respond(requestId, answers);
+  }
   respondToApproval(id: string, approval: string, allow: boolean) {
     if (!this.active.get(id)?.approvals.respond(approval, allow)) throw new AppError(409, '此审批已结束。');
   }
@@ -887,7 +921,8 @@ export class AgentWorker {
     const deadline = watchAgentRun(controller.signal, expires ? Math.max(0, Math.min(duration, expires - Date.now())) : duration,
       interactive ? interactiveTurnIdleTimeout : undefined);
     const { signal, activity } = deadline;
-    const running: ActiveRun = { conversationId: item.conversationId, controller, output, activity, approvals: new TurnApprovals(signal), settled: Promise.withResolvers<void>() };
+    const running: ActiveRun = { conversationId: item.conversationId, controller, output, activity,
+      approvals: new TurnApprovals(signal), inputs: new TurnInputs(signal), settled: Promise.withResolvers<void>() };
     this.active.set(item.id, running);
     return { item, running, deadline, workspaceCanGenerate, interactive, expires };
   }
@@ -908,6 +943,7 @@ export class AgentWorker {
     let revision: string | undefined;
     let checkpoint: RunCheckpoint | undefined, metrics: AgentTurnMetrics | undefined;
     let workLength = 0;
+    let persistedSubagents: RunOutput['subagents'];
     let progressTimer: ReturnType<typeof setTimeout> | undefined;
     const publish = () => {
       progressTimer = undefined;
@@ -924,8 +960,11 @@ export class AgentWorker {
       if (!force && Date.now() < nextUpdateAt) return;
       nextUpdateAt = Date.now() + 220;
       const text = output.answer, events = JSON.stringify(output.tools), work = JSON.stringify(output.work);
+      const subagents = persistedSubagents !== output.subagents ? JSON.stringify(output.subagents ?? []) : null;
+      persistedSubagents = output.subagents;
       pending = pending.then(async () => {
-        await this.db.query("UPDATE agent_runs SET answer=$2,tools=$3,work=$4,updated_at=now() WHERE id=$1 AND state='running'", [item.id, text, events, work]);
+        await this.db.query("UPDATE agent_runs SET answer=$2,tools=$3,work=$4,subagents=COALESCE($5::jsonb,subagents),updated_at=now() WHERE id=$1 AND state='running'",
+          [item.id, text, events, work, subagents]);
       }).catch(this.onError);
     };
     try {
@@ -957,8 +996,22 @@ export class AgentWorker {
         return [item.prompt, ...(current?.steering ?? []).map(message => message.text)].join('\n');
       };
       const generated = generatedAssets(this.db, this.files, publishScope, item.conversationId, stage, id => this.directory(id), userInstructions, signal);
+      const codexChat = item.runner === 'codex' && !item.imageTask && !this.config.trial;
       const sink = {
         activity,
+        subagent: codexChat ? (agent: NonNullable<AgentRun['subagents']>[number]) => {
+          if ((output.subagents?.length ?? 0) >= maxTurnSubagents && !output.subagents?.some(item => item.id === agent.id)) return;
+          output.subagents = mergeSubagents(output.subagents, [agent]);
+          activity();
+          flush();
+        } : undefined,
+        requestInput: codexChat ? async (value: unknown) => {
+          activity();
+          const answers = await running.inputs.request(value);
+          activity();
+          return answers;
+        } : undefined,
+        cancelInput: (key: string) => running.inputs.cancel(key),
         streamText(delta: string) {
           const visible = output.streamingText ?? '';
           const text = delta.slice(0, 60_000 - visible.length);
@@ -1009,7 +1062,7 @@ export class AgentWorker {
           activity();
           return allowed;
         } : undefined,
-      };
+      } satisfies TurnSink;
       const runUrl = `/api/projects/${item.projectId}/runs/${item.id}`;
       const originalUrl = runUrl + '/original';
       const conversationContext = conversationQuoteContext(item.conversationQuotes);
@@ -1027,8 +1080,10 @@ export class AgentWorker {
         const compact = Boolean(model?.maxReferences);
         const images = item.references.filter(ref => imageMimes.includes(ref.version.mime));
         if (model?.maxReferences && images.length > model.maxReferences) throw new AppError(400, localReferenceLimit);
-        const recent = (await this.db.query<{ prompt: string; answer: string; steering: AgentRun['steering']; runner: Runner; checkpoint: RunCheckpoint | null }>(`${conversationHistory}
-          SELECT r.prompt,r.answer,r.steering,r.runner,r.checkpoint ${visibleHistoryRuns} WHERE r.id<>$4 AND (r.id=$5 OR (r.state='succeeded' AND r.image_task IS NULL))
+        const recent = (await this.db.query<{ prompt: string; answer: string; steering: AgentRun['steering']; runner: Runner; checkpoint: RunCheckpoint | null;
+          subagents: AgentRun['subagents']; conversationId: string }>(`${conversationHistory}
+          SELECT r.prompt,r.answer,r.steering,r.runner,r.checkpoint,r.subagents,r.conversation_id AS "conversationId" ${visibleHistoryRuns}
+          WHERE r.id<>$4 AND (r.id=$5 OR (r.state='succeeded' AND r.image_task IS NULL))
           ORDER BY r.created_at DESC,r.id DESC LIMIT $6`, [item.projectId, item.login, item.conversationId, item.id, item.forkRunId, compact ? 2 : 6])).rows;
         const history = (rows: typeof recent) => [...rows].reverse()
           .map(entry => ({ prompt: entry.prompt.slice(0, compact ? 600 : 2000) +
@@ -1137,6 +1192,10 @@ export class AgentWorker {
         const toolsRevision = sha256(JSON.stringify(toolDefinitions));
         const codexHost = remote?.destination ?? null;
         const codexThread = item.codexHost === codexHost && item.codexToolsRevision === toolsRevision ? item.codexThread : null;
+        const previousSubagents = codexThread && codexChat ? [...recent].reverse().reduce((children, run) =>
+          run.conversationId === item.conversationId && run.checkpoint?.runtime === 'codex' && run.checkpoint.threadId === codexThread &&
+          (run.checkpoint.host ?? null) === codexHost && run.subagents ? mergeSubagents(children, run.subagents).slice(-maxTurnSubagents) : children,
+        [] as NonNullable<AgentRun['subagents']>) : undefined;
         const codexSource = item.runner === 'codex' && !codexThread ? recent.find(entry => entry.checkpoint?.runtime === 'codex'
           && (entry.checkpoint.host ?? null) === codexHost && entry.checkpoint.toolsRevision === toolsRevision) : undefined;
         const handoff = recent.findIndex(entry => codexSource ? entry === codexSource : isBuiltinRunner(item.runner)
@@ -1216,6 +1275,7 @@ export class AgentWorker {
             text: promptWith(transcript ? transfer : history(recent)),
             resumeText: promptWith(transfer),
             streamImages: nativeImage, streamText: true, reportActivity: interactive, reportWork: true, goalAction: item.goalAction ?? undefined,
+            reportSubagents: codexChat, requestUserInput: codexChat, previousSubagents,
             ...codexInput,
           }, {
             signal,
@@ -1230,6 +1290,11 @@ export class AgentWorker {
               }
               if (event === 'thinking' && value === true) sink.thinking();
               if (event === 'tool' && value && typeof value === 'object') sink.tool(value as ToolEvent);
+              if (codexChat && event === 'subagent') {
+                const child = subagentSnapshot.safeParse(value);
+                if (child.success) sink.subagent?.(child.data);
+              }
+              if (codexChat && event === 'inputCancelled' && typeof value === 'string') sink.cancelInput(value);
               if (event === 'thread' && typeof value === 'string' && item.runner === 'codex') await rememberThread(value);
               if (event === 'activity' && value === true) activity();
               if (item.goalAction && event === 'goal') publishGoal(value === null ? null : codexGoalSchema.parse(value));
@@ -1243,6 +1308,7 @@ export class AgentWorker {
             onCall: async (call, name, value) => {
               signal.throwIfAborted();
               if (call === 'approval') return await sink.approve?.(value) === true;
+              if (call === 'input') return await sink.requestInput?.(value) ?? {};
               if (call === 'validation') return stage.validation();
               if (call === 'candidate') return stage.candidate();
               if (call === 'image') {
@@ -1295,6 +1361,7 @@ export class AgentWorker {
             planMode, skillId: item.skillId ?? undefined, goalAction: item.goalAction ?? undefined,
             onGoal: publishGoal, setGoalControl: control => { running.goal = control; },
             threadId: codexThread, model: item.requestedModel, preferences: item.requestedCodexPreferences, signal, sink, tools, instructions,
+            previousSubagents,
             fork: codexSource?.checkpoint?.runtime === 'codex' ? codexSource.checkpoint : undefined,
             text: promptWith(history(recent)), resumeText: promptWith(transfer),
             ...codexInput,
@@ -1357,6 +1424,7 @@ export class AgentWorker {
         deadline.close();
         running.steer = undefined;
         running.approvals.close();
+        running.inputs.close();
         this.browsers.close(item.id);
         this.desktopAgents.close(item.id);
         clearStreamingText();
@@ -1366,9 +1434,10 @@ export class AgentWorker {
         await rm(join(this.directory(item.id), 'pi-session.jsonl'), { force: true }).catch(this.onError);
         if (this.config.trial) await this.measureStage(item.id).catch(this.onError);
         await transaction(this.db, async db => {
-          const finished = await db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,metrics=$7,checkpoint=$8,work=$9,updated_at=now(),completed_at=now()
+          const finished = await db.query(`UPDATE agent_runs SET state=$2,answer=$3,tools=$4,candidate=$5,error=$6,metrics=$7,checkpoint=$8,work=$9,subagents=$10,updated_at=now(),completed_at=now()
             WHERE id=$1 AND state='running'`,
-          [item.id, status, output.answer, JSON.stringify(output.tools), candidate, error, metrics, status === 'succeeded' ? checkpoint : null, JSON.stringify(output.work)]);
+          [item.id, status, output.answer, JSON.stringify(output.tools), candidate, error, metrics, status === 'succeeded' ? checkpoint : null,
+            JSON.stringify(output.work), JSON.stringify(output.subagents ?? [])]);
           if (finished.rowCount && running.stage?.outputs.length) await appendOutputs(db, item.id, running.stage.outputs);
           if (finished.rowCount && status === 'succeeded' && piSession) {
             await db.query('UPDATE conversations SET pi_session=$2,pi_connection=$3 WHERE id=$1', [item.conversationId, piSession, revision]);

@@ -38,7 +38,7 @@
     const [term, setTerm] = useState('');
     const [filters, setFilters] = useState(blankFilters);
     const [selection, setSelection] = useState(new Map());
-    const [favorites, setFavorites] = useState([]);
+    const [favorites, setFavorites] = useState(() => new Set());
     const [locate, setLocate] = useState();
     const [notice, setNotice] = useState('');
     const scrollRef = useRef(null);
@@ -57,7 +57,12 @@
       }), query: term, clearSearch: () => setTerm(''), tags: [], directoryVisible: true, failures: 0,
       includeSubfolders: false, onOpenDirectory: noop, notices: notice && React.createElement('output', { 'data-fixture-notice': '' }, notice), location: locate, layout, thumb, onLayout: setLayout, onThumb: setThumb, scrollRef,
       pending: false, onSearchPulseComplete: noop, filters, onFilters: setFilters,
-      selection, favorites, onFavorite: id => setFavorites(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]),
+      selection, favorites, onFavorite: id => setFavorites(previous => {
+        const next = new Set(previous);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      }),
       onContext: (event, target) => { event.preventDefault(); event.stopPropagation(); setNotice(target.asset?.id ?? target.folder); },
       onPick: (asset, large) => { if (large) setNotice('open ' + asset.id); else setSelection(new Map([[asset.id, { assetId: asset.id }]])); },
       onOpenFolder: path => setNotice('open ' + path), onClearSelection: () => setSelection(new Map()),

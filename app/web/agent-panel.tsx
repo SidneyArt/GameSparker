@@ -1,11 +1,12 @@
 import { getLanguage, uiText, useLanguage } from './language.ts';
-import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, Ref } from 'react';
 import { conversationGoalLimit, iconTemplate, isAcpRunner, isBuiltinRunner, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, outputQuery, projectRunsOnDesktop, projectUsesVersions, runnerNames, runnerPermissionModes, supportsPlanMode } from '../shared/contracts.ts';
 import type { AgentApproval, AgentNotificationTarget, AgentPermissionMode, AgentProgress, AgentRun, BlenderFileFormat, BlenderSavedFiles, BlenderSaveIntent, BuiltinModelChoice, Capabilities, CodexPreferences, Conversation, ConversationQuote, Gallery, ImageTask, MarkdownQuote, Project, ReasoningLevel, Reference, Runner, ToolEvent, Version, WorkspaceAction } from '../shared/contracts.ts';
 import type { AgentOutput, BlenderModel, Candidate, CandidateFile, HtmlGame, ImageGeneration } from '../shared/contracts.ts';
-import type { AgentFollowupMode, AgentSkill, BuiltinPluginId, GoalChange } from '../shared/contracts.ts';
-import { applyAgentProgress } from '../shared/agent-progress.ts';
+import type { AgentFollowupMode, AgentSessionActivity, AgentSkill, AgentSubagent, BuiltinPluginId, GoalChange } from '../shared/contracts.ts';
+import { applyAgentProgress, mergeSubagents } from '../shared/agent-progress.ts';
+import { activityFromRuns } from '../shared/agent-activity.ts';
 import { asepriteMime, imageMimes, mediaKind, mimeNames } from '../shared/media.ts';
 import { AttachmentImageDialog, AttachmentChip, encodeAttachment, isAttachmentImage, SentAttachment } from './agent-attachment.tsx';
 import type { AttachmentImage, DraftAttachment } from './agent-attachment.tsx';
@@ -42,6 +43,7 @@ import type { DraftConversationQuote } from './conversation-quotes.tsx';
 import { MediaThumbnail, mediaIcon } from './media-thumbnail.tsx';
 import { Icon } from './workspace-chrome.tsx';
 import { AgentProviderLogo } from './agent-provider-logo.tsx';
+import { RunInputRequest, SubagentList } from './agent-subagents.tsx';
 import './agent-panel.css';
 
 const AgentMarkdown = lazy(() => import('./agent-markdown.tsx'));
@@ -108,6 +110,8 @@ interface Props {
   trial?: boolean;
   showCodexQuota?: boolean;
   notificationRun?: AgentNotificationTarget;
+  reportSession(id: string, tabId: string, activity: AgentSessionActivity | null, agents: AgentSubagent[], waiting: string[]): void;
+  openSubagent(conversationId: string, subagentId: string): void;
 }
 
 const active = (run: AgentRun) => ['queued', 'running'].includes(run.status);
@@ -283,7 +287,8 @@ export function useAgentRuntime(project: Project, readOnly: boolean, trial: bool
 }
 
 export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevision, followupMode, references, markdownQuote, selected, onReference, onRemove, onReferencesSent, onRemoveMarkdownQuote, openPlugins, onInspect, onSaved, onPreviewSaved, onLocateSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, gallery, readGallery, suggestion, attachmentRef, onDropReferences,
-  sessionId, conversation, createConversation, openConversation, remember, onFork, refreshConversations, runtime, selectedSession, hidden, readOnly, trial, showCodexQuota, theme, saveModel, notificationRun }: Props) {
+  sessionId, conversation, createConversation, openConversation, remember, onFork, refreshConversations, runtime, selectedSession, hidden, readOnly, trial, showCodexQuota, theme, saveModel, notificationRun,
+  reportSession, openSubagent }: Props) {
   const [runner, setRunner] = useState(conversation?.runner ?? defaultRunner);
   const [builtinModel, setBuiltinModel] = useState(conversation?.builtinModel ?? null);
   const [builtinLevel, setBuiltinLevel] = useState(conversation?.builtinLevel ?? null);
@@ -309,9 +314,18 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const slashId = useId();
   const { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop } = runtime;
   const [runs, setRuns] = useState<AgentRun[]>([]);
+  const conversationId = conversation?.id;
+  const children = useMemo(() => mergeSubagents(undefined, runs.flatMap(run => run.subagents ?? [])), [runs]);
+  const waitingChildren = useMemo(() => runs.flatMap(run =>
+    run.inputRequests?.flatMap(request => request.subagentId ? [request.subagentId] : []) ?? []), [runs]);
   const historyRequest = useRef<AbortController>(undefined);
   const [modeOverride, setModeOverride] = useState<{ runId: string; mode: AgentFollowupMode; defaultMode: AgentFollowupMode }>();
   const [loading, setLoading] = useState(Boolean(conversation));
+  useEffect(() => {
+    if (!conversationId || loading) return;
+    const activity = activityFromRuns(runs.filter(run => run.conversationId === conversationId));
+    reportSession(conversationId, sessionId, activity, children, waitingChildren);
+  }, [conversationId, loading, runs, reportSession, sessionId, children, waitingChildren]);
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState<string>();
   const [sending, setSending] = useState<Sending>();
@@ -1604,6 +1618,9 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
           <RunActivity run={run} />
           {active(run) && writable && run.approvals?.map(approval => <RunApproval key={approval.id} approval={approval}
             path={endpoint + '/runs/' + run.id + '/approvals/' + approval.id} />)}
+          {active(run) && writable && run.inputRequests?.map(request => <RunInputRequest key={request.id} request={request}
+            path={endpoint + '/runs/' + run.id + '/input-requests/' + request.id} child={children.find(child => child.id === request.subagentId)}
+            openChild={conversationId && request.subagentId ? () => openSubagent(conversationId, request.subagentId!) : undefined} />)}
           <RunAnswer answer={run.answer} streamingText={run.streamingText} />
           {run.error && <p className="error" role="alert">{uiText(run.error)}</p>}
           {run.imageGeneration && !run.candidate && <a className="original-image" href={run.imageGeneration.original.fileUrl} target="_blank" rel="noreferrer">{uiText("查看模型原图")}</a>}
@@ -1667,6 +1684,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
         ? uiText("当前每轮最多添加 {0} 个引用或附件。", referenceLimit) : uiText("当前每轮最多引用 {0} 张图片。", imageLimit)}</p>}
       <AgentMessageQueue runs={queue} disabled={disabled} canSteer={run => steerReady && !queueHasContext(run)}
         change={changeQueued} steer={steerQueued} />
+      {conversationId && <SubagentList key={conversationId} agents={children.filter(child => !child.parentId)} waiting={waitingChildren}
+        scope={project.id + ':' + conversationId} openAgent={id => openSubagent(conversationId, id)} />}
       {goal && !goalEditing && <AgentGoalBar goal={goal}
         running={goalRun?.status === 'running'} busy={goalBusy}
         edit={disabled || sending || editing || !goalAvailable ? undefined : openGoal} change={value => void changeGoal(value)} />}

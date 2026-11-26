@@ -69,6 +69,12 @@
 .host-model-heading .host-model-summary:hover { background: var(--surface); }
 .host-model-summary:focus-visible { outline-offset: -2px; }
 .host-model-label { font-weight: 600; overflow-wrap: anywhere; }
+.host-model-list { container-type: inline-size; }
+@container (max-width: 425px) {
+  .host-model-heading .host-model-summary { grid-template-columns: 13px 23px minmax(0, 1fr); row-gap: 3px; }
+  .host-model-heading .host-model-status { grid-column: 3; justify-content: flex-start; max-width: 100%; }
+  .host-model-status:empty { display: none; }
+}
 .host-model-mark { display: grid; place-items: center; }
 .host-model-mark .agent-provider-logo { width: 25px; height: 25px; }
 .host-management-dialog .host-model-mark > .icon { width: 19px; height: 19px; color: var(--muted); }

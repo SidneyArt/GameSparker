@@ -32,11 +32,15 @@
 .project-create-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .project-delete-dialog h2 { display: flex; align-items: center; gap: 8px; }
 .project-delete-dialog p { margin: 0; overflow-wrap: anywhere; }
-.project-delete-code { display: flex; min-height: 38px; align-items: center; gap: 8px; }
-.project-delete-code output {
-  padding: 5px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
-  font: 650 20px/1.4 Consolas, monospace; letter-spacing: .16em;
+.project-delete-warning {
+  padding: 9px 11px; border-radius: 7px; line-height: 1.55;
+  border: 1px solid color-mix(in srgb, var(--permission-warning) 42%, var(--line));
+  background: color-mix(in srgb, var(--permission-warning) 12%, var(--panel));
 }
+.project-delete-instruction { line-height: 1.55; overflow-wrap: anywhere; }
+.project-delete-instruction code { font-weight: 700; white-space: nowrap; }
+.project-delete-instruction > button.plain { min-height: 24px; padding: 0 4px; vertical-align: baseline; font-size: .9em; color: var(--muted); }
+.project-delete-dialog input { min-width: 0; width: 100%; }
 .project-delete-dialog .project-delete-submit { background: #a43730; color: #fff; }
 .project-delete-dialog .project-delete-submit:hover:not(:disabled) { background: #9a2722; }
 .project-template-summary { display: flex; min-width: 0; align-items: center; gap: 12px; margin-bottom: 4px; }

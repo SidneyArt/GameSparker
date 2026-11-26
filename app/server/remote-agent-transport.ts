@@ -7,8 +7,8 @@ import { AppError } from './config.ts';
 import { imageTaskTimeout, interactiveTurnStopTimeout, interactiveTurnTimeout } from './agent-deadline.ts';
 
 export type AgentHostMethod = 'settings' | 'describe' | 'turn' | 'steer' | 'goal' | 'model' | 'blender' | 'blenderList' | 'skills' | 'writeAsset' | 'changeAsset' | 'repository';
-type TransportEvent = 'text' | 'streamText' | 'commentary' | 'thinking' | 'tool' | 'thread' | 'steerReady' | 'activity' | 'goal' | 'goalReady';
-type TransportCall = 'tool' | 'validation' | 'candidate' | 'approval' | 'image';
+type TransportEvent = 'text' | 'streamText' | 'commentary' | 'thinking' | 'tool' | 'thread' | 'steerReady' | 'activity' | 'goal' | 'goalReady' | 'subagent' | 'inputCancelled';
+type TransportCall = 'tool' | 'validation' | 'candidate' | 'approval' | 'image' | 'input';
 type Launch = (args: string[]) => ChildProcessWithoutNullStreams;
 
 export interface AgentHostRequestOptions {
@@ -244,7 +244,7 @@ export class AgentHostConnection {
     const request = this.pending.get(id);
     if (typeof message.callId === 'string') {
       const { call, name, value, callId } = message;
-      if (!callId || callId.length > 128 || (call !== 'tool' && call !== 'validation' && call !== 'candidate' && call !== 'approval' && call !== 'image')
+      if (!callId || callId.length > 128 || (call !== 'tool' && call !== 'validation' && call !== 'candidate' && call !== 'approval' && call !== 'image' && call !== 'input')
         || (name !== undefined && (typeof name !== 'string' || name.length > 128))) throw protocolError();
       if (!request || request.cancellation) {
         this.send({ callId, error: { status: 410, message: '此 Agent 请求已结束。' } });
@@ -252,7 +252,7 @@ export class AgentHostConnection {
       }
       if (request.finishing || request.callIds.has(callId) || request.callIds.size >= 256) throw protocolError();
       request.callIds.add(callId);
-      this.enqueue(id, request, bytes, async () => {
+      const respond = async () => {
         try {
           let response;
           try {
@@ -262,16 +262,24 @@ export class AgentHostConnection {
           } catch (error) { response = { callId, error: callbackError(error) }; }
           if (this.pending.has(id)) this.send(response);
         } finally { request.callIds.delete(callId); }
-      });
+      };
+      // A native question can resolve while other output and tool requests continue.
+      if (call === 'input') {
+        if (bytes > 256 * 1024) throw protocolError();
+        void respond().catch(error => this.cancel(id, error));
+      } else this.enqueue(id, request, bytes, respond);
       return;
     }
 
     const event = message.event;
     if (event !== 'text' && event !== 'streamText' && event !== 'commentary' && event !== 'thinking' && event !== 'tool'
-      && event !== 'thread' && event !== 'steerReady' && event !== 'activity' && event !== 'goal' && event !== 'goalReady') throw protocolError();
+      && event !== 'thread' && event !== 'steerReady' && event !== 'activity' && event !== 'goal' && event !== 'goalReady'
+      && event !== 'subagent' && event !== 'inputCancelled') throw protocolError();
     if (!request) return;
     if (request.finishing) throw protocolError();
-    if (!request.cancellation) this.enqueue(id, request, bytes, () => {
+    if (event === 'inputCancelled' && !request.cancellation) {
+      void Promise.resolve(request.options.onEvent?.(event, message.value)).catch(error => this.cancel(id, error));
+    } else if (!request.cancellation) this.enqueue(id, request, bytes, () => {
       if (!request.cancellation) return request.options.onEvent?.(event, message.value);
     });
   }

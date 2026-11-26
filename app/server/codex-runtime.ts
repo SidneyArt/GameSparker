@@ -1,8 +1,9 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { z } from 'zod';
 import { CodexRpc, scopedCodexConfig } from './codex-rpc.ts';
+import { CodexSubagents } from './codex-subagents.ts';
 import { agentWorkingDirectory, codexPermission } from './agent-permissions.ts';
 import { imageFromThread, type CodexImageItem } from './codex-image.ts';
 import { AppError, type Config } from './config.ts';
@@ -11,7 +12,7 @@ import type { AgentStage } from './agent-stage.ts';
 import type { TurnSink, workspaceTools } from './agent-tools.ts';
 import { bufferTurnText } from './agent-turn-text.ts';
 import { installHostSkill, removableSkillDirectory, uninstallHostSkill } from './host-skills.ts';
-import type { AgentModel, AgentPermissionMode, AgentSkill, AgentTurnMetrics, CodexBinding, CodexGoal, CodexPreferences, CodexWeeklyQuota, GoalChange, HostAgentSkill } from '../shared/contracts.ts';
+import type { AgentModel, AgentPermissionMode, AgentSkill, AgentSubagent, AgentTurnMetrics, CodexBinding, CodexGoal, CodexPreferences, CodexWeeklyQuota, GoalChange, HostAgentSkill } from '../shared/contracts.ts';
 
 const prefix = 'gamesparker_';
 type Tools = ReturnType<typeof workspaceTools>;
@@ -322,6 +323,7 @@ export class CodexRuntime {
     onGoal?(goal: CodexGoal | null): void;
     setGoalControl?(control?: (change: GoalChange) => Promise<CodexGoal | null>): void;
     fork?: CodexCheckpoint;
+    previousSubagents?: AgentSubagent[];
     text: string; resumeText: string; instructions: string; tools: Tools; signal: AbortSignal; sink: TurnSink;
     userText?: string; context?: string; resumeContext?: string;
     publishImage?(image: CodexTurnImage): Promise<void>;
@@ -356,7 +358,8 @@ export class CodexRuntime {
       const workspace = policy || (planMode && options.projectDirectory) ? { cwd, runtimeWorkspaceRoots: [cwd] } : { cwd };
       const settings = { ...workspace, approvalPolicy, sandbox, approvalsReviewer,
         ...(model ? { model } : {}), config: await scopedCodexConfig(rpc, cwd, !planMode && this.config.codexImage,
-          Boolean(policy || (planMode && options.projectDirectory)), setup()),
+          Boolean(policy || (planMode && options.projectDirectory)), setup(),
+          { subagents: Boolean(sink.subagent), input: Boolean(sink.requestInput) }),
         developerInstructions: instructions };
       if (goalAction && effort) settings.config.model_reasoning_effort = effort;
       if (goalAction && preferences?.serviceTier) Object.assign(settings, { serviceTier: preferences.serviceTier });
@@ -399,6 +402,8 @@ export class CodexRuntime {
         throw new AppError(503, 'Codex 无法应用所选会话权限。');
       }
       const threadId = opened.thread.id;
+      const children = sink.subagent && new CodexSubagents(threadId, sink.subagent,
+        threadId === options.threadId ? options.previousSubagents : undefined);
       await options.rememberThread(threadId);
       const userText = rpc.supportsTurnContext ? options.userText : undefined;
       const turnContext = resumed ? options.resumeContext : options.context;
@@ -483,6 +488,8 @@ export class CodexRuntime {
         sink.thinking?.();
       }
       const calls = new Map<string, Promise<unknown>>();
+      const inputs = new Map<number | string, { key: string; threadId: string }>();
+      const resolvedInputs = new Map<number | string, string>();
       const fileChanges = new Map<string, string[]>();
       const commandProcesses = new Map<string, Set<string>>();
       const measurements = new TurnMeasurements();
@@ -519,6 +526,20 @@ export class CodexRuntime {
       rpc.notify = (method, raw) => {
         if (!raw || typeof raw !== 'object') return;
         const event = raw as Event;
+        if (method === 'serverRequest/resolved') {
+          const requestId = (raw as { requestId?: number | string }).requestId;
+          const input = requestId === undefined ? undefined : inputs.get(requestId);
+          if (input && input.threadId === event.threadId) sink.cancelInput?.(input.key);
+          else if (requestId !== undefined && event.threadId && (event.threadId === threadId || children?.owns(event.threadId))) {
+            if (resolvedInputs.size >= 32) resolvedInputs.delete(resolvedInputs.keys().next().value!);
+            resolvedInputs.set(requestId, event.threadId);
+          }
+          return;
+        }
+        children?.observe(method, raw, turnId);
+        if (children?.owns(event.threadId) && method === 'item/started' && event.item?.type === 'fileChange' && event.item.id) {
+          fileChanges.set(event.item.id, event.item.changes?.map(change => change.path) ?? []);
+        }
         if (event.threadId !== threadId) return;
         if (goalAction && method === 'thread/goal/updated') {
           const parsed = codexGoalSchema.safeParse((raw as { goal?: unknown }).goal);
@@ -629,15 +650,26 @@ export class CodexRuntime {
           }
         }
       };
-      rpc.handle = async (method, raw) => {
+      rpc.handle = async (method, raw, requestId) => {
         await ready.promise;
         const call = raw as PermissionCall;
-        if (!running || signal.aborted || call?.threadId !== threadId || call.turnId !== turnId) {
+        const child = call?.threadId !== threadId && children?.ownsTurn(call?.threadId, call?.turnId) ? call.threadId : undefined;
+        if (!running || completed || signal.aborted || (!child && (call?.threadId !== threadId || call.turnId !== turnId))) {
           throw new Error('工具调用不属于当前任务。');
+        }
+        if (method === 'item/tool/requestUserInput' || method === 'tool/requestUserInput') {
+          if (resolvedInputs.get(requestId) === call.threadId) return { answers: {} };
+          const key = randomUUID();
+          inputs.set(requestId, { key, threadId: call.threadId! });
+          try {
+            const { questions, autoResolutionMs } = raw as { questions?: unknown; autoResolutionMs?: number };
+            return { answers: await sink.requestInput?.({ key, questions, autoResolutionMs, subagentId: child }) ?? {} };
+          } finally { inputs.delete(requestId); }
         }
         if (method !== 'item/tool/call') return approveCodexRequest(method, call, fileChanges.get(call.itemId ?? ''), sink);
         if (!call.callId) throw new Error('工具调用缺少编号。');
-        const existing = calls.get(call.callId);
+        const callKey = call.threadId + ':' + call.callId;
+        const existing = calls.get(callKey);
         if (existing) return existing;
         const name = call.tool?.startsWith(prefix) ? call.tool.slice(prefix.length) : undefined;
         const tool = tools.find(item => item.name === name);
@@ -646,22 +678,22 @@ export class CodexRuntime {
         const pending = (async () => {
           const measurementId = 'tool:' + call.callId;
           measurements.beginTool(measurementId);
-          sink.tool({ name: tool.name, phase: 'started' });
+          if (!child) sink.tool({ name: tool.name, phase: 'started' });
           try {
             if (tool.name === 'list_generated_outputs') await publishCompletedImages();
             const result = await tool.execute(call.arguments);
             signal.throwIfAborted();
             const resultText = JSON.stringify(result.value) ?? '';
-            sink.tool({ name: tool.name, phase: 'finished', detail: resultText.slice(0, 1800), action: result.action });
+            if (!child || result.action) sink.tool({ name: tool.name, phase: 'finished', detail: child ? undefined : resultText.slice(0, 1800), action: result.action });
             return { success: true, contentItems: [{ type: 'inputText', text: resultText },
               ...(result.image ? [{ type: 'inputImage', imageUrl: `data:${result.image.mimeType};base64,${result.image.data}` }] : [])] };
           } catch (error) {
             const message = error instanceof AppError ? error.message : '工作区工具执行失败。';
-            sink.tool({ name: tool.name, phase: 'finished', detail: message, failed: true });
+            if (!child) sink.tool({ name: tool.name, phase: 'finished', detail: message, failed: true });
             return { success: false, contentItems: [{ type: 'inputText', text: message }] };
           } finally { measurements.endTool(measurementId); }
         })();
-        calls.set(call.callId, pending);
+        calls.set(callKey, pending);
         return pending;
       };
       try {
@@ -702,6 +734,7 @@ export class CodexRuntime {
           if (options.publishImage) await publishCompletedImages();
           else image = await readTurnImage([...images.values()].at(-1)!);
         }
+        await children?.complete(rpc, signal);
         return { model: selectedModel, checkpoint: { threadId, turnId: lastTurn?.id || turnId || '' }, metrics: measurements.snapshot(context), image };
       } catch (error) {
         const disconnected = rpc.closed && !signal.aborted;
@@ -722,6 +755,8 @@ export class CodexRuntime {
         throw error;
       } finally {
         running = false;
+        for (const { key } of inputs.values()) sink.cancelInput?.(key);
+        children?.close();
         options.setGoalControl?.();
         pendingText.flush('commentary');
         sink.setSteering?.();

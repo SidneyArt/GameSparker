@@ -40,6 +40,34 @@ try {
       assert.ok(last.y >= view.y && last.y + last.height <= view.y + view.height + 1, 'no blank tail beyond the last card');
     };
 
+    async function startMarquee(number) {
+      const view = await scroll.boundingBox();
+      const card = await asset(number).boundingBox();
+      await page.mouse.move(view.x + 3, card.y + 5);
+      await page.mouse.down();
+      await page.mouse.move(card.x + 15, card.y + 18, { steps: 4 });
+      await scroll.locator('.asset-marquee').waitFor();
+      await asset(number).waitFor({ state: 'visible' });
+      return { view, card };
+    }
+    await startMarquee(1);
+    assert.equal(await asset(1).getAttribute('data-active'), 'true');
+    await page.mouse.up();
+    await page.waitForFunction(() => window.assetFixture.selected.join() === 'asset-1');
+    await page.keyboard.down('Control');
+    await startMarquee(1);
+    await page.mouse.up();
+    await page.keyboard.up('Control');
+    await page.waitForFunction(() => window.assetFixture.selected.length === 0);
+    const marqueeStart = await startMarquee(1);
+    await page.mouse.move(marqueeStart.card.x + 18, marqueeStart.view.y + marqueeStart.view.height - 3);
+    await page.waitForFunction(() => document.querySelector('.asset-scroll').scrollTop > 650);
+    await page.mouse.up();
+    await page.waitForFunction(() => window.assetFixture.selected.length > 8);
+    assert.equal(await page.evaluate(() => window.assetFixture.selected[0]), 'asset-1');
+    await scroll.evaluate(node => node.scrollTo(0, 0));
+    await asset(1).waitFor({ state: 'visible' });
+
     await activate(asset(1)).click();
     await scrollEnd();
     await activate(asset(5000)).click({ modifiers: ['Shift'] });
@@ -92,6 +120,9 @@ try {
     await page.waitForFunction(() => window.assetFixture.visibleCount === 1);
     assert.equal(await scroll.getAttribute('data-windowed'), null);
     assert.equal(await scroll.locator('[data-asset]').count(), 1);
+    await startMarquee(4821);
+    await page.mouse.up();
+    await page.waitForFunction(() => window.assetFixture.selected.join() === 'asset-4821');
     assert.deepEqual(errors, []);
     if (layout === 'grid') {
       const verdict = await page.evaluate(async () => {

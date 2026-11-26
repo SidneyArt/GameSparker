@@ -1,9 +1,10 @@
 import { uiText } from './language.ts';
 import { useEffect, useState } from 'react';
-import { availableProviders, groupUses, isCustomMediaProvider, mediaExtensions, mediaPresets, mediaProviderIds, mediaUses, meshyTextTo3DModels } from '../shared/media-services.ts';
+import { availableProviders, groupUses, isCustomMediaProvider, mediaExtensions, mediaPresets, mediaProviderIds, mediaUses } from '../shared/media-services.ts';
 import type { BuiltinMediaProvider, MediaCatalog, MediaGroup, MediaJob, MediaModels, MediaProvider, MediaUse } from '../shared/media-services.ts';
 import { api, describeError, json, operationId } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
+import { ModelIdField } from './model-id-field.tsx';
 import { desktop } from './desktop.ts';
 import bytePlusLogo from './media-provider-logos/byteplus.svg';
 import doubaoLogo from './media-provider-logos/doubao.png';
@@ -68,7 +69,7 @@ export function GenerationSettings({ group, catalog, hostId, endpoint, onSaved }
           <img src={logo.src} alt="" className={logo.lightSrc ? 'logo-on-dark' : undefined} />
           {logo.lightSrc && <img src={logo.lightSrc} alt="" className="logo-on-light" />}
         </span>}
-        <strong>{providerName(id)}</strong>
+        <strong className="truncate" title={providerName(id)}>{providerName(id)}</strong>
         <small>{saved ? saved.enabled ? uiText("已配置") : uiText("已停用") : uiText("未连接")}</small></button>
         {editing === id && <ProviderForm id={id} uses={uses} catalog={catalog} endpoint={endpoint} onSaved={savedCatalog => { onSaved(savedCatalog); setEditing(undefined); }} />}
       </div>;
@@ -90,14 +91,14 @@ function ProviderForm({ id, uses, catalog, endpoint, onSaved }: { id: MediaProvi
   const [key, setKey] = useState(''), [voice, setVoice] = useState(saved?.voice ?? '');
   const [enabled, setEnabled] = useState(saved?.enabled ?? true);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const [showMeshyModels, setShowMeshyModels] = useState(false);
+  const path = endpoint + '/generation/providers/' + id;
   const retained = saved?.url === url.trim().replace(/\/+$/, '') && saved.hasKey;
   async function save(remove = false) {
     setBusy(true); setError('');
     try {
       const data = { url, key: key.trim() || undefined, enabled, voice, name: preset ? undefined : name,
         models: Object.fromEntries(Object.entries(models).filter(([, value]) => value.trim())) };
-      onSaved(await api<MediaCatalog>(endpoint + '/generation/providers/' + id, remove ? { method: 'DELETE' } : json('PUT', data)));
+      onSaved(await api<MediaCatalog>(path, remove ? { method: 'DELETE' } : json('PUT', data)));
     } catch (cause) { setError(describeError(cause)); } finally { setBusy(false); }
   }
   return <form className="connection-form media-provider-form" onSubmit={event => { event.preventDefault(); void save(); }}>
@@ -106,20 +107,10 @@ function ProviderForm({ id, uses, catalog, endpoint, onSaved }: { id: MediaProvi
     {!preset && <small>{uiText("填入完整生成接口地址。接口接收 JSON 请求，并直接返回媒体文件。")} <code>POST { '{use, model, prompt, voice?}' }</code></small>}
     <label className="field">{uiText("API 密钥")}<input type="password" autoComplete="new-password" required={Boolean(preset) && !retained} value={key} onChange={e => setKey(e.target.value)}
       placeholder={retained ? uiText("已保存，留空继续使用") : preset ? uiText("输入服务商 API 密钥") : uiText("选填")} /></label>
-    {fields.map(use => <label className="field" key={use}>{use === 'model3d' ? uiText('3D 模型 ID') : uiText('{0}模型 ID', uiText(mediaUses[use]))}<input value={models[use] ?? ''}
-      placeholder={uiText("填写账户可用的模型 ID")} onChange={e => setModels({ ...models, [use]: e.target.value })} /></label>)}
-    {id === 'meshy' && <>
-      <div className="row"><button type="button" aria-expanded={showMeshyModels} onClick={() => setShowMeshyModels(value => !value)}>
-        {uiText("查看模型列表")}
-      </button></div>
-      {showMeshyModels && <label className="field">{uiText("Meshy 官方文生 3D 模型")}
-        <select value={meshyTextTo3DModels.some(option => option.id === models.model3d) ? models.model3d : ''}
-          onChange={event => setModels({ ...models, model3d: event.target.value })}>
-          <option value="" disabled>{uiText("选择模型")}</option>
-          {meshyTextTo3DModels.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-        </select>
-      </label>}
-    </>}
+    {fields.map(use => <ModelIdField key={use} path={path + '/models'} connection={{ url: url.trim(), key: key.trim() || undefined, use }}
+      label={use === 'model3d' ? uiText('3D 模型 ID') : uiText('{0}模型 ID', uiText(mediaUses[use]))}
+      value={models[use] ?? ''} placeholder={uiText("填写账户可用的模型 ID")} disabled={busy}
+      onChange={model => setModels(current => ({ ...current, [use]: model }))} />)}
     {fields.includes('speech') && <label className="field">{uiText("配音音色 ID")}<input value={voice} onChange={e => setVoice(e.target.value)} placeholder={uiText("使用语音合成时填写")} /></label>}
     <label className="agent-setting-check"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} />{uiText("启用服务商")}</label>
     <div className="row"><button className="primary" disabled={busy}>{uiText("保存配置")}</button>

@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import type { Config } from './config.ts';
 
 type Message = { id?: number | string; method?: string; params?: unknown; result?: unknown; error?: { code?: number; message?: string } };
-type Handler = (method: string, params: unknown) => Promise<unknown>;
+type Handler = (method: string, params: unknown, id: number | string) => Promise<unknown>;
 
 export function codexEnvironment() {
   const allowed = new Set(['home', 'user', 'logname', 'path', 'lang', 'lc_all', 'tmpdir', 'codex_home', 'xdg_config_home',
@@ -57,7 +57,7 @@ export class StdioRpc {
         const handler = this.handle;
         void Promise.resolve().then(() => {
           if (!handler) throw new Error('此会话仅接受注册的工作区工具调用。');
-          return handler(message.method!, message.params);
+          return handler(message.method!, message.params, message.id!);
         }).then(
           result => this.send({ id: message.id, result }),
           error => this.send({ id: message.id, error: { code: -32601, message: String(error).slice(0, 300) } }),
@@ -128,13 +128,16 @@ export class CodexRpc extends StdioRpc {
   }
 }
 
-export async function scopedCodexConfig(rpc: CodexRpc, cwd: string, image: boolean, shell = false, signal?: AbortSignal) {
-  const current = await rpc.request<{ config?: { mcp_servers?: Record<string, unknown> } }>('config/read', { cwd }, signal);
+export async function scopedCodexConfig(rpc: CodexRpc, cwd: string, image: boolean, shell = false, signal?: AbortSignal,
+  interaction: { subagents?: boolean; input?: boolean } = {}) {
+  const current = await rpc.request<{ config?: { mcp_servers?: Record<string, unknown>; features?: Record<string, unknown> } }>('config/read', { cwd }, signal);
   const config: Record<string, unknown> = {
     'features.image_generation': image, 'features.shell_tool': shell, 'features.unified_exec': shell,
-    'features.shell_snapshot': false, 'features.multi_agent': false, 'features.multi_agent_v2': false,
+    'features.shell_snapshot': false, 'features.multi_agent': Boolean(interaction.subagents),
+    'features.multi_agent_v2': Boolean(interaction.subagents && current.config?.features?.multi_agent_v2 === true),
     'features.code_mode': false, 'features.plugins': false, web_search: 'disabled', notify: [], project_root_markers: [],
   };
+  if (interaction.input) config['features.default_mode_request_user_input'] = true;
   for (const name of Object.keys(current.config?.mcp_servers ?? {})) config[`mcp_servers.${name}.enabled`] = false;
   return config;
 }

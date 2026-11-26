@@ -169,7 +169,7 @@ dialog::backdrop { background: #0a0b10b9; }
 .agent-settings-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px;
   border-bottom: 1px solid var(--line); background: var(--base); }
 .agent-settings-title button { min-width: var(--control-height); }
-.connection-form { display: grid; gap: 8px; }
+.connection-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
 .connection-form :is(input:not([type='checkbox']), select) { width: 100%; }
 .agent-setting-check { display: flex; align-items: center; gap: 5px; color: var(--muted); }
 .model-setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }

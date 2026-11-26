@@ -12,7 +12,14 @@ interface Geometry {
   height: number;
   expandedRow: number;
   expansionHeight: number;
+  left: number;
+  columnSize: number;
+  columnGap: number;
 }
+
+export interface AssetSelectionRect { left: number; right: number; top: number; bottom: number }
+
+const overlaps = (start: number, end: number, low: number, high: number) => end > low && start < high;
 
 interface Viewport {
   layout: Layout;
@@ -80,6 +87,7 @@ export function useAssetWindow(scrollRef: RefObject<HTMLDivElement | null>, layo
       setViewport(previous => previous?.layout === layout && previous.first === first && previous.last === last &&
         previous.geometry.columns === current.columns && previous.geometry.rowSize === current.rowSize && previous.geometry.gap === current.gap &&
         previous.geometry.origin === current.origin && previous.geometry.height === current.height &&
+        previous.geometry.left === current.left && previous.geometry.columnSize === current.columnSize && previous.geometry.columnGap === current.columnGap &&
         previous.geometry.expandedRow === current.expandedRow && previous.geometry.expansionHeight === current.expansionHeight
         ? previous : { layout, first, last, geometry: current });
     }
@@ -89,10 +97,16 @@ export function useAssetWindow(scrollRef: RefObject<HTMLDivElement | null>, layo
       const rowSize = surface!.querySelector<HTMLElement>('[data-entry-index]')?.getBoundingClientRect().height;
       if (!rowSize || !scroll!.clientHeight) return;
       const columns = layout === 'grid' ? Math.max(1, style.gridTemplateColumns.trim().split(/\s+/).length) : 1;
+      const columnGap = parseFloat(style.columnGap) || 0;
+      const paddingLeft = parseFloat(style.paddingLeft) || 0;
+      const paddingRight = parseFloat(style.paddingRight) || 0;
+      const surfaceRect = surface!.getBoundingClientRect();
+      const viewportRect = scroll!.getBoundingClientRect();
       geometry = { columns, rowSize, gap: parseFloat(style.rowGap) || 0, height: scroll!.clientHeight, expandedRow,
         expansionHeight: expandedRow < 0 ? 0 : expandedContent?.current?.getBoundingClientRect().height ?? 0,
-        origin: scroll!.scrollTop + surface!.getBoundingClientRect().top - scroll!.getBoundingClientRect().top
-          - scroll!.clientTop + (parseFloat(style.paddingTop) || 0) };
+        origin: scroll!.scrollTop + surfaceRect.top - viewportRect.top - scroll!.clientTop + (parseFloat(style.paddingTop) || 0),
+        left: scroll!.scrollLeft + surfaceRect.left - viewportRect.left - scroll!.clientLeft + paddingLeft,
+        columnSize: (surfaceRect.width - paddingLeft - paddingRight - (columns - 1) * columnGap) / columns, columnGap };
       update();
     }
 
@@ -127,7 +141,37 @@ export function useAssetWindow(scrollRef: RefObject<HTMLDivElement | null>, layo
     refresh.current();
   };
 
-  return { setCollection, scrollTo, slices(count: number, pins: number[]) {
+  function entriesInRect(rect: AssetSelectionRect, count: number) {
+    const dimensions = current?.geometry;
+    const scroll = scrollRef.current;
+    if (rect.right <= rect.left || rect.bottom <= rect.top || !scroll) return [];
+    if (!dimensions) {
+      const view = scroll.getBoundingClientRect();
+      const x = view.left + scroll.clientLeft - scroll.scrollLeft, y = view.top + scroll.clientTop - scroll.scrollTop;
+      return [...(collection.current?.querySelectorAll<HTMLElement>('[data-asset][data-entry-index]') ?? [])].flatMap(element => {
+        const { left, right, top, bottom } = element.getBoundingClientRect();
+        return overlaps(left - x, right - x, rect.left, rect.right) && overlaps(top - y, bottom - y, rect.top, rect.bottom)
+          ? [Number(element.dataset.entryIndex)] : [];
+      });
+    }
+    const { origin, rowSize, gap, columns, left, columnSize, columnGap } = dimensions;
+    const pitch = rowSize + gap;
+    const first = Math.max(0, Math.floor((rect.top - origin) / pitch));
+    const last = Math.min(Math.ceil(count / columns), Math.ceil((rect.bottom - origin) / pitch));
+    const indices: number[] = [];
+    for (let row = first; row < last; row++) {
+      const rowTop = origin + row * pitch;
+      if (!overlaps(rowTop, rowTop + rowSize, rect.top, rect.bottom)) continue;
+      for (let column = 0; column < columns; column++) {
+        const index = row * columns + column;
+        const start = left + column * (columnSize + columnGap);
+        if (index < count && overlaps(start, start + columnSize, rect.left, rect.right)) indices.push(index);
+      }
+    }
+    return indices;
+  }
+
+  return { setCollection, scrollTo, entriesInRect, slices(count: number, pins: number[]) {
     if (!enabled) return [{ start: 0, end: count }];
     const { columns, rowSize, gap } = current?.geometry ?? { columns: 1, rowSize: layout === 'grid' ? thumb * .8 + 40 : 35 + (thumb - 104) * .3, gap: 0 };
     return assetSlices(count, columns, current?.first ?? 0, current?.last ?? 48, rowSize, gap, pins);

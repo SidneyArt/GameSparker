@@ -1,11 +1,18 @@
-import type { AgentProgress, AgentRun } from './contracts.ts';
+import type { AgentProgress, AgentRun, AgentSubagent } from './contracts.ts';
 
-type RunOutput = Pick<AgentRun, 'answer' | 'tools' | 'work' | 'streamingText'>;
+type RunOutput = Pick<AgentRun, 'answer' | 'tools' | 'work' | 'streamingText' | 'subagents'>;
+
+export function mergeSubagents(previous: AgentSubagent[] | undefined, updates: AgentSubagent[]) {
+  const agents = new Map(previous?.map(agent => [agent.id, agent]));
+  for (const agent of updates) agents.set(agent.id, agent);
+  return [...agents.values()];
+}
 
 export function agentProgressCursor(output: RunOutput) {
   const tail = output.work?.at(-1);
   return { answer: output.answer.length, tools: output.tools.length, work: output.work?.length ?? 0,
-    tail: tail?.kind === 'commentary' ? tail.text.length : 0, streamingText: output.streamingText ?? '' };
+    tail: tail?.kind === 'commentary' ? tail.text.length : 0, streamingText: output.streamingText ?? '',
+    subagents: output.subagents };
 }
 
 export function agentProgressSince(output: RunOutput, cursor: ReturnType<typeof agentProgressCursor>, includeWork: boolean): AgentProgress | undefined {
@@ -24,7 +31,12 @@ export function agentProgressSince(output: RunOutput, cursor: ReturnType<typeof 
     const offset = streamingText.startsWith(cursor.streamingText) ? cursor.streamingText.length : 0;
     progress.streamingText = { offset, delta: streamingText.slice(offset) };
   }
-  if (delta || tools.length || progress.work || progress.streamingText) return progress;
+  if (includeWork && output.subagents !== cursor.subagents) {
+    const previous = new Set(cursor.subagents);
+    const updates = output.subagents?.filter(agent => !previous.has(agent));
+    if (updates?.length) progress.subagents = updates;
+  }
+  if (delta || tools.length || progress.work || progress.streamingText || progress.subagents) return progress;
 }
 
 export function applyAgentProgress(output: RunOutput, progress: AgentProgress): RunOutput {
@@ -45,5 +57,7 @@ export function applyAgentProgress(output: RunOutput, progress: AgentProgress): 
     tools: progress.tools.length ? [...output.tools.slice(0, progress.toolOffset), ...progress.tools] : output.tools,
     work,
     ...(streamingText !== undefined && { streamingText }),
+    ...(progress.subagents ? { subagents: mergeSubagents(output.subagents, progress.subagents) }
+      : output.subagents && { subagents: output.subagents }),
   };
 }

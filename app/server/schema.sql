@@ -223,6 +223,7 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS queued_by_user boolean NOT NULL 
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS steering jsonb NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS codex_goal_action text CHECK (codex_goal_action IN ('set','resume'));
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS work jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS subagents jsonb NOT NULL DEFAULT '[]'::jsonb;
 CREATE UNIQUE INDEX IF NOT EXISTS one_executing_run_per_conversation ON agent_runs(conversation_id)
   WHERE state IN ('queued', 'running') AND NOT queued_by_user;
 DROP INDEX IF EXISTS one_active_run_per_conversation;

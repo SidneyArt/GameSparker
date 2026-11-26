@@ -161,6 +161,8 @@ export const englishMessages: Readonly<Record<string, string>> = {
   '无法连接模型服务，请检查 API 地址。': 'Could not connect to the model service. Check the API URL.',
   '模型服务拒绝访问，请检查 API 密钥。': 'The model service denied access. Check the API key.',
   '模型服务未返回 Gemini 模型列表。': 'The service did not return a list of Gemini models.',
+  'Agent 的提问已结束。': 'The agent’s question is closed.',
+  '请为每个问题填写一个有效答案。': 'Enter a valid answer for each question.',
   '模型服务未返回所选协议的模型列表。': 'The service did not return a model list for the selected protocol.',
   '所选模型已不可用，请重新选择。': 'The selected model is unavailable. Choose another model.',
   '所选推理档位已变更，请重新选择。': 'The selected reasoning level changed. Choose it again.',

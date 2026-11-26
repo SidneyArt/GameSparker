@@ -12,28 +12,33 @@ export function providerBaseUrl(model: Pick<ModelConfig, 'api' | 'url'>) {
   return model.api === 'anthropic-messages' ? url.replace(/\/v1$/, '') : url;
 }
 
-const openAiListing = z.object({ data: z.array(z.object({ id: z.string().min(1).max(240) })),
+const modelId = z.string().min(1).max(240);
+const openAiListing = z.object({ data: z.array(z.object({ id: modelId, domain: z.string().optional() })),
   has_more: z.boolean().optional(), last_id: z.string().optional() });
 const geminiListing = z.object({ models: z.array(z.object({ name: z.string().min(1).max(247),
   supportedGenerationMethods: z.array(z.string()).optional() })).optional(), nextPageToken: z.string().optional() });
 
-export async function listModels(model: Pick<ModelConfig, 'url' | 'key' | 'api'>) {
+async function fetchListing(url: URL, headers: HeadersInit, signal: AbortSignal): Promise<unknown> {
+  const response = await fetch(url, { headers, signal, redirect: 'error' }).catch(() => {
+    throw new AppError(502, '无法连接模型服务，请检查 API 地址。');
+  });
+  if (response.status === 401 || response.status === 403) throw new AppError(400, '模型服务拒绝访问，请检查 API 密钥。');
+  if (response.status === 404 || response.status === 405) throw new ModelListingUnsupported();
+  if (!response.ok) throw new AppError(502, `模型列表请求失败（HTTP ${response.status}）。`);
+  return response.json().catch(() => null);
+}
+
+export async function listModels(model: Pick<ModelConfig, 'url' | 'key' | 'api'>, options: { path?: string; domain?: string } = {}) {
   const api = model.api ?? defaultApi;
   const gemini = api === 'google-generative-ai', anthropic = api === 'anthropic-messages';
-  const url = new URL(providerBaseUrl(model) + (anthropic ? '/v1/models' : '/models'));
+  const url = new URL(providerBaseUrl(model) + (options.path ?? (anthropic ? '/v1/models' : '/models')));
   if (gemini || anthropic) url.searchParams.set(gemini ? 'pageSize' : 'limit', '1000');
   const auth: HeadersInit = gemini ? (model.key ? { 'x-goog-api-key': model.key } : {})
     : anthropic ? { 'anthropic-version': '2023-06-01', ...(model.key && { 'x-api-key': model.key }) } : headers(model);
   const ids = new Set<string>(), cursors = new Set<string>();
   const signal = AbortSignal.timeout(6000);
   for (;;) {
-    const response = await fetch(url, { headers: auth, signal, redirect: 'error' }).catch(() => {
-      throw new AppError(502, '无法连接模型服务，请检查 API 地址。');
-    });
-    if (response.status === 401 || response.status === 403) throw new AppError(400, '模型服务拒绝访问，请检查 API 密钥。');
-    if (response.status === 404 || response.status === 405) throw new ModelListingUnsupported();
-    if (!response.ok) throw new AppError(502, `模型列表请求失败（HTTP ${response.status}）。`);
-    const body: unknown = await response.json().catch(() => null);
+    const body = await fetchListing(url, auth, signal);
     let cursor: string | undefined;
     if (gemini) {
       const page = geminiListing.safeParse(body);
@@ -45,13 +50,21 @@ export async function listModels(model: Pick<ModelConfig, 'url' | 'key' | 'api'>
     } else {
       const page = openAiListing.safeParse(body);
       if (!page.success) throw new AppError(502, '模型服务未返回所选协议的模型列表。');
-      for (const item of page.data.data) ids.add(item.id);
+      for (const item of page.data.data) if (!options.domain || !item.domain || item.domain === options.domain) ids.add(item.id);
       if (anthropic && page.data.has_more) cursor = page.data.last_id;
     }
     if (!cursor || cursors.has(cursor)) return [...ids].sort();
     cursors.add(cursor);
     url.searchParams.set(gemini ? 'pageToken' : 'after_id', cursor);
   }
+}
+
+const speechListing = z.array(z.object({ model_id: modelId, can_do_text_to_speech: z.boolean().optional() }));
+export async function listElevenLabsSpeechModels({ url, key }: Pick<ModelConfig, 'url' | 'key'>) {
+  const body = await fetchListing(new URL(url + '/models'), key ? { 'xi-api-key': key } : {}, AbortSignal.timeout(6000));
+  const result = speechListing.safeParse(body);
+  if (!result.success) throw new AppError(502, '模型服务未返回所选协议的模型列表。');
+  return [...new Set(result.data.filter(item => item.can_do_text_to_speech).map(item => item.model_id))].sort();
 }
 
 export class ModelListingUnsupported extends AppError {

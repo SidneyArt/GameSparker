@@ -48,8 +48,10 @@ function modelInput(text = '', jpeg?: Buffer): EmbeddingInput {
   }, { type: 'text', text: plain + inputEnd }] };
 }
 
+export function embeddingBaseUrl(url: string) { return url.endsWith('/v1') ? url : url + '/v1'; }
+
 export async function embeds(model: SemanticModel, inputs: EmbeddingInput[]) {
-  const base = model.url.endsWith('/v1') ? model.url : model.url + '/v1';
+  const base = embeddingBaseUrl(model.url);
   const response = await fetch(base + '/embeddings', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(40_000),
     body: JSON.stringify({ model: model.model, input: inputs, encoding_format: 'float' }),

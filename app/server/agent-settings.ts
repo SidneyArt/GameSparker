@@ -355,6 +355,13 @@ export class AgentSettings {
     return saved ? { ...saved, key: saved.key ?? undefined, context: 4096 } : this.config.vision;
   }
 
+  visionCredentials(input: z.infer<typeof modelProbeSchema>) {
+    const url = normalizeUrl(input.url);
+    const current = this.vision();
+    const retained = current && normalizeUrl(current.url) === url ? current.key : undefined;
+    return { url, key: input.key === undefined ? retained : input.key ?? undefined };
+  }
+
   image() {
     const saved = !this.config.trial && this.saved.image;
     return { url: saved ? saved.url : this.config.imageLocalUrl ?? '', codex: this.providerEnabled('codex') && (saved ? saved.codex : this.config.codexImage) };
@@ -423,13 +430,17 @@ export class AgentSettings {
     return { id, model, url: entry.url, key: entry.key ?? '', voice: entry.voice };
   }
 
+  generatorCredentials(id: MediaProvider, input: z.infer<typeof modelProbeSchema>) {
+    const url = normalizeUrl(input.url);
+    const current = this.saved.generators?.[id];
+    const retained = current?.url === url ? current.key : undefined;
+    return { url, key: input.key === undefined ? retained ?? undefined : input.key ?? undefined };
+  }
+
   changeVision(input: z.infer<typeof visionConnectionSchema> | null) {
     return this.update(saved => {
       if (!input) { delete saved.vision; return; }
-      const url = normalizeUrl(input.url);
-      const current = this.vision();
-      const retained = current && normalizeUrl(current.url) === url ? current.key : undefined;
-      saved.vision = { ...input, url, key: input.key === undefined ? retained : input.key };
+      saved.vision = { model: input.model, ...this.visionCredentials(input) };
     }).then(() => this.mediaSettings());
   }
 

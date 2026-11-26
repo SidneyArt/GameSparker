@@ -11,7 +11,8 @@ import { api, apiList, describeError, fileSize, json, operationId, revalidatingA
 import { RenderErrorBoundary } from './render-error-boundary.tsx';
 import { AgentPanel, useAgentRuntime } from './agent-panel.tsx';
 import { useAgentBrowser } from './agent-browser.ts';
-import { AgentHistory, AgentSessionTabs, useAgentSessions } from './agent-sessions.tsx';
+import { AgentHistory, AgentSessionTabs, agentSessionTitle, useAgentSessions } from './agent-sessions.tsx';
+import { SubagentPanel, subagentTitle } from './agent-subagents.tsx';
 import type { BrowserDocument } from './html-browser.tsx';
 import { AnnotatedHtmlBrowser, annotationFile, annotationPrompt } from './annotation-bindings.tsx';
 import { VisualNoteViewer, type AnnotationActions } from './visual-annotation.tsx';
@@ -1500,7 +1501,21 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         {agent.loading ? <span role="status">{uiText("正在读取会话…")}</span> : <><p role="alert" className="error">{uiText(agent.error)}</p>
           <button type="button" onClick={() => void agent.refresh()}>{uiText("重试")}</button></>}
       </div>}
-      {agent.tabs.map(session => <AgentPanel key={session.id} sessionId={session.id} runtime={agentRuntime} hostname={executionHostname}
+      {agent.tabs.map(session => {
+        if (session.subagentId && session.conversationId) {
+          const id = session.conversationId;
+          const root = agent.conversations.find(item => item.id === id);
+          const detail = agent.details[id];
+          const child = detail?.agents.find(item => item.id === session.subagentId);
+          const parent = child?.parentId ? detail?.agents.find(item => item.id === child.parentId) : undefined;
+          return <SubagentPanel key={session.id} tabId={session.id}
+            hidden={!agentVisible || agent.history || agent.active !== session.id} agent={child} loading={!detail}
+            error={detail?.error} pending={Boolean(detail?.waiting.includes(session.subagentId))}
+            parent={parent ? subagentTitle(parent) : agentSessionTitle(root)} children={detail?.agents.filter(item => item.parentId === session.subagentId) ?? []}
+            openParent={() => parent ? agent.openSubagent(id, parent.id) : agent.openTab(id)}
+            waiting={detail?.waiting ?? []} openAgent={childId => agent.openSubagent(id, childId)} />;
+        }
+        return <AgentPanel key={session.id} sessionId={session.id} runtime={agentRuntime} hostname={executionHostname}
         conversation={agent.conversations.find(item => item.id === session.conversationId)}
         notificationRun={notificationRun?.conversationId === session.conversationId ? notificationRun : undefined}
         createConversation={selection => agent.create(selection, session.id)}
@@ -1508,6 +1523,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         remember={item => agent.remember(item, session.id)}
         onFork={item => { agent.remember(item); agent.openTab(item.id); }}
         refreshConversations={agent.refresh}
+        reportSession={agent.report} openSubagent={agent.openSubagent}
         project={project} defaultRunner={runner} capabilitiesRevision={capabilitiesRevision + connection.revision} followupMode={followupMode}
         references={session.references} markdownQuote={markdownQuote?.sessionId === session.id ? markdownQuote.quote : undefined}
         selected={selected} onReference={ref => void attachReferences([ref], undefined, session.id)}
@@ -1537,7 +1553,8 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
           if (action.type === 'refreshAssets') void refresh().catch(cause => setError(describeError(cause)));
           if (action.type === 'refreshGoal') void agent.refresh();
         }}
-        onDropReferences={(incoming, limits) => void attachReferences(incoming, limits, session.id)} />)}
+        onDropReferences={(incoming, limits) => void attachReferences(incoming, limits, session.id)} />;
+      })}
     </aside>
     <section className="pane-content pane-version" data-side={sideOf(panes, 'versions')} aria-label={uiText("版本管理")} hidden={!versionsVisible}>
       {(versionsVisible || openedVersions) && online && <VersionManagement key={project.id} project={project} editable={editable}

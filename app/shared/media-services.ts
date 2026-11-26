@@ -33,6 +33,7 @@ export function isCustomMediaProvider(id: MediaProvider): id is `custom-${string
   return id.startsWith('custom-');
 }
 export type MediaModels = Partial<Record<MediaUse, string>>;
+export interface MediaModelListing { models: string[]; source: 'service' | 'preset' }
 export interface MediaProviderConfig { url: string; models: MediaModels; voice: string; enabled: boolean; name?: string }
 export interface MediaCatalog {
   providers: Partial<Record<MediaProvider, MediaProviderConfig & { hasKey: boolean }>>;

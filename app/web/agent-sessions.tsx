@@ -1,27 +1,36 @@
 import { getLanguage, uiText } from './language.ts';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { Conversation } from '../shared/contracts.ts';
+import type { AgentSessionActivity, AgentSubagent, AgentSubagentHistory, Conversation } from '../shared/contracts.ts';
 import { conversationTitleLimit } from '../shared/contracts.ts';
 import type { AgentSelection, ComposerReference, ComposerSuggestion } from './agent-panel.tsx';
-import { AgentProviderLogo } from './agent-provider-logo.tsx';
 import { api, describeError, json, operationId } from './api.ts';
 import { useTabStripDrag } from './tab-strip-drag.ts';
 import { Icon } from './workspace-chrome.tsx';
 import { ContextMenu, type AssetMenuItem } from './asset-context-menu.tsx';
 import { batchTabMenu, opensTabMenu, tabMenuRequest, type TabMenuRequest } from './tab-context-menu.ts';
 import { copyText } from './agent-copy.tsx';
+import { AgentSessionIcon, subagentActivity, subagentTitle } from './agent-subagents.tsx';
 
 interface SessionTab {
   id: string;
   conversationId?: string;
+  subagentId?: string;
   references: ComposerReference[];
   suggestion?: ComposerSuggestion;
 }
 interface OpenSessions { tabs: SessionTab[]; active: string }
+interface SessionActivity {
+  tabId?: string;
+  activity: AgentSessionActivity | null;
+  agents: AgentSubagent[];
+  waiting: string[];
+  error?: string;
+}
 
-const newTab = (conversationId?: string): SessionTab => ({ id: operationId(), conversationId, references: [] });
+const newTab = (conversationId?: string, subagentId?: string): SessionTab => ({ id: operationId(), conversationId, subagentId, references: [] });
 const storageKey = (projectId: string) => 'gamesparker-agent-tabs:' + projectId;
-const titleOf = (conversation?: Conversation) => !conversation?.title || conversation.title === '新会话' ? uiText('新会话') : conversation.title;
+export const agentSessionTitle = (conversation?: Conversation) => !conversation?.title || conversation.title === '新会话' ? uiText('新会话') : conversation.title;
+const sameItems = <T,>(left: T[], right: T[]) => left.length === right.length && left.every((item, i) => item === right[i]);
 
 function restore(projectId: string, conversations: Conversation[]): OpenSessions {
   let saved: { open?: unknown[]; active?: number } | null = null;
@@ -31,8 +40,19 @@ function restore(projectId: string, conversations: Conversation[]): OpenSessions
     return { tabs: [tab], active: tab.id };
   }
   const available = new Set(conversations.map(item => item.id));
-  const ordered = saved.open.flatMap((id, index) => id === null || typeof id === 'string' && available.delete(id)
-    ? [{ tab: newTab(typeof id === 'string' ? id : undefined), index }] : []);
+  const seen = new Set<string>();
+  const ordered = saved.open.flatMap((item, index) => {
+    if (item === null) return [{ tab: newTab(), index }];
+    const child = typeof item === 'object' ? item as { conversationId?: unknown; subagentId?: unknown } : undefined;
+    const conversationId = child?.conversationId ?? item;
+    const subagentId = child?.subagentId;
+    if (typeof conversationId !== 'string' || !available.has(conversationId) ||
+      child && (typeof subagentId !== 'string' || !/^[a-z0-9-]{1,128}$/i.test(subagentId))) return [];
+    const key = conversationId + ':' + (subagentId ?? '');
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ tab: newTab(conversationId, typeof subagentId === 'string' ? subagentId : undefined), index }];
+  });
   const tabs = ordered.length ? ordered.map(item => item.tab) : [newTab()];
   return { tabs, active: ordered.find(item => item.index === saved.active)?.tab.id ?? tabs[0].id };
 }
@@ -43,6 +63,7 @@ export function useAgentSessions(projectId: string) {
   const [history, setHistory] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [details, setDetails] = useState<Record<string, SessionActivity>>({});
   const path = `/projects/${projectId}/conversations`;
   const refresh = useCallback(async (signal?: AbortSignal) => {
     setError('');
@@ -71,13 +92,68 @@ export function useAgentSessions(projectId: string) {
     return () => controller.abort();
   }, [refresh]);
   useEffect(() => {
+    if (!history) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      await refresh(controller.signal);
+      if (!controller.signal.aborted) timer = setTimeout(poll, 2300);
+    };
+    timer = setTimeout(poll, 2300);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [history, refresh]);
+  useEffect(() => {
     if (!open) return;
     try {
       localStorage.setItem(storageKey(projectId), JSON.stringify({
-        open: open.tabs.map(tab => tab.conversationId ?? null), active: open.tabs.findIndex(tab => tab.id === open.active),
+        open: open.tabs.map(tab => tab.subagentId ? { conversationId: tab.conversationId, subagentId: tab.subagentId } : tab.conversationId ?? null),
+        active: open.tabs.findIndex(tab => tab.id === open.active),
       }));
     } catch {}
   }, [open, projectId]);
+  const activeTab = open?.tabs.find(tab => tab.id === open.active);
+  const childConversation = activeTab?.subagentId ? activeTab.conversationId : undefined;
+  const childId = activeTab?.subagentId;
+  const parentOpen = Boolean(childConversation && open?.tabs.some(tab => tab.conversationId === childConversation && !tab.subagentId));
+  useEffect(() => {
+    if (!childConversation || history) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const result = await api<AgentSubagentHistory>(`${path}/${childConversation}/subagents`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setDetails(current => {
+          if (parentOpen && current[childConversation]?.tabId) return current;
+          return { ...current, [childConversation]: { activity: null, agents: result.agents, waiting: result.waiting } };
+        });
+        if (!parentOpen && result.active) timer = setTimeout(poll, 1800);
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        setDetails(current => {
+          if (current[childConversation]?.agents.length) return current;
+          return { ...current, [childConversation]: { activity: null, agents: [], waiting: [], error: describeError(cause) } };
+        });
+        if (!parentOpen) timer = setTimeout(poll, 3000);
+      }
+    };
+    if (!parentOpen) void poll();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [childConversation, childId, parentOpen, path, history]);
+
+  const report = useCallback((id: string, tabId: string, activity: AgentSessionActivity | null, agents: AgentSubagent[], waiting: string[]) => {
+    setDetails(current => {
+      const previous = current[id];
+      return previous?.tabId === tabId && previous.activity === activity && sameItems(previous.agents, agents) && sameItems(previous.waiting, waiting)
+        ? current : { ...current, [id]: { tabId, activity, agents, waiting } };
+    });
+  }, []);
+  function activityOf(conversation: Conversation | undefined) {
+    if (!conversation) return null;
+    const detail = details[conversation.id];
+    if (detail?.tabId && open?.tabs.some(tab => tab.id === detail.tabId)) return detail.activity;
+    return conversation.activity ?? (conversation.hasPendingRuns ? 'running' : null);
+  }
 
   function select(id: string) {
     setOpen(current => current && (current.active === id ? current : { ...current, active: id }));
@@ -87,7 +163,16 @@ export function useAgentSessions(projectId: string) {
     const tab = newTab(conversationId);
     setOpen(current => {
       const tabs = current?.tabs ?? [];
-      const existing = tabs.find(item => item.conversationId === conversationId);
+      const existing = tabs.find(item => item.conversationId === conversationId && !item.subagentId);
+      return existing ? { tabs, active: existing.id } : { tabs: [...tabs, tab], active: tab.id };
+    });
+    setHistory(false);
+  }, []);
+  const openSubagent = useCallback((conversationId: string, subagentId: string) => {
+    const tab = newTab(conversationId, subagentId);
+    setOpen(current => {
+      const tabs = current?.tabs ?? [];
+      const existing = tabs.find(item => item.conversationId === conversationId && item.subagentId === subagentId);
       return existing ? { tabs, active: existing.id } : { tabs: [...tabs, tab], active: tab.id };
     });
     setHistory(false);
@@ -137,7 +222,7 @@ export function useAgentSessions(projectId: string) {
     return conversation;
   }
   return { tabs: open?.tabs ?? [], active: open?.active, conversations, history, setHistory, error, loading,
-    path, refresh, select, openTab, closeTabs, moveTab, updateTabs, remember, create };
+    path, refresh, select, openTab, openSubagent, closeTabs, moveTab, updateTabs, remember, create, details, report, activityOf };
 }
 
 type Sessions = ReturnType<typeof useAgentSessions>;
@@ -156,8 +241,9 @@ export function AgentSessionTabs({ sessions, visible, writable, onNew, onClose, 
   const [reloading, setReloading] = useState<string>();
   const feedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const { tabs, active, history } = sessions;
-  const activeConversation = tabs.find(tab => tab.id === active)?.conversationId;
-  const activeTitle = titleOf(sessions.conversations.find(item => item.id === activeConversation));
+  const activeTab = tabs.find(tab => tab.id === active);
+  const activeTitle = activeTab?.subagentId ? subagentTitle(sessions.details[activeTab.conversationId!]?.agents.find(item => item.id === activeTab.subagentId))
+    : agentSessionTitle(sessions.conversations.find(item => item.id === activeTab?.conversationId));
   useLayoutEffect(() => {
     if (visible) strip.current?.querySelector('.agent-session-tab[data-active="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [active, activeTitle, history, visible]);
@@ -172,6 +258,10 @@ export function AgentSessionTabs({ sessions, visible, writable, onNew, onClose, 
     feedbackTimer.current = setTimeout(() => setFeedback(undefined), 2500);
   }
   function actions(tab: SessionTab, conversation?: Conversation): AssetMenuItem[] {
+    if (tab.subagentId) return [
+      ...batchTabMenu(tabs.map(item => item.id), tab.id, onClose, true),
+      { label: uiText('关闭'), icon: 'close', run: () => onClose([tab.id]) },
+    ];
     const id = conversation?.id;
     const copy = async (value: string) => {
       try { await copyText(value); }
@@ -202,7 +292,10 @@ export function AgentSessionTabs({ sessions, visible, writable, onNew, onClose, 
     <div className="tabstrip agent-session-tabs" role="tablist" aria-label={uiText("Agent 会话")} ref={strip}>
       {tabs.map((tab, index) => {
         const conversation = sessions.conversations.find(item => item.id === tab.conversationId);
-        const title = titleOf(conversation);
+        const detail = conversation && sessions.details[conversation.id];
+        const child = tab.subagentId && detail ? detail.agents.find(item => item.id === tab.subagentId) : undefined;
+        const title = tab.subagentId ? subagentTitle(child) : agentSessionTitle(conversation);
+        const activity = tab.subagentId ? subagentActivity(child, detail?.waiting.includes(tab.subagentId)) : sessions.activityOf(conversation);
         const selected = active === tab.id && !history;
         return <div key={tab.id} className="agent-session-tab tab-item" role="presentation" data-active={selected}
           draggable data-tab-id={tab.id} onDragStart={event => drag.start(event, tab.id)}
@@ -227,7 +320,7 @@ export function AgentSessionTabs({ sessions, visible, writable, onNew, onClose, 
               event.preventDefault();
               sessions.select(tabs[next].id);
               document.getElementById('agent-tab-' + tabs[next].id)?.focus({ preventScroll: true });
-            }}>{conversation ? <AgentProviderLogo runner={conversation.runner} /> : <Icon name="chat" />}
+            }}><AgentSessionIcon runner={tab.subagentId ? 'codex' : conversation?.runner} activity={activity} />
             <span className="truncate">{title}</span>
           </button>
           <button type="button" draggable={false} className="tab-close agent-session-close" aria-label={uiText("关闭会话：") + title}
@@ -267,11 +360,11 @@ function RenameAgentDialog({ conversation, close, save }: {
   const input = useRef<HTMLInputElement>(null);
   const lock = useRef(false);
   const label = useId();
-  const [title, setTitle] = useState(() => titleOf(conversation));
+  const [title, setTitle] = useState(() => agentSessionTitle(conversation));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const cleanTitle = title.trim();
-  const valid = !!cleanTitle && cleanTitle !== titleOf(conversation);
+  const valid = !!cleanTitle && cleanTitle !== agentSessionTitle(conversation);
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -307,17 +400,18 @@ export function AgentHistory({ sessions, writable }: { sessions: Sessions; writa
   const [error, setError] = useState('');
   const archiveSummary = useRef<HTMLElement>(null);
   const search = query.trim().toLocaleLowerCase();
-  const rows = sessions.conversations.filter(item => [item.title, titleOf(item)].some(title => title.toLocaleLowerCase().includes(search)));
+  const rows = sessions.conversations.filter(item => [item.title, agentSessionTitle(item)].some(title => title.toLocaleLowerCase().includes(search)));
   const current = rows.filter(item => !item.archived);
   const archived = rows.filter(item => item.archived);
   const active = sessions.tabs.find(tab => tab.id === sessions.active)?.conversationId;
 
   function row(item: Conversation) {
     const action = item.archived ? uiText('恢复会话') : uiText('归档会话');
-    const title = titleOf(item);
+    const title = agentSessionTitle(item);
     return <div key={item.id} className="conversation-row" data-active={active === item.id}>
       <button type="button" className="conversation-select" aria-current={active === item.id || undefined}
         title={title} onClick={() => sessions.openTab(item.id)}>
+        <AgentSessionIcon runner={item.runner} activity={sessions.activityOf(item)} />
         <span className="truncate">{title}</span><small>{new Date(item.updatedAt).toLocaleDateString(getLanguage())}</small>
       </button>
       {writable && <button type="button" className="plain-icon archive-session" aria-label={uiText('{0}：{1}', action, title)}

@@ -50,6 +50,7 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
     createInterface({ input: process.stdin }).on('line', line => {
       const { id, method, params, result: decision } = JSON.parse(line);
       if (id === 'approve') { finish(decision.decision); return; }
+      if (id === 'question') { finish(decision.answers.scope.answers[0]); return; }
       if (id === 'read-images') { finish(decision.success ? '已读取本轮候选' : '读取失败'); return; }
       if (!id) return;
       let result = {};
@@ -116,6 +117,15 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
         } });
       } else if (method === 'turn/start') {
         if (params.input[0].text === '等待引导') return;
+        if (params.input[0].text === '委派检查') {
+          const threadId = 'fixture-child', turnId = 'fixture-child-turn';
+          send({ method: 'thread/started', params: { thread: { id: threadId, parentThreadId: 'fixture-thread', agentNickname: 'reviewer' } } });
+          send({ method: 'turn/started', params: { threadId, turn: { id: turnId, status: 'inProgress' } } });
+          send({ method: 'item/completed', params: { threadId, turnId, item: { id: 'reply', type: 'agentMessage', text: '子代理回复。' } } });
+          send({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'completed' } } });
+          return send({ id: 'question', method: 'item/tool/requestUserInput', params: { threadId: 'fixture-thread', turnId: 'fixture-turn',
+            questions: [{ id: 'scope', header: '检查范围', question: '检查哪个目录？', options: [{ label: '素材库', description: '检查素材' }] }] } });
+        }
         if (params.input[0].text === '检查工作记录') {
           const current = { threadId: 'fixture-thread', turnId: 'fixture-turn' };
           const item = (method, item) => send({ method, params: { ...current, item } });
@@ -247,7 +257,8 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
     frames.push(frame);
     if (frame.requestId === 'steer-turn' && frame.event === 'steerReady' && frame.value === true) steerReady.resolve();
     if (frame.requestId === 'pi-stream' && frame.event === 'streamText' && (frame.value as { delta: string }).delta === '远程 Pi ') draftReceived.resolve();
-    if (frame.callId) send({ callId: frame.callId, result: frame.call === 'approval' ? true : frame.call === 'tool' ? { value: { matched: true } } : null });
+    if (frame.callId) send({ callId: frame.callId, result: frame.call === 'approval' ? true : frame.call === 'tool' ? { value: { matched: true } }
+      : frame.call === 'input' ? { scope: { answers: ['素材库'] } } : null });
     if (frame.id !== undefined) responses.get(frame.id)?.resolve(frame);
   });
   async function ask<T>(id: string | number, method: string, params: object): Promise<T> {
@@ -321,6 +332,18 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   const thread = JSON.parse(await readFile(join(codexDirectory, 'thread.json'), 'utf8'));
   assert.equal(thread.cwd, join(codexDirectory, conversationId));
   assert.equal(thread.sandbox, 'read-only');
+
+  await ask('subagents', 'turn', { ...turn, runner: 'codex', requestedModel: 'fixture-codex', text: '委派检查',
+    reportSubagents: true, requestUserInput: true });
+  const delegated = frames.filter(frame => frame.requestId === 'subagents');
+  assert(delegated.some(frame => frame.call === 'input' && (frame.value as { questions: { id: string }[] }).questions[0].id === 'scope'));
+  assert(delegated.some(frame => frame.event === 'text' && frame.value === '素材库'));
+  const childSnapshot = delegated.findLast(frame => frame.event === 'subagent')?.value;
+  assert.deepEqual(childSnapshot, { id: 'fixture-child', status: 'completed', name: 'reviewer',
+    entries: [{ id: 'reply', kind: 'message', text: '子代理回复。' }] });
+  const delegatedThread = JSON.parse(await readFile(join(codexDirectory, 'thread.json'), 'utf8'));
+  assert.equal(delegatedThread.config['features.multi_agent'], true);
+  assert.equal(delegatedThread.config['features.default_mode_request_user_input'], true);
 
   const work = { ...turn, text: '检查工作记录', runner: 'codex', requestedModel: 'fixture-codex' };
   await ask('codex-work', 'turn', { ...work, reportWork: true });
