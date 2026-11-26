@@ -1425,7 +1425,7 @@ export const english: Readonly<Record<string, string>> = {
   "透视": "Perspective",
   "图片": "Image",
   "图片的宽和高需在 4096 px 以内。": "The width and height of the picture is within 4096 px.",
-  "图片识别与标签": "Picture Recognition and Tags",
+  "资源打标": "Asset Tagging",
   "图片预览": "Picture Preview",
   "图像对比设置": "Image Contrast Settings",
   "图像模型": "Image Model",

@@ -14,7 +14,7 @@ import { ModelIdField } from './model-id-field.tsx';
 
 export const providerRows = ['pi', 'codex', ...acpRunners] as const;
 export type ProviderRow = typeof providerRows[number];
-const mediaTabs = { vision: '图片识别与标签', ...mediaGroups, semantic: '语义搜索' } as const;
+const mediaTabs = { vision: '资源打标', ...mediaGroups, semantic: '语义搜索' } as const;
 type MediaTab = keyof typeof mediaTabs;
 export interface HostProviders { enabled: Partial<Record<Runner, boolean>> }
 

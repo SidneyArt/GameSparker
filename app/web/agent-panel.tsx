@@ -450,7 +450,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const planCommand = !goalEditing && !trial && !imageTask && /^\s*[/／]plan\s*$/i.test(draft);
   const canPlan = supportsPlanMode(runner);
   const wantsSlash = Boolean(slash && !goalEditing && !disabled && !imageTask && !trial && !hidden && !editing
-    && (!goalCommand || goalCommand === 'open'));
+    && (!goalCommand || goalCommand === 'open' || slash.end < draft.length));
   const canLoadSkills = runner === 'codex' && Boolean(showCodexQuota && caps?.codex.skills);
   const skillStatus = runner !== 'codex' ? uiText('切换到 Codex 以查看主机技能。')
     : !canLoadSkills ? uiText('当前主机未提供 Codex 技能。')
@@ -460,7 +460,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       ...(canPlan ? [{ id: 'plan', label: '/plan', icon: 'checklist' as const, selected: planMode, disabled: Boolean(activeId),
         detail: uiText(planMode ? '关闭计划模式' : '开启计划模式'), run: togglePlan }] : []),
       ...(goalAvailable ? [{ id: 'goal', label: '/goal', icon: 'target' as const, disabled: goalBusy || Boolean(sending || editing),
-        detail: uiText('设置、暂停、恢复或清除会话目标'), run: openGoal }] : []),
+        detail: uiText('设置、暂停、恢复或清除会话目标') }] : []),
       { id: 'new', label: '/new', icon: 'plus', detail: uiText('新建会话'), run: openNewConversation },
       { id: 'model', label: '/model', icon: 'chip', disabled: !caps || Boolean(activeId),
         detail: uiText('选择模型和 Agent'), run: () => modelTrigger.current?.click() },
@@ -670,10 +670,12 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     const end = input.selectionStart;
     const token = /[\p{L}\p{N}_-]/u;
     const before = input.value.slice(0, end);
-    const atTokenEnd = end === input.selectionEnd && !token.test(input.value.slice(end, end + 1));
+    const collapsed = end === input.selectionEnd;
+    const atTokenEnd = collapsed && !token.test(input.value.slice(end, end + 1));
     const skills = atTokenEnd && /(?:^|\s)[/／]skills?[\t ]+([^/／\n]*)$/i.exec(before);
     const mention = atTokenEnd && /(?:^|\s)\$([\p{L}][\p{L}\p{N}_-]*|)$/u.exec(before);
-    const match = skills || mention || (atTokenEnd && /(?:^|\s)[/／]([\p{L}\p{N}_-]*)$/u.exec(before));
+    const command = collapsed && (atTokenEnd ? /(?:^|\s)[/／]([\p{L}\p{N}_-]*)$/u : /^\s*[/／]([\p{L}\p{N}_-]*)$/u).exec(before);
+    const match = skills || mention || command;
     const next = match ? { start: end - match[0].trimStart().length, end, query: match[1].trim().toLowerCase(),
       skillsOnly: Boolean(skills || mention), mention: Boolean(mention) } : undefined;
     if (next?.start !== slash?.start || next?.end !== slash?.end || next?.query !== slash?.query || next?.skillsOnly !== slash?.skillsOnly
@@ -691,8 +693,12 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     setDraft(text => text.slice(0, start) + browse + text.slice(end));
     setSlash(browse ? { start, end: cursor, query: '', skillsOnly: true } : undefined);
     highlight(undefined);
+    if (option.id === 'goal') {
+      const objective = draft.slice(0, start) + draft.slice(end);
+      openGoal(objective.trim() ? objective : undefined);
+      return;
+    }
     option.run?.();
-    if (option.id === 'goal') return;
     requestAnimationFrame(() => {
       if (document.activeElement === composerInput.current) composerInput.current?.setSelectionRange(cursor, cursor);
     });
@@ -711,12 +717,12 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     void switchRunner(runner, { planMode: !planMode });
   }
 
-  function openGoal() {
+  function openGoal(objective = goal?.objective ?? '') {
     if (disabled || goalRequest.current || submitting.current || editing || trial || imageTask) return;
     setError('');
     setSlash(undefined);
     if (!goalAvailable) { setError('执行主机的 Codex 版本不支持原生目标。'); return; }
-    setGoalDraft(goal?.objective ?? '');
+    setGoalDraft(objective);
     requestAnimationFrame(() => {
       const input = composerInput.current;
       input?.focus();
