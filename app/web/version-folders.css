@@ -47,8 +47,9 @@
 .svn-page { padding: 14px 12px; gap: 12px; align-content: start; }
 .svn-page > header small { color: var(--muted); }
 .svn-page .sc-tabs { justify-content: start; gap: 12px; border-bottom: 1px solid var(--line); }
-.sc-tabs button { border-radius: 0; background: transparent; color: var(--muted); padding: 6px 2px; border-bottom: 2px solid transparent; }
-.sc-tabs button[aria-pressed=true] { color: var(--text); border-bottom-color: var(--blue); }
+.svn-page .sc-tabs button { border-radius: 0; background: transparent; color: var(--muted); padding: 6px 3px; border-bottom: 2px solid transparent; }
+.svn-page .sc-tabs button:is(:hover, [aria-pressed='true']) { color: var(--text); }
+.svn-page .sc-tabs button[aria-pressed='true'] { border-bottom-color: var(--blue); font-weight: 600; }
 .sc-commit { display: grid; gap: 6px; }
 .sc-commit textarea { width: 100%; min-height: 3.8em; padding: 8px; resize: vertical; }
 .svn-page .sc-commit button { width: 100%; background: var(--active); min-height: 30px; }

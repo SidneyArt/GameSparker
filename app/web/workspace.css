@@ -1379,6 +1379,9 @@
 .workspace .asset-preview-step:hover:not(:disabled) { background: var(--raised); }
 .workspace .asset-preview-step[data-confirming='true'] { background: var(--active); color: var(--text); }
 .workspace .asset-preview-step:disabled { pointer-events: none; }
+@media (hover: hover) and (pointer: fine) {
+  .workspace .asset-preview-step:not(:hover, :focus-visible, [data-confirming='true']) { opacity: 0; }
+}
 .workspace .asset-preview-step .icon { width: 20px; height: 20px; rotate: -90deg; }
 .workspace .asset-preview-step[aria-keyshortcuts='ArrowLeft'] .icon { rotate: 90deg; }
 .asset-preview-wrap-hint {

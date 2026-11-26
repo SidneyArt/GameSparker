@@ -31,7 +31,7 @@ import { setLanguage, useLanguage, uiText } from './language.ts';
 import type { DesktopIdentity, Theme, ThemePreference, SshProject } from './desktop.ts';
 import workspacePackage from '../package.json' with { type: 'json' };
 import { installWheelControls } from './wheel-select.ts';
-import { applyFontPreferences, readFontPreferences } from './font-preferences.ts';
+import { applyFontPreferences, normalizeFontPreferences, readFontPreferences } from './font-preferences.ts';
 import './styles.css';
 import './workspace.css';
 import './light-theme.css';
@@ -74,12 +74,18 @@ function App() {
   const dragRanges = useRemoteWindowDrag(embeddedProject, remoteFrame, remote?.url);
   useRemoteTerminalHost(remoteFrame, remote);
   const requestNumber = useRef(0);
+  const [fonts, setFonts] = useState(readFontPreferences);
+  useLayoutEffect(() => applyFontPreferences(fonts), [fonts]);
   useLayoutEffect(() => {
     if (!embeddedProject) return;
     const update = (event: MessageEvent) => {
       if (event.source !== parent || event.origin !== 'https://workspace.gamesparker.invalid') return;
       if (['light', 'dark', 'system'].includes(event.data?.theme)) setThemePreference(event.data.theme);
       if (typeof event.data?.visible === 'boolean') setEmbeddedVisible(event.data.visible);
+      if (event.data?.fonts) {
+        const next = normalizeFontPreferences(event.data.fonts);
+        setFonts(current => current.general === next.general && current.agent === next.agent && current.markdown === next.markdown ? current : next);
+      }
       const revision = event.data?.capabilitiesRevision;
       if (Number.isSafeInteger(revision) && revision > parentCapabilitiesRevision.current) {
         parentCapabilitiesRevision.current = revision;
@@ -110,13 +116,11 @@ function App() {
   function syncRemoteWorkspace() {
     const frame = remoteFrame.current;
     if (remote && frame) frame.contentWindow?.postMessage(
-      { theme: themePreference, visible: !frame.hidden, capabilitiesRevision }, new URL(remote.url).origin);
+      { theme: themePreference, visible: !frame.hidden, capabilitiesRevision, fonts }, new URL(remote.url).origin);
   }
   const [systemTheme, setSystemTheme] = useState<Theme>(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   const [followupMode, setFollowupMode] = useState<AgentFollowupMode>(() =>
     localStorage.getItem('gamesparker-agent-followup') === 'queue' ? 'queue' : 'steer');
-  const [fonts, setFonts] = useState(readFontPreferences);
-  useLayoutEffect(() => applyFontPreferences(fonts), [fonts]);
   useEffect(() => { localStorage.setItem('gamesparker-agent-followup', followupMode); }, [followupMode]);
   const theme = themePreference === 'system' ? systemTheme : themePreference;
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
@@ -133,7 +137,7 @@ function App() {
   const [projectToDelete, setProjectToDelete] = useState<Project>();
   const configuringProject = projectSettings?.project;
   const [hostManagerPage, setHostManagerPage] = useState<SettingsTarget & { revision: number }>();
-  useLayoutEffect(syncRemoteWorkspace, [remote, themePreference, homeVisible, Boolean(hostManagerPage), capabilitiesRevision]);
+  useLayoutEffect(syncRemoteWorkspace, [remote, themePreference, homeVisible, Boolean(hostManagerPage), capabilitiesRevision, fonts]);
   const [hostLooks, setHostLooks] = useState<Record<string, HostAppearance>>(() => {
     try { return JSON.parse(localStorage.getItem('gamesparker-host-appearance') || '{}') ?? {}; } catch { return {}; }
   });

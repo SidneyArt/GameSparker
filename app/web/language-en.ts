@@ -122,6 +122,8 @@ export const english: Readonly<Record<string, string>> = {
   '字号': 'Font size',
   '常规内容字号': 'General font size',
   'Agent 内容字号': 'Agent font size',
+  'Markdown 预览字号': 'Markdown preview font size',
+  '跟随常规字号': 'Match general font size',
   '{0} px（默认）': '{0} px (Default)',
   '关闭左侧标签': 'Close tabs to the left',
   '关闭右侧标签': 'Close tabs to the right',

@@ -52,6 +52,13 @@ function caption(light, zoom = 1, shades = 0) {
 }
 const workspaceBackground = light => light ? '#ffffff' : '#202123';
 
+function revealWorkspaceWindow(window) {
+  if (window.isDestroyed()) return;
+  window.show();
+  if (window.isMinimized()) window.restore();
+  window.focus();
+}
+
 async function installUpdate(window, installer) {
   // Wait for Electron to release the executable and shut down its workspace before starting NSIS.
   const attempt = path.join(path.dirname(installer), randomUUID());
@@ -112,9 +119,8 @@ function configuredWorkspace() {
   }
 }
 
-async function loadDesktopSplash(window, language) {
+async function loadDesktopSplash(window, language, show) {
   const contents = window.webContents;
-  const show = () => { if (!window.isDestroyed()) window.show(); };
   const lifetime = new AbortController();
   const animation = Promise.race([
     once(contents.ipc, 'desktop:startup-finished', { signal: lifetime.signal }),
@@ -153,12 +159,18 @@ async function openWorkspace(workspace, startingService) {
   const workArea = screen.getPrimaryDisplay().workArea;
   const width = Math.min(1440, workArea.width);
   const height = Math.min(1056, workArea.height);
-  const window = new BrowserWindow({ show: !startingService, width, height, minWidth: Math.min(420, width), minHeight: Math.min(320, height),
+  const afterUpdate = process.platform === 'win32' && app.commandLine.hasSwitch('updated');
+  const window = new BrowserWindow({ show: !startingService && !afterUpdate, width, height, minWidth: Math.min(420, width), minHeight: Math.min(320, height),
     x: workArea.x + Math.round((workArea.width - width) / 2), y: workArea.y + Math.round((workArea.height - height) / 2), icon,
     title: app.getName(), titleBarStyle: 'hidden', titleBarOverlay: caption(!nativeTheme.shouldUseDarkColors),
     backgroundColor: workspaceBackground(!nativeTheme.shouldUseDarkColors),
     webPreferences: { session: browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: path.join(__dirname, 'preload.cjs') } });
+  const show = () => {
+    if (afterUpdate) revealWorkspaceWindow(window);
+    else if (!window.isDestroyed()) window.show();
+  };
+  if (!startingService && afterUpdate) window.once('ready-to-show', show);
   const workspaceContents = window.webContents;
   let captionShades = 0;
   if (startingService) {
@@ -169,7 +181,7 @@ async function openWorkspace(workspace, startingService) {
       updateWindowTheme();
     }
   }
-  const startup = startingService && loadDesktopSplash(window, language.current());
+  const startup = startingService && loadDesktopSplash(window, language.current(), show);
   const [localService, playedStartup] = await Promise.all([startingService, startup]);
   if (window.isDestroyed()) return;
   if (playedStartup) workspaceContents.navigationHistory.clear();
@@ -626,9 +638,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => {
     const [window] = BrowserWindow.getAllWindows();
     if (!window || (!window.isVisible() && !window.isMinimized())) return;
-    if (window.isMinimized()) window.restore();
-    window.show();
-    window.focus();
+    revealWorkspaceWindow(window);
   });
   void app.whenReady().then(startDesktop);
 }

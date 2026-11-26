@@ -42,7 +42,7 @@ Get-AppxPackage -Name 'OpenAI.Codex' | Where-Object PackageFamilyName -eq 'OpenA
 }
 
 function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, request, directoryFor, writeAsset, changeEntry, repository }) {
-  const root = app.isPackaged ? join(process.resourcesPath, 'agent-runtime') : join(__dirname, '..');
+  const root = app.isPackaged ? join(process.resourcesPath, 'agent-runtime.asar') : join(__dirname, '..');
   const modules = Object.fromEntries(['remote-agent-transport', 'agent-host', 'config'].map(name =>
     [name, pathToFileURL(join(root, 'server', name + '.ts')).href]));
   const dataDir = join(app.getPath('userData'), 'local-agent');
@@ -53,7 +53,7 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
 
   function launch(executable) {
     return spawn(process.execPath, [join(root, 'server', 'remote-agent-worker.ts')], {
-      windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], cwd: root,
+      windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], cwd: app.isPackaged ? process.resourcesPath : root,
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', GAMESPARKER_DESKTOP_AGENT: 'true', GAMESPARKER_TRIAL_SECRET: undefined,
         GAMESPARKER_DATA_DIR: dataDir, GAMESPARKER_CODEX_BIN: executable, DATABASE_URL: 'postgres://unused.invalid/desktop_agent' },
     });

@@ -15,7 +15,7 @@ function parseWorkspaceSetting(value) {
 }
 
 async function startLocalWorkspace(app, utilityProcess, signal) {
-  const root = app.isPackaged ? join(process.resourcesPath, 'agent-runtime') : join(__dirname, '..');
+  const root = app.isPackaged ? join(process.resourcesPath, 'agent-runtime.asar') : join(__dirname, '..');
   const dataDir = join(app.getPath('userData'), 'workspace');
   await mkdir(dataDir, { recursive: true });
   signal?.throwIfAborted();
@@ -27,7 +27,7 @@ async function startLocalWorkspace(app, utilityProcess, signal) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     allowed.has(key.toUpperCase()) || !/^(GAMESPARKER_|DATABASE_URL$)/i.test(key)));
   const child = utilityProcess.fork(join(root, 'server', 'index.ts'), [], {
-    cwd: root, stdio: 'pipe', serviceName: 'GameSparker Project Service',
+    cwd: app.isPackaged ? process.resourcesPath : root, stdio: 'pipe', serviceName: 'GameSparker Project Service',
     env: { ...env, GAMESPARKER_DATA_DIR: dataDir, GAMESPARKER_ORIGIN: localWorkspaceUrl.origin, GAMESPARKER_DESKTOP_WORKSPACE_TOKEN: token },
   });
   child.stdout.pipe(log, { end: false });
