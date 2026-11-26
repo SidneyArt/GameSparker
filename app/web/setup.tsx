@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AgentProviderConfiguration, providerRows } from './agent-settings.tsx';
 import type { HostProviders, ProviderRow } from './agent-settings.tsx';
 import { AgentProviderLogo } from './agent-provider-logo.tsx';
@@ -10,6 +10,7 @@ import { Icon } from './workspace-chrome.tsx';
 import { isAcpRunner, runnerNames } from '../shared/contracts.ts';
 import type { AcpCapability, AcpRunner, Capabilities, Runner } from '../shared/contracts.ts';
 import type { BuiltinCatalog } from '../shared/builtin-models.ts';
+import pixelFarm from './home-art/pixel-farm.webp';
 import './setup.css';
 
 const connectionHints = {
@@ -25,11 +26,31 @@ function addedProviders(key: string, runner: ProviderRow) {
   return providerRows.filter(id => id === 'pi' || id === runner || Array.isArray(saved) && saved.includes(id));
 }
 
-export function FirstRun({ hostId, canCreate, runner, finish }: {
+interface SetupProps {
   hostId: string; canCreate: boolean; runner: Runner; finish(runner: Runner): Promise<void>;
+}
+
+export function GuideDialog({ close, finish, ...props }: SetupProps & { close(): void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const panel = dialog.current;
+    panel?.showModal();
+    panel?.querySelector('h1')?.focus();
+  }, []);
+  function dismiss() { dialog.current?.close(); close(); }
+  return <dialog ref={dialog} className="guide-dialog" aria-label={uiText('新手引导')}
+    onCancel={event => { event.preventDefault(); dismiss(); }}>
+    <FirstRun {...props} close={dismiss} finish={async runner => { await finish(runner); dismiss(); }} />
+  </dialog>;
+}
+
+export function FirstRun({ hostId, canCreate, runner, finish, close, startAtConnection }: SetupProps & {
+  close?(): void; startAtConnection?: boolean;
 }) {
   const initial = runner === 'pi-local' ? 'pi' : runner;
   const storageKey = 'gamesparker-setup-providers:' + hostId;
+  const [connecting, setConnecting] = useState(Boolean(canCreate && startAtConnection));
+  const [visitedConnection, setVisitedConnection] = useState(connecting);
   const [added, setAdded] = useState(() => addedProviders(storageKey, initial));
   const [selected, setSelected] = useState<ProviderRow>(initial);
   const [adding, setAdding] = useState(false);
@@ -43,6 +64,9 @@ export function FirstRun({ hostId, canCreate, runner, finish }: {
   const [busy, setBusy] = useState<'provider' | 'finish'>();
   const [revision, setRevision] = useState(0);
   const firstPick = useRef<HTMLButtonElement>(null);
+  const stepTitle = useRef<HTMLHeadingElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const previousStep = useRef(connecting);
 
   const prefix = '/hosts/' + encodeURIComponent(hostId);
   const endpoint = prefix + '/agent-settings';
@@ -80,6 +104,13 @@ export function FirstRun({ hostId, canCreate, runner, finish }: {
     if (adding) firstPick.current?.focus();
   }, [adding]);
 
+  useLayoutEffect(() => {
+    if (previousStep.current === connecting) return;
+    previousStep.current = connecting;
+    scroll.current?.scrollTo(0, 0);
+    stepTitle.current?.focus({ preventScroll: true });
+  }, [connecting]);
+
   const supported = providerRows.filter(id => id === 'pi' || providers && id in providers.enabled);
   const choices = supported.filter(id => added.includes(id));
   const availableToAdd = supported.filter(id => id !== 'pi').filter(id => !added.includes(id));
@@ -93,6 +124,8 @@ export function FirstRun({ hostId, canCreate, runner, finish }: {
   const status = usable ? '可用' : stopped ? '已停用' : state || capabilities ? '未就绪' : probeFailed ? '未检测' : '检测中';
   const loaded = Boolean(providers && catalog);
   const enterRunner = canCreate ? adding ? undefined : usable : runner;
+  const finishLabel = close ? (busy === 'finish' ? '正在保存…' : '完成') : (busy === 'finish' ? '正在进入首页…' : '进入首页');
+  const Surface = close ? 'div' : 'main';
 
   async function enable(id: ProviderRow) {
     if (!providers || !catalog || busy) return;
@@ -125,77 +158,112 @@ export function FirstRun({ hostId, canCreate, runner, finish }: {
     catch (cause) { setError(describeError(cause)); setBusy(undefined); }
   }
 
-  return <main className="provider-setup">
+  return <Surface className="provider-setup">
     <header className="provider-setup-header">
-      <Brand name />
-      <h1>{uiText(canCreate ? '选择你的 Agent' : '欢迎使用 Game Sparker')}</h1>
-      {canCreate && <p>{uiText('添加要使用的 Agent，配置完成后即可进入首页。')}</p>}
+      <div className="provider-setup-brand"><Brand name /><h1 tabIndex={-1}>{uiText('新手引导')}</h1></div>
+      {close && <button type="button" className="plain-icon provider-setup-close" onClick={close} aria-label={uiText('关闭新手引导')}>
+        <Icon name="close" />
+      </button>}
     </header>
-    {canCreate ? <div className="provider-setup-scroll">
-      <div className="provider-setup-grid">
-        <nav className="provider-setup-list" aria-label={uiText('你的 Agent')}>
-          <h2>{uiText('你的 Agent')}</h2>
-          {choices.map(id => <button type="button" key={id} className="provider-setup-choice" disabled={Boolean(busy)}
-            aria-current={!adding && current === id ? 'true' : undefined} onClick={() => {
-              setSelected(id); setAdding(false); setError('');
-            }}>
-            <AgentProviderLogo runner={id} />
-            <span>{runnerNames[id]}</span>
-            {!adding && current === id && <Icon name="check" />}
-          </button>)}
-          {availableToAdd.length > 0 && <button type="button" className="provider-setup-add" disabled={Boolean(busy)}
-            aria-expanded={adding} aria-controls="provider-setup-content" onClick={() => {
-              setAdding(value => !value); setError('');
-            }}><Icon name={adding ? 'close' : 'plus'} />{uiText(adding ? '取消添加' : '添加 Agent')}</button>}
-        </nav>
-        <section id="provider-setup-content" className="provider-setup-content" aria-labelledby="provider-setup-title">
-          {adding ? <>
-            <h2 id="provider-setup-title">{uiText('添加 Agent')}</h2>
-            <div className="provider-setup-picks">
-              {availableToAdd.map((id, index) => <button type="button" key={id} ref={index === 0 ? firstPick : undefined}
-                disabled={!loaded || Boolean(busy)} onClick={() => void enable(id)}>
-                <AgentProviderLogo runner={id} />
-                <span><strong>{runnerNames[id]}</strong><small>{uiText(connectionHints[id])}</small></span>
-                <Icon name="plus" />
-              </button>)}
-            </div>
-          </> : <>
-            <div className="provider-setup-title">
-              <AgentProviderLogo runner={current} />
-              <h2 id="provider-setup-title">{runnerNames[current]}</h2>
-              {loaded && <span className="provider-setup-status" data-ready={Boolean(usable)} role="status">{uiText(status)}</span>}
-            </div>
-            {loaded && !stopped && <AgentProviderConfiguration key={current} runner={current} hostId={hostId}
-              catalog={catalog} state={state} onChanged={refresh} onCatalogSaved={next => {
-                setCatalog(next); refresh();
-              }} onChecked={next => {
-                if (next && isAcpRunner(current)) {
-                  setChecked(previous => ({ ...previous, [current]: next }));
-                } else refresh();
-              }} />}
-            {loaded && stopped && <button type="button" className="primary" disabled={Boolean(busy)}
-              onClick={() => void enable(current)}>{uiText('启用 {0}', runnerNames[current])}</button>}
-          </>}
-          {loadError ? <div className="provider-setup-retry">
-            <p className="error" role="alert">{uiText(loadError)}</p>
-            <button type="button" onClick={() => { setLoadError(''); refresh(); }}>{uiText('重新连接')}</button>
-          </div> : !loaded && <p className="muted" role="status">{uiText('正在读取主机配置…')}</p>}
-          {probeFailed && !loadError && !adding && <button type="button" disabled={Boolean(busy)}
-            onClick={refresh}>{uiText('重新检测')}</button>}
-        </section>
-      </div>
-    </div> : <div />}
+    {canCreate && <ol className="provider-setup-steps" aria-label={uiText('引导进度')}>
+      <li aria-current={!connecting ? 'step' : undefined} data-done={connecting || undefined}>
+        <span>{connecting ? <Icon name="check" /> : '1'}</span>{uiText('认识工作区')}
+      </li>
+      <li aria-current={connecting ? 'step' : undefined}><span>2</span>{uiText('连接 Agent')}</li>
+    </ol>}
+    <div className="provider-setup-scroll" ref={scroll}>
+      {!connecting ? <section className="provider-setup-welcome provider-setup-step" key="welcome" aria-labelledby="guide-welcome-title">
+        <div className="provider-setup-intro">
+          <h2 id="guide-welcome-title" ref={stepTitle} tabIndex={-1}>{uiText(canCreate ? '开启第一个游戏工程' : '欢迎使用 Game Sparker')}</h2>
+          <p>{uiText(canCreate ? '连接 Agent 后，你可以从模板新建工程，或在已有工程里继续创作。'
+            : '在工作区里查看工程、资源与 Agent 会话。')}</p>
+          {canCreate && <ul className="provider-setup-highlights">
+            <li><Icon name="agent" /><span><strong>Agent</strong><small>{uiText('描述需求，让 Agent 在工程里执行。')}</small></span></li>
+            <li><Icon name="layers" /><span><strong>{uiText('资源库')}</strong><small>{uiText('整理、预览素材，随时引用给 Agent。')}</small></span></li>
+          </ul>}
+        </div>
+        <figure className="provider-setup-example">
+          <img src={pixelFarm} alt="" width="1280" height="720" />
+          <figcaption><Icon name="image" /><span><strong>{uiText('像素农场')}</strong><small>{uiText('模板工程')}</small></span></figcaption>
+        </figure>
+      </section> : null}
+      {visitedConnection && <section className="provider-setup-step" key="connect" hidden={!connecting} aria-labelledby="guide-connect-title">
+        <div className="provider-setup-step-heading">
+          <h2 id="guide-connect-title" ref={connecting ? stepTitle : undefined} tabIndex={-1}>{uiText('连接 Agent')}</h2>
+          <p>{uiText(close ? '添加或重新连接要使用的 Agent。' : '添加要使用的 Agent，配置完成后即可进入首页。')}</p>
+        </div>
+        <div className="provider-setup-grid">
+          <nav className="provider-setup-list" aria-label={uiText('你的 Agent')}>
+            <h3>{uiText('你的 Agent')}</h3>
+            {choices.map(id => <button type="button" key={id} className="provider-setup-choice" disabled={Boolean(busy)}
+              aria-current={!adding && current === id ? 'true' : undefined} onClick={() => {
+                setSelected(id); setAdding(false); setError('');
+              }}>
+              <AgentProviderLogo runner={id} />
+              <span>{runnerNames[id]}</span>
+              {!adding && current === id && <Icon name="check" />}
+            </button>)}
+            {availableToAdd.length > 0 && <button type="button" className="provider-setup-add" disabled={Boolean(busy)}
+              aria-expanded={adding} aria-controls="provider-setup-content" onClick={() => {
+                setAdding(value => !value); setError('');
+              }}><Icon name={adding ? 'close' : 'plus'} />{uiText(adding ? '取消添加' : '添加 Agent')}</button>}
+          </nav>
+          <section id="provider-setup-content" className="provider-setup-content" aria-labelledby="provider-setup-title">
+            {adding ? <>
+              <h3 id="provider-setup-title">{uiText('添加 Agent')}</h3>
+              <div className="provider-setup-picks">
+                {availableToAdd.map((id, index) => <button type="button" key={id} ref={index === 0 ? firstPick : undefined}
+                  disabled={!loaded || Boolean(busy)} onClick={() => void enable(id)}>
+                  <AgentProviderLogo runner={id} />
+                  <span><strong>{runnerNames[id]}</strong><small>{uiText(connectionHints[id])}</small></span>
+                  <Icon name="plus" />
+                </button>)}
+              </div>
+            </> : <>
+              <div className="provider-setup-title">
+                <AgentProviderLogo runner={current} />
+                <h3 id="provider-setup-title">{runnerNames[current]}</h3>
+                {loaded && <span className="provider-setup-status" data-ready={Boolean(usable)} role="status">{uiText(status)}</span>}
+              </div>
+              {loaded && !stopped && <AgentProviderConfiguration key={current} runner={current} hostId={hostId}
+                catalog={catalog} state={state} onChanged={refresh} onCatalogSaved={next => {
+                  setCatalog(next); refresh();
+                }} onChecked={next => {
+                  if (next && isAcpRunner(current)) {
+                    setChecked(previous => ({ ...previous, [current]: next }));
+                  } else refresh();
+                }} />}
+              {loaded && stopped && <button type="button" className="primary" disabled={Boolean(busy)}
+                onClick={() => void enable(current)}>{uiText('启用 {0}', runnerNames[current])}</button>}
+            </>}
+            {loadError ? <div className="provider-setup-retry">
+              <p className="error" role="alert">{uiText(loadError)}</p>
+              <button type="button" onClick={() => { setLoadError(''); refresh(); }}>{uiText('重新连接')}</button>
+            </div> : !loaded && <p className="muted" role="status">{uiText('正在读取主机配置…')}</p>}
+            {probeFailed && !loadError && !adding && <button type="button" disabled={Boolean(busy)}
+              onClick={refresh}>{uiText('重新检测')}</button>}
+          </section>
+        </div>
+      </section>}
+    </div>
     <footer className="provider-setup-footer">
+      {connecting && <button type="button" className="provider-setup-back" disabled={Boolean(busy)} onClick={() => {
+        setAdding(false); setError(''); setConnecting(false);
+      }}><Icon name="arrow" />{uiText('上一步')}</button>}
       <div className="provider-setup-footer-message">
         {error && <p className="error" role="alert">{uiText(error)}</p>}
-        {canCreate && !error && <p className="muted">{usable && !adding
+        {connecting && !error && <p className="muted">{usable && !adding
           ? uiText('新会话将使用 {0}。', runnerNames[usable])
           : uiText(adding ? '选择要添加的 Agent。' : '配置一个可用的 Agent 后继续。')}</p>}
       </div>
-      <button type="button" className="primary provider-setup-enter" disabled={Boolean(busy || !enterRunner)}
+      {canCreate && !connecting ? <button type="button" className="primary provider-setup-enter" onClick={() => {
+        setVisitedConnection(true); setConnecting(true);
+      }}>
+        {uiText('开始连接')}<Icon name="arrow" />
+      </button> : <button type="button" className="primary provider-setup-enter" disabled={Boolean(busy || !enterRunner)}
         onClick={() => { if (enterRunner) void enter(enterRunner); }}>
-        {uiText(busy === 'finish' ? '正在进入首页…' : '进入首页')}<Icon name="arrow" />
-      </button>
+        {uiText(finishLabel)}<Icon name="arrow" />
+      </button>}
     </footer>
-  </main>;
+  </Surface>;
 }

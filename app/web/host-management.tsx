@@ -110,7 +110,7 @@ const hostSettingsPages = [
 ] as const;
 
 export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks, check, save, remove, initialPage, initialSection, canManage, theme, onTheme, language, onLanguage,
-  fonts, onFonts, followupMode, onFollowupMode, project, updateProject, onChanged, embedded, backLabel, localHostname, close }: {
+  fonts, onFonts, followupMode, onFollowupMode, project, updateProject, onChanged, embedded, backLabel, localHostname, openGuide, close }: {
   hosts: readonly ProjectHostEntry[];
   saveAppearance(id: string, value: HostAppearance): void;
   browseHost(destination: string): void;
@@ -135,6 +135,7 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
   embedded: boolean;
   backLabel: string;
   localHostname?: string;
+  openGuide?(): void;
   close(): void;
 }) {
   const titleId = useId();
@@ -224,6 +225,9 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
           {canManage && <button disabled={saving} aria-current={section === 'hosts' ? 'page' : undefined}
             onClick={() => go('hosts')}><Icon name="hosts" />{uiText("主机管理")}</button>
           }
+          {openGuide && <button disabled={saving} type="button" aria-haspopup="dialog" onClick={openGuide}>
+            <Icon name="spark" />{uiText('新手引导')}
+          </button>}
         </div>
         {canManage && selected && <div className="settings-nav-group settings-host-nav" role="group" aria-label={uiText("主机配置")}>
           <h3>{uiText("主机配置")}</h3>

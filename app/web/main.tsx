@@ -6,7 +6,7 @@ import { api, describeError, json } from './api.ts';
 import { Brand } from './brand.tsx';
 import { RenderErrorBoundary } from './render-error-boundary.tsx';
 import { HomeScreen } from './home.tsx';
-import { FirstRun } from './setup.tsx';
+import { FirstRun, GuideDialog } from './setup.tsx';
 import { ProjectCreateDialog } from './project-create.tsx';
 import type { ProjectTemplate } from './project-create.tsx';
 import { ProjectDeleteDialog } from './project-delete.tsx';
@@ -126,6 +126,7 @@ function App() {
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [projectId, setProjectId] = useState(() => new URLSearchParams(location.search).get('project') || localStorage.getItem('gamesparker-project') || '');
   const [homeVisible, setHomeVisible] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [agentNotification, setAgentNotification] = useState<AgentNotificationTarget>();
   const [notificationError, setNotificationError] = useState('');
   const [sample, setSample] = useState<SampleSetup>();
@@ -384,14 +385,6 @@ function App() {
     setBootstrap(previous => previous && { ...previous, projects: previous.projects.filter(item => item.id !== id) });
     setProjectToDelete(undefined);
   }
-  function setup() {
-    if (!bootstrap) return;
-    const url = new URL(location.href);
-    url.searchParams.delete('project');
-    window.history.replaceState(null, '', url);
-    setHostManagerPage(undefined);
-    void saveSetup({ ...bootstrap.setup, status: 'pending', step: 'welcome' }).catch(cause => setError(describeError(cause)));
-  }
   function create(host?: ProjectHost) { setCreating({ host }); }
   function createTemplate(template: ProjectTemplate) { setCreating({ template }); }
   function saveHost(destination: string, name: string, replacingId?: string) {
@@ -420,6 +413,8 @@ function App() {
 
   if (waitingForBootstrap && startup?.isConnected) return null;
   if (!bootstrap) return <main className="splash"><Brand name />{error ? <><p role="status">{uiText("正在重新连接项目服务…")}</p><small>{uiText(error)}</small><button onClick={() => retryBootstrap(value => value + 1)}>{uiText("立即重试")}</button></> : <p role="status">{uiText("正在打开工作区")}</p>}</main>;
+  const openGuide = !remote && !bootstrap.trial ? () => setGuideOpen(true) : undefined;
+  const guideHost = desktop?.agent ? 'local' : 'service';
   const manageHosts = bootstrap.canCreate && !bootstrap.trial ? () => openSettings() : undefined;
   const openPlugins = manageHosts ? () => openSettings({ initialPage: {
     hostId: project && projectRunsOnDesktop(project) ? 'local' : currentHostId ?? 'service', section: 'plugins',
@@ -429,7 +424,7 @@ function App() {
   const settingsInWorkspace = Boolean(remote || ((!bootstrap.trial || project) && bootstrap.setup.status !== 'pending'));
   const hostManager = hostManagerPage && <HostManagementDialog key={hostManagerPage.revision}
     browseHost={browseHost} embedded={settingsInWorkspace} backLabel={uiText(settingsInWorkspace && homeVisible ? '返回主页' : '返回工作区')} localHostname={uiText("本机")}
-    hosts={hosts} canManage={Boolean(manageHosts)} language={language} onLanguage={setLanguage}
+    hosts={hosts} canManage={Boolean(manageHosts)} language={language} onLanguage={setLanguage} openGuide={openGuide}
     fonts={fonts} onFonts={setFonts}
     followupMode={followupMode} onFollowupMode={setFollowupMode}
     theme={themePreference} onTheme={setThemePreference} initialSection={hostManagerPage.initialSection}
@@ -450,7 +445,7 @@ function App() {
     {hostManager}
   </>;
   if (!remote && bootstrap.setup.status === 'pending' && !(project && new URLSearchParams(location.search).get('project') === project.id)) return <>
-    <FirstRun hostId={desktop?.agent ? 'local' : 'service'} canCreate={bootstrap.canCreate} runner={bootstrap.setup.runner} finish={async runner => {
+    <FirstRun hostId={guideHost} canCreate={bootstrap.canCreate} runner={bootstrap.setup.runner} startAtConnection={bootstrap.setup.step === 'connect'} finish={async runner => {
       await saveSetup({ runner, status: 'completed', step: 'start' });
       setHomeVisible(true);
     }} />
@@ -475,7 +470,7 @@ function App() {
     </div> : project && projects ? <Workspace key={project.id} active={embeddedVisible} project={project} projects={listedProjects} runner={bootstrap.setup.runner} followupMode={followupMode} choose={choose}
       agentNotification={agentNotification?.projectId === project.id ? agentNotification : undefined} onAgentNotificationHandled={clearAgentNotification}
       hosts={hosts} hostChecks={hostChecks} projectPreferences={projectPreferences} onProjectPreferences={setProjectPreferences} manageHosts={manageHosts}
-      create={create} help={setup} appSettings={appSettings} openPlugins={openPlugins} settings={manageHosts ? () => openModelSettings(project) : undefined}
+      create={create} openGuide={openGuide} appSettings={appSettings} openPlugins={openPlugins} settings={manageHosts ? () => openModelSettings(project) : undefined}
       configureProject={bootstrap.canCreate && !bootstrap.trial ? (project, connectSvn) => setProjectSettings({ project, connectSvn }) : undefined}
       changeProjectIcon={bootstrap.canCreate && !bootstrap.trial ? setProjectIcon : undefined}
       deleteProject={!bootstrap.trial ? setProjectToDelete : undefined}
@@ -504,6 +499,12 @@ function App() {
       }} />}
     {creating && <ProjectCreateDialog openRemote={openRemote} hosts={hosts} hostVerified={hostVerified} startingHost={creating.host} template={creating.template} close={() => setCreating(undefined)}
       created={item => { openProject(item); setCreating(undefined); }} />}
+    {guideOpen && openGuide && <GuideDialog hostId={guideHost} canCreate={bootstrap.canCreate} runner={bootstrap.setup.runner}
+      close={() => { setGuideOpen(false); refreshCapabilities(); }} finish={async runner => {
+        if (bootstrap.setup.status !== 'completed' || bootstrap.setup.runner !== runner) {
+          await saveSetup({ runner, status: 'completed', step: 'start' });
+        }
+      }} />}
     {notificationError && <p className="main-alert notification-error error" role="alert">{notificationError} <button aria-label={uiText("关闭提示")} onClick={() => setNotificationError('')}>×</button></p>}
   </>;
 }

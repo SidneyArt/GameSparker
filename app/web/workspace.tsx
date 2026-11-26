@@ -77,7 +77,7 @@ interface Props {
   changeProjectIcon?(item: Project): void;
   deleteProject?(item: Project): void;
   manageHosts?: () => void;
-  help(): void;
+  openGuide?(): void;
   settings?: () => void;
   openPlugins?: () => void;
   appSettings(): void;
@@ -196,7 +196,7 @@ export function WorkspaceRail({ picker, home, showHome, canCreate, create, manag
 }
 
 export function Workspace({ active = true, project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
-  configureProject, changeProjectIcon, deleteProject, manageHosts, help, settings, openPlugins, appSettings, canCreate, connection, trial, capabilitiesRevision, followupMode,
+  configureProject, changeProjectIcon, deleteProject, manageHosts, openGuide, settings, openPlugins, appSettings, canCreate, connection, trial, capabilitiesRevision, followupMode,
   theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled, home, settingsPanel, showHome, localHostname, clientVersion }: Props) {
   const screen = settingsPanel ? 'settings' : home ? 'home' : undefined;
   const versioned = projectUsesVersions(project);
@@ -1163,7 +1163,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
           jump=()=>activate(group.ids[(next+group.ids.length)%group.ids.length]);
         }
         if(mod && key==='w' && group.active && !event.shiftKey) jump=()=>void closeWorkspaceTabs([group.active!]);
-        if(key==='f1' && !embeddedProject) jump=help;
+        if(key==='f1' && !embeddedProject) jump=openGuide;
         if(jump){event.preventDefault();if(!event.repeat)jump();return;}
       }
       if (libraryTarget(event.target) && !busy && !window.getSelection()?.toString()) {
@@ -1868,7 +1868,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     {connection.state === 'reconnecting' && <div className="host-reconnecting" role="status"><i aria-hidden="true" />{uiText("正在重新连接")}</div>}
     <footer className="statusbar">{trial ? <TrialFooter trial={trial} projectId={project.id} /> : <>
       <span className="app-version" title={uiText("当前版本")}>v{clientVersion}</span>
-      <button className="edge" onClick={help}>{uiText("首次设置与帮助")}</button>
+      {openGuide && <button className="edge" onClick={openGuide}>{uiText('新手引导')}</button>}
     </>}</footer>
     {isLibrary && assetMenu && <AssetContextMenu request={assetMenu} items={assetMenuItems(assetMenu.target)}
       onClose={() => setAssetMenu(current => current === assetMenu ? undefined : current)} />}
