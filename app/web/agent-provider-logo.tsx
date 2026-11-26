@@ -5,6 +5,7 @@ import codexOnLight from './codex-on-light.png';
 import opencodeOnDark from './opencode-on-dark.png';
 import opencodeOnLight from './opencode-on-light.png';
 import deepseekMark from './deepseek-harness-mark.svg';
+import antigravityMark from './media-provider-logos/antigravity.svg';
 
 export function AgentProviderLogo({ runner }: { runner: Runner }) {
   let mark;
@@ -21,6 +22,9 @@ export function AgentProviderLogo({ runner }: { runner: Runner }) {
       break;
     case 'deepseek-harness':
       mark = <img src={deepseekMark} alt="" />;
+      break;
+    case 'antigravity':
+      mark = <img src={antigravityMark} alt="" />;
       break;
     default: mark = <Brand />;
   }

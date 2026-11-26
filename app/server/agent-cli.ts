@@ -10,6 +10,7 @@ export const acpPrograms = {
   claude: { bin: 'claude-agent-acp', variable: 'GAMESPARKER_CLAUDE_ACP_BIN', pkg: ['@agentclientprotocol', 'claude-agent-acp', 'dist', 'index.js'] },
   opencode: { bin: 'opencode', variable: 'GAMESPARKER_OPENCODE_BIN', pkg: ['opencode-ai', 'bin', 'opencode'] },
   'deepseek-harness': { bin: 'dsh', variable: 'GAMESPARKER_DSH_BIN', pkg: ['@deepseek-ai', 'dsh', 'lib', 'bin.js'] },
+  antigravity: { bin: 'agy', variable: 'GAMESPARKER_AGY_BIN', pkg: null },
 } as const;
 
 const windows = process.platform === 'win32';
@@ -36,9 +37,12 @@ export async function findAcpProgram(runner: AcpRunner, desktop: boolean): Promi
   const toolHome = join(homedir(), '.local', 'share', 'gamesparker', 'agent-clis');
   const npmRoots = [join(toolHome, 'node_modules')];
   if (process.env.APPDATA) npmRoots.push(join(process.env.APPDATA, 'npm', 'node_modules'));
-  const direct = [...pathFolders(), join(homedir(), '.local', 'bin'), join(toolHome, 'node_modules', '.bin')]
-    .map(folder => join(folder, bin + (windows ? '.exe' : '')));
-  const packagePaths = npmRoots.map(root => join(root, ...pkg) + (windows && runner === 'opencode' ? '.exe' : ''));
+  const folders = [...pathFolders(), join(homedir(), '.local', 'bin'), join(toolHome, 'node_modules', '.bin')];
+  if (runner === 'antigravity' && windows && process.env.LOCALAPPDATA) {
+    folders.push(join(process.env.LOCALAPPDATA, 'agy', 'bin'));
+  }
+  const direct = folders.map(folder => join(folder, bin + (windows ? '.exe' : '')));
+  const packagePaths = pkg ? npmRoots.map(root => join(root, ...pkg) + (windows && runner === 'opencode' ? '.exe' : '')) : [];
   const candidates = override ? [override] : [...direct, ...packagePaths];
   const verified = await Promise.all(candidates.map(usableFile));
   const filename = candidates.find((_value, index) => verified[index]);

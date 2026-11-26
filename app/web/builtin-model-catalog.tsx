@@ -1,12 +1,34 @@
 import { uiText } from './language.ts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { apiNames, defaultApi, levelIssue, modelDefaultLevel, providerApis, quickProviderIds, quickProviders } from '../shared/builtin-models.ts';
 import type { BuiltinCatalog, BuiltinCatalogInput, BuiltinModel, BuiltinProvider, BuiltinProviderInput, ProviderApi, QuickProviderId } from '../shared/builtin-models.ts';
 import { ModelOptions, RetryOptions } from './builtin-model-options.tsx';
 import { api, describeError, json, operationId } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
 import { ModelIdField } from './model-id-field.tsx';
+import deepseekLogo from './media-provider-logos/deepseek.svg';
+import qwenLogo from './media-provider-logos/qwen.png';
+import kimiLogo from './media-provider-logos/kimi.png';
+import glmLogo from './media-provider-logos/glm.png';
+import minimaxLogo from './media-provider-logos/minimax.png';
+import arkLogo from './media-provider-logos/ark.svg';
 import './builtin-model-catalog.css';
+
+const presetMarks: Record<QuickProviderId, string> = {
+  'preset-deepseek': deepseekLogo,
+  'preset-qwen': qwenLogo,
+  'preset-kimi': kimiLogo,
+  'preset-glm': glmLogo,
+  'preset-minimax': minimaxLogo,
+  'preset-ark': arkLogo,
+};
+
+function BuiltinProviderMark({ id }: { id: string }) {
+  const preset = quickProviderIds.find(candidate => candidate === id);
+  return <span className="builtin-provider-symbol" aria-hidden="true">
+    {preset ? <img src={presetMarks[preset]} alt="" /> : <Icon name="chip" />}
+  </span>;
+}
 
 export function saveBuiltinCatalog(endpoint: string, catalog: BuiltinCatalog, providers: readonly BuiltinProviderInput[], enabled = catalog.enabled) {
   return api<BuiltinCatalog>(endpoint + '/builtin', json('PUT', { revision: catalog.revision, optionsVersion: 1, enabled,
@@ -35,6 +57,8 @@ export function BuiltinModelCatalog({ catalog, endpoint, onSaved }: CatalogProps
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const [quick, setQuick] = useState<QuickProviderId>();
+  const quickHeading = useId();
+  const keyForm = useId();
   const presets = quickProviderIds.filter(id => !catalog.providers.some(item => item.id === id));
   function edit(provider: BuiltinProviderInput) {
     setQuick(undefined);
@@ -75,39 +99,48 @@ export function BuiltinModelCatalog({ catalog, endpoint, onSaved }: CatalogProps
         ? original.providers.map(item => item.id === draft.id ? draft : item) : [...original.providers, draft])} />;
   }
   const isNew = editing && !editing.original.providers.some(item => item.id === editing.initial.id);
+  const feedback = error && <div className="row"><small role="alert" className="error">{uiText(error)}</small>{conflict &&
+    <button type="button" disabled={busy} onClick={() => void reload()}>{uiText("重新载入配置")}</button>}</div>;
   return <div className="builtin-catalog">
     <div className="builtin-catalog-title"><strong>{uiText("模型供应商")}</strong><small>{catalog.providers.length}</small></div>
     {readOnly && <small>{uiText("更新这台主机上的 GameSparker 后即可编辑模型配置。")}</small>}
-    {!readOnly && !editing && !deleting && presets.length > 0 && <section className="builtin-quick">
-      <strong>{uiText('快捷接入')}</strong>
-      <div className="builtin-quick-list">
-        {presets.map(id => <button type="button" key={id} aria-pressed={quick === id} disabled={busy}
-          onClick={() => { cancel(); setQuick(quick === id ? undefined : id); }}>
-          <Icon name="chip" />{uiText(quickProviders[id].name)}
-        </button>)}
-      </div>
-      {quick && <form key={quick} className="builtin-quick-form" onSubmit={event => {
-        event.preventDefault();
-        const value = new FormData(event.currentTarget).get('apiKey');
-        if (typeof value === 'string' && value.trim()) void connect(value.trim());
-      }}>
-        <label className="field">{uiText('API 密钥')}<input type="password" name="apiKey" autoComplete="new-password"
-          required maxLength={4096} disabled={busy || conflict} /></label>
-        <button type="submit" className="primary" disabled={busy || conflict}>{uiText(busy ? '正在连接…' : '连接')}</button>
-      </form>}
+    {!readOnly && !editing && !deleting && presets.length > 0 && <section className="builtin-quick" aria-labelledby={quickHeading}>
+      <h4 id={quickHeading}>{uiText('快捷接入')}</h4>
+      <ul className="builtin-quick-list">
+        {presets.map(id => <li key={id}>
+          <button type="button" className="builtin-quick-row" aria-expanded={quick === id}
+            aria-controls={quick === id ? keyForm : undefined} disabled={busy}
+            onClick={() => { cancel(); setQuick(quick === id ? undefined : id); }}>
+            <BuiltinProviderMark id={id} />
+            <span>{uiText(quickProviders[id].name)}</span>
+            <Icon name="lock" />
+            <Icon name="down" className="builtin-quick-chevron" />
+          </button>
+          {quick === id && <form id={keyForm} className="builtin-quick-form" onSubmit={event => {
+            event.preventDefault();
+            const value = new FormData(event.currentTarget).get('apiKey');
+            if (typeof value === 'string' && value.trim()) void connect(value.trim());
+          }}>
+            <label className="field">{uiText('API 密钥')}<input type="password" name="apiKey" autoComplete="new-password"
+              autoFocus required maxLength={4096} disabled={busy || conflict} /></label>
+            <button type="submit" className="primary" disabled={busy || conflict}>{uiText(busy ? '正在连接…' : '连接')}</button>
+            {feedback && <div className="builtin-quick-feedback">{feedback}</div>}
+          </form>}
+        </li>)}
+      </ul>
     </section>}
     {catalog.providers.map(provider => {
       const open = editing?.initial.id === provider.id;
       const remove = deleting === provider.id;
       return <section key={provider.id} className="builtin-provider">
         <div className="builtin-provider-heading">
-          <span className="builtin-provider-symbol"><Icon name="chip" /></span>
+          <BuiltinProviderMark id={provider.id} />
           <div className="builtin-provider-name"><strong title={provider.name}>{provider.name}</strong>
             <small>{provider.enabled ? provider.models.length + uiText(" 个模型") : uiText("已停用")}</small></div>
           <button type="button" className="builtin-icon" aria-label={uiText("编辑供应商 ") + provider.name} title={uiText("编辑供应商")}
             aria-expanded={open} disabled={readOnly || busy || (Boolean(editing) && !open)} onClick={() => open ? cancel() : edit(provider)}><Icon name="edit" /></button>
           <button type="button" className="builtin-icon" aria-label={uiText("删除供应商 ") + provider.name} title={uiText("删除供应商")} disabled={readOnly || busy || Boolean(editing)}
-            onClick={() => { setDeleting(remove ? undefined : provider.id); setError(''); setConflict(false); }}><Icon name="trash" /></button>
+            onClick={() => { cancel(); setDeleting(remove ? undefined : provider.id); }}><Icon name="trash" /></button>
         </div>
         {open ? form() : remove ? <div className="builtin-delete">
           <span>{uiText("删除「")}{provider.name}」{provider.models.length > 0 && uiText("及其 ") + provider.models.length + uiText(" 个模型")}？</span>
@@ -119,8 +152,7 @@ export function BuiltinModelCatalog({ catalog, endpoint, onSaved }: CatalogProps
       </section>;
     })}
     {isNew && <section className="builtin-provider">{form()}</section>}
-    {error && <div className="row"><small role="alert" className="error">{uiText(error)}</small>{conflict &&
-      <button type="button" disabled={busy} onClick={() => void reload()}>{uiText("重新载入配置")}</button>}</div>}
+    {!quick && feedback}
     {!editing && !readOnly && <button type="button" className="builtin-add-provider" disabled={busy} onClick={() => edit(newProvider())}>
       <Icon name="plus" />{uiText("添加模型供应商")}</button>}
   </div>;

@@ -149,7 +149,13 @@ const acpHelp = {
   claude: { command: 'claude auth login', text: '在执行主机安装 Claude Code 的 ACP 适配器，并使用该主机上的 Claude 账号或模型凭据。' },
   opencode: { command: 'opencode auth login', text: '使用执行主机上 OpenCode 已配置的账号和模型。' },
   'deepseek-harness': { command: 'dsh --profile acp', text: '使用执行主机上 DeepSeek Harness 的 ACP 配置和模型。' },
+  antigravity: { command: 'agy acp --login', text: '在执行主机安装支持 ACP 的 Antigravity CLI。登录后点击检测连接。' },
 } as const;
+
+export function AntigravityInstallLink() {
+  return <a className="antigravity-install-link" href="https://antigravity.google/docs/cli-getting-started"
+    target="_blank" rel="noopener noreferrer">{uiText('安装 Antigravity CLI')}<Icon name="openExternal" /></a>;
+}
 
 function AcpConnection({ runner, endpoint, state, onChecked }: {
   runner: AcpRunner; endpoint: string; state?: AcpCapability; onChecked(result?: AcpCapability): void;
@@ -161,6 +167,7 @@ function AcpConnection({ runner, endpoint, state, onChecked }: {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const harness = runner === 'deepseek-harness';
+  const checksModel = harness || runner === 'antigravity';
   const inheritsDesktop = harness && endpoint === '/hosts/local/agent-settings';
   const canSetKey = harness && !inheritsDesktop;
   const credentialPath = endpoint + '/acp/deepseek-harness';
@@ -206,12 +213,13 @@ function AcpConnection({ runner, endpoint, state, onChecked }: {
     </form>}
     <div className="settings-acp-actions">
       {!inheritsDesktop && <code>{acpHelp[runner].command}</code>}
-      <button disabled={Boolean(busy)} onClick={() => void check()}><Icon name="refresh" />{busy === 'check' ? uiText("正在检测…") : uiText("检测连接")}</button>
+      <button type="button" disabled={Boolean(busy)} onClick={() => void check()}><Icon name="refresh" />{busy === 'check' ? uiText("正在检测…") : uiText("检测连接")}</button>
     </div>
+    {runner === 'antigravity' && !displayed?.available && <AntigravityInstallLink />}
     {error && <p className="error" role="alert">{uiText(error)}</p>}
     {(busy === 'check' || notice || displayed?.detail) && <p role="status" className={'settings-acp-output ' +
       (!busy && !notice && displayed?.available === false ? 'error' : !busy && (notice || result?.available) ? 'success' : '')}>
-      {busy === 'check' ? (harness ? uiText("正在验证模型回复…") : uiText("正在读取 CLI 和模型列表…")) : uiText(notice || displayed?.detail || '')}
+      {busy === 'check' ? (checksModel ? uiText("正在验证模型回复…") : uiText("正在读取 CLI 和模型列表…")) : uiText(notice || displayed?.detail || '')}
     </p>}
   </div>;
 }

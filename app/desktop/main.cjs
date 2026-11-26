@@ -40,17 +40,17 @@ if (!app.commandLine.hasSwitch('user-data-dir')) {
 const icon = path.join(__dirname, 'gamesparker.ico');
 // Match the workspace header's 40 px content area plus the 1 px top edge.
 const captionHeight = 41;
-// Keep these background colors in sync with the web theme's --topbar-fill.
-function caption(light, zoom = 1, shades = 0) {
-  // Composite each dialog's #0a0b10b9 backdrop over the title bar fill.
-  const base = light ? [249, 249, 249] : [36, 37, 41];
+const workspaceBackground = light => light ? '#ffffff' : '#202123';
+function caption(light, zoom = 1, { guide, shades } = { guide: false, shades: 0 }) {
+  // Match the guide's --base or the workspace's --topbar-fill under any modal backdrops.
+  const fill = guide ? workspaceBackground(light) : light ? '#f9f9f9' : '#242529';
+  const base = [1, 3, 5].map(index => parseInt(fill.slice(index, index + 2), 16));
   const shade = [10, 11, 16];
   const transmission = (70 / 255) ** shades;
   const color = '#' + base.map((value, i) =>
     Math.round(shade[i] + (value - shade[i]) * transmission).toString(16).padStart(2, '0')).join('');
   return { color, symbolColor: light && !shades ? '#242529' : '#d5d8dd', height: Math.round(captionHeight * zoom) };
 }
-const workspaceBackground = light => light ? '#ffffff' : '#202123';
 
 function revealWorkspaceWindow(window) {
   if (window.isDestroyed()) return;
@@ -172,7 +172,7 @@ async function openWorkspace(workspace, startingService) {
   };
   if (!startingService && afterUpdate) window.once('ready-to-show', show);
   const workspaceContents = window.webContents;
-  let captionShades = 0;
+  let captionSurface = { guide: false, shades: 0 };
   if (startingService) {
     const previous = await theme.restoreLegacy(workspaceContents);
     if (window.isDestroyed()) return;
@@ -491,7 +491,7 @@ async function openWorkspace(workspace, startingService) {
     if (window.isDestroyed()) return;
     const light = !nativeTheme.shouldUseDarkColors;
     window.setBackgroundColor(workspaceBackground(light));
-    window.setTitleBarOverlay(caption(light, workspaceContents.getZoomFactor(), captionShades));
+    window.setTitleBarOverlay(caption(light, workspaceContents.getZoomFactor(), captionSurface));
   }
   function zoomWorkspace(event, input) {
     if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return false;
@@ -508,14 +508,15 @@ async function openWorkspace(workspace, startingService) {
   }
   workspaceContents.on('did-finish-load', updateWindowTheme);
   workspaceContents.on('did-start-navigation', details => {
-    if (details.isMainFrame && !details.isSameDocument && captionShades) {
-      captionShades = 0;
+    if (details.isMainFrame && !details.isSameDocument && (captionSurface.guide || captionSurface.shades)) {
+      captionSurface = { guide: false, shades: 0 };
       updateWindowTheme();
     }
   });
-  ipcMain.on('desktop:caption-shade', (event, shades) => {
-    if (!fromWorkspace(event) || !Number.isSafeInteger(shades) || shades < 0 || shades === captionShades) return;
-    captionShades = shades;
+  ipcMain.on('desktop:caption-surface', (event, surface) => {
+    if (!fromWorkspace(event) || typeof surface?.guide !== 'boolean'
+      || !Number.isSafeInteger(surface.shades) || surface.shades < 0) return;
+    captionSurface = { guide: surface.guide, shades: surface.shades };
     updateWindowTheme();
   });
   nativeTheme.on('updated', updateWindowTheme);

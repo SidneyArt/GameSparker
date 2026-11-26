@@ -5,6 +5,7 @@
 .guide-dialog::backdrop { background: var(--base); }
 
 .provider-setup {
+  --guide-title-inset: max(clamp(22px, 5vh, 54px), calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px)));
   --setup-accent: #9abcf0;
   --setup-primary: #98baf0;
   --setup-primary-hover: #b2cdf5;
@@ -24,7 +25,16 @@
   --setup-primary-text: #fff;
 }
 
-.provider-setup-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; padding: clamp(22px, 5vh, 54px) 0 18px; }
+.provider-setup-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none;
+  padding: var(--guide-title-inset) 0 18px;
+}
+.provider-setup-drag-region { display: none; }
+:root[data-desktop] .provider-setup-drag-region {
+  display: block; position: fixed; top: 0; left: env(titlebar-area-x, 0px);
+  width: env(titlebar-area-width, 100vw); height: var(--guide-title-inset);
+  app-region: drag;
+}
 .provider-setup-brand { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .provider-setup-brand .brand svg { width: 30px; height: 30px; }
 .provider-setup-brand .brand strong { font-size: 16px; white-space: nowrap; }
@@ -147,7 +157,8 @@
 }
 
 @media (max-width: 540px) {
-  .provider-setup-header { padding-block: 12px; }
+  .provider-setup { --guide-title-inset: max(12px, calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px))); }
+  .provider-setup-header { padding-bottom: 12px; }
   .provider-setup-grid { grid-template-columns: minmax(0, 1fr); gap: 9px; }
   .provider-setup-list { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px; }
   .provider-setup-list h3 { grid-column: 1 / -1; }

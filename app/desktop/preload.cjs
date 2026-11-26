@@ -32,24 +32,27 @@ let fileDragPointer = null;
 let activeFileDrag;
 const preparedFileDrags = new Map();
 if (workspacePage) {
-  // Only dialogs in this top-level workspace shade the native window caption.
-  let shades = 0;
-  function syncCaptionShade() {
-    const next = document.querySelectorAll('dialog:modal').length;
-    if (next !== shades) {
-      shades = next;
-      ipcRenderer.send('desktop:caption-shade', shades);
+  const standaloneGuide = 'main.provider-setup';
+  let caption = { guide: false, shades: 0 };
+  function syncCaption() {
+    const surfaces = [...document.querySelectorAll(`dialog:modal, ${standaloneGuide}`)];
+    const guideIndex = surfaces.findLastIndex(surface => surface.matches(`.guide-dialog, ${standaloneGuide}`));
+    const next = { guide: guideIndex >= 0, shades: surfaces.length - guideIndex - 1 };
+    if (next.guide !== caption.guide || next.shades !== caption.shades) {
+      caption = next;
+      ipcRenderer.send('desktop:caption-surface', caption);
     }
   }
   window.addEventListener('DOMContentLoaded', () => {
-    const containsDialog = node => node.nodeType === Node.ELEMENT_NODE
-      && (node.localName === 'dialog' || node.querySelector('dialog'));
+    const trackedSurfaces = `dialog, ${standaloneGuide}`;
+    const containsSurface = node => node.nodeType === Node.ELEMENT_NODE
+      && (node.matches(trackedSurfaces) || node.querySelector(trackedSurfaces));
     const captionObserver = new MutationObserver(records => {
       if (records.some(record => record.type === 'attributes' ? record.target.localName === 'dialog'
-        : [...record.addedNodes, ...record.removedNodes].some(containsDialog))) syncCaptionShade();
+        : [...record.addedNodes, ...record.removedNodes].some(containsSurface))) syncCaption();
     });
     captionObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
-    syncCaptionShade();
+    syncCaption();
   }, { once: true });
   let captionPointer;
   window.addEventListener('pointerdown', event => {

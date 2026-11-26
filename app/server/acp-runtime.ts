@@ -18,6 +18,7 @@ const providerVariables: Record<AcpRunner, RegExp> = {
   claude: /^(ANTHROPIC_|CLAUDE_|AWS_|GOOGLE_APPLICATION_CREDENTIALS|VERTEX_)/,
   opencode: /^(OPENCODE_|ANTHROPIC_|OPENAI_|DEEPSEEK_|GOOGLE_|GEMINI_|GROQ_|OPENROUTER_|MISTRAL_)/,
   'deepseek-harness': /^(DSH_|DEEPSEEK_|OPENAI_|ANTHROPIC_)/,
+  antigravity: /^(AGY_|GOOGLE_|GEMINI_)/,
 };
 async function launch(runner: AcpRunner, directory: string, permissionMode?: AgentPermissionMode, deepseekKey?: string, desktop = false) {
   const { bin, variable } = acpPrograms[runner];
@@ -42,6 +43,7 @@ async function launch(runner: AcpRunner, directory: string, permissionMode?: Age
     args = ['acp'];
     env.OPENCODE_PERMISSION = JSON.stringify({ '*': permissionMode === 'full-access' ? 'allow' : 'ask', 'gamesparker_*': 'allow' });
   }
+  if (runner === 'antigravity') args = ['acp', '--process-per-session'];
   if (runner === 'deepseek-harness') {
     const profile = process.env.GAMESPARKER_DSH_PROFILE || 'acp';
     if (!/^[\w-]{1,80}$/.test(profile)) throw new AppError(503, 'DeepSeek Harness 的 ACP profile 名称无效。');
@@ -177,9 +179,10 @@ export class AcpRuntime {
   probe(runner: AcpRunner, refresh = false) {
     const cached = this.probes.get(runner);
     if (!refresh && cached && cached.until > Date.now()) return cached.result;
-    const result = this.inspect(runner, refresh && runner === 'deepseek-harness');
+    const testModel = refresh && (runner === 'deepseek-harness' || runner === 'antigravity');
+    const result = this.inspect(runner, testModel);
     // A failed model test should be reported to the caller without hiding the configured provider.
-    if (refresh && runner === 'deepseek-harness') this.probes.delete(runner);
+    if (testModel) this.probes.delete(runner);
     else this.probes.set(runner, { until: Date.now() + 90_000, result });
     return result;
   }
@@ -214,7 +217,7 @@ export class AcpRuntime {
           const result = await rpc.request<PromptResult>('session/prompt', { sessionId: session.sessionId,
             prompt: [{ type: 'text', text: 'Reply with OK. Do not use tools.' }] }, signal);
           if (!received || !result.stopReason || result.stopReason === 'refusal' || result.stopReason === 'cancelled') {
-            throw new AppError(502, 'DeepSeek Harness 会话已建立，但模型未返回有效回复。');
+            throw new AppError(502, `${runnerNames[runner]} 会话已建立，但模型未返回有效回复。`);
           }
         }
       } finally {

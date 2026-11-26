@@ -20,7 +20,8 @@ test('agent scan detects installed programs without enabling or running them', a
   const installed = join(directory, 'fixture-acp.cjs');
   const missing = join(directory, 'missing.cjs');
   await writeFile(installed, 'throw new Error("The scan must not run this program");');
-  const overrides = { GAMESPARKER_CLAUDE_ACP_BIN: installed, GAMESPARKER_OPENCODE_BIN: missing, GAMESPARKER_DSH_BIN: missing };
+  const overrides = { GAMESPARKER_CLAUDE_ACP_BIN: installed, GAMESPARKER_OPENCODE_BIN: missing,
+    GAMESPARKER_DSH_BIN: missing, GAMESPARKER_AGY_BIN: installed };
   for (const [key, value] of Object.entries(overrides)) {
     const previous = process.env[key];
     t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
@@ -29,8 +30,8 @@ test('agent scan detects installed programs without enabling or running them', a
   const env = { ...testConfig, GAMESPARKER_DATA_DIR: directory, GAMESPARKER_CODEX_BIN: process.execPath };
   const settings = new AgentSettings(readConfig(env));
   const runtime = {} as Parameters<typeof hostModelSettings>[1];
-  assert.deepEqual(await hostModelSettings(settings, runtime, 'GET', '/agents/scan'), ['codex', 'claude']);
-  assert.equal(settings.providerEnabled('claude'), false);
+  assert.deepEqual(await hostModelSettings(settings, runtime, 'GET', '/agents/scan'), ['codex', 'claude', 'antigravity']);
+  assert.equal(settings.providerEnabled('antigravity'), false);
   await rm(installed);
   assert.deepEqual(await settings.scanAgents(), ['codex']);
   assert.deepEqual(await new AgentSettings(readConfig({ ...env, GAMESPARKER_LOCAL_ONLY: 'true' })).scanAgents(), []);

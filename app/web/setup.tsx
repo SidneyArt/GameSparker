@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AgentProviderConfiguration, providerRows } from './agent-settings.tsx';
+import { AgentProviderConfiguration, AntigravityInstallLink, providerRows } from './agent-settings.tsx';
 import type { HostProviders, ProviderRow } from './agent-settings.tsx';
 import { AgentProviderLogo } from './agent-provider-logo.tsx';
 import { Brand } from './brand.tsx';
@@ -148,6 +148,7 @@ export function FirstRun({ hostId, canCreate, runner, finish, close, startAtConn
   }
 
   return <Surface className="provider-setup">
+    <div className="provider-setup-drag-region" aria-hidden="true" />
     <header className="provider-setup-header">
       <div className="provider-setup-brand"><Brand name /><h1 tabIndex={-1}>{uiText('新手引导')}</h1></div>
       {close && <button type="button" className="plain-icon provider-setup-close" onClick={close} aria-label={uiText('关闭新手引导')}>
@@ -199,6 +200,7 @@ export function FirstRun({ hostId, canCreate, runner, finish, close, startAtConn
                 <button type="button" className="plain" disabled={Boolean(busy)} onClick={() => setScanRevision(value => value + 1)}>
                   <Icon name="refresh" />{uiText('重新扫描')}
                 </button>
+                {scan.state === 'done' && !scan.agents.includes('antigravity') && <AntigravityInstallLink />}
               </>}
             </div>
           </nav>

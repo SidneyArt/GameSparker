@@ -169,7 +169,14 @@
 .settings-acp p { margin: 0; }
 .settings-acp code { user-select: text; overflow-wrap: anywhere; }
 .settings-acp-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.settings-acp-actions button { display: inline-flex; align-items: center; gap: 6px; }
+.settings-acp-actions > button { display: inline-flex; align-items: center; flex: none; gap: 6px; white-space: nowrap; }
+.settings-acp-actions > button > .icon { width: 14px; height: 14px; flex: none; }
+.antigravity-install-link {
+  display: inline-flex; align-items: center; gap: 5px; justify-self: start;
+  color: var(--blue); font-size: var(--settings-font-small, var(--content-font-size)); text-decoration: none;
+}
+.antigravity-install-link:hover { text-decoration: underline; }
+.antigravity-install-link > .icon { width: 12px; height: 12px; flex: none; }
 .settings-acp-output { margin: 0; font-size: var(--settings-font-small); }
 .settings-acp-output:not(.error, .success) { color: var(--muted); }
 .host-skill-settings { display: grid; gap: 8px; }
