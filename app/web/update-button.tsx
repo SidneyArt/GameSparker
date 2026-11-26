@@ -84,8 +84,8 @@ export function UpdateButton({ bridge }: { bridge: DesktopUpdate }) {
         ? <div className="rail-update-indicator" title={label}
           role={downloading ? 'progressbar' : undefined} aria-label={downloading ? uiText('正在下载更新…') : undefined}
           aria-valuenow={percent} aria-hidden={installing || undefined}
-          style={{ '--update-progress': (percent ?? 0) + '%' } as CSSProperties}>
-          <span className="rail-update-ring" aria-hidden="true" />
+          style={percent === undefined ? undefined : { '--update-progress': percent + '%' } as CSSProperties}>
+          <span className="rail-update-ring" data-indeterminate={percent === undefined || undefined} aria-hidden="true" />
         </div>
         : <button className="rail-update-indicator" type="button" aria-label={label}
           title={failed ? message + ' · ' + label : label} disabled={pending} onClick={() => void update()}>

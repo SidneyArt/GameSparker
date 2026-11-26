@@ -36,20 +36,20 @@
   border-radius: 50%;
   position: relative;
 }
-.rail-update-ring::before, .rail-update-ring::after {
+.rail-update-ring::before {
   content: '';
   position: absolute;
   inset: 2px;
   border-radius: inherit;
+  background: var(--update-surface);
 }
-.rail-update-ring::before { background: var(--update-surface); }
-.rail-update-ring::after {
-  border: 1px solid transparent;
-  border-top-color: currentColor;
-  animation: update-ring-spin 850ms linear infinite;
+.rail-update-ring[data-indeterminate] {
+  background: conic-gradient(currentColor 70%, transparent 0);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rail-update-ring[data-indeterminate] { animation: update-ring-spin 850ms linear infinite; }
 }
 @keyframes update-ring-spin { to { transform: rotate(1turn); } }
-@media (prefers-reduced-motion: reduce) { .rail-update-ring::after { animation: none; } }
 .rail-update-announcement {
   position: absolute;
   width: 1px;
