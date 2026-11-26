@@ -157,9 +157,9 @@ const acpInstallUrls = {
   codebuddy: 'https://www.codebuddy.cn/docs/cli/installation',
 } as const;
 type InstallableAgent = keyof typeof acpInstallUrls;
-export const installableAgents = Object.keys(acpInstallUrls) as InstallableAgent[];
+const installableAgents = Object.keys(acpInstallUrls) as InstallableAgent[];
 
-export function AcpInstallLink({ runner }: { runner: InstallableAgent }) {
+function AcpInstallLink({ runner }: { runner: InstallableAgent }) {
   return <a className="acp-install-link" href={acpInstallUrls[runner]}
     target="_blank" rel="noopener noreferrer">{uiText('安装 {0}', runnerNames[runner])}<Icon name="openExternal" /></a>;
 }
