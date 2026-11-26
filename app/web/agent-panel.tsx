@@ -307,7 +307,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const [loadedSkills, setSkillCatalog] = useState<{ key: string; items: AgentSkill[]; error?: string }>();
   const [slash, setSlash] = useState<SlashQuery>();
   const [highlighted, highlight] = useState<string>();
-  const [goalDraft, setGoalDraft] = useState<string>();
+  const [goalEditor, setGoalEditor] = useState<{ objective: string; sourceDraft?: string }>();
   const [goalBusy, setGoalBusy] = useState(false);
   const goalRequest = useRef(false);
   const slashId = useId();
@@ -353,6 +353,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const editButton = useRef<HTMLButtonElement>(null);
   const attachmentPicker = useRef<HTMLInputElement>(null);
   const savedDraft = useRef(conversation?.draft ?? '');
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
   const draftWrites = useRef(Promise.resolve());
   const workspaceAction = useRef(onWorkspaceAction);
   const applied = useRef<{ runId: string; count: number } | undefined>(undefined);
@@ -445,7 +447,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const goal = runner === 'codex' ? conversation?.goal : undefined;
   const goalRun = runs.findLast(run => run.goalAction && active(run));
   const goalAvailable = runner === 'codex' && caps?.codex.goals === true && !trial && !imageTask;
-  const goalEditing = goalDraft !== undefined;
+  const goalEditing = goalEditor !== undefined;
   const goalCommand = !goalEditing && !trial && !imageTask ? goalShortcut(draft) : undefined;
   const planCommand = !goalEditing && !trial && !imageTask && /^\s*[/／]plan\s*$/i.test(draft);
   const canPlan = supportsPlanMode(runner);
@@ -695,7 +697,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     highlight(undefined);
     if (option.id === 'goal') {
       const objective = draft.slice(0, start) + draft.slice(end);
-      openGoal(objective.trim() ? objective : undefined);
+      openGoal(objective.trim() ? objective : undefined, objective);
       return;
     }
     option.run?.();
@@ -717,12 +719,12 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     void switchRunner(runner, { planMode: !planMode });
   }
 
-  function openGoal(objective = goal?.objective ?? '') {
+  function openGoal(objective = goal?.objective ?? '', sourceDraft?: string) {
     if (disabled || goalRequest.current || submitting.current || editing || trial || imageTask) return;
     setError('');
     setSlash(undefined);
     if (!goalAvailable) { setError('执行主机的 Codex 版本不支持原生目标。'); return; }
-    setGoalDraft(objective);
+    setGoalEditor({ objective, sourceDraft });
     requestAnimationFrame(() => {
       const input = composerInput.current;
       input?.focus();
@@ -732,13 +734,13 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
 
   function closeGoal() {
     if (goalRequest.current) return;
-    setGoalDraft(undefined);
+    setGoalEditor(undefined);
     setError('');
     composerInput.current?.focus();
   }
 
-  async function changeGoal(change: GoalChange) {
-    if (disabled || goalRequest.current || submitting.current) return false;
+  async function changeGoal(change: GoalChange, sourceDraft?: string) {
+    if (disabled || goalRequest.current || submitting.current) return;
     goalRequest.current = true;
     setGoalBusy(true); setError('');
     try {
@@ -767,12 +769,14 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
           if (connection) void connection.then(() => localAgent?.release(id)).catch(() => {});
         }
       }
-      setGoalDraft(undefined);
+      if (sourceDraft !== undefined && latestDraft.current === sourceDraft) {
+        setDraft(text => text === sourceDraft ? '' : text);
+        await saveDraft('', current).catch(() => {});
+      }
+      setGoalEditor(undefined);
       requestAnimationFrame(() => composerInput.current?.focus());
-      return true;
     } catch (cause) {
       setError(describeError(cause));
-      return false;
     } finally { goalRequest.current = false; setGoalBusy(false); }
   }
 
@@ -793,8 +797,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   }
 
   function submitDraft() {
-    if (goalDraft !== undefined) {
-      void changeGoal({ action: 'set', objective: goalDraft.trim() });
+    if (goalEditor) {
+      void changeGoal({ action: 'set', objective: goalEditor.objective.trim() }, goalEditor.sourceDraft);
       return;
     }
     if (!disabled && (goalCommand || planCommand)) {
@@ -807,7 +811,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       } else if (goalCommand === 'open') {
         clear(); openGoal();
       } else if (goalCommand) {
-        void changeGoal(goalCommand).then(saved => { if (saved) clear(); });
+        void changeGoal(goalCommand, draft);
       }
       return;
     }
@@ -972,12 +976,12 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     };
   }, [activeId, endpoint]);
 
-  function saveDraft() {
-    if (!writable || !conversation || conversation.archived) return Promise.resolve();
-    const path = `${endpoint}/conversations/${conversation.id}`;
+  function saveDraft(text = draft, current = conversation) {
+    if (!writable || !current || current.archived) return Promise.resolve();
+    const path = `${endpoint}/conversations/${current.id}`;
     const next = draftWrites.current.catch(() => {}).then(async () => {
-      if (draft === savedDraft.current) return;
-      const updated = await api<Conversation>(path, json('PATCH', { draft }));
+      if (text === savedDraft.current) return;
+      const updated = await api<Conversation>(path, json('PATCH', { draft: text }));
       savedDraft.current = updated.draft;
       remember(updated);
     });
@@ -985,12 +989,12 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     return next;
   }
   useEffect(() => {
-    if (busy || !writable || !conversation || conversation.archived) return;
+    if (busy || goalBusy || !writable || !conversation || conversation.archived) return;
     const timer = setTimeout(() => {
-      if (!submitting.current) void saveDraft().catch(cause => setError(describeError(cause)));
+      if (!submitting.current && !goalRequest.current) void saveDraft().catch(cause => setError(describeError(cause)));
     }, 350);
     return () => clearTimeout(timer);
-  }, [conversation?.id, conversation?.archived, draft, endpoint, writable, busy]);
+  }, [conversation?.id, conversation?.archived, draft, endpoint, writable, busy, goalBusy]);
 
   function applyAgent(item: AgentSelection) {
     setRunner(item.runner);
@@ -1223,7 +1227,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     }
     return addAttachments(attachments, true, annotation);
   }
-  useImperativeHandle(attachmentRef, () => ({ add: addWithContext, busy, saveDraft, reloadHistory, selection }));
+  useImperativeHandle(attachmentRef, () => ({ add: addWithContext, busy: busy || goalBusy, saveDraft, reloadHistory, selection }));
 
   function addAttachments(files: File[], allOrNothing = false, annotation?: string) {
     if (!canAttach) return false;
@@ -1757,11 +1761,11 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
           ? uiText("例如 黄铜提灯，青绿色灯芯，复古像素风") : outgoingPlugin || outgoingSkill || referenceCount ? uiText("描述想做的修改…")
             : trial || imageTask ? uiText("描述需求，或拖入、粘贴文件…") : uiText("描述需求，输入 / 浏览命令、技能或插件…")}
           disabled={disabled} readOnly={goalEditing && goalBusy} maxLength={goalEditing ? conversationGoalLimit : 8000}
-          value={goalDraft ?? (pendingMessage ? '' : draft)}
+          value={goalEditor?.objective ?? (pendingMessage ? '' : draft)}
           aria-controls={slashOpen ? slashId : undefined} aria-autocomplete={goalEditing ? undefined : "list"}
           aria-activedescendant={slashOpen && activeOption ? slashId + '-' + activeOption.id : undefined}
           onChange={event => {
-            if (goalEditing) setGoalDraft(event.currentTarget.value);
+            if (goalEditor) setGoalEditor({ ...goalEditor, objective: event.currentTarget.value });
             else { setDraft(event.currentTarget.value); updateSlash(event.currentTarget); }
           }}
           onSelect={event => { if (!goalEditing) updateSlash(event.currentTarget); }} onBlur={() => setSlash(undefined)} onKeyDown={composerKeys} />
@@ -1829,7 +1833,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
           <button type="button" className={imageTask && !sendMode ? 'primary agent-send agent-create' : 'primary agent-send'}
               aria-label={uiText(goalEditing ? '发送目标' : sendLabel)}
               title={uiText(goalEditing ? '发送目标' : sendMode ? sendLabel : '发送') + ' · Enter'}
-              disabled={disabled || goalBusy || Boolean(editing) || (goalEditing ? !goalDraft?.trim() : !(goalCommand || planCommand) &&
+              disabled={disabled || goalBusy || Boolean(editing) || (goalEditor ? !goalEditor.objective.trim() : !(goalCommand || planCommand) &&
                 (!outgoingPrompt || missingReference || tooManyReferences || sendMode !== 'steer' && sendRuntimeBlocked || pluginBlocked
                 || Boolean(imageTask && imageCapability?.available === false)))} onClick={submitDraft}>
               <Icon name={imageTask && !sendMode ? 'spark' : 'up'} />{imageTask && !sendMode && uiText("开始创作")}
