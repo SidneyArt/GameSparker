@@ -54,8 +54,14 @@
 .media-settings-actions > .primary { min-inline-size: 72px; }
 .media-test-actions > small { margin-inline-end: auto; }
 .media-generation-test { border-top: 1px solid var(--line); padding-block-start: 12px; }
-.media-generation-test summary { padding: 8px; border-radius: 6px; cursor: pointer; }
-.media-generation-test summary:hover { background: var(--surface); }
+.media-generation-test > summary {
+  display: flex; align-items: center; gap: 5px; min-height: 36px; padding: 8px;
+  border-radius: 6px; list-style: none; color: var(--muted); font-size: var(--settings-font-small); cursor: pointer;
+}
+.media-generation-test > summary::-webkit-details-marker { display: none; }
+.media-generation-test > summary > .icon { width: 12px; height: 12px; flex: none; transform: rotate(-90deg); }
+.media-generation-test[open] > summary > .icon { transform: none; }
+.media-generation-test > summary:hover { background: var(--surface); }
 .media-generation-test form { margin-block-start: 8px; }
 .media-generation-test textarea { width: 100%; min-height: 55px; resize: vertical; }
 .media-test-result { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block-start: 10px; }

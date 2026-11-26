@@ -257,7 +257,8 @@ function GenerationTest({ group, endpoint, hostId, catalog }: { group: MediaGrou
   const selectedProvider = provider && providers.includes(provider) ? provider : '';
   useEffect(() => { if (selectedUse) setUse(selectedUse); }, [selectedUse]);
   if (!options.length && !job) return null;
-  return <details className="media-generation-test" open={job ? true : undefined}><summary>{uiText("生成测试")}</summary>
+  return <details className="media-generation-test" open={job ? true : undefined}>
+    <summary><Icon name="down" />{uiText("生成测试")}</summary>
     <form className="connection-form" onSubmit={e => { e.preventDefault(); void submit(); }}>
       {group === 'audio' && <label className="field">{uiText("用途")}<select aria-label={uiText("用途")} value={selectedUse ?? ''} onChange={e => setUse(e.target.value as MediaUse)}>
         {options.map(value => <option value={value} key={value}>{uiText(mediaUses[value])}</option>)}</select></label>}
