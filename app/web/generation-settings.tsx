@@ -33,13 +33,27 @@ const mediaProviderLogos: Record<BuiltinMediaProvider, { src: string; lightSrc?:
 };
 
 type ImageSettings = { url: string; codex: boolean };
+const providerColors = ['#5376c5', '#39887c', '#8062b2', '#b45d72', '#a4653b', '#587e48', '#35799e', '#9b7038'];
+
+function providerColorKey(endpoint: string, id: MediaProvider) {
+  return `gamesparker-provider-color:${endpoint}:${id}`;
+}
+
+function providerColor(endpoint: string, id: MediaProvider) {
+  try {
+    const color = localStorage.getItem(providerColorKey(endpoint, id));
+    if (color && /^#[0-9a-f]{6}$/i.test(color)) return color;
+  } catch {}
+  const index = Number.parseInt(id.slice('custom-'.length, 'custom-'.length + 2), 16) % providerColors.length;
+  return providerColors[index] ?? providerColors[0];
+}
 
 export function GenerationSettings({ group, catalog, hostId, endpoint, image, onSaved }: {
   group: MediaGroup; catalog?: MediaCatalog; hostId: string; endpoint: string;
   image?: { value: ImageSettings; onSaved(next: ImageSettings): void };
   onSaved(next: MediaCatalog): void;
 }) {
-  const [editing, setEditing] = useState<MediaProvider | 'host-image'>();
+  const [editing, setEditing] = useState<MediaProvider>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const uses = groupUses[group];
@@ -48,7 +62,7 @@ export function GenerationSettings({ group, catalog, hostId, endpoint, image, on
   for (const id of Object.keys(catalog?.providers ?? {}) as MediaProvider[]) {
     if (isCustomMediaProvider(id) && uses.some(use => catalog?.providers[id]?.models[use])) ids.push(id);
   }
-  const adding = editing && editing !== 'host-image' && isCustomMediaProvider(editing) && !catalog?.providers[editing] ? editing : undefined;
+  const adding = editing && isCustomMediaProvider(editing) && !catalog?.providers[editing] ? editing : undefined;
   function saveProvider(next: MediaCatalog) { onSaved(next); setEditing(undefined); }
   async function setDefault(use: MediaUse, value: string) {
     setBusy(true); setError('');
@@ -73,8 +87,7 @@ export function GenerationSettings({ group, catalog, hostId, endpoint, image, on
         </button>}
       </div>
       {(image || ids.length > 0) && <div className="media-provider-list">
-        {image && <ImageProviders endpoint={endpoint} {...image} open={editing === 'host-image'}
-          onToggle={() => setEditing(editing === 'host-image' ? undefined : 'host-image')} />}
+        {image && <CodexImageProvider endpoint={endpoint} {...image} />}
         {catalog && ids.map(id => {
           const saved = catalog.providers[id];
           const logo = isCustomMediaProvider(id) ? undefined : mediaProviderLogos[id];
@@ -85,6 +98,7 @@ export function GenerationSettings({ group, catalog, hostId, endpoint, image, on
               <span className="media-provider-logo" aria-hidden="true">
                 {logo && <img src={logo.src} alt="" className={logo.lightSrc ? 'logo-on-dark' : undefined} />}
                 {logo?.lightSrc && <img src={logo.lightSrc} alt="" className="logo-on-light" />}
+                {!logo && <span className="media-provider-color-mark" style={{ backgroundColor: providerColor(endpoint, id) }} />}
               </span>
               <strong className="truncate" title={name}>{name}</strong>
               <small>{saved ? saved.enabled ? uiText("已配置") : uiText("已停用") : uiText("未连接")}</small>
@@ -101,55 +115,30 @@ export function GenerationSettings({ group, catalog, hostId, endpoint, image, on
   </div>;
 }
 
-function ImageProviders({ endpoint, value, onSaved, open, onToggle }: {
-  endpoint: string; value: ImageSettings; onSaved(next: ImageSettings): void; open: boolean; onToggle(): void;
+function CodexImageProvider({ endpoint, value, onSaved }: {
+  endpoint: string; value: ImageSettings; onSaved(next: ImageSettings): void;
 }) {
-  const [draftUrl, setDraftUrl] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const url = draftUrl ?? value.url;
 
-  async function save(action: 'codex' | 'url' | 'reset') {
-    setBusy(true); setError(''); setNotice('');
+  async function toggle() {
+    setBusy(true); setError('');
     try {
-      const { image } = await api<{ image: ImageSettings }>(endpoint + '/media-models/image', action === 'reset' ? { method: 'DELETE' }
-        : json('PUT', action === 'codex' ? { url: value.url, codex: !value.codex } : { url, codex: value.codex }));
+      const { image } = await api<{ image: ImageSettings }>(endpoint + '/media-models/image', json('PUT', { ...value, codex: !value.codex }));
       onSaved(image);
-      if (action !== 'codex') {
-        setDraftUrl(undefined);
-        setNotice(uiText(action === 'reset' ? '已恢复主机默认。' : '模型设置已保存。'));
-      }
     } catch (cause) { setError(describeError(cause)); }
     finally { setBusy(false); }
   }
 
-  return <>
-    <div className="media-provider">
-      <div className="media-provider-static">
-        <span className="media-provider-logo"><AgentProviderLogo runner="codex" /></span>
-        <div className="media-provider-name"><strong>Codex Image</strong><small>{uiText('使用执行主机的 Codex 账号')}</small></div>
-        <button type="button" className="host-provider-switch" role="switch" aria-label={uiText('允许使用 Codex Image')}
-          aria-checked={value.codex} disabled={busy} onClick={() => void save('codex')}><span /></button>
-      </div>
-    </div>
-    <div className="media-provider">
-      <button type="button" className="media-provider-heading" aria-expanded={open} onClick={onToggle}>
-        <Icon name="down" /><span className="media-provider-logo" aria-hidden="true"><Icon name="image" /></span>
-        <strong className="truncate">{uiText('主机图像服务')}</strong><small>{uiText(value.url ? '已配置' : '未连接')}</small>
-      </button>
-      {open && <form className="connection-form media-provider-form media-host-image-form" onSubmit={event => { event.preventDefault(); void save('url'); }}>
-        <input type="url" aria-label={uiText('主机图像服务')} value={url} disabled={busy}
-          placeholder="http://image-worker.example.com:7871" onChange={event => setDraftUrl(event.target.value)} />
-        <div className="media-settings-actions">
-          <button type="button" disabled={busy} onClick={() => void save('reset')}>{uiText('恢复内置图像服务默认')}</button>
-          <button type="submit" className="primary" disabled={busy || url === value.url}>{uiText('保存')}</button>
-        </div>
-        {notice && <p role="status" className="success">{notice}</p>}
-      </form>}
+  return <div className="media-provider">
+    <div className="media-provider-static">
+      <span className="media-provider-logo"><AgentProviderLogo runner="codex" /></span>
+      <div className="media-provider-name"><strong>Codex Image</strong><small>{uiText('使用执行主机的 Codex 账号')}</small></div>
+      <button type="button" className="host-provider-switch" role="switch" aria-label={uiText('允许使用 Codex Image')}
+        aria-checked={value.codex} disabled={busy} onClick={() => void toggle()}><span /></button>
     </div>
     {error && <p role="alert" className="error media-image-error">{uiText(error)}</p>}
-  </>;
+  </div>;
 }
 
 function ProviderForm({ id, uses, catalog, endpoint, onSaved }: { id: MediaProvider; uses: MediaUse[]; catalog: MediaCatalog; endpoint: string; onSaved(value: MediaCatalog): void }) {
@@ -157,6 +146,7 @@ function ProviderForm({ id, uses, catalog, endpoint, onSaved }: { id: MediaProvi
   const fields = preset ? Object.keys(preset.models) as MediaUse[] : uses;
   const [url, setUrl] = useState(saved?.url ?? preset?.url ?? '');
   const [name, setName] = useState(saved?.name ?? '');
+  const [color, setColor] = useState(() => preset ? '' : providerColor(endpoint, id));
   const [models, setModels] = useState<MediaModels>(saved?.models ?? preset?.models ?? {});
   const [key, setKey] = useState(''), [voice, setVoice] = useState(saved?.voice ?? '');
   const [enabled, setEnabled] = useState(saved?.enabled ?? true);
@@ -168,11 +158,22 @@ function ProviderForm({ id, uses, catalog, endpoint, onSaved }: { id: MediaProvi
     try {
       const data = { url, key: key.trim() || undefined, enabled, voice, name: preset ? undefined : name,
         models: Object.fromEntries(Object.entries(models).filter(([, value]) => value.trim())) };
-      onSaved(await api<MediaCatalog>(path, remove ? { method: 'DELETE' } : json('PUT', data)));
+      const next = await api<MediaCatalog>(path, remove ? { method: 'DELETE' } : json('PUT', data));
+      if (!preset) {
+        const storageKey = providerColorKey(endpoint, id);
+        try {
+          if (remove) localStorage.removeItem(storageKey);
+          else localStorage.setItem(storageKey, color);
+        } catch {}
+      }
+      onSaved(next);
     } catch (cause) { setError(describeError(cause)); } finally { setBusy(false); }
   }
   return <form className="connection-form media-provider-form" onSubmit={event => { event.preventDefault(); void save(); }}>
-    {!preset && <label className="field">{uiText("供应商名称")}<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>}
+    {!preset && <div className="media-provider-identity">
+      <label className="field">{uiText("供应商名称")}<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>
+      <label className="field">{uiText("图标颜色")}<input type="color" value={color} disabled={busy} onChange={e => setColor(e.target.value)} /></label>
+    </div>}
     <label className="field">{uiText("API 地址")}<input type="url" required value={url} onChange={e => setUrl(e.target.value)} /></label>
     {!preset && <small>{uiText("填入完整生成接口地址。接口接收 JSON 请求，并直接返回媒体文件。")} <code>POST { '{use, model, prompt, voice?}' }</code></small>}
     <label className="field">{uiText("API 密钥")}<input type="password" autoComplete="new-password" required={Boolean(preset) && !retained} value={key} onChange={e => setKey(e.target.value)}

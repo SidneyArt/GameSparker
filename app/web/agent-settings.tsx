@@ -93,7 +93,7 @@ export function HostModelSettings({ hostId, section, onChanged }: {
         return id && services.generation!.providers[id]?.models[use];
       }).filter(Boolean).join(' · ') : undefined;
     const serviceSummary = key === 'vision' ? services?.vision.model : key === 'semantic' ? services?.semantic?.model
-      : key === 'image' ? [services?.image.url && uiText('主机图像服务'), services?.image.codex && 'Codex Image', generationSummary].filter(Boolean).join(' · ')
+      : key === 'image' ? [services?.image.codex && 'Codex Image', generationSummary].filter(Boolean).join(' · ')
       : generationSummary;
     const count = key === 'pi' ? catalog?.providers.reduce((total, item) => total + (item.enabled ? item.models.length : 0), 0) : state?.models?.length;
     const detail = provider ? count ? uiText('{0} 个模型', count) : state?.model : serviceSummary || uiText('未配置');
@@ -110,7 +110,7 @@ export function HostModelSettings({ hostId, section, onChanged }: {
         <small className="host-model-status" title={state?.detail ? uiText(state.detail) : detail}>
           {provider && <span className="host-model-state"><i data-state={indicator} aria-hidden="true" />{uiText(status)}</span>}
           {provider && detail && <span aria-hidden="true">·</span>}
-          {key === 'image' && services?.image.codex && !services.image.url && <AgentProviderLogo runner="codex" />}
+          {key === 'image' && services?.image.codex && <AgentProviderLogo runner="codex" />}
           {detail && <span className="truncate">{detail}</span>}
         </small>
       </button>
