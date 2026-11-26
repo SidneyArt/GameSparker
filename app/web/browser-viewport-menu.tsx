@@ -7,7 +7,9 @@ import { Icon, ToolPopover } from './workspace-chrome.tsx';
 
 const presets = deviceGroups.flatMap(({ icon, devices }) => devices.map(device => ({ device, icon })));
 const knownNames = new Set(presets.map(({ device }) => device.name));
-const searchName = (value: string) => value.toLowerCase().replace(/\s+/g, '').replaceAll('×', 'x');
+const searchName = (value: string) => value.normalize('NFKC').toLowerCase().replace(/\s+/g, '').replaceAll('×', 'x')
+  .replaceAll('苹果', 'iphone').replaceAll('三星', 'galaxy').replaceAll('谷歌', 'pixel')
+  .replaceAll('xiaomi', '小米').replaceAll('huawei', '华为').replaceAll('honor', '荣耀').replaceAll('oneplus', '一加');
 
 const storageKey = 'gamesparker-browser-viewport';
 // Match the viewport dimensions accepted by the desktop browser surface.
@@ -55,7 +57,7 @@ interface BrowserViewportOptionsProps {
 
 function orderedPresets(favorites: string[], query = '') {
   const search = searchName(query);
-  return presets.filter(({ device }) => search ? [viewportDisplayName(device), viewportLabel(device),
+  return presets.filter(({ device }) => search ? [device.name, viewportDisplayName(device), viewportLabel(device),
     device.screen && `${device.screen.width}x${device.screen.height}`].some(label => label && searchName(label).includes(search))
     : defaultDeviceNames.has(device.name) || favorites.includes(device.name))
     .sort((a, b) => Number(favorites.includes(b.device.name)) - Number(favorites.includes(a.device.name)));
@@ -70,7 +72,7 @@ function initialCustomSize(current: BrowserViewport | undefined, custom: Browser
 }
 
 export function BrowserViewportMenu({ current, onChange, onDisplayCutoutChange, onFoldCreaseChange, ...frame }: BrowserViewportOptionsProps) {
-  return <ToolPopover label="" title={uiText('设备尺寸')} tooltip={uiText('设备尺寸')} icon="devices" chevron selected={Boolean(current)} menuWidth={368}
+  return <ToolPopover label="" title={uiText('设备尺寸')} tooltip={uiText('设备尺寸')} icon="devices" chevron selected={Boolean(current)} menuWidth={416}
     cycle={direction => {
       const { favorites, custom } = readPreferences();
       const sizes = [customViewport(initialCustomSize(current, custom)), ...orderedPresets(favorites).map(({ device }) => device)];

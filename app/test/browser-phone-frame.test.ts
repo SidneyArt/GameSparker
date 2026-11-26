@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultDeviceNames, defaultPhoneFrame, deviceFrameLayout, deviceGroups, resolvePreviewDevice, rotatedViewport, viewportPresetId } from '../web/browser-viewport-presets.ts';
+import { defaultDeviceNames, defaultPhoneFrame, deviceFrameLayout, deviceGroups, resolvePreviewDevice, rotatedViewport, viewportDisplayName, viewportPresetId } from '../web/browser-viewport-presets.ts';
 
 const presets = deviceGroups.flatMap(group => group.devices);
+test('viewport preset labels show each device model, including models with the same size', () => {
+  for (const device of presets) assert.equal(viewportDisplayName(device), device.name);
+});
+
 test('public viewport names are unique and resolve to the existing frame profiles', () => {
   const names = presets.map(viewportPresetId);
   assert.equal(new Set(names).size, presets.length);

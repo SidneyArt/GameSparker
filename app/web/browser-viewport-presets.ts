@@ -229,26 +229,21 @@ export const deviceGroups: DeviceGroup[] = [
   ] },
 ];
 
-const presetLabels = new Map<string, { id: string; type: string; variant: number }>();
+const presetIds = new Map<string, string>();
 const presetCounts = new Map<string, number>();
 for (const { icon, devices } of deviceGroups) {
   for (const { name, size } of devices) {
     const base = `${icon}-${size.width}x${size.height}`;
     const variant = (presetCounts.get(base) ?? 0) + 1;
     presetCounts.set(base, variant);
-    const type = icon === 'monitor' ? name : icon === 'tablet' ? '平板'
-      : name.endsWith('（展开）') ? '折叠屏 · 展开' : /（外屏）|（折叠）$/.test(name) ? '折叠屏 · 外屏' : '手机';
-    presetLabels.set(name, { id: base + '-' + variant, type, variant });
+    presetIds.set(name, base + '-' + variant);
   }
 }
 
 export function viewportPresetId(viewport: BrowserViewport) {
-  return presetLabels.get(viewport.name)?.id ?? 'custom';
+  return presetIds.get(viewport.name) ?? 'custom';
 }
 
 export function viewportDisplayName(viewport: BrowserViewport) {
-  const label = presetLabels.get(viewport.name);
-  if (!label) return uiText('自定义尺寸');
-  const variants = presetCounts.get(label.id.slice(0, label.id.lastIndexOf('-'))) ?? 1;
-  return uiText(label.type) + (variants > 1 ? ' ' + label.variant : '');
+  return uiText(viewport.name);
 }
