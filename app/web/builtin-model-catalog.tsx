@@ -113,7 +113,7 @@ export function BuiltinModelCatalog({ catalog, endpoint, onSaved }: CatalogProps
             onClick={() => { cancel(); setQuick(quick === id ? undefined : id); }}>
             <BuiltinProviderMark id={id} />
             <span>{uiText(quickProviders[id].name)}</span>
-            <Icon name="lock" />
+            <Icon name="key" />
             <Icon name="down" className="builtin-quick-chevron" />
           </button>
           {quick === id && <form id={keyForm} className="builtin-quick-form" onSubmit={event => {
