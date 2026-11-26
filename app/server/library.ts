@@ -23,6 +23,7 @@ import { updateOutputField } from './agent-outputs.ts';
 import { inspectMedia } from './media.ts';
 import type { ProjectSettingsUpdate } from './project-location.ts';
 import { requireTrialVersions } from './trial-budget.ts';
+import { listTagGroups } from './project-tags.ts';
 
 export const identifier = z.uuid();
 export const folderPath = z.string().max(maxProjectPath).refine(value => !value || value.split('/').every(validProjectNamePart), '项目目录路径无效。');
@@ -72,6 +73,8 @@ export async function createProjectRecord(db: Executor, login: string, name: str
     return requireProject(db, id, login, 'owner');
   }
   await db.query("INSERT INTO project_members (project_id,login,role) VALUES ($1,$2,'owner')", [id, login]);
+  await db.query('INSERT INTO tag_groups (project_id,name) SELECT $1,unnest($2::text[])',
+    [id, [...new Set(defaultTags.map(([, group]) => group))]]);
   for (const [tag, group] of defaultTags) {
     await db.query('INSERT INTO tags (id,project_id,name,group_name) VALUES ($1,$2,$3,$4)', [randomUUID(), id, tag, group]);
   }
@@ -169,12 +172,13 @@ export async function projectAssetCount(db: Executor, projectId: string) {
 }
 
 export async function gallery(db: Executor, projectId: string): Promise<Gallery> {
-  const [assets, versions, selectedTags, tags, folders] = await Promise.all([
+  const [assets, versions, selectedTags, tags, tagGroups, folders] = await Promise.all([
     db.query<AssetRow>(`${selectAsset} WHERE a.project_id=$1 AND NOT a.host_missing ORDER BY a.updated_at DESC,a.name,a.id`, [projectId]),
     db.query<VersionRow>(`${selectVersion} WHERE a.project_id=$1 AND v.id=a.latest_id`, [projectId]),
     db.query<Tag & { assetId: string }>(`SELECT at.asset_id AS "assetId", t.id,t.name,t.group_name AS "group"
       FROM asset_tags at JOIN tags t ON t.id=at.tag_id WHERE t.project_id=$1 ORDER BY t.name`, [projectId]),
     listTags(db, projectId),
+    listTagGroups(db, projectId),
     db.query<{ path: string }>('SELECT path FROM folders WHERE project_id=$1 ORDER BY path', [projectId]),
   ]);
   const latest = new Map(versions.rows.map(row => [row.id, toVersion(projectId, row)]));
@@ -188,7 +192,7 @@ export async function gallery(db: Executor, projectId: string): Promise<Gallery>
       const version = latest.get(latestId);
       return version ? [{ ...asset, latest: version, tags: tagsByAsset.get(asset.id) ?? [] }] : [];
     }),
-    tags, folders: folders.rows.map(row => row.path),
+    tags, tagGroups, folders: folders.rows.map(row => row.path),
   };
 }
 

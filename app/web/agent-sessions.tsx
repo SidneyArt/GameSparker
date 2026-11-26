@@ -2,7 +2,7 @@ import { getLanguage, uiText } from './language.ts';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { AgentSessionActivity, AgentSubagent, AgentSubagentHistory, Conversation } from '../shared/contracts.ts';
 import { conversationTitleLimit } from '../shared/contracts.ts';
-import type { AgentSelection, ComposerReference, ComposerSuggestion } from './agent-panel.tsx';
+import type { AgentSelection, ComposerReference } from './agent-panel.tsx';
 import { api, describeError, json, operationId } from './api.ts';
 import { useTabStripDrag } from './tab-strip-drag.ts';
 import { Icon } from './workspace-chrome.tsx';
@@ -16,7 +16,6 @@ interface SessionTab {
   conversationId?: string;
   subagentId?: string;
   references: ComposerReference[];
-  suggestion?: ComposerSuggestion;
 }
 interface OpenSessions { tabs: SessionTab[]; active: string }
 interface SessionActivity {

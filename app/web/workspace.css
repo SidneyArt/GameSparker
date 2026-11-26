@@ -1331,7 +1331,6 @@
 .detail-actions:empty { display: none; }
 .detail-actions button { flex: auto; min-height: 33px; }
 .detail-actions .detail-agent-action { flex-basis: 100%; }
-.detail-actions .creative-action { display: flex; align-items: center; justify-content: center; gap: 6px; flex-basis: 100%; min-height: 36px; }
 .detail-list-heading { display: grid; gap: 3px; }
 .detail-list-heading h3 { overflow-wrap: anywhere; }
 .comment { display: grid; gap: 7px; padding: 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }

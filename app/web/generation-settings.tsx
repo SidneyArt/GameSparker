@@ -44,14 +44,14 @@ export function GenerationSettings({ group, catalog, hostId, endpoint, onSaved }
     if (isCustomMediaProvider(id) && uses.some(use => catalog.providers[id]?.models[use])) ids.push(id);
   }
   const adding = editing && isCustomMediaProvider(editing) && !catalog.providers[editing];
-  function saved(next: MediaCatalog) { onSaved(next); setEditing(undefined); }
+  function saveProvider(next: MediaCatalog) { onSaved(next); setEditing(undefined); }
   async function setDefault(use: MediaUse, value: string) {
     setBusy(true); setError('');
     try { onSaved(await api<MediaCatalog>(endpoint + '/generation/defaults/' + use, json('PUT', { provider: value || null }))); }
     catch (cause) { setError(describeError(cause)); } finally { setBusy(false); }
   }
   return <div className="media-generation-settings">
-    <section>{uses.length > 1 && <h4>{uiText("默认模型")}</h4>}{uses.map(use => {
+    <section className="media-defaults">{uses.length > 1 && <h4>{uiText("默认模型")}</h4>}{uses.map(use => {
       const options = availableProviders(catalog, use);
       return <label className="media-default" key={use}><span>{uiText(uses.length === 1 ? '默认模型' : mediaUses[use])}</span>
         <select aria-label={uiText('{0}默认模型', uiText(mediaUses[use]))} disabled={busy || !options.length} value={catalog.defaults[use] ?? ''}
@@ -60,22 +60,31 @@ export function GenerationSettings({ group, catalog, hostId, endpoint, onSaved }
           {options.map(id => <option value={id} key={id}>{providerName(id)} · {catalog.providers[id]?.models[use]}</option>)}
         </select></label>;
     })}</section>
-    <section><h4>{uiText("服务商")}</h4><div className="media-provider-list">{ids.map(id => {
-      const saved = catalog.providers[id];
-      const logo = isCustomMediaProvider(id) ? undefined : mediaProviderLogos[id];
-      return <div className="media-provider" key={id}><button type="button" className="media-provider-heading" aria-expanded={editing === id}
-        onClick={() => setEditing(editing === id ? undefined : id)}><Icon name="down" />
-        {logo && <span className="media-provider-logo" aria-hidden="true">
-          <img src={logo.src} alt="" className={logo.lightSrc ? 'logo-on-dark' : undefined} />
-          {logo.lightSrc && <img src={logo.lightSrc} alt="" className="logo-on-light" />}
-        </span>}
-        <strong className="truncate" title={providerName(id)}>{providerName(id)}</strong>
-        <small>{saved ? saved.enabled ? uiText("已配置") : uiText("已停用") : uiText("未连接")}</small></button>
-        {editing === id && <ProviderForm id={id} uses={uses} catalog={catalog} endpoint={endpoint} onSaved={savedCatalog => { onSaved(savedCatalog); setEditing(undefined); }} />}
-      </div>;
-    })}</div>
-      <button type="button" aria-expanded={Boolean(adding)} onClick={() => setEditing(adding ? undefined : `custom-${operationId()}`)}>{uiText("添加自定义供应商")}</button>
-      {adding && editing && <ProviderForm key={editing} id={editing} uses={uses} catalog={catalog} endpoint={endpoint} onSaved={saved} />}
+    <section className="media-providers">
+      <div className="media-providers-header">
+        <h4>{uiText("服务商")}</h4>
+        <button type="button" aria-expanded={Boolean(adding)} onClick={() => setEditing(adding ? undefined : `custom-${operationId()}`)}>
+          <Icon name="plus" />{uiText("添加自定义供应商")}
+        </button>
+      </div>
+      {ids.length > 0 && <div className="media-provider-list">{ids.map(id => {
+        const saved = catalog.providers[id];
+        const logo = isCustomMediaProvider(id) ? undefined : mediaProviderLogos[id];
+        const name = providerName(id);
+        return <div className="media-provider" key={id}>
+          <button type="button" className="media-provider-heading" aria-expanded={editing === id}
+            onClick={() => setEditing(editing === id ? undefined : id)}><Icon name="down" />
+            {logo && <span className="media-provider-logo" aria-hidden="true">
+              <img src={logo.src} alt="" className={logo.lightSrc ? 'logo-on-dark' : undefined} />
+              {logo.lightSrc && <img src={logo.lightSrc} alt="" className="logo-on-light" />}
+            </span>}
+            <strong className="truncate" title={name}>{name}</strong>
+            <small>{saved ? saved.enabled ? uiText("已配置") : uiText("已停用") : uiText("未连接")}</small>
+          </button>
+          {editing === id && <ProviderForm id={id} uses={uses} catalog={catalog} endpoint={endpoint} onSaved={saveProvider} />}
+        </div>;
+      })}</div>}
+      {adding && editing && <ProviderForm key={editing} id={editing} uses={uses} catalog={catalog} endpoint={endpoint} onSaved={saveProvider} />}
     </section>
     {error && <p role="alert" className="error">{uiText(error)}</p>}
     <GenerationTest group={group} endpoint={endpoint} hostId={hostId} catalog={catalog} />
@@ -113,8 +122,10 @@ function ProviderForm({ id, uses, catalog, endpoint, onSaved }: { id: MediaProvi
       onChange={model => setModels(current => ({ ...current, [use]: model }))} />)}
     {fields.includes('speech') && <label className="field">{uiText("配音音色 ID")}<input value={voice} onChange={e => setVoice(e.target.value)} placeholder={uiText("使用语音合成时填写")} /></label>}
     <label className="agent-setting-check"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} />{uiText("启用服务商")}</label>
-    <div className="row"><button className="primary" disabled={busy}>{uiText("保存配置")}</button>
-      {saved && <button type="button" disabled={busy} onClick={() => void save(true)}>{uiText("断开连接")}</button>}</div>
+    <div className="media-settings-actions">
+      {saved && <button type="button" disabled={busy} onClick={() => void save(true)}>{uiText("断开连接")}</button>}
+      <button type="submit" className="primary" disabled={busy}>{uiText("保存配置")}</button>
+    </div>
     {error && <p role="alert" className="error">{uiText(error)}</p>}
   </form>;
 }
@@ -195,12 +206,16 @@ function GenerationTest({ group, endpoint, hostId, catalog }: { group: MediaGrou
       </select></label>}
       <label className="field">{selectedUse === 'speech' ? uiText("配音文本") : uiText("生成描述")}<textarea value={prompt} maxLength={3000} required
         onChange={e => setPrompt(e.target.value)} /></label>
-      <div className="row"><button className="primary" disabled={busy || job?.state === 'running' || !selectedUse || !prompt.trim()}>{uiText("提交生成测试")}</button>
-        <small>{uiText("使用所选服务商的额度")}</small></div>
+      <div className="media-settings-actions media-test-actions">
+        <small>{uiText("使用所选服务商的额度")}</small>
+        <button type="submit" className="primary" disabled={busy || job?.state === 'running' || !selectedUse || !prompt.trim()}>{uiText("提交生成测试")}</button>
+      </div>
     </form>
-    {job?.state === 'running' && <p role="status">{uiText("正在等待供应商返回结果…") + " "}{error && <button type="button" onClick={() => setAttempt(n => n + 1)}>{uiText("重新查询")}</button>}</p>}
+    {job?.state === 'running' && <p role="status" className="media-test-result">
+      <span>{uiText("正在等待供应商返回结果…")}</span>{error && <button type="button" onClick={() => setAttempt(n => n + 1)}>{uiText("重新查询")}</button>}</p>}
     {job?.state === 'failed' && <p role="alert" className="error">{job.message && uiText(job.message)}</p>}
-    {job?.state === 'done' && <p role="status" className="success">{uiText("生成完成")}{job.elapsedMs !== undefined && ' · ' + (job.elapsedMs / 1000).toFixed(1) + ' s'}{'　'}{job.url
+    {job?.state === 'done' && <p role="status" className="media-test-result success">
+      <span>{uiText("生成完成")}{job.elapsedMs !== undefined && ' · ' + (job.elapsedMs / 1000).toFixed(1) + ' s'}</span>{job.url
       ? <a href={job.url} target="_blank" rel="noreferrer" onClick={event => {
         if (!desktop?.openMediaResult) return;
         event.preventDefault();

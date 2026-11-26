@@ -200,6 +200,8 @@ export interface Tag {
   group: string;
 }
 
+export const ungroupedTagGroup = '未分组';
+
 export interface Version {
   id: string;
   ordinal: number;
@@ -241,6 +243,7 @@ export interface Asset {
 export interface Gallery {
   assets: Asset[];
   tags: Tag[];
+  tagGroups?: string[];
   folders: string[];
   trial?: TrialStatus;
 }

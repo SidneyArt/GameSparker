@@ -4,7 +4,13 @@
 <title>GameSparker asset browser tests</title>
 <style>
   html, body, #root { width: 100%; height: 100%; margin: 0; }
-  #root > .workspace { display: flex; flex-direction: column; }
+  #root > .workspace {
+    --library-heading-height: 40px;
+    --library-view-height: var(--control-height);
+    display: flex;
+    flex-direction: column;
+    container-type: inline-size;
+  }
 </style>
 <div id="root"></div>
 <script type="module">

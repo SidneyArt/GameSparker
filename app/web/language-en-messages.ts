@@ -1,5 +1,9 @@
 // Messages emitted by the project service and desktop bridge, including older clients.
 export const englishMessages: Readonly<Record<string, string>> = {
+  '已有同名标签分组。': 'A tag group with that name already exists.',
+  '找不到可编辑的标签分组。': 'This tag group cannot be edited.',
+  '找不到该标签。': 'This tag could not be found.',
+  '无法删除未分组。': 'The Ungrouped section cannot be deleted.',
   '检查更新失败，请稍后重试。': 'Could not check for updates. Try again later.',
   '找不到 GitHub CLI。请安装 GitHub CLI，或在浏览器中下载更新。': 'GitHub CLI was not found. Install GitHub CLI or download updates in your browser.',
   'GitHub CLI 未登录或登录已失效。请运行 gh auth login。': 'Your GitHub CLI session is missing or expired. Run gh auth login.',

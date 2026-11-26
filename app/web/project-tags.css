@@ -1,0 +1,68 @@
+.tag-filter-menu .tag-filter-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-inline-size: 0;
+  padding: 3px 0 5px;
+}
+.tag-filter-menu .tag-filter-group + .tag-filter-group { border-top: 1px solid var(--line); }
+.tag-filter-group h4 {
+  margin: 3px 6px;
+  color: var(--muted);
+  font-size: 0.85em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.tag-filter-menu .tag-filter-group label {
+  padding: 4px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.tag-filter-group label:is(:hover, :focus-within) { background: var(--surface); }
+.tag-filter-group input { flex: none; }
+.tag-filter-group > small { padding-inline: 6px; }
+
+.project-tags-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(560px, calc(100% - 24px));
+  max-height: min(660px, calc(100dvh - var(--modal-caption-end) - 24px));
+}
+.project-tags-dialog > :not(.project-tags-list) { flex: none; }
+.project-tags-toolbar, .project-tags-views, .project-tag-row, .project-tag-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.project-tags-toolbar { justify-content: space-between; flex-wrap: wrap; }
+.project-tags-toolbar button { display: inline-flex; align-items: center; gap: 5px; }
+.project-tags-toolbar [aria-pressed="true"] { background: var(--action-selected); }
+.project-tags-dialog p { margin: 0; }
+.project-tags-dialog > .error { overflow-wrap: anywhere; }
+.project-tags-list {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.project-tags-section + .project-tags-section { margin-top: 10px; }
+.project-tags-section h4 { margin: 5px 6px; color: var(--muted); overflow-wrap: anywhere; }
+.project-tags-section > .muted { margin: 5px 6px; }
+.project-tag-row { min-width: 0; padding: 4px 6px; border-radius: 6px; }
+.project-tag-row:is(:hover, :focus-within) { background: var(--surface); }
+.project-tag-row > span { flex: 1; min-width: 0; }
+.project-tag-row > small, .project-tag-row-actions { flex: none; }
+.project-tags-form, .project-tags-delete {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+}
+.project-tags-form :is(input, select) { width: 100%; min-width: 0; }
+.project-tags-delete p { overflow-wrap: anywhere; }
+.project-tags-form > .project-tag-row-actions, .project-tags-delete > .project-tag-row-actions { justify-content: end; flex-wrap: wrap; }

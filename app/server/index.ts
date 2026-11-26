@@ -48,9 +48,10 @@ import type { SemanticModel } from './semantic-search.ts';
 import { remoteEmbeddings } from './host-model-runtime.ts';
 import { localEmbeddings, SemanticSearch } from './semantic-search.ts';
 import { retryTags, startTagWorker } from './tag-jobs.ts';
+import { createProjectTag, createTagGroup, deleteProjectTag, deleteTagGroup, renameTagGroup, updateProjectTag } from './project-tags.ts';
 import { holdTrialWorker, limitTrialTransfers, startTrialSweep, trialBootstrap, trialRoutes } from './trial.ts';
 import { trialStatus, trialUploadBytes } from './trial-budget.ts';
-import { agentPermissionModes, blenderFileFormats, builtinPluginIds, conversationGoalLimit, conversationTitleLimit, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, maxHostSkillBytes, projectRunsOnDesktop, reasoningLevels, runnerIds } from '../shared/contracts.ts';
+import { agentPermissionModes, blenderFileFormats, builtinPluginIds, conversationGoalLimit, conversationTitleLimit, maxAgentAttachmentAnnotationChars, maxAgentAttachmentBytes, maxAgentReferences, maxConversationQuoteChars, maxConversationQuotes, maxHostSkillBytes, projectRunsOnDesktop, reasoningLevels, runnerIds, ungroupedTagGroup } from '../shared/contracts.ts';
 import { agentProgressCursor, agentProgressSince } from '../shared/agent-progress.ts';
 import { agentInputResponse } from './agent-input.ts';
 import type { AgentRun, Capabilities, Capability, Project, ProjectConnectionStatus, ProjectLocation, Role, Setup } from '../shared/contracts.ts';
@@ -487,15 +488,40 @@ app.post('/api/projects/:projectId/folders', async request => {
   }
   return { folder };
 });
-app.post('/api/projects/:projectId/tags', async request => {
+const tagsPath = '/api/projects/:projectId/tags';
+const tagGroupsPath = '/api/projects/:projectId/tag-groups';
+const tagGroupName = text(30);
+const tagInput = z.object({ name: text(36), group: tagGroupName.default(ungroupedTagGroup) });
+app.post(tagsPath, async request => {
   const { id } = await project(request, 'owner');
-  const { name, group } = z.object({ name: text(36), group: text(30) }).parse(request.body);
-  return transaction(db, async tx => {
-    await tx.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [id]);
-    if (Number((await tx.query('SELECT count(*) FROM tags WHERE project_id=$1', [id])).rows[0].count) >= 100) throw new AppError(409, '每个项目最多 100 个标签。');
-    return (await tx.query('INSERT INTO tags(id,project_id,name,group_name) VALUES ($1,$2,$3,$4) RETURNING id,name,group_name AS "group"',
-      [randomUUID(), id, name, group])).rows[0];
-  });
+  return createProjectTag(db, id, tagInput.parse(request.body));
+});
+app.patch(tagsPath + '/:tagId', async request => {
+  const { id } = await project(request, 'owner');
+  return updateProjectTag(db, id, idParam(request, 'tagId'), tagInput.parse(request.body));
+});
+app.delete(tagsPath + '/:tagId', async (request, reply) => {
+  const { id } = await project(request, 'owner');
+  await deleteProjectTag(db, id, idParam(request, 'tagId'));
+  return reply.code(204).send();
+});
+app.post(tagGroupsPath, async (request, reply) => {
+  const { id } = await project(request, 'owner');
+  const { name } = z.object({ name: tagGroupName }).parse(request.body);
+  await createTagGroup(db, id, name);
+  return reply.code(204).send();
+});
+app.patch(tagGroupsPath, async (request, reply) => {
+  const { id } = await project(request, 'owner');
+  const { previous, name } = z.object({ previous: tagGroupName, name: tagGroupName }).parse(request.body);
+  await renameTagGroup(db, id, previous, name);
+  return reply.code(204).send();
+});
+app.delete(tagGroupsPath, async (request, reply) => {
+  const { id } = await project(request, 'owner');
+  const { name } = z.object({ name: tagGroupName }).parse(request.body);
+  await deleteTagGroup(db, id, name);
+  return reply.code(204).send();
 });
 
 const upload = z.object({ operationId: identifier, filename: text(230), folder: folderPath.default(''), note: text(800).optional(),

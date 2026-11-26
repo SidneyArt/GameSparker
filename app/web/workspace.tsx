@@ -19,7 +19,7 @@ import { VisualNoteViewer, type AnnotationActions } from './visual-annotation.ts
 import type { VisualNote } from '../shared/visual-annotations.ts';
 import { WorkspaceTabs } from './workspace-tabs.tsx';
 import { addBrowserTab, addTerminalTab, closeBrowserTab, closeFixedTab, closeTerminalTab, closeWhiteboardTab, fixedTabs, layoutKey, moveTab, openFixedTab, openWhiteboardTab, readLayout, selectTab, sideOf, sides, splitTab, type Side } from './workspace-layout.ts';
-import type { ComposerAttachments, ComposerReference, ComposerReferenceLimits, ComposerSuggestion } from './agent-panel.tsx';
+import type { ComposerAttachments, ComposerReference, ComposerReferenceLimits } from './agent-panel.tsx';
 import { Preview } from './preview.tsx';
 import { InlineMediaPreview, MediaPreview } from './media-preview.tsx';
 import { MediaThumbnail } from './media-thumbnail.tsx';
@@ -36,6 +36,7 @@ import type { ProjectHostEntry, ProjectListPreferences } from './project-hosts.t
 import type { HostCheck } from './host-management.tsx';
 import { Brand } from './brand.tsx';
 import { AssetBrowser, AssetDirectory, assetState, assetStateLabel, blankFilters, hasAssetFilters, matchesAsset, useColorFilter } from './asset-browser.tsx';
+import { ProjectTagsDialog } from './project-tags-dialog.tsx';
 import type { AssetFilters, AssetLayout, AssetScope, AssetSelectionMode } from './asset-browser.tsx';
 import { assetDropReferences, hasAssetDrag } from './asset-drop.ts';
 import { AssetContextMenu } from './asset-context-menu.tsx';
@@ -308,13 +309,12 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   const [detailsDrawer, setDetailsDrawer] = useState(false);
   const [directoryWidth, setDirectoryWidth] = useState(() => loadWidth('directory'));
   const [detailWidth, setDetailWidth] = useState(() => loadWidth('details'));
-  const [pane, setPane] = useState<'projects' | 'tags' | null>(null);
+  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const workspaceDialog = useRef<HTMLDialogElement>(null);
   const [versionFolderDialog, setVersionFolderDialog] = useState<{ folder: string | null; connect?: boolean }>();
   const [assetMenu, setAssetMenu] = useState<AssetMenuRequest>();
   const [entryDialog, setEntryDialog] = useState<{ target: LibraryEntryTarget; action: LibraryEntryAction }>();
-  const [formText, setFormText] = useState('');
-  const [formAux, setFormAux] = useState('');
+  const [tagManager, setTagManager] = useState<'manage' | 'create'>();
   const [tagPickerAsset, setTagPickerAsset] = useState<string>();
   const [pendingTags, setPendingTags] = useState<Set<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
@@ -439,13 +439,12 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   const canWriteProject = project.role === 'owner' && (!trial || trial.state === 'active');
   const editable = canWriteProject && online;
   const repositoryStatus=useRepositoryStatus(project,gallery.assets,active && editable && !screen && (versionsVisible || assetVisible || !!versionFolderDialog));
-  const dialogPane = pane === 'projects' || editable ? pane : null;
   useLayoutEffect(() => {
     const dialog = workspaceDialog.current;
-    if (!dialogPane || !dialog || dialog.open) return;
+    if (!projectPickerOpen || !dialog || dialog.open) return;
     dialog.showModal();
     dialog.querySelector('input')?.focus({ preventScroll: true });
-  }, [dialogPane]);
+  }, [projectPickerOpen]);
   const remoteProject = project.location?.host.kind === 'ssh' || connection.source === 'ssh';
   const localProject = project.location?.host.kind === 'local';
   const boardUpgrade = localProject && !desktop?.projectDirectories?.supportsWhiteboards
@@ -477,6 +476,8 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
       requests.applied = request;
       setLibraryError('');
       if (next.localIndexIssue && next.localIndexIssue !== lastGallery.current.localIndexIssue) setNotice(next.localIndexIssue);
+      const tagIds = new Set(next.tags.map(tag => tag.id));
+      setFilters(current => current.tags.every(id => tagIds.has(id)) ? current : { ...current, tags: current.tags.filter(id => tagIds.has(id)) });
       lastGallery.current = next;
       setLoaded(current => current?.revision === connection.revision && current.gallery === next
         ? current : { revision: connection.revision, gallery: next });
@@ -529,13 +530,13 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   }, [online]);
   useEffect(() => desktop?.onAssetSaved(filename => setNotice(uiText('已保存 {0}', filename))), []);
   useEffect(() => {
-    if (!tagPickerOpen || pane === 'tags') return;
+    if (!tagPickerOpen || tagManager) return;
     function closeTagPickerOutside(event: MouseEvent) {
       if (tagRegion.current && !event.composedPath().includes(tagRegion.current)) setTagPickerAsset(undefined);
     }
     document.addEventListener('click', closeTagPickerOutside, true);
     return () => document.removeEventListener('click', closeTagPickerOutside, true);
-  }, [tagPickerOpen, pane]);
+  }, [tagPickerOpen, tagManager]);
   useEffect(() => {
     if (!online || !selection || (!versioned && selection.versionId === asset?.latest.id)) { setVersions([]); return; }
     const controller = new AbortController();
@@ -580,10 +581,6 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   function updateReferenceCount(versionId: string, count: number) {
     agent.updateTabs(tab => tab.references.some(ref => ref.versionId === versionId && ref.count !== count)
       ? { ...tab, references: tab.references.map(ref => ref.versionId === versionId ? { ...ref, count } : ref) } : tab);
-  }
-  function suggest(suggestion: ComposerSuggestion) {
-    const sessionId = activeAgentTab.current;
-    agent.updateTabs(tab => tab.id === sessionId ? { ...tab, suggestion } : tab);
   }
   async function closeAgentTabs(ids: string[]) {
     const focused = ids.some(id => document.getElementById('agent-tab-' + id)?.parentElement?.contains(document.activeElement));
@@ -1083,10 +1080,9 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
       setError(describeError(cause));
     }
   }
-  function newDialog(next: typeof pane) { setFormText(''); setFormAux(''); setPane(next); }
   function closeDialog() {
     workspaceDialog.current?.close();
-    setPane(null);
+    setProjectPickerOpen(false);
   }
   function navigate(next: 'assets' | 'versions') {
     if (isLibrary && assetScroll.current) previousScroll.current = assetScroll.current.scrollTop;
@@ -1122,13 +1118,6 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     if (semantic) setSearchImage(undefined);
     if (query.trim()) showSearchResults();
     searchInput.current?.focus();
-  }
-  async function saveDialog() {
-    if (!editable) return;
-    await perform(async () => {
-      if (pane === 'tags') await api(prefix + '/tags', json('POST', { name: formText, group: formAux || '用途' }));
-      closeDialog(); await refresh();
-    });
   }
   function locate(id: string) { setTab('comments'); showDetails(); setHighlight(id); setTimeout(() => commentRow.current?.scrollIntoView({ block: 'nearest' }), 0); }
   async function saveComment() {
@@ -1481,7 +1470,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   } as CSSProperties}>
     {!embeddedProject && <WorkspaceRail picker={picker} home={screen === 'home'} showHome={showHome} canCreate={canCreate}
       create={create} manageHosts={manageHosts} appSettings={appSettings} themePreference={themePreference}
-      onTheme={onTheme} trial={Boolean(trial)} openPicker={() => newDialog('projects')} />}
+      onTheme={onTheme} trial={Boolean(trial)} openPicker={() => setProjectPickerOpen(true)} />}
 
     {home}
     {settingsPanel}
@@ -1547,7 +1536,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         saveFile={saveFile} onPreviewGame={openBrowser} onBrowserRun={agentBrowserEnabled ? browserAgent.start : undefined}
         onSaved={() => void refresh().catch(cause => setError(describeError(cause)))}
         onPreviewSaved={ref => void showSavedAgentAsset(ref, true)} onLocateSaved={ref => void showSavedAgentAsset(ref, false)}
-        folder={folder ?? ''} gallery={gallery} readGallery={readGallery} suggestion={session.suggestion}
+        folder={folder ?? ''} gallery={gallery} readGallery={readGallery}
         syncAssets={localLibrary?.gallery}
         onWorkspaceAction={action => {
           if (action.type === 'refreshAssets') void refresh().catch(cause => setError(describeError(cause)));
@@ -1698,7 +1687,8 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         searchRevealKey={searchRevealKey}
         searchPulseKey={semanticSearch.active && semanticPulseKey !== completedSearchPulse ? semanticPulseKey : undefined}
         onSearchPulseComplete={setCompletedSearchPulse}
-        failures={paletteFailures} tags={gallery.tags} onTagAdd={editable ? () => newDialog('tags') : undefined} query={keywordSearch}
+        failures={paletteFailures} tags={gallery.tags} tagGroups={gallery.tagGroups}
+        onManageTags={editable ? () => setTagManager('manage') : undefined} query={keywordSearch}
         searchControls={<SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
           onAccuracy={accuracy => {
             setSemanticAccuracy(accuracy);
@@ -1788,7 +1778,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
                     void editAssetTag(tag.id, true);
                   }}>{tag.name}</button>)}</div>}
                 <div className="tag-picker-actions">
-                  <button className="tag-new" onClick={() => newDialog('tags')}><Icon name="plus" />{uiText("新建项目标签")}</button>
+                  <button className="tag-new" onClick={() => setTagManager('create')}><Icon name="plus" />{uiText("新建项目标签")}</button>
                 </div>
               </div>}
             </div>
@@ -1853,12 +1843,6 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
             await api(versionPath! + '/publish', json('POST', {})); await refresh(); setVersions(await apiList<Version>(assetPath! + '/versions')); setNotice('已确认提交资源库。');
           })}>{uiText("确认提交资源库")}</button>}
           {selected && editable && <button className="outline-control detail-agent-action" onClick={() => void attachRef(selected)}><Icon name="link" />{uiText("引用给 Agent")}</button>}
-          {editable && selected && imageMimes.includes(selected.version.mime) && <button className="primary creative-action" title={uiText("使用像素道具模板")} onClick={() => {
-            const sessionId = activeAgentTab.current;
-            agent.updateTabs(tab => tab.id === sessionId ? { ...tab, references: [selected] } : tab);
-            showAgent();
-            suggest({ id: operationId(), templateMode: 'edit' });
-          }}><Icon name="spark" />{uiText("AI 创作")}</button>}
         </footer>
       </>}
       </div>
@@ -1900,27 +1884,22 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     <input ref={element => { folderInput.current = element; element?.setAttribute('webkitdirectory', ''); }}
       type="file" aria-label={uiText("选择素材文件夹")} hidden multiple onChange={event => { void importAssets(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
     <input ref={versionInput} type="file" accept={mediaAccept} hidden onChange={event => { if (asset) void importAssets(Array.from(event.target.files ?? []), { assetId: asset.id, versionId: asset.latest.id }); event.target.value = ''; }} />
-    {dialogPane && <dialog ref={workspaceDialog} className={dialogPane === 'projects' ? 'modal project-members-modal' : 'modal'}
-      aria-labelledby="modal-title" onClose={() => setPane(null)} onClick={event => {
+    {tagManager && editable && <ProjectTagsDialog tags={gallery.tags} groupNames={gallery.tagGroups} projectPath={prefix}
+      createTag={tagManager === 'create'} refresh={refresh} close={() => setTagManager(undefined)} />}
+    {projectPickerOpen && <dialog ref={workspaceDialog} className="modal project-members-modal"
+      aria-labelledby="modal-title" onClose={() => setProjectPickerOpen(false)} onClick={event => {
         if (event.currentTarget !== event.target) return;
         const bounds = event.currentTarget.getBoundingClientRect();
         if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeDialog();
       }}>
-      <header className="section-heading"><h3 id="modal-title">{{ projects: '项目', tags: '新建标签' }[dialogPane]}</h3>
+      <header className="section-heading"><h3 id="modal-title">{uiText('项目')}</h3>
         <button type="button" aria-label={uiText("关闭")} onClick={closeDialog}>×</button></header>
-      {dialogPane === 'projects' ? <>
-        <ProjectPicker {...picker} choose={id => { closeDialog(); choose(id); }}
-          configureProject={configureProject ? item => { closeDialog(); configureProject(item); } : undefined}
-          changeProjectIcon={changeProjectIcon ? item => { closeDialog(); changeProjectIcon(item); } : undefined}
-          deleteProject={deleteProject ? item => { closeDialog(); deleteProject(item); } : undefined} />
-        {canCreate && <button className="primary" onClick={() => { closeDialog(); createOnFilteredHost(); }}>{uiText("新建工程")}</button>}
-        {error && <p className="error" role="alert">{uiText(error)}</p>}
-      </> : <form onSubmit={event => { event.preventDefault(); void saveDialog(); }}>
-        <label className="field">{uiText("标签名称")}<input value={formText} onChange={event => setFormText(event.target.value)} required /></label>
-        <label className="field">{uiText("分组")}<input placeholder={uiText("用途")} value={formAux} onChange={event => setFormAux(event.target.value)} /></label>
-        {error && <p className="error" role="alert">{uiText(error)}</p>}
-        <button className="primary" disabled={busy}>{uiText("确认")}</button>
-      </form>}
+      <ProjectPicker {...picker} choose={id => { closeDialog(); choose(id); }}
+        configureProject={configureProject ? item => { closeDialog(); configureProject(item); } : undefined}
+        changeProjectIcon={changeProjectIcon ? item => { closeDialog(); changeProjectIcon(item); } : undefined}
+        deleteProject={deleteProject ? item => { closeDialog(); deleteProject(item); } : undefined} />
+      {canCreate && <button className="primary" onClick={() => { closeDialog(); createOnFilteredHost(); }}>{uiText("新建工程")}</button>}
+      {error && <p className="error" role="alert">{uiText(error)}</p>}
     </dialog>}
   </div>;
 }

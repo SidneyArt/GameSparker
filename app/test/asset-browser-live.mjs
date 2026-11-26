@@ -20,6 +20,16 @@ try {
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(vite.resolvedUrls.local[0] + 'test/asset-browser.fixture.html?layout=' + layout);
     await page.waitForFunction(() => window.assetFixture?.count === 5000);
+    const filterbar = page.getByRole('group', { name: '资源筛选', exact: true });
+    assert.deepEqual(await filterbar.locator('.tool-trigger').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))),
+      ['按颜色筛选', '按标签筛选', '按尺寸筛选', '按批注筛选', '按日期筛选', '按类型筛选', '按格式筛选', '筛选设置']);
+    await filterbar.getByRole('button', { name: '筛选设置' }).click();
+    const statusFilter = filterbar.getByRole('checkbox', { name: '状态', exact: true });
+    assert.equal(await statusFilter.isChecked(), false);
+    await statusFilter.check();
+    assert.equal(await filterbar.getByRole('button', { name: '按状态筛选', exact: true }).count(), 1);
+    await statusFilter.uncheck();
+    await page.keyboard.press('Escape');
     const scroll = page.locator('.asset-scroll');
     assert.equal(await scroll.getAttribute('data-windowed'), 'true');
     assert.ok(await scroll.locator('[data-asset]').count() < 180);

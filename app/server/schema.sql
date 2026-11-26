@@ -53,6 +53,14 @@ CREATE TABLE IF NOT EXISTS tags (
   UNIQUE (project_id, name)
 );
 
+CREATE TABLE IF NOT EXISTS tag_groups (
+  project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  PRIMARY KEY (project_id, name)
+);
+INSERT INTO tag_groups (project_id, name)
+SELECT DISTINCT project_id, group_name FROM tags ON CONFLICT DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS file_objects (
   sha256 text PRIMARY KEY CHECK (sha256 ~ '^[0-9a-f]{64}$'),
   bytes bigint NOT NULL,

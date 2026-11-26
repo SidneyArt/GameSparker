@@ -20,6 +20,8 @@ import { statusLabels } from './repository-status.ts';
 import { stepOption } from './wheel-select.ts';
 import { useAssetWindow } from './asset-window.ts';
 import { useAssetMarquee } from './asset-marquee.ts';
+import { groupProjectTags, tagGroupTitle } from './project-tags.ts';
+import './project-tags.css';
 
 export type AssetScope = 'all' | 'favorites' | 'recent';
 export type AssetLayout = 'grid' | 'list';
@@ -66,6 +68,7 @@ export interface AssetFilters {
 }
 export const blankFilters: AssetFilters = { color: '', colorAccuracy: 60, tags: [], size: {}, comment: '', date: '', type: '', format: '', status: '' };
 const filterKeys = Object.keys(filterNames) as FilterName[];
+const defaultHiddenFilters: FilterName[] = ['status'];
 const hiddenFiltersKey = 'gamesparker-hidden-asset-filters';
 const isActive = (filters: AssetFilters, key: FilterName) =>
   key === 'tags' ? filters.tags.length > 0 : key === 'size' ? Object.keys(filters.size).length > 0 : Boolean(filters[key]);
@@ -468,7 +471,8 @@ interface BrowserProps {
   onSearchPulseComplete(key: symbol): void;
   failures: number;
   tags: Tag[];
-  onTagAdd?(): void;
+  tagGroups?: string[];
+  onManageTags?(): void;
   query: string;
   searchControls: ReactNode;
   searchCriteria?: ReactNode;
@@ -494,7 +498,7 @@ interface BrowserProps {
   fileDrag?: AssetFileDragActions;
 }
 
-export function AssetBrowser({ fileMarks, cloudMarks, versioned = true, scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, onTagAdd, query, fileDrag,
+export function AssetBrowser({ fileMarks, cloudMarks, versioned = true, scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, tagGroups, onManageTags, query, fileDrag,
   searchRevealKey, searchPulseKey, onSearchPulseComplete, searchControls, searchCriteria, searchFeedback, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const selectionAnchor = useRef<string>(undefined);
   useEffect(() => {
@@ -511,9 +515,15 @@ export function AssetBrowser({ fileMarks, cloudMarks, versioned = true, scope, f
   }, [onThumb, scrollRef]);
   const [hiddenFilters, setHiddenFilters] = useState<FilterName[]>(() => {
     try {
-      const saved: unknown = JSON.parse(localStorage.getItem(hiddenFiltersKey) ?? '[]');
-      return Array.isArray(saved) ? filterKeys.filter(key => saved.includes(key)) : [];
-    } catch { return []; }
+      const saved: unknown = JSON.parse(localStorage.getItem(hiddenFiltersKey) ?? 'null');
+      // Older preferences tracked hidden options when every filter was visible by default.
+      if (Array.isArray(saved)) return filterKeys.filter(key => defaultHiddenFilters.includes(key) || saved.includes(key));
+      if (saved && typeof saved === 'object' && 'hidden' in saved && Array.isArray(saved.hidden)) {
+        const { hidden } = saved;
+        return filterKeys.filter(key => hidden.includes(key));
+      }
+    } catch { /* Fall back to the default toolbar. */ }
+    return defaultHiddenFilters;
   });
   const availableFilters = versioned ? filterKeys : filterKeys.filter(key => key !== 'status');
   const active = availableFilters.filter(key => isActive(filters, key));
@@ -557,18 +567,30 @@ export function AssetBrowser({ fileMarks, cloudMarks, versioned = true, scope, f
       apply={(color, colorAccuracy) => {
         onFilters({ ...filters, color, colorAccuracy }); close();
       }} />;
-    if (key === 'tags') return <div className="tag-filter-menu">
-      <div className="filter-options" role="group" aria-label={uiText("项目标签")}>
-        {tags.map(tag => <label key={tag.id}><input type="checkbox" checked={filters.tags.includes(tag.id)} onChange={event => onFilters({
-          ...filters, tags: event.target.checked ? [...filters.tags, tag.id] : filters.tags.filter(id => id !== tag.id),
-        })} />{tag.name}</label>)}
-        {tags.length === 0 && <small>{uiText("此项目还没有标签。")}</small>}
-      </div>
-      <footer className="tag-filter-actions">
-        {onTagAdd && <button type="button" className="plain" onClick={() => { close(); onTagAdd(); }}><Icon name="plus" />{uiText("新建标签")}</button>}
-        <button type="button" className="plain" onClick={close}>{uiText("完成")}</button>
-      </footer>
-    </div>;
+    if (key === 'tags') {
+      const groups = groupProjectTags(tags, tagGroups);
+      return <div className="tag-filter-menu">
+        <div className="filter-options" role="group" aria-label={uiText("项目标签")}>
+          {groups.map(group => <section className="tag-filter-group" key={group.name} aria-label={tagGroupTitle(group.name)}>
+            <h4>{tagGroupTitle(group.name)}</h4>
+            {group.tags.map(tag => <label key={tag.id}>
+              <input type="checkbox" checked={filters.tags.includes(tag.id)} onChange={event => onFilters({
+                ...filters, tags: event.target.checked ? [...filters.tags, tag.id] : filters.tags.filter(id => id !== tag.id),
+              })} />
+              <span>{tag.name}</span>
+            </label>)}
+            {!group.tags.length && <small className="muted">{uiText("组内暂无标签。")}</small>}
+          </section>)}
+          {!groups.length && <small>{uiText("此项目还没有标签。")}</small>}
+        </div>
+        <footer className="tag-filter-actions">
+          {onManageTags && <button type="button" className="plain" onClick={() => { close(); onManageTags(); }}>
+            <Icon name="settings" />{uiText("管理标签")}
+          </button>}
+          <button type="button" className="plain" onClick={close}>{uiText("完成")}</button>
+        </footer>
+      </div>;
+    }
     if (key === 'size') return <form className="filter-form size-fields" onSubmit={event => {
       event.preventDefault();
       const fields = new FormData(event.currentTarget);
@@ -613,7 +635,7 @@ export function AssetBrowser({ fileMarks, cloudMarks, versioned = true, scope, f
                   <input type="checkbox" checked={!hiddenFilters.includes(key)} onChange={event => {
                     const next = event.target.checked ? hiddenFilters.filter(item => item !== key) : [...hiddenFilters, key];
                     setHiddenFilters(next);
-                    localStorage.setItem(hiddenFiltersKey, JSON.stringify(next));
+                    localStorage.setItem(hiddenFiltersKey, JSON.stringify({ hidden: next }));
                   }} />{uiText(filterNames[key])}
                 </label>)}
               </div>

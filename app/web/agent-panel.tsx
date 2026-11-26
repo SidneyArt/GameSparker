@@ -56,7 +56,6 @@ const sameOutput = (target: OutputTarget | undefined, runId: string, outputId?: 
 
 export interface ComposerReference extends Reference { name: string; version: Version; count: number }
 export interface ComposerReferenceLimits { total: number; images: number; imagesOnly?: boolean }
-export interface ComposerSuggestion { id: string; text?: string; templateMode?: ImageTask['mode'] }
 export interface ComposerAttachments {
   add(files: File[], context?: string): boolean;
   busy: boolean;
@@ -92,7 +91,6 @@ interface Props {
   folder: string;
   gallery: Gallery;
   readGallery(): Promise<Gallery>;
-  suggestion?: ComposerSuggestion;
   attachmentRef?: Ref<ComposerAttachments>;
   onDropReferences(refs: Reference[], limits: ComposerReferenceLimits): void;
   sessionId: string;
@@ -155,8 +153,9 @@ const codexReasoningName = (id: string) => id === 'low' ? 'Light' : reasoningNam
 function concreteEffort(id: string | null | undefined) {
   return Boolean(id && id.toLowerCase() !== 'default');
 }
-function preferredEffort<T extends string>(options: readonly T[], preferred?: string | null): T | null {
-  return options.find(option => option === preferred) ?? options.find(option => option === 'medium') ?? options[0] ?? null;
+function preferredEffort<T extends string>(options: readonly T[], preferred?: string | null, saved?: string | null): T | null {
+  return options.find(option => option === saved) ?? options.find(option => option === preferred)
+    ?? options.find(option => option === 'medium') ?? options[0] ?? null;
 }
 const timeOptions = { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const;
 const messageTimes = { 'zh-CN': new Intl.DateTimeFormat('zh-CN', timeOptions), en: new Intl.DateTimeFormat('en', timeOptions) };
@@ -286,7 +285,7 @@ export function useAgentRuntime(project: Project, readOnly: boolean, trial: bool
     reload: () => refresh(true), retry: () => { void refresh(true).catch(() => {}); } };
 }
 
-export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevision, followupMode, references, markdownQuote, selected, onReference, onRemove, onReferencesSent, onRemoveMarkdownQuote, openPlugins, onInspect, onSaved, onPreviewSaved, onLocateSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, gallery, readGallery, suggestion, attachmentRef, onDropReferences,
+export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevision, followupMode, references, markdownQuote, selected, onReference, onRemove, onReferencesSent, onRemoveMarkdownQuote, openPlugins, onInspect, onSaved, onPreviewSaved, onLocateSaved, onPreviewGame, onBrowserRun, saveFile, onWorkspaceAction, syncAssets, folder, gallery, readGallery, attachmentRef, onDropReferences,
   sessionId, conversation, createConversation, openConversation, remember, onFork, refreshConversations, runtime, selectedSession, hidden, readOnly, trial, showCodexQuota, theme, saveModel, notificationRun,
   reportSession, openSubagent }: Props) {
   const [runner, setRunner] = useState(conversation?.runner ?? defaultRunner);
@@ -384,6 +383,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const latestRun = timeline.at(-1);
   const deferHistory = timeline.length > 24;
   const templateOpen = imageTask !== null;
+  const availableImageBackends = (['codex', 'local'] as const).filter(backend =>
+    backend === 'local' ? caps?.localImage.available : !trial && caps?.codexImage.available);
   const imageCapability = imageTask?.backend === 'local' ? caps?.localImage : caps?.codexImage;
   const models = builtinChoices(caps, trial);
   const defaultBuiltin = (id: Runner) => caps?.[id === 'pi-local' ? 'pi-local' : 'pi'].defaultBuiltinModel
@@ -456,10 +457,10 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     : skillCatalog ? uiText(skillCatalog.error || '没有已启用的技能。') : uiText('正在读取技能…');
   const groups: SlashGroup[] = [
     { kind: 'commands', label: uiText('命令'), items: [
-      { id: 'plan', label: '/plan', icon: 'checklist', selected: planMode, disabled: !canPlan || Boolean(activeId),
-        detail: uiText(!canPlan ? '当前 Agent 不支持计划模式。' : planMode ? '关闭计划模式' : '开启计划模式'), run: togglePlan },
-      ...(runner === 'codex' ? [{ id: 'goal', label: '/goal', icon: 'target' as const, disabled: !goalAvailable || goalBusy || Boolean(sending || editing),
-        detail: uiText(goalAvailable ? '设置、暂停、恢复或清除会话目标' : '执行主机的 Codex 版本不支持原生目标。'), run: openGoal }] : []),
+      ...(canPlan ? [{ id: 'plan', label: '/plan', icon: 'checklist' as const, selected: planMode, disabled: Boolean(activeId),
+        detail: uiText(planMode ? '关闭计划模式' : '开启计划模式'), run: togglePlan }] : []),
+      ...(goalAvailable ? [{ id: 'goal', label: '/goal', icon: 'target' as const, disabled: goalBusy || Boolean(sending || editing),
+        detail: uiText('设置、暂停、恢复或清除会话目标'), run: openGoal }] : []),
       { id: 'new', label: '/new', icon: 'plus', detail: uiText('新建会话'), run: openNewConversation },
       { id: 'model', label: '/model', icon: 'chip', disabled: !caps || Boolean(activeId),
         detail: uiText('选择模型和 Agent'), run: () => modelTrigger.current?.click() },
@@ -496,21 +497,22 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const codexChoice = codexModels.find(model => model.id === selectedCodexId);
   const codexEfforts = (codexChoice?.efforts ?? []).filter(concreteEffort);
   const codexTiers = [{ id: 'default', name: speedNames.default }, ...(codexChoice?.serviceTiers ?? []).filter(tier => tier.id !== 'default')];
-  const effort = (concreteEffort(codexPreferences?.effort) ? codexPreferences?.effort : null) ?? preferredEffort(codexEfforts, codexChoice?.defaultEffort);
-  const speed = codexPreferences?.serviceTier || codexTiers.find(tier => tier.id === codexChoice?.defaultServiceTier)?.id || 'default';
+  const effort = preferredEffort(codexEfforts, codexChoice?.defaultEffort, codexPreferences?.effort);
+  const speed = codexTiers.find(tier => tier.id === codexPreferences?.serviceTier)?.id
+    ?? codexTiers.find(tier => tier.id === codexChoice?.defaultServiceTier)?.id ?? 'default';
   const external = isAcpRunner(runner) ? caps?.acp?.[runner] : undefined;
   const selectedAcpId = selectedExternalModel(external, acpModel);
   const acpEfforts = (external?.reasoning?.options ?? []).filter(item => concreteEffort(item.id));
-  const externalEffort = (concreteEffort(acpEffort) ? acpEffort : null) ?? preferredEffort(acpEfforts.map(item => item.id), external?.reasoning?.current);
+  const externalEffort = preferredEffort(acpEfforts.map(item => item.id), external?.reasoning?.current, acpEffort);
   const builtinEfforts = selectedBuiltin?.levels ?? [];
-  const builtinEffort = builtinLevel ?? preferredEffort(builtinEfforts, selectedBuiltin?.defaultLevel ?? 'off');
+  const builtinEffort = preferredEffort(builtinEfforts, selectedBuiltin?.defaultLevel ?? 'off', builtinLevel);
   const permissionOptions = caps?.agentPermissions ? runnerPermissionModes(runner) : [];
   const selection: AgentSelection = { runner, codexModel: runner === 'codex' ? selectedCodexId : codexModel,
     codexPreferences, builtinModel: selectedBuiltinId ?? null, builtinLevel,
     acpModel: isAcpRunner(runner) ? selectedAcpId : acpModel, acpEffort, permissionMode: caps?.agentPermissions ? permissionMode : undefined, planMode,
     ...(runner === 'codex' && codexChoice && { codexPreferences: { effort, serviceTier: speed } }),
-    ...(isAcpRunner(runner) && externalEffort && { acpEffort: externalEffort }),
-    ...(isBuiltinRunner(runner) && builtinEffort && { builtinLevel: builtinEffort }),
+    ...(isAcpRunner(runner) && external?.available && { acpEffort: externalEffort }),
+    ...(isBuiltinRunner(runner) && selectedBuiltin?.available && { builtinLevel: builtinEffort }),
   };
 
   useEffect(() => {
@@ -655,13 +657,13 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
 
   function openTemplate(mode: ImageTask['mode']) {
     if (planMode) { setError('请关闭计划模式后使用图像模板。'); return; }
+    const preferred = runner !== 'codex' && selectedBuiltinId === 'pi-local' ? 'local' : 'codex';
+    const backend = availableImageBackends.find(option => option === preferred) ?? availableImageBackends[0];
+    if (!backend) return;
     setPlugin(undefined);
     selectSkill(undefined);
     setSlash(undefined);
-    setImageTask(current => ({
-      template: iconTemplate.id, mode,
-      backend: current?.backend ?? (trial || runner !== 'codex' && selectedBuiltinId === 'pi-local' || (caps?.localImage.available && !caps.codexImage.available) ? 'local' : 'codex'),
-    }));
+    setImageTask({ template: iconTemplate.id, mode, backend });
   }
 
   function updateSlash(input: HTMLTextAreaElement) {
@@ -836,13 +838,6 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     }
     if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submitDraft(); }
   }
-  useEffect(() => {
-    if (!suggestion) return;
-    if (suggestion.text !== undefined) setDraft(suggestion.text);
-    if (suggestion.templateMode) openTemplate(suggestion.templateMode);
-    else setImageTask(null);
-  }, [suggestion]);
-
   useEffect(() => {
     if (templateOpen && !disabled && !hidden) composerInput.current?.focus();
   }, [templateOpen, disabled, hidden]);
@@ -1035,8 +1030,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       changes.codexPreferences = selection.codexPreferences;
     }
     if (external?.available && selectedAcpId !== acpModel) changes.acpModel = selectedAcpId;
-    if (isAcpRunner(runner) && externalEffort && externalEffort !== acpEffort) changes.acpEffort = externalEffort;
-    if (isBuiltinRunner(runner) && builtinEffort && builtinEffort !== builtinLevel) changes.builtinLevel = builtinEffort;
+    if (external?.available && externalEffort !== acpEffort) changes.acpEffort = externalEffort;
+    if (isBuiltinRunner(runner) && selectedBuiltin?.available && builtinEffort !== builtinLevel) changes.builtinLevel = builtinEffort;
     if (!Object.keys(changes).length) return current;
     const updated = await api<Conversation>(`${endpoint}/conversations/${current.id}`, json('PATCH', changes));
     remember(updated);
@@ -1667,7 +1662,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
           <button disabled={disabled} onClick={() => {
             setDraft(uiText('帮我做一个可以直接试玩的 HTML 小游戏，玩法是')); composerInput.current?.focus();
           }}><Icon name="code" />{uiText("制作 HTML 游戏")}</button>
-          <button disabled={disabled || planMode} onClick={() => openTemplate(hasOneImage ? 'edit' : 'generate')}><Icon name="image" />{uiText("从模板创作")}</button>
+          {availableImageBackends.length > 0 && <button disabled={disabled || planMode}
+            onClick={() => openTemplate(hasOneImage ? 'edit' : 'generate')}><Icon name="image" />{uiText("从模板创作")}</button>}
           <button disabled={disabled || !references.length} onClick={() => {
             setDraft(uiText('整理引用素材的标签和描述，先给出建议。')); composerInput.current?.focus();
           }}><Icon name="tag" />{uiText("整理资源标签")}</button>
@@ -1698,9 +1694,10 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
             { value: 'generate', label: uiText("文生图"), detail: '根据文字描述生成新图像' },
             { value: 'edit', label: uiText("参考图编辑"), detail: '在一张引用素材的基础上修改' },
           ]} onPick={mode => setImageTask({ ...imageTask, mode: mode as ImageTask['mode'] })} />
-          <ComposerMenu label={uiText("图像模型")} icon="chip" value={imageTask.backend} disabled={disabled}
-            items={(trial ? ['local'] as const : ['codex', 'local'] as const).map(backend => ({ value: backend, label: uiText(imageBackends[backend]) }))}
-            onPick={backend => setImageTask({ ...imageTask, backend: backend as ImageTask['backend'] })} />
+          {availableImageBackends.length > 0 && (availableImageBackends.length > 1 || availableImageBackends[0] !== imageTask.backend) &&
+            <ComposerMenu label={uiText("图像模型")} icon="chip" value={imageTask.backend} disabled={disabled}
+              items={availableImageBackends.map(backend => ({ value: backend, label: uiText(imageBackends[backend]) }))}
+              onPick={backend => setImageTask({ ...imageTask, backend: backend as ImageTask['backend'] })} />}
         </div>
         <small>{imageCapability?.detail ?? uiText("正在检测图像模型")}</small>
         {imageTask.mode === 'edit' && <small>{missingReference ? uiText("请引用一张参考图。") : outgoingCandidate
@@ -1769,7 +1766,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
             detail: selected?.name ?? '先在资源库选中一个素材',
             disabled: !selected || referenceCount >= referenceLimit || (referencesForEditing && !selectedImage) || (selectedImage && imageCount >= imageLimit) },
           { value: 'attachment', label: uiText("添加外部文件"), icon: 'document', disabled: referenceCount >= referenceLimit },
-          ...(!imageTask ? [{ value: 'template', label: uiText("从模板创作"), icon: 'spark' as const, detail: iconTemplate.name, disabled: Boolean(activeId) || planMode }] : []),
+          ...(!imageTask && availableImageBackends.length ? [{ value: 'template', label: uiText("从模板创作"), icon: 'spark' as const, detail: iconTemplate.name,
+            disabled: Boolean(activeId) || planMode }] : []),
         ]} onPick={action => {
           if (action === 'reference' && selected) onReference(selected);
           if (action === 'attachment') attachmentPicker.current?.click();
@@ -1784,33 +1782,31 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
           <AgentModelMenu caps={caps} models={models} selected={selection} disabled={selectionDisabled} trial={trial} triggerRef={modelTrigger}
               onPick={(provider, model) => void switchRunner(provider, model)} />
             {runner === 'codex' ? <>
-              {(codexEfforts.length > 0 || effort) && <ComposerMenu label={uiText("推理强度")} icon="layers" compact="late" value={effort ?? ''} disabled={selectionDisabled || !codexEfforts.length} items={[
-                ...(effort && !codexEfforts.includes(effort) ? [{ value: effort, label: codexReasoningName(effort), detail: '当前不可用', disabled: true }] : []),
-                ...codexEfforts.map(option => ({ value: option, label: codexReasoningName(option) })),
-              ]} onPick={option => void switchRunner('codex', { codexPreferences: { effort: option, serviceTier: speed } })} />}
-              <ComposerMenu label={uiText("速度")} icon="bolt" tone={speed === 'default' ? undefined : 'accent'} compact="early" value={speed} disabled={selectionDisabled || !codexChoice} items={[
-                ...(!codexTiers.some(tier => tier.id === speed) ? [{ value: speed, label: speedNames[speed] ?? speed, detail: '当前不可用', disabled: true }] : []),
-                ...codexTiers.map(tier => ({ value: tier.id, label: speedNames[tier.id] ?? tier.name })),
-              ]} onPick={option => void switchRunner('codex', { codexPreferences: { effort, serviceTier: option } })} />
-            </> : isAcpRunner(runner) ? externalEffort && <ComposerMenu label={uiText("推理强度")} icon="layers" compact="late"
-                value={externalEffort} disabled={selectionDisabled || !external?.available || !acpEfforts.length} items={[
-                  ...(!acpEfforts.some(item => item.id === externalEffort) ? [{ value: externalEffort, label: reasoningName(externalEffort), detail: 'Unavailable', disabled: true }] : []),
-                  ...acpEfforts.map(item => ({ value: item.id, label: reasoningName(item.id, item.name) })),
-                ]} onPick={value => void switchRunner(runner, { acpEffort: value })} />
-            : builtinEffort && <ComposerMenu label={uiText("推理强度")} icon="layers" compact="late"
-                value={builtinEffort} disabled={selectionDisabled || !builtinEfforts.length} items={[
-                  ...(!builtinEfforts.includes(builtinEffort) ? [{ value: builtinEffort, label: reasoningName(builtinEffort), detail: 'Unavailable', disabled: true }] : []),
-                  ...builtinEfforts.map(level => ({ value: level, label: reasoningName(level) })),
-                ]} onPick={value => void switchRunner(runner, { builtinLevel: value as ReasoningLevel })} />}
+              {codexEfforts.length > 1 && <ComposerMenu label={uiText("推理强度")} icon="layers" compact="late" value={effort ?? undefined}
+                disabled={selectionDisabled || !caps?.codex.available}
+                items={codexEfforts.map(option => ({ value: option, label: codexReasoningName(option) }))}
+                onPick={option => void switchRunner('codex', { codexPreferences: { effort: option, serviceTier: speed } })} />}
+              {codexTiers.length > 1 && <ComposerMenu label={uiText("速度")} icon="bolt" tone={speed === 'default' ? undefined : 'accent'}
+                compact="early" value={speed} disabled={selectionDisabled || !caps?.codex.available}
+                items={codexTiers.map(tier => ({ value: tier.id, label: speedNames[tier.id] ?? tier.name }))}
+                onPick={option => void switchRunner('codex', { codexPreferences: { effort, serviceTier: option } })} />}
+            </> : isAcpRunner(runner) ? acpEfforts.length > 1 && <ComposerMenu label={uiText("推理强度")} icon="layers" compact="late"
+                value={externalEffort ?? undefined} disabled={selectionDisabled || !external?.available}
+                items={acpEfforts.map(item => ({ value: item.id, label: reasoningName(item.id, item.name) }))}
+                onPick={value => void switchRunner(runner, { acpEffort: value })} />
+            : builtinEfforts.length > 1 && <ComposerMenu label={uiText("推理强度")} icon="layers" compact="late"
+                value={builtinEffort ?? undefined} disabled={selectionDisabled || !selectedBuiltin?.available}
+                items={builtinEfforts.map(level => ({ value: level, label: reasoningName(level) }))}
+                onPick={value => void switchRunner(runner, { builtinLevel: value as ReasoningLevel })} />}
             {!planMode && permissionOptions.length > 1 && <ComposerMenu label={uiText("权限")} icon={permissions[permissionMode].icon} tone={permissions[permissionMode].tone} compact="early"
               value={permissionMode} disabled={selectionDisabled} items={permissionOptions.map(mode => ({ value: mode, ...permissions[mode], detail: uiText(permissions[mode].detail) }))}
               onPick={value => void switchRunner(runner, { permissionMode: value as AgentPermissionMode })} />}
           </>}
         </div>
-          {!trial && !imageTask && <button type="button" className="composer-trigger composer-plan" aria-label={uiText('计划模式')}
-            title={uiText(canPlan ? '计划模式' : '当前 Agent 不支持计划模式。')} aria-pressed={planMode} disabled={selectionDisabled || !canPlan}
+          {!trial && !imageTask && canPlan && <button type="button" className="composer-trigger composer-plan" aria-label={uiText('计划模式')}
+            title={uiText('计划模式')} aria-pressed={planMode} disabled={selectionDisabled}
             onClick={togglePlan}><Icon name="checklist" /></button>}
-          {activeId && <ComposerMenu label={uiText('运行中发送方式')} icon={sendMode === 'steer' ? 'target' : 'clock'}
+          {activeId && steerReady && <ComposerMenu label={uiText('运行中发送方式')} icon={sendMode === 'steer' ? 'target' : 'clock'}
             compact="early" value={sendMode} disabled={disabled}
             items={[
               { value: 'steer', label: uiText('引导'), icon: 'target', disabled: !canSteerDraft,

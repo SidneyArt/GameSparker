@@ -263,14 +263,17 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
       }}>{uiText("清除筛选")}</button>}
     </div>
     {matches.length > 0 && <div className="project-picker-bulk" data-has-selection={selectedProjects.length > 0}>
-      <label className="project-picker-select-all" title={uiText(selected || query ? '全选筛选结果' : '全选项目')}>
-        <input ref={selectAll} type="checkbox" checked={allChecked}
-          aria-label={uiText(selected || query ? '全选筛选结果' : '全选项目')}
-          onChange={event => setChecked(event.target.checked ? matches.map(project => project.id) : [])} />
-        {uiText('全选')}
-      </label>
-      {selectedProjects.length > 0 && <>
-        <small role="status">{uiText('已选 {0} 项', selectedProjects.length)}</small>
+      <div className="project-picker-bulk-selection">
+        <label className="project-picker-select-all" title={uiText(selected || query ? '全选筛选结果' : '全选项目')}>
+          <input ref={selectAll} type="checkbox" checked={allChecked}
+            aria-label={uiText(selected || query ? '全选筛选结果' : '全选项目')}
+            onChange={event => setChecked(event.target.checked ? matches.map(project => project.id) : [])} />
+          <span>{uiText('全选')}</span>
+        </label>
+        {selectedProjects.length > 0 && <span className="project-picker-selected-count"
+          role="status">{uiText('已选 {0} 项', selectedProjects.length)}</span>}
+      </div>
+      {selectedProjects.length > 0 &&
         <div className="project-picker-bulk-actions" role="group" aria-label={uiText('所选项目的侧栏显隐')}>
           <button type="button" disabled={!someHidden} onClick={() => setSelectedVisibility(false)}
             aria-label={uiText('在侧栏显示所选项目')} title={uiText('在侧栏显示所选项目')}>
@@ -280,8 +283,7 @@ export function ProjectPicker({ projects, currentId, hosts, preferences, hostChe
             aria-label={uiText('从侧栏隐藏所选项目')} title={uiText('从侧栏隐藏所选项目')}>
             <Icon name="eyeOff" />{uiText('隐藏')}
           </button>
-        </div>
-      </>}
+        </div>}
     </div>}
     <div className="project-picker-results">
       {!matches.length ? <p className="project-picker-empty">{uiText(preferences.hostIds.map(id => hostChecks?.[id]?.workspaceError).find(Boolean) || "没有匹配的项目")}</p> : [...groups].map(([id, items]) => {
