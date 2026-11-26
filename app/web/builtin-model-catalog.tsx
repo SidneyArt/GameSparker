@@ -180,6 +180,7 @@ function ProviderEditor({ initial, previous, endpoint, saving, stale, onSave, ca
   const sameUrl = previous?.url.replace(/\/+$/, '') === draft.url.trim().replace(/\/+$/, '');
   const keepKey = sameUrl && previous?.hasKey;
   const protocol = draft.api ?? defaultApi;
+  const Settings = previous ? 'details' : 'div';
   function update(values: Partial<BuiltinProviderInput>) { setDraft(current => ({ ...current, ...values })); setError(''); }
   function changeModel(id: string, changes: Partial<BuiltinModel>) {
     setDraft(current => ({ ...current, models: current.models.map(model => {
@@ -230,13 +231,9 @@ function ProviderEditor({ initial, previous, endpoint, saving, stale, onSave, ca
       <div className="builtin-editor-head"><strong>{previous ? uiText("供应商设置") : uiText("新供应商")}</strong>
         <label className="agent-setting-check"><input type="checkbox" checked={draft.enabled}
           onChange={event => update({ enabled: event.target.checked })} />{uiText("启用供应商")}</label></div>
-      <label className="field">{uiText("API 密钥")}<input type="password" autoComplete="new-password" maxLength={4096} value={draft.key ?? ''}
-        required={protocol === 'google-generative-ai' && !(keepKey && draft.key !== null)}
-        placeholder={keepKey && draft.key !== null ? uiText("已保存，留空继续使用") : uiText("按服务要求填写")}
-        onChange={event => { update({ key: event.target.value || undefined }); setChoices(undefined); }} /></label>
-      {keepKey && <label className="agent-setting-check"><input type="checkbox" checked={draft.key === null}
-        onChange={event => { update({ key: event.target.checked ? null : undefined }); setChoices(undefined); }} />{uiText("清除已保存的密钥")}</label>}
-      <details className="builtin-custom-settings" open><summary>{uiText("自定义设置")}</summary><div className="builtin-custom-fields">
+      <Settings className={previous ? 'builtin-custom-settings' : undefined} open={previous ? true : undefined}>
+      {previous && <summary>{uiText("自定义设置")}</summary>}
+      <div className="builtin-custom-fields">
         <div className="builtin-parameters">
           <label className="field">{uiText("显示名称")}<input ref={nameField} required maxLength={240} value={draft.name}
             placeholder={uiText("输入供应商显示名称")} onChange={event => update({ name: event.target.value })} /></label>
@@ -250,6 +247,12 @@ function ProviderEditor({ initial, previous, endpoint, saving, stale, onSave, ca
         <div className="builtin-provider-options"><label className="field">{uiText("API 协议")}<select aria-label={uiText("API 协议")} value={protocol}
           onChange={event => changeApi(event.target.value as ProviderApi)}>{providerApis.map(api => <option value={api} key={api}>{apiNames[api]}</option>)}</select></label>
           <RetryOptions value={draft.retry} onChange={retry => update({ retry })} /></div>
+        <label className="field">{uiText("API 密钥")}<input type="password" autoComplete="new-password" maxLength={4096} value={draft.key ?? ''}
+          required={protocol === 'google-generative-ai' && !(keepKey && draft.key !== null)}
+          placeholder={keepKey && draft.key !== null ? uiText("已保存，留空继续使用") : uiText("按服务要求填写")}
+          onChange={event => { update({ key: event.target.value || undefined }); setChoices(undefined); }} /></label>
+        {keepKey && <label className="agent-setting-check"><input type="checkbox" checked={draft.key === null}
+          onChange={event => { update({ key: event.target.checked ? null : undefined }); setChoices(undefined); }} />{uiText("清除已保存的密钥")}</label>}
       </div>
       <div className="builtin-model-directory">
         <div className="builtin-editor-head"><strong>{uiText("模型目录")}</strong><div className="builtin-directory-actions">
@@ -284,7 +287,7 @@ function ProviderEditor({ initial, previous, endpoint, saving, stale, onSave, ca
         </div>)}
         <button type="button" className="builtin-add-model" onClick={() => addModel()}><Icon name="plus" />{uiText("添加模型")}</button>
       </div>
-      </details>
+      </Settings>
     </fieldset>
     {error && <small role="alert" className="error">{uiText(error)}</small>}
     <footer className="builtin-form-actions"><button type="button" disabled={saving} onClick={cancel}>{uiText("取消")}</button>

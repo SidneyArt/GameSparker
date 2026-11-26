@@ -54,7 +54,8 @@
 .builtin-parameters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
 .builtin-custom-settings { border-top: 1px solid var(--line); padding-top: 10px; }
 .builtin-custom-settings summary { width: fit-content; color: var(--muted); font-size: var(--settings-font-small); cursor: pointer; }
-.builtin-custom-fields, .builtin-model-options, .builtin-discovery { display: grid; gap: 12px; padding-top: 10px; min-width: 0; }
+.builtin-custom-fields, .builtin-model-options, .builtin-discovery { display: grid; gap: 12px; min-width: 0; }
+.builtin-custom-settings > .builtin-custom-fields, .builtin-model-options { padding-top: 10px; }
 .builtin-provider-options, .builtin-level-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: end; gap: 8px; }
 .builtin-retry-options { grid-column: 1 / -1; }
 .builtin-model-options { margin-top: 10px; border-top: 1px solid var(--line); }
