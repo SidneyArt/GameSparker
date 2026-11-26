@@ -767,7 +767,7 @@ export const english: Readonly<Record<string, string>> = {
   "个工程": "Engineering",
   "个工程绑定到此地址。": "A project bound to this address.",
   "个节点": "Nodes",
-  "个模型暂无缩略图。打开模型生成缩略图后可用图片检索。": "There are no thumbnails for a model.",
+  "个模型暂无缩略图。生成缩略图后可用图片检索。": "models are missing thumbnails. Image search is available after their thumbnails are generated.",
   "个网格": " meshes",
   "个项目": "Projects",
   "各向异性": "Heterogeneity",

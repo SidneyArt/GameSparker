@@ -23,6 +23,7 @@ import type { ComposerAttachments, ComposerReference, ComposerReferenceLimits } 
 import { Preview } from './preview.tsx';
 import { InlineMediaPreview, MediaPreview } from './media-preview.tsx';
 import { MediaThumbnail } from './media-thumbnail.tsx';
+import { saveModelPictures, useModelThumbnails } from './model-thumbnails.ts';
 import { SearchControls, SemanticSearchCriteria, SemanticSearchFeedback, useSemanticSearch } from './semantic-search.tsx';
 import type { SearchImage } from './semantic-search.tsx';
 import { VersionFoldersDialog } from './version-folders.tsx';
@@ -346,7 +347,6 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   const pasteDestination = useRef<{folder:string; expires:number} | undefined>(undefined);
   const uploadInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
-  const modelPictureQueue = useRef(Promise.resolve());
   const versionInput = useRef<HTMLInputElement>(null);
   const commentRow = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -493,6 +493,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
       throw cause;
     }
   }, [online, readGallery, connection.revision, connection.retry, remoteProject, localLibrary, setNotice]);
+  useModelThumbnails(gallery.assets, active && editable && !screen, refresh);
   useEffect(() => {
     void refresh().catch(() => {});
     return () => { galleryRequests.current = { sent: 0, applied: 0 }; };
@@ -936,15 +937,6 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
           const result = await saveFile(() => api<Reference & { deduplicated: boolean }>(`${updated ? `${prefix}/assets/${updated.assetId}/versions` : `${prefix}/assets`}?${params}`,
             { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } }));
           if (result.deduplicated) duplicates++; else imported++;
-          const format = formatForFilename(file.name);
-          if (!result.deduplicated && format?.[0] === 'model') {
-            const fileUrl = `/api${prefix}/assets/${result.assetId}/versions/${result.versionId}/file`;
-            modelPictureQueue.current = modelPictureQueue.current.then(async () => {
-              const { renderModelPictures } = await import('./model-scene.ts');
-              const views = await renderModelPictures({ mime: format[1], fileUrl });
-              await saveModelPictures(fileUrl, views);
-            }).catch(() => {});
-          }
           last = result;
         } catch (cause) { failures.push(`${file.name} · ${uiText(describeError(cause))}`); }
       }
@@ -954,11 +946,6 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         duplicates ? uiText('复用 {0} 项已有素材', duplicates) : ''].filter(Boolean).join(' · '));
       if (failures.length) setError(failures.join('\n'));
     });
-  }
-
-  async function saveModelPictures(fileUrl: string, views: string[]) {
-    await api(fileUrl.slice(4).replace(/\/file$/, '/model-previews'), json('POST', { views }));
-    await refresh();
   }
 
   async function saveCurrentVersion(content: Blob, filename: string, operation: string) {
@@ -1669,7 +1656,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
               onMarkdownSelection={editable ? attachMarkdown : undefined}
               saveTrim={canTrim ? saveTrimmedVersion : undefined}
               saveModel={editable && version.id === asset.latest.id && (versioned || version.mime === 'model/gltf-binary') ? saveEditedVersion : undefined}
-              onModelPictures={editable ? (item, views) => { void saveModelPictures(item.fileUrl, views).catch(() => {}); } : undefined} />}
+              onModelPictures={editable ? (item, views) => { void saveModelPictures(item.fileUrl, views).then(refresh).catch(() => {}); } : undefined} />}
           </RenderErrorBoundary>
           {!compare && previewIndex >= 0 && visible.length > 1 && <AssetPreviewSteps key={'asset-steps:' + version.id} assets={visible} index={previewIndex}
             disabled={busy} open={item => open({ assetId: item.id, versionId: item.latest.id }, true, 'preview', false)} />}

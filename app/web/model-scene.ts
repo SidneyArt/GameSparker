@@ -1250,8 +1250,10 @@ export class ModelScene {
   }
 }
 
-export async function renderModelPictures(version: Pick<Version, 'fileUrl' | 'mime'>) {
-  const model = await loadModel(version, AbortSignal.timeout(30_000));
+export async function renderModelPictures(version: Pick<Version, 'fileUrl' | 'mime'>, cancellation: AbortSignal) {
+  const signal = AbortSignal.any([cancellation, AbortSignal.timeout(30_000)]);
+  const model = await loadModel(version, signal);
+  signal.throwIfAborted();
   const canvas = document.createElement('canvas');
   canvas.className = 'model-catalog-canvas';
   canvas.setAttribute('aria-hidden', 'true');

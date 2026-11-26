@@ -289,7 +289,7 @@ export function SemanticSearchFeedback({ search, count, matchingColor, belowAccu
     {!pending && Boolean(result?.failed) && <div className="semantic-feedback" role="status"><span>{result?.failed}{" " + uiText("项索引失败。")}</span>
       <button type="button" className="plain" onClick={onRetry}>{uiText("重建失败项")}</button>
     </div>}
-    {Boolean(result?.modelsWithoutPreview) && <small className="semantic-feedback">{result?.modelsWithoutPreview}{" " + uiText("个模型暂无缩略图。打开模型生成缩略图后可用图片检索。")}</small>}
+    {Boolean(result?.modelsWithoutPreview) && <small className="semantic-feedback">{result?.modelsWithoutPreview}{" " + uiText("个模型暂无缩略图。生成缩略图后可用图片检索。")}</small>}
     {result?.audioMetadataOnly && <small className="semantic-feedback">{uiText("音频向量服务当前不可用，音频结果基于文件名和描述。")}</small>}
   </div>;
 }
