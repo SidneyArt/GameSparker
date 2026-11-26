@@ -30,7 +30,7 @@ export function AgentProviderLogo({ runner }: { runner: Runner }) {
     case 'codebuddy':
       mark = <img src={codebuddyMark} alt="" />;
       break;
-    default: mark = <Brand />;
+    default: mark = <Brand tight />;
   }
   return <span className="agent-provider-logo" aria-hidden="true">{mark}</span>;
 }

@@ -161,7 +161,7 @@ export const englishMessages: Readonly<Record<string, string>> = {
   '请先为该用途配置并启用服务模型。': 'Configure and enable a model for this task first.',
   '当前主机仅允许本机模型。': 'This host only allows local models.',
   '当前只允许使用本机模型。': 'Only local models are allowed.',
-  '此接口下有多个模型，请在GameSparker Agent 设置中编辑提供商。': 'This endpoint has several models. Edit the provider in GameSparker Agent settings.',
+  '此接口下有多个模型，请在 Game Sparker 设置中编辑供应商。': 'This endpoint has several models. Edit the provider in Game Sparker settings.',
   '无法连接模型服务，请检查 API 地址。': 'Could not connect to the model service. Check the API URL.',
   '模型服务拒绝访问，请检查 API 密钥。': 'The model service denied access. Check the API key.',
   '模型服务未返回 Gemini 模型列表。': 'The service did not return a list of Gemini models.',

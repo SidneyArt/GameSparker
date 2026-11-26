@@ -1,6 +1,6 @@
 import { uiText } from './language.ts';
 import { useCallback, useEffect, useId, useState } from 'react';
-import { acpRunners, isAcpRunner, runnerNames } from '../shared/contracts.ts';
+import { agentProviderOrder, isAcpRunner, runnerNames } from '../shared/contracts.ts';
 import type { AcpCapability, AcpRunner, Capabilities, CodexBinding, Runner } from '../shared/contracts.ts';
 import { api, describeError, json } from './api.ts';
 import type { BuiltinCatalog } from '../shared/builtin-models.ts';
@@ -12,8 +12,7 @@ import type { MediaCatalog } from '../shared/media-services.ts';
 import { GenerationSettings } from './generation-settings.tsx';
 import { ModelIdField } from './model-id-field.tsx';
 
-export const providerRows = ['pi', 'codex', ...acpRunners] as const;
-export type ProviderRow = typeof providerRows[number];
+export type ProviderRow = typeof agentProviderOrder[number];
 const mediaTabs = { vision: '资源打标', ...mediaGroups, semantic: '语义搜索' } as const;
 type MediaTab = keyof typeof mediaTabs;
 export interface HostProviders { enabled: Partial<Record<Runner, boolean>> }
@@ -74,8 +73,8 @@ export function HostModelSettings({ hostId, section, onChanged }: {
     } catch (cause) { setError(describeError(cause)); }
     finally { setSaving(false); }
   }
-  const providers = providerRows.filter(key => key === 'pi' || key in enabled);
-  const isProvider = (key: ProviderRow | MediaTab): key is ProviderRow => (providerRows as readonly string[]).includes(key);
+  const providers = agentProviderOrder.filter(key => key === 'pi' || key in enabled);
+  const isProvider = (key: ProviderRow | MediaTab): key is ProviderRow => (agentProviderOrder as readonly string[]).includes(key);
   const rows = section === 'providers' ? providers : mediaRows[section];
   if (error) return <div role="alert" className="host-model-error"><p>{uiText(error)}</p>
     <button onClick={() => setRevision(value => value + 1)}>{uiText("重新连接")}</button></div>;

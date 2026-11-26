@@ -467,7 +467,6 @@
 }
 .composer-menu-group-heading small { font-weight: 400; }
 .composer-menu-group-heading .agent-provider-logo { width: 14px; height: 14px; }
-.composer-menu-group-heading .agent-provider-logo .brand svg { translate: -1px 1px; scale: 1.3; }
 .workspace .composer-menu-group .composer-menu-item { padding-inline-start: 30px; }
 .workspace .agent-send {
   display: inline-flex; align-items: center; justify-content: center; flex: none; gap: var(--control-gap); width: var(--control-height); min-height: var(--control-height);

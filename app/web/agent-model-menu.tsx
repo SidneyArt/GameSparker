@@ -1,7 +1,7 @@
 import { uiText } from './language.ts';
 import type { RefObject } from 'react';
-import { acpRunners, isBuiltinRunner, runnerNames } from '../shared/contracts.ts';
-import type { AcpRunner, BuiltinModelChoice, Capabilities, Capability, Runner } from '../shared/contracts.ts';
+import { agentProviderOrder, isBuiltinRunner, runnerNames } from '../shared/contracts.ts';
+import type { BuiltinModelChoice, Capabilities, Capability, Runner } from '../shared/contracts.ts';
 import type { AgentSelection } from './agent-panel.tsx';
 import { AgentProviderLogo } from './agent-provider-logo.tsx';
 import { ComposerMenu } from './composer-menu.tsx';
@@ -15,7 +15,7 @@ export function selectedExternalModel(capability: Capability | undefined, saved?
   return saved || capability?.model || capability?.models?.[0]?.id || null;
 }
 
-type Provider = 'pi' | 'codex' | AcpRunner;
+type Provider = typeof agentProviderOrder[number];
 type ModelItem = ComposerMenuItem & { runner: Runner; selection: Partial<AgentSelection> };
 const modelKey = (provider: Provider, id: string | null | undefined) => provider + ':' + (id ?? '');
 
@@ -46,7 +46,7 @@ export function AgentModelMenu({ caps, models, selected, disabled, trial, trigge
   onPick(runner: Runner, model: Partial<AgentSelection>): void;
 }) {
   const activeProvider = isBuiltinRunner(selected.runner) ? 'pi' : selected.runner;
-  const providers: Provider[] = trial ? [activeProvider] : ['pi', 'codex', ...acpRunners];
+  const providers: readonly Provider[] = trial ? [activeProvider] : agentProviderOrder;
   const modelId = isBuiltinRunner(selected.runner) ? selected.builtinModel : selected.runner === 'codex' ? selected.codexModel : selected.acpModel;
   const groups = providers.flatMap(provider => {
     if (!caps) return [];

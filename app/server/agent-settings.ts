@@ -487,7 +487,7 @@ export class AgentSettings {
         const extra = provider.models.filter(model => model.id !== runner);
         if (extra.length && replacement && (normalizeUrl(replacement.url) !== normalizeUrl(provider.url)
           || (replacement.api ?? defaultApi) !== (provider.api ?? defaultApi) || JSON.stringify(replacement.retry) !== JSON.stringify(provider.retry))) {
-          throw new AppError(409, '此接口下有多个模型，请在GameSparker Agent 设置中编辑提供商。');
+          throw new AppError(409, '此接口下有多个模型，请在 Game Sparker 设置中编辑供应商。');
         }
         if (replacement) providers[index] = { ...replacement, name: provider.name, enabled: provider.enabled, models: [...replacement.models, ...extra] };
         else if (extra.length) providers[index] = { ...provider, models: extra };

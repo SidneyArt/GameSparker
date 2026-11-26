@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AcpInstallLink, AgentProviderConfiguration, installableAgents, providerRows } from './agent-settings.tsx';
+import { AcpInstallLink, AgentProviderConfiguration, installableAgents } from './agent-settings.tsx';
 import type { HostProviders, ProviderRow } from './agent-settings.tsx';
 import { AgentProviderLogo } from './agent-provider-logo.tsx';
 import { Brand } from './brand.tsx';
@@ -7,7 +7,7 @@ import { api, apiList, describeError, json } from './api.ts';
 import { saveBuiltinCatalog } from './builtin-model-catalog.tsx';
 import { uiText } from './language.ts';
 import { Icon } from './workspace-chrome.tsx';
-import { isAcpRunner, runnerNames } from '../shared/contracts.ts';
+import { agentProviderOrder, isAcpRunner, runnerNames } from '../shared/contracts.ts';
 import type { AcpCapability, AcpRunner, Capabilities, Runner } from '../shared/contracts.ts';
 import type { BuiltinCatalog } from '../shared/builtin-models.ts';
 import pixelFarm from './home-art/pixel-farm.webp';
@@ -107,7 +107,7 @@ export function FirstRun({ hostId, canCreate, runner, finish, close, startAtConn
     stepTitle.current?.focus({ preventScroll: true });
   }, [connecting]);
 
-  const choices = providerRows.filter(id => id === 'pi' || scan.agents.includes(id) && providers && id in providers.enabled);
+  const choices = agentProviderOrder.filter(id => id === 'pi' || scan.agents.includes(id) && providers && id in providers.enabled);
   const current = choices.includes(selected) ? selected : 'pi';
   const state = isAcpRunner(current) ? checked[current] ?? capabilities?.acp?.[current] : capabilities?.[current];
   const active = current === 'pi' ? catalog?.enabled : providers?.enabled[current];

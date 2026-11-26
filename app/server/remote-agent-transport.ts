@@ -300,7 +300,7 @@ export function connectAgentProcess(child: ChildProcessWithoutNullStreams, onClo
   let diagnostic = '';
   child.stderr.on('data', (chunk: Buffer) => { diagnostic = (diagnostic + chunk.toString()).slice(-512); });
   const failure = () => diagnostic.includes('GS_WORKER_MISSING')
-    ? new AppError(503, 'SSH 已连接，远程账号尚未安装 GameSparker Agent。请在目标主机运行工作区安装脚本。') : disconnect();
+    ? new AppError(503, 'SSH 已连接，请在目标主机运行工作区安装脚本，安装 Game Sparker 的 Agent 运行环境。') : disconnect();
   const connection = new AgentHostConnection(child.stdin, child.stdout, () => {
     onClosed();
     child.stdin.destroy();

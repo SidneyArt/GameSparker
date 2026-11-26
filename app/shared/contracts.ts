@@ -7,11 +7,14 @@ export type Runner = typeof runnerIds[number];
 export type BuiltinRunner = 'pi' | 'pi-local';
 
 export const runnerNames: Record<Runner, string> = {
-  pi: 'GameSparker Agent', 'pi-local': 'GameSparker Agent', codex: 'Codex',
+  pi: 'Game Sparker', 'pi-local': 'Game Sparker', codex: 'Codex',
   claude: 'Claude Code', opencode: 'OpenCode', 'deepseek-harness': 'DeepSeek Harness',
   antigravity: 'Antigravity CLI',
   codebuddy: 'CodeBuddy Code',
 };
+export const agentProviderOrder = [
+  'pi', 'deepseek-harness', 'codebuddy', 'codex', 'claude', 'opencode', 'antigravity',
+] as const satisfies readonly Exclude<Runner, 'pi-local'>[];
 
 export const isAcpRunner = (runner: Runner): runner is AcpRunner => (acpRunners as readonly Runner[]).includes(runner);
 export const isBuiltinRunner = (runner: Runner): runner is BuiltinRunner => runner === 'pi' || runner === 'pi-local';
