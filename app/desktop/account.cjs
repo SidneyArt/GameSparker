@@ -29,7 +29,7 @@ function encryptedStorage(directory, safeStorage) {
   };
 }
 
-// Like OhMyGame's desktop flow, each sign-in has its own loopback address and callback path.
+// Each sign-in has its own loopback address and callback path.
 async function openCallback(onResult) {
   const callback = '/auth/callback/' + randomBytes(24).toString('base64url');
   let handled = false;

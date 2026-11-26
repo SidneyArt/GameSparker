@@ -17,6 +17,8 @@ const settingsPaths = new Map([
   ['/blender', ['GET', 'PUT']], ['/blender/check', ['POST']],
   ['/skills', ['GET', 'POST', 'PUT', 'DELETE']],
   ['/providers', ['GET', 'PUT']], ['/builtin', ['GET', 'PUT']], ['/builtin/models', ['POST']],
+  ['/builtin/connect', ['POST']],
+  ['/agents/scan', ['GET']],
   ['/acp/check', ['POST']], ['/codex-login', ['GET', 'POST', 'DELETE']], ['/codex-usage', ['GET']],
 ]);
 const runners = new Set(['pi', 'pi-local', 'codex', 'claude', 'opencode', 'deepseek-harness']);

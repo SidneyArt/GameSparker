@@ -531,7 +531,7 @@
   display: flex; flex-direction: column; background: var(--sidebar, var(--panel)); border-inline-end: 1px solid var(--pane-divider, var(--line));
 }
 .directory[hidden] { display: none; }
-.directory-docked .directory { width: var(--directory-width); padding-inline-end: var(--panel-resizer-width); }
+.directory-docked .directory { width: var(--directory-width); }
 .directory-heading {
   display: flex; align-items: center; flex: none; gap: 6px; min-height: var(--library-heading-height); padding: 3px 6px;
 }
@@ -541,9 +541,11 @@
   display: grid; place-items: center; flex: 0 0 var(--toolbar-icon-size); padding: 0; color: var(--muted);
 }
 .directory-toggle .icon { width: 16px; height: 16px; }
+.workspace .directory-toggle[aria-expanded='false'] { flex-basis: 32px; min-height: 32px; }
+.directory-toggle[aria-expanded='false'] .icon { width: 20px; height: 20px; }
 .directory-content { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.directory-main { flex: 1; min-height: 0; overflow: hidden auto; }
-.directory-root-divider { border: 0; border-block-start: 1px solid var(--line); margin: 7px 10px 2px; }
+.directory-main { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
+.directory-root-divider { border: 0; border-block-start: 1px solid var(--line); margin: 7px 8px 2px; }
 .asset-actions { display: flex; padding: 6px 8px 4px; }
 .asset-actions > .primary {
   position: relative; display: flex; align-items: center; justify-content: center; gap: 7px; flex: 1;
@@ -632,7 +634,7 @@
 .directory-favorite-row:focus-visible { outline-offset: -2px; }
 .directory-favorite-row:not([data-active='true']):hover { background: var(--surface); }
 .directory-favorite-empty { padding: 5px 16px; }
-.directory-tree { padding: 6px 6px 0; }
+.directory-tree { padding: 6px 8px 0; }
 .directory-row { display: flex; align-items: center; padding-left: calc(min(var(--depth), 8) * 7px); border-radius: 6px; }
 .directory-row[data-active='true'] { background: var(--active); }
 .directory-row:hover { background: #ffffff09; }
@@ -1528,7 +1530,7 @@
 }
 @media (max-width: 760px) {
   .workspace { --rail-width: 44px; }
-  .inspector { width: min(320px, calc(100% - 12px)); }
+  .inspector { width: min(var(--detail-panel), calc(100% - 12px)); }
   .inspector::before { box-shadow: -12px 0 26px #0005; }
   .workspace-tabs { padding-right: 6px; }
   .tabstrip { gap: 2px; }

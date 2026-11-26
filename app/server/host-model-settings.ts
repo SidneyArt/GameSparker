@@ -7,13 +7,36 @@ import { AgentSettings, agentConnectionSchema, builtinCatalogSchema, builtinProb
 import { mediaJobs } from './media-jobs.ts';
 import type { AgentWorker } from './agent.ts';
 import { AppError, modelApiUrl } from './config.ts';
-import { listElevenLabsSpeechModels, listModels } from './model.ts';
+import { listElevenLabsSpeechModels, listModels, ModelListingUnsupported } from './model.ts';
 import { checkEmbedding, embeddingBaseUrl } from './semantic-search.ts';
 import { isCustomMediaProvider, mediaPresets, meshyTextTo3DModels } from '../shared/media-services.ts';
 import type { MediaModelListing, MediaModels, MediaProvider } from '../shared/media-services.ts';
+import { defaultApi, quickProviderIds, quickProviders } from '../shared/builtin-models.ts';
 
 type AgentRuntimeSettings = Pick<AgentWorker, 'codexBinding' | 'startCodexLogin' | 'cancelCodexLogin' | 'codexWeeklyQuota' | 'probeAcp' | 'hostSkills'>;
 const generatorProbe = modelProbeSchema.extend({ use: mediaUseSchema });
+const quickConnectSchema = z.strictObject({ provider: z.enum(quickProviderIds), revision: z.string().min(1).max(1000),
+  key: z.string().trim().min(1).max(4096).regex(/^[\x21-\x7e]+$/) });
+
+async function connectBuiltin(settings: AgentSettings, { provider, revision, key }: z.infer<typeof quickConnectSchema>) {
+  await settings.load();
+  const catalog = settings.builtinCatalog();
+  if (catalog.revision !== revision || catalog.providers.some(entry => entry.id === provider)) {
+    throw new AppError(409, '模型目录已更新，请重新打开设置后再保存。');
+  }
+  const preset = quickProviders[provider];
+  const connection = { url: preset.url, api: defaultApi, key };
+  const listed = preset.list ? await listModels(connection).catch(cause => {
+    if (!(cause instanceof ModelListingUnsupported)) throw cause;
+    return undefined;
+  }) : undefined;
+  const models = preset.models.filter(model => !listed || listed.includes(model.model))
+    .map(model => ({ ...model, id: randomUUID(), name: model.model }));
+  if (!models.length) throw new AppError(400, '当前密钥未返回可用的预设模型，请检查模型权限。');
+  const existing = catalog.providers.map(({ hasKey: _hasKey, defaultModels: _defaultModels, ...entry }) => entry);
+  return settings.changeBuiltin({ optionsVersion: 1, revision, enabled: true,
+    providers: [...existing, { ...connection, id: provider, name: preset.name, enabled: true, models }] });
+}
 
 async function generationModels(settings: AgentSettings, id: MediaProvider, input: z.infer<typeof generatorProbe>): Promise<MediaModelListing> {
   const connection = settings.generatorCredentials(id, input);
@@ -38,6 +61,7 @@ async function generationModels(settings: AgentSettings, id: MediaProvider, inpu
 export async function hostModelSettings(settings: AgentSettings, runtime: AgentRuntimeSettings, verb: string, path: string, body?: unknown) {
   if (path === '/media-jobs' || path.startsWith('/media-jobs/')) return mediaJobs(settings, verb, path, body);
   if (path === '/skills') return runtime.hostSkills(verb, body);
+  if (path === '/agents/scan' && verb === 'GET') return settings.scanAgents();
   if (verb === 'GET' || verb === 'POST' && path.endsWith('/models')) await settings.load();
   if (path === '/blender' && (verb === 'GET' || verb === 'PUT')) {
     if (verb === 'PUT') {
@@ -58,6 +82,7 @@ export async function hostModelSettings(settings: AgentSettings, runtime: AgentR
     if (verb === 'PUT') return settings.changeBuiltin(builtinCatalogSchema.parse(body));
   }
   if (path === '/builtin/models' && verb === 'POST') return listModels(settings.builtinCredentials(builtinProbeSchema.parse(body)));
+  if (path === '/builtin/connect' && verb === 'POST') return connectBuiltin(settings, quickConnectSchema.parse(body));
   if (verb === 'GET' && (path === '' || path === '/')) return settings.publicSettings();
   if (path === '/providers') {
     if (verb === 'GET') return settings.providers();
@@ -128,3 +153,4 @@ export async function hostModelSettings(settings: AgentSettings, runtime: AgentR
   }
   throw new AppError(404, '主机设置项不存在。');
 }
+import { randomUUID } from 'node:crypto';

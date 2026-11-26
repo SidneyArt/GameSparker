@@ -1,7 +1,5 @@
-import { access, mkdir, stat } from 'node:fs/promises';
-import { constants } from 'node:fs';
-import { homedir } from 'node:os';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { acpRunners, runnerNames } from '../shared/contracts.ts';
 import type { AcpCapability, AcpRunner, AgentModel, AgentPermissionMode, AgentTokenUsage, AgentTurnMetrics } from '../shared/contracts.ts';
 import { agentWorkingDirectory } from './agent-permissions.ts';
@@ -11,55 +9,32 @@ import { bufferTurnText } from './agent-turn-text.ts';
 import type { AgentSettings } from './agent-settings.ts';
 import { TurnMeasurements } from './agent-metrics.ts';
 import { AppError } from './config.ts';
-import { installedDeepSeek } from './deepseek-desktop.ts';
+import { acpPrograms, findAcpProgram } from './agent-cli.ts';
 import { RpcError, StdioRpc } from './codex-rpc.ts';
 import { startAcpTools, workspaceMcpName } from './acp-tools.ts';
 
-const programs = {
-  claude: { bin: 'claude-agent-acp', variable: 'GAMESPARKER_CLAUDE_ACP_BIN', pkg: ['@agentclientprotocol', 'claude-agent-acp', 'dist', 'index.js'] },
-  opencode: { bin: 'opencode', variable: 'GAMESPARKER_OPENCODE_BIN', pkg: ['opencode-ai', 'bin', 'opencode'] },
-  'deepseek-harness': { bin: 'dsh', variable: 'GAMESPARKER_DSH_BIN', pkg: ['@deepseek-ai', 'dsh', 'lib', 'bin.js'] },
-} as const;
 const runtimeVariables = /^(path|pathext|home|user|logname|userprofile|systemroot|systemdrive|comspec|appdata|localappdata|tmpdir|temp|tmp|lang|lc_.*|xdg_.*|ssl_cert_(file|dir)|node_extra_ca_certs|https?_proxy|no_proxy|all_proxy|programfiles|programdata)$/i;
 const providerVariables: Record<AcpRunner, RegExp> = {
   claude: /^(ANTHROPIC_|CLAUDE_|AWS_|GOOGLE_APPLICATION_CREDENTIALS|VERTEX_)/,
   opencode: /^(OPENCODE_|ANTHROPIC_|OPENAI_|DEEPSEEK_|GOOGLE_|GEMINI_|GROQ_|OPENROUTER_|MISTRAL_)/,
   'deepseek-harness': /^(DSH_|DEEPSEEK_|OPENAI_|ANTHROPIC_)/,
 };
-const windows = process.platform === 'win32';
-
 async function launch(runner: AcpRunner, directory: string, permissionMode?: AgentPermissionMode, deepseekKey?: string, desktop = false) {
-  const { bin, variable, pkg } = programs[runner];
-  const override = process.env[variable];
+  const { bin, variable } = acpPrograms[runner];
+  const program = await findAcpProgram(runner, desktop);
+  if (!program) throw new AppError(503, `执行主机上找不到 ${bin}。请安装程序或设置 ${variable}。`);
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => runtimeVariables.test(key) || providerVariables[runner].test(key)));
   const bypass = [env.NO_PROXY ?? env.no_proxy, '127.0.0.1', 'localhost'].filter(Boolean).join(',');
   env.NO_PROXY = bypass; env.no_proxy = bypass;
-  if (runner === 'deepseek-harness') {
-    if (permissionMode) env.DSH_PERMISSION_MODE = permissionMode === 'full-access' ? 'danger-full-access' : 'workspace-write';
-    if (desktop && !override && !process.env.GAMESPARKER_DSH_PROFILE) {
-      const installed = await installedDeepSeek();
-      if (installed) {
-        const rpc = new StdioRpc(installed.command, installed.args, directory, { ...env, ELECTRON_RUN_AS_NODE: '1' }, runnerNames[runner], '2.0');
-        return { rpc, model: installed.model };
-      }
-    }
-    if (deepseekKey) env.DEEPSEEK_API_KEY = deepseekKey;
+  if (runner === 'deepseek-harness' && permissionMode) {
+    env.DSH_PERMISSION_MODE = permissionMode === 'full-access' ? 'danger-full-access' : 'workspace-write';
   }
-  const toolHome = join(homedir(), '.local', 'share', 'gamesparker', 'agent-clis');
-  const npmRoots = [join(toolHome, 'node_modules')];
-  if (process.env.APPDATA) npmRoots.push(join(process.env.APPDATA, 'npm', 'node_modules'));
-  const direct = (process.env.PATH ?? '').split(delimiter).filter(isAbsolute)
-    .concat(join(homedir(), '.local', 'bin'), join(toolHome, 'node_modules', '.bin'))
-    .map(folder => join(folder, bin + (windows ? '.exe' : '')));
-  const packagePaths = npmRoots.map(root => join(root, ...pkg) + (windows && runner === 'opencode' ? '.exe' : ''));
-  const candidates = override ? [override] : [...direct, ...packagePaths];
-  const verified = await Promise.all(candidates.map(async filename => {
-    if (!isAbsolute(filename)) return false;
-    await access(filename, /\.[cm]?js$/i.test(filename) ? constants.R_OK : constants.X_OK);
-    return (await stat(filename)).isFile();
-  }).map(check => check.catch(() => false)));
-  const filename = candidates.find((_value, index) => verified[index]);
-  if (!filename) throw new AppError(503, `执行主机上找不到 ${bin}。请安装程序或设置 ${variable}。`);
+  if ('command' in program) {
+    const rpc = new StdioRpc(program.command, program.args, directory, { ...env, ELECTRON_RUN_AS_NODE: '1' }, runnerNames[runner], '2.0');
+    return { rpc, model: program.model };
+  }
+  if (runner === 'deepseek-harness' && deepseekKey) env.DEEPSEEK_API_KEY = deepseekKey;
+  const filename = program.filename;
   const fromNode = /\.[cm]?js$/i.test(filename);
   if (fromNode && process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
   let args: string[] = [];

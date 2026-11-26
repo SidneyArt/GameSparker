@@ -1,5 +1,6 @@
 import type { BrowserDeviceSelection, BrowserDisplayCutout, BrowserFoldCrease, BrowserOrientation, BrowserSize } from '../shared/browser-control.ts';
 import { deviceHardware, displayCutoutGeometry, type FrameFeature } from './browser-device-hardware.ts';
+import { uiText } from './language.ts';
 
 interface DeviceFrameProfile {
   cutout?: BrowserDisplayCutout['shape'];
@@ -88,7 +89,7 @@ export function deviceOrientation({ size }: BrowserViewport): BrowserOrientation
 export function resolvePreviewDevice({ name, orientation }: BrowserDeviceSelection) {
   if (name === null) return;
   const key = name.trim().normalize('NFKC').toLowerCase();
-  const preset = deviceGroups.flatMap(group => group.devices).find(device => device.name.normalize('NFKC').toLowerCase() === key);
+  const preset = deviceGroups.flatMap(group => group.devices).find(device => viewportPresetId(device) === key || device.name.normalize('NFKC').toLowerCase() === key);
   if (!preset) throw new Error('找不到这个设备预设，请先读取设备列表。');
   return orientation && deviceOrientation(preset) !== orientation ? rotatedViewport(preset) : preset;
 }
@@ -227,3 +228,27 @@ export const deviceGroups: DeviceGroup[] = [
     { name: '桌面 1440p', size: { width: 2560, height: 1440 } },
   ] },
 ];
+
+const presetLabels = new Map<string, { id: string; type: string; variant: number }>();
+const presetCounts = new Map<string, number>();
+for (const { icon, devices } of deviceGroups) {
+  for (const { name, size } of devices) {
+    const base = `${icon}-${size.width}x${size.height}`;
+    const variant = (presetCounts.get(base) ?? 0) + 1;
+    presetCounts.set(base, variant);
+    const type = icon === 'monitor' ? name : icon === 'tablet' ? '平板'
+      : name.endsWith('（展开）') ? '折叠屏 · 展开' : /（外屏）|（折叠）$/.test(name) ? '折叠屏 · 外屏' : '手机';
+    presetLabels.set(name, { id: base + '-' + variant, type, variant });
+  }
+}
+
+export function viewportPresetId(viewport: BrowserViewport) {
+  return presetLabels.get(viewport.name)?.id ?? 'custom';
+}
+
+export function viewportDisplayName(viewport: BrowserViewport) {
+  const label = presetLabels.get(viewport.name);
+  if (!label) return uiText('自定义尺寸');
+  const variants = presetCounts.get(label.id.slice(0, label.id.lastIndexOf('-'))) ?? 1;
+  return uiText(label.type) + (variants > 1 ? ' ' + label.variant : '');
+}

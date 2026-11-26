@@ -1,15 +1,13 @@
 import { uiText } from './language.ts';
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { defaultDeviceNames, defaultPhoneFrame, deviceGroups, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
+import { defaultDeviceNames, defaultPhoneFrame, deviceGroups, viewportDisplayName, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
 import type { BrowserSize } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 
 const presets = deviceGroups.flatMap(({ icon, devices }) => devices.map(device => ({ device, icon })));
 const knownNames = new Set(presets.map(({ device }) => device.name));
-const searchName = (value: string) => value.toLowerCase().replace(/\s+/g, '')
-  .replaceAll('苹果', 'iphone').replaceAll('三星', 'galaxy').replaceAll('谷歌', 'pixel')
-  .replaceAll('xiaomi', '小米').replaceAll('huawei', '华为').replaceAll('honor', '荣耀').replaceAll('oneplus', '一加');
+const searchName = (value: string) => value.toLowerCase().replace(/\s+/g, '').replaceAll('×', 'x');
 
 const storageKey = 'gamesparker-browser-viewport';
 // Match the viewport dimensions accepted by the desktop browser surface.
@@ -57,7 +55,8 @@ interface BrowserViewportOptionsProps {
 
 function orderedPresets(favorites: string[], query = '') {
   const search = searchName(query);
-  return presets.filter(({ device }) => search ? [device.name, uiText(device.name)].some(name => searchName(name).includes(search))
+  return presets.filter(({ device }) => search ? [viewportDisplayName(device), viewportLabel(device),
+    device.screen && `${device.screen.width}x${device.screen.height}`].some(label => label && searchName(label).includes(search))
     : defaultDeviceNames.has(device.name) || favorites.includes(device.name))
     .sort((a, b) => Number(favorites.includes(b.device.name)) - Number(favorites.includes(a.device.name)));
 }
@@ -138,20 +137,20 @@ function BrowserViewportOptions({ current, onChange, showDeviceFrame, onDeviceFr
     </form>
     <div className="browser-device-filter">
       <Icon name="search" />
-      <input type="search" aria-label={uiText("查找机型")} placeholder={uiText("查找机型")} autoComplete="off" value={query} onChange={event => setQuery(event.currentTarget.value)} />
+      <input type="search" aria-label={uiText("搜索预设或尺寸")} placeholder={uiText("搜索预设或尺寸")} autoComplete="off" value={query} onChange={event => setQuery(event.currentTarget.value)} />
     </div>
     <div className="browser-device-columns">
-      <span>{uiText("机型")}</span>
+      <span>{uiText("预设")}</span>
       <span title={uiText("页面布局使用的 CSS 像素。≈ 表示参考视口。")}>{uiText("视口 CSS px")}</span>
       <span title={uiText("厂商标称的屏幕物理像素。")}>{uiText("屏幕 px")}</span>
     </div>
     <div className="browser-device-presets">
-      {!ordered.length && <p className="browser-device-empty">{uiText("没有匹配的机型")}</p>}
+      {!ordered.length && <p className="browser-device-empty">{uiText("没有匹配的预设")}</p>}
       {ordered.map(({ device, icon }) => {
         const { name, screen } = device;
         const favorite = favorites.includes(name);
-        const displayName = uiText(name);
-        const label = uiText(favorite ? '取消收藏 ' : '收藏 ') + displayName;
+        const displayName = viewportDisplayName(device);
+        const label = uiText(favorite ? '取消收藏 ' : '收藏 ') + displayName + ' ' + viewportLabel(device);
         return <div className="browser-device-row" key={name} data-selected={current?.name === name}>
           <button type="button" className="browser-device-option" aria-pressed={current?.name === name} onClick={() => onChange(device)}>
             <Icon name={icon} />

@@ -14,6 +14,53 @@ import { forkPiTranscript, runPi } from '../server/pi.ts';
 
 const testConfig = { DATABASE_URL: 'postgresql://localhost/test' };
 
+test('agent scan detects installed programs without enabling or running them', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gamesparker-agent-scan-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const installed = join(directory, 'fixture-acp.cjs');
+  const missing = join(directory, 'missing.cjs');
+  await writeFile(installed, 'throw new Error("The scan must not run this program");');
+  const overrides = { GAMESPARKER_CLAUDE_ACP_BIN: installed, GAMESPARKER_OPENCODE_BIN: missing, GAMESPARKER_DSH_BIN: missing };
+  for (const [key, value] of Object.entries(overrides)) {
+    const previous = process.env[key];
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+    process.env[key] = value;
+  }
+  const env = { ...testConfig, GAMESPARKER_DATA_DIR: directory, GAMESPARKER_CODEX_BIN: process.execPath };
+  const settings = new AgentSettings(readConfig(env));
+  const runtime = {} as Parameters<typeof hostModelSettings>[1];
+  assert.deepEqual(await hostModelSettings(settings, runtime, 'GET', '/agents/scan'), ['codex', 'claude']);
+  assert.equal(settings.providerEnabled('claude'), false);
+  await rm(installed);
+  assert.deepEqual(await settings.scanAgents(), ['codex']);
+  assert.deepEqual(await new AgentSettings(readConfig({ ...env, GAMESPARKER_LOCAL_ONLY: 'true' })).scanAgents(), []);
+});
+
+test('quick connect scopes a key to the preset and saves only supported models', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gamesparker-quick-connect-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const settings = new AgentSettings(readConfig({ ...testConfig, GAMESPARKER_DATA_DIR: directory }));
+  const runtime = {} as Parameters<typeof hostModelSettings>[1];
+  const fetch = t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    assert.equal(url.href, 'https://api.deepseek.com/models');
+    const auth = new Headers(init.headers).get('Authorization');
+    if (auth === 'Bearer fixture-invalid') return new Response('{}', { status: 401 });
+    assert.equal(auth, 'Bearer fixture-valid');
+    return Response.json({ data: [{ id: 'deepseek-flash' }, { id: 'unrelated-model' }] });
+  });
+  const revision = settings.builtinCatalog().revision;
+  const connect = (key: string) => hostModelSettings(settings, runtime, 'POST', '/builtin/connect', { provider: 'preset-deepseek', revision, key });
+  await assert.rejects(connect('fixture-invalid'), { statusCode: 400 });
+  assert.equal(settings.builtinCatalog().providers.length, 0);
+  await connect('fixture-valid');
+  const [provider] = settings.builtinCatalog().providers;
+  assert.equal(provider.hasKey, true);
+  assert.equal(Object.hasOwn(provider, 'key'), false);
+  assert.deepEqual(provider.models.map(model => model.model), ['deepseek-flash']);
+  await assert.rejects(connect('fixture-valid'), { statusCode: 409 });
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
 test('model connections are unconfigured by default and accept reachable endpoints in every runtime mode', () => {
   const defaults = new AgentSettings(readConfig(testConfig));
   assert.deepEqual(defaults.image(), { url: '', codex: false });

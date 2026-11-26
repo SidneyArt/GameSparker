@@ -11,7 +11,7 @@ import { describeError } from './api.ts';
 import type { BrowserWork } from './agent-browser.ts';
 import { BrowserLanPreview } from './browser-lan-preview.tsx';
 import { BrowserViewportMenu, saveCustomViewport } from './browser-viewport-menu.tsx';
-import { deviceFrameLayout, deviceOrientation, resolvePreviewDevice, rotatedViewport, viewportLabel, type BrowserViewport } from './browser-viewport-presets.ts';
+import { deviceFrameLayout, deviceOrientation, resolvePreviewDevice, rotatedViewport, viewportDisplayName, viewportLabel, viewportPresetId, type BrowserViewport } from './browser-viewport-presets.ts';
 import { desktop } from './desktop.ts';
 import type { BrowserAction, BrowserCapture, BrowserDocument, BrowserSize, BrowserState, BrowserTarget } from './desktop.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
@@ -298,7 +298,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
           : { action: 'checkLayout', expected, cutout: selected && deviceFrameLayout(selected)?.cutout };
         const result = await control(id, nativeCommand);
         work.finish('error' in result ? result : { ...result, value: { ...result.value, device: selected ? {
-          name: selected.name, orientation: deviceOrientation(selected), approximate: selected.approximate,
+          name: viewportPresetId(selected), orientation: deviceOrientation(selected), approximate: selected.approximate,
         } : null } });
         return;
       }
@@ -484,7 +484,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
       <VisualNoteList notes={notes} actions={annotationActions} />
     </details>}
     {preset && <div className="browser-device-size">
-      <span>{uiText(preset.name)}</span><span>{uiText("视口") + " "}{viewportLabel(preset)} CSS px</span>
+      <span>{viewportDisplayName(preset)}</span><span>{uiText("视口") + " "}{viewportLabel(preset)} CSS px</span>
       {preset.screen && <span>{uiText("屏幕") + " "}{preset.screen.width}×{preset.screen.height} px</span>}
       <button type="button" className="browser-rotate-viewport" aria-label={rotateLabel} title={rotateLabel}
         disabled={preset.size.width === preset.size.height} onClick={() => selectViewport(rotatedViewport(preset))}><Icon name="rotateViewport" /></button>

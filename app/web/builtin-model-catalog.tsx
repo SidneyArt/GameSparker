@@ -1,7 +1,7 @@
 import { uiText } from './language.ts';
 import { useEffect, useRef, useState } from 'react';
-import { apiNames, defaultApi, levelIssue, modelDefaultLevel, providerApis } from '../shared/builtin-models.ts';
-import type { BuiltinCatalog, BuiltinCatalogInput, BuiltinModel, BuiltinProvider, BuiltinProviderInput, ProviderApi } from '../shared/builtin-models.ts';
+import { apiNames, defaultApi, levelIssue, modelDefaultLevel, providerApis, quickProviderIds, quickProviders } from '../shared/builtin-models.ts';
+import type { BuiltinCatalog, BuiltinCatalogInput, BuiltinModel, BuiltinProvider, BuiltinProviderInput, ProviderApi, QuickProviderId } from '../shared/builtin-models.ts';
 import { ModelOptions, RetryOptions } from './builtin-model-options.tsx';
 import { api, describeError, json, operationId } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
@@ -34,10 +34,23 @@ export function BuiltinModelCatalog({ catalog, endpoint, onSaved }: CatalogProps
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
+  const [quick, setQuick] = useState<QuickProviderId>();
+  const presets = quickProviderIds.filter(id => !catalog.providers.some(item => item.id === id));
   function edit(provider: BuiltinProviderInput) {
+    setQuick(undefined);
     setEditing({ initial: provider, original: catalog }); setDeleting(undefined); setError(''); setConflict(false);
   }
-  function cancel() { setEditing(undefined); setDeleting(undefined); setError(''); setConflict(false); }
+  function cancel() { setQuick(undefined); setEditing(undefined); setDeleting(undefined); setError(''); setConflict(false); }
+  async function connect(key: string) {
+    if (!quick || busy || conflict) return;
+    setBusy(true); setError('');
+    try {
+      const next = await api<BuiltinCatalog>(endpoint + '/builtin/connect', json('POST', { provider: quick, revision: catalog.revision, key }));
+      cancel(); onSaved(next);
+    } catch (cause) {
+      setError(describeError(cause)); setConflict(cause instanceof Error && cause.cause === 409);
+    } finally { setBusy(false); }
+  }
   async function apply(original: BuiltinCatalog, providers: BuiltinProviderInput[]) {
     setBusy(true); setError('');
     try {
@@ -65,6 +78,24 @@ export function BuiltinModelCatalog({ catalog, endpoint, onSaved }: CatalogProps
   return <div className="builtin-catalog">
     <div className="builtin-catalog-title"><strong>{uiText("模型供应商")}</strong><small>{catalog.providers.length}</small></div>
     {readOnly && <small>{uiText("更新这台主机上的 GameSparker 后即可编辑模型配置。")}</small>}
+    {!readOnly && !editing && !deleting && presets.length > 0 && <section className="builtin-quick">
+      <strong>{uiText('快捷接入')}</strong>
+      <div className="builtin-quick-list">
+        {presets.map(id => <button type="button" key={id} aria-pressed={quick === id} disabled={busy}
+          onClick={() => { cancel(); setQuick(quick === id ? undefined : id); }}>
+          <Icon name="chip" />{uiText(quickProviders[id].name)}
+        </button>)}
+      </div>
+      {quick && <form key={quick} className="builtin-quick-form" onSubmit={event => {
+        event.preventDefault();
+        const value = new FormData(event.currentTarget).get('apiKey');
+        if (typeof value === 'string' && value.trim()) void connect(value.trim());
+      }}>
+        <label className="field">{uiText('API 密钥')}<input type="password" name="apiKey" autoComplete="new-password"
+          required maxLength={4096} disabled={busy || conflict} /></label>
+        <button type="submit" className="primary" disabled={busy || conflict}>{uiText(busy ? '正在连接…' : '连接')}</button>
+      </form>}
+    </section>}
     {catalog.providers.map(provider => {
       const open = editing?.initial.id === provider.id;
       const remove = deleting === provider.id;
@@ -174,7 +205,7 @@ function ProviderEditor({ initial, previous, endpoint, saving, stale, onSave, ca
       <details className="builtin-custom-settings" open><summary>{uiText("自定义设置")}</summary><div className="builtin-custom-fields">
         <div className="builtin-parameters">
           <label className="field">{uiText("显示名称")}<input ref={nameField} required maxLength={240} value={draft.name}
-            placeholder={uiText("例如 DGX Spark")} onChange={event => update({ name: event.target.value })} /></label>
+            placeholder={uiText("输入供应商显示名称")} onChange={event => update({ name: event.target.value })} /></label>
           <label className="field">{uiText("供应商 ID")}<input required readOnly={Boolean(previous)} maxLength={80} value={draft.id}
             pattern={previous ? undefined : '[a-z0-9]+(-[a-z0-9]+)*'} title={uiText("小写字母、数字和连字符，创建后固定")}
             onChange={event => update({ id: event.target.value })} /></label>

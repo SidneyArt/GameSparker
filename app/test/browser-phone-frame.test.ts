@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultDeviceNames, defaultPhoneFrame, deviceFrameLayout, deviceGroups, rotatedViewport } from '../web/browser-viewport-presets.ts';
+import { defaultDeviceNames, defaultPhoneFrame, deviceFrameLayout, deviceGroups, resolvePreviewDevice, rotatedViewport, viewportPresetId } from '../web/browser-viewport-presets.ts';
 
 const presets = deviceGroups.flatMap(group => group.devices);
+test('public viewport names are unique and resolve to the existing frame profiles', () => {
+  const names = presets.map(viewportPresetId);
+  assert.equal(new Set(names).size, presets.length);
+  for (const device of presets) {
+    const name = viewportPresetId(device);
+    assert.match(name, /^(phone|tablet|monitor)-[\d.]+x[\d.]+-\d+$/);
+    assert.equal(resolvePreviewDevice({ name }), device);
+    assert.equal(resolvePreviewDevice({ name: device.name }), device);
+  }
+});
 function preset(name: string) {
   const device = presets.find(item => item.name === name);
   assert(device);

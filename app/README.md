@@ -51,7 +51,7 @@ DATABASE_URL=postgresql://user:password@127.0.0.1:5432/gamesparker
 
 Google 的 Web OAuth 客户端使用 Supabase 项目 URL 作为已获授权的 JavaScript 来源。GameSparker 的 Google 登录请求 `openid email profile`。根据 Google 的测试模式规则，用户凭这组权限即可授权，无需添加到测试名单。 [Google OAuth 受众设置](https://support.google.com/cloud/answer/15549945)
 
-运行 `npm --prefix app/desktop run build` 时，构建从 `desktop/account-public-config.json` 读取 GameSparker 的 Supabase URL 和发布密钥。测试其他项目时，可同时设置 `GAMESPARKER_SUPABASE_URL` 与 `GAMESPARKER_SUPABASE_PUBLISHABLE_KEY` 覆盖构建配置，也可将这两个变量传给开发环境中的桌面进程。账号会话由 Windows 加密存储。流程参考 [OhMyGame 的桌面认证实现](https://github.com/WhiteTowerAI/ohmygame/blob/main/src/desktop/oauth.ts)。
+运行 `npm --prefix app/desktop run build` 时，构建从 `desktop/account-public-config.json` 读取 GameSparker 的 Supabase URL 和发布密钥。测试其他项目时，可同时设置 `GAMESPARKER_SUPABASE_URL` 与 `GAMESPARKER_SUPABASE_PUBLISHABLE_KEY` 覆盖构建配置，也可将这两个变量传给开发环境中的桌面进程。账号会话由 Windows 加密存储。
 
 ## Windows 发布与更新
 

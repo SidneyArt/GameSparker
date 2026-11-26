@@ -61,8 +61,7 @@ const iphone14Plus = apple(.048, .104, .145, .012);
 const foldable: DeviceHardware = { bezel: .016, screenRadius: .037, bodyRadius: .049, rim: .006, finish: 'graphite',
   camera: { width: .023, height: .023, inset: .014 } };
 
-// Folded dimensions and panel density: https://www.apple.com/iphone-duo/specs/.
-// The front view shows the wider hinge bezel at the left and the lens at the top right.
+// The cover screen has a wider hinge bezel and an off-center lens.
 const duoCoverWidth = 1398 * 25.4 / 460;
 const duoCoverHeight = 2034 * 25.4 / 460;
 const duoCoverBezel = (117.8 - duoCoverHeight) / (2 * duoCoverWidth);
@@ -77,8 +76,6 @@ const duoFolded: DeviceHardware = {
 const generic: DeviceHardware = { bezel: .028, top: .029, chin: .035, screenRadius: .087, bodyRadius: .119, rim: .009, finish: 'graphite', buttons: androidButtons };
 const waterdrop: DeviceHardware = { ...generic, bezel: .038, top: .035, chin: .073, screenRadius: .077, bodyRadius: .114 };
 
-// Samsung's front renders and display/chassis dimensions, and Google's Pixel
-// hardware diagrams, provide the different corner and punch-hole proportions.
 const galaxy: DeviceHardware = { ...generic, bezel: .028, top: .026, chin: .03, screenRadius: .088, bodyRadius: .114,
   camera: { width: .052, height: .052, inset: .026 } };
 const galaxyUltra: DeviceHardware = { ...galaxy, bezel: .033, top: .031, chin: .034, screenRadius: .053, bodyRadius: .082,

@@ -13,6 +13,7 @@ import { AppError, modelApiUrl } from './config.ts';
 import type { Config, ModelConfig } from './config.ts';
 import { mediaPresets, mediaProviderIds, availableProviders, isCustomMediaProvider } from '../shared/media-services.ts';
 import type { MediaCatalog, MediaUse, MediaProvider } from '../shared/media-services.ts';
+import { detectAgentPrograms } from './agent-cli.ts';
 
 const endpoint = z.string().trim().min(1).max(1000);
 const secretKey = z.string().trim().min(1).max(4096).regex(/^[\x21-\x7e]+$/);
@@ -279,6 +280,11 @@ export class AgentSettings {
     const connections = this.publicSettings();
     const runners = this.config.localOnly ? ['pi-local'] as const : ['pi', 'pi-local', 'codex', ...acpRunners] as const;
     return { connections, enabled: Object.fromEntries(runners.map(id => [id, this.providerEnabled(id)])) };
+  }
+
+  scanAgents() {
+    if (this.config.trial || this.config.localOnly) return [];
+    return detectAgentPrograms(this.config.codexBin, this.config.desktopAgent);
   }
 
   async setProviderEnabled(runner: Runner, enabled: boolean) {

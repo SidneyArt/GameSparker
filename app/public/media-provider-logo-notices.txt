@@ -2,8 +2,6 @@ GameSparker media provider logos
 
 OpenRouter
 https://openrouter.ai/brand
-https://github.com/OpenRouterTeam/sign-in-with-openrouter/blob/main/public/openrouter-logo-light.svg
-https://github.com/OpenRouterTeam/sign-in-with-openrouter/blob/main/public/openrouter-logo-dark.svg
 
 MIT License
 
@@ -28,8 +26,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 MiniMax and Volcengine
-https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/minimax-color.svg
-https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/volcengine-color.svg
 
 MIT License
 
@@ -56,6 +52,4 @@ SOFTWARE.
 BytePlus
 The BytePlus glyph comes from the official BytePlus logo.
 https://sf-bpcms.bytepluscdn.com/obj/byteplus-assets/images/bp-logo-colored.svg
-https://github.com/byteplus-sa/ComfyUI-BytePlus-ModelArk/blob/main/docs-site/public/course/byteplus-logo.svg
 BytePlus retains ownership of its name, logo and trademarks.
-https://github.com/byteplus-sa/ComfyUI-BytePlus-ModelArk/blob/main/docs-site/public/course/LOGO-LICENSE.txt
