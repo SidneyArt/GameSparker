@@ -99,7 +99,7 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
           throw new Error('本机 Codex 目标请求无效。');
         }
       } else if (['writeAsset', 'changeAsset', 'repository'].includes(packet.method)) {
-        const imageSave = selection.image && packet.method === 'writeAsset' && packet.params?.previous === null;
+        const imageSave = selection.image && packet.method === 'writeAsset';
         if ((!turned && !imageSave) || !uuid.test(packet.id)) throw new Error('本机 Agent 文件请求无效。');
         let reply;
         try {

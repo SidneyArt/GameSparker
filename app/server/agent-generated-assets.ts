@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
-import type { AgentOutput, Reference, ReferenceSnapshot } from '../shared/contracts.ts';
-import { formatForFilename } from '../shared/media.ts';
+import type { AgentOutput, Candidate, Reference, ReferenceSnapshot } from '../shared/contracts.ts';
+import { formatForFilename, imageMimes } from '../shared/media.ts';
 import { conversationHistory, visibleHistoryRuns } from './agent-history.ts';
-import { allowsOutputWrite, directedOutputTargets, outputFilename, publishLibraryOutput, resolveLibrarySave, type LibraryPublishScope } from './agent-library-save.ts';
+import { allowsOutputWrite, directedOutputTargets, mayPublishFinalOutputs, mayUpdateOutput, outputFilename,
+  publishLegacyImage, publishLibraryOutput, resolveLibrarySave, type LibraryPublishScope, type LibrarySaveRequest, type LibrarySaveTarget } from './agent-library-save.ts';
 import { outputDirectory, readOutputFile } from './agent-outputs.ts';
 import type { AgentStage } from './agent-stage.ts';
 import { AppError } from './config.ts';
@@ -11,6 +12,8 @@ import type { FileObjects } from './files.ts';
 
 interface LocatedOutput { runId: string; key: string; output: AgentOutput; legacy: boolean }
 export interface OutputDestination { outputId: string; folder: string; filename?: string; base?: Reference }
+type ExistingAsset = Reference & { filename: string; folder: string; mime: string; fromConversation: boolean };
+const nameKey = (name: string) => name.normalize('NFC').toLowerCase();
 
 function payload(output: AgentOutput) {
   if (output.kind === 'game') return output.game;
@@ -24,7 +27,7 @@ function summary({ runId, key, output }: LocatedOutput) {
   const source = outputFilename(output);
   const filename = saved ? output.librarySave?.filename ?? source : source;
   return { outputId: key, runId, kind: output.kind, filename, sourceFilename: source !== filename ? source : undefined, bytes, sha256,
-    folder: output.librarySave?.folder, saved, error: output.librarySave?.error };
+    folder: output.librarySave?.folder, saved, temporary: output.temporary, error: output.librarySave?.error };
 }
 
 // Older runs keep one candidate of each kind on the run itself. Qualify their
@@ -56,19 +59,26 @@ export function generatedAssets(pool: pg.Pool, files: FileObjects, scope: Librar
   }
   const pinned = new Map<string, string>();
   const explicitlyHandled = new Set<string>();
+  function sourceFormat(output: AgentOutput, filename?: string) {
+    return output.kind === 'image' && filename && imageMimes.includes(formatForFilename(filename)?.[1] ?? '')
+      ? filename : outputFilename(output);
+  }
+
   async function save(input: OutputDestination) {
     signal.throwIfAborted();
     const found = await locate(input.outputId);
     const { output, runId, legacy, key } = found;
-    explicitlyHandled.add(key);
     const prompt = await userInstructions();
-    if (!allowsOutputWrite(prompt, Boolean(input.base))) throw new AppError(400, '请先确认本轮需要保存或覆盖生成结果。');
-    const name = outputFilename(output);
+    const allowed = input.base ? mayUpdateOutput(prompt) : mayPublishFinalOutputs(prompt) && runId === scope.runId;
+    if (!allowed && !allowsOutputWrite(prompt, Boolean(input.base))) throw new AppError(400, '请先确认本轮需要保存或覆盖生成结果。');
+    const name = sourceFormat(output, input.filename);
     const destinations = directedOutputTargets(prompt, Boolean(input.base));
     const target = resolveLibrarySave(destinations.length ? destinations : [{}], name, output.kind === 'model', input);
     if (!target) throw new AppError(400, '目标与用户指定的路径或生成文件的格式不匹配。');
-    const next = await publishLibraryOutput(pool, files, { ...scope, runId }, runDirectory(runId), output,
-      { ...target, base: input.base }, signal, Boolean(input.filename || input.base), legacy);
+    explicitlyHandled.add(key);
+    const next = await publishLibraryOutput(pool, files, { ...scope, ...(scope.runId !== runId && { sourceRunId: runId }) },
+      runDirectory(runId), output, { ...target, base: input.base, numberOnConflict: !input.base && !input.filename && !destinations.some(item => item.filename) },
+      signal, Boolean(input.base || destinations.some(item => item.filename)), legacy);
     // A failed retry must not relabel an already saved item with its unsuccessful destination.
     if (next.librarySave?.error && output.librarySave && payload(output).saved) {
       next.librarySave = { ...output.librarySave, error: next.librarySave.error };
@@ -91,8 +101,93 @@ export function generatedAssets(pool: pg.Pool, files: FileObjects, scope: Librar
     const result = summary({ ...found, output: next });
     return result.error ? { ...result, saved: undefined } : result;
   }
+
+  async function finish(candidate: Candidate | null, imageEdit = false) {
+    signal.throwIfAborted();
+    const prompt = await userInstructions();
+    if (!mayPublishFinalOutputs(prompt)) return { candidate, changed: false };
+    const latest = new Map<string, AgentOutput>();
+    for (const output of stage.outputs) {
+      if (!output.temporary) latest.set(nameKey(outputFilename(output)), output);
+    }
+    const namedUpdates = directedOutputTargets(prompt, true);
+    const creations = directedOutputTargets(prompt, false);
+    const single = latest.size + Number(Boolean(candidate)) === 1;
+    const updating = mayUpdateOutput(prompt, imageEdit);
+    const { rows: assets } = updating ? await pool.query<ExistingAsset>(`SELECT a.id AS "assetId",v.id AS "versionId",a.folder,v.filename,
+      COALESCE(v.mime,f.mime) AS mime,EXISTS (SELECT 1 FROM agent_runs p WHERE p.conversation_id=$2
+      AND p.id::text=v.provenance->>'runId') AS "fromConversation"
+      FROM assets a JOIN asset_versions v ON v.id=a.latest_id JOIN file_objects f ON f.sha256=v.sha256
+      WHERE a.project_id=$1 AND a.deleted_at IS NULL AND NOT a.host_missing`, [scope.projectId, conversationId]) : { rows: [] };
+    const byId = new Map(assets.map(asset => [asset.assetId, asset]));
+    const byPath = (request: LibrarySaveRequest) => assets.filter(asset =>
+      request.filename && (request.folder === undefined || asset.folder === request.folder) && nameKey(asset.filename) === nameKey(request.filename));
+
+    function targetFor(name: string, type: 'image' | 'model' | 'file' | 'game', source?: Reference): LibrarySaveTarget | undefined {
+      if (updating && !source && !creations.length && !namedUpdates.length) {
+        const pinned = stage.references.filter(ref => !ref.external && !ref.candidateRunId && nameKey(ref.version.filename) === nameKey(name));
+        const previous = assets.filter(asset => asset.fromConversation && nameKey(asset.filename) === nameKey(name));
+        if (pinned.length > 1 || !pinned.length && previous.length > 1) return;
+        source = pinned[0] ?? previous[0];
+      }
+      const sourceAsset = source && byId.get(source.assetId);
+      const named = namedUpdates.filter(item => single || item.filename && (
+        nameKey(item.filename) === nameKey(name) || sourceAsset && nameKey(item.filename) === nameKey(sourceAsset.filename)
+          && (item.folder === undefined || item.folder === sourceAsset.folder)));
+      if (updating && (named.length || source && !creations.length && !namedUpdates.length)) {
+        const targets = named.flatMap(byPath);
+        const asset = named.length ? targets.length === 1 ? targets[0] : undefined : sourceAsset;
+        if (!asset) return;
+        const format = type === 'image' && imageMimes.includes(asset.mime) ? asset.filename : name;
+        const target = resolveLibrarySave([{ folder: asset.folder, filename: asset.filename }], format, type === 'model', undefined, true);
+        if (target) return { ...target, base: { assetId: asset.assetId,
+          versionId: source?.assetId === asset.assetId ? source.versionId : asset.versionId } };
+        return;
+      }
+      if (namedUpdates.length && updating && !creations.length) return;
+      const matched = creations.filter(item => single || !item.filename || nameKey(item.filename) === nameKey(name));
+      const requests = creations.length ? matched : [{}];
+      const destination = requests.length === 1 ? requests[0].filename : undefined;
+      const format = type === 'image' && destination && imageMimes.includes(formatForFilename(destination)?.[1] ?? '') ? destination : name;
+      const target = resolveLibrarySave(requests, format, type === 'model', undefined, single);
+      if (target) return { ...target, numberOnConflict: !requests.some(item => item.filename) };
+    }
+
+    let changed = false;
+    const failure = (name: string) => ({ folder: '', filename: name, error: '无法确定唯一的保存位置，请让 Agent 按准确路径重试。' });
+    const writes = new Map<string, { index: number; output: AgentOutput; name: string; target?: LibrarySaveTarget }>();
+    for (const [index, output] of stage.outputs.entries()) {
+      signal.throwIfAborted();
+      const name = outputFilename(output);
+      if (latest.get(nameKey(name)) !== output || explicitlyHandled.has(output.id) || payload(output).saved) continue;
+      const source = output.kind === 'game' ? output.game.basedOn : output.kind === 'image' ? output.image.source : undefined;
+      const target = targetFor(name, output.kind, source);
+      // Native image generation and HTML experimentation can submit several names
+      // for an edit. Only write the last result for that exact library asset.
+      writes.set(target?.base ? 'base:' + target.base.assetId : output.id, { index, output, name, target });
+    }
+    for (const { index, output, name, target } of writes.values()) {
+      signal.throwIfAborted();
+      const saved = target ? await publishLibraryOutput(pool, files, scope, stage.directory, output, target, signal,
+        Boolean(target.base || creations.some(item => item.filename === target.filename))) : { ...output, librarySave: failure(name) };
+      stage.outputs[index] = saved;
+      changed ||= Boolean(payload(saved).saved && (saved.kind !== 'model' || Object.keys(saved.model.saved!).length));
+    }
+    if (candidate) {
+      signal.throwIfAborted();
+      const filename = candidate.filename ?? `图像-${scope.runId.slice(0, 8)}.png`;
+      const target = targetFor(filename, 'image', candidate.source);
+      if (target?.base && writes.has('base:' + target.base.assetId)) return { candidate: null, changed };
+      const saved = target ? await publishLegacyImage(pool, files, scope, stage.directory, candidate.sha256, target)
+        : { librarySave: failure(filename) };
+      candidate = { ...candidate, ...saved, filename };
+      changed ||= Boolean(candidate.saved);
+    }
+    return { candidate, changed };
+  }
+
   return {
-    explicitlyHandled,
+    finish,
     async list(offset: number, runId?: string) {
       const now = runId && runId !== scope.runId ? [] : [...stage.outputs].reverse().map(current);
       const page = now.slice(offset, offset + 33);

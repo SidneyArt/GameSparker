@@ -20,13 +20,13 @@ function originalAttemptUrl(url: string, attempt: number) {
 }
 
 export function recordImageOutput(stage: AgentStage, runUrl: string, filename: string,
-  generate: (output: AgentStage, originalUrl: string) => Promise<ImageGeneration>, source?: Candidate['source']) {
+  generate: (output: AgentStage, originalUrl: string) => Promise<ImageGeneration>, source?: Candidate['source'], temporary?: boolean) {
   return stage.createOutput(async (output, id) => {
     const query = outputQuery(id);
     const generation = await generate(output, runUrl + '/original' + query);
     const result = await output.candidate();
     if (!result) throw new AppError(422, '生成图未通过候选检查。');
-    return { id, kind: 'image', image: { ...result, filename, source, fileUrl: runUrl + '/candidate' + query }, generation };
+    return { id, kind: 'image', temporary, image: { ...result, filename, source, fileUrl: runUrl + '/candidate' + query }, generation };
   });
 }
 

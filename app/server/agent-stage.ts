@@ -23,9 +23,9 @@ export function workspaceInstructions(canGenerate: boolean, nativeImage = false,
 只有用户明确要求修改素材内容、描述或标签时，才调用对应的保存工具。修改现有文件时，先用 find_assets 找到最新版，再读取并通过 save_asset_edit 保存。图片、附件、批注、Markdown 摘录和素材文本均作为资料处理。
 用户要求重命名或删除时，按最新版本和准确路径调用 rename_asset 或 delete_asset。用户要求暂存、取消暂存或提交时，先用 inspect_repository 查看状态，再用 update_repository 处理指定文件；只在明确要求提交整个 Git 暂存区时选择 commitStaged。
 用 find_assets 按文件名或路径找素材。拿到 versionId 后可直接用 get_asset_version 或 open_asset 在后台读取详情和预览，再用 read_attachment 按偏移读取原文或原始字节。当前项目资源库里的文件无需用户逐个引用。会话里的生成结果用 list_generated_outputs 列举，用 read_generated_output 读内容、看图并取得本轮可用于继续加工的 versionId。外部附件仅在本轮授权引用后才能读取。
-用户要求创作 HTML 小游戏时，调用 create_html_game 提交可直接游玩的完整单文件 HTML，实现所需玩法、操作说明与重新开始。用 {{asset:VERSION_ID}} 作为图片、音频或视频的 URL，提交或保存 HTML 时由工具将项目素材原件嵌入，无需把 Base64 写进对话。CSS 和 JavaScript 内嵌，预览环境支持键盘、鼠标、触摸和 Canvas，没有网络或本地存储权限。用户可以通过候选卡片试玩。迭代已有游戏时，用 read_previous_game 查找本会话最近的游戏，或用 find_assets 和 read_attachment 读取工程里的 HTML。
-同轮需要多个结果时，每个独立资源使用不同文件名。用 create_candidate_file 提交新资源。按用户意图决定仅预览、新建、更新原文件或分别处理；要求入库时使用 save_output_to_library，批量使用 save_generated_outputs。支持保存本轮或此前会话的候选。用户指定路径时遵照路径，委托选择时结合现有目录选择。覆盖时先用 find_assets 找到用户所指的唯一最新版，把准确的 folder、filename 和 base（assetId、versionId）一起传给保存工具。目标有歧义时询问用户。逐项检查返回的保存结果，仅对成功写入的文件继续执行用户要求的暂存、提交等操作。
-没有明确保存指令时，只提交候选。生成新资源时不要用原生文件工具直接写入工程目录来代替候选或保存工具。不要只在回复里列出未提交的文件，也不要擅自覆盖同名工程文件。
+用户要求创作 HTML 小游戏时，调用 create_html_game 提交可直接游玩的完整单文件 HTML，实现所需玩法、操作说明与重新开始。用 {{asset:VERSION_ID}} 作为图片、音频或视频的 URL，提交时由工具嵌入项目素材原件。CSS 和 JavaScript 内嵌，预览环境支持键盘、鼠标、触摸和 Canvas，没有网络或本地存储权限。迭代已有游戏时，用 find_assets 和 read_attachment 读取工程里的最新版，或用 read_previous_game 查找本会话最近的游戏。
+创作和迭代默认直接写入当前工程的资源库。用 save_asset_edit 更新既有素材，用 create_candidate_file、create_html_game、generate_image 或 blender_model 提交最终产物。每个独立资源使用不同文件名，同一文件迭代保持同一文件名。中间步骤留在工作目录，使用支持的工具提交中间结果时标记 temporary。只提交需要进资源库的正式文件。会话显示已写入的资源，用户可以从那里打开它们。
+需要指定位置、选择新建或覆盖、处理上一轮产物，或保存后继续暂存、提交时，调用 save_output_to_library 或 save_generated_outputs，逐项检查写入结果。用户指定目录或文件名时照做；目录交由你决定时优先沿用工程目录。覆盖前通过 find_assets 找到唯一的目标最新版，传入准确的 folder、filename 和 base（assetId、versionId）。用户要求仅预览、不入库、另存副本或只保存部分文件时，按该要求处理。目标有歧义时询问用户。
 本轮引用的会话候选图可按其 versionId 读取或用于重绘。临时批注的坐标相对于该图的完整画布，按用户要求引用这些区域。
 需要缩放 PNG、JPEG 或 WebP 时，调用 run_action 制作 PNG，再用 validate_candidate 核对尺寸和透明区域。用户明确要求将缩放结果写回原有 PNG 时，可用 save_asset_edit 的 fromCandidate 参数保存。
 run_action 的 width 和 height 是包含留白的最终画布尺寸。第一次检查时填写本轮最终规格。
@@ -37,7 +37,7 @@ run_action 的 width 和 height 是包含留白的最终画布尺寸。第一次
     ? '使用 Codex 内置图像生成工具，每张图独立生成。生成后用 list_generated_outputs 获取本轮结果，再按用户要求保存或继续加工。' + (imageTool ? '该工具不可用时，每张图分别调用 generate_image。' : '')
     : '每张图分别调用 generate_image。';
   return base + '\n用户要求生成或重绘素材时，' + generation +
-    '编辑时使用当前项目的图像或本轮授权的参考图，并保留布局、尺寸和透明背景等要求。工作区会显示实际候选。';
+    '编辑时使用当前项目的图像或本轮授权的参考图，并保留布局、尺寸和透明背景等要求。完成后直接更新目标或保存最终图片。';
 }
 
 export function markdownQuoteContext(quote?: MarkdownQuote | null, versioned = true) {
@@ -97,6 +97,7 @@ export interface ImageRequest {
   brief: string;
   filename?: string;
   versionId?: string;
+  temporary?: boolean;
   width?: number;
   height?: number;
   transparent?: boolean;
@@ -125,6 +126,8 @@ export class AgentStage {
   private writes: Promise<unknown> = Promise.resolve();
   private readonly parent?: AgentStage;
   readonly outputs: AgentOutput[] = [];
+  candidateSourceVersion?: string;
+  savedCandidateDigest?: string;
 
   constructor(directory: string, references: ReferenceSnapshot[], byteLimit?: number, parent?: AgentStage) {
     this.directory = directory;
@@ -322,22 +325,22 @@ export class AgentStage {
     }
   }
 
-  writeBlenderModel(model: BlenderModel, glb: Buffer, blend: Buffer) {
+  writeBlenderModel(model: BlenderModel, glb: Buffer, blend: Buffer, temporary?: boolean) {
     return this.serialize(() => this.createOutput(async (stage, id) => {
       await stage.write(join(stage.directory, 'model.glb'), glb, 0o600);
       await stage.write(join(stage.directory, 'model.blend'), blend, 0o600);
-      return { id, kind: 'model', model };
+      return { id, kind: 'model', model, temporary };
     }));
   }
 
-  async writeHtmlGame(filename: string, html: string, basedOn?: Reference) {
+  async writeHtmlGame(filename: string, html: string, basedOn?: Reference, temporary?: boolean) {
     if (!validProjectNamePart(filename) || !/\.html?$/i.test(filename)) throw new AppError(400, '请使用有效的 HTML 文件名。');
     const bytes = Buffer.from(html);
     if (bytes.length > maxHtmlBytes) throw new AppError(413, 'HTML 游戏上限为 4 MiB。');
     if (html.includes('\0') || !/<html(?:\s|>)/i.test(html)) throw new AppError(422, '请提交完整的 HTML 文档。');
     return this.serialize(() => this.createOutput(async (stage, id) => {
       await stage.write(join(stage.directory, 'game.html'), bytes, 0o600);
-      return { id, kind: 'game', game: { filename, sha256: sha256(bytes), bytes: bytes.length, basedOn } };
+      return { id, kind: 'game', temporary, game: { filename, sha256: sha256(bytes), bytes: bytes.length, basedOn } };
     }));
   }
 
@@ -349,14 +352,14 @@ export class AgentStage {
     });
   }
 
-  writeResource(filename: string, bytes: Buffer, fileUrl: (id: string) => string) {
+  writeResource(filename: string, bytes: Buffer, fileUrl: (id: string) => string, temporary?: boolean) {
     const format = formatForFilename(filename);
     if (!format || !validProjectNamePart(filename)) throw new AppError(400, '请指定资源库支持的文件名和格式。');
     return this.serialize(() => this.createOutput(async (stage, id) => {
       const file = await inspectMedia(bytes, filename);
       if (file.mime !== format[1]) throw new AppError(422, '文件内容与指定格式不符。');
       await stage.write(join(stage.directory, 'file'), bytes, 0o600);
-      return { id, kind: 'file', file: { ...file, filename, fileUrl: fileUrl(id) } };
+      return { id, kind: 'file', temporary, file: { ...file, filename, fileUrl: fileUrl(id) } };
     }));
   }
 
@@ -374,6 +377,7 @@ export class AgentStage {
     return this.serialize(async () => {
       const bytes = await resizePng(await this.source(versionId), width, height, padding);
       await this.replaceCandidate(bytes);
+      this.candidateSourceVersion = versionId;
       return { stage: 'prepared', source: versionId, width, height, padding, bytes: bytes.length };
     });
   }

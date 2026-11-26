@@ -105,9 +105,9 @@ npm install --prefix "$HOME/.local/share/gamesparker/agent-clis" --save-exact \
 
 升级既有部署时，在环境文件为每个已配置地址显式填写实际模型 ID。模型服务可使用执行主机能访问的 HTTP 或 HTTPS 地址。`GAMESPARKER_LOCAL_ONLY=true` 可用于只开放内置 Agent 运行时的部署。主机先前保存的接入配置会继续生效。
 
-GameSparker Agent 通过 Pi SDK 保存和续接原生会话。Codex 直接连接模型执行主机上的 `codex app-server`，从该主机的运行账号获取模型列表，也可在「智能体供应商 → Codex」绑定账号。两种 Agent 接收当前消息引用的原图与批注快照，共用项目资源工具。Codex 对话中的生图和重绘可直接回传可预览和保存的 PNG 候选。
+GameSparker Agent 通过 Pi SDK 保存和续接原生会话。Codex 直接连接模型执行主机上的 `codex app-server`，从该主机的运行账号获取模型列表，也可在「智能体供应商 → Codex」绑定账号。两种 Agent 接收当前消息引用的原图与批注快照，共用项目资源工具。完成的图片和其他资源直接写入当前工程。
 
-生成前可以指定去向，例如「生成三个道具图标，作为新文件保存到 items」，也可以先预览，再在同一会话中指定「把第二张覆盖到 items/shield.png」。生成结果支持勾选多项并一次存入同一目录。要把部分改动纳入版本管理，可以直接指定文件，例如「暂存 items/shield.png，提交这一个文件，提交说明写‘更新盾牌图标’」。
+生成前可以指定去向，例如「生成三个道具图标，作为新文件保存到 items」或「更新 items/shield.png」。完成后，可折叠「已保存到资源库」并在列表和网格间切换。点击缩略图打开资源，也可在资源库中定位。要把部分改动纳入版本管理，可以直接指定文件，例如「暂存 items/shield.png，提交这一个文件，提交说明写‘更新盾牌图标’」。
 
 ### 语义搜索
 

@@ -1,30 +1,15 @@
+import type { AgentRun, Asset, Reference, Version } from '../shared/contracts.ts';
 import { blenderFileFormats } from '../shared/contracts.ts';
-import type { AgentOutput, AgentRun, Asset, BlenderFileFormat, BlenderModel, Candidate, HtmlGame, ImageGeneration, Reference } from '../shared/contracts.ts';
 import { formatForFilename } from '../shared/media.ts';
-import { groupAgentOutputs } from './agent-output-cards.ts';
 
-interface ResourceMatch { filename: string; sha256: string; saved?: Reference }
-interface SavedResource { ref: Reference; filename: string; folder?: string; mime: string }
-export type PendingResultFile = { key: string; outputId?: string; filename: string } & (
-  { kind: 'file'; output: Extract<AgentOutput, { kind: 'file' }> } |
-  { kind: 'image'; image: Candidate; generation?: ImageGeneration } |
-  { kind: 'game'; game: HtmlGame } |
-  { kind: 'model'; model: BlenderModel; format: BlenderFileFormat }
-);
-
-export function savedResultFile(run: AgentRun, file: PendingResultFile) {
-  const output = file.outputId && run.outputs?.find(item => item.id === file.outputId);
-  if (output) {
-    if (output.kind === 'model') return file.kind === 'model' ? output.model.saved?.[file.format] : undefined;
-    if (output.kind === 'game') return output.game.saved;
-    if (output.kind === 'image') return output.image.saved;
-    return output.file.saved;
-  }
-  if (file.outputId) return undefined;
-  if (file.kind === 'model') return run.blenderModel?.saved?.[file.format];
-  if (file.kind === 'game') return run.htmlGame?.saved;
-  if (file.kind === 'image') return run.candidate?.saved;
+export interface AgentSavedResult {
+  ref: Reference;
+  filename: string;
+  folder?: string;
+  mime: string;
+  version?: Version;
 }
+
 interface AgentLibraryIndex {
   byId: ReadonlyMap<string, Asset>;
   byContent: ReadonlyMap<string, readonly Asset[]>;
@@ -49,98 +34,62 @@ export function indexAgentLibrary(assets: readonly Asset[]): AgentLibraryIndex {
   return index;
 }
 
-function lookup(index: AgentLibraryIndex, file: ResourceMatch, folder?: string): SavedResource | undefined {
-  if (file.saved) {
-    const asset = index.byId.get(file.saved.assetId);
-    const savedVersion = asset?.latest.id === file.saved.versionId ? asset.latest : undefined;
-    return { ref: file.saved, folder: asset?.folder ?? folder, filename: savedVersion?.filename ?? file.filename,
-      mime: savedVersion?.mime ?? formatForFilename(file.filename)?.[1] ?? '' };
-  }
-  const matches = index.byContent.get(resourceKey(file.filename, file.sha256)) ?? [];
-  const known = folder === undefined ? matches : matches.filter(asset => asset.folder === folder);
-  if (known.length !== 1) return undefined;
-  const asset = known[0];
-  return { ref: { assetId: asset.id, versionId: asset.latest.id }, folder: asset.folder, filename: asset.latest.filename, mime: asset.latest.mime };
-}
-
-export function agentLibraryResults(run: Pick<AgentRun, 'id' | 'status' | 'outputs' | 'candidate' | 'htmlGame' | 'blenderModel' | 'imageGeneration'>,
+export function agentLibraryResults(run: Pick<AgentRun, 'id' | 'outputs' | 'savedAssets' | 'candidate' | 'htmlGame' | 'blenderModel'>,
   index: AgentLibraryIndex) {
-  const saved = new Map<string, { file: SavedResource; position: number }>();
-  const positions = new Map(run.outputs?.map((output, position) => [output.id, position]));
-  const pending: PendingResultFile[] = [];
-  const modelExports: { model: BlenderModel; outputId?: string; saveError?: string }[] = [];
-  const remember = (file: ResourceMatch, folder?: string, outputId?: string) => {
-    const match = lookup(index, file, folder);
-    if (!match) return undefined;
-    const { assetId, versionId } = match.ref;
-    const previous = saved.get(assetId);
-    const position = outputId ? positions.get(outputId) ?? -1 : -1;
-    const latest = index.byId.get(assetId)?.latest.id;
-    // Grouped game cards can visit older submissions out of order.
-    if (!previous || versionId === latest || (previous.file.ref.versionId !== latest && position >= previous.position)) {
-      saved.set(assetId, { file: match, position });
+  const saved = new Map<string, AgentSavedResult>();
+  const failures = new Map<string, { filename: string; error: string }>();
+
+  function remember(filename: string, digest?: string, ref?: Reference, folder?: string, mime = formatForFilename(filename)?.[1] ?? '') {
+    if (!ref && digest) {
+      const matches = index.byContent.get(resourceKey(filename, digest)) ?? [];
+      const known = folder === undefined ? matches : matches.filter(asset => asset.folder === folder);
+      if (known.length === 1) ref = { assetId: known[0].id, versionId: known[0].latest.id };
     }
-    return match.ref;
+    if (!ref) return;
+    const asset = index.byId.get(ref.assetId);
+    const version = asset?.latest.id === ref.versionId ? asset.latest : undefined;
+    const previous = saved.get(ref.assetId);
+    if (previous?.version && !version) return;
+    saved.set(ref.assetId, { ref, filename: version?.filename ?? filename, folder: asset?.folder ?? folder, mime: version?.mime ?? mime, version });
+  }
+
+  function rememberModel(model: NonNullable<AgentRun['blenderModel']>, folder?: string, filename?: string) {
+    const stem = (filename ?? model.filename).replace(/\.(?:glb|blend)$/i, '');
+    for (const format of blenderFileFormats) {
+      const hash = format === 'glb' ? model.sha256 : format === 'blend' ? model.blendSha256 : model.fbx?.sha256;
+      if (hash || model.saved?.[format]) remember(stem + '.' + format, hash, model.saved?.[format], folder);
+    }
+  }
+
+  const fail = (filename: string, error?: string, folder?: string) => {
+    const key = JSON.stringify([folder, filename]);
+    if (error) failures.set(key, { filename, error });
+    else failures.delete(key);
   };
 
-  function candidateImage(image: Candidate, generation?: ImageGeneration, outputId?: string, folder?: string) {
-    const filename = image.filename ?? `candidate_${run.id.slice(0, 8)}.png`;
-    if (remember({ ...image, filename }, folder, outputId)) return false;
-    pending.push({ kind: 'image', key: outputId ?? 'image', outputId, filename, image, generation });
-    return true;
-  }
-
-  function candidateGame(game: HtmlGame, outputId?: string, folder?: string) {
-    if (remember(game, folder, outputId)) return false;
-    pending.push({ kind: 'game', key: outputId ?? 'game', outputId, filename: game.filename, game });
-    return true;
-  }
-
-  function candidateModel(model: BlenderModel, outputId?: string, save?: AgentOutput['librarySave']) {
-    const stem = model.filename.replace(/\.glb$/i, '');
-    const refs = Object.fromEntries(blenderFileFormats.flatMap(format => {
-      const sha256 = format === 'glb' ? model.sha256 : format === 'blend' ? model.blendSha256 : model.fbx?.sha256;
-      const known = model.saved?.[format];
-      if (!sha256 && !known) return [];
-      const filename = stem + '.' + format;
-      const ref = remember({ filename, sha256: sha256 ?? '', saved: known }, save?.folder, outputId);
-      if (!ref && (!save || save.error)) pending.push({ kind: 'model', key: (outputId ?? 'model') + ':' + format,
-        outputId, filename, format, model });
-      return ref ? [[format, ref]] : [];
-    })) as BlenderModel['saved'];
-    if (!Object.keys(refs ?? {}).length) return true;
-    if (blenderFileFormats.some(format => !refs?.[format])) {
-      modelExports.push({ model: { ...model, saved: refs }, outputId, saveError: save?.error });
+  for (const output of run.outputs ?? []) {
+    const { folder, filename, error } = output.librarySave ?? {};
+    if (output.kind === 'model') {
+      if (!output.temporary || output.model.saved) rememberModel(output.model, folder, filename);
+      fail(filename ?? output.model.filename, error, folder);
+      continue;
     }
-    return false;
+    const file = output.kind === 'file' ? output.file : output.kind === 'game' ? output.game : output.image;
+    const name = filename ?? file.filename ?? '图像-' + run.id.slice(0, 8) + '.png';
+    if (!output.temporary || file.saved) remember(name, file.sha256, file.saved, folder);
+    fail(name, error, folder);
   }
 
-  const candidates = groupAgentOutputs(run.outputs).filter(card => {
-    const { output } = card;
-    const folder = output.librarySave?.folder;
-    switch (output.kind) {
-      case 'file':
-        if (remember(output.file, folder, output.id)) return false;
-        pending.push({ kind: 'file', key: output.id, outputId: output.id, filename: output.file.filename, output });
-        return true;
-      case 'image': return candidateImage(output.image, output.generation, output.id, folder);
-      case 'game': {
-        card.earlierGames = card.earlierGames?.filter(game => !remember(game.game, game.librarySave?.folder, game.id));
-        return candidateGame(output.game, output.id, folder);
-      }
-      case 'model': return candidateModel(output.model, output.id, output.librarySave);
-    }
-  });
-
-  const image = run.candidate && candidateImage(run.candidate, run.imageGeneration ?? undefined, undefined, run.candidate.librarySave?.folder) ? run.candidate : undefined;
-  const game = run.htmlGame && candidateGame(run.htmlGame) ? run.htmlGame : undefined;
-  const model = run.blenderModel && candidateModel(run.blenderModel) ? run.blenderModel : undefined;
-  const finalized = run.status === 'succeeded' && saved.size > 0;
-  const exportsByAsset = new Map<string, typeof modelExports[number]>();
-  for (const entry of modelExports) {
-    const ref = entry.model.saved?.glb ?? entry.model.saved?.blend ?? entry.model.saved?.fbx;
-    if (ref && saved.get(ref.assetId)?.file.ref.versionId === ref.versionId) exportsByAsset.set(ref.assetId, entry);
+  if (run.candidate) {
+    const { sha256, saved, librarySave } = run.candidate;
+    const name = librarySave?.filename ?? run.candidate.filename ?? 'candidate_' + run.id.slice(0, 8) + '.png';
+    remember(name, sha256, saved, librarySave?.folder);
+    fail(name, librarySave?.error, librarySave?.folder);
   }
-  return { saved: [...saved.values()].map(({ file }) => file), modelExports: [...exportsByAsset.values()],
-    candidates, image, game, model, pending, finalized };
+  if (run.htmlGame) remember(run.htmlGame.filename, run.htmlGame.sha256, run.htmlGame.saved);
+  if (run.blenderModel) rememberModel(run.blenderModel);
+  for (const { assetId, versionId, filename, folder, mime } of run.savedAssets ?? []) {
+    remember(filename, undefined, { assetId, versionId }, folder, mime);
+  }
+  return { saved: [...saved.values()], failures: [...failures.values()] };
 }

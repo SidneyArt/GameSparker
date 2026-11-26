@@ -23,6 +23,13 @@ export async function readOutputFile(directory: string, filename: string, digest
 
 export const outputFields = `COALESCE((SELECT jsonb_agg(o.data ORDER BY o.position) FROM agent_outputs o WHERE o.run_id=r.id), '[]'::jsonb) AS outputs`;
 
+export const savedAssetFields = `COALESCE((SELECT jsonb_agg(to_jsonb(saved) ORDER BY saved.filename, saved.folder) FROM (
+  SELECT DISTINCT ON (v.asset_id) v.asset_id AS "assetId",v.id AS "versionId",v.filename,a.folder,COALESCE(v.mime,f.mime) AS mime
+  FROM asset_versions v JOIN assets a ON a.id=v.asset_id JOIN file_objects f ON f.sha256=v.sha256
+  WHERE v.provenance ? 'runId' AND v.provenance->>'runId'=r.id::text AND a.deleted_at IS NULL
+  ORDER BY v.asset_id,v.ordinal DESC
+) saved), '[]'::jsonb) AS "savedAssets"`;
+
 export function appendOutputs(db: Executor, runId: string, outputs: AgentOutput[]) {
   return db.query(`INSERT INTO agent_outputs(id,run_id,position,data)
     SELECT (item->>'id')::uuid,$1,(existing.last+position)::integer,item

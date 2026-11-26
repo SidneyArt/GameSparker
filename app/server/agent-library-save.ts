@@ -1,5 +1,6 @@
 import { extname, posix } from 'node:path';
 import type pg from 'pg';
+import sharp from 'sharp';
 import type { AgentLibrarySave, AgentOutput, BlenderSavedFiles, Reference } from '../shared/contracts.ts';
 import { formatForFilename, mediaKind } from '../shared/media.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
@@ -11,7 +12,7 @@ import { folderPath, saveAsset, type Upload } from './library.ts';
 import { copyCandidateNotes } from './visual-annotations.ts';
 
 export interface LibrarySaveRequest { folder?: string; filename?: string }
-export interface LibrarySaveTarget { folder: string; filename: string; base?: Reference }
+export interface LibrarySaveTarget { folder: string; filename: string; base?: Reference; numberOnConflict?: boolean }
 
 const writeVerb = /保存|另存|存入|存到|写入|写到|放进|放到|放在|导出|归档|\bsave\b|\bexport\b|\bput\b/i;
 const library = /(?:资源库|资产库|(?:工程|项目)(?:的)?目录|(?:asset|project) library|project directory)/i;
@@ -75,6 +76,19 @@ export function maySaveAllOutputs(prompt: string) {
   const restricted = /(?:只|仅)(?:保存|将|把|要|存)|(?:除开|除了|除外|其余|其他|剩下)|(?:前|后|第)[一二三四五六七八九十0-9]+(?:张|份|项|个|件)|\b(?:except|only|remaining|rest|first|last)\b/i;
   return !restricted.test(prompt) && fileClauses(prompt).some(clause => writeVerb.test(clause)
     && /(?:全部|全都|都(?:要|给我)?(?:保存|存|入库|放|写)|每(?:个|张|份|项|件)都|整批|整组|\b(?:all|every|entire batch)\b)/i.test(clause));
+}
+
+// Ordinary creation runs publish their final files. Explicit review and selective
+// saves still use the per-output tool so the model can identify the requested items.
+export function mayPublishFinalOutputs(prompt: string) {
+  return !previewOnly.test(prompt)
+    && !/(?:只|仅)(?:保存|另存|存入)|(?:除开|除外)|(?:保存|另存)[^，。！？!?；;\n]{0,12}(?:前|后|第)[一二三四五六七八九十0-9]+(?:张|份|项|个|件)|\b(?:except|only (?:save|export))\b/i.test(prompt);
+}
+
+export function mayUpdateOutput(prompt: string, imageEdit = false) {
+  if (noReplace.test(prompt) || newFile.test(prompt) || previewOnly.test(prompt)) return false;
+  return imageEdit || fileClauses(prompt).some(clause => !readOnly(clause) &&
+    (replacementClause(clause) || /迭代|修[改复]|调[整色]|优[化]|改进|完善|重[绘做]|重新[绘画]|润色|\b(?:edit|revise|refine|iterate|improve|adjust|fix|redraw)\b/i.test(clause)));
 }
 
 export function requestedLibrarySaves(prompt: string): LibrarySaveRequest[] {
@@ -146,27 +160,39 @@ export interface LibraryPublishScope {
   projectId: string;
   actor: string;
   runId: string;
+  sourceRunId?: string;
+  checkDesktopDirectory?: boolean;
   writeDesktop?: Upload['writeDesktop'];
 }
 
 function operationId(scope: LibraryPublishScope, outputId: string | undefined, format: string, target: LibrarySaveTarget) {
   // Stable across retries, including when a Blender preview and source are saved separately.
-  return sha256(JSON.stringify(['agent-library-save', scope.runId, outputId, format, target.folder, target.filename,
-    target.base?.assetId, target.base?.versionId])).slice(0, 32);
+  return sha256(JSON.stringify(['agent-library-save', scope.runId, scope.sourceRunId, outputId, format, target.folder, target.filename,
+    target.base?.assetId, target.base?.versionId, target.numberOnConflict])).slice(0, 32);
 }
 
 async function writeLibraryFile(pool: pg.Pool, files: FileObjects, scope: LibraryPublishScope, target: LibrarySaveTarget,
   bytes: Buffer, format: string, kind: AgentOutput['kind'], outputId?: string) {
-  const ref = await saveAsset(pool, files, { projectId: scope.projectId, actor: scope.actor,
+  const numbered = target.numberOnConflict && !target.base;
+  const saved = await saveAsset(pool, files, { projectId: scope.projectId, actor: scope.actor,
     ...target, bytes, operationId: operationId(scope, outputId, format, target), reuseExactPath: true,
-    preserveFormat: true, expectedPath: [target.folder, target.filename].filter(Boolean).join('/'),
-    provenance: { runId: scope.runId, ...(outputId && { outputId }) }, writeDesktop: scope.writeDesktop });
-  await transaction(pool, db => copyCandidateNotes(db, scope.runId, ref.versionId, kind, outputId));
-  return ref;
+    createOnly: numbered, numberOnConflict: numbered, checkDesktopDirectory: scope.checkDesktopDirectory,
+    preserveFormat: true, expectedPath: numbered ? undefined : [target.folder, target.filename].filter(Boolean).join('/'),
+    provenance: { runId: scope.runId, ...(scope.sourceRunId && { sourceRunId: scope.sourceRunId }), ...(outputId && { outputId }) },
+    writeDesktop: scope.writeDesktop });
+  await transaction(pool, db => copyCandidateNotes(db, scope.sourceRunId ?? scope.runId, saved.versionId, kind, outputId));
+  return { ref: { assetId: saved.assetId, versionId: saved.versionId }, filename: saved.filename ?? target.filename };
 }
 
 function errorText(cause: unknown) {
-  return cause instanceof AppError ? cause.message : '无法完成自动保存，请重试或从候选卡片保存。';
+  return cause instanceof AppError ? cause.message : '素材未能写入资源库，请让 Agent 重试。';
+}
+
+async function imageBytes(bytes: Buffer, filename: string) {
+  const mime = formatForFilename(filename)?.[1];
+  if (mime === 'image/jpeg') return sharp(bytes).flatten({ background: '#fff' }).jpeg({ quality: 95 }).toBuffer();
+  if (mime === 'image/webp') return sharp(bytes).webp({ lossless: true }).toBuffer();
+  return bytes;
 }
 
 export async function publishLibraryOutput(pool: pg.Pool, files: FileObjects, scope: LibraryPublishScope,
@@ -188,22 +214,26 @@ export async function publishLibraryOutput(pool: pg.Pool, files: FileObjects, sc
         const digest = format === 'glb' ? output.model.sha256 : output.model.blendSha256;
         try {
           const bytes = await readOutputFile(stage, 'model.' + format, digest);
-          saved[format] = await writeLibraryFile(pool, files, scope, { ...target, filename }, bytes, format, 'model', outputId);
+          const result = await writeLibraryFile(pool, files, scope, { ...target, filename }, bytes, format, 'model', outputId);
+          saved[format] = result.ref;
+          if (format === 'glb' || formats.length === 1) librarySave.filename = result.filename;
         } catch (cause) {
           failures.push(filename + ' · ' + errorText(cause));
         }
       }
       if (failures.length) librarySave.error = failures.join(' ');
-      const filename = Object.keys(saved).length ? stem + '.glb' : output.model.filename;
+      const filename = saved.glb && !/\.blend$/i.test(target.filename) ? librarySave.filename! : output.model.filename;
       return { ...output, librarySave, model: { ...output.model, filename, saved } };
     }
     const [data, stagedName] = output.kind === 'file' ? [output.file, 'file']
       : output.kind === 'game' ? [output.game, 'game.html'] : [output.image, 'candidate.png'];
     const bytes = await readOutputFile(stage, stagedName, data.sha256);
-    const saved = await writeLibraryFile(pool, files, scope, target, bytes, output.kind, output.kind, outputId);
-    if (output.kind === 'file') return { ...output, librarySave, file: { ...output.file, saved, filename: target.filename } };
-    if (output.kind === 'game') return { ...output, librarySave, game: { ...output.game, saved, filename: target.filename } };
-    return { ...output, librarySave, image: { ...output.image, saved, filename: target.filename } };
+    const { ref: saved, filename } = await writeLibraryFile(pool, files, scope, target,
+      output.kind === 'image' ? await imageBytes(bytes, target.filename) : bytes, output.kind, output.kind, outputId);
+    librarySave.filename = filename;
+    if (output.kind === 'file') return { ...output, librarySave, file: { ...output.file, saved, filename } };
+    if (output.kind === 'game') return { ...output, librarySave, game: { ...output.game, saved, filename } };
+    return { ...output, librarySave, image: { ...output.image, saved } };
   } catch (cause) {
     signal.throwIfAborted();
     return { ...output, librarySave: { ...librarySave, error: errorText(cause) } };
@@ -215,7 +245,8 @@ export async function publishLegacyImage(pool: pg.Pool, files: FileObjects, scop
   const librarySave: AgentLibrarySave = { folder: target.folder, filename: target.filename };
   try {
     const bytes = await readOutputFile(directory, 'candidate.png', digest);
-    return { saved: await writeLibraryFile(pool, files, scope, target, bytes, 'image', 'image'), librarySave };
+    const result = await writeLibraryFile(pool, files, scope, target, await imageBytes(bytes, target.filename), 'image', 'image');
+    return { saved: result.ref, librarySave: { ...librarySave, filename: result.filename } };
   } catch (cause) {
     return { librarySave: { ...librarySave, error: errorText(cause) } };
   }
