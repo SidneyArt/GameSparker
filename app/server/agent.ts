@@ -111,7 +111,7 @@ export async function forkConversation(db: Executor, projectId: string, login: s
     INSERT INTO conversations(id,project_id,login,title,runner,codex_model,codex_preferences,builtin_model,builtin_level,fork_run_id,acp_model,acp_effort)
     SELECT $5,$1,$2,'分支 · ' || left(r.prompt,32),r.runner,
       CASE WHEN r.runner='codex' THEN r.requested_model END,r.requested_codex_preferences,r.builtin_model,r.builtin_level,r.id,
-      CASE WHEN r.runner IN ('claude','opencode','deepseek-harness','antigravity') THEN r.requested_model END,r.requested_acp_effort
+      CASE WHEN r.runner IN ('claude','opencode','deepseek-harness','antigravity','codebuddy') THEN r.requested_model END,r.requested_acp_effort
     ${visibleHistoryRuns} WHERE r.id=$4 AND r.state NOT IN ('queued','running')
     AND (r.answer<>'' OR r.candidate IS NOT NULL OR EXISTS (SELECT 1 FROM agent_outputs o WHERE o.run_id=r.id))
     ON CONFLICT (id) DO NOTHING RETURNING ${conversationFields}`, [projectId, login, conversationId, runId, id])).rows[0];
@@ -174,6 +174,7 @@ const resumeCommands: Partial<Record<Runner, string>> = {
   opencode: 'opencode --session',
   'deepseek-harness': 'dsh --profile tui --resume',
   antigravity: 'agy --conversation',
+  codebuddy: 'codebuddy --resume',
 };
 
 export async function listRuns(db: Executor, projectId: string, login: string, conversationId: string) {

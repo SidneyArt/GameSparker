@@ -6,6 +6,7 @@ import opencodeOnDark from './opencode-on-dark.png';
 import opencodeOnLight from './opencode-on-light.png';
 import deepseekMark from './deepseek-harness-mark.svg';
 import antigravityMark from './media-provider-logos/antigravity.svg';
+import codebuddyMark from './media-provider-logos/codebuddy.svg';
 
 export function AgentProviderLogo({ runner }: { runner: Runner }) {
   let mark;
@@ -25,6 +26,9 @@ export function AgentProviderLogo({ runner }: { runner: Runner }) {
       break;
     case 'antigravity':
       mark = <img src={antigravityMark} alt="" />;
+      break;
+    case 'codebuddy':
+      mark = <img src={codebuddyMark} alt="" />;
       break;
     default: mark = <Brand />;
   }

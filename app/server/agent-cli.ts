@@ -11,6 +11,7 @@ export const acpPrograms = {
   opencode: { bin: 'opencode', variable: 'GAMESPARKER_OPENCODE_BIN', pkg: ['opencode-ai', 'bin', 'opencode'] },
   'deepseek-harness': { bin: 'dsh', variable: 'GAMESPARKER_DSH_BIN', pkg: ['@deepseek-ai', 'dsh', 'lib', 'bin.js'] },
   antigravity: { bin: 'agy', variable: 'GAMESPARKER_AGY_BIN', pkg: null },
+  codebuddy: { bin: 'codebuddy', variable: 'GAMESPARKER_CODEBUDDY_BIN', pkg: ['@tencent-ai', 'codebuddy-code', 'bin', 'codebuddy'] },
 } as const;
 
 const windows = process.platform === 'win32';
@@ -27,7 +28,7 @@ async function usableFile(filename: string) {
   } catch { return false; }
 }
 
-export async function findAcpProgram(runner: AcpRunner, desktop: boolean): Promise<{ filename: string } | Awaited<ReturnType<typeof installedDeepSeek>>> {
+export async function findAcpProgram(runner: AcpRunner, desktop: boolean): Promise<{ filename: string; node?: boolean } | Awaited<ReturnType<typeof installedDeepSeek>>> {
   const { bin, variable, pkg } = acpPrograms[runner];
   const override = process.env[variable];
   if (runner === 'deepseek-harness' && desktop && !override && !process.env.GAMESPARKER_DSH_PROFILE) {
@@ -38,15 +39,15 @@ export async function findAcpProgram(runner: AcpRunner, desktop: boolean): Promi
   const npmRoots = [join(toolHome, 'node_modules')];
   if (process.env.APPDATA) npmRoots.push(join(process.env.APPDATA, 'npm', 'node_modules'));
   const folders = [...pathFolders(), join(homedir(), '.local', 'bin'), join(toolHome, 'node_modules', '.bin')];
-  if (runner === 'antigravity' && windows && process.env.LOCALAPPDATA) {
-    folders.push(join(process.env.LOCALAPPDATA, 'agy', 'bin'));
+  if ((runner === 'antigravity' || runner === 'codebuddy') && windows && process.env.LOCALAPPDATA) {
+    folders.push(join(process.env.LOCALAPPDATA, bin, 'bin'));
   }
   const direct = folders.map(folder => join(folder, bin + (windows ? '.exe' : '')));
   const packagePaths = pkg ? npmRoots.map(root => join(root, ...pkg) + (windows && runner === 'opencode' ? '.exe' : '')) : [];
   const candidates = override ? [override] : [...direct, ...packagePaths];
   const verified = await Promise.all(candidates.map(usableFile));
   const filename = candidates.find((_value, index) => verified[index]);
-  if (filename) return { filename };
+  if (filename) return { filename, node: runner === 'codebuddy' && packagePaths.includes(filename) };
 }
 
 export async function detectAgentPrograms(codex: string, desktop: boolean) {

@@ -1,6 +1,6 @@
 import type { LevelMapping, ProviderApi, ProviderRetry } from './builtin-models.ts';
 
-export const acpRunners = ['claude', 'opencode', 'deepseek-harness', 'antigravity'] as const;
+export const acpRunners = ['claude', 'opencode', 'deepseek-harness', 'antigravity', 'codebuddy'] as const;
 export const runnerIds = ['pi', 'pi-local', 'codex', ...acpRunners] as const;
 export type AcpRunner = typeof acpRunners[number];
 export type Runner = typeof runnerIds[number];
@@ -10,6 +10,7 @@ export const runnerNames: Record<Runner, string> = {
   pi: 'GameSparker Agent', 'pi-local': 'GameSparker Agent', codex: 'Codex',
   claude: 'Claude Code', opencode: 'OpenCode', 'deepseek-harness': 'DeepSeek Harness',
   antigravity: 'Antigravity CLI',
+  codebuddy: 'CodeBuddy Code',
 };
 
 export const isAcpRunner = (runner: Runner): runner is AcpRunner => (acpRunners as readonly Runner[]).includes(runner);

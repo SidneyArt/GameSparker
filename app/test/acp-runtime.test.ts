@@ -10,10 +10,11 @@ test('ACP resumes a session without replaying its output and exposes only the cu
   for (const [runner, variable] of [
     ['claude', 'GAMESPARKER_CLAUDE_ACP_BIN'],
     ['antigravity', 'GAMESPARKER_AGY_BIN'],
+    ['codebuddy', 'GAMESPARKER_CODEBUDDY_BIN'],
   ] as const) await t.test(runner, () => checkConversation(runner, variable));
 });
 
-async function checkConversation(runner: 'claude' | 'antigravity', variable: string) {
+async function checkConversation(runner: 'claude' | 'antigravity' | 'codebuddy', variable: string) {
   const root = await mkdtemp(join(tmpdir(), 'gamesparker-acp-'));
   const program = join(root, 'agent.mjs');
   const previous = process.env[variable];
@@ -23,7 +24,8 @@ async function checkConversation(runner: 'claude' | 'antigravity', variable: str
 import assert from 'node:assert/strict';
 import { createInterface } from 'node:readline';
 const antigravity = ${runner === 'antigravity'};
-assert.deepEqual(process.argv.slice(2), antigravity ? ['acp', '--process-per-session'] : []);
+const codebuddy = ${runner === 'codebuddy'};
+assert.deepEqual(process.argv.slice(2), antigravity ? ['acp', '--process-per-session'] : codebuddy ? ['--acp'] : []);
 let sessionArgs;
 const sessionId = 'native-session';
 const models = { type:'select', id:'model', category:'model', currentValue:'a', options:[{ value:'a', name:'Model A' },{ value:'b', name:'Model B' }] };
@@ -64,7 +66,7 @@ input.on('line', async line => {
      response(id,{configOptions:[{...models,currentValue:model??'a'},{...effort,currentValue:reasoning??'low'}]});
      break;
    case 'session/prompt': {
-     if (antigravity && params.prompt[0].text === 'Reply with OK. Do not use tools.') {
+     if ((antigravity || codebuddy) && params.prompt[0].text === 'Reply with OK. Do not use tools.') {
        assert.deepEqual(sessionArgs.mcpServers, []);
        update('OK');
        response(id,{stopReason:'end_turn'});
@@ -104,7 +106,7 @@ input.on('line', async line => {
     const state = await runtime.probe(runner);
     assert(state.available, state.detail);
     assert.deepEqual(state.models?.map(model => model.id), ['a', 'b']);
-    if (runner === 'antigravity') assert.equal((await runtime.probe(runner, true)).detail, '已收到模型回复。');
+    if (runner !== 'claude') assert.equal((await runtime.probe(runner, true)).detail, '已收到模型回复。');
     const output: string[] = [];
     let calls = 0;
     const run = (sessionId?: string) => runtime.run(runner, {

@@ -23,7 +23,7 @@ async function startLocalWorkspace(app, utilityProcess, signal) {
   const log = createWriteStream(logPath);
   log.on('error', error => console.error(error.message));
   const token = randomBytes(32).toString('hex');
-  const allowed = new Set(['GAMESPARKER_CODEX_BIN', 'GAMESPARKER_AGY_BIN']);
+  const allowed = new Set(['GAMESPARKER_CODEX_BIN', 'GAMESPARKER_AGY_BIN', 'GAMESPARKER_CODEBUDDY_BIN']);
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     allowed.has(key.toUpperCase()) || !/^(GAMESPARKER_|DATABASE_URL$)/i.test(key)));
   const child = utilityProcess.fork(join(root, 'server', 'index.ts'), [], {

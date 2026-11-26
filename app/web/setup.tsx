@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AgentProviderConfiguration, AntigravityInstallLink, providerRows } from './agent-settings.tsx';
+import { AcpInstallLink, AgentProviderConfiguration, installableAgents, providerRows } from './agent-settings.tsx';
 import type { HostProviders, ProviderRow } from './agent-settings.tsx';
 import { AgentProviderLogo } from './agent-provider-logo.tsx';
 import { Brand } from './brand.tsx';
@@ -200,7 +200,8 @@ export function FirstRun({ hostId, canCreate, runner, finish, close, startAtConn
                 <button type="button" className="plain" disabled={Boolean(busy)} onClick={() => setScanRevision(value => value + 1)}>
                   <Icon name="refresh" />{uiText('重新扫描')}
                 </button>
-                {scan.state === 'done' && !scan.agents.includes('antigravity') && <AntigravityInstallLink />}
+                {scan.state === 'done' && installableAgents.filter(id => !scan.agents.includes(id))
+                  .map(id => <AcpInstallLink key={id} runner={id} />)}
               </>}
             </div>
           </nav>

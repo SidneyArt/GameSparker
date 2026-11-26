@@ -19,6 +19,7 @@ const providerVariables: Record<AcpRunner, RegExp> = {
   opencode: /^(OPENCODE_|ANTHROPIC_|OPENAI_|DEEPSEEK_|GOOGLE_|GEMINI_|GROQ_|OPENROUTER_|MISTRAL_)/,
   'deepseek-harness': /^(DSH_|DEEPSEEK_|OPENAI_|ANTHROPIC_)/,
   antigravity: /^(AGY_|GOOGLE_|GEMINI_)/,
+  codebuddy: /^(CODEBUDDY_|DISABLE_AUTOUPDATER$)/,
 };
 async function launch(runner: AcpRunner, directory: string, permissionMode?: AgentPermissionMode, deepseekKey?: string, desktop = false) {
   const { bin, variable } = acpPrograms[runner];
@@ -36,7 +37,7 @@ async function launch(runner: AcpRunner, directory: string, permissionMode?: Age
   }
   if (runner === 'deepseek-harness' && deepseekKey) env.DEEPSEEK_API_KEY = deepseekKey;
   const filename = program.filename;
-  const fromNode = /\.[cm]?js$/i.test(filename);
+  const fromNode = program.node || /\.[cm]?js$/i.test(filename);
   if (fromNode && process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
   let args: string[] = [];
   if (runner === 'opencode') {
@@ -44,6 +45,7 @@ async function launch(runner: AcpRunner, directory: string, permissionMode?: Age
     env.OPENCODE_PERMISSION = JSON.stringify({ '*': permissionMode === 'full-access' ? 'allow' : 'ask', 'gamesparker_*': 'allow' });
   }
   if (runner === 'antigravity') args = ['acp', '--process-per-session'];
+  if (runner === 'codebuddy') args = ['--acp'];
   if (runner === 'deepseek-harness') {
     const profile = process.env.GAMESPARKER_DSH_PROFILE || 'acp';
     if (!/^[\w-]{1,80}$/.test(profile)) throw new AppError(503, 'DeepSeek Harness 的 ACP profile 名称无效。');
@@ -179,7 +181,7 @@ export class AcpRuntime {
   probe(runner: AcpRunner, refresh = false) {
     const cached = this.probes.get(runner);
     if (!refresh && cached && cached.until > Date.now()) return cached.result;
-    const testModel = refresh && (runner === 'deepseek-harness' || runner === 'antigravity');
+    const testModel = refresh && (runner === 'deepseek-harness' || runner === 'antigravity' || runner === 'codebuddy');
     const result = this.inspect(runner, testModel);
     // A failed model test should be reported to the caller without hiding the configured provider.
     if (testModel) this.probes.delete(runner);

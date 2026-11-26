@@ -21,7 +21,7 @@ const settingsPaths = new Map([
   ['/agents/scan', ['GET']],
   ['/acp/check', ['POST']], ['/codex-login', ['GET', 'POST', 'DELETE']], ['/codex-usage', ['GET']],
 ]);
-const runners = new Set(['pi', 'pi-local', 'codex', 'claude', 'opencode', 'deepseek-harness', 'antigravity']);
+const runners = new Set(['pi', 'pi-local', 'codex', 'claude', 'opencode', 'deepseek-harness', 'antigravity', 'codebuddy']);
 const modes = new Set(['default', 'auto-review', 'full-access']);
 
 async function desktopCodexBin() {

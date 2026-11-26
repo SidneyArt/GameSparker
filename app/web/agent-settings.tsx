@@ -150,11 +150,19 @@ const acpHelp = {
   opencode: { command: 'opencode auth login', text: '使用执行主机上 OpenCode 已配置的账号和模型。' },
   'deepseek-harness': { command: 'dsh --profile acp', text: '使用执行主机上 DeepSeek Harness 的 ACP 配置和模型。' },
   antigravity: { command: 'agy acp --login', text: '在执行主机安装支持 ACP 的 Antigravity CLI。登录后点击检测连接。' },
+  codebuddy: { command: 'codebuddy', text: '在执行主机运行 CodeBuddy Code 并登录。检测连接后，模型列表会从 CLI 读取。' },
 } as const;
 
-export function AntigravityInstallLink() {
-  return <a className="antigravity-install-link" href="https://antigravity.google/docs/cli-getting-started"
-    target="_blank" rel="noopener noreferrer">{uiText('安装 Antigravity CLI')}<Icon name="openExternal" /></a>;
+const acpInstallUrls = {
+  antigravity: 'https://antigravity.google/docs/cli-getting-started',
+  codebuddy: 'https://www.codebuddy.cn/docs/cli/installation',
+} as const;
+type InstallableAgent = keyof typeof acpInstallUrls;
+export const installableAgents = Object.keys(acpInstallUrls) as InstallableAgent[];
+
+export function AcpInstallLink({ runner }: { runner: InstallableAgent }) {
+  return <a className="acp-install-link" href={acpInstallUrls[runner]}
+    target="_blank" rel="noopener noreferrer">{uiText('安装 {0}', runnerNames[runner])}<Icon name="openExternal" /></a>;
 }
 
 function AcpConnection({ runner, endpoint, state, onChecked }: {
@@ -167,7 +175,8 @@ function AcpConnection({ runner, endpoint, state, onChecked }: {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const harness = runner === 'deepseek-harness';
-  const checksModel = harness || runner === 'antigravity';
+  const checksModel = harness || runner === 'antigravity' || runner === 'codebuddy';
+  const installable = installableAgents.find(id => id === runner);
   const inheritsDesktop = harness && endpoint === '/hosts/local/agent-settings';
   const canSetKey = harness && !inheritsDesktop;
   const credentialPath = endpoint + '/acp/deepseek-harness';
@@ -215,7 +224,7 @@ function AcpConnection({ runner, endpoint, state, onChecked }: {
       {!inheritsDesktop && <code>{acpHelp[runner].command}</code>}
       <button type="button" disabled={Boolean(busy)} onClick={() => void check()}><Icon name="refresh" />{busy === 'check' ? uiText("正在检测…") : uiText("检测连接")}</button>
     </div>
-    {runner === 'antigravity' && !displayed?.available && <AntigravityInstallLink />}
+    {installable && !displayed?.available && <AcpInstallLink runner={installable} />}
     {error && <p className="error" role="alert">{uiText(error)}</p>}
     {(busy === 'check' || notice || displayed?.detail) && <p role="status" className={'settings-acp-output ' +
       (!busy && !notice && displayed?.available === false ? 'error' : !busy && (notice || result?.available) ? 'success' : '')}>
