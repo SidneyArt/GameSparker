@@ -16,6 +16,7 @@ const op = Type.Object({
   faces: Type.Optional(Type.Array(Type.Array(index, { minItems: 3, maxItems: 32 }), { maxItems: 8192 })),
 }, { additionalProperties: false });
 export const blenderToolSchema = Type.Object({
+  temporary: Type.Optional(Type.Boolean()),
   filename: name,
   versionId: Type.Optional(identifier),
   projectPath: Type.Optional(Type.String({ minLength: 1, maxLength: 1024 })),

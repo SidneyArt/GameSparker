@@ -134,18 +134,18 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
     filename: Type.Optional(Type.String({ minLength: 1, maxLength: 230 })),
     base: Type.Optional(Type.Object({ assetId: id, versionId: id }, object)) }, object);
   const tools = [
-    tool('create_html_game', '制作 HTML 游戏', 'Submit a complete playable single-file HTML game. Inline CSS and JavaScript. Use {{asset:VERSION_ID}} to embed project media. Submit each independent game with its own filename. The latest submission is used by browser_open_game.',
-      Type.Object({ filename: Type.String({ minLength: 1, maxLength: 120 }), html: Type.String({ minLength: 1, maxLength: maxHtmlBytes }) }, object),
-      async ({ filename, html }) => {
-        const { id, game } = await stage.writeHtmlGame(filename, await embedHtmlMedia(html), options.gameSource?.());
+    tool('create_html_game', '制作 HTML 游戏', 'Submit a complete playable single-file HTML game. Final games are written to the asset library by default. Mark temporary for browser testing without saving. Inline CSS and JavaScript. Use {{asset:VERSION_ID}} to embed media. Use a distinct filename for each independent game.',
+      Type.Object({ filename: Type.String({ minLength: 1, maxLength: 120 }), html: Type.String({ minLength: 1, maxLength: maxHtmlBytes }), temporary: Type.Optional(Type.Boolean()) }, object),
+      async ({ filename, html, temporary }) => {
+        const { id, game } = await stage.writeHtmlGame(filename, await embedHtmlMedia(html), options.gameSource?.(), temporary);
         return { value: { ...game, outputId: id } };
       }),
-    tool('create_candidate_file', '提交候选资源', 'Present one supported image, model, audio, video, Markdown or whiteboard file for preview and user-controlled saving. Submit each file separately with its own filename. Pass exactly one of text (complete UTF-8 contents), base64 (complete binary contents), versionId (copy a file from this project or this turn), or fromCandidate (current checked PNG). Use create_html_game for HTML.',
+    tool('create_candidate_file', '提交资源', 'Submit an image, model, audio, video, Markdown or whiteboard file. Final files are written to the project library by default. Mark temporary for internal work. Pass exactly one of text (complete UTF-8), base64 (complete binary), versionId (copy a file from the project or turn), or fromCandidate (current checked PNG). Use create_html_game for HTML.',
       Type.Object({ filename: Type.String({ minLength: 1, maxLength: 120 }),
         text: Type.Optional(Type.String({ maxLength: maxAgentReferenceBytes })),
         base64: Type.Optional(Type.String({ minLength: 4, maxLength: Math.ceil(maxAgentReferenceBytes / 3) * 4 })),
-        versionId: Type.Optional(id), fromCandidate: Type.Optional(Type.Literal(true)) }, object),
-      async ({ filename, text, base64, versionId, fromCandidate }) => {
+        versionId: Type.Optional(id), fromCandidate: Type.Optional(Type.Literal(true)), temporary: Type.Optional(Type.Boolean()) }, object),
+      async ({ filename, text, base64, versionId, fromCandidate, temporary }) => {
         if ([text, base64, versionId, fromCandidate].filter(value => value !== undefined).length !== 1) {
           throw new AppError(400, '请选择一种候选内容来源。');
         }
@@ -165,12 +165,12 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
           if (sha256(bytes) !== checked.sha256) throw new AppError(409, 'PNG 候选已变更，请重新检查。');
         }
         signal.throwIfAborted();
-        const result = await stage.writeResource(filename, bytes, outputId => `/api/projects/${projectId}/runs/${runId}/output-file${outputQuery(outputId)}`);
+        const result = await stage.writeResource(filename, bytes, outputId => `/api/projects/${projectId}/runs/${runId}/output-file${outputQuery(outputId)}`, temporary);
         return { value: { ...result.file, outputId: result.id } };
       }),
     ...(options.generated ? [
       tool('list_generated_outputs', '查看会话生成结果',
-        'List this conversation’s current and previous generated files, including unsaved previews. Optionally restrict to a runId. Use nextOffset for more results.',
+        'List generated and saved outputs in this conversation. Use find_assets to read and edit the latest saved project files. Use nextOffset for more results.',
         Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0 })), runId: Type.Optional(id) }, object),
         async ({ offset, runId }) => ({ value: await options.generated!.list(offset ?? 0, runId) })),
       tool('read_generated_output', '读取生成结果',
@@ -184,7 +184,7 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
             image: offset ? undefined : await stage.previewImage(versionId) };
         }),
       tool('save_output_to_library', '保存生成资源到资源库',
-        'Write one generated result from this conversation immediately when requested. Use an empty folder for root. To update an existing asset, specify its exact path and latest base reference found with find_assets. A filename alone never overwrites.',
+        'Write one generated result immediately to the specified project folder, or update the exact asset in base. Use find_assets for its latest base. Use this tool for custom destinations, previously generated outputs or when the file must exist before your next action. An empty folder means root.',
         destination, async input => {
           const value = await options.generated!.save(input);
           return { value, action: value.saved ? { type: 'refreshAssets' } : undefined };
@@ -284,6 +284,7 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
         const saved = await saveAsset(pool, files, { projectId, actor: login, operationId: randomUUID(),
           filename: ref.version.filename, folder: '', bytes, preserveFormat: true, base: { assetId: ref.assetId, versionId: ref.versionId },
           note: 'Agent 修改', provenance: runId ? { runId } : undefined, writeDesktop });
+        if (fromCandidate) stage.savedCandidateDigest = sha256(bytes);
         return { value: { saved: true, filename: ref.version.filename, assetId: saved.assetId, versionId: saved.versionId,
           sha256: sha256(bytes), bytes: bytes.length }, action: { type: 'refreshAssets' } };
       }),
@@ -393,7 +394,7 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
     'Generate one image per call, with a distinct .png filename for each requested result. Use versionId for a project file, inspected conversation output or attached reference. Pass width, height and transparency separately. For a horizontal sprite strip set frames to its frame count.',
     Type.Object({ brief: Type.String({ minLength: 1, maxLength: 4000 }), filename: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })), versionId: Type.Optional(id),
       width: Type.Optional(size), height: Type.Optional(size), transparent: Type.Optional(Type.Boolean()),
-      frames: Type.Optional(Type.Integer({ minimum: 2, maximum: 16 })) }, object),
+      frames: Type.Optional(Type.Integer({ minimum: 2, maximum: 16 })), temporary: Type.Optional(Type.Boolean()) }, object),
     async input => {
       if (input.versionId) await pinAsset(input.versionId);
       if (options.generateImage) {

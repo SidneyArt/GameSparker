@@ -35,7 +35,7 @@ function asset(id: string, folder: string, filename: string, sha256: string): As
       mime: 'text/markdown', bytes: 20, width: 0, height: 0, alpha: false, author: 'agent', note: '', createdAt: date, fileUrl: '/file' } };
 }
 
-test('already indexed outputs omit the save action only when the file and its bytes can be identified', () => {
+test('older outputs count as saved only when their library file can be identified', () => {
   const archived = asset('archive', 'docs/潮汐守望', '敌人数值.md', 'a'.repeat(64));
   const sameName = asset('other', 'drafts', archived.name, 'b'.repeat(64));
   const candidate: AgentOutput = { id: 'candidate', kind: 'file', file: { filename: archived.name,
@@ -45,37 +45,35 @@ test('already indexed outputs omit the save action only when the file and its by
   const index = indexAgentLibrary(assets);
   assert.equal(indexAgentLibrary(assets), index);
   const matches = agentLibraryResults(run, index);
-  assert.equal(matches.candidates.length, 0);
   assert.deepEqual(matches.saved.map(file => file.ref), [{ assetId: archived.id, versionId: archived.latest.id }]);
+  assert.equal(matches.saved[0].version, archived.latest);
   const renamed = asset(archived.id, archived.folder, '敌人数值新版.md', archived.latest.sha256);
-  assert.equal(agentLibraryResults(run, indexAgentLibrary([renamed, sameName])).candidates.length, 1);
+  assert.equal(agentLibraryResults(run, indexAgentLibrary([renamed, sameName])).saved.length, 0);
 
   const duplicate = asset('duplicate', 'drafts', archived.name, archived.latest.sha256);
-  assert.equal(agentLibraryResults(run, indexAgentLibrary([archived, duplicate])).candidates.length, 1);
+  assert.equal(agentLibraryResults(run, indexAgentLibrary([archived, duplicate])).saved.length, 0);
   candidate.librarySave = { folder: archived.folder };
   assert.equal(agentLibraryResults(run, indexAgentLibrary([archived, duplicate])).saved[0].ref.assetId, archived.id);
   candidate.file.saved = { assetId: archived.id, versionId: archived.latest.id };
   assert.equal(agentLibraryResults(run, indexAgentLibrary([])).saved[0].ref.versionId, archived.latest.id);
 });
 
-test('batch save includes current revisions and generated files still missing from the library', () => {
+test('results contain saved files and errors without surfacing temporary output cards', () => {
   const game = { filename: 'game.html', bytes: 64, sha256: 'old' };
   const model = { filename: 'tree.glb', bytes: 64, sha256: 'glb', blendBytes: 128, blendSha256: 'blend',
     saved: { glb: { assetId: 'tree', versionId: 'v1' } } };
   const outputs: AgentOutput[] = [
     { kind: 'game', id: 'old-game', game },
-    { kind: 'game', id: 'current-game', game: { ...game, sha256: 'new' } },
+    { kind: 'game', id: 'current-game', game: { ...game, sha256: 'new' },
+      librarySave: { folder: 'games', filename: 'game.html', error: 'Cannot write the file' } },
     { kind: 'model', id: 'tree-model', model },
     { kind: 'model', id: 'completed-model', model: { ...model, filename: 'other.glb' }, librarySave: { folder: 'models' } },
   ];
   const candidate = { filename: 'sword.png', fileUrl: '/sword', bytes: 80, sha256: 'image', width: 3, height: 3,
     alpha: true, transparentPixels: true, checks: [] };
-  const results = agentLibraryResults({ id: 'run', status: 'failed', outputs, candidate, imageGeneration: null }, indexAgentLibrary([]));
-  assert.equal(results.finalized, false);
-  assert.deepEqual(results.pending.map(({ key, filename }) => [key, filename]), [
-    ['current-game', 'game.html'], ['tree-model:blend', 'tree.blend'], ['image', 'sword.png'],
-  ]);
-  assert.equal(results.candidates[0].earlierGames?.[0].id, 'old-game');
+  const results = agentLibraryResults({ id: 'run', outputs, candidate }, indexAgentLibrary([]));
+  assert.deepEqual(results.saved.map(file => file.ref), [{ assetId: 'tree', versionId: 'v1' }]);
+  assert.deepEqual(results.failures, [{ filename: 'game.html', error: 'Cannot write the file' }]);
 });
 
 test('a completed turn summarizes the final saved version of each asset and leaves other folders distinct', () => {
@@ -94,13 +92,14 @@ test('a completed turn summarizes the final saved version of each asset and leav
   elsewhere.latest.id = 'copy-version';
   const index = indexAgentLibrary([elsewhere]);
   const results = agentLibraryResults(run, index);
-  assert.equal(results.finalized, true);
   assert.deepEqual(results.saved.map(file => file.ref), [
     { assetId: 'game', versionId: 'v3' }, { assetId: 'separate', versionId: 'copy-version' },
   ]);
   assert.equal(results.saved[1].folder, 'examples');
-  assert.equal(agentLibraryResults({ ...run, status: 'running' }, index).finalized, false);
-  assert.equal(agentLibraryResults({ ...run, outputs: outputs.slice(-1) }, index).finalized, false);
+  assert.equal(agentLibraryResults({ ...run, outputs: outputs.slice(-1) }, index).saved.length, 0);
+
+  const direct = { assetId: 'notes', versionId: 'notes-new', filename: 'notes.md', folder: 'docs', mime: 'text/markdown' };
+  assert.equal(agentLibraryResults({ ...run, outputs: [], savedAssets: [direct] }, index).saved[0].ref.versionId, direct.versionId);
 
   const latest = asset('game', '', 'final.html', 'second');
   latest.latest.id = 'v2';

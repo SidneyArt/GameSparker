@@ -4,13 +4,16 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import sharp from 'sharp';
 import { generatedAssets } from '../server/agent-generated-assets.ts';
+import { getRun } from '../server/agent.ts';
 import { allowsOutputWrite, directedOutputTargets, maySaveAllOutputs } from '../server/agent-library-save.ts';
 import { appendOutputs } from '../server/agent-outputs.ts';
 import { AgentStage } from '../server/agent-stage.ts';
 import { workspaceTools } from '../server/agent-tools.ts';
 import { openDesktopDatabase } from '../server/database.ts';
 import { FileObjects, sha256 } from '../server/files.ts';
+import { gallery, saveAsset } from '../server/library.ts';
 import type { Reference } from '../shared/contracts.ts';
 
 test('mixed save instructions retain per-file choices and never become a blanket fallback', () => {
@@ -34,6 +37,73 @@ test('mixed save instructions retain per-file choices and never become a blanket
   assert(!maySaveAllOutputs('画出整组图标，仅保存前两张到资源库'));
   assert(!maySaveAllOutputs('保存一份到资源库，其余的稍后决定'));
   assert(maySaveAllOutputs('全部放到资源库'));
+});
+
+test('final outputs save automatically, keep only the latest revision, and respect the project target', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gamesparker-final-outputs-'));
+  const database = await openDesktopDatabase(root);
+  try {
+    const { pool } = database;
+    const projectId = randomUUID(), conversationId = randomUUID(), actor = 'tester';
+    const files = new FileObjects(join(root, 'files'));
+    const resources = () => gallery(pool, projectId).then(result => result.assets);
+    await pool.query("INSERT INTO projects(id,name,created_by,quota_bytes) VALUES($1,'Test',$2,4096000)", [projectId, actor]);
+    await pool.query("INSERT INTO project_members VALUES($1,$2,'owner')", [projectId, actor]);
+    await pool.query("INSERT INTO conversations(id,project_id,login,runner) VALUES($1,$2,$3,'pi')", [conversationId, projectId, actor]);
+    const dir = (id: string) => join(root, id);
+    const signal = new AbortController().signal;
+    async function turn(prompt: string) {
+      const runId = randomUUID();
+      await pool.query("UPDATE agent_runs SET state='succeeded' WHERE conversation_id=$1 AND state='running'", [conversationId]);
+      await pool.query("INSERT INTO agent_runs(id,conversation_id,runner,state,prompt,references_snapshot) VALUES($1,$2,'pi','running',$3,'[]')", [runId, conversationId, prompt]);
+      const stage = await AgentStage.prepare(dir(runId), [], files);
+      const service = generatedAssets(pool, files, { projectId, actor, runId }, conversationId, stage, dir, async () => prompt, signal);
+      const text = (name: string, content: string, temporary = false) => stage.writeResource(name, Buffer.from(content), () => '', temporary);
+      return { runId, stage, service, text };
+    }
+    const original = await saveAsset(pool, files, { projectId, actor, folder: 'docs', filename: 'level.md', bytes: Buffer.from('User level'), operationId: randomUUID() });
+    const batch = await turn('写几份新的关卡说明。');
+    const old = await batch.text('level.md', 'old draft');
+    const final = await batch.text('level.md', 'final level description');
+    await batch.text('scratch.md', 'scratch', true);
+    const dedicated = await batch.text('arrival.md', 'Arrival');
+    await batch.service.save({ outputId: dedicated.id, folder: 'design', filename: 'arrival.md' });
+    await batch.text('return.md', 'Return');
+    assert.equal((await batch.service.finish(null)).changed, true);
+    assert.equal(batch.stage.outputs.find(row => row.id === old.id)?.librarySave, undefined);
+    assert.equal(batch.stage.outputs.find(row => row.id === final.id)?.librarySave?.filename, 'level1.md');
+    const first = await resources();
+    assert.deepEqual(first.map(item => item.folder + '/' + item.latest.filename).sort(), ['design/arrival.md', 'docs/level.md', 'docs/level1.md', 'docs/return.md']);
+    const level = first.find(item => item.latest.filename === 'level1.md')!;
+    assert.equal(level.latest.sha256, final.file.sha256);
+    assert.equal(first.find(item => item.id === original.assetId)?.latest.id, original.versionId);
+    assert.equal((await getRun(pool, projectId, actor, batch.runId)).savedAssets?.length, 3);
+    const edited = await turn('继续迭代关卡说明。');
+    const changed = await edited.text('level1.md', 'revised level description');
+    await edited.service.finish(null);
+    assert.equal((await resources()).find(item => item.id === level.id)?.latest.sha256, changed.file.sha256);
+    assert.equal((await resources()).length, 4);
+    const review = await turn('先只预览，暂不保存。');
+    await review.text('review.md', 'for review');
+    assert.equal((await review.service.finish(null)).changed, false);
+    assert.equal((await resources()).length, 4);
+    const raster = { width: 3, height: 3, channels: 3, background: 'blue' } as const;
+    const photo = await saveAsset(pool, files, { projectId, actor, folder: 'photos', filename: 'scene.jpg',
+      bytes: await sharp({ create: raster }).jpeg().toBuffer(), operationId: randomUUID() });
+    const image = await turn('把颜色调亮一点。');
+    await image.stage.replaceCandidate(await sharp({ create: { ...raster, background: 'yellow' } }).png().toBuffer());
+    await image.stage.validate(3, 3, false);
+    const imageResult = await image.service.finish({ ...(await image.stage.candidate())!, fileUrl: '',
+      source: { assetId: photo.assetId, versionId: photo.versionId, filename: 'scene.jpg', mime: 'image/jpeg' } }, true);
+    assert.equal(imageResult.candidate?.saved?.assetId, photo.assetId);
+    const updatedPhoto = (await resources()).find(item => item.id === photo.assetId)!;
+    assert.equal(updatedPhoto.latest.filename, 'scene.jpg');
+    assert.notEqual(updatedPhoto.latest.id, photo.versionId);
+    assert.equal((await sharp(await files.read(updatedPhoto.latest.sha256, updatedPhoto.latest.id)).metadata()).format, 'jpeg');
+  } finally {
+    await database.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+  }
 });
 
 test('current, historical and legacy candidates are readable and writable only in the visible conversation', async () => {

@@ -462,7 +462,7 @@ export interface CandidateFile extends Pick<Version, 'filename' | 'mime' | 'byte
 
 export interface AgentLibrarySave { folder: string; filename?: string; error?: string }
 
-export type AgentOutput = { id: string; librarySave?: AgentLibrarySave } & (
+export type AgentOutput = { id: string; librarySave?: AgentLibrarySave; temporary?: boolean } & (
   { kind: 'image'; image: Candidate; generation: ImageGeneration }
   | { kind: 'model'; model: BlenderModel }
   | { kind: 'game'; game: HtmlGame }
@@ -527,10 +527,17 @@ export interface AgentRun {
   htmlGame?: HtmlGame | null;
   blenderModel?: BlenderModel | null;
   outputs?: AgentOutput[];
+  savedAssets?: AgentSavedAsset[];
   error: string | null;
   metrics?: AgentTurnMetrics | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface AgentSavedAsset extends Reference {
+  filename: string;
+  folder: string;
+  mime: string;
 }
 
 export interface AgentProgress {

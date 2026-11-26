@@ -20,7 +20,7 @@ export const tutorials = [
   { id: "first-agent", cover: "agent-providers", caption: { 'zh-CN': "选一个供应商，带上素材发出第一条消息。", en: "Choose a provider and send your first message with an attachment." } },
   { id: "ssh", cover: "ssh-add", caption: { 'zh-CN': "用本机客户端管理远程工程。", en: "Browse remote projects from the desktop client." } },
   { id: "shortcuts", cover: "shortcut-menu", caption: { 'zh-CN': "快速切换面板、导入文件和操作选中项。", en: "Switch panes, import files, and manage selections." } },
-  { id: "batch", cover: "batch-select", caption: { 'zh-CN': "预览、批量保存、精确覆写和提交。", en: "Preview, save in batches, overwrite, and commit." } },
+  { id: "batch", cover: "batch-saved", caption: { 'zh-CN': "自动保存生成资源，按路径更新并查看结果。", en: "Save generated files automatically and update assets by path." } },
   { id: "git", cover: "git-changes", caption: { 'zh-CN': "从暂存文件到查看历史和同步分支。", en: "Stage files, inspect history, and sync branches." } },
   { id: "svn", cover: "svn-changes", caption: { 'zh-CN': "检出工程，按文件提交并检查修订。", en: "Check out a project, commit selected files, and inspect revisions." } },
 ] as const;

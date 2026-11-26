@@ -16,7 +16,7 @@ const components: Components = {
       <pre>{children}</pre>
     </div>;
   },
-  // Artifacts are rendered from the run's verified candidate URL.
+  // Generated files are displayed through saved project assets.
   img: ({ alt }) => alt ? <span>{alt}</span> : null,
 };
 

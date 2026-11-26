@@ -1519,11 +1519,9 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         openPlugins={openPlugins}
         onRemoveMarkdownQuote={quote => setMarkdownQuote(current => current?.quote === quote ? undefined : current)}
         onInspect={ref => open(ref, true, 'comments')}
-        theme={theme} saveModel={(intent, mutate) => localLibrary ? localLibrary.saveModel(intent) : mutate()}
-        saveFile={saveFile} onPreviewGame={openBrowser} onBrowserRun={agentBrowserEnabled ? browserAgent.start : undefined}
-        onSaved={() => void refresh().catch(cause => setError(describeError(cause)))}
+        onBrowserRun={agentBrowserEnabled ? browserAgent.start : undefined}
         onPreviewSaved={ref => void showSavedAgentAsset(ref, true)} onLocateSaved={ref => void showSavedAgentAsset(ref, false)}
-        folder={folder ?? ''} gallery={gallery} readGallery={readGallery}
+        gallery={gallery}
         syncAssets={localLibrary?.gallery}
         onWorkspaceAction={action => {
           if (action.type === 'refreshAssets') void refresh().catch(cause => setError(describeError(cause)));

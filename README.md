@@ -29,7 +29,7 @@ Mark up an asset in the preview and review the changes to project files in versi
 | --- | --- |
 | Projects | Open a local folder or an SSH workspace from the same Windows client. Start from a blank project or a playable HTML template. |
 | Asset library | Import files and folders, tag and search assets, preview images, models, audio, video, Markdown, and HTML, and leave visual annotations. |
-| Agent | Reference specific asset versions and annotations in a session. Preview generated results, save them in batches, or update a file at a specified path. |
+| Agent | Reference asset versions and annotations, create and edit project files, and browse saved results as a list or grid with thumbnails. |
 | Git and SVN | Review working-copy changes and history. Stage files in Git or select files to submit in SVN. |
 
 Configure the model endpoints and sign-ins you want to use on each execution host. See [model and Agent configuration](./app/README.md#配置模型和-agent).

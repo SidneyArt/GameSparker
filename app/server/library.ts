@@ -556,7 +556,7 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
     }
     const numbered = input.createOnly && input.numberOnConflict && !input.base;
     const uploadDirectory = input.checkDesktopDirectory ? project.location ?? null : location;
-    const filename = numbered ? await availableUploadName(db, input.projectId, input.folder, requested, uploadDirectory) : requested;
+    let filename = requested;
     let ref: Reference | undefined;
     if (!input.base && (input.reuseExactPath || (!input.provenance && !input.createOnly))) {
       ref = (await db.query<Reference>(`SELECT a.id AS "assetId",v.id AS "versionId" FROM assets a
@@ -564,6 +564,7 @@ async function saveFileVersion(pool: pg.Pool, files: FileObjects, input: Upload,
         WHERE a.project_id=$1 AND v.sha256=$2 AND a.deleted_at IS NULL AND NOT a.host_missing AND COALESCE(v.mime,f.mime)=$6
           AND (NOT $3::boolean OR (a.folder=$4 AND v.filename=$5)) LIMIT 1`, [input.projectId, object.sha256, preservePath, input.folder, filename, object.mime])).rows[0];
     }
+    if (numbered && !ref) filename = await availableUploadName(db, input.projectId, input.folder, requested, uploadDirectory);
     const deduplicated = Boolean(ref);
     const requestedPath = [input.folder, filename].filter(Boolean).join('/');
     if (!input.base && (input.copyFrom || input.reuseExactPath) && (await db.query(`
