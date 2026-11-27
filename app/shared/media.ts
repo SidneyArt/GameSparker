@@ -3,6 +3,7 @@ import { whiteboardMime } from './whiteboard.ts';
 
 export const mediaFormats = {
   png: ['image', 'image/png', 'PNG'], jpeg: ['image', 'image/jpeg', 'JPEG'], jpg: ['image', 'image/jpeg', 'JPEG'], webp: ['image', 'image/webp', 'WebP'],
+  gif: ['image', 'image/gif', 'GIF'],
   ase: ['image', 'application/x-aseprite', 'Aseprite'], aseprite: ['image', 'application/x-aseprite', 'Aseprite'],
   glb: ['model', 'model/gltf-binary', 'GLB'], gltf: ['model', 'model/gltf+json', 'glTF'], fbx: ['model', 'model/fbx', 'FBX'],
   blend: ['model', 'application/x-blender', 'Blender'], obj: ['model', 'model/obj', 'OBJ'], stl: ['model', 'model/stl', 'STL'],
@@ -25,7 +26,7 @@ export const mimeNames: Readonly<Record<string, string>> = Object.fromEntries(Ob
 const kinds: Readonly<Record<string, MediaKind>> = Object.fromEntries(Object.values(mediaFormats).map(([kind, mime]) => [mime, kind]));
 export const mediaKind = (mime: string): MediaKind | undefined => Object.hasOwn(kinds, mime) ? kinds[mime] : undefined;
 export const asepriteMime = mediaFormats.aseprite[1];
-export const imageMimes = Object.entries(kinds).filter(([mime, kind]) => kind === 'image' && mime !== asepriteMime).map(([mime]) => mime);
+export const imageMimes: readonly string[] = ['image/png', 'image/jpeg', 'image/webp'];
 export const rasterThumbnailEdge = 512;
 export function needsRasterThumbnail(mime: string, width: number, height: number) {
   return imageMimes.includes(mime) && Math.max(width, height) > rasterThumbnailEdge;

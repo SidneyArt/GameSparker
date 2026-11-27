@@ -110,6 +110,27 @@ export class WhiteboardSession {
     this.apply(next);
   };
 
+  setGenerationJob = (nodeId: string, jobId: string | undefined, expected?: string) => {
+    const board = this.state.board;
+    const node = board?.nodes.find(item => item.id === nodeId);
+    if (!board || node?.type !== 'generation' || expected !== undefined && node.jobId !== expected) return false;
+    const update = (document: WhiteboardDocument) => {
+      let changed = false;
+      const nodes = document.nodes.map(item => {
+        if (item.id !== nodeId || item.type !== 'generation' || item.jobId === jobId) return item;
+        changed = true;
+        return { ...item, jobId };
+      });
+      return changed ? { ...document, nodes } : document;
+    };
+    // This is execution state. Undoing an output should not start its completed job again.
+    this.past = this.past.map(update);
+    this.future = this.future.map(update);
+    this.lastGroup = undefined;
+    this.apply(update(board));
+    return true;
+  };
+
   private apply(board: WhiteboardDocument) {
     this.loading?.abort();
     clearTimeout(this.timer);

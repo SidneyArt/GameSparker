@@ -2,8 +2,10 @@ import { execFile } from 'node:child_process';
 import { extname } from 'node:path';
 import { createGunzip, createZstdDecompress } from 'node:zlib';
 import { promisify } from 'node:util';
+import sharp from 'sharp';
 import { asepriteMime, maxHtmlBytes, maxMarkdownBytes, mediaFormats } from '../shared/media.ts';
 import { maxWhiteboardBytes, parseWhiteboard, whiteboardMime } from '../shared/whiteboard.ts';
+import { boardPixelLimit } from '../shared/whiteboard-generation.ts';
 import { asepriteInfo } from './aseprite.ts';
 import { AppError } from './config.ts';
 import { inspectImage, maxImageBytes, sha256 } from './files.ts';
@@ -120,6 +122,16 @@ export async function inspectMedia(bytes: Buffer, filename: string): Promise<Fil
     if (bytes.length > maxImageBytes) throw new AppError(413, 'Aseprite 文件上限为 24 MiB。');
     const { width, height } = asepriteInfo(bytes);
     return { sha256: sha256(bytes), bytes: bytes.length, mime: asepriteMime, width, height, alpha: true };
+  }
+  if (format?.[1] === 'image/gif') {
+    if (bytes.length > maxImageBytes) throw new AppError(413, '单张图片上限为 24 MiB。');
+    try {
+      const image = sharp(bytes, { animated: true, failOn: 'warning', limitInputPixels: boardPixelLimit });
+      const { width, height, pageHeight, format: encoded, hasAlpha } = await image.metadata();
+      if (encoded !== 'gif' || !width || !height || width * height > boardPixelLimit) throw new Error();
+      await image.stats();
+      return { sha256: sha256(bytes), bytes: bytes.length, mime: 'image/gif', width, height: pageHeight ?? height, alpha: Boolean(hasAlpha) };
+    } catch { throw new AppError(422, '无法完整解码 GIF，请核对文件格式和尺寸。'); }
   }
   if (!format || format[0] === 'image') return inspectImage(bytes);
   const [, mime, label] = format;

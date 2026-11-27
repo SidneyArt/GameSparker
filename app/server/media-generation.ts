@@ -3,12 +3,14 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
+import sharp from 'sharp';
 import { AppError } from './config.ts';
 import { isCustomMediaProvider, mediaExtensions, mediaPresets, meshyTextTo3DModels } from '../shared/media-services.ts';
 import type { MediaProvider, MediaUse } from '../shared/media-services.ts';
+import type { BoardAnimation, BoardGenerationRequest } from '../shared/whiteboard-generation.ts';
 
 interface Connection { id: MediaProvider; url: string; key: string; model: string; voice: string }
-type Artifact = { url: string } | { data: Buffer; mime: string };
+export type MediaArtifact = { url: string } | { data: Buffer; mime: string };
 type Fields = Record<string, unknown>;
 function fields(value: unknown): Fields { return value && typeof value === 'object' && !Array.isArray(value) ? value as Fields : {}; }
 function required(value: unknown, label: string) {
@@ -75,12 +77,17 @@ function decodeAudio(value: unknown) {
 
 /** Uses the selected host's credentials. A submit is never retried automatically. */
 export async function generateMedia(connection: Connection, use: MediaUse, prompt: string,
-  options: { signal: AbortSignal; pollMs?: number; fetch?: typeof fetch }): Promise<Artifact> {
+  options: { signal: AbortSignal; pollMs?: number; fetch?: typeof fetch; board?: BoardGenerationRequest }): Promise<MediaArtifact> {
   const { id, url, key, model, voice } = connection;
   const api = options.fetch ?? fetch;
+  const board = options.board;
+  const references = board?.references ?? [];
   if (isCustomMediaProvider(id)) {
     const headers = { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) };
-    const body = JSON.stringify({ use, model, prompt, ...(use === 'speech' && voice ? { voice } : {}) });
+    const body = JSON.stringify({ use, model, prompt, ...(use === 'speech' && voice ? { voice } : {}), ...(board && {
+      aspectRatio: board.ratio, style: board.style, duration: board.seconds, referenceMode: board.videoMode,
+      ...(references.length ? { references } : {}),
+    }) });
     const response = options.fetch ? await options.fetch(url, { method: 'POST', redirect: 'error', signal: options.signal, headers, body })
       : await requestCustomMedia(url, headers, body, options.signal);
     const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
@@ -92,12 +99,16 @@ export async function generateMedia(connection: Connection, use: MediaUse, promp
     }
     return { data: await bytes(response, expected === 'audio/' ? maxAudio : 48 * 1024 ** 2), mime };
   }
+  const imageUrls = ['video', 'model3d'].includes(use) && board?.use !== 'animate3d' ? await Promise.all(references.map(async reference => {
+    const png = await sharp(Buffer.from(reference.data, 'base64'), { limitInputPixels: 4_000_000 }).png().toBuffer();
+    return `data:image/png;base64,${png.toString('base64')}`;
+  })) : [];
   const providerName = mediaPresets[id].name;
   const keyHeader: Record<string, string> = id === 'elevenlabs' ? { 'xi-api-key': key }
     : id === 'doubao' ? { 'X-Api-Key': key, 'X-Api-Request-Id': randomUUID() } : { Authorization: 'Bearer ' + key };
-  async function request(path: string, body?: Fields | FormData, extra?: Record<string, string>, download = false) {
+  async function request(path: string, body?: Fields | FormData, extra?: Record<string, string>, download = false, base = url) {
     const form = body instanceof FormData;
-    const response = await api(url + path, { method: body ? 'POST' : 'GET', redirect: download ? 'manual' : 'error',
+    const response = await api(base + path, { method: body ? 'POST' : 'GET', redirect: download ? 'manual' : 'error',
       headers: { ...keyHeader, ...(body && !form ? { 'Content-Type': 'application/json' } : {}), ...extra },
       body: form ? body : body ? JSON.stringify(body) : undefined, signal: options.signal });
     if (!response.ok && !(download && response.status >= 300 && response.status < 400)) {
@@ -107,10 +118,10 @@ export async function generateMedia(connection: Connection, use: MediaUse, promp
     }
     return response;
   }
-  async function json(path: string, body?: Fields | FormData) {
-    return fields(JSON.parse((await bytes(await request(path, body), 2 * 1024 ** 2)).toString('utf8')));
+  async function json(path: string, body?: Fields | FormData, base?: string) {
+    return fields(JSON.parse((await bytes(await request(path, body, undefined, false, base), 2 * 1024 ** 2)).toString('utf8')));
   }
-  async function poll(read: () => Promise<Artifact | undefined>) {
+  async function poll<T>(read: () => Promise<T | undefined>) {
     let failures = 0;
     while (true) {
       await delay(options.pollMs ?? 3500, undefined, { signal: options.signal });
@@ -124,6 +135,15 @@ export async function generateMedia(connection: Connection, use: MediaUse, promp
     }
   }
   if (id === 'elevenlabs') {
+    if (board?.use === 'transcribe') {
+      const form = new FormData();
+      const reference = references[0];
+      form.set('file', new Blob([Buffer.from(reference.data, 'base64')], { type: reference.mime }), 'recording' + (mediaExtensions[reference.mime] ?? ''));
+      form.set('model_id', 'scribe_v2');
+      if (board.language) form.set('language_code', board.language);
+      const { text } = await json('/speech-to-text', form);
+      return { data: Buffer.from(required(text, '转写文本')), mime: 'text/markdown' };
+    }
     if (use === 'speech' && !voice) throw new AppError(400, 'ElevenLabs 配音需要填写音色 ID。');
     const path = use === 'speech' ? '/text-to-speech/' + encodeURIComponent(voice) : use === 'music' ? '/music' : '/sound-generation';
     const body = use === 'music' ? { prompt, music_length_ms: 10000 } : { text: prompt };
@@ -152,7 +172,9 @@ export async function generateMedia(connection: Connection, use: MediaUse, promp
   }
   if (id === 'hyper3d') {
     const form = new FormData();
-    form.set('prompt', prompt); form.set('tier', model); form.set('geometry_file_format', 'glb');
+    if (prompt) form.set('prompt', prompt);
+    form.set('tier', model); form.set('geometry_file_format', 'glb');
+    for (const image of imageUrls) form.append('images', new Blob([Buffer.from(image.split(',')[1], 'base64')], { type: 'image/png' }), 'reference.png');
     const created = await json('/rodin', form);
     const subscription = required(fields(created.jobs).subscription_key, '订阅标识');
     const uuid = required(created.uuid, '任务标识');
@@ -166,12 +188,27 @@ export async function generateMedia(connection: Connection, use: MediaUse, promp
     });
   }
   if (id === 'meshy') {
-    const path = '/text-to-3d';
+    const v1 = meshyV1(url);
+    if (board?.use === 'animate3d') {
+      const { result } = await json('/rigging', { model_url: 'data:application/octet-stream;base64,' + references[0].data,
+        animation_type: board.rig ?? 'biped' }, v1);
+      const rig = encodeURIComponent(required(result, '绑定任务标识'));
+      await poll(async () => state((await json('/rigging/' + rig, undefined, v1)).status) ? true : undefined);
+      const started = await json('/animations', { rig_task_id: result, action_ids: board.actions }, v1);
+      const task = encodeURIComponent(required(started.result, '动画任务标识'));
+      return poll(async () => {
+        const animated = await json('/animations/' + task, undefined, v1);
+        if (state(animated.status)) return link(fields(animated.result).animation_glb_url);
+      });
+    }
+    const path = imageUrls.length > 1 ? '/multi-image-to-3d' : imageUrls.length ? '/image-to-3d' : '/text-to-3d';
+    const base = imageUrls.length ? v1 : url;
     const modelType = meshyTextTo3DModels.find(option => option.id === model)?.modelType;
-    const created = await json(path, { mode: 'preview', prompt, ai_model: model, model_type: modelType });
+    const input = imageUrls.length > 1 ? { image_urls: imageUrls } : imageUrls.length ? { image_url: imageUrls[0] } : { mode: 'preview', prompt };
+    const created = await json(path, { ...input, ai_model: model, model_type: modelType }, base);
     const task = encodeURIComponent(required(created.result ?? created.id, '任务标识'));
     return poll(async () => {
-      const result = await json(path + '/' + task);
+      const result = await json(path + '/' + task, undefined, base);
       if (state(result.status)) return link(fields(result.model_urls).glb);
     });
   }
@@ -180,14 +217,28 @@ export async function generateMedia(connection: Connection, use: MediaUse, promp
       if (result.code !== 0) throw new AppError(502, 'Tripo 拒绝了请求。请检查模型和余额。');
       return fields(result.data);
     };
-    const task = required(data(await json('/generation/text-to-model', { model, prompt, texture: true, pbr: true })).task_id, '任务标识');
+    const tokens: string[] = [];
+    for (const image of imageUrls) {
+      const form = new FormData();
+      form.set('file', new Blob([Buffer.from(image.split(',')[1], 'base64')], { type: 'image/png' }), 'reference.png');
+      tokens.push(required(data(await json('/files', form)).file_token, '参考图标识'));
+    }
+    const mode = tokens.length > 1 ? 'multiview-to-model' : tokens.length ? 'image-to-model' : 'text-to-model';
+    const input = tokens.length > 1 ? { inputs: tokens.map((token, index) => ({ [['front', 'left', 'back', 'right'][index]]: token })) }
+      : tokens.length ? { input: tokens[0] } : { prompt };
+    const task = required(data(await json('/generation/' + mode, { model, ...input, texture: true, pbr: true })).task_id, '任务标识');
     return poll(async () => {
       const result = data(await json('/tasks/' + encodeURIComponent(task)));
       if (state(result.status)) return link(fields(result.output).model_url);
     });
   }
+  const videoImages = imageUrls.map(url => ({ type: 'image_url', image_url: { url } }));
+  const frames = board?.videoMode !== 'references';
+  const ratio = board?.ratio ?? '16:9', duration = board?.seconds ?? 5;
   if (id === 'openrouter') {
-    const created = await json('/videos', { model, prompt, duration: 5, resolution: '720p', aspect_ratio: '16:9' });
+    const media = frames ? { frame_images: videoImages.map((image, index) => ({ ...image, frame_type: index ? 'last_frame' : 'first_frame' })) }
+      : { input_references: videoImages };
+    const created = await json('/videos', { model, prompt, duration, resolution: '720p', aspect_ratio: ratio, ...(videoImages.length && media) });
     const task = encodeURIComponent(required(created.id, '任务标识')), path = '/videos/' + task;
     const pollUrl = typeof created.polling_url === 'string' ? new URL(created.polling_url, url + '/') : new URL(url + path);
     if (!pollUrl.href.startsWith(url + '/') || pollUrl.username || pollUrl.password) throw new AppError(502, 'OpenRouter 返回了无效的任务查询地址。');
@@ -209,12 +260,27 @@ export async function generateMedia(connection: Connection, use: MediaUse, promp
   }
   const mini = id === 'minimaxCN' || id === 'minimaxGlobal';
   const path = mini ? '/v2/video_generation' : '/contents/generations/tasks';
-  const created = await json(path, { model, content: [{ type: 'text', text: prompt }], duration: 5,
-    ratio: '16:9', resolution: mini ? '768P' : '720p' });
+  const created = await json(path, { model, content: [{ type: 'text', text: prompt }, ...videoImages.map((image, index) => ({
+    ...image, role: frames ? (index ? 'last_frame' : 'first_frame') : 'reference_image',
+  }))], duration, ...(mini && videoImages.length && frames ? {} : { ratio }), resolution: mini ? '768P' : '720p' });
   const task = encodeURIComponent(required(mini ? created.task_id : created.id, '任务标识'));
   return poll(async () => {
     const result = await json((mini ? '/v2/query/video_generation' : path) + '/' + task);
     const job = mini ? fields(result.task) : result;
     if (state(job.status)) return link(fields(job.content)[mini ? 'url' : 'video_url']);
+  });
+}
+
+function meshyV1(url: string) { return url.replace(/\/openapi\/v2$/, '/openapi/v1'); }
+
+export async function meshyBoardAnimations(connection: Connection, signal: AbortSignal): Promise<BoardAnimation[]> {
+  const response = await fetch(meshyV1(connection.url) + '/animations/library', { signal, redirect: 'error', headers: { Authorization: 'Bearer ' + connection.key } });
+  if (!response.ok) { await response.body?.cancel(); throw new AppError(502, '无法读取 Meshy 动作库。'); }
+  const result: unknown = JSON.parse((await bytes(response, 4 * 1024 ** 2)).toString('utf8'));
+  if (!Array.isArray(result)) throw new AppError(502, 'Meshy 动作库响应无效。');
+  return result.flatMap(value => {
+    const { action_id: id, name, category, rig_type: rig } = fields(value);
+    return typeof id === 'number' && Number.isSafeInteger(id) && id >= 0 && typeof name === 'string'
+      ? [{ id, name: name.slice(0, 120), category: typeof category === 'string' ? category.slice(0, 80) : '', rig: rig === 'quadruped' ? 'quadruped' : 'biped' } as BoardAnimation] : [];
   });
 }

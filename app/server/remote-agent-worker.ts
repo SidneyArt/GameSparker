@@ -130,7 +130,7 @@ async function serve() {
     const { verb, path, body } = settingsRequest.parse(input);
     return hostModelSettings(settings, { codexBinding: () => codex.binding(), startCodexLogin: () => codex.startLogin(),
       cancelCodexLogin: () => codex.cancelLogin(), codexWeeklyQuota: () => codex.weeklyQuota(),
-      probeAcp: (runner, refresh) => acp.probe(runner, refresh), hostSkills: (method, value) => codex.hostSkills(method, value) }, verb, path, body);
+      probeAcp: (runner, refresh) => acp.probe(runner, refresh), hostSkills: (method, value) => codex.hostSkills(method, value) }, verb, path, body, config);
   }
 
   async function describe() {

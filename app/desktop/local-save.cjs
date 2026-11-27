@@ -10,6 +10,7 @@ const assetFilePath = new RegExp(`^/api/projects/${uuid}/assets/${uuid}/versions
 const imageExtensions = { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/webp': ['.webp'] };
 const assetExtensions = {
   ...imageExtensions,
+  'image/gif': ['.gif'],
   'application/x-aseprite': ['.aseprite', '.ase'],
   'application/x-blender': ['.blend'], 'model/gltf-binary': ['.glb'], 'model/gltf+json': ['.gltf'], 'model/fbx': ['.fbx'], 'model/obj': ['.obj'], 'model/stl': ['.stl'],
   'audio/mpeg': ['.mp3'], 'audio/wav': ['.wav'], 'audio/ogg': ['.ogg', '.opus'], 'audio/flac': ['.flac'], 'audio/mp4': ['.m4a'],

@@ -6,7 +6,8 @@ import { AgentSettings, agentConnectionSchema, builtinCatalogSchema, builtinProb
   semanticConnectionSchema, visionConnectionSchema, generatorSchema, mediaProviderSchema, mediaUseSchema, modelProbeSchema } from './agent-settings.ts';
 import { mediaJobs } from './media-jobs.ts';
 import type { AgentWorker } from './agent.ts';
-import { AppError, modelApiUrl } from './config.ts';
+import { AppError, modelApiUrl, type Config } from './config.ts';
+import { boardJobs } from './whiteboard-jobs.ts';
 import { listElevenLabsSpeechModels, listModels, ModelListingUnsupported } from './model.ts';
 import { checkEmbedding, embeddingBaseUrl } from './semantic-search.ts';
 import { isCustomMediaProvider, mediaPresets, meshyTextTo3DModels } from '../shared/media-services.ts';
@@ -58,7 +59,8 @@ async function generationModels(settings: AgentSettings, id: MediaProvider, inpu
   return { models: id === 'meshy' ? meshyTextTo3DModels.map(model => model.id) : configured ? [configured] : [], source: 'preset' };
 }
 
-export async function hostModelSettings(settings: AgentSettings, runtime: AgentRuntimeSettings, verb: string, path: string, body?: unknown) {
+export async function hostModelSettings(settings: AgentSettings, runtime: AgentRuntimeSettings, verb: string, path: string, body?: unknown, config?: Config) {
+  if (config && (path === '/board-jobs' || path.startsWith('/board-jobs/'))) return boardJobs(config, settings, verb, path, body);
   if (path === '/media-jobs' || path.startsWith('/media-jobs/')) return mediaJobs(settings, verb, path, body);
   if (path === '/skills') return runtime.hostSkills(verb, body);
   if (path === '/agents/scan' && verb === 'GET') return settings.scanAgents();

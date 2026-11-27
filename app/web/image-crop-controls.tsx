@@ -80,6 +80,13 @@ function dragCrop({ start, action, crop }: CropDrag, point: Point, width: number
   }
 }
 
+export function constrainCropAspect(crop: ImageCrop, width: number, height: number, aspect: number, axis: 'width' | 'height') {
+  const targetWidth = axis === 'width' ? crop.width : crop.height * aspect;
+  const nextWidth = clamp(Math.round(Math.min(targetWidth, height * aspect)), 1, width);
+  const nextHeight = clamp(Math.round(nextWidth / aspect), 1, height);
+  return { x: clamp(crop.x, 0, width - nextWidth), y: clamp(crop.y, 0, height - nextHeight), width: nextWidth, height: nextHeight };
+}
+
 const lensSize = 15;
 type LensSample = { pixel: Point; cursor: Point };
 
@@ -103,7 +110,7 @@ function CropMagnifier({ image, pixel, cursor }: LensSample & { image: HTMLImage
   </div>, document.body);
 }
 
-export function CropSource({ src, width, height, crop, disabled, onChange }: CropProps & { src: string }) {
+export function CropSource({ src, width, height, crop, disabled, onChange, aspect }: CropProps & { src: string; aspect?: number }) {
   const image = useRef<HTMLImageElement>(null);
   const drag = useRef<CropDrag>(undefined);
   const [interaction, setInteraction] = useState<{ box: ImageCrop; lens: LensSample }>();
@@ -131,6 +138,13 @@ export function CropSource({ src, width, height, crop, disabled, onChange }: Cro
     setInteraction(undefined);
   }
 
+  function resize(active: CropDrag, point: Point) {
+    const next = dragCrop(active, point, width, height);
+    if (!aspect || active.action === 'move') return next;
+    const axis = active.action === 'top' || active.action === 'bottom' || active.action === 'draw' && next.width / next.height < aspect ? 'height' : 'width';
+    return constrainCropAspect(next, width, height, aspect, axis);
+  }
+
   return <div className="pixel-art-fit-frame image-crop-source" style={{ '--pixel-art-aspect': width / height } as CSSProperties}
     data-disabled={disabled || undefined} tabIndex={disabled ? -1 : 0} role="region"
     aria-label={uiText('裁剪框，方向键每次移动 1 像素')} aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
@@ -153,7 +167,7 @@ export function CropSource({ src, width, height, crop, disabled, onChange }: Cro
     }} onPointerMove={event => {
       if (drag.current?.id !== event.pointerId || disabled) return;
       const point = toImagePoint(event);
-      preview(event, dragCrop(drag.current, point, width, height), point);
+      preview(event, resize(drag.current, point), point);
     }} onPointerUp={event => {
       const active = drag.current;
       if (active?.id !== event.pointerId) return;
@@ -161,7 +175,7 @@ export function CropSource({ src, width, height, crop, disabled, onChange }: Cro
       cancel(event.pointerId);
       const stationary = active.action === 'draw'
         && Math.round(active.start.x) === Math.round(point.x) && Math.round(active.start.y) === Math.round(point.y);
-      if (!disabled && !stationary) onChange(dragCrop(active, point, width, height));
+      if (!disabled && !stationary) onChange(resize(active, point));
     }} onLostPointerCapture={event => cancel(event.pointerId)} onPointerCancel={event => cancel(event.pointerId)}>
     <img ref={image} src={src} alt={uiText('原图预览')} draggable={false} />
     <div className="image-crop-box" data-crop-action={movable ? 'move' : undefined} aria-hidden="true" style={{

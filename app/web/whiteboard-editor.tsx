@@ -2,7 +2,7 @@ import { uiText } from './language.ts';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import { defaultWhiteboardStrokeWidth, maxDrawingPoints, whiteboardShapes } from '../shared/whiteboard.ts';
-import type { WhiteboardDocument, WhiteboardEdge, WhiteboardGroupNode, WhiteboardNode, WhiteboardShape, WhiteboardSide } from '../shared/whiteboard.ts';
+import type { WhiteboardDocument, WhiteboardEdge, WhiteboardFileNode, WhiteboardGenerationNode, WhiteboardGroupNode, WhiteboardNode, WhiteboardShape, WhiteboardSide } from '../shared/whiteboard.ts';
 import { BoardMarkdown, BoardTextEditor } from './whiteboard-markdown.tsx';
 import { operationId } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
@@ -16,6 +16,7 @@ import type { Point, ResizeHandle } from './whiteboard-geometry.ts';
 import './whiteboard-editor.css';
 
 export type Insertion = Point & { from?: { id: string; side: WhiteboardSide }; notes?: boolean };
+export type BoardFocus = { ids: string[]; select: boolean };
 export function insertionOrigin(point: Insertion, width: number, height: number): Point {
   const side = point.from?.side;
   if (!side) return { x: Math.round(point.x), y: Math.round(point.y) };
@@ -50,7 +51,14 @@ interface WhiteboardEditorProps {
   readOnly: boolean;
   onAddFiles(point: Insertion): void;
   onDropFiles(transfer: DataTransfer, point: Point): void;
-  renderFile(node: Extract<WhiteboardNode, { type: 'file' }>): ReactNode;
+  renderFile(node: WhiteboardFileNode, readOnly: boolean): ReactNode;
+  renderGeneration?(node: WhiteboardGenerationNode, selected: boolean, readOnly: boolean): ReactNode;
+  renderSelection?(nodes: WhiteboardNode[]): ReactNode;
+  renderCreation?(point: Insertion): ReactNode;
+  openFile?(node: WhiteboardFileNode, readOnly: boolean): boolean;
+  onTemplates?(point: Insertion): void;
+  onCreateImage?(point: Insertion): void;
+  focus?: BoardFocus;
 }
 
 const sides: WhiteboardSide[] = ['top', 'right', 'bottom', 'left'];
@@ -106,7 +114,8 @@ function Tool({ title, icon, onClick, active, disabled }: {
   </button>;
 }
 
-export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restricted, onAddFiles, onDropFiles, renderFile }: WhiteboardEditorProps) {
+export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restricted, onAddFiles, onDropFiles, renderFile,
+  renderGeneration, renderSelection, renderCreation, openFile, onTemplates, onCreateImage, focus }: WhiteboardEditorProps) {
   const [locked, setLocked] = useState(false);
   const [groupView, setGroupView] = useState(() => new Map<string, boolean>());
   const readOnly = restricted || locked;
@@ -118,6 +127,7 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
   const eraserCursor = useRef<HTMLSpanElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const initialized = useRef(false);
+  const lastFocus = useRef<BoardFocus>(undefined);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, zoom: 1 });
   const [tool, setTool] = useState<'select' | 'pan' | 'eraser' | WhiteboardShape>('select');
@@ -196,6 +206,16 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
       setCamera(fitCamera(renderedNodes, size.width, size.height));
     }
   }, [size, renderedNodes]);
+  useLayoutEffect(() => {
+    if (!focus || focus === lastFocus.current || !size.width || !size.height) return;
+    const nodes = focus.ids.flatMap(id => byId.get(id) ?? []);
+    if (!nodes.length) return;
+    lastFocus.current = focus;
+    setTool('select');
+    choose(focus.select && nodes.length === 1 ? { type: 'node', id: nodes[0].id } : null);
+    if (focus.select && nodes.length > 1) setMultiple(nodes.map(node => node.id));
+    setCamera(fitCamera(nodes, size.width, size.height));
+  }, [focus, size, byId]);
   useEffect(() => {
     const el = surface.current!;
     function wheel(event: WheelEvent) {
@@ -208,7 +228,7 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
         toolbar.scrollLeft += event.deltaY * unit;
         return;
       }
-      if (target.closest('[data-wb-ui], ' + editableElement) || gesture.current) return;
+      if (target.closest('[data-wb-ui], [data-wb-control], ' + editableElement) || gesture.current) return;
       event.preventDefault();
       const rect = el.getBoundingClientRect(), point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1);
@@ -452,7 +472,7 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
   function pointerDown(event: PointerEvent<HTMLDivElement>) {
     if (gesture.current || event.button > 2) return;
     const el = event.target as Element;
-    if (el.closest('[data-wb-ui], ' + editableElement)) return;
+    if (el.closest('[data-wb-ui], [data-wb-control], ' + editableElement)) return;
     const base = { pointerId: event.pointerId, start: { x: event.clientX, y: event.clientY } };
     if (panMode || event.button !== 0) {
       event.preventDefault();
@@ -533,7 +553,7 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
       : node) });
     choose({ type: 'node', id });
   }
-  const selectedNodes = renderedNodes.filter(node => multiple.includes(node.id));
+  const selectedNodes = multiple.flatMap(id => byId.get(id) ?? []);
   const selectionNodes = selectedNode ? [selectedNode] : selectedNodes;
   const selectedDrawings = selectionNodes.filter(node => node.type === 'drawing');
   const firstDrawing = selectedDrawings[0];
@@ -564,6 +584,7 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
   const selectedPos = bounds ? { x: (bounds.left + bounds.right) / 2, y: bounds.top } : selectedNode
     ? { x: selectedNode.x + selectedNode.width / 2, y: selectedNode.y } : selectedLine?.middle;
   const selectionTopGap = 12 + (selectedNode?.type === 'group' ? 25 : 0);
+  const selectionBottom = bounds?.bottom ?? (selectedNode ? selectedNode.y + selectedNode.height : selectedPos?.y ?? 0);
   const currentColor = selectedNode?.color ?? selectedEdge?.color;
   const canEdit = !!selectedEdge || selectedNode?.type === 'text' || selectedNode?.type === 'group';
   const editLabel = selectedEdge ? '编辑连线文字' : selectedNode?.type === 'group' ? '重命名分组' : '编辑文字';
@@ -584,16 +605,17 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
     onPointerLeave={() => { if (eraserCursor.current) eraserCursor.current.hidden = true; }}
     onDoubleClick={event => {
       const el = event.target as Element;
-      if (readOnly || panMode || drawingMode || eraserMode || el.closest('[data-wb-ui], button:not([data-wb-edge]), a, audio, video, ' + editableElement)) return;
+      if (panMode || drawingMode || eraserMode || el.closest('[data-wb-ui], [data-wb-control], button:not([data-wb-edge]), a, audio, video, ' + editableElement)) return;
       const nodeId = el.closest<HTMLElement>('[data-wb-node]')?.dataset.wbNode;
       const edgeId = el.closest<HTMLElement>('[data-wb-edge]')?.dataset.wbEdge;
       if (nodeId) {
-        const type = byId.get(nodeId)?.type;
-        if (type === 'text' || (type === 'group' && el.closest('[data-wb-group-title]'))) {
+        const node = byId.get(nodeId);
+        if (node?.type === 'file' && openFile?.(node, readOnly)) return;
+        if (!readOnly && (node?.type === 'text' || (node?.type === 'group' && el.closest('[data-wb-group-title]')))) {
           const sel: Selection = { type: 'node', id: nodeId }; choose(sel); setEditing(sel);
         }
-      } else if (edgeId) { const sel: Selection = { type: 'edge', id: edgeId }; choose(sel); setEditing(sel); }
-      else addText(world(localPoint(event.clientX, event.clientY)));
+      } else if (!readOnly && edgeId) { const sel: Selection = { type: 'edge', id: edgeId }; choose(sel); setEditing(sel); }
+      else if (!readOnly) addText(world(localPoint(event.clientX, event.clientY)));
     }}
     onContextMenu={event => {
       if ((event.target as Element).closest(editableElement)) return;
@@ -633,7 +655,9 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
       } else if (!readOnly && (event.key === 'Delete' || event.key === 'Backspace') && (selection || multiple.length)) {
         event.preventDefault(); removeSelection();
       } else if (event.key === 'Enter' && (event.target === surface.current || (event.target as Element).matches('[data-wb-node], [data-wb-edge]'))) {
-        event.preventDefault(); beginEdit();
+        event.preventDefault();
+        if (selectedNode?.type === 'file') openFile?.(selectedNode, readOnly);
+        else beginEdit();
       }
     }}
     onKeyUp={event => { if (event.code === 'Space') setSpacePan(false); }}
@@ -663,7 +687,7 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
         data-collapsed={collapsedIds.has(node.id) || undefined}
         data-erased-preview={erasedPreview?.has(node.id) || undefined}
         aria-label={node.type === 'text' ? uiText("文字节点") : node.type === 'file' ? node.file : node.type === 'link' ? node.url : node.type === 'group'
-          ? node.label || uiText("分组") : drawingTools[node.shape].title}
+          ? node.label || uiText("分组") : node.type === 'generation' ? node.title || uiText('生成节点') : drawingTools[node.shape].title}
         style={nodeStyle(node)}>
         {node.type === 'text' ? editing?.type === 'node' && editing.id === node.id && !readOnly
           ? <BoardTextEditor text={node.text} finish={finishEditing} onBlur={() => setEditing(null)} onChange={text => {
@@ -688,7 +712,8 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
             {collapsedIds.has(node.id) && <span className="wb-group-summary">
               {[...hiddenBy.values()].filter(id => id === node.id).length}{" " + uiText("个节点")}</span>}
           </> : node.type === 'drawing' ? <WhiteboardDrawing node={node} />
-          : <div className="wb-file">{renderFile(node)}</div>}
+          : node.type === 'generation' ? renderGeneration?.(node, selectedNode?.id === node.id, readOnly)
+          : <div className="wb-file">{renderFile(node, readOnly)}</div>}
         {!readOnly && sides.map(side => <button key={side} type="button" tabIndex={-1} className={'wb-port wb-port-' + side}
           data-wb-port={side} title={uiText("从") + sideLabels[side] + uiText("侧拖出连线")} aria-label={sideLabels[side] + uiText("侧连接点")} />)}
         {!readOnly && !collapsedIds.has(node.id) && resizeHandles.map(handle => <button key={handle} type="button" className="wb-resize" data-wb-resize={handle} tabIndex={-1}
@@ -728,6 +753,9 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
       <Tool title={uiText("平移画布（空格）")} icon="hand" active={tool === 'pan'} onClick={() => { choose(null); setTool('pan'); }} />
       {!readOnly && <>
         <i aria-hidden="true" />
+        {renderCreation?.(world(center()))}
+        {onTemplates && <Tool title={uiText('素材模板')} icon="layers" onClick={() => { setTool('select'); onTemplates(world(center())); }} />}
+        <i aria-hidden="true" />
         {whiteboardShapes.map(shape => <Tool key={shape} {...drawingTools[shape]} active={tool === shape}
           onClick={() => { choose(null); setTool(tool === shape ? 'select' : shape); }} />)}
         <Tool title={uiText("橡皮擦")} icon="eraser" active={tool === 'eraser'}
@@ -739,12 +767,11 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
         <Tool title={uiText("添加文件")} icon="folder" onClick={() => { setTool('select'); onAddFiles(world(center())); }} />
       </>}
     </div>
-    {selectedPos && !readOnly && !editing && !menu && !busy && !wire && !panMode && !drawingMode && !eraserMode && <div className="wb-selection-tools" data-wb-ui
-      style={{
-        left: clamp(selectedPos.x * camera.zoom + camera.x, 76, size.width - 76),
-        top: clamp(selectedPos.y * camera.zoom + camera.y - selectionTopGap, Math.min(102, size.height - 50), size.height - 50),
-      }}>
-      <div className="wb-tools" role="toolbar" aria-label={uiText("选中项工具")}>
+    {selectedPos && !readOnly && !editing && !menu && !busy && !wire && !panMode && !drawingMode && !eraserMode && <BoardSelectionBar
+      size={size} x={selectedPos.x * camera.zoom + camera.x} top={selectedPos.y * camera.zoom + camera.y - selectionTopGap}
+      bottom={selectionBottom * camera.zoom + camera.y + 12}>
+      {renderSelection?.(selectionNodes)}
+      <div className="wb-tools wb-selection-arrange" role="toolbar" aria-label={uiText("选中项工具")}>
         {multiple.length > 1 && <>
           <Tool title={uiText("将所选节点分组")} icon="grid" onClick={() => createExtra('group', world(center()))} />
           <Tool title={uiText("左对齐")} icon="alignLeft" onClick={() => align('x')} />
@@ -754,13 +781,14 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
         {firstDrawing && <DrawingStrokeControls title={uiText("笔迹样式")} color={drawingColor} strokeWidth={drawingWidth} onChange={updateDrawingStyle} />}
         {(!firstDrawing || selectedDrawings.length !== selectionNodes.length) &&
           <Tool title={uiText("颜色")} icon="colorWheel" active={showColors} onClick={() => setShowColors(old => !old)} />}
-        <Tool title={selectedEdge ? uiText("删除连线") : uiText("删除节点")} icon="trash" onClick={removeSelection} />
+        <Tool title={selectedEdge ? uiText("删除连线") : selectedNode?.type === 'group' ? uiText('取消分组') : uiText("删除节点")}
+          icon={selectedNode?.type === 'group' ? 'layers' : 'trash'} onClick={removeSelection} />
       </div>
       {showColors && <div className="wb-colors" role="group" aria-label={uiText("选择颜色")}>
         <button type="button" title={uiText("默认颜色")} aria-label={uiText("默认颜色")} aria-pressed={!currentColor} onClick={() => updateColor()} />
         {palette.map(([key, color, name]) => <button type="button" key={key} title={name} aria-label={name} aria-pressed={currentColor === key} style={{ backgroundColor: color }} onClick={() => updateColor(key)} />)}
       </div>}
-    </div>}
+    </BoardSelectionBar>}
     {entry && !readOnly && <form data-wb-ui className="wb-entry" onSubmit={e => {
       e.preventDefault();
       const value = String(new FormData(e.currentTarget).get('value')).trim();
@@ -793,6 +821,8 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
         : <><button type="button" role="menuitem" onClick={() => { setTool('select'); addText(menu.world); }}><Icon name="document" />{uiText("添加文字节点")}</button>
           <button type="button" role="menuitem" onClick={() => { setMenu(null); setTool('select'); onAddFiles(menu.world); }}><Icon name="folder" />{uiText("添加媒体或其他文件")}</button>
           <button role="menuitem" onClick={() => { onAddFiles({ ...menu.world, notes: true }); setMenu(null); }}><Icon name="bookOpen" />{uiText("添加笔记")}</button>
+          {onCreateImage && <button role="menuitem" onClick={() => { onCreateImage(menu.world); setMenu(null); }}><Icon name="spark" />{uiText('生成图片')}</button>}
+          {onTemplates && !menu.world.from && <button role="menuitem" onClick={() => { onTemplates(menu.world); setMenu(null); }}><Icon name="layers" />{uiText('素材模板')}</button>}
           <button role="menuitem" onClick={() => createExtra('link', menu.world)}><Icon name="globe" />{uiText("添加网页")}</button>
           <button role="menuitem" onClick={() => createExtra('group', menu.world)}><Icon name="grid" />{uiText("创建分组")}</button></>}
       {!locked && !menu.world.from && <><hr /><button role="menuitem" disabled={!undo} onClick={() => stepHistory(undo)}><Icon name="undo" />{uiText("撤销")}</button>
@@ -808,4 +838,24 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
       </button>}
     </div>}
   </div>;
+}
+
+function BoardSelectionBar({ size, x, top, bottom, children }: { size: { width: number; height: number }; x: number; top: number; bottom: number; children: ReactNode }) {
+  const element = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bar = element.current!;
+    function position() {
+      const width = bar.offsetWidth, height = bar.offsetHeight;
+      const minTop = Math.min(58, Math.max(6, size.height - height - 24));
+      const maxTop = Math.max(minTop, size.height - height - 12);
+      bar.style.left = clamp(x - width / 2, 8, Math.max(8, size.width - width - 8)) + 'px';
+      const y = top - height >= minTop ? top - height : bottom <= maxTop && bottom >= minTop ? bottom : minTop;
+      bar.style.top = clamp(y, minTop, maxTop) + 'px';
+    }
+    position();
+    const resize = new ResizeObserver(position);
+    resize.observe(bar);
+    return () => resize.disconnect();
+  }, [x, top, bottom, size]);
+  return <div ref={element} className="wb-selection-tools" data-wb-ui>{children}</div>;
 }

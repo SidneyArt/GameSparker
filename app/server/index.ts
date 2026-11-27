@@ -23,6 +23,7 @@ import { browserReply } from './agent-browser.ts';
 import { desktopAgentUnavailable } from './desktop-agent.ts';
 import { AgentSettings } from './agent-settings.ts';
 import { hostModelSettings } from './host-model-settings.ts';
+import { boardGenerationBodyLimit } from '../shared/whiteboard-generation.ts';
 import { codexLoginRequired, describeBuiltinModels, remoteAgentCapabilities, remoteAgentDestination, hostAgentDestination } from './agent-host.ts';
 import type { RemoteRunProfile } from './agent-host.ts';
 import { asepriteImage, asepriteInfo } from './aseprite.ts';
@@ -260,7 +261,7 @@ async function scopedAgentSettings(request: FastifyRequest, reply: import('fasti
   const path = directPath ?? (suffix ? '/' + suffix : '');
   const verb = request.method;
   if (destination) return agents.remoteAgents.request(destination, 'settings', { verb, path, body: request.body });
-  const result = await hostModelSettings(agentSettings, agents, verb, path, request.body);
+  const result = await hostModelSettings(agentSettings, agents, verb, path, request.body, config);
   if (verb !== 'GET') capabilities = undefined;
   return result;
 }
@@ -268,6 +269,8 @@ async function scopedAgentSettings(request: FastifyRequest, reply: import('fasti
 app.post('/api/hosts/:hostId/agent-settings/skills', { bodyLimit: Math.ceil(maxHostSkillBytes / 3) * 4 + 256 * 1024 },
   (request, reply) => scopedAgentSettings(request, reply, '/skills'));
 for (const prefix of ['/api/hosts/:hostId', '/api/projects/:projectId', '/api']) {
+  app.post(prefix + '/agent-settings/board-jobs', { bodyLimit: boardGenerationBodyLimit },
+    (request, reply) => scopedAgentSettings(request, reply, '/board-jobs'));
   app.get(prefix + '/agent-settings', scopedAgentSettings);
   app.route({ url: prefix + '/agent-settings/*', method: ['GET', 'POST', 'PUT', 'DELETE'], handler: scopedAgentSettings });
 }

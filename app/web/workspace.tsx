@@ -243,6 +243,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     try { localStorage.setItem(foldCreaseKey, show ? 'on' : 'off'); } catch {}
   }
   const boardEditors = useRef(new Map<string, { flush(): Promise<void> }>());
+  const [whiteboardsWithTemplates, setWhiteboardsWithTemplates] = useState<Set<string>>(() => new Set());
   const lastGallery = useRef<LibraryGallery>(empty);
   const terminals = useRef(new Map<string, Promise<TerminalLocation>>());
   useEffect(() => {
@@ -963,7 +964,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     open(ref, true, 'versions', false);
   }
 
-  async function createWhiteboard(targetFolder: string) {
+  async function createWhiteboard(targetFolder: string, fromTemplate = false) {
     if (!editable || busy || !ready) return;
     await perform(async () => {
       if (boardUpgrade) throw new Error(boardUpgrade);
@@ -983,6 +984,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
           if (cause instanceof Error && cause.cause === 409 && cause.message.includes('同名文件')) continue;
           throw cause;
         }
+        if (fromTemplate) setWhiteboardsWithTemplates(current => new Set(current).add(ref.assetId));
         try { await refresh(); } finally { showWhiteboard(ref.assetId, filename); }
         return;
       }
@@ -1014,6 +1016,37 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     }));
     void refresh().catch(cause => setError(describeError(cause)));
     return saved.filename ?? file.name;
+  }
+
+  async function saveBoardMedia(items: { file: File; operation: string }[], targetFolder: string) {
+    if (!editable || !ready) throw new Error('当前无法写入工程。');
+    const write = async () => {
+      const results: (Reference & { filename: string })[] = [];
+      let failure: unknown;
+      for (const { file, operation } of items) {
+        const params = new URLSearchParams({ filename: file.name, folder: targetFolder, operationId: operation, preservePath: '1', createOnly: 'numbered' });
+        try {
+          const ref = await api<Reference & { filename?: string }>(prefix + '/assets?' + params, {
+            method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+          });
+          results.push({ ...ref, filename: ref.filename ?? file.name });
+        } catch (cause) { failure = cause; break; }
+      }
+      return { results, failure };
+    };
+    const upload = await (localLibrary ? localLibrary.save(write, result => result.results) : write());
+    await refresh().catch(cause => setError(describeError(cause)));
+    if (upload.failure) throw upload.failure;
+    return upload.results;
+  }
+
+  async function sendWhiteboardSelection(refs: Reference[], files: File[], text?: string) {
+    const sessionId = activeAgentTab.current;
+    if (!sessionId) throw new Error('请先打开一个 Agent 会话。');
+    const attachments = text ? [...files, new File([text], uiText('白板选区') + '.md', { type: 'text/markdown' })] : files;
+    if (attachments.length && !composerAttachments.current.get(sessionId)?.add(attachments)) throw new Error('当前会话无法添加附件，请检查附件数量及大小。');
+    if (refs.length) await attachReferences(refs, undefined, sessionId);
+    else if (attachments.length) showAgent();
   }
 
   async function overwriteProcessedImage(file: File, operation: string) {
@@ -1328,6 +1361,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
             run: () => setEntryDialog({ target, action: 'copy' }) },
           rename,
           { label: uiText("新建白板"), icon: 'whiteboard' as const, disabled: cannotEdit, run: () => void createWhiteboard(asset.folder) },
+          { label: uiText('从素材模板新建白板'), icon: 'layers' as const, disabled: cannotEdit, run: () => void createWhiteboard(asset.folder, true) },
         ] : []),
         { label: favoriteIds.has(asset.id) ? uiText("取消收藏") : uiText("收藏"), icon: 'bookmark', separator: true, run: () => favorite(asset.id) },
         { label: shortcut ? uiText("移除快捷入口") : uiText("添加到快捷入口"), icon: 'bolt',
@@ -1347,6 +1381,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     if (target.addFolder) items.push({ label: uiText("新建子文件夹"), icon: 'plus', separator: items.length > 0, run: target.addFolder });
     if (editable) items.push({ label: uiText("新建白板"), icon: 'whiteboard', separator: !target.addFolder && items.length > 0,
       disabled: cannotEdit, run: () => void createWhiteboard(target.folder) });
+    if (editable) items.push({ label: uiText('从素材模板新建白板'), icon: 'layers', disabled: cannotEdit, run: () => void createWhiteboard(target.folder, true) });
     if (editable && target.folder && !target.background) items.push(rename);
     if (target.folder && !target.background) items.push({
       label: favoriteFolders.includes(target.folder) ? uiText("取消收藏文件夹") : uiText("收藏文件夹"), icon: 'star', separator: true,
@@ -1563,7 +1598,11 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
             <WhiteboardPane key={board.id} asset={board} assets={assets} editable={canWriteProject && !boardUpgrade}
               readOnlyMessage={canWriteProject ? boardUpgrade : undefined}
               ref={handle => { if (handle) boardEditors.current.set(tab.id, handle); else boardEditors.current.delete(tab.id); }}
-              save={(source, base, operation) => saveWhiteboard(board, source, base, operation)} locateAsset={locateAsset} openAsset={open} />
+              save={(source, base, operation) => saveWhiteboard(board, source, base, operation)} locateAsset={locateAsset} openAsset={open}
+              startWithTemplates={whiteboardsWithTemplates.has(tab.id)} saveMedia={saveBoardMedia} settings={manageHosts}
+              generationPath={!trial ? `/hosts/${encodeURIComponent(project.location?.host.kind === 'ssh' ? projectHostId(project.location.host) : 'service')}/agent-settings/board-jobs` : undefined}
+              textGenerationPath={agentRuntime.onDesktop ? '/hosts/local/agent-settings/board-jobs' : undefined}
+              sendToAgent={sendWhiteboardSelection} />
           </Suspense>
         </div>}
         {!ready ? <div className="host-empty" role="status">

@@ -93,6 +93,10 @@ def preserve(store, digest, content):
 def image_size(content, extension):
     if extension == '.png' and content.startswith(b'\x89PNG\r\n\x1a\n'):
         return (*struct.unpack_from('>II', content, 16), content[25] in (4, 6) or b'tRNS' in content)
+    if extension == '.gif' and content.startswith((b'GIF87a', b'GIF89a')) and len(content) >= 14 and content[-1] == 59:
+        width, height = struct.unpack_from('<HH', content, 6)
+        if width and height and width * height <= 64_000_000:
+            return (width, height, True)
     if extension in ('.ase', '.aseprite') and content[4:6] == b'\xe0\xa5':
         return (*struct.unpack_from('<HH', content, 8), True)
     if extension == '.webp' and content[8:12] == b'WEBP':
@@ -119,7 +123,7 @@ def image_size(content, extension):
             if length < 2 or marker == 218:
                 break
             pos += 2 + length
-    if extension in ('.jpg', '.jpeg', '.png', '.webp', '.ase', '.aseprite'):
+    if extension in ('.jpg', '.jpeg', '.png', '.webp', '.gif', '.ase', '.aseprite'):
         raise ValueError('无法读取图片尺寸。')
     return (0, 0, False)
 

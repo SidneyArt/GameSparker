@@ -7,9 +7,20 @@ import { mediaIcon } from './media-thumbnail.tsx';
 import { PaneDialog } from './pane-dialog.tsx';
 import { BoardMarkdown } from './whiteboard-markdown.tsx';
 import { Icon } from './workspace-chrome.tsx';
+import { decodeBoardBytes, type BoardMedia } from './whiteboard-media.ts';
 
 export type BoardFile = Extract<WhiteboardNode, { type: 'file' }>;
 export const boardFilePath = (asset: Asset) => [asset.folder, asset.latest.filename].filter(Boolean).join('/');
+
+export function resolveBoardMedia(node: BoardFile, asset?: Asset): BoardMedia {
+  const latest = asset?.latest;
+  const current = !node.versionId || node.versionId === latest?.id;
+  const mime = node.mime || (current ? latest?.mime : undefined) || formatForFilename(node.file)?.[1] || 'application/octet-stream';
+  const url = node.data !== undefined || !asset || !latest ? undefined : current ? latest.fileUrl
+    : `/api/projects/${encodeURIComponent(asset.projectId)}/assets/${encodeURIComponent(asset.id)}/versions/${encodeURIComponent(node.versionId!)}/file`;
+  return { id: node.id, name: current && latest ? latest.filename : node.file.split(/[\\/]/).pop() || node.file,
+    mime, url, data: node.data, pixel: node.pixel };
+}
 
 function previewType(mime: string) {
   if (/^image\/(?:png|jpeg|gif|webp|avif|bmp)$/.test(mime)) return 'image';
@@ -36,37 +47,32 @@ function TextExcerpt({ url, markdown }: { url: string; markdown: boolean }) {
   return <div className={markdown ? 'wb-file-excerpt wb-text' : 'wb-file-excerpt'}>{markdown ? <BoardMarkdown text={excerpt}/> : excerpt}</div>;
 }
 
-export const WhiteboardFileCard = memo(function WhiteboardFileCard({ node, asset, locateAsset, openAsset }: {
-  node: BoardFile; asset?: Asset; locateAsset?(asset: Asset): void; openAsset?(ref: Reference): void;
+export const WhiteboardFileCard = memo(function WhiteboardFileCard({ node, asset, locateAsset, openAsset, onPreview }: {
+  node: BoardFile; asset?: Asset; locateAsset?(asset: Asset): void; openAsset?(ref: Reference): void; onPreview?(): void;
 }) {
   useLanguage();
-  const mime = node.mime || asset?.latest.mime || formatForFilename(node.file)?.[1] || 'application/octet-stream';
+  const media = resolveBoardMedia(node, asset);
+  const { mime, name: filename } = media;
   const preview = previewType(mime);
   const [attachment, setAttachment] = useState('');
   useEffect(() => {
     setAttachment('');
     if (node.data === undefined) return;
-    const binary = atob(node.data);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    const url = URL.createObjectURL(new Blob([bytes], { type: preview ? mime : 'application/octet-stream' }));
+    const url = URL.createObjectURL(new Blob([decodeBoardBytes(node.data)], { type: preview ? mime : 'application/octet-stream' }));
     setAttachment(url);
     return () => URL.revokeObjectURL(url);
   }, [node.data, preview, mime]);
   const version = asset?.latest;
-  const url = node.data !== undefined ? attachment : asset && version
-    ? (!node.versionId || node.versionId === version.id ? version.fileUrl
-      : `/api/projects/${encodeURIComponent(asset.projectId)}/assets/${encodeURIComponent(asset.id)}/versions/${encodeURIComponent(node.versionId)}/file`)
-    : '';
-  const thumb = url && version?.fileUrl === url ? version.thumbnailUrl : undefined;
-  const filename = version && (!node.versionId || node.versionId === version.id)
-    ? version.filename : node.file.split(/[\\/]/).pop() || node.file;
+  const url = node.data !== undefined ? attachment : media.url;
+  const thumb = url && mime !== 'image/gif' && version?.fileUrl === url ? version.thumbnailUrl : undefined;
   const format = mimeNames[mime] || filename.split('.').slice(1).pop()?.toUpperCase() || '文件';
-  return <div className="wb-file-card">
+  return <div className="wb-file-card" data-pixel={node.pixel || undefined}>
     <header><Icon name={mediaIcon(mime)} /><span title={node.file}>{filename}</span>
       {asset && locateAsset && <button type="button" className="plain-icon" title={uiText("在资源库中定位")} aria-label={uiText("在资源库中定位 {0}", filename)}
         onClick={() => locateAsset(asset)}><Icon name="folderLocate" /></button>}
-      {asset && openAsset && mediaKind(mime) === 'image' && <button type="button" className="plain-icon" title={uiText("打开资源")} aria-label={uiText("打开资源 {0}", filename)}
+      {onPreview && url && preview === 'image' && <button type="button" className="plain-icon" title={uiText('在白板中打开图片')} aria-label={uiText('在白板中打开图片')}
+        onClick={onPreview}><Icon name="eye" /></button>}
+      {asset && openAsset && ['image', 'model'].includes(mediaKind(mime) ?? '') && <button type="button" className="plain-icon" title={uiText("打开资源")} aria-label={uiText("打开资源 {0}", filename)}
         onClick={() => openAsset({ assetId: asset.id, versionId: node.versionId ?? asset.latest.id })}><Icon name="fullscreen" /></button>}
       {attachment && <a className="plain-icon" download={filename} href={attachment} title={uiText("下载附件")} aria-label={uiText("下载 {0}", filename)}><Icon name="download" /></a>}
     </header>

@@ -50,7 +50,9 @@ export async function imageFromThread(item: CodexImageItem, threadId: string, en
   } finally { await handle.close(); }
 }
 
-export async function createCodexImage(config: Config, directory: string, prompt: string, reference: { mime: string; bytes: Buffer } | null, signal: AbortSignal) {
+type ImageReference = { mime: string; bytes: Buffer };
+
+export async function createCodexImage(config: Config, directory: string, prompt: string, reference: ImageReference | ImageReference[] | null, signal: AbortSignal) {
   let threadId: string | undefined, image: CodexImageItem | undefined, lastText = '';
   const completed = Promise.withResolvers<NonNullable<Notification['turn']>>();
   const rpc = new CodexRpc(config, directory);
@@ -75,7 +77,8 @@ export async function createCodexImage(config: Config, directory: string, prompt
     if (!opened.thread.id || opened.sandbox?.type !== 'readOnly') throw new AppError(503, '无法为本次图像任务建立只读环境。');
     threadId = opened.thread.id;
     const input: Array<Record<string, unknown>> = [{ type: 'text', text: prompt, text_elements: [] }];
-    if (reference) input.push({ type: 'image', url: `data:${reference.mime};base64,${reference.bytes.toString('base64')}` });
+    const images = Array.isArray(reference) ? reference : reference ? [reference] : [];
+    for (const image of images) input.push({ type: 'image', url: `data:${image.mime};base64,${image.bytes.toString('base64')}` });
     await rpc.request('turn/start', { threadId, input });
     const turn = await Promise.race([completed.promise, rpc.exited]);
     if (turn.status !== 'completed') throw new AppError(502, 'Codex Image 未完成任务，请检查账号连接和使用额度后重试。');

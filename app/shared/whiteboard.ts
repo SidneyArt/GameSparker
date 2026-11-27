@@ -23,6 +23,34 @@ export interface WhiteboardFileNode extends NodeBounds {
   versionId?: string;
   mime?: string;
   data?: string;
+  pixel?: boolean;
+}
+
+export const whiteboardGenerators = ['text', 'image', 'video', 'model3d', 'animate3d', 'speech', 'sound', 'music', 'transcribe'] as const;
+export type WhiteboardGenerator = typeof whiteboardGenerators[number];
+export const whiteboardPixelLevels = ['coarse', 'classic', 'detailed'] as const;
+export type WhiteboardPixelLevel = typeof whiteboardPixelLevels[number];
+export const whiteboardImageRatios = ['1:1', '3:4', '4:3', '9:16', '16:9', '2:3', '3:2', '21:9'] as const;
+export type WhiteboardImageRatio = typeof whiteboardImageRatios[number];
+export const whiteboardImageStyles = ['image', 'transparent', 'sprite-sheet'] as const;
+export type WhiteboardImageStyle = typeof whiteboardImageStyles[number];
+
+export interface WhiteboardGenerationNode extends NodeBounds {
+  type: 'generation';
+  tool: WhiteboardGenerator;
+  title?: string;
+  prompt: string;
+  instructions?: string;
+  pixelLevel?: WhiteboardPixelLevel;
+  ratio?: WhiteboardImageRatio;
+  style?: WhiteboardImageStyle;
+  provider?: string;
+  seconds?: number;
+  videoMode?: 'frames' | 'references';
+  actions?: number[];
+  rig?: 'biped' | 'quadruped';
+  language?: string;
+  jobId?: string;
 }
 
 export interface WhiteboardGroupNode extends NodeBounds {
@@ -46,7 +74,7 @@ export interface WhiteboardDrawingNode extends NodeBounds {
 }
 
 export type WhiteboardNode = WhiteboardTextNode | WhiteboardFileNode
-  | WhiteboardGroupNode | WhiteboardDrawingNode
+  | WhiteboardGroupNode | WhiteboardDrawingNode | WhiteboardGenerationNode
   | (NodeBounds & { type: 'link'; url: string });
 export interface WhiteboardEdge {
   id: string;
@@ -82,6 +110,21 @@ function validNode(node: unknown): node is WhiteboardNode {
   if (![node.x, node.y, node.width, node.height].every(Number.isFinite)
     || Number(node.width) <= 0 || Number(node.height) <= 0) return false;
   if (node.type === 'text') return typeof node.text === 'string';
+  if (node.type === 'generation') {
+    return (whiteboardGenerators as readonly unknown[]).includes(node.tool)
+      && typeof node.prompt === 'string' && node.prompt.length <= 6000
+      && [node.title, node.instructions, node.provider].every(optionalText)
+      && (node.jobId === undefined || (typeof node.jobId === 'string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(node.jobId)))
+      && (node.pixelLevel === undefined || (whiteboardPixelLevels as readonly unknown[]).includes(node.pixelLevel))
+      && (node.ratio === undefined || (whiteboardImageRatios as readonly unknown[]).includes(node.ratio))
+      && (node.style === undefined || (whiteboardImageStyles as readonly unknown[]).includes(node.style))
+      && (node.seconds === undefined || (typeof node.seconds === 'number' && Number.isInteger(node.seconds) && node.seconds >= 3 && node.seconds <= 15))
+      && (node.videoMode === undefined || node.videoMode === 'frames' || node.videoMode === 'references')
+      && (node.rig === undefined || node.rig === 'biped' || node.rig === 'quadruped')
+      && (node.language === undefined || (typeof node.language === 'string' && /^[a-z]{2,3}$/.test(node.language)))
+      && (node.actions === undefined || (Array.isArray(node.actions) && node.actions.length <= 10
+        && node.actions.every(id => typeof id === 'number' && Number.isInteger(id) && id >= 0)));
+  }
   if (node.type === 'group') {
     return optionalText(node.label) && (node.collapsed === undefined || typeof node.collapsed === 'boolean')
       && (node.collapsedNodes === undefined || (Array.isArray(node.collapsedNodes) && node.collapsedNodes.every(identifier)));
@@ -101,6 +144,7 @@ function validNode(node: unknown): node is WhiteboardNode {
   if (node.type === 'link') return typeof node.url === 'string' && /^https?:\/\//i.test(node.url);
   if (node.type !== 'file' || !identifier(node.file)
     || ![node.assetId, node.versionId].every(id => id === undefined || identifier(id))
+    || (node.pixel !== undefined && typeof node.pixel !== 'boolean')
     || !optionalText(node.mime)) return false;
   if (node.data === undefined) return true;
   return typeof node.data === 'string' && node.data.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(node.data);

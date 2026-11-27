@@ -1,13 +1,11 @@
-const { execFile, spawn } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const { createHash, randomUUID } = require('node:crypto');
 const { once } = require('node:events');
-const { stat } = require('node:fs/promises');
 const { hostname } = require('node:os');
-const { isAbsolute, join } = require('node:path');
+const { join } = require('node:path');
 const { createInterface } = require('node:readline');
 const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
-const { promisify } = require('node:util');
 const { agentVersionOperation } = require('./vcs-command.cjs');
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -24,34 +22,13 @@ const settingsPaths = new Map([
 const runners = new Set(['pi', 'pi-local', 'codex', 'claude', 'opencode', 'deepseek-harness', 'antigravity', 'codebuddy']);
 const modes = new Set(['default', 'auto-review', 'full-access']);
 
-async function desktopCodexBin() {
-  const override = process.env.GAMESPARKER_CODEX_BIN;
-  if (override || process.platform !== 'win32') return override;
-  const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const command = `
-[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-Get-AppxPackage -Name 'OpenAI.Codex' | Where-Object PackageFamilyName -eq 'OpenAI.Codex_2p2nqsd0c76g0' |
-  Sort-Object Version -Descending | Select-Object -First 1 -ExpandProperty InstallLocation
-`;
-  try {
-    const { stdout } = await promisify(execFile)(powershell, ['-NoProfile', '-NonInteractive', '-Command', command],
-      { encoding: 'utf8', windowsHide: true, timeout: 4000 });
-    const location = stdout.trim();
-    if (!isAbsolute(location)) return undefined;
-    const executable = join(location, 'app', 'resources', 'codex.exe');
-    if ((await stat(executable)).isFile()) return executable;
-  } catch { /* Fall back to the CLI on PATH when the desktop package is unavailable. */ }
-}
-
 function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, request, directoryFor, writeAsset, changeEntry, repository }) {
   const root = app.isPackaged ? join(process.resourcesPath, 'agent-runtime.asar') : join(__dirname, '..');
-  const modules = Object.fromEntries(['remote-agent-transport', 'agent-host', 'config'].map(name =>
+  const modules = Object.fromEntries(['remote-agent-transport', 'agent-host', 'config', 'desktop-codex'].map(name =>
     [name, pathToFileURL(join(root, 'server', name + '.ts')).href]));
   const dataDir = join(app.getPath('userData'), 'local-agent');
   const jobs = new Map();
   let connection;
-  let codexBin;
-  const resolveCodexBin = () => codexBin ??= desktopCodexBin();
 
   function launch(executable) {
     return spawn(process.execPath, [join(root, 'server', 'remote-agent-worker.ts')], {
@@ -64,7 +41,7 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
   async function local() {
     if (connection && !connection.closed) return connection;
     const [{ connectAgentProcess }, { AppError }, executable] = await Promise.all([
-      import(modules['remote-agent-transport']), import(modules.config), resolveCodexBin(),
+      import(modules['remote-agent-transport']), import(modules.config), import(modules['desktop-codex']).then(module => module.desktopCodexBin()),
     ]);
     if (window.isDestroyed()) throw new AppError(503, '工作区已关闭。');
     if (connection && !connection.closed) return connection;
@@ -303,7 +280,9 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
       return remoteAgentCapabilities(await (await local()).request('describe', {}), undefined, true);
     },
     settings: async (verb, path, body) => {
-      if (!settingsPaths.get(path)?.includes(verb)) throw new Error('本机 Agent 设置项无效。');
+      const boardJob = verb === 'GET' && (path === '/board-jobs/catalog' || /^\/board-jobs\/[a-f0-9-]{36}(?:\/\d+)?$/i.test(path))
+        || verb === 'POST' && path === '/board-jobs' || verb === 'DELETE' && /^\/board-jobs\/[a-f0-9-]{36}$/i.test(path);
+      if (!boardJob && !settingsPaths.get(path)?.includes(verb)) throw new Error('本机 Agent 设置项无效。');
       return (await local()).request('settings', { verb, path, body });
     },
     prepare,
