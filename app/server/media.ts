@@ -3,7 +3,7 @@ import { extname } from 'node:path';
 import { createGunzip, createZstdDecompress } from 'node:zlib';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
-import { asepriteMime, maxHtmlBytes, maxMarkdownBytes, mediaFormats } from '../shared/media.ts';
+import { asepriteMime, maxMarkdownBytes, mediaFormats } from '../shared/media.ts';
 import { maxWhiteboardBytes, parseWhiteboard, whiteboardMime } from '../shared/whiteboard.ts';
 import { boardPixelLimit } from '../shared/whiteboard-generation.ts';
 import { asepriteInfo } from './aseprite.ts';
@@ -135,7 +135,7 @@ export async function inspectMedia(bytes: Buffer, filename: string): Promise<Fil
   }
   if (!format || format[0] === 'image') return inspectImage(bytes);
   const [, mime, label] = format;
-  const maximum = mime === 'text/html' ? maxHtmlBytes : mime === 'text/markdown' ? maxMarkdownBytes : mime === whiteboardMime ? maxWhiteboardBytes : maxImageBytes;
+  const maximum = mime === 'text/markdown' ? maxMarkdownBytes : mime === whiteboardMime ? maxWhiteboardBytes : maxImageBytes;
   if (bytes.length > maximum) throw new AppError(413, `单个 ${label} 文件上限为 ${maximum / 1024 ** 2} MiB。`);
   try {
     if (mime === 'application/x-blender' ? await blenderHeader(bytes) : validMedia(bytes, mime)) return { sha256: sha256(bytes), bytes: bytes.length, mime, width: 0, height: 0, alpha: false };

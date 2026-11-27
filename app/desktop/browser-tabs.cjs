@@ -17,7 +17,6 @@ const gameQuery = `(?:\\?(?:${revision}(?:&${output})?|${output}(?:&${revision})
 const previewRoute = new RegExp(`^/api/projects/${idPattern}/(?:assets/${idPattern}/versions/${idPattern}/html-preview|(?:conversations/${idPattern}/)?runs/${idPattern}/html-game${gameQuery})$`, 'i');
 const assetPreviewRoute = new RegExp(`^(/api/projects/${idPattern}/assets/${idPattern})/versions/${idPattern}/html-preview$`, 'i');
 const maxPngLength = 8 * 1024 * 1024;
-const maxHtmlLength = 4 * 1024 * 1024;
 
 function previewPolicy(response) {
   const policy = response.headers.get('content-security-policy');
@@ -184,7 +183,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
       const response = await fetchAsset(new URL(document.previewUrl, workspace.origin).href);
       const policy = previewPolicy(response);
       if (!response.ok || !policy) throw new Error('无法载入此 HTML 预览。');
-      const bytes = await responseBytes(response, maxHtmlLength);
+      const bytes = await responseBytes(response);
       if (page.lan !== sharing) throw changed();
       const preview = await startHtmlPreview(selected, bytes, policy, response.headers.get('permissions-policy'));
       if (page.lan !== sharing) {

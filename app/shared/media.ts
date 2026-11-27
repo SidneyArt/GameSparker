@@ -33,7 +33,6 @@ export function needsRasterThumbnail(mime: string, width: number, height: number
 }
 
 export const maxMarkdownBytes = 2 * 1024 ** 2;
-export const maxHtmlBytes = 4 * 1024 ** 2;
 export const maxMarkdownQuoteChars = 6_000;
 export const maxSearchImageBytes = 4 * 1024 ** 2;
 export const minimumClipSeconds = .05;

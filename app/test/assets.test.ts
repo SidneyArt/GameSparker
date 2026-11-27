@@ -25,7 +25,8 @@ test('the game tool keeps each playable UTF-8 HTML candidate in its own director
   const owner = { query: async () => ({ rows: [{ role: 'owner' }] }) } as unknown as pg.Pool;
   const tools = workspaceTools(owner, new FileObjects(root), randomUUID(), 'tester', stage, AbortSignal.timeout(5000), false, false, async () => ({ found: false }));
   const create = tools.find(tool => tool.name === 'create_html_game')!;
-  const html = '<!doctype html><html lang="zh"><title>计数游戏</title><button onclick="this.textContent=Number(this.textContent)+1">0</button></html>';
+  const html = '<!doctype html><html lang="zh"><title>计数游戏</title><button onclick="this.textContent=Number(this.textContent)+1">0</button>'
+    + '<!--' + 'x'.repeat(5 * 1024 ** 2) + '--></html>';
   const first = (await create.execute({ filename: '点击.html', html })).value as { outputId: string; sha256: string };
   const other = '<html><title>第二个游戏</title></html>';
   const second = (await create.execute({ filename: '第二个游戏.html', html: other })).value as typeof first;

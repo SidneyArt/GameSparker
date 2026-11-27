@@ -5,12 +5,12 @@ import { markBounds, markText, type VisualNote } from '../shared/visual-annotati
 import sharp, { type OverlayOptions } from 'sharp';
 import { maxAgentReferenceBytes } from '../shared/contracts.ts';
 import type { AgentOutput, BlenderModel, ConversationQuote, MarkdownQuote, Reference, ReferenceSnapshot } from '../shared/contracts.ts';
-import { asepriteMime, formatForFilename, imageMimes, maxHtmlBytes, mediaKind } from '../shared/media.ts';
+import { asepriteMime, formatForFilename, imageMimes, mediaKind } from '../shared/media.ts';
 import { validProjectNamePart } from '../shared/project-paths.ts';
 import { attachmentExcerpt } from './agent-attachments.ts';
 import { asepriteImage, asepriteInfo } from './aseprite.ts';
 import { AppError } from './config.ts';
-import { inspectImage, originalImageName, resizePng, sha256 } from './files.ts';
+import { inspectImage, maxImageBytes, originalImageName, resizePng, sha256 } from './files.ts';
 import type { FileObjects } from './files.ts';
 import { hasTransparentMargin } from './icon.ts';
 import { inspectMedia, modelSceneTerms } from './media.ts';
@@ -336,7 +336,7 @@ export class AgentStage {
   async writeHtmlGame(filename: string, html: string, basedOn?: Reference, temporary?: boolean) {
     if (!validProjectNamePart(filename) || !/\.html?$/i.test(filename)) throw new AppError(400, '请使用有效的 HTML 文件名。');
     const bytes = Buffer.from(html);
-    if (bytes.length > maxHtmlBytes) throw new AppError(413, 'HTML 游戏上限为 4 MiB。');
+    if (bytes.length > maxImageBytes) throw new AppError(413, `单个 HTML 文件上限为 ${maxImageBytes / 1024 ** 2} MiB。`);
     if (html.includes('\0') || !/<html(?:\s|>)/i.test(html)) throw new AppError(422, '请提交完整的 HTML 文档。');
     return this.serialize(() => this.createOutput(async (stage, id) => {
       await stage.write(join(stage.directory, 'game.html'), bytes, 0o600);

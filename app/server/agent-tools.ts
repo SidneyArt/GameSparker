@@ -13,12 +13,12 @@ import type { LibraryEntryChange } from '../shared/contracts.ts';
 import type { AgentStage, ImageRequest } from './agent-stage.ts';
 import type { generatedAssets } from './agent-generated-assets.ts';
 import { AppError } from './config.ts';
-import { sha256, type FileObjects } from './files.ts';
+import { maxImageBytes, sha256, type FileObjects } from './files.ts';
 import { commentsFor, gallery, refreshHostCatalog, listTags, loadVersion, replaceTags, saveAsset, updateAsset, versionsFor, type Upload } from './library.ts';
 import { maxAgentReferenceBytes, outputQuery } from '../shared/contracts.ts';
 import type { AgentApprovalIntent, AgentInputAnswers, AgentSubagent, Reference, ReferenceSnapshot, ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
 import type { BrowserCommand, BrowserDocument, BrowserToolImage } from '../shared/browser-control.ts';
-import { imageMimes, maxHtmlBytes, mediaKind } from '../shared/media.ts';
+import { imageMimes, mediaKind } from '../shared/media.ts';
 
 export type SteerTurn = (id: string, prompt: string) => Promise<void>;
 
@@ -118,7 +118,7 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
       if (!canEmbed(mime)) throw new AppError(415, 'HTML 可嵌入图片、音频和视频原件。');
       const prefix = 'data:' + mime + ';base64,';
       bytes += prefix.length + Math.ceil(fileBytes / 3) * 4 - token.length;
-      if (bytes > maxHtmlBytes) throw new AppError(413, '嵌入素材后 HTML 文件超过 4 MiB。请缩减素材体积。');
+      if (bytes > maxImageBytes) throw new AppError(413, `嵌入素材后 HTML 文件超过 ${maxImageBytes / 1024 ** 2} MiB。请缩减素材体积。`);
       if (!urls.has(versionId)) {
         if (!stage.findReference(versionId)) await stage.pinLibraryAsset(ref, files, signal);
         urls.set(versionId, prefix + (await stage.source(versionId)).toString('base64'));
@@ -135,7 +135,7 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
     base: Type.Optional(Type.Object({ assetId: id, versionId: id }, object)) }, object);
   const tools = [
     tool('create_html_game', '制作 HTML 游戏', 'Submit a complete playable single-file HTML game. Final games are written to the asset library by default. Mark temporary for browser testing without saving. Inline CSS and JavaScript. Use {{asset:VERSION_ID}} to embed media. Use a distinct filename for each independent game.',
-      Type.Object({ filename: Type.String({ minLength: 1, maxLength: 120 }), html: Type.String({ minLength: 1, maxLength: maxHtmlBytes }), temporary: Type.Optional(Type.Boolean()) }, object),
+      Type.Object({ filename: Type.String({ minLength: 1, maxLength: 120 }), html: Type.String({ minLength: 1, maxLength: maxImageBytes }), temporary: Type.Optional(Type.Boolean()) }, object),
       async ({ filename, html, temporary }) => {
         const { id, game } = await stage.writeHtmlGame(filename, await embedHtmlMedia(html), options.gameSource?.(), temporary);
         return { value: { ...game, outputId: id } };
@@ -206,7 +206,7 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
         }),
     ] : []),
     tool('read_previous_game', '读取上次游戏', 'Read a playable HTML game in this conversation. Pass outputId to select an exact candidate, or omit it for the latest. Use nextOffset to continue.',
-      Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0, maximum: maxHtmlBytes })), outputId: Type.Optional(id) }, object),
+      Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0, maximum: maxImageBytes })), outputId: Type.Optional(id) }, object),
       async ({ offset = 0, outputId }) => ({ value: await readPreviousGame(offset, outputId) })),
     tool('find_assets', '搜索项目资源', 'Search the current project by name, filename, path, description or tag. An empty query matches all assets. Follow nextOffset to collect stable pages of file IDs and versions before modifying a batch.',
       Type.Object({ query: Type.String({ maxLength: 160 }), offset: Type.Optional(Type.Integer({ minimum: 0 })) }, object), async ({ query, offset = 0 }) => {
@@ -249,7 +249,7 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
       }),
     tool('save_asset_edit', '保存素材修改', 'Update an existing current-project file when requested. Pass its latest versionId and exactly one of text (complete UTF-8 content), replace (one exact text match), base64 (complete binary content), or fromCandidate (save a PNG made by run_action after checking the final dimensions and padding). Original filename and file type are preserved. HTML can embed media using {{asset:VERSION_ID}}.',
       Type.Object({ versionId: id, text: Type.Optional(Type.String({ maxLength: maxAgentReferenceBytes })),
-        replace: Type.Optional(Type.Object({ search: Type.String({ minLength: 1, maxLength: maxHtmlBytes }), text: Type.String({ maxLength: maxHtmlBytes }) }, object)),
+        replace: Type.Optional(Type.Object({ search: Type.String({ minLength: 1, maxLength: maxImageBytes }), text: Type.String({ maxLength: maxImageBytes }) }, object)),
         base64: Type.Optional(Type.String({ minLength: 4, maxLength: Math.ceil(maxAgentReferenceBytes / 3) * 4 })),
         fromCandidate: Type.Optional(check) }, object),
       async ({ versionId, text, replace, base64, fromCandidate }) => {
