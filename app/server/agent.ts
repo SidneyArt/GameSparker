@@ -490,6 +490,14 @@ type ActiveRun = {
   stage?: AgentStage;
   steer?: SteerTurn;
 };
+type AdmittedRun = {
+  item: WorkItem;
+  running: ActiveRun;
+  deadline: ReturnType<typeof watchAgentRun>;
+  workspaceCanGenerate: boolean;
+  interactive: boolean;
+  expires?: number;
+};
 type RunScope = { projectId: string; login: string };
 type SteeringInput = { id: string; prompt: string } | { queuedRunId: string };
 
@@ -510,7 +518,7 @@ export class AgentWorker {
   private stopping = false;
   private admitting?: Promise<unknown>;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private work: Promise<void> = Promise.resolve();
+  private polling: Promise<void> = Promise.resolve();
   private codex: CodexRuntime;
   readonly acp: AcpRuntime;
   readonly remoteAgents = new RemoteAgentTransport();
@@ -608,7 +616,7 @@ export class AgentWorker {
       for (const { id } of interrupted.rows) await this.measureStage(id);
     }
     const poll = () => {
-      this.work = this.executeNext().catch(this.onError).finally(() => {
+      this.polling = this.startReadyRuns().catch(this.onError).finally(() => {
         if (!this.stopping) this.timer = setTimeout(poll, 500);
       });
     };
@@ -619,7 +627,8 @@ export class AgentWorker {
     this.stopping = true;
     clearTimeout(this.timer);
     for (const { controller } of this.active.values()) controller.abort();
-    await this.work;
+    await this.polling;
+    await Promise.all([...this.active.values()].map(run => run.settled.promise));
     this.codex.close();
     this.remoteAgents.close();
     this.desktopAgents.stop();
@@ -896,7 +905,7 @@ export class AgentWorker {
     return ref;
   }
 
-  private async admitNext() {
+  private async admitNext(): Promise<AdmittedRun | undefined> {
     const item = (await this.db.query<WorkItem>(`WITH next AS (
       SELECT r.id FROM agent_runs r JOIN conversations c ON c.id=r.conversation_id
       LEFT JOIN trial_workspaces t ON t.project_id=c.project_id
@@ -928,13 +937,19 @@ export class AgentWorker {
     return { item, running, deadline, workspaceCanGenerate, interactive, expires };
   }
 
-  private async executeNext() {
-    if (this.stopping) return;
-    const admission = this.admitNext();
-    this.admitting = admission;
-    const admitted = await admission.finally(() => { this.admitting = undefined; });
-    if (!admitted) return;
-    const { item, running, deadline, workspaceCanGenerate, interactive, expires } = admitted;
+  private async startReadyRuns() {
+    while (!this.stopping) {
+      const admission = this.admitNext();
+      this.admitting = admission;
+      const next = await admission.finally(() => { this.admitting = undefined; });
+      if (!next) return;
+      if (this.stopping) next.running.controller.abort();
+      // The database admits only the first eligible turn in each conversation.
+      void this.execute(next).catch(this.onError);
+    }
+  }
+
+  private async execute({ item, running, deadline, workspaceCanGenerate, interactive, expires }: AdmittedRun) {
     const { controller, output } = running;
     const { signal, activity } = deadline;
     const charge = this.config.trial ? (kind: ModelCallKind) => chargeTrialModel(this.db, item.projectId, kind, item.id) : undefined;

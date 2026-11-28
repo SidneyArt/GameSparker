@@ -98,10 +98,15 @@ async function approveCodexRequest(method: string, request: PermissionCall, file
   throw new Error('此会话未注册该请求。');
 }
 
+const idleConnectionMs = 10 * 60_000;
+
+type TurnServer = { connection: Promise<CodexRpc>; idle?: ReturnType<typeof setTimeout> };
+
 export class CodexRuntime {
   private connection?: Promise<CodexRpc>;
+  private readonly turnServers = new Map<string, TurnServer>();
   private idle?: ReturnType<typeof setTimeout>;
-  private active = false;
+  private active = 0;
   private probes = 0;
   private device?: DeviceLogin;
   private loginTimer?: ReturnType<typeof setTimeout>;
@@ -157,13 +162,37 @@ export class CodexRuntime {
   private scheduleIdle() {
     clearTimeout(this.idle);
     if (this.active || this.probes || this.device || this.starting) return;
-    this.idle = setTimeout(() => this.close(), 10 * 60_000);
+    this.idle = setTimeout(() => this.close(), idleConnectionMs);
     this.idle.unref();
+  }
+
+  private takeTurnServer(directory: string): TurnServer {
+    const current = this.turnServers.get(directory);
+    if (current && !current.idle) throw new AppError(409, '该 Codex 会话已在执行另一轮任务。');
+    clearTimeout(current?.idle);
+    const connection = current
+      ? current.connection.then(rpc => rpc.closed ? this.start() : rpc, () => this.start())
+      : this.start();
+    const next = { connection };
+    this.turnServers.set(directory, next);
+    return next;
+  }
+
+  private closeTurnServer(directory: string, server: TurnServer) {
+    if (this.turnServers.get(directory) !== server) return;
+    this.turnServers.delete(directory);
+    clearTimeout(server.idle);
+    void server.connection.then(rpc => rpc.close(), () => {});
+  }
+
+  private closeTurnServers() {
+    for (const [directory, server] of this.turnServers) this.closeTurnServer(directory, server);
   }
 
   close() {
     clearTimeout(this.idle);
     this.clearDevice();
+    this.closeTurnServers();
     const pending = this.connection;
     this.connection = undefined;
     void pending?.then(rpc => rpc.close(), () => {});
@@ -211,6 +240,7 @@ export class CodexRuntime {
     if (this.device?.rpc.closed) this.clearDevice();
     if (!this.device) {
       this.starting ??= (async () => {
+        this.closeTurnServers();
         this.clearDevice();
         const rpc = await this.server();
         const response = await rpc.request<NonNullable<CodexBinding['device']> & { type: string; loginId: string }>(
@@ -331,10 +361,14 @@ export class CodexRuntime {
     const { directory, text, resumeText, instructions, model, tools, signal, sink, planMode } = options;
     const permissionMode = planMode ? undefined : options.permissionMode;
     if (this.device || this.starting) throw new AppError(409, '请先完成或取消 Codex 绑定。');
-    this.active = true;
+    clearTimeout(this.idle);
+    this.active++;
+    let server: TurnServer | undefined;
     try {
       const cwd = await agentWorkingDirectory(directory, permissionMode || planMode ? options.projectDirectory : undefined);
-      const rpc = await this.server();
+      signal.throwIfAborted();
+      server = this.takeTurnServer(directory);
+      const rpc = await server.connection;
       signal.throwIfAborted();
       const setup = () => AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
       const goalAction = options.goalAction;
@@ -766,7 +800,12 @@ export class CodexRuntime {
         await Promise.allSettled(calls.values());
       }
     } finally {
-      this.active = false;
+      if (server && this.turnServers.get(directory) === server) {
+        const used = server;
+        used.idle = setTimeout(() => this.closeTurnServer(directory, used), idleConnectionMs);
+        used.idle.unref();
+      }
+      this.active--;
       this.scheduleIdle();
     }
   }

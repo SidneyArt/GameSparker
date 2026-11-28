@@ -120,7 +120,7 @@ function App() {
   }
   const [systemTheme, setSystemTheme] = useState<Theme>(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   const [followupMode, setFollowupMode] = useState<AgentFollowupMode>(() =>
-    localStorage.getItem('gamesparker-agent-followup') === 'queue' ? 'queue' : 'steer');
+    localStorage.getItem('gamesparker-agent-followup') === 'steer' ? 'steer' : 'queue');
   useEffect(() => { localStorage.setItem('gamesparker-agent-followup', followupMode); }, [followupMode]);
   const theme = themePreference === 'system' ? systemTheme : themePreference;
   const [bootstrap, setBootstrap] = useState<Bootstrap>();

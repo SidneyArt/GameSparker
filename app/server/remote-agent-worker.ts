@@ -66,7 +66,7 @@ type RequestId = z.infer<typeof requestId>;
 type Tools = ReturnType<typeof workspaceTools>;
 type Call = 'tool' | 'validation' | 'candidate' | 'approval' | 'image' | 'input';
 type Active = { controller: AbortController; done?: Promise<void> };
-type ActiveTurn = { conversationId: string; steer?: SteerTurn; goal?: (change: GoalChange) => Promise<CodexGoal | null> };
+type ActiveTurn = { steer?: SteerTurn; goal?: (change: GoalChange) => Promise<CodexGoal | null> };
 
 function configForWorker() {
   return readConfig({ ...process.env, DATABASE_URL: process.env.DATABASE_URL ?? 'postgres://unused.invalid/remote_agent',
@@ -107,7 +107,7 @@ async function serve() {
   const acp = new AcpRuntime(root, () => settings.deepseekHarnessKey(), config.desktopAgent);
   const active = new Map<RequestId, Active>();
   const callbacks = new Map<string, { resolve(value: unknown): void; reject(error: unknown): void }>();
-  let turning: ActiveTurn | undefined;
+  const turns = new Map<string, ActiveTurn>();
 
   function send(message: object) {
     if (!process.stdout.destroyed) process.stdout.write(JSON.stringify(message) + '\n');
@@ -146,16 +146,16 @@ async function serve() {
   }
 
   async function turn(id: RequestId, input: unknown, signal: AbortSignal) {
-    if (turning) throw new AppError(409, '远程 Agent 正在执行另一项任务。');
     const params = turnRequest.parse(input);
+    if (turns.has(params.conversationId)) throw new AppError(409, '该会话已在执行另一轮任务。');
     if (params.permissionMode && (config.localOnly || !runnerPermissionModes(params.runner).includes(params.permissionMode))) {
       throw new AppError(400, '远程 Agent 不支持所选权限。');
     }
     if (params.images.reduce((bytes, image) => bytes + Buffer.byteLength(image.data, 'base64'), 0) > maxAgentReferenceBytes) {
       throw new AppError(413, '本轮远程图片引用超出 24 MiB。');
     }
-    const current: ActiveTurn = { conversationId: params.conversationId };
-    turning = current;
+    const current: ActiveTurn = {};
+    turns.set(params.conversationId, current);
     let temporary: string | undefined;
     try {
       const tools: Tools = params.tools.map(({ schema, label, ...descriptor }) => ({ ...descriptor, label: label ?? descriptor.name,
@@ -265,7 +265,7 @@ async function serve() {
     } finally {
       current.steer = undefined;
       if (temporary) await rm(temporary, { recursive: true, force: true }).catch(() => {});
-      turning = undefined;
+      turns.delete(params.conversationId);
     }
   }
 
@@ -303,14 +303,16 @@ async function serve() {
       if (method === 'blenderList') return listBlenderInputs(settings, params);
       if (method === 'steer') {
         const { conversationId, id, prompt } = steerRequest.parse(params);
-        if (turning?.conversationId !== conversationId || !turning.steer) {
+        const steer = turns.get(conversationId)?.steer;
+        if (!steer) {
           throw new AppError(409, '当前轮次尚未就绪或已结束，请排队或重试。');
         }
-        return turning.steer(id, prompt);
+        return steer(id, prompt);
       }
       if (method === 'goal') {
         const { conversationId, threadId, change } = goalRequest.parse(params);
-        if (turning?.conversationId === conversationId && turning.goal && change) return turning.goal(change);
+        const goal = turns.get(conversationId)?.goal;
+        if (goal && change) return goal(change);
         if (!threadId || change?.action === 'resume') throw new AppError(409, '当前 Codex 目标连接尚未就绪，请重试。');
         return codex.goal(threadId, change, signal);
       }
@@ -336,8 +338,8 @@ async function serve() {
   try { for await (const message of frames()) dispatch(message); }
   finally {
     for (const work of active.values()) work.controller.abort(new AppError(499, '远程连接已关闭。'));
-    codex.close();
     await Promise.allSettled([...active.values()].map(work => work.done));
+    codex.close();
   }
 }
 
