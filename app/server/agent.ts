@@ -1007,12 +1007,7 @@ export class AgentWorker {
           activity();
           flush();
         } : undefined,
-        requestInput: codexChat ? async (value: unknown) => {
-          activity();
-          const answers = await running.inputs.request(value);
-          activity();
-          return answers;
-        } : undefined,
+        requestInput: codexChat ? (value: unknown) => deadline.waitForUser(running.inputs.request(value)) : undefined,
         cancelInput: (key: string) => running.inputs.cancel(key),
         streamText(delta: string) {
           const visible = output.streamingText ?? '';
@@ -1058,12 +1053,7 @@ export class AgentWorker {
           flush(true);
         },
         setSteering(steer?: SteerTurn) { running.steer = steer; },
-        approve: permissionMode ? async (value: unknown) => {
-          activity();
-          const allowed = await running.approvals.request(value);
-          activity();
-          return allowed;
-        } : undefined,
+        approve: permissionMode ? (value: unknown) => deadline.waitForUser(running.approvals.request(value)) : undefined,
       } satisfies TurnSink;
       const runUrl = `/api/projects/${item.projectId}/runs/${item.id}`;
       const originalUrl = runUrl + '/original';
