@@ -6,8 +6,8 @@ const path = require('node:path');
 const { promisify } = require('node:util');
 const { gzip } = require('node:zlib');
 const { normalizeSshDestination, sshOperation } = require('./project-ssh.cjs');
-const { invalidPathPart, localDirectory, within, writeLocalAsset } = require('./version-folders.cjs');
-const { readTemplate } = require('./project-templates.cjs');
+const { invalidPathPart, localDirectory, localPath, within, writeLocalAsset } = require('./version-folders.cjs');
+const { readTemplateFiles } = require('./project-templates.cjs');
 const iconv = require('iconv-lite');
 const { planSvnCommit, readSvnStatus } = require('./svn-commit.cjs');
 const { maxGitStatusBytes, versionCommand } = require('./vcs-command.cjs');
@@ -337,7 +337,7 @@ class ProjectDirectories {
           input.projectName.startsWith('.') || input.projectName !== input.projectName.trim()) {
           throw new Error('请选择模板工程的有效名称和父目录。');
         }
-        const seed = await readTemplate(input.templateId);
+        const files = await readTemplateFiles(input.templateId);
         const targetDirectory = path.join(await localDirectory(directory, []), input.projectName);
         try { await mkdir(targetDirectory); }
         catch (error) {
@@ -346,7 +346,7 @@ class ProjectDirectories {
         }
         try {
           prepared = await prepareLocal(targetDirectory, null, this.localSvn, input.initializeGit === true);
-          await writeLocalAsset(path.join(targetDirectory, 'index.html'), seed);
+          for (const { relative, bytes } of files) await writeLocalAsset(await localPath(targetDirectory, relative, true), bytes);
         } catch (error) {
           await rmdir(targetDirectory).catch(() => {});
           throw error;
