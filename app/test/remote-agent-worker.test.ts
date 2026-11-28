@@ -249,6 +249,7 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   child.stderr.on('data', chunk => { stderr += String(chunk); });
   const frames: Frame[] = [];
   const steerReady = Promise.withResolvers<void>();
+  const pausedApproval = Promise.withResolvers<string>();
   const draftReceived = Promise.withResolvers<void>();
   const responses = new Map<string | number, ReturnType<typeof Promise.withResolvers<Frame>>>();
   const send = (frame: object) => child.stdin.write(JSON.stringify(frame) + '\n');
@@ -257,6 +258,10 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
     frames.push(frame);
     if (frame.requestId === 'steer-turn' && frame.event === 'steerReady' && frame.value === true) steerReady.resolve();
     if (frame.requestId === 'pi-stream' && frame.event === 'streamText' && (frame.value as { delta: string }).delta === '远程 Pi ') draftReceived.resolve();
+    if (frame.requestId === 'paused-turn' && frame.call === 'approval' && frame.callId) {
+      pausedApproval.resolve(frame.callId);
+      return;
+    }
     if (frame.callId) send({ callId: frame.callId, result: frame.call === 'approval' ? true : frame.call === 'tool' ? { value: { matched: true } }
       : frame.call === 'input' ? { scope: { answers: ['素材库'] } } : null });
     if (frame.id !== undefined) responses.get(frame.id)?.resolve(frame);
@@ -390,13 +395,24 @@ test('the SSH worker executes Pi and Codex turns using host settings and relays 
   assert(frames.some(frame => frame.requestId === 'codex-approval' && frame.event === 'text' && frame.value === 'accept'));
   assert.deepEqual(frames.find(frame => frame.requestId === 'codex-approval' && frame.call === 'approval')?.value,
     { title: '运行命令', detail: 'pwd', cwd: projectDirectory });
-  const running = ask('steer-turn', 'turn', { ...turn, runner: 'codex', requestedModel: 'fixture-codex', text: '等待引导' });
-  await Promise.all([running, steerReady.promise.then(async () => {
-    await assert.rejects(ask('steer-wrong-turn', 'steer', { conversationId: randomUUID(), id: randomUUID(), prompt: 'Other session' }), /当前轮次/);
-    await ask('steer-message', 'steer', { conversationId, id: randomUUID(), prompt: '正在运行的轮次接收了引导。' });
+  const otherConversation = randomUUID();
+  const waiting = ask('paused-turn', 'turn', { ...turn, runner: 'codex', requestedModel: 'fixture-codex',
+    permissionMode: 'default', projectDirectory });
+  await Promise.all([waiting, pausedApproval.promise.then(async callId => {
+    try {
+      await assert.rejects(ask('duplicate-turn', 'turn', { ...turn, runner: 'codex' }), /该会话已在执行/);
+      const running = ask('steer-turn', 'turn', { ...turn, conversationId: otherConversation,
+        runner: 'codex', requestedModel: 'fixture-codex', text: '等待引导' });
+      await Promise.all([running, steerReady.promise.then(async () => {
+        await assert.rejects(ask('steer-wrong-turn', 'steer', { conversationId: randomUUID(), id: randomUUID(), prompt: 'Other session' }), /当前轮次/);
+        await ask('steer-message', 'steer', { conversationId: otherConversation,
+          id: randomUUID(), prompt: '正在运行的轮次接收了引导。' });
+      })]);
+    } finally { send({ callId, result: true }); }
   })]);
   assert(frames.some(frame => frame.requestId === 'steer-turn' && frame.event === 'text' && frame.value === '正在运行的轮次接收了引导。'));
-  await assert.rejects(ask('steer-ended-turn', 'steer', { conversationId, id: randomUUID(), prompt: 'After completion' }), /当前轮次/);
+  assert(frames.some(frame => frame.requestId === 'paused-turn' && frame.event === 'text' && frame.value === 'accept'));
+  await assert.rejects(ask('steer-ended-turn', 'steer', { conversationId: otherConversation, id: randomUUID(), prompt: 'After completion' }), /当前轮次/);
 
   const skills = await ask<AgentSkill[]>('codex-skills', 'skills', { projectDirectory });
   assert.equal(skills.length, 1);
