@@ -19,7 +19,7 @@ import '../desktop/browser-display-overlay.css';
 import './html-browser.css';
 
 export type { BrowserDocument } from './desktop.ts';
-export interface BrowserTab { id: string; initial?: BrowserTarget; target?: BrowserTarget; title?: string; agent?: true }
+export interface BrowserTab { id: string; initial?: BrowserTarget; initialViewport?: BrowserViewport; target?: BrowserTarget; title?: string; agent?: true }
 
 const bridge = desktop?.browser;
 const supportsDisplayCutout = !bridge || bridge.supportsDisplayCutout === true;
@@ -177,7 +177,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   const [reload, setReload] = useState(0);
   const [checkingVersion, setCheckingVersion] = useState(false);
   const versionCheck = useRef<{ previewUrl: string }>(undefined);
-  const [preset, setPreset] = useState<BrowserViewport>();
+  const [preset, setPreset] = useState<BrowserViewport | undefined>(tab.initialViewport);
   const rotateLabel = preset && preset.size.width > preset.size.height ? '切换为竖屏' : '切换为横屏';
   function selectViewport(next?: BrowserViewport) {
     if (next?.custom) saveCustomViewport(next.size);
@@ -212,6 +212,9 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
   } as CSSProperties;
   const cutoutGeometry = cutout?.geometry;
   const html = target?.kind === 'document' ? target.document : undefined;
+  const frameUrl = html && !bridge
+    ? html.previewUrl + (html.previewUrl.includes('?') ? '&' : '?') + 'embed=1'
+    : html?.previewUrl;
   const url = target?.kind === 'url' ? target.url : undefined;
   const paneLabel = html?.filename ?? state.title ?? url;
 
@@ -532,7 +535,7 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
         <div ref={viewport.surface} className="browser-surface" style={device ? {
           width: device.width * fit, height: device.height * fit, borderRadius: cornerRadius === undefined ? undefined : cornerRadius * fit,
         } : undefined}>
-          {!bridge && html && <iframe key={html.previewUrl + ':' + reload} title={uiText('试玩与预览 · ') + html.filename} src={html.previewUrl}
+          {!bridge && html && <iframe key={html.previewUrl + ':' + reload} title={uiText('试玩与预览 · ') + html.filename} src={frameUrl}
             sandbox="allow-scripts" referrerPolicy="no-referrer" style={device ? { width: device.width, height: device.height, transform: `scale(${fit})` } : undefined} />}
           {!bridge && crease && <div className="browser-display-crease" aria-hidden="true" data-axis={crease.axis} data-soft={crease.soft} />}
           {!bridge && device && cutout && <div className="browser-display-cutout" aria-hidden="true" data-shape={cutout.shape} data-edge={cutout.edge}

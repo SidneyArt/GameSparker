@@ -17,6 +17,7 @@ const gameQuery = `(?:\\?(?:${revision}(?:&${output})?|${output}(?:&${revision})
 const previewRoute = new RegExp(`^/api/projects/${idPattern}/(?:assets/${idPattern}/versions/${idPattern}/html-preview|(?:conversations/${idPattern}/)?runs/${idPattern}/html-game${gameQuery})$`, 'i');
 const assetPreviewRoute = new RegExp(`^(/api/projects/${idPattern}/assets/${idPattern})/versions/${idPattern}/html-preview$`, 'i');
 const maxPngLength = 8 * 1024 * 1024;
+const emulatedScrollbarStyle = ':root, :root body { scrollbar-width: none !important; }';
 
 function previewPolicy(response) {
   const policy = response.headers.get('content-security-policy');
@@ -100,6 +101,8 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     contents.on('focus', () => { if (page.visible) send(id, { type: 'activate' }); });
     contents.on('dom-ready', () => {
       if (page.device) emulateDevice(page, page.view.getBounds(), page.device);
+      page.documentReady = true;
+      syncEmulatedScrollbars(page);
       if (page.displayOverlay) paintDisplayOverlay(contents, page.displayOverlay);
     });
     const allowPage = url => Boolean(browserUrl(url) || page.previewUrls.has(url.split('#', 1)[0]));
@@ -113,6 +116,10 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
     });
     contents.on('did-start-navigation', details => {
       if (!details.isMainFrame) return;
+      if (!details.isSameDocument) {
+        page.documentReady = false;
+        page.scrollbarStyle = undefined;
+      }
       page.picker++;
       page.picking = false;
       page.error = undefined;
@@ -243,6 +250,17 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
       scale: Math.min(bounds.width / size.width, bounds.height / size.height), deviceScaleFactor: 1 });
   }
 
+  function syncEmulatedScrollbars(page) {
+    if (!page.documentReady) return;
+    if (page.device && !page.scrollbarStyle) {
+      page.scrollbarStyle = page.contents.insertCSS(emulatedScrollbarStyle, { cssOrigin: 'user' }).catch(() => undefined);
+    } else if (!page.device && page.scrollbarStyle) {
+      const style = page.scrollbarStyle;
+      page.scrollbarStyle = undefined;
+      void style.then(key => key && page.contents.removeInsertedCSS(key)).catch(() => {});
+    }
+  }
+
   function renderSurface(page) {
     if (window.isDestroyed()) return;
     const [w, h] = window.getContentSize();
@@ -285,6 +303,7 @@ function registerBrowserTabs({ electron, window, workspace, workspaceKey, fromWo
       if (size) emulateDevice(page, bounds, size);
       else if (page.device) page.contents.disableDeviceEmulation();
       page.device = size;
+      syncEmulatedScrollbars(page);
       page.layout = next;
     }
     const display = size ? displayOverlay(surface) : undefined;

@@ -36,8 +36,8 @@
 <style>
 :root { color-scheme: dark; }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; }
-body { display: grid; place-items: center; background: #17130f; color: #fdf7eb; font-family: system-ui, "Microsoft YaHei", sans-serif; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: clip; overscroll-behavior: none; }
+body { height: 100dvh; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; background: #17130f; color: #fdf7eb; font-family: system-ui, "Microsoft YaHei", sans-serif; }
 .stage {
   --safe-left: max(6px, env(safe-area-inset-left));
   --safe-right: max(6px, env(safe-area-inset-right));
@@ -202,7 +202,6 @@ body.dragging, body.dragging canvas, body.dragging .inventory-item, .room-hud.is
 .inventory-item:hover, .inventory-item[aria-pressed="true"] { border-color: #e3b780bd; background: #433222; }
 .inventory-item img { display: block; width: 68px; max-width: 100%; height: 44px; object-fit: contain; pointer-events: none; }
 .inventory-name { font-size: clamp(10px, 2.75vw, 13px); line-height: 1.22; overflow-wrap: anywhere; }
-.placement-marker.selected { box-shadow: 0 0 7px #b78650b8; opacity: .8; }
 .placement-feedback {
   position: absolute; z-index: 5; left: 50%; top: max(12px, env(safe-area-inset-top));
   transform: translateX(-50%); margin: 0; border-radius: 30px; padding: 7px 12px;
@@ -214,9 +213,8 @@ body.dragging, body.dragging canvas, body.dragging .inventory-item, .room-hud.is
   border: 1px solid #fff1cb; box-shadow: 0 0 10px #d99f4bda, inset 0 0 8px #ebb46999;
   border-radius: 50%; transform: translate(-50%, -50%);
 }
-.placement-marker.selected { width:var(--ring-w,66px); height:var(--ring-h,25px); opacity:1; border-color:#ffe6b8; }
 .rotate-grip {
-  position:absolute; right:-10px; top:50%; transform:translateY(-50%); width:30px; height:30px;
+  position:absolute; z-index:3; transform:translate(-50%,-50%); width:30px; height:30px;
   padding:0; border-radius:50%; background:#362719e8; border:1px solid #f3c48b;
   color:#fff1d5; font:20px/1 system-ui; pointer-events:auto; touch-action:none; cursor:grab;
 }
@@ -314,7 +312,8 @@ body.dragging, body.dragging canvas, body.dragging .inventory-item, .room-hud.is
     </div>
   </div>
   <p id="placement-feedback" class="placement-feedback" role="status" hidden></p>
-  <div id="placement-marker" class="placement-marker" hidden><button id="rotate-grip" type="button" class="rotate-grip" aria-label="拖动旋转选中物件" title="拖动旋转 · 方向键微调" hidden>↻</button></div>
+  <div id="placement-marker" class="placement-marker" hidden></div>
+  <button id="rotate-grip" type="button" class="rotate-grip" aria-label="拖动旋转选中物件" title="拖动旋转 · 方向键微调" hidden>↻</button>
 </main>
 <!-- template-audio -->
 <script>
@@ -1507,6 +1506,47 @@ async function boot() {
   const screen=program(screenFragment,['Scene','SurfaceData','MaterialData','Depth','Projection','Camera','AO','Reflection','FloatColor','TracePass','Bloom0','Bloom1','Bloom2','Bloom3','Bloom4','BloomStrength','BloomRadius','ReflectionStrength','AOStrength','Rays','RaysStrength','Day','Park'],screenVertex);
   const occlusion=program(aoFragment,['Depth','SurfaceData','Projection'],screenVertex);
   const antialias=program(fxaaFragment,['Image','Texel','Strength'],screenVertex);
+  const rotationRing=program(`#version 300 es
+precision highp float;
+uniform sampler2D uDepth;
+in float vEdge;
+out vec4 outputColor;
+void main(){
+  // The room depth includes the selected object, its support, and other furniture.
+  float depth=texelFetch(uDepth,ivec2(gl_FragCoord.xy),0).r;
+  if(gl_FragCoord.z>depth+.000006) discard;
+  float strength=1.-smoothstep(.1,1.,abs(vEdge));
+  outputColor=vec4(1.,.89,.68,strength);
+}`,['Depth','View','Center','Radius','HalfWidth','Viewport'],`#version 300 es
+layout(location=0) in vec3 aPoint;
+uniform mat4 uView;
+uniform vec3 uCenter;
+uniform float uRadius,uHalfWidth;
+uniform vec2 uViewport;
+out float vEdge;
+void main(){
+  vEdge=aPoint.z;
+  vec4 point=uView*vec4(uCenter+vec3(aPoint.x,0.,aPoint.y)*uRadius,1.);
+  vec4 tangent=uView*vec4(-aPoint.y,0.,aPoint.x,0.);
+  vec2 direction=(tangent.xy*point.w-point.xy*tangent.w)*uViewport;
+  vec2 normal=normalize(vec2(-direction.y,direction.x));
+  // Keep the projected line readable even when the support nearly faces edge-on.
+  point.xy+=normal*(2.*uHalfWidth*vEdge)*point.w/uViewport;
+  gl_Position=point;
+}`);
+  const ringSteps=96, ringVao=gl.createVertexArray();
+  const ringPoints=new Float32Array((ringSteps+1)*6);
+  for(let i=0;i<=ringSteps;i++){
+    const phase=i*Math.PI*2/ringSteps;
+    const x=Math.cos(phase),z=Math.sin(phase);
+    ringPoints.set([x,z,-1,x,z,1],6*i);
+  }
+  gl.bindVertexArray(ringVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,ringPoints,gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
+  gl.bindVertexArray(null);
   const bloom=program(bloomFragment,['Input','Extract','FloatColor'],screenVertex);
   const rays=program(raysFragment,['Depth','SunDepth','Projection','Camera','Sun','Eye','Direction','ShadowStrength'],screenVertex);
   const anisotropic=gl.getExtension('EXT_texture_filter_anisotropic');
@@ -2376,6 +2416,7 @@ async function boot() {
     }
     renderColor();
     composite();
+    renderRotationRing();
     if(animating||timeTransition) schedule();
   }
 
@@ -2434,12 +2475,10 @@ async function boot() {
     const bounds=canvas.getBoundingClientRect();
     return [bounds.left+(x+1)*bounds.width*.5,bounds.top+(1-y)*bounds.height*.5];
   }
-  function pick(event) {
-    if (!projection) return null;
-    const ray=screenRay(event.clientX,event.clientY);
-    let nearest=Infinity,hit=null;
+  function closestPart(ray,limit=Infinity,throughVines=false) {
+    let nearest=limit,hit=null;
     for (const part of items) {
-      if(part.passPointer) continue;
+      if(throughVines&&part.passPointer) continue;
       const m=part.world;
       // Blender exports orthogonal local axes with scale baked or at a leaf.
       const axes=[m.subarray(0,3),m.subarray(4,7),m.subarray(8,11)];
@@ -2452,6 +2491,11 @@ async function boot() {
         hit=part;
       }
     }
+    return hit;
+  }
+  function pick(event) {
+    if (!projection) return null;
+    const hit=closestPart(screenRay(event.clientX,event.clientY),Infinity,true);
     return hit?.item?hit:null;
   }
 
@@ -2628,26 +2672,59 @@ async function boot() {
     tray.style.setProperty('--inventory-columns',String(Math.max(1,visible)));
     tray.style.setProperty('--small-columns',String(Math.max(1,Math.min(5,visible))));
   }
-  function setMarker(place,selection=false) {
-    marker.hidden=!place;
-    marker.classList.toggle('selected',selection);
-    rotateGrip.hidden=!selection||!selected;
-    if(!place) return;
-    const point=screenPoint(poseFor(place));
+  let rotationItem=null;
+  function rotationCenter(item) {
+    const center=poseFor(item.place);
+    return center && [center[0],center[1]+.008,center[2]];
+  }
+  function renderRotationRing() {
+    if(!rotationItem?.place) return;
+    const center=rotationCenter(rotationItem);
+    if(!center) return;
+    const radius=Math.hypot(rotationItem.width,rotationItem.depth)+.035;
+    const point=phase=>[center[0]+radius*Math.cos(phase),center[1],center[2]+radius*Math.sin(phase)];
+    const u=rotationRing.uniform;
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(rotationRing.handle);
+    gl.uniformMatrix4fv(u.View,false,view);
+    gl.uniform3fv(u.Center,center);
+    gl.uniform1f(u.Radius,radius);
+    gl.uniform1f(u.HalfWidth,2.1*canvas.width/Math.max(1,canvas.clientWidth));
+    gl.uniform2f(u.Viewport,canvas.width,canvas.height);
+    bindTexture(0,sceneDepth,u.Depth);
+    gl.bindVertexArray(ringVao);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,ringPoints.length/3);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+
+    // Keep a usable grip on the visible front arc, even when the object is rotated.
+    const front=Math.atan2(eye[2]-center[2],eye[0]-center[0]);
     const bounds=canvas.getBoundingClientRect();
-    marker.style.left=(point[0]-bounds.left)+'px';
-    marker.style.top=(point[1]-bounds.top)+'px';
-    if(selection&&selected){
-      const pose=poseFor(place);
-      const edge=screenPoint([pose[0]+Math.max(selected.width,selected.depth)+.085,pose[1],pose[2]]);
-      const w=clamp(Math.abs(edge[0]-point[0]),25,160);
-      const h=Math.max(10,w*.34);
-      marker.style.setProperty('--ring-w',2*w+'px');
-      marker.style.setProperty('--ring-h',2*h+'px');
-      rotateGrip.style.left='calc(50% + '+(Math.cos(selected.yaw)*w)+'px)';
-      rotateGrip.style.top='calc(50% - '+(Math.sin(selected.yaw)*h)+'px)';
-      rotateGrip.style.transform='translate(-50%, -50%)';
+    const grip=[-.78,.78,0,-1.22,1.22].map(angle=>point(front+angle)).find(position=>{
+      const [x,y]=screenPoint(position);
+      return x>bounds.left+15&&x<bounds.right-15&&y>bounds.top+15&&y<bounds.bottom-15&&
+        !closestPart(subtract(position,eye),.998);
+    });
+    if(grip){
+      const [x,y]=screenPoint(grip);
+      rotateGrip.style.left=(x-bounds.left)+'px';
+      rotateGrip.style.top=(y-bounds.top)+'px';
+      rotateGrip.hidden=false;
+    }else if(!rotationDrag) rotateGrip.hidden=true;
+  }
+  function setMarker(place,selection=false) {
+    rotationItem=selection&&place?selected:null;
+    marker.hidden=!place||selection;
+    if(!rotationItem) rotateGrip.hidden=true;
+    if(place&&!selection){
+      const point=screenPoint(poseFor(place));
+      const bounds=canvas.getBoundingClientRect();
+      marker.style.left=(point[0]-bounds.left)+'px';
+      marker.style.top=(point[1]-bounds.top)+'px';
     }
+    schedule();
   }
   function rotateItem(item,yaw){
     const previous=item.yaw;
@@ -2657,21 +2734,29 @@ async function boot() {
     invalidateLayout();
   }
   let rotationDrag=null;
-  function ringAngle(event){
-    const box=marker.getBoundingClientRect();
-    return Math.atan2((event.clientY-box.top-box.height/2)/box.height,(event.clientX-box.left-box.width/2)/box.width);
+  function ringAngle(event,item){
+    const center=rotationCenter(item);
+    if(!center) return;
+    const ray=screenRay(event.clientX,event.clientY);
+    const travel=(center[1]-eye[1])/ray[1];
+    if(!Number.isFinite(travel)||travel<=0) return;
+    const x=eye[0]+travel*ray[0]-center[0], z=eye[2]+travel*ray[2]-center[2];
+    if(Math.hypot(x,z)>.01) return Math.atan2(z,x);
   }
   rotateGrip.addEventListener('pointerdown',event=>{
     if(!selected?.place||event.button!==0||rotationDrag||activeDrag) return;
-    rotationDrag={pointer:event.pointerId,item:selected,bearing:ringAngle(event),start:selected.yaw};
+    const bearing=ringAngle(event,selected);
+    if(bearing===undefined) return;
+    rotationDrag={pointer:event.pointerId,item:selected,bearing,start:selected.yaw};
     rotateGrip.setPointerCapture(event.pointerId);
   });
   rotateGrip.addEventListener('pointermove',event=>{
     if(rotationDrag?.pointer!==event.pointerId)return;
-    rotateItem(rotationDrag.item,rotationDrag.start+rotationDrag.bearing-ringAngle(event));
+    const bearing=ringAngle(event,rotationDrag.item);
+    if(bearing!==undefined) rotateItem(rotationDrag.item,rotationDrag.start+rotationDrag.bearing-bearing);
   });
   for(const event of ['pointerup','pointercancel','lostpointercapture']) rotateGrip.addEventListener(event,e=>{
-    if(rotationDrag?.pointer===e.pointerId) rotationDrag=null;
+    if(rotationDrag?.pointer===e.pointerId){rotationDrag=null;schedule();}
   });
   rotateGrip.addEventListener('keydown',event=>{
     if(!selected?.place||!['ArrowLeft','ArrowRight'].includes(event.key))return;
@@ -2823,7 +2908,7 @@ async function boot() {
     document.body.classList.remove('dragging');
     inventory.classList.remove('dragging-out');
     tray.classList.remove('storage-target');
-    marker.hidden=true;
+    setMarker(null);
     if(cancelled){
       announce('');
     }else if(d.moved){

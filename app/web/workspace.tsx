@@ -14,6 +14,7 @@ import { useAgentBrowser } from './agent-browser.ts';
 import { AgentHistory, AgentSessionTabs, agentSessionTitle, useAgentSessions } from './agent-sessions.tsx';
 import { SubagentPanel, subagentTitle } from './agent-subagents.tsx';
 import type { BrowserDocument } from './html-browser.tsx';
+import { resolvePreviewDevice, type BrowserViewport } from './browser-viewport-presets.ts';
 import { AnnotatedHtmlBrowser, annotationFile, annotationPrompt } from './annotation-bindings.tsx';
 import { VisualNoteViewer, type AnnotationActions } from './visual-annotation.tsx';
 import type { VisualNote } from '../shared/visual-annotations.ts';
@@ -63,6 +64,8 @@ const terminalBridge = desktop?.terminal ?? embeddedTerminals;
 
 interface Props {
   active?: boolean;
+  templatePreview?: string;
+  onTemplateOpened?(): void;
   project: Project;
   projects: Project[];
   hosts: ProjectHostEntry[];
@@ -198,7 +201,7 @@ export function WorkspaceRail({ picker, home, showHome, canCreate, create, manag
 
 export function Workspace({ active = true, project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
   configureProject, changeProjectIcon, deleteProject, manageHosts, openGuide, settings, openPlugins, appSettings, canCreate, connection, trial, capabilitiesRevision, followupMode,
-  theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled, home, settingsPanel, showHome, localHostname, clientVersion }: Props) {
+  theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled, templatePreview, onTemplateOpened, home, settingsPanel, showHome, localHostname, clientVersion }: Props) {
   const screen = settingsPanel ? 'settings' : home ? 'home' : undefined;
   const versioned = projectUsesVersions(project);
   const projectDirectory = project.location?.directory;
@@ -648,18 +651,28 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   }, []);
   const agentBrowserEnabled = Boolean(desktop?.browser?.control) && !readOnly;
   const browserAgent = useAgentBrowser(project.id, agentBrowserEnabled, addAgentBrowser, revealBrowser);
-  const addBrowser = useCallback((initial?: BrowserTarget, side?: Side, sourceId?: string) => {
+  const addBrowser = useCallback((initial?: BrowserTarget, side?: Side, sourceId?: string, initialViewport?: BrowserViewport) => {
     const id = operationId();
-    setPanes(current => addBrowserTab(current, { id, initial }, side ?? sideOf(current, sourceId ?? 'assets')));
+    setPanes(current => addBrowserTab(current, { id, initial, initialViewport }, side ?? sideOf(current, sourceId ?? 'assets')));
   }, []);
-  const openBrowser = useCallback((document?: BrowserDocument) => {
+  const openBrowser = useCallback((document?: BrowserDocument, initialViewport?: BrowserViewport) => {
     const existing = document && browserTabs.find(tab => {
       const target = tab.target ?? tab.initial;
       return target?.kind === 'document' && target.document.previewUrl === document.previewUrl;
     });
     if (existing) revealBrowser(existing.id);
-    else addBrowser(document && { kind: 'document', document });
+    else addBrowser(document && { kind: 'document', document }, undefined, undefined, initialViewport);
   }, [browserTabs, addBrowser, revealBrowser]);
+  useEffect(() => {
+    if (!templatePreview || !ready || !active || screen) return;
+    const entry = gallery.assets.find(item => !item.folder && item.latest.filename === 'index.html' && item.latest.mime === 'text/html');
+    if (!entry) return;
+    const orientation = templatePreview === 'pixel-farm' ? 'landscape' : templatePreview === 'cartoon-match' ? 'portrait' : undefined;
+    const viewport = orientation && resolvePreviewDevice({ name: 'iPhone 18 Pro Max', orientation });
+    openBrowser({ filename: entry.latest.filename,
+      previewUrl: `/api${prefix}/assets/${entry.id}/versions/${entry.latest.id}/html-preview` }, viewport);
+    onTemplateOpened?.();
+  }, [templatePreview, ready, active, screen, gallery.assets, prefix, openBrowser, onTemplateOpened]);
   const latestBrowserDocument = useCallback(async (document: BrowserDocument) => {
     const preview = /^\/api\/projects\/([\da-f-]+)\/assets\/([\da-f-]+)\/versions\/[\da-f-]+\/html-preview$/i.exec(document.previewUrl);
     if (!preview || preview[1] !== project.id) return;

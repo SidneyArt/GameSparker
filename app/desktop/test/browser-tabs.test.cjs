@@ -126,6 +126,8 @@ test('native fullscreen restores emulation, corners and display overlays on Esca
       navigationHistory: { canGoBack: () => false, canGoForward: () => false }, setWindowOpenHandler() {},
       focus() { this.emit('focus'); }, enableDeviceEmulation: options => { this.device = options.viewSize; },
       disableDeviceEmulation: () => { this.device = undefined; },
+      insertCSS: async (css, options) => { this.scrollbar = { css, options }; return 'scrollbar'; },
+      removeInsertedCSS: async key => { if (key === 'scrollbar') this.scrollbar = undefined; },
       async executeJavaScriptInIsolatedWorld(_world, [script]) { this.overlayScript = script.code; },
     });
     setVisible(value) { this.visible = value; }
@@ -160,6 +162,8 @@ test('native fullscreen restores emulation, corners and display overlays on Esca
   left.overlayScript = '';
   left.emit('dom-ready');
   assert.match(left.overlayScript, creaseOnly);
+  assert.match(views[0].scrollbar.css, /scrollbar-width: none/);
+  assert.equal(views[0].scrollbar.options.cssOrigin, 'user');
   surface({}, ids[0], { ...leftSurface, crease: { axis: 'invalid' } });
   assert.match(left.overlayScript, notch);
   assert.doesNotMatch(left.overlayScript, horizontal);
@@ -178,9 +182,11 @@ test('native fullscreen restores emulation, corners and display overlays on Esca
   views[0].webContents.emit('focus');
   assert.deepEqual(events.at(-1), { id: ids[0], type: 'activate' });
   fullscreen({}, ids[0]);
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(full, true);
   assert.deepEqual(views.map(view => view.visible), [true, false]);
   assert.equal(views[0].device, undefined);
+  assert.equal(views[0].scrollbar, undefined);
   assert.equal(views[0].cornerRadius, 0);
   assert.match(left.overlayScript, /\)\(null,/);
   assert.deepEqual(views[0].bounds, { x: 0, y: 0, width: 1920, height: 1080 });
@@ -193,6 +199,7 @@ test('native fullscreen restores emulation, corners and display overlays on Esca
   assert.deepEqual(views.map(view => view.visible), [true, true]);
   assert.deepEqual(views[0].bounds, { x: 0, y: 35, width: 500, height: 600 });
   assert.deepEqual(views[0].device, phone);
+  assert.match(views[0].scrollbar.css, /scrollbar-width: none/);
   assert.equal(views[0].cornerRadius, 31);
   assert.match(left.overlayScript, notch);
   assert.match(left.overlayScript, horizontal);

@@ -5,6 +5,16 @@ const { BlockList } = require('node:net');
 const { networkInterfaces } = require('node:os');
 const QRCode = require('qrcode');
 
+const touchPlayStyle = Buffer.from(`
+<style>
+@media (any-pointer: coarse) {
+  :root, :root * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }
+  :root :is(input, textarea, [contenteditable]:not([contenteditable="false"]), [contenteditable]:not([contenteditable="false"]) *) {
+    -webkit-user-select: text !important; user-select: text !important; -webkit-touch-callout: default !important;
+  }
+}
+</style>`);
+
 const privateIpv4 = new BlockList();
 privateIpv4.addSubnet('10.0.0.0', 8);
 privateIpv4.addSubnet('172.16.0.0', 12);
@@ -19,6 +29,7 @@ function lanNetworks() {
 }
 
 async function startHtmlPreview(network, bytes, policy, permissions) {
+  const page = Buffer.concat([bytes, touchPlayStyle]);
   const allowed = new BlockList();
   allowed.addSubnet(network.address, network.prefix);
   const path = '/play/' + randomBytes(16).toString('hex');
@@ -37,14 +48,14 @@ async function startHtmlPreview(network, bytes, policy, permissions) {
     }
     response.writeHead(200, {
       'Content-Type': 'text/html; charset=utf-8',
-      'Content-Length': bytes.length,
+      'Content-Length': page.length,
       'Content-Security-Policy': policy,
       ...(permissions && { 'Permissions-Policy': permissions }),
       'Cache-Control': 'no-store',
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
     });
-    response.end(request.method === 'HEAD' ? undefined : bytes);
+    response.end(request.method === 'HEAD' ? undefined : page);
   });
   function close() {
     server.close();

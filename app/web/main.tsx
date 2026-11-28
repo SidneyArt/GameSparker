@@ -125,6 +125,20 @@ function App() {
   const theme = themePreference === 'system' ? systemTheme : themePreference;
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [projectId, setProjectId] = useState(() => new URLSearchParams(location.search).get('project') || localStorage.getItem('gamesparker-project') || '');
+  const [templatePreview, setTemplatePreview] = useState<{ projectId: string; templateId: string } | undefined>(() => {
+    const query = new URLSearchParams(location.search);
+    const templateId = embeddedProject && query.get('playTemplate');
+    const projectId = query.get('project');
+    return templateId && projectId ? { projectId, templateId } : undefined;
+  });
+  const templateOpened = useCallback(() => {
+    setTemplatePreview(undefined);
+    if (embeddedProject) {
+      const url = new URL(location.href);
+      url.searchParams.delete('playTemplate');
+      history.replaceState(history.state, '', url);
+    }
+  }, []);
   const [homeVisible, setHomeVisible] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [agentNotification, setAgentNotification] = useState<AgentNotificationTarget>();
@@ -320,13 +334,14 @@ function App() {
       if (location.hash) window.history.replaceState(null, '', location.pathname + location.search);
     } catch (cause) { setError(describeError(cause)); throw cause; }
   }
-  const openRemote = useCallback(async (destination: string, id?: string) => {
+  const openRemote = useCallback(async (destination: string, id?: string, templateId?: string) => {
     const ticket = ++requestNumber.current;
     if (!id || remote?.id !== id || remote?.destination !== destination) {
       const selected = await desktop?.sshWorkspaces?.open(destination, id);
       if (!selected || ticket !== requestNumber.current) return;
       const url = new URL(selected.url);
       url.searchParams.set('theme', localStorage.getItem('gamesparker-theme') || 'dark');
+      if (templateId) url.searchParams.set('playTemplate', templateId);
       setRemote(current => current?.id === selected.id && current.destination === selected.destination
         ? { ...current, name: selected.name }
         : { ...selected, url: url.href });
@@ -368,8 +383,9 @@ function App() {
     const saved = await api<Setup>('/onboarding', json('PUT', setup));
     setBootstrap(previous => previous && { ...previous, setup: saved });
   }
-  function openProject(item: Project) {
+  function openProject(item: Project, templateId?: string) {
     setBootstrap(previous => previous && { ...previous, projects: [item, ...previous.projects.filter(project => project.id !== item.id)] });
+    if (templateId) setTemplatePreview({ projectId: item.id, templateId });
     choose(item.id);
   }
   function updateProject(item: Project) {
@@ -468,6 +484,7 @@ function App() {
         createTemplate={bootstrap.canCreate ? createTemplate : undefined} />}
       {hostManager}
     </div> : project && projects ? <Workspace key={project.id} active={embeddedVisible} project={project} projects={listedProjects} runner={bootstrap.setup.runner} followupMode={followupMode} choose={choose}
+      templatePreview={templatePreview?.projectId === project.id ? templatePreview.templateId : undefined} onTemplateOpened={templateOpened}
       agentNotification={agentNotification?.projectId === project.id ? agentNotification : undefined} onAgentNotificationHandled={clearAgentNotification}
       hosts={hosts} hostChecks={hostChecks} projectPreferences={projectPreferences} onProjectPreferences={setProjectPreferences} manageHosts={manageHosts}
       create={create} openGuide={openGuide} appSettings={appSettings} openPlugins={openPlugins} settings={manageHosts ? () => openModelSettings(project) : undefined}
@@ -498,7 +515,7 @@ function App() {
         setProjectSettings(undefined); openModelSettings(configuringProject);
       }} />}
     {creating && <ProjectCreateDialog openRemote={openRemote} hosts={hosts} hostVerified={hostVerified} startingHost={creating.host} template={creating.template} close={() => setCreating(undefined)}
-      created={item => { openProject(item); setCreating(undefined); }} />}
+      created={item => { openProject(item, creating.template?.id); setCreating(undefined); }} />}
     {guideOpen && openGuide && <GuideDialog hostId={guideHost} canCreate={bootstrap.canCreate} runner={bootstrap.setup.runner}
       close={() => { setGuideOpen(false); refreshCapabilities(); }} finish={async runner => {
         if (bootstrap.setup.status !== 'completed' || bootstrap.setup.runner !== runner) {

@@ -16,10 +16,9 @@
   font-family: "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: clip; overscroll-behavior: none; }
 body {
   margin: 0;
-  min-height: 100vh;
-  min-height: 100svh;
   color: var(--cream);
   background: #20142e;
   -webkit-tap-highlight-color: transparent;
@@ -37,11 +36,10 @@ body::before {
   --panel-width: min(100%, 420px);
   position: relative;
   isolation: isolate;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-height: 100vh;
-  min-height: 100svh;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  justify-items: center;
+  height: 100dvh;
   width: min(100%, 490px);
   margin-inline: auto;
   padding: var(--top-space) 18px 18px;
@@ -151,10 +149,18 @@ h1 {
 }
 .stat--goal .stat__value { color: #ffe4a0; }
 .stat--moves[data-low] .stat__value { color: #ffb5b2; }
+.board-slot {
+  display: grid;
+  place-items: center;
+  container-type: size;
+  width: var(--panel-width);
+  min-height: 0;
+  margin-top: clamp(12px, 3.3dvh, 34px);
+}
 .board-shell {
   position: relative;
-  width: var(--panel-width);
-  margin-top: clamp(18px, 3.3svh, 34px);
+  width: min(100cqw, 100cqh);
+  aspect-ratio: 1;
   padding: clamp(6px, 2vw, 9px);
   border: 1px solid #dcb2e7;
   border-radius: 25px;
@@ -165,6 +171,8 @@ h1 {
   position: relative;
   display: grid;
   grid-template-columns: repeat(var(--board-columns), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--board-columns), minmax(0, 1fr));
+  height: 100%;
   gap: clamp(4px, 1.35vw, 6px);
   overflow: hidden;
   padding: 5px;
@@ -191,6 +199,7 @@ button:focus-visible {
   display: grid;
   place-items: center;
   min-width: 0;
+  min-height: 0;
   aspect-ratio: 1;
   padding: 0;
   border: 1px solid #d9aadd75;
@@ -356,7 +365,7 @@ button:focus-visible {
   .brand { margin-bottom: 10px; }
   h1 { font-size: clamp(30px, 9.5vw, 43px); }
   .hud { min-height: 58px; }
-  .board-shell { width: min(var(--panel-width), max(236px, calc(100svh - 253px))); margin-top: 16px; }
+  .board-slot { margin-top: 16px; }
   .guide { grid-template-columns: minmax(0, 35%) minmax(0, 1fr); min-height: 78px; margin-top: 6px; }
   .bear { width: min(100%, 96px); }
   .controls { margin-top: 4px; }
@@ -370,9 +379,41 @@ button:focus-visible {
   .hud { min-height: 51px; }
   .stat__value { font-size: 23px; }
   .stat { padding-block: 3px; }
-  .board-shell { margin-top: 12px; }
+  .board-slot { margin-top: 12px; }
   .guide { grid-template-columns: minmax(0, 31%) minmax(0, 1fr); min-height: 76px; }
   .bear { width: min(100%, 78px); }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .world {
+    --top-space: 10px;
+    --panel-width: 100%;
+    width: min(100%, 880px);
+    grid-template: "board title" auto "board stats" auto "board guide" minmax(0, 1fr) "board controls" auto / minmax(0, 1fr) minmax(0, .85fr);
+    gap: 5px clamp(12px, 4vw, 30px);
+  }
+  .brand { grid-area: title; margin: 0; }
+  h1 { font-size: clamp(20px, 8dvh, 40px); }
+  .hud { grid-area: stats; }
+  .board-slot { grid-area: board; margin: 0; }
+  .guide { grid-area: guide; min-height: 0; margin: 0; }
+  .bear { width: min(100%, 28dvh, 112px); align-self: center; }
+  .controls { grid-area: controls; margin: 0; }
+}
+@media (max-height: 450px) {
+  .world { --top-space: 10px; }
+  .hud { min-height: 42px; gap: 5px; }
+  .stat__label { font-size: 11px; }
+  .stat__value { font-size: 20px; }
+  .message { padding: 6px 7px; }
+  .control { min-height: 39px; min-width: 39px; }
+  .control--reset { min-width: 116px; }
+}
+@media (orientation: portrait) and (max-height: 450px) {
+  h1 { font-size: clamp(20px, 8vw, 30px); }
+  .brand { margin-bottom: 4px; }
+  .board-slot { margin-top: 6px; }
+  .guide { min-height: 0; }
+  .bear { width: min(100%, 15dvh); }
 }
 @media (prefers-reduced-motion: reduce) {
   .control:active:enabled { transform: none; }
@@ -407,10 +448,12 @@ button:focus-visible {
   </section>
 
   <p class="sr-only" id="board-help">交换相邻糖果，横排或竖排连成三个或更多即可消除。支持轻触、滑动以及方向键和回车键操作。按 Esc 取消选择。</p>
-  <div class="board-shell">
-    <div class="board" role="group" aria-label="六乘六糖果棋盘" aria-describedby="board-help"></div>
-    <span class="art art-spark board-ornament glint" aria-hidden="true"></span>
-    <span class="art art-peppermint board-ornament swirl" aria-hidden="true"></span>
+  <div class="board-slot">
+    <div class="board-shell">
+      <div class="board" role="group" aria-label="六乘六糖果棋盘" aria-describedby="board-help"></div>
+      <span class="art art-spark board-ornament glint" aria-hidden="true"></span>
+      <span class="art art-peppermint board-ornament swirl" aria-hidden="true"></span>
+    </div>
   </div>
 
   <div class="guide">

@@ -597,7 +597,8 @@ app.get(versionPath + '/html-preview', async (request, reply) => {
   const { id } = await project(request);
   const { version } = await loadVersion(db, id, reference.parse(request.params));
   if (version.mime !== 'text/html') throw new AppError(415, '浏览器页仅支持 HTML 资源。');
-  return sendHtmlPreview(reply, await files.read(version.sha256, version.id));
+  const { embed } = z.object({ embed: z.literal('1').optional() }).parse(request.query);
+  return sendHtmlPreview(reply, await files.read(version.sha256, version.id), embed === '1');
 });
 app.get(versionPath + '/file', async (request, reply) => {
   const { id } = await project(request);
@@ -1126,8 +1127,8 @@ app.post(runPath + '/blender-model/save', async request => {
 });
 app.get(runPath + '/html-game', async (request, reply) => {
   const run = await getRun(db, (await project(request)).id, request.login, idParam(request, 'runId'));
-  const { revision, output } = gameQuery.parse(request.query);
-  return sendHtmlPreview(reply, await agents.readGame(run, revision, output));
+  const { revision, output, embed } = gameQuery.extend({ embed: z.literal('1').optional() }).parse(request.query);
+  return sendHtmlPreview(reply, await agents.readGame(run, revision, output), embed === '1');
 });
 app.post(runPath + '/html-game/save', async request => {
   const selected = await project(request, 'owner'), { id } = selected;
