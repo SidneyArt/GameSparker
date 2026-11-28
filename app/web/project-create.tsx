@@ -20,7 +20,7 @@ interface CreationAttempt {
 }
 
 export function ProjectCreateDialog({ openRemote, hosts, startingHost, template, hostVerified, close, created }: {
-  openRemote(destination: string, id: string): Promise<void>;
+  openRemote(destination: string, id: string, templateId?: string): Promise<void>;
   hosts: readonly ProjectHostEntry[]; startingHost?: ProjectHost; hostVerified(host: ProjectHost): void;
   template?: ProjectTemplate;
   close(): void; created(project: Project): void | Promise<void>;
@@ -118,7 +118,7 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, template,
         if (desktop?.sshWorkspaces && host.kind === 'ssh') {
           const remoteId = await desktop.sshWorkspaces.create(host.destination, pending.request);
           window.dispatchEvent(new CustomEvent('ssh-workspace-changed', { detail: host.destination }));
-          await openRemote(host.destination, remoteId);
+          await openRemote(host.destination, remoteId, template?.id);
           close();
           return;
         }
