@@ -495,6 +495,18 @@ def prepare_project_root(parent, directory, payload):
     if template is not None and (requested is not None or not isinstance(template, dict)
                                  or template.get('relative') != 'index.html'):
         raise ValueError('模板工程需要新的目录，可选 Git。')
+    template_assets = template.get('assets', []) if template is not None else []
+    template_extensions = {'.glb', '.png', '.webp'}
+    if (not isinstance(template_assets, list) or len(template_assets) > 64
+            or any(not isinstance(asset, dict) for asset in template_assets)):
+        raise ValueError('模板工程的资源清单无效。')
+    template_digests = {}
+    for asset in template_assets:
+        relative = asset.get('relative')
+        asset_parts(relative, template_extensions)
+        if relative in template_digests:
+            raise ValueError('模板工程的资源路径重复。')
+        template_digests[relative] = checksum(asset.get('sha256'))
     if requested is not None:
         svn_url(requested)
 
@@ -535,6 +547,9 @@ def prepare_project_root(parent, directory, payload):
                 claim['initializeGit'] = True
             if template is not None:
                 claim['template'] = checksum(template.get('sha256'))
+                if template_digests:
+                    listing = json.dumps(template_digests, sort_keys=True).encode('utf-8')
+                    claim['templateAssets'] = hashlib.sha256(listing).hexdigest()
             if created:
                 os.makedirs(store, mode=0o700, exist_ok=True)
                 receipt = {'claim': claim}
@@ -548,6 +563,8 @@ def prepare_project_root(parent, directory, payload):
             preparing = True
             result = prepare(directory, payload, resume_checkout=not created)
             if template is not None:
+                for asset in template_assets:
+                    write_asset(child, {**asset, 'previousSha256': None}, template_extensions)
                 write_asset(child, {**template, 'previousSha256': None}, {'.html'})
             save_creation_receipt(record, {**receipt, 'preparedSvnUrl': result['svnUrl']})
             return result

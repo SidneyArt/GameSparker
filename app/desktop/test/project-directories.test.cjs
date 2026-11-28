@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } = require('node:fs/promises');
+const { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
@@ -31,6 +31,11 @@ test('creates template files in a new child directory without overwriting an exi
   await manager.bind(id, prepared.id);
   const entry = path.join(location.directory, 'index.html');
   assert.match(await readFile(entry, 'utf8'), /<title>像素农场<\/title>/);
+  const atlas = await readFile(path.join(location.directory, '素材', '农夫与小动物动作图集.png'));
+  assert((await readFile(entry, 'utf8')).includes('data:image/png;base64,' + atlas.toString('base64')));
+  assert.deepEqual((await readdir(path.join(location.directory, '素材'))).sort(), [
+    '农具与界面图集.png', '农夫与小动物动作图集.png', '斜视地块土壤.webp', '晨光农场.webp',
+  ].sort());
   await writeFile(entry, 'user edit');
   await assert.rejects(manager.prepare(spec), /同名/);
   assert.equal(await readFile(entry, 'utf8'), 'user edit');
