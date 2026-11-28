@@ -30,6 +30,11 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
   const jobs = new Map();
   let connection;
 
+  async function resolveCodexBin() {
+    const { desktopCodexBin } = await import(modules['desktop-codex']);
+    return desktopCodexBin();
+  }
+
   function launch(executable) {
     return spawn(process.execPath, [join(root, 'server', 'remote-agent-worker.ts')], {
       windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], cwd: app.isPackaged ? process.resourcesPath : root,
@@ -41,7 +46,7 @@ function registerLocalAgent({ app, ipcMain, window, workspace, fromWorkspace, re
   async function local() {
     if (connection && !connection.closed) return connection;
     const [{ connectAgentProcess }, { AppError }, executable] = await Promise.all([
-      import(modules['remote-agent-transport']), import(modules.config), import(modules['desktop-codex']).then(module => module.desktopCodexBin()),
+      import(modules['remote-agent-transport']), import(modules.config), resolveCodexBin(),
     ]);
     if (window.isDestroyed()) throw new AppError(503, '工作区已关闭。');
     if (connection && !connection.closed) return connection;

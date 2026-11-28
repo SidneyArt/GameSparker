@@ -406,10 +406,11 @@ export function HtmlBrowser({ tab, visible, focused, work, onChange, onOpen, onA
     try {
       const image = new File([await (await fetch(capture.png)).blob()], uiText(capture.element ? '网页元素.png' : '网页截图.png'), { type: 'image/png' });
       const element = capture.element;
-      const text = [uiText('网页：') + capture.url, uiText('标题：') + capture.title,
+      const report = annotation ? [comment.trim() && uiText('批注：') + comment.trim(), uiText('网页：') + capture.url, uiText('标题：') + capture.title,
         element && uiText('元素：') + element.selector, element?.text && uiText('文字：') + element.text,
-        element && uiText('视口：{0} × {1}', element.viewportWidth, element.viewportHeight), comment.trim() && uiText('批注：') + comment.trim()].filter(Boolean).join('\n');
-      if (!onAttach([image, ...(annotation ? [new File([text], uiText('网页元素与批注.txt'), { type: 'text/plain' })] : [])])) {
+        element && uiText('视口：{0} × {1}', element.viewportWidth, element.viewportHeight)].filter(Boolean).join('\n') : undefined;
+      const files = report ? [new File([report], uiText('网页元素与批注.txt'), { type: 'text/plain' }), image] : [image];
+      if (!onAttach(files, report)) {
         throw new Error('当前会话无法接收此截图，请检查附件数量或大小。');
       }
       setCapture(undefined); setNotice('已添加到会话');

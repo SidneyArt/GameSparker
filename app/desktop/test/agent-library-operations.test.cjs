@@ -16,6 +16,27 @@ const { agentVersionOperation } = require('../vcs-command.cjs');
 
 const exec = promisify(execFile);
 
+test('Codex preparation opens the workspace channel and allows retry after a connection failure', async t => {
+  const projectId = randomUUID(), runId = randomUUID();
+  const workspace = new URL('https://workspace.gamesparker.invalid');
+  const window = new EventEmitter(), handlers = new Map();
+  let attempts = 0;
+  registerLocalAgent({ app: { isPackaged: false, getPath: tmpdir }, window, workspace,
+    fromWorkspace: () => true, directoryFor: () => tmpdir(),
+    ipcMain: { handle: (name, handler) => handlers.set(name, handler), removeHandler: name => handlers.delete(name) },
+    request: async url => {
+      assert.equal(url, `${workspace.origin}/api/projects/${projectId}/desktop-agent/${runId}`);
+      attempts++;
+      return Response.json({ error: 'Workspace unavailable' }, { status: 503 });
+    },
+  });
+  t.after(() => window.emit('closed'));
+  const prepare = () => handlers.get('desktop:agent:prepare')({}, projectId, runId, { runner: 'codex', permissionMode: 'default' });
+  await assert.rejects(prepare(), { message: 'Workspace unavailable' });
+  await assert.rejects(prepare(), { message: 'Workspace unavailable' });
+  assert.equal(attempts, 2);
+});
+
 async function fixture(t, svn = false) {
   const temporary = await realpath(await mkdtemp(path.join(tmpdir(), 'gs-agent-files-')));
   t.after(() => rm(temporary, { recursive: true, force: true, maxRetries: 4 }));

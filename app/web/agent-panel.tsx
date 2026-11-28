@@ -387,10 +387,11 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const outgoingCandidate = imageTask?.mode === 'generate' ? undefined : candidateDraft;
   const outgoingAttachments = imageTask?.mode === 'generate' ? []
     : imageTask?.mode === 'edit' ? attachments.filter(({ file }) => isAttachmentImage(file)) : attachments;
-  const outgoingPrompt = draft.trim() || (outgoingAttachments.some(item => item.annotation) ? '请查看画面批注。' : '');
   const candidateCount = Number(Boolean(outgoingCandidate));
   const attachedImageCount = outgoingAttachments.filter(({ file }) => isAttachmentImage(file)).length;
   const referenceCount = outgoingRefs.length + outgoingAttachments.length + candidateCount;
+  const outgoingPrompt = draft.trim() || (outgoingAttachments.some(item => item.annotation) ? uiText('请查看画面批注。')
+    : !imageTask && referenceCount ? uiText('请查看随消息附上的内容。') : '');
   const imageCount = (imageTask?.mode === 'generate' ? 0 : imageReferences.length) + attachedImageCount + candidateCount;
   const referenceLimit = imageTask ? 1 : maxAgentReferences;
   const imageLimit = imageTask || trial ? 1 : !isBuiltinRunner(runner) ? maxAgentReferences
