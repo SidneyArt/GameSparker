@@ -368,6 +368,8 @@ dialog::backdrop { background: #192619b8; }
   .feedback { left: auto; right: var(--edge-r); }
   .seed-option { min-width: 0; min-height: 36px; gap: 2px; padding-inline: 2px; }
   .seed-option img { width: 16px; height: 20px; }
+  .action { flex: 1; min-width: 40px; }
+  .action img { display: none; }
 }
 @media (orientation: portrait) {
   body { padding: 0; }
@@ -512,6 +514,7 @@ dialog::backdrop { background: #192619b8; }
       <fieldset class="seed-rack" id="seed-rack"><legend>播种品种</legend></fieldset>
       <div class="task-buttons" role="group" aria-label="对所选田地操作">
         <button class="wood action" data-action="plant" type="button"><img data-sprite="seedPack" alt="" draggable="false">播种</button>
+        <button class="wood action" data-action="water" type="button"><img data-sprite="wateringCan" alt="" draggable="false">浇水</button>
         <button class="wood action" data-action="fertilize" type="button"><img data-sprite="fertilizer" alt="" draggable="false">施肥</button>
         <button class="wood action" data-action="harvest" type="button"><img data-sprite="carrotCrate" alt="" draggable="false">收获</button>
       </div>
@@ -552,7 +555,7 @@ dialog::backdrop { background: #192619b8; }
     </div>
     <ul class="help-list">
       <li>点击地面移动。点田地走到田边，靠近后再点一次即可操作。</li>
-      <li>选种子再播种。每株可免费施肥一次，提早 5 秒成熟。</li>
+      <li>选种子再播种。每株可浇水一次，提早 3 秒成熟。施肥一次可再提早 5 秒。</li>
       <li>靠近小鸡或兔子后点击它，和它打个招呼。</li>
       <li>收获后点菜筐拾取，再去左上角的红房子出售。种子也在这里买。</li>
       <li>走到未开垦的地块旁，再点击地块即可花金币开垦。</li>
@@ -598,7 +601,10 @@ const CROPS = {
   radish: { name: '红萝卜', cost: 6, reward: 23, time: 16500, sprouts: ['radishSprout', 'radishLeaves', 'radish'] },
   pumpkin: { name: '南瓜', cost: 9, reward: 34, time: 22000, sprouts: ['pumpkinSprout', 'pumpkinVines', 'pumpkin'] },
 };
-const BOOST_TIME = 5000;
+const CARE_ACTIONS = {
+  water: { label: '浇水', done: '浇过水', flag: 'watered', boost: 3000, tool: 'wateringCan', duration: 980 },
+  fertilize: { label: '施肥', done: '施过肥', flag: 'fertilized', boost: 5000, tool: 'fertilizer', duration: 880 },
+};
 const STARTING_PLOTS = 3;
 const LAND_COSTS = [0, 0, 0, 12, 17, 22, 27, 32, 37];
 const REACH = 19;
@@ -662,6 +668,7 @@ let lastNoticeAt = 0;
 let lastUiAt = 0;
 let lastFrameAt = performance.now();
 const images = {};
+const wateringCan = makeWateringCan();
 const windFrames = new Map();
 const windPhases = [0, 1, 2, 3, 2, 1, 0, -1, -2, -3, -2, -1];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -776,7 +783,9 @@ function distanceTo(plot, x = player.x, y = player.y) {
 }
 
 function progressOf(crop, now) {
-  return Math.min(1, (now - crop.started + (crop.fertilized ? BOOST_TIME : 0)) / CROPS[crop.kind].time);
+  const water = crop.watered ? CARE_ACTIONS.water.boost : 0;
+  const fertilizer = crop.fertilized ? CARE_ACTIONS.fertilize.boost : 0;
+  return Math.min(1, (now - crop.started + water + fertilizer) / CROPS[crop.kind].time);
 }
 
 function phaseOf(plot, now) {
@@ -799,7 +808,11 @@ function plotLabel(plot, now) {
     case 'locked': return '未开垦';
     case 'bare': return '可播种';
     case 'ripe': return CROPS[plot.crop.kind].name + '已成熟';
-    default: return (plot.crop.fertilized ? '已施肥 ' : '生长中 ') + secondsLeft(plot.crop, now) + ' 秒';
+    default: {
+      const { watered, fertilized } = plot.crop;
+      const status = watered && fertilized ? '已浇水施肥' : watered ? '已浇水' : fertilized ? '已施肥' : '生长中';
+      return status + ' ' + secondsLeft(plot.crop, now) + ' 秒';
+    }
   }
 }
 
@@ -807,6 +820,7 @@ function suggestedAction(plot, now) {
   if (!plot.open || plot.basket) return '';
   if (!plot.crop) return 'plant';
   if (progressOf(plot.crop, now) >= 1) return 'harvest';
+  if (!plot.crop.watered) return 'water';
   return plot.crop.fertilized ? '' : 'fertilize';
 }
 
@@ -818,7 +832,7 @@ function updateFields(now) {
   setText(target.range, near ? '已靠近' : '请靠近');
   target.range.dataset.near = String(near);
   for (const button of buttons) {
-    button.disabled = !selected.open || Boolean(selected.basket);
+    button.disabled = !selected.open || Boolean(selected.basket || player.care);
     button.dataset.suggested = String(near && button.dataset.action === suggestion);
   }
   for (const plot of plots) {
@@ -847,6 +861,7 @@ function smartAction(now) {
 }
 
 function perform(action, now = performance.now()) {
+  if (player.care) return;
   const plot = selected;
   if (!plot.open) {
     say('靠近后点击荒地即可开垦。');
@@ -854,14 +869,12 @@ function perform(action, now = performance.now()) {
     say('请先拾取地上的菜筐。');
   } else if (distanceTo(plot) > REACH) {
     approachField(plot, () => perform(action));
-  } else if (action === 'plant') {
-    plant(plot, now);
-  } else if (action === 'fertilize') {
-    fertilize(plot, now);
-  } else if (action === 'harvest') {
-    harvest(plot, now);
   } else {
-    say('已经施过肥了，再等 ' + secondsLeft(plot.crop, now) + ' 秒。');
+    clearInput();
+    if (action === 'plant') plant(plot, now);
+    else if (action === 'harvest') harvest(plot, now);
+    else if (action in CARE_ACTIONS) tendCrop(action, plot, now);
+    else if (plot.crop) say('再等 ' + secondsLeft(plot.crop, now) + ' 秒就能收获。');
   }
   updateFields(now);
 }
@@ -878,32 +891,34 @@ function plant(plot, now) {
   }
   seeds[kind]--;
   gameAudio?.play('plant');
-  plot.crop = { kind, started: now, fertilized: false, announced: false };
+  plot.crop = { kind, started: now, watered: false, fertilized: false, announced: false };
   facePoint(plot.x, plot.y);
   effects.push({ kind: 'seedPack', x: plot.x, y: plot.y, start: now, duration: 520 });
   updateWallet();
-  say('已播种' + crop.name + '，施肥可提早成熟。', 'good');
+  say('已播种' + crop.name + '，浇水和施肥可提早成熟。', 'good');
 }
 
-function fertilize(plot, now) {
+function tendCrop(kind, plot, now) {
+  const action = CARE_ACTIONS[kind];
   if (!plot.crop) {
-    say('先播种，幼苗长出前也可以施肥。', 'error');
+    say('先播种，再' + action.label + '。', 'error');
     return;
   }
   if (progressOf(plot.crop, now) >= 1) {
     say(CROPS[plot.crop.kind].name + '已成熟，可以直接收获。');
     return;
   }
-  if (plot.crop.fertilized) {
-    say('这株已经施过肥了，再等 ' + secondsLeft(plot.crop, now) + ' 秒。');
+  if (plot.crop[action.flag]) {
+    say('这株已经' + action.done + '了，再等 ' + secondsLeft(plot.crop, now) + ' 秒。');
     return;
   }
-  plot.crop.fertilized = true;
-  gameAudio?.play('fertilize');
+  plot.crop[action.flag] = true;
+  if (kind === 'fertilize') gameAudio?.play('fertilize');
   facePoint(plot.x, plot.y);
-  effects.push({ kind: 'fertilizer', x: plot.x, y: plot.y, start: now, duration: 680 });
+  player.care = { kind, start: now, duration: action.duration, x: plot.x, y: plot.y };
   const wait = secondsLeft(plot.crop, now);
-  say(wait ? '已施肥，提早 5 秒成熟。' : '已施肥，' + CROPS[plot.crop.kind].name + '成熟了！', 'good');
+  say(wait ? '已' + action.label + '，提早 ' + action.boost / 1000 + ' 秒成熟。'
+    : '已' + action.label + '，' + CROPS[plot.crop.kind].name + '成熟了！', 'good');
 }
 
 function harvest(plot, now) {
@@ -1098,6 +1113,7 @@ function routeTo(destination) {
 }
 
 function walkTo(x, y, arrive) {
+  player.care = undefined;
   const steps = routeTo([x, y]);
   travelPlan = steps.length ? { steps, goal: steps.at(-1), arrive } : undefined;
 }
@@ -1210,7 +1226,7 @@ function openShop() {
 function reset() {
   clearInput();
   [player.x, player.y] = map.start;
-  Object.assign(player, { direction: 'down', moving: false, phase: 0 });
+  Object.assign(player, { direction: 'down', moving: false, phase: 0, care: undefined });
   const now = performance.now();
   for (const animal of animals) {
     [animal.x, animal.y] = animal.start;
@@ -1382,9 +1398,42 @@ async function loadArt() {
 }
 
 function objectSprite(name) {
+  if (name === 'wateringCan') return wateringCan;
   const extra = expansion?.rects[name];
   const rect = extra ?? art.objectsRects[name];
   return rect && { image: extra ? images.extras : images.objects, rect };
+}
+
+function makeWateringCan() {
+  const pixels = [
+    '........ooo......',
+    '.......o.a.o.....',
+    '.......o...o....o',
+    '......oooooo...oa',
+    '......oaaaao..oo.',
+    '...ooooooooo.oo..',
+    '..oaoaaaaabo.o...',
+    '.oa.oaaaabboo....',
+    '.o..oaaabbbbo....',
+    '.ob.oababbbbo....',
+    '..oobbbbbbcbo....',
+    '...oobbbccco.....',
+    '.....oooooo......',
+  ];
+  const canvas = document.createElement('canvas');
+  canvas.width = pixels[0].length;
+  canvas.height = pixels.length;
+  const paint = canvas.getContext('2d');
+  const colors = { o: '#30393b', a: '#c9d7d7', b: '#859e9e', c: '#536b70' };
+  for (let y = 0; y < pixels.length; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      const color = colors[pixels[y][x]];
+      if (!color) continue;
+      paint.fillStyle = color;
+      paint.fillRect(x, y, 1, 1);
+    }
+  }
+  return { image: canvas, rect: [0, 0, canvas.width, canvas.height] };
 }
 
 function grassSprite() {
@@ -1456,7 +1505,7 @@ function shadow(x, y, width) {
   context.fillRect(Math.round(x - width / 2 + 2), Math.round(y - 2), width - 4, 5);
 }
 
-function drawWalker(actor, row, flipped, lift = 0) {
+function drawWalker(actor, row, flipped, lift = 0, lean = 0) {
   const { width, height, anchorX, anchorY, rows } = art.frames;
   const frame = actor.moving ? Math.floor(actor.phase / MOTION_STEP) % 4 : STILL_FRAME[row];
   const frameWidth = Math.round(width * ACTOR_SCALE);
@@ -1465,9 +1514,68 @@ function drawWalker(actor, row, flipped, lift = 0) {
   shadow(actor.x, actor.y, actor === player ? 21 : row === 'chick' ? 12 : 15);
   context.save();
   context.translate(Math.round(actor.x * renderScale) / renderScale, Math.round((actor.y - anchorY * ACTOR_SCALE - lift) * renderScale) / renderScale);
+  if (lean) {
+    const feet = anchorY * ACTOR_SCALE;
+    context.translate(0, feet);
+    context.rotate(lean);
+    context.translate(0, -feet);
+  }
   if (flipped) context.scale(-1, 1);
   context.drawImage(images.motion, frame * width, rows[row] * height, width, height, -anchor, 0, frameWidth, frameHeight);
   context.restore();
+}
+
+function drawPlayer(now) {
+  const care = player.care;
+  if (!care) {
+    drawWalker(player, player.direction, false);
+    if (carriedCrates.length) {
+      const side = player.direction === 'left' ? -1 : 1;
+      const lift = player.moving ? Math.floor(player.phase / MOTION_STEP) % 2 : 0;
+      drawObject('carrotCrate', player.x + side * 8, player.y - 4 - lift, 17);
+    }
+    return;
+  }
+
+  const elapsed = (now - care.start) / care.duration;
+  const hold = clamp(Math.min(elapsed * 4, (1 - elapsed) * 4), 0, 1);
+  const side = care.x < player.x ? -1 : 1;
+  const watering = care.kind === 'water';
+  const shake = watering || reducedMotion.matches ? 0 : Math.sin(elapsed * Math.PI * 16) * hold;
+  drawWalker(player, player.direction, false, 0, reducedMotion.matches ? 0 : side * (hold * .12 + shake * .035));
+  const handX = player.x + side * (8 + hold * 6);
+  const handY = player.y - 12 - hold * (watering ? 5 : 9) + shake * 2;
+  drawCareArm(handX - side * (watering ? 7 : 4), handY);
+  context.save();
+  context.translate(handX, handY);
+  context.scale(side, 1);
+  context.rotate(watering ? hold * .34 : -hold * .2 + shake * .1);
+  drawObject(CARE_ACTIONS[care.kind].tool, 0, 6, watering ? 21 : 16);
+  context.restore();
+
+  const count = reducedMotion.matches ? 3 : 7;
+  for (let i = 0; i < count; i++) {
+    const flight = (elapsed - .28 - i * .055) * 3.6;
+    if (flight <= 0 || flight >= 1) continue;
+    const x = handX + side * (watering ? 9 : 5) + (care.x - handX - side * (watering ? 9 : 5) + i % 3 - 1) * flight;
+    const y = handY + (care.y - handY - 2) * flight - Math.sin(flight * Math.PI) * (watering ? 2 : 7);
+    context.fillStyle = watering ? ['#d4fff6', '#75e6ed', '#419ac1'][i % 3] : ['#fff0b6', '#d6aa55', '#8b582d'][i % 3];
+    context.fillRect(Math.round(x), Math.round(y), 2, watering ? 3 : 2);
+  }
+}
+
+function drawCareArm(handX, handY) {
+  const shoulderX = player.x + Math.sign(handX - player.x) * 3;
+  const shoulderY = player.y - 16;
+  for (let step = 0; step <= 7; step++) {
+    const t = step / 7;
+    const x = Math.round(shoulderX + (handX - shoulderX) * t);
+    const y = Math.round(shoulderY + (handY - shoulderY) * t + Math.sin(t * Math.PI) * 3);
+    context.fillStyle = '#70462e';
+    context.fillRect(x - 2, y - 2, 5, 5);
+    context.fillStyle = t < .38 ? '#f0dcb1' : '#e6a674';
+    context.fillRect(x - 1, y - 1, 3, 3);
+  }
 }
 
 function paintSelection(plot, near) {
@@ -1555,10 +1663,6 @@ function drawEffects(now) {
       continue;
     }
     drawObject(effect.kind, effect.x + 11, effect.y - lift, effect.kind === 'coin' ? 11 : 13);
-    if (effect.kind === 'fertilizer') {
-      drawObject('sparkle', effect.x - 9, effect.y - lift, 7);
-      drawObject('sparkle', effect.x + 4, effect.y - lift - 7, 5);
-    }
     context.globalAlpha = 1;
   }
 }
@@ -1576,14 +1680,7 @@ function render(now) {
     context.ellipse(x, y, 5, 2.5, 0, 0, Math.PI * 2);
     context.stroke();
   }
-  const depth = [{ y: player.y, draw: () => {
-    drawWalker(player, player.direction, false);
-    if (carriedCrates.length) {
-      const side = player.direction === 'left' ? -1 : 1;
-      const lift = player.moving ? Math.floor(player.phase / MOTION_STEP) % 2 : 0;
-      drawObject('carrotCrate', player.x + side * 8, player.y - 4 - lift, 17);
-    }
-  } }];
+  const depth = [{ y: player.y, draw: () => drawPlayer(now) }];
   for (const prop of map.foliage) {
     depth.push({ y: prop.y, draw: () => drawScenery(prop.sprite, prop.x, prop.y, prop.width, now) });
   }
@@ -1607,6 +1704,7 @@ function render(now) {
 function tick(now) {
   const delta = Math.min(40, now - lastFrameAt);
   lastFrameAt = now;
+  if (player.care && now - player.care.start >= player.care.duration) player.care = undefined;
   if (!shop.open && !help.open && !landDialog.open) updatePlayer(delta);
   updateCamera(delta);
   for (const animal of animals) updateAnimal(animal, delta, now);
