@@ -131,7 +131,7 @@ kbd {
   border: 1px solid #ffe7aa6b;
   line-height: 1.15;
 }
-.help-button, .close {
+.help-button, .sound-button, .close {
   display: grid;
   width: 44px;
   height: 44px;
@@ -140,6 +140,10 @@ kbd {
   font-weight: 900;
   font-size: 21px;
   line-height: 1;
+}
+.sound-button { position: relative; }
+.sound-button[aria-pressed="true"]::after {
+  content: ''; position: absolute; width: 18px; border-top: 2px solid currentColor; rotate: -45deg;
 }
 .feedback {
   position: absolute;
@@ -336,10 +340,13 @@ dialog::backdrop { background: #192619b8; }
   .feedback { bottom: auto; top: calc(100% + 7px); max-width: 82%; width: max-content; }
   .toolbar { inset-inline: 5px; top: 5px; }
   .brand { font-size: 13px; }
-  .help-button { width: 40px; }
+  .help-button, .sound-button { width: 40px; }
   .task-buttons { gap: 2px; }
   .action { min-width: 48px; }
   .action img { display: none; }
+}
+@media (orientation: portrait) and (max-width: 390px) {
+  .sound-button { position: absolute; top: calc(100% + 4px); right: 0; }
 }
 @media (max-width: 390px) {
   .toolbar { grid-template-columns: auto auto auto; }
@@ -376,6 +383,7 @@ dialog::backdrop { background: #192619b8; }
         <img data-sprite="shopSign" alt="" draggable="false">商店 <kbd>B</kbd>
       </button>
       <button id="open-help" class="wood help-button" type="button" aria-label="玩法与重开">?</button>
+      <button id="sound" class="wood sound-button" type="button" aria-label="静音" aria-pressed="false" title="静音"><span aria-hidden="true">♪</span></button>
     </div>
   </header>
 
@@ -436,6 +444,7 @@ dialog::backdrop { background: #192619b8; }
     <div class="help-footer"><button id="restart" class="wood" type="button">重新开始</button></div>
   </dialog>
 </main>
+<!-- template-audio -->
 <script>
 'use strict';
 
@@ -478,6 +487,7 @@ context.scale(renderScale, renderScale);
 context.imageSmoothingEnabled = false;
 const feedback = byId('feedback');
 const shopNote = byId('shop-note');
+const gameAudio = typeof createTemplateAudio === 'function' ? createTemplateAudio(byId('sound'), .29, .65) : null;
 const shop = byId('shop-dialog');
 const help = byId('help-dialog');
 const target = { name: byId('target-name'), state: byId('target-state'), range: byId('range') };
@@ -680,6 +690,7 @@ function plant(plot, now) {
     return;
   }
   seeds -= 1;
+  gameAudio?.play('plant');
   plot.crop = { started: now, fertilized: false, announced: false };
   facePlot(plot);
   effects.push({ kind: 'seedPack', x: plot.x, y: plot.y, start: now, duration: 520 });
@@ -701,6 +712,7 @@ function fertilize(plot, now) {
     return;
   }
   plot.crop.fertilized = true;
+  gameAudio?.play('fertilize');
   facePlot(plot);
   effects.push({ kind: 'fertilizer', x: plot.x, y: plot.y, start: now, duration: 680 });
   const wait = secondsLeft(plot.crop, now);
@@ -719,6 +731,7 @@ function harvest(plot, now) {
   }
   plot.crop = null;
   coins += HARVEST_COINS;
+  gameAudio?.play('harvest');
   facePlot(plot);
   effects.push({ kind: 'coin', x: plot.x, y: plot.y, start: now, duration: 1000 });
   updateWallet();
@@ -731,6 +744,7 @@ function buySeed() {
     return;
   }
   coins -= SEED_COST;
+  gameAudio?.play('purchase');
   seeds += 1;
   updateWallet();
   marketMessage('已购得 1 包胡萝卜种子。', 'good');
@@ -745,6 +759,7 @@ function buyLand() {
     return;
   }
   coins -= price;
+  gameAudio?.play('purchase');
   next.open = true;
   selected = next;
   updateWallet();

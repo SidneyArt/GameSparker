@@ -4,7 +4,8 @@ const { createHash } = require('node:crypto');
 
 const templateIds = Object.freeze(['pixel-farm', 'realistic-interior', 'cartoon-match']);
 const templateRoot = path.join(__dirname, 'project-templates');
-const assetExtensions = new Set(['.glb', '.png', '.webp']);
+const assetExtensions = new Set(['.glb', '.mp3', '.png', '.webp']);
+const audioMarker = '<!-- template-audio -->';
 
 async function readTemplate(templateId) {
   if (!templateIds.includes(templateId)) throw new Error('模板工程不存在。');
@@ -12,7 +13,7 @@ async function readTemplate(templateId) {
 }
 
 async function readTemplateFiles(templateId) {
-  const entry = { relative: 'index.html', bytes: await readTemplate(templateId) };
+  let html = (await readTemplate(templateId)).toString('utf8');
   const directory = path.join(templateRoot, templateId);
   const assets = [];
   async function collect(parent) {
@@ -27,7 +28,19 @@ async function readTemplateFiles(templateId) {
     }
   }
   await collect('');
-  return [...assets, entry];
+  if (html.includes(audioMarker)) {
+    // The sandboxed HTML preview only loads inline media. Keep MP3s alongside the game
+    // for editing while embedding the same files in the generated page for offline play.
+    const audioFiles = assets.filter(({ relative }) => /^audio\/[a-z]+\.mp3$/.test(relative));
+    const audioSources = Object.fromEntries(audioFiles.map(({ relative, bytes }) => [
+      path.basename(relative, '.mp3'), 'data:audio/mpeg;base64,' + bytes.toString('base64'),
+    ]));
+    if (!audioSources.music) throw new Error('模板工程缺少背景音乐。');
+    const player = await readFile(path.join(templateRoot, 'audio-playback.js'), 'utf8');
+    const script = `<script>\nconst templateAudioSources = ${JSON.stringify(audioSources)};\n${player}</script>`;
+    html = html.replace(audioMarker, () => script);
+  }
+  return [...assets, { relative: 'index.html', bytes: Buffer.from(html) }];
 }
 
 async function templateSeed(templateId) {

@@ -114,6 +114,12 @@ body.dragging, body.dragging canvas, body.dragging .inventory-item, .room-hud.is
   color: #fff1d8; background: #2b2119ee; border: 1px solid #b28b626f; cursor: pointer; font: inherit;
 }
 .graphics-settings .settings-toggle { width: 37px; height: 37px; border-radius: 50%; font-size: 20px; }
+.room-controls { display: flex; gap: 6px; }
+.sound-toggle { position: relative; }
+.sound-toggle[aria-pressed="true"]::after {
+  content: ''; position: absolute; top: 50%; left: 50%;
+  width: 17px; border-top: 2px solid currentColor; translate: -50% -50%; rotate: -45deg;
+}
 .settings-toggle[aria-expanded="true"] { border-color: #f2c18a; }
 .graphics-panel {
   width: min(282px, calc(100vw - 36px)); padding: 12px;
@@ -277,7 +283,10 @@ body.dragging, body.dragging canvas, body.dragging .inventory-item, .room-hud.is
     </div>
   </div>
   <div class="graphics-settings">
-    <button type="button" class="settings-toggle" id="settings-toggle" aria-label="画面设置" aria-controls="graphics-panel" aria-expanded="false" title="画面设置">⚙</button>
+    <div class="room-controls">
+      <button type="button" class="settings-toggle sound-toggle" id="sound" aria-label="静音" aria-pressed="false" title="静音"><span aria-hidden="true">♪</span></button>
+      <button type="button" class="settings-toggle" id="settings-toggle" aria-label="画面设置" aria-controls="graphics-panel" aria-expanded="false" title="画面设置">⚙</button>
+    </div>
     <section class="graphics-panel" id="graphics-panel" aria-labelledby="graphics-title" hidden>
       <header><h2 id="graphics-title">画面设置</h2><button type="button" id="restore-graphics" class="restore-graphics">恢复默认</button></header>
       <div id="graphics-controls"></div>
@@ -307,8 +316,11 @@ body.dragging, body.dragging canvas, body.dragging .inventory-item, .room-hud.is
   <p id="placement-feedback" class="placement-feedback" role="status" hidden></p>
   <div id="placement-marker" class="placement-marker" hidden><button id="rotate-grip" type="button" class="rotate-grip" aria-label="拖动旋转选中物件" title="拖动旋转 · 方向键微调" hidden>↻</button></div>
 </main>
+<!-- template-audio -->
 <script>
 'use strict';
+
+const gameAudio = typeof createTemplateAudio === 'function' ? createTemplateAudio(document.querySelector('#sound'), .23, .65) : null;
 
 // Blender geometry and CC0 photography are embedded for offline playback.
 const modelData = {
@@ -2705,6 +2717,7 @@ async function boot() {
   }
   function commitPlace(item,place) {
     if(item===cabinetItem) return;
+    if(place) gameAudio?.play('place');
     item.place=place;
     armed=null;
     keyboardDraft=null;
@@ -2861,7 +2874,9 @@ async function boot() {
   inventoryToggle.addEventListener('click',()=>toggleTray(tray.hidden));
   stowButton.addEventListener('click',()=>{if(selected) commitPlace(selected,null);});
   useButton.addEventListener('click',()=>{if(selected) activate(selected.target);});
-  function setState(light,door) {
+  function setState(light,door,withSound=true) {
+    if(withSound && light!==lampOn) gameAudio?.play('lamp');
+    if(withSound && door!==doorOpen) gameAudio?.play('door',door?1:.92);
     lampOn=light;
     doorOpen=door;
     lampButton.setAttribute('aria-pressed',String(lampOn));
@@ -2925,7 +2940,8 @@ async function boot() {
   }
   lampButton.addEventListener('click',() => setState(!lampOn,doorOpen));
   doorButton.addEventListener('click',() => setState(lampOn,!doorOpen));
-  function setDrawer(drawer,open) {
+  function setDrawer(drawer,open,withSound=true) {
+    if(withSound && open!==drawer.open) gameAudio?.play('drawer',open?1:.92);
     drawer.open=open;
     drawer.button.setAttribute('aria-pressed',String(open));
     drawer.button.setAttribute('aria-label',drawer.label+(open?' · 已开':' · 已合'));
@@ -2940,8 +2956,8 @@ async function boot() {
       item.on=false;
       item.amount=0;
     }
-    setState(true,true);
-    for(const drawer of drawers) setDrawer(drawer,false);
+    setState(true,true,false);
+    for(const drawer of drawers) setDrawer(drawer,false,false);
     armed=null;
     keyboardDraft=null;
     setMarker(null);

@@ -496,7 +496,7 @@ def prepare_project_root(parent, directory, payload):
                                  or template.get('relative') != 'index.html'):
         raise ValueError('模板工程需要新的目录，可选 Git。')
     template_assets = template.get('assets', []) if template is not None else []
-    template_extensions = {'.glb', '.png', '.webp'}
+    template_extensions = {'.glb', '.mp3', '.png', '.webp'}
     if (not isinstance(template_assets, list) or len(template_assets) > 64
             or any(not isinstance(asset, dict) for asset in template_assets)):
         raise ValueError('模板工程的资源清单无效。')
