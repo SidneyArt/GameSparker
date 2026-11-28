@@ -11,11 +11,13 @@ export function watchAgentRun(cancel: AbortSignal, duration: number, idleDuratio
   const signal = AbortSignal.any([cancel, deadline.signal]);
   let lastActivity = performance.now();
   let idle: ReturnType<typeof setTimeout> | undefined;
+  let userWaits = 0;
+  let closed = false;
   const total = setTimeout(() => deadline.abort(new AppError(504,
     idleDuration ? 'Agent 达到最长运行时限。' : 'Agent 达到运行时限。')), duration);
   total.unref();
   function checkIdle() {
-    if (!idleDuration) return;
+    if (!idleDuration || closed || userWaits) return;
     const remaining = idleDuration - (performance.now() - lastActivity);
     if (remaining <= 0) deadline.abort(new AppError(504, 'Agent 长时间没有进展，已停止本轮。'));
     else {
@@ -24,6 +26,7 @@ export function watchAgentRun(cancel: AbortSignal, duration: number, idleDuratio
     }
   }
   function close() {
+    closed = true;
     clearTimeout(total);
     clearTimeout(idle);
     signal.removeEventListener('abort', close);
@@ -36,5 +39,15 @@ export function watchAgentRun(cancel: AbortSignal, duration: number, idleDuratio
   return {
     signal, close,
     activity() { lastActivity = performance.now(); },
+    waitForUser<T>(reply: Promise<T>): Promise<T> {
+      if (!idleDuration || closed) return reply;
+      if (++userWaits === 1) clearTimeout(idle);
+      return reply.finally(() => {
+        if (--userWaits === 0 && !closed) {
+          lastActivity = performance.now();
+          checkIdle();
+        }
+      });
+    },
   };
 }
