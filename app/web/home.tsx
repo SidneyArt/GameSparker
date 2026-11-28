@@ -14,7 +14,7 @@ const templates = [
     title: '像素农场',
     caption: '2D 像素 · 休闲种田',
     cover: pixelFarm,
-    description: '在横屏农场里种植胡萝卜，收获金币，购买种子和新耕地。',
+    description: '种植作物，把收获的菜筐搬到红房子出售，买种子和开垦新地。',
   },
   {
     id: 'realistic-interior',

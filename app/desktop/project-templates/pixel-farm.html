@@ -50,10 +50,11 @@ img:not([src]) { visibility: hidden; }
   container-type: inline-size;
   user-select: none;
 }
-.scene-window, .scene-view, #landscape, #field-controls {
+.scene-window, .scene-view, .scene-world, #landscape, #field-controls {
   position: absolute; inset: 0; width: 100%; height: 100%;
 }
 .scene-window { overflow: hidden; }
+#portrait-meadow { display: none; }
 #landscape { image-rendering: pixelated; cursor: pointer; touch-action: manipulation; }
 #field-controls { pointer-events: none; }
 .plot-button {
@@ -73,6 +74,25 @@ img:not([src]) { visibility: hidden; }
   border: 0; border-radius: 45%; background: transparent; z-index: 1;
 }
 .animal-button:hover { background: #ffffae10; }
+.house-button, .basket-button {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: manipulation;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+.house-button { left: 1%; top: 9%; width: 21%; height: 40%; }
+.house-button:hover { background: #fff0a91a; }
+.basket-button {
+  width: 6.5%;
+  height: 15%;
+  translate: -50% -82%;
+  z-index: 2;
+}
+.basket-button:hover { background: #fff0a933; }
+#carrying img { display: block; }
+#carrying[hidden] { display: none; }
 
 .toolbar {
   display: grid;
@@ -169,6 +189,7 @@ output { font-weight: 900; }
 }
 .feedback[data-tone="error"] { background: #622e1bee; border-color: #ffcf8b; }
 .feedback[data-tone="good"] { background: #2b4c24ef; border-color: #e4d48c; }
+.farm-bottom { display: contents; }
 .tasks {
   position: absolute;
   z-index: 2;
@@ -189,15 +210,43 @@ output { font-weight: 900; }
   line-height: 1.3;
   white-space: nowrap;
 }
-.seed-choice {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 8px; padding: 1px 4px 5px; font-size: 12px; white-space: nowrap;
+.seed-rack {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  min-inline-size: 0;
+  margin: 0 0 5px;
+  padding: 0;
+  border: 0;
 }
-.seed-choice select {
-  min-width: 0; flex: 1; padding: 3px 5px; color: #ffefc8;
-  border: 1px solid #be905f; border-radius: 3px; background: #493421;
-  font: inherit;
+.seed-rack legend { padding: 0 4px 3px; color: #e9c994; font-size: 11px; }
+.seed-option {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+  min-width: 56px;
+  min-height: 40px;
+  padding: 3px 4px;
+  border: 1px solid #88633f;
+  border-radius: 4px;
+  background: #4a3621;
+  cursor: pointer;
 }
+.seed-option:hover { background: #60482d; }
+.seed-option:has(input:checked) {
+  border-color: #ffdf8a;
+  background: #715029;
+  box-shadow: inset 0 0 0 1px #ffcd66a3;
+}
+.seed-option:has(input:focus-visible) { outline: 2px solid #fff5a8; outline-offset: 1px; }
+.seed-option input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.seed-option img { width: 23px; height: 24px; object-fit: contain; }
+.seed-option[data-empty="true"] img { opacity: .55; }
+.seed-option-copy { font-size: 11px; line-height: 1.2; white-space: nowrap; }
+.seed-option-count { display: block; color: #f3cb86; font-variant-numeric: tabular-nums; }
+.seed-option[data-empty="true"] .seed-option-count { color: #d9b8a1; }
 #target-name { font-weight: 850; }
 #target-state { color: #ffde91; }
 #range {
@@ -270,6 +319,22 @@ dialog::backdrop { background: #192619b8; }
   font-size: 14px;
 }
 .product button img { width: 18px; height: 18px; object-fit: contain; }
+.sale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px;
+  background: #f0cf92;
+  border: 1px solid #b87d45;
+  border-radius: 3px;
+}
+.sale[hidden] { display: none; }
+.sale button, .land-actions button { min-height: 44px; }
+.land-copy { margin: 12px 0 4px; line-height: 1.4; }
+.land-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .shop-note { min-height: 21px; margin: 10px 0 0; font-size: 14px; font-weight: 700; }
 .shop-note[data-tone="error"] { color: #962f1b; }
 .help-list { display: grid; gap: 6px; margin: 10px 0; padding-left: 22px; font-size: 15px; line-height: 1.45; }
@@ -289,6 +354,7 @@ dialog::backdrop { background: #192619b8; }
   .inventory { gap: 3px; }
   .resource + .resource { padding-left: 4px; }
   .resource img, .shop-button img { width: 18px; height: 18px; }
+  #carrying-label { display: none; }
   .action { min-width: 52px; }
   .action img { width: 16px; height: 16px; }
   .feedback { max-width: 45%; }
@@ -297,41 +363,100 @@ dialog::backdrop { background: #192619b8; }
   #farm { --inset: 6px; }
   .feedback { line-height: 1.22; }
 }
-@media (orientation: portrait) and (max-width: 640px) {
+@media (orientation: landscape) and (max-width: 690px) {
+  .tasks { right: auto; left: var(--edge-l); }
+  .feedback { left: auto; right: var(--edge-r); }
+  .seed-option { min-width: 0; min-height: 36px; gap: 2px; padding-inline: 2px; }
+  .seed-option img { width: 16px; height: 20px; }
+}
+@media (orientation: portrait) {
   body { padding: 0; }
   #farm {
     --inset: 8px;
-    display: grid;
-    grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
+    --edge-t: max(28px, calc(env(safe-area-inset-top) + 6px));
+    --portrait-wood: #edbf7c;
+    --portrait-edge: #87532d;
+    --portrait-sheen: #ffe3a5;
     width: 100%;
     height: 100%;
     aspect-ratio: auto;
-    gap: 7px;
-    padding: max(28px, calc(env(safe-area-inset-top) + 6px)) var(--edge-r) var(--edge-b) var(--edge-l);
-    background: radial-gradient(ellipse at 50% 30%, #5c7438, #293a23);
     box-shadow: none;
   }
-  .toolbar { position: static; grid-row: 1; grid-template-columns: minmax(0, 1fr) auto; }
-  .inventory { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; }
+  .toolbar { grid-template-columns: minmax(0, 1fr) auto; gap: 5px; }
   .toolbar-buttons { grid-column: 2; grid-row: 1; }
-  .scene-window {
-    position: relative; grid-row: 2; border: 2px solid #ba8c53;
-    box-shadow: 0 0 0 1px #35281b; border-radius: 4px;
+  #farm :is(.wood, .green, .cap, .parchment) {
+    border-image: none;
+    border: 1px solid var(--portrait-edge);
+    border-radius: 4px;
+    background: var(--portrait-wood);
+    box-shadow: inset 0 1px var(--portrait-sheen), 0 2px #221a13a1;
+  }
+  #farm .green {
+    background: #416130;
+    border-color: #b78943;
+    box-shadow: inset 0 1px #adc679, 0 2px #221a13a1;
+  }
+  #farm .parchment {
+    border: 2px solid #8e5c33;
+    background: #f6dfae;
+    box-shadow: inset 0 0 0 2px #fff0bf, 0 7px #221a136b, 0 16px 32px #1d241baf;
+  }
+  #farm .inventory {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .inventory .resource {
+    gap: 4px;
+    min-height: 27px;
+    padding: 2px 6px;
+    border: 1px solid var(--portrait-edge);
+    border-radius: 4px;
+    background: var(--portrait-wood);
+    box-shadow: inset 0 1px var(--portrait-sheen), 0 1px #221a13a1;
   }
   .scene-view { inset: 0 auto auto 0; width: var(--scene-width, 100%); height: var(--scene-height, 100%); translate: var(--camera-left, 0) var(--camera-top, 0); }
-  .tasks { position: static; grid-row: 4; }
-  .feedback { position: static; grid-row: 3; max-width: 100%; width: 100%; }
-  .brand { font-size: 13px; }
-  .help-button, .sound-button { width: 40px; }
-  .task-buttons { gap: 2px; }
-  .action { flex: 1; min-width: 48px; }
-  .action img { display: none; }
+  #portrait-meadow {
+    display: block; position: absolute; inset: 0; width: 100%; height: 100%;
+    image-rendering: pixelated; cursor: pointer; touch-action: manipulation;
+  }
+  .scene-world { inset: var(--meadow-padding, 0) 0 auto; height: var(--world-height, 100%); }
+  .farm-bottom {
+    position: absolute;
+    z-index: 2;
+    inset: auto var(--edge-r) var(--edge-b) var(--edge-l);
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    width: min(calc(100% - var(--edge-l) - var(--edge-r)), 400px);
+    margin-inline: auto;
+    pointer-events: none;
+  }
+  .tasks { position: static; pointer-events: auto; }
+  .feedback { position: static; align-self: flex-start; max-width: 100%; min-height: 0; }
+  .brand { min-height: 39px; padding: 2px 7px; }
+  .brand-icon { display: block; width: 21px; height: 21px; }
+  .toolbar-buttons { gap: 5px; }
+  .shop-button { min-height: 40px; padding-inline: 6px; }
+  .help-button, .sound-button { width: 39px; height: 40px; }
+  .task-buttons { gap: 4px; }
+  .action { flex: 1; min-width: 0; min-height: 40px; font-size: 13px; }
+  .action img { width: 18px; height: 18px; }
 }
 @media (max-width: 390px) {
-  .toolbar-buttons .shop-button img, .resource img { display: none; }
   .products { gap: 5px; }
   .product { grid-template-columns: 32px 1fr; padding: 5px; gap: 4px; }
   .product > img { width: 31px; height: 39px; }
+}
+@media (orientation: portrait) and (max-width: 360px) {
+  .resource img, .shop-button img { width: 15px; height: 15px; }
 }
 </style>
 
@@ -339,8 +464,13 @@ dialog::backdrop { background: #192619b8; }
 <body>
 <main id="farm" aria-labelledby="farm-title">
   <div class="scene-window"><div class="scene-view">
-    <canvas id="landscape" width="1440" height="666" aria-hidden="true"></canvas>
-    <div id="field-controls" role="group" aria-label="田地和动物"></div>
+    <canvas id="portrait-meadow" aria-hidden="true"></canvas>
+    <div class="scene-world">
+      <canvas id="landscape" width="1440" height="666" aria-hidden="true"></canvas>
+      <div id="field-controls" role="group" aria-label="农场场景">
+        <button class="house-button" id="shop-door" type="button" aria-label="前往红房子商店" title="红房子商店"></button>
+      </div>
+    </div>
   </div></div>
 
   <header class="toolbar">
@@ -357,6 +487,10 @@ dialog::backdrop { background: #192619b8; }
         <img data-sprite="seedPack" alt="" draggable="false">
         <span>种子 <output id="seeds">1</output></span>
       </div>
+      <div id="carrying" class="resource" aria-label="携带的菜筐" title="携带的菜筐" hidden>
+        <img data-sprite="carrotCrate" alt="" draggable="false">
+        <span id="carrying-label">菜筐</span><output id="baskets-held" aria-label="菜筐数量">0</output>
+      </div>
     </div>
     <div class="toolbar-buttons">
       <button id="open-shop" class="green shop-button" type="button">
@@ -367,21 +501,22 @@ dialog::backdrop { background: #192619b8; }
     </div>
   </header>
 
-  <p id="feedback" class="feedback" role="status">点击地面移动，点田地走到田边。</p>
-
-  <section class="tasks" aria-label="田地操作">
-    <div class="target-info">
-      <span id="target-name">1 号地</span>
-      <span id="target-state">可播种</span>
-      <span id="range" data-near="false">请靠近</span>
-    </div>
-    <label class="seed-choice" for="seed-choice">种子 <select id="seed-choice" aria-label="选择播种品种"></select></label>
-    <div class="task-buttons" role="group" aria-label="对所选田地操作">
-      <button class="wood action" data-action="plant" type="button"><img data-sprite="seedPack" alt="" draggable="false">播种</button>
-      <button class="wood action" data-action="fertilize" type="button"><img data-sprite="fertilizer" alt="" draggable="false">施肥</button>
-      <button class="wood action" data-action="harvest" type="button"><img data-sprite="carrotCrate" alt="" draggable="false">收获</button>
-    </div>
-  </section>
+  <div class="farm-bottom">
+    <p id="feedback" class="feedback" role="status">点击地面移动。收获后把菜筐带去红房子。</p>
+    <section class="tasks" aria-label="田地操作">
+      <div class="target-info">
+        <span id="target-name">1 号地</span>
+        <span id="target-state">可播种</span>
+        <span id="range" data-near="false">请靠近</span>
+      </div>
+      <fieldset class="seed-rack" id="seed-rack"><legend>播种品种</legend></fieldset>
+      <div class="task-buttons" role="group" aria-label="对所选田地操作">
+        <button class="wood action" data-action="plant" type="button"><img data-sprite="seedPack" alt="" draggable="false">播种</button>
+        <button class="wood action" data-action="fertilize" type="button"><img data-sprite="fertilizer" alt="" draggable="false">施肥</button>
+        <button class="wood action" data-action="harvest" type="button"><img data-sprite="carrotCrate" alt="" draggable="false">收获</button>
+      </div>
+    </section>
+  </div>
 
   <dialog class="parchment" id="shop-dialog" aria-labelledby="shop-title">
     <div class="dialog-heading">
@@ -389,14 +524,25 @@ dialog::backdrop { background: #192619b8; }
       <div class="wallet wood"><img data-sprite="coin" alt="" draggable="false"><span>金币 <output id="shop-gold">0</output></span></div>
       <button class="cap close" type="button" data-close aria-label="关闭商店">×</button>
     </div>
-    <div class="products" id="products">
-      <article class="product">
-        <img data-sprite="hoe" alt="" draggable="false">
-        <div class="product-copy"><h3>开垦土地</h3><p id="land-description"></p></div>
-        <button class="green" id="buy-land" type="button"><img data-sprite="coin" alt="" draggable="false"><span></span></button>
-      </article>
+    <div class="sale" id="sale" hidden>
+      <strong id="sale-crates"></strong>
+      <button class="green" id="sell-crates" type="button"></button>
     </div>
-    <p id="shop-note" class="shop-note" role="status">收获作物可赚取金币。</p>
+    <div class="products" id="products" aria-label="购买种子"></div>
+    <p id="shop-note" class="shop-note" role="status">把菜筐带到店里就能出售。</p>
+  </dialog>
+
+  <dialog class="parchment" id="land-dialog" aria-labelledby="land-title" aria-describedby="land-description">
+    <div class="dialog-heading">
+      <h2 id="land-title"><img data-sprite="hoe" alt="" draggable="false">开垦土地</h2>
+      <button class="cap close" type="button" data-close aria-label="关闭开垦确认">×</button>
+    </div>
+    <p id="land-description" class="land-copy"></p>
+    <p id="land-note" class="shop-note" role="status"></p>
+    <div class="land-actions">
+      <button class="wood" type="button" id="cancel-land" autofocus>取消</button>
+      <button class="green" type="button" id="buy-land">购买并开垦</button>
+    </div>
   </dialog>
 
   <dialog class="parchment" id="help-dialog" aria-labelledby="help-title">
@@ -408,7 +554,8 @@ dialog::backdrop { background: #192619b8; }
       <li>点击地面移动。点田地走到田边，靠近后再点一次即可操作。</li>
       <li>选种子再播种。每株可免费施肥一次，提早 5 秒成熟。</li>
       <li>靠近小鸡或兔子后点击它，和它打个招呼。</li>
-      <li>收获可赚取金币，用于在商店购买种子或开垦土地。</li>
+      <li>收获后点菜筐拾取，再去左上角的红房子出售。种子也在这里买。</li>
+      <li>走到未开垦的地块旁，再点击地块即可花金币开垦。</li>
     </ul>
     <div class="help-footer"><button id="restart" class="wood" type="button">重新开始</button></div>
   </dialog>
@@ -423,13 +570,13 @@ const map = {
   walk: [[30, 125], [88, 88], [154, 61], [385, 56], [445, 123], [424, 185], [330, 204], [134, 203], [31, 186]],
   walls: [[42,157,86,179], [403,90,415,100], [385,137,402,149]],
   start: [173, 105],
+  shopDoor: [93, 102],
   field: { origin: [251, 70], across: [38, 16], down: [-33, 22], columns: 3, rows: 3 },
   ground: [{ sprite: 'pond', x: 64, y: 183, width: 57 }],
   foliage: [
     { sprite: 'daisies', x: 43, y: 143, width: 15 },
     { sprite: 'shrub', x: 46, y: 191, width: 20 },
     { sprite: 'daisies', x: 129, y: 173, width: 18 },
-    { sprite: 'carrotCrate', x: 123, y: 108, width: 23 },
     { sprite: 'appleTree', x: 410, y: 101, width: 40 },
     { sprite: 'beehive', x: 394, y: 150, width: 37 },
     { sprite: 'daisies', x: 405, y: 193, width: 18 },
@@ -461,12 +608,18 @@ const ACTOR_SCALE = 0.325;
 const MOTION_STEP = 130;
 const STILL_FRAME = { rabbit: 0, chick: 1, down: 1, up: 1, left: 1, right: 1 };
 const CROP_WIDTH = { seed: 10, sprout: 15, leaves: 19, ripe: 24 };
+const MEADOW_PADDING = 132;
+const MEADOW_HEIGHT = map.height + MEADOW_PADDING * 2;
+const PORTRAIT_VIEW_WIDTH = 209;
 
 const byId = id => document.getElementById(id);
 const farm = byId('farm');
 const sceneWindow = farm.querySelector('.scene-window');
 const sceneView = farm.querySelector('.scene-view');
-const portrait = matchMedia('(orientation: portrait) and (max-width: 640px)');
+const meadow = byId('portrait-meadow');
+const toolbar = farm.querySelector('.toolbar');
+const bottomControls = farm.querySelector('.farm-bottom');
+const portrait = matchMedia('(orientation: portrait)');
 const context = byId('landscape').getContext('2d');
 const renderScale = context.canvas.width / map.width;
 context.scale(renderScale, renderScale);
@@ -476,9 +629,11 @@ const shopNote = byId('shop-note');
 const gameAudio = typeof createTemplateAudio === 'function' ? createTemplateAudio(byId('sound'), .29, .65) : null;
 const shop = byId('shop-dialog');
 const help = byId('help-dialog');
+const landDialog = byId('land-dialog');
 const target = { name: byId('target-name'), state: byId('target-state'), range: byId('range') };
 const buttons = [...document.querySelectorAll('button[data-action]')];
-const seedChoice = byId('seed-choice');
+const seedRack = byId('seed-rack');
+const seedOptions = new Map();
 const player = { x: 0, y: 0, direction: 'down', moving: false, phase: 0 };
 const animals = map.animals.map(spec => {
   const button = document.createElement('button');
@@ -495,9 +650,13 @@ const plots = Array.from({ length: map.field.columns * map.field.rows }, (_, ind
 
 let coins = 0;
 let seeds = {};
+let seedKind = 'carrot';
+const carriedCrates = [];
+let landToBuy;
 let selected = plots[0];
 let travelPlan;
 let cameraX;
+let cameraY;
 let effects = [];
 let lastNoticeAt = 0;
 let lastUiAt = 0;
@@ -508,14 +667,23 @@ const windPhases = [0, 1, 2, 3, 2, 1, 0, -1, -2, -3, -2, -1];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 for (const [kind, crop] of Object.entries(CROPS)) {
-  seedChoice.add(new Option(crop.name, kind));
+  const icon = crop.icon ?? crop.sprouts[2];
+  const option = document.createElement('label');
+  option.className = 'seed-option';
+  option.innerHTML = `<input type="radio" name="seeds" value="${kind}">
+    <img data-sprite="${icon}" alt="" draggable="false">
+    <span class="seed-option-copy">${crop.name}<span class="seed-option-count"></span></span>`;
+  const input = option.querySelector('input');
+  input.addEventListener('change', () => { seedKind = kind; });
+  seedOptions.set(kind, { input, option, count: option.querySelector('.seed-option-count') });
+  seedRack.append(option);
   const product = document.createElement('article');
   product.className = 'product';
-  product.innerHTML = `<img data-sprite="${crop.icon ?? crop.sprouts[2]}" alt="" draggable="false">
+  product.innerHTML = `<img data-sprite="${icon}" alt="" draggable="false">
     <div class="product-copy"><h3>${crop.name}种子</h3><p>收获可得 ${crop.reward} 金币</p></div>
     <button class="green" type="button" data-seed="${kind}"><img data-sprite="coin" alt="" draggable="false"><span>${crop.cost} 金币购买</span></button>`;
   product.querySelector('button').addEventListener('click', () => buySeed(kind));
-  byId('products').insertBefore(product, byId('buy-land').closest('.product'));
+  byId('products').append(product);
 }
 
 function makePlot(index) {
@@ -538,7 +706,7 @@ function makePlot(index) {
   button.style.transform = 'none';
   button.style.clipPath = 'polygon(' + corners.map(([px, py]) => ((px-left)/width*100)+'% '+((py-top)/height*100)+'%').join(',') + ')';
   byId('field-controls').append(button);
-  const plot = { x, y, corners, index, button, open: index < STARTING_PLOTS, crop: null };
+  const plot = { x, y, corners, index, button, open: index < STARTING_PLOTS, crop: null, basket: null };
   button.addEventListener('click', () => {
     selected = plot;
     if (distanceTo(plot) <= REACH) {
@@ -547,7 +715,7 @@ function makePlot(index) {
       return;
     }
     approachField(plot, () => {
-      if (!plot.open) say('这块地可以在商店开垦。');
+      if (!plot.open) say('已到 ' + (plot.index + 1) + ' 号地，再点荒地确认开垦。');
       else say('已到 ' + (plot.index + 1) + ' 号地，再点田地或操作按钮。');
     });
   });
@@ -573,13 +741,21 @@ function setText(element, next) {
 function updateWallet() {
   byId('gold').value = coins;
   byId('seeds').value = Object.values(seeds).reduce((total, count) => total + count, 0);
-  for (const option of seedChoice.options) option.textContent = CROPS[option.value].name + ' ×' + seeds[option.value];
+  for (const [kind, { input, option, count }] of seedOptions) {
+    input.checked = kind === seedKind;
+    option.dataset.empty = String(seeds[kind] === 0);
+    count.textContent = '×' + seeds[kind];
+  }
   byId('shop-gold').value = coins;
-  const next = plots.find(plot => !plot.open);
-  const landButton = byId('buy-land');
-  landButton.disabled = !next;
-  landButton.querySelector('span').textContent = next ? LAND_COSTS[next.index] + ' 金币开垦' : '已全部开垦';
-  byId('land-description').textContent = next ? '开垦 ' + (next.index + 1) + ' 号地' : '所有田地均已开垦';
+  byId('carrying').hidden = carriedCrates.length === 0;
+  byId('baskets-held').value = carriedCrates.length;
+  byId('sale').hidden = carriedCrates.length === 0;
+  byId('sale-crates').textContent = carriedCrates.length + ' 筐待售';
+  byId('sell-crates').textContent = '全部出售 · ' + saleTotal() + ' 金币';
+}
+
+function saleTotal() {
+  return carriedCrates.reduce((total, kind) => total + CROPS[kind].reward, 0);
 }
 
 function closestPlotEdge(plot, x, y) {
@@ -618,6 +794,7 @@ function secondsLeft(crop, now) {
 }
 
 function plotLabel(plot, now) {
+  if (plot.basket) return '菜筐待拾取';
   switch (phaseOf(plot, now)) {
     case 'locked': return '未开垦';
     case 'bare': return '可播种';
@@ -627,21 +804,21 @@ function plotLabel(plot, now) {
 }
 
 function suggestedAction(plot, now) {
-  if (!plot.open) return '';
+  if (!plot.open || plot.basket) return '';
   if (!plot.crop) return 'plant';
   if (progressOf(plot.crop, now) >= 1) return 'harvest';
   return plot.crop.fertilized ? '' : 'fertilize';
 }
 
 function updateFields(now) {
-  const near = selected.open && distanceTo(selected) <= REACH;
+  const near = distanceTo(selected) <= REACH;
   const suggestion = suggestedAction(selected, now);
   setText(target.name, (selected.index + 1) + ' 号地');
   setText(target.state, plotLabel(selected, now));
   setText(target.range, near ? '已靠近' : '请靠近');
   target.range.dataset.near = String(near);
-  target.range.hidden = !selected.open;
   for (const button of buttons) {
+    button.disabled = !selected.open || Boolean(selected.basket);
     button.dataset.suggested = String(near && button.dataset.action === suggestion);
   }
   for (const plot of plots) {
@@ -658,13 +835,23 @@ function facePoint(x, y) {
 }
 
 function smartAction(now) {
+  if (!selected.open) {
+    openLand(selected);
+    return;
+  }
+  if (selected.basket) {
+    collectBasket(selected);
+    return;
+  }
   perform(suggestedAction(selected, now), now);
 }
 
 function perform(action, now = performance.now()) {
   const plot = selected;
   if (!plot.open) {
-    say('这块地还未开垦。可在商店开垦下一块地。', 'error');
+    say('靠近后点击荒地即可开垦。');
+  } else if (plot.basket) {
+    say('请先拾取地上的菜筐。');
   } else if (distanceTo(plot) > REACH) {
     approachField(plot, () => perform(action));
   } else if (action === 'plant') {
@@ -684,7 +871,7 @@ function plant(plot, now) {
     say('这块地已经种了' + CROPS[plot.crop.kind].name + '，收获后就能再播种。', 'error');
     return;
   }
-  const kind = seedChoice.value, crop = CROPS[kind];
+  const kind = seedKind, crop = CROPS[kind];
   if (seeds[kind] < 1) {
     say(crop.name + '种子用完了，可以到商店补充。', 'error');
     return;
@@ -729,17 +916,57 @@ function harvest(plot, now) {
     say(CROPS[plot.crop.kind].name + '还没成熟，再等 ' + wait + ' 秒。', 'error');
     return;
   }
-  const crop = CROPS[plot.crop.kind];
+  const kind = plot.crop.kind;
   plot.crop = null;
-  coins += crop.reward;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'basket-button';
+  button.style.left = plot.x / map.width * 100 + '%';
+  button.style.top = (plot.y + 5) / map.height * 100 + '%';
+  button.setAttribute('aria-label', '拾取 ' + (plot.index + 1) + ' 号地的' + CROPS[kind].name + '菜筐');
+  button.addEventListener('click', () => collectBasket(plot));
+  byId('field-controls').append(button);
+  plot.basket = { kind, button };
   gameAudio?.play('harvest');
   facePoint(plot.x, plot.y);
-  effects.push({ kind: 'coin', x: plot.x, y: plot.y, start: now, duration: 1000 });
+  effects.push({ kind: 'sparkle', x: plot.x, y: plot.y - 8, start: now, duration: 650 });
+  say(CROPS[kind].name + '已装筐，点击地上的菜筐拾取。', 'good');
+}
+
+function collectBasket(plot) {
+  if (!plot.basket) return;
+  selected = plot;
+  if (Math.hypot(player.x - plot.x, player.y - plot.y) > REACH) {
+    say('正在走向菜筐。');
+    walkTo(plot.x, plot.y, () => {
+      if (Math.hypot(player.x - plot.x, player.y - plot.y) <= REACH) collectBasket(plot);
+      else say('请从另一边靠近菜筐。', 'error');
+    });
+    return;
+  }
+  clearInput();
+  facePoint(plot.x, plot.y);
+  carriedCrates.push(plot.basket.kind);
+  plot.basket.button.remove();
+  plot.basket = null;
   updateWallet();
-  say('收获了' + crop.name + '，获得 ' + crop.reward + ' 金币。', 'good');
+  updateFields(performance.now());
+  say('已拾取菜筐。点击左上角的红房子，走到店里出售。', 'good');
+}
+
+function sellCrates() {
+  if (!shop.open || !nearShop() || !carriedCrates.length) return;
+  const gold = saleTotal();
+  coins += gold;
+  carriedCrates.length = 0;
+  gameAudio?.play('purchase');
+  effects.push({ kind: 'coin', x: player.x, y: player.y - 20, start: performance.now(), duration: 1000 });
+  updateWallet();
+  marketMessage('菜筐已出售，获得 ' + gold + ' 金币。', 'good');
 }
 
 function buySeed(kind) {
+  if (!shop.open || !nearShop()) return;
   const crop = CROPS[kind];
   if (coins < crop.cost) {
     marketMessage('金币不足，还差 ' + (crop.cost - coins) + ' 金币才能购买种子。', 'error');
@@ -748,26 +975,36 @@ function buySeed(kind) {
   coins -= crop.cost;
   gameAudio?.play('purchase');
   seeds[kind]++;
-  seedChoice.value = kind;
+  seedKind = kind;
   updateWallet();
   marketMessage('已购得 1 包' + crop.name + '种子。', 'good');
 }
 
+function openLand(plot) {
+  if (plot.open || distanceTo(plot) > REACH || landDialog.open) return;
+  landToBuy = plot;
+  const price = LAND_COSTS[plot.index];
+  byId('land-description').textContent = '花 ' + price + ' 金币开垦 ' + (plot.index + 1) + ' 号地？';
+  const note = byId('land-note');
+  note.textContent = coins < price ? '还差 ' + (price - coins) + ' 金币。' : '当前有 ' + coins + ' 金币。';
+  note.dataset.tone = coins < price ? 'error' : '';
+  byId('buy-land').disabled = coins < price;
+  landDialog.showModal();
+}
+
 function buyLand() {
-  const next = plots.find(plot => !plot.open);
-  if (!next) return;
-  const price = LAND_COSTS[next.index];
-  if (coins < price) {
-    marketMessage('金币不足，还差 ' + (price - coins) + ' 金币才能开垦。', 'error');
-    return;
-  }
+  const plot = landToBuy;
+  if (!landDialog.open || !plot || plot.open || distanceTo(plot) > REACH) return;
+  const price = LAND_COSTS[plot.index];
+  if (coins < price) return;
   coins -= price;
   gameAudio?.play('purchase');
-  next.open = true;
-  selected = next;
+  plot.open = true;
+  selected = plot;
+  landDialog.close();
   updateWallet();
   updateFields(performance.now());
-  marketMessage('已开垦 ' + (next.index + 1) + ' 号地，走到田边即可播种。', 'good');
+  say('已开垦 ' + (plot.index + 1) + ' 号地，现在可以播种。', 'good');
 }
 
 function inside(x, y, corners) {
@@ -949,11 +1186,24 @@ function clearInput() {
   player.moving = false;
 }
 
+function nearShop() {
+  return Math.hypot(player.x - map.shopDoor[0], player.y - map.shopDoor[1]) <= REACH;
+}
+
 function openShop() {
+  if (shop.open) return;
+  if (!nearShop()) {
+    say('正在走向红房子商店。');
+    walkTo(...map.shopDoor, () => {
+      if (nearShop()) openShop();
+      else say('暂时走不到商店入口，请从门前靠近。', 'error');
+    });
+    return;
+  }
   clearInput();
+  facePoint(map.shopDoor[0] - 12, map.shopDoor[1] - 10);
   updateWallet();
-  shopNote.textContent = '收获作物可赚取金币。';
-  shopNote.dataset.tone = '';
+  marketMessage(carriedCrates.length ? '可出售携带的菜筐，也可购买种子。' : '把菜筐带到店里就能出售。');
   shop.showModal();
 }
 
@@ -972,16 +1222,20 @@ function reset() {
   for (const plot of plots) {
     plot.open = plot.index < STARTING_PLOTS;
     plot.crop = null;
+    plot.basket?.button.remove();
+    plot.basket = null;
   }
+  carriedCrates.length = 0;
   effects = [];
   selected = plots[0];
   coins = 0;
   seeds = { carrot: 2, radish: 1, pumpkin: 1 };
-  seedChoice.value = 'carrot';
+  seedKind = 'carrot';
   cameraX = undefined;
+  cameraY = undefined;
   updateWallet();
   updateFields(now);
-  say('点击地面移动，点田地走到田边。');
+  say('点击地面移动。收获后把菜筐带去红房子。');
 }
 
 function loadImage(source) {
@@ -993,8 +1247,9 @@ function loadImage(source) {
   });
 }
 
-context.canvas.addEventListener('click', event => {
-  if (shop.open || help.open) return;
+sceneWindow.addEventListener('click', event => {
+  if (event.target !== context.canvas && event.target !== meadow) return;
+  if (shop.open || help.open || landDialog.open) return;
   const bounds = context.canvas.getBoundingClientRect();
   const x = (event.clientX - bounds.left) * map.width / bounds.width;
   const y = (event.clientY - bounds.top) * map.height / bounds.height;
@@ -1005,34 +1260,97 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearInput();
 });
 for (const button of buttons) button.addEventListener('click', () => perform(button.dataset.action));
-for (const dialog of [shop, help]) {
+for (const dialog of [shop, help, landDialog]) {
   dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
 }
 byId('open-shop').addEventListener('click', openShop);
+byId('shop-door').addEventListener('click', openShop);
+byId('sell-crates').addEventListener('click', sellCrates);
 byId('open-help').addEventListener('click', () => { clearInput(); help.showModal(); });
 byId('buy-land').addEventListener('click', buyLand);
+byId('cancel-land').addEventListener('click', () => landDialog.close());
+landDialog.addEventListener('close', () => { if (!landDialog.open) landToBuy = undefined; });
 byId('restart').addEventListener('click', () => { help.close(); reset(); });
 
 let cameraScale = 1;
 let cameraWidth = map.width;
+let cameraHeight = map.height;
+let cameraCenterY = 0;
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
 function measureScene() {
   const width = sceneWindow.clientWidth, height = sceneWindow.clientHeight;
   if (!width || !height) return;
-  cameraScale = Math.max(width / map.width, height / map.height);
+  cameraScale = Math.max(width / map.width, height / MEADOW_HEIGHT, Math.min(width / PORTRAIT_VIEW_WIDTH, height / map.height));
   cameraWidth = width / cameraScale;
+  cameraHeight = height / cameraScale;
   sceneView.style.setProperty('--scene-width', map.width * cameraScale + 'px');
-  sceneView.style.setProperty('--scene-height', map.height * cameraScale + 'px');
-  sceneView.style.setProperty('--camera-top', Math.round((height - map.height * cameraScale) / 2) + 'px');
+  sceneView.style.setProperty('--scene-height', MEADOW_HEIGHT * cameraScale + 'px');
+  sceneView.style.setProperty('--world-height', map.height * cameraScale + 'px');
+  sceneView.style.setProperty('--meadow-padding', MEADOW_PADDING * cameraScale + 'px');
   cameraX = undefined;
+  cameraY = undefined;
 }
 new ResizeObserver(measureScene).observe(sceneWindow);
 
+const controlLayout = new ResizeObserver(() => {
+  if (portrait.matches) {
+    cameraCenterY = (toolbar.offsetTop + toolbar.offsetHeight + bottomControls.offsetTop) / 2 / cameraScale;
+  }
+});
+controlLayout.observe(toolbar);
+controlLayout.observe(bottomControls);
+controlLayout.observe(sceneWindow);
+
 function updateCamera(delta) {
   if (!portrait.matches) return;
-  const lead = Math.round(Math.max(-38, Math.min(38, (travelPlan?.goal[0] ?? selected.x) - player.x)) * .62);
-  const target = Math.max(0, Math.min(map.width - cameraWidth, player.x + lead - cameraWidth / 2));
-  cameraX = cameraX === undefined ? target : cameraX + (target - cameraX) * (1 - Math.exp(-delta / 95));
+  const lookX = travelPlan?.goal[0] ?? selected.x;
+  const lead = clamp((lookX - player.x) * .45, -cameraWidth / 3, cameraWidth / 3);
+  const targetX = clamp(player.x + lead - cameraWidth / 2, 0, map.width - cameraWidth);
+  const targetY = clamp(player.y + MEADOW_PADDING - cameraCenterY, 0, MEADOW_HEIGHT - cameraHeight);
+  const follow = 1 - Math.exp(-delta / 95);
+  cameraX = cameraX === undefined ? targetX : cameraX + (targetX - cameraX) * follow;
+  cameraY = cameraY === undefined ? targetY : cameraY + (targetY - cameraY) * follow;
   sceneView.style.setProperty('--camera-left', -Math.round(cameraX * cameraScale) + 'px');
+  sceneView.style.setProperty('--camera-top', -Math.round(cameraY * cameraScale) + 'px');
+}
+
+function paintPortraitMeadow() {
+  meadow.width = map.width * renderScale;
+  meadow.height = MEADOW_HEIGHT * renderScale;
+  const canvas = meadow.getContext('2d');
+  canvas.imageSmoothingEnabled = false;
+  canvas.scale(renderScale, renderScale);
+  const terrain = document.createElement('canvas');
+  terrain.width = terrain.height = 132;
+  terrain.getContext('2d').drawImage(images.scene, 424, 313, 132, 132, 0, 0, 132, 132);
+  const ground = canvas.createPattern(terrain, 'repeat');
+  ground.setTransform(new DOMMatrix().scale(1 / renderScale));
+  canvas.fillStyle = ground;
+  canvas.fillRect(0, 0, map.width, MEADOW_HEIGHT);
+
+  // Carry the edge colors into the added meadow so the portrait view has no frame around the map.
+  const imageWidth = images.scene.naturalWidth;
+  const imageHeight = images.scene.naturalHeight;
+  for (let offset = 0; offset < 24; offset++) {
+    canvas.globalAlpha = (1 - offset / 24) ** 2;
+    canvas.drawImage(images.scene, 0, 0, imageWidth, 1, 0, MEADOW_PADDING - offset - 1, map.width, 1);
+    canvas.drawImage(images.scene, 0, imageHeight - 1, imageWidth, 1, -offset, MEADOW_PADDING + map.height + offset, map.width, 1);
+  }
+  canvas.globalAlpha = 1;
+
+  const scenery = [grassSprite(), objectSprite('daisies'), objectSprite('leaves')];
+  for (let y = 14, row = 0; y < MEADOW_HEIGHT; y += 31, row++) {
+    if (y > MEADOW_PADDING - 13 && y < MEADOW_PADDING + map.height + 17) continue;
+    for (let x = 10 + row % 3 * 13; x < map.width; x += 48) {
+      const shift = (x * 17 + row * 11) % 18;
+      const source = scenery[(row + x) % 5 === 0 ? 1 : (row + x) % 7 === 0 ? 2 : 0];
+      const [sx, sy, sw, sh] = source.rect;
+      const width = 7 + (row + x) % 9;
+      const height = Math.round(width * sh / sw);
+      canvas.drawImage(source.image, sx, sy, sw, sh, x + shift, y - height, width, height);
+    }
+  }
 }
 
 async function loadArt() {
@@ -1041,6 +1359,7 @@ async function loadArt() {
   ].map(source => source && loadImage(source)));
   Object.assign(images, { scene, objects, motion, soil, extras });
   prepareWindFrames();
+  paintPortraitMeadow();
   const cache = new Map();
   function spriteUrl(name) {
     if (cache.has(name)) return cache.get(name);
@@ -1199,7 +1518,7 @@ function drawPlotGround(plot, now) {
     context.fillStyle = '#ffe08c';
     context.fillRect(plot.x - 12, plot.y + 9, Math.floor(progressOf(plot.crop, now) * 24), 1);
   }
-  if (plot === selected) paintSelection(plot, plot.open && distanceTo(plot) <= REACH);
+  if (plot === selected) paintSelection(plot, distanceTo(plot) <= REACH);
 }
 
 function drawCrop(plot, stage, now) {
@@ -1257,7 +1576,14 @@ function render(now) {
     context.ellipse(x, y, 5, 2.5, 0, 0, Math.PI * 2);
     context.stroke();
   }
-  const depth = [{ y: player.y, draw: () => drawWalker(player, player.direction, false) }];
+  const depth = [{ y: player.y, draw: () => {
+    drawWalker(player, player.direction, false);
+    if (carriedCrates.length) {
+      const side = player.direction === 'left' ? -1 : 1;
+      const lift = player.moving ? Math.floor(player.phase / MOTION_STEP) % 2 : 0;
+      drawObject('carrotCrate', player.x + side * 8, player.y - 4 - lift, 17);
+    }
+  } }];
   for (const prop of map.foliage) {
     depth.push({ y: prop.y, draw: () => drawScenery(prop.sprite, prop.x, prop.y, prop.width, now) });
   }
@@ -1271,6 +1597,7 @@ function render(now) {
   for (const plot of plots) {
     const phase = phaseOf(plot, now);
     if (plot.crop) depth.push({ y: plot.y + 5, draw: () => drawCrop(plot, phase, now) });
+    if (plot.basket) depth.push({ y: plot.y + 5, draw: () => drawObject('carrotCrate', plot.x, plot.y + 5, 23) });
   }
   depth.sort((a, b) => a.y - b.y);
   for (const layer of depth) layer.draw();
@@ -1280,7 +1607,7 @@ function render(now) {
 function tick(now) {
   const delta = Math.min(40, now - lastFrameAt);
   lastFrameAt = now;
-  if (!shop.open && !help.open) updatePlayer(delta);
+  if (!shop.open && !help.open && !landDialog.open) updatePlayer(delta);
   updateCamera(delta);
   for (const animal of animals) updateAnimal(animal, delta, now);
   if (now - lastUiAt > 110) {

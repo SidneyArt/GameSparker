@@ -370,7 +370,7 @@ export const english: Readonly<Record<string, string>> = {
   '创建模板工程': 'Create from template',
   '本机父目录': 'Local parent folder',
   '本机模板需要新版桌面客户端': 'Update the desktop client to create local templates',
-  '在横屏农场里种植胡萝卜，收获金币，购买种子和新耕地。': 'Grow carrots in a landscape farm, earn coins, and buy seeds and plots.',
+  '种植作物，把收获的菜筐搬到红房子出售，买种子和开垦新地。': 'Grow crops, carry your harvest to the red farmhouse to sell it, buy seeds, and unlock new plots.',
   '在随时间渐变的客厅里切换灯光，摆放家具，调整标题和时钟。': 'Switch lights, arrange furniture, and adjust the title and clock in a room that changes with the time of day.',
   '在竖屏 6×6 棋盘上交换糖果，连锁得分，触发小熊的四种动作。': 'Swap candies on a portrait 6×6 board, score with cascades, and see four bear reactions.',
   '请先将远程工作区服务更新到支持模板工程的版本。': 'Update the remote workspace service to use project templates.',
