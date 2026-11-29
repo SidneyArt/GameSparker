@@ -29,6 +29,14 @@ async function readTemplateFiles(templateId) {
     }
   }
   await collect('');
+  if (templateId === 'pixel-farm') {
+    // Inline referenced sprites for the sandboxed player and keep source images in the project.
+    html = html.replace(/'\.\/pixel-farm\/([^'\r\n]+\.webp)'/g, (_, relative) => {
+      const asset = assets.find(file => file.relative === relative);
+      if (!asset) throw new Error('模板工程缺少配图。');
+      return "'data:image/webp;base64," + asset.bytes.toString('base64') + "'";
+    });
+  }
   if (html.includes(audioMarker)) {
     // The sandboxed HTML preview only loads inline media. Keep MP3s alongside the game
     // for editing while embedding the same files in the generated page for offline play.

@@ -39,7 +39,13 @@ test('creates template files in a new child directory without overwriting an exi
   assert((await readFile(entry, 'utf8')).includes('data:audio/mpeg;base64,' + music.toString('base64')));
   assert.deepEqual((await readdir(path.join(location.directory, '素材'))).sort(), [
     '农具与界面图集.png', '农夫与小动物动作图集.png', '农场扩建图集.webp', '斜视地块土壤.webp', '晨光农场.webp',
+    '钓鱼池.webp', '苹果树苗.webp',
   ].sort());
+  const html = await readFile(entry, 'utf8');
+  for (const name of ['钓鱼池.webp', '苹果树苗.webp']) {
+    const sprite = await readFile(path.join(location.directory, '素材', name));
+    assert(html.includes('data:image/webp;base64,' + sprite.toString('base64')));
+  }
   await writeFile(entry, 'user edit');
   await assert.rejects(manager.prepare(spec), /同名/);
   assert.equal(await readFile(entry, 'utf8'), 'user edit');
