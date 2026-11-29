@@ -1,14 +1,14 @@
 # Connect to an SSH host and open a project
 
 ## Add an SSH host
-Open **Settings → Host Management → Add Host**. Enter a display name and an SSH destination such as render-host or ssh://user@host:22. If the remote workspace service uses a password, enter it in the optional field, then connect and save.
+Open **Settings → Host Management → Add Host**. Use a display name such as Farm Demo. The screenshot uses `ssh://demo@farm-host.example:22` as an example. Enter your own SSH destination, supply the workspace service password if configured, and choose **Connect and Save**.
 
-![Add SSH Host form](./screens/ssh-add.webp)
+![Example SSH name and destination for the Pixel Farm workspace](./screens/ssh-add.webp)
 
 ## Verify and open a project
-Use **Test Connection** on the host overview. In the project picker, select that host from the dropdown next to search and choose a project. It opens in the current window.
+Use **Test Connection** on the host overview. Select the host in the project picker, then open its existing Pixel Farm project. To create a farm on the host, open **Home → Project Templates → Pixel Farm**, choose the SSH host, and select a remote parent folder.
 
-![Host Management shows connection and project counts](./screens/ssh-management.webp)
+![Choose an SSH host in the Pixel Farm template dialog](./screens/ssh-management.webp)
 
 ## Troubleshoot connection issues
 Check the SSH destination, account, and port. If SSH connects but projects are missing, verify that the Game Sparker workspace service is running under the intended account, then retry.

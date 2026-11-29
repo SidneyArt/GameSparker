@@ -79,7 +79,7 @@ img:not([src]) { visibility: hidden; }
 .house-sign {
   position: absolute;
   left: 97%;
-  top: 98%;
+  top: 75%;
   translate: -50% -50%;
   padding: 1px 6px;
   border: 6px solid transparent;
@@ -1493,10 +1493,16 @@ async function loadArt() {
     art.scene, art.objects, art.motion, art.soil, expansion?.image,
   ].map(source => source && loadImage(source)));
   Object.assign(images, { scene, objects, motion, soil, extras });
-  const radishCutout = new Path2D('M 0 0 H 124 V 69 L 90 72 L 89 85 L 82 96 L 75 103 L 63 105 L 51 101 L 41 94 L 35 85 L 32 73 L 0 71 Z');
-  crateSprites.set('radishCrate', makeHarvestCrate('radish', radishCutout, [[84, 35, 78, .61], [43, 46, 84, -.65]]));
+  const radishCutout = new Path2D('M 0 0 H 124 V 68 H 79 L 79 74 L 82 77 L 85 83 L 85 92 L 82 96 L 75 100 L 69 105 L 61 105 L 57 101 L 50 100 L 44 98 L 40 94 L 38 90 L 38 82 L 42 78 L 48 72 L 49 68 H 0 Z');
+  crateSprites.set('radishCrate', makeHarvestCrate('radish', radishCutout, [[88, 41, 104, .2], [41, 47, 105, -.29]], {
+    leafHeight: 70,
+    bottomLayer: {
+      rect: [37, 70, 49, 36],
+      placements: [[63, 39, 47, -.2], [29, 51, 44, .19], [99, 45, 45, -.18], [63, 61, 56, .25]],
+    },
+  }));
   const pumpkinCutout = new Path2D('M 52 24 L 55 13 L 61 4 L 70 0 H 86 L 88 11 L 82 21 L 92 22 L 101 28 L 109 41 L 109 53 L 104 62 L 95 68 L 88 76 L 77 80 L 59 81 L 47 76 L 39 70 L 33 64 L 25 59 L 23 46 L 27 35 L 39 25 Z');
-  crateSprites.set('pumpkinCrate', makeHarvestCrate('pumpkin', pumpkinCutout, [[69, 29, 78, -.17], [41, 45, 69, -.1], [92, 48, 70, .17]]));
+  crateSprites.set('pumpkinCrate', makeHarvestCrate('pumpkin', pumpkinCutout, [[67, 55, 138, .035]]));
   prepareWindFrames();
   paintPortraitMeadow();
   for (const img of farm.querySelectorAll('[data-sprite]')) img.src = spriteUrl(img.dataset.sprite);
@@ -1529,7 +1535,7 @@ function objectSprite(name) {
   return rect && { image: extra ? images.extras : images.objects, rect };
 }
 
-function makeHarvestCrate(name, cutout, placements) {
+function makeHarvestCrate(name, cutout, placements, { leafHeight = 0, bottomLayer } = {}) {
   const crate = objectSprite('carrotCrate');
   const [cx, cy, width, height] = crate.rect;
   const canvas = document.createElement('canvas');
@@ -1550,20 +1556,45 @@ function makeHarvestCrate(name, cutout, placements) {
 
   const produce = objectSprite(name);
   const [sx, sy, sw, sh] = produce.rect;
-  for (const [x, y, size, angle] of placements) {
-    const scale = size / sw;
-    paint.save();
-    paint.translate(x, y);
-    paint.rotate(angle);
-    paint.scale(scale, scale);
-    paint.translate(-sw / 2, -sh / 2);
-    paint.clip(cutout);
-    paint.drawImage(produce.image, sx, sy, sw, sh, 0, 0, sw, sh);
-    paint.restore();
+  const crop = document.createElement('canvas');
+  crop.width = sw;
+  crop.height = sh;
+  const cropPaint = crop.getContext('2d');
+  cropPaint.clip(cutout);
+  cropPaint.drawImage(produce.image, sx, sy, sw, sh, 0, 0, sw, sh);
+
+  if (bottomLayer) drawCrateProduce(paint, crop, bottomLayer.rect, bottomLayer.placements);
+
+  let packedCrop = crop;
+  if (leafHeight) {
+    // Keep the roots full size and shorten the greens on the top layer.
+    const packedLeafHeight = Math.round(leafHeight * .6);
+    const packedLeafWidth = Math.round(sw * .73);
+    const rootHeight = sh - leafHeight;
+    packedCrop = document.createElement('canvas');
+    packedCrop.width = sw;
+    packedCrop.height = rootHeight + packedLeafHeight;
+    const packedPaint = packedCrop.getContext('2d');
+    packedPaint.imageSmoothingEnabled = false;
+    packedPaint.drawImage(crop, 0, 0, sw, leafHeight, (sw - packedLeafWidth) / 2, 0, packedLeafWidth, packedLeafHeight);
+    packedPaint.drawImage(crop, 0, leafHeight, sw, rootHeight, 0, packedLeafHeight, sw, rootHeight);
   }
+  drawCrateProduce(paint, packedCrop, [0, 0, packedCrop.width, packedCrop.height], placements);
   paint.clip(new Path2D('M 0 57 L 74 78 L 131 39 L 132 129 L 0 129 Z'));
   paint.drawImage(crate.image, cx, cy, width, height, 0, 0, width, height);
   return { image: canvas, rect: [0, 0, width, height] };
+}
+
+function drawCrateProduce(paint, image, rect, placements) {
+  const [sx, sy, width, height] = rect;
+  for (const [x, y, size, angle] of placements) {
+    const drawHeight = size * height / width;
+    paint.save();
+    paint.translate(x, y);
+    paint.rotate(angle);
+    paint.drawImage(image, sx, sy, width, height, -size / 2, -drawHeight / 2, size, drawHeight);
+    paint.restore();
+  }
 }
 
 function makeWateringCan() {

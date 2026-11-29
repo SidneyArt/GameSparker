@@ -11,12 +11,14 @@
 | Previous or next preview | ← / → |
 | Exit preview | Esc |
 
-![Ctrl+K focuses the asset search field](./screens/shortcut-search.webp)
+In Pixel Farm, open `素材` and use **Ctrl+K** to search for `农具`. Select `农具与界面图集.png`, press **Enter** to preview it, and press **Esc** to return.
+
+![Searching for the farm tools atlas in Pixel Farm](./screens/shortcut-search.webp)
 
 ## Work with selected files
-Use **Ctrl+A** to select the visible assets. **Ctrl+C** copies files, **Ctrl+Shift+C** copies project-relative paths, and **Ctrl+V** pastes into the current folder. **Ctrl+D** duplicates, **F2** renames, and **Delete** removes the selection.
+With the atlas selected, use **Ctrl+D** to make a copy, then **F2** to rename the copy. **Ctrl+A** selects visible assets, **Ctrl+C** copies, and **Ctrl+V** pastes. **Ctrl+Shift+C** copies a project-relative path. Use **Delete** to remove the copy when you finish practicing.
 
-![Keyboard shortcuts in the asset context menu](./screens/shortcut-menu.webp)
+![Keyboard shortcuts in the Pixel Farm atlas context menu](./screens/shortcut-menu.webp)
 
 ## Workspace and version control
 Use **Ctrl+Shift+G** for version control and **Ctrl+Enter** to commit staged or checked changes. **Ctrl+Tab** and **Ctrl+Shift+Tab** switch tabs within the active pane. **Ctrl+W** closes a tab, **F1** opens help, and **Ctrl+,** opens settings.
