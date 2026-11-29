@@ -1,16 +1,16 @@
 # Manage assets in batches with Agent
 
-## Generate assets and view the results
-Ask Agent to make three pixel-art map markers called Waystone, Mist, and Spark and put them in icons/. The finished files appear in the current project's asset library. The **Saved to Library** panel shows their count, thumbnails, filenames, and folders.
+## Extract icons from an atlas and review the results
+In Pixel Farm, reference `素材/农具与界面图集.png`. Ask Agent to extract the coin, seed packet, and fertilizer bag as separate PNGs with transparent backgrounds. Save all three to `素材/图标` as `金币.png`, `种子包.png`, and `肥料袋.png`. **Saved to Library** shows the files written to the project, their thumbnails, and their folders.
 
-![Saved assets in list view](./screens/batch-select.webp)
+![Three farm atlas icons saved in list view](./screens/batch-select.webp)
 
 Click a file or thumbnail to open it, or use the locate button to show it in the library. Click the heading to collapse the results, or use the view controls to switch between **List** and **Grid**.
 
-![Saved assets in grid view](./screens/batch-saved.webp)
+![Coin, seed packet, and fertilizer bag thumbnails in grid view](./screens/batch-saved.webp)
 
 ## Specify where files should go
-Ask Agent to brighten icons/Waystone.png and update the file, or to save the brighter version as icons/Waystone-Bright.png. Use a project-relative path to identify files with the same name in different folders.
+Use the locate button next to a result, then right-click the asset to copy its project-relative path. Ask Agent to brighten `素材/图标/金币.png` and update it, or save a separate copy as `素材/图标/金币-亮色.png`. Include the folder when files have the same name.
 
 ## Work with existing files and version control
-Ask Agent to rename or remove specific assets by path. In a Git project, you can ask it to stage and commit only the three new files with a message such as “Add level notes.” Review changes in the version control pane.
+Ask Agent to rename or remove specific icons by path. In a Git project, ask it to stage and commit the three extracted icons with a message such as “Extract farm item icons.” Review the files and the commit in the version control pane.

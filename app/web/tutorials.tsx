@@ -15,14 +15,14 @@ const articles = import.meta.glob<string>('./tutorials/*.md', { eager: true, imp
 const screenshots = import.meta.glob<string>('./tutorials/screens/*.webp', { eager: true, import: 'default', query: '?url' });
 
 export const tutorials = [
-  { id: "first-project", cover: "template-create", caption: { 'zh-CN': "从空目录开始，找到工作区入口。", en: "Start with an empty folder and get to know your workspace." } },
-  { id: "assets", cover: "library-assets", caption: { 'zh-CN': "用一张图片走完整理素材的流程。", en: "Organize and preview an image in your library." } },
-  { id: "first-agent", cover: "agent-providers", caption: { 'zh-CN': "选一个供应商，带上素材发出第一条消息。", en: "Choose a provider and send your first message with an attachment." } },
-  { id: "ssh", cover: "ssh-add", caption: { 'zh-CN': "用本机客户端管理远程工程。", en: "Browse remote projects from the desktop client." } },
-  { id: "shortcuts", cover: "shortcut-menu", caption: { 'zh-CN': "快速切换面板、导入文件和操作选中项。", en: "Switch panes, import files, and manage selections." } },
-  { id: "batch", cover: "batch-saved", caption: { 'zh-CN': "自动保存生成资源，按路径更新并查看结果。", en: "Save generated files automatically and update assets by path." } },
-  { id: "git", cover: "git-changes", caption: { 'zh-CN': "从暂存文件到查看历史和同步分支。", en: "Stage files, inspect history, and sync branches." } },
-  { id: "svn", cover: "svn-changes", caption: { 'zh-CN': "检出工程，按文件提交并检查修订。", en: "Check out a project, commit selected files, and inspect revisions." } },
+  { id: "first-project", cover: "template-create", caption: { 'zh-CN': "从模板创建像素农场，打开游玩页。", en: "Create Pixel Farm from a template and open the game." } },
+  { id: "assets", cover: "library-assets", caption: { 'zh-CN': "导入、筛选和预览农场图集。", en: "Import, filter, and preview the farm’s atlases." } },
+  { id: "first-agent", cover: "agent-reference", caption: { 'zh-CN': "配置供应商，带上农具图集发出第一条消息。", en: "Set up a provider and attach the farm atlas to your first message." } },
+  { id: "ssh", cover: "ssh-management", caption: { 'zh-CN': "在 SSH 主机上打开或创建像素农场。", en: "Open or create Pixel Farm on an SSH host." } },
+  { id: "shortcuts", cover: "shortcut-menu", caption: { 'zh-CN': "用快捷键搜索、预览和复制图集。", en: "Search for, preview, and duplicate a farm atlas with shortcuts." } },
+  { id: "batch", cover: "batch-saved", caption: { 'zh-CN': "从图集提取三个道具图标，一次保存。", en: "Extract three farm item icons and save them together." } },
+  { id: "git", cover: "git-changes", caption: { 'zh-CN': "暂存农场游玩说明，提交并查看历史。", en: "Stage and commit the farm guide, then inspect its history." } },
+  { id: "svn", cover: "svn-changes", caption: { 'zh-CN': "在农场工作副本里勾选文件并提交。", en: "Select and commit files in a farm working copy." } },
 ] as const;
 
 export function tutorialContent(id: string, language: Language) {
