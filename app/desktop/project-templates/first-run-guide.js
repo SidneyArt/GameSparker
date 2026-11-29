@@ -18,7 +18,7 @@ function startTemplateGuide(steps) {
       }
       .template-first-run .guide-shade {
         position: absolute;
-        background: #000e;
+        background: rgb(0 0 0 / 70%);
         pointer-events: auto;
         touch-action: none;
       }
