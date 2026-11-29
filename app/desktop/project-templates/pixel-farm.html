@@ -371,7 +371,7 @@ dialog::backdrop { background: #192619b8; }
   .action { flex: 1; min-width: 40px; }
   .action img { display: none; }
 }
-@media (orientation: portrait) {
+@media (max-aspect-ratio: 5/3) {
   body { padding: 0; }
   #farm {
     --inset: 8px;
@@ -457,7 +457,7 @@ dialog::backdrop { background: #192619b8; }
   .product { grid-template-columns: 32px 1fr; padding: 5px; gap: 4px; }
   .product > img { width: 31px; height: 39px; }
 }
-@media (orientation: portrait) and (max-width: 360px) {
+@media (max-aspect-ratio: 5/3) and (max-width: 360px) {
   .resource img, .shop-button img { width: 15px; height: 15px; }
 }
 </style>
@@ -614,9 +614,11 @@ const ACTOR_SCALE = 0.325;
 const MOTION_STEP = 130;
 const STILL_FRAME = { rabbit: 0, chick: 1, down: 1, up: 1, left: 1, right: 1 };
 const CROP_WIDTH = { seed: 10, sprout: 15, leaves: 19, ripe: 24 };
-const MEADOW_PADDING = 132;
+const MEADOW_PADDING = 156;
 const MEADOW_HEIGHT = map.height + MEADOW_PADDING * 2;
 const PORTRAIT_VIEW_WIDTH = 209;
+const PHONE_ASPECT = 9 / 16;
+const FULL_MAP_ASPECT = map.width / MEADOW_HEIGHT;
 
 const byId = id => document.getElementById(id);
 const farm = byId('farm');
@@ -625,7 +627,7 @@ const sceneView = farm.querySelector('.scene-view');
 const meadow = byId('portrait-meadow');
 const toolbar = farm.querySelector('.toolbar');
 const bottomControls = farm.querySelector('.farm-bottom');
-const portrait = matchMedia('(orientation: portrait)');
+const expandedView = matchMedia('(max-aspect-ratio: 5/3)');
 const context = byId('landscape').getContext('2d');
 const renderScale = context.canvas.width / map.width;
 context.scale(renderScale, renderScale);
@@ -1296,8 +1298,11 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 function measureScene() {
   const width = sceneWindow.clientWidth, height = sceneWindow.clientHeight;
-  if (!width || !height) return;
-  cameraScale = Math.max(width / map.width, height / MEADOW_HEIGHT, Math.min(width / PORTRAIT_VIEW_WIDTH, height / map.height));
+  if (!expandedView.matches || !width || !height) return;
+  const aspect = width / height;
+  const overview = clamp((aspect - PHONE_ASPECT) / (FULL_MAP_ASPECT - PHONE_ASPECT), 0, 1);
+  const targetWidth = PORTRAIT_VIEW_WIDTH + (map.width - PORTRAIT_VIEW_WIDTH) * overview;
+  cameraScale = Math.max(width / targetWidth, height / MEADOW_HEIGHT);
   cameraWidth = width / cameraScale;
   cameraHeight = height / cameraScale;
   sceneView.style.setProperty('--scene-width', map.width * cameraScale + 'px');
@@ -1310,7 +1315,7 @@ function measureScene() {
 new ResizeObserver(measureScene).observe(sceneWindow);
 
 const controlLayout = new ResizeObserver(() => {
-  if (portrait.matches) {
+  if (expandedView.matches) {
     cameraCenterY = (toolbar.offsetTop + toolbar.offsetHeight + bottomControls.offsetTop) / 2 / cameraScale;
   }
 });
@@ -1319,7 +1324,7 @@ controlLayout.observe(bottomControls);
 controlLayout.observe(sceneWindow);
 
 function updateCamera(delta) {
-  if (!portrait.matches) return;
+  if (!expandedView.matches) return;
   const lookX = travelPlan?.goal[0] ?? selected.x;
   const lead = clamp((lookX - player.x) * .45, -cameraWidth / 3, cameraWidth / 3);
   const targetX = clamp(player.x + lead - cameraWidth / 2, 0, map.width - cameraWidth);

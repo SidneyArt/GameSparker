@@ -1509,24 +1509,31 @@ async function boot() {
   const rotationRing=program(`#version 300 es
 precision highp float;
 uniform sampler2D uDepth;
+uniform vec4 uSupport;
 in float vEdge;
+in vec2 vPosition;
+in float vFacing;
 out vec4 outputColor;
 void main(){
-  // The room depth includes the selected object, its support, and other furniture.
+  if(any(lessThan(vPosition,uSupport.xy))||any(greaterThan(vPosition,uSupport.zw))) discard;
   float depth=texelFetch(uDepth,ivec2(gl_FragCoord.xy),0).r;
-  if(gl_FragCoord.z>depth+.000006) discard;
-  float strength=1.-smoothstep(.1,1.,abs(vEdge));
+  if(gl_FragCoord.z>depth+.000002) discard;
+  float strength=(1.-smoothstep(.1,1.,abs(vEdge)))*mix(.35,1.,smoothstep(-.5,.35,vFacing));
   outputColor=vec4(1.,.89,.68,strength);
-}`,['Depth','View','Center','Radius','HalfWidth','Viewport'],`#version 300 es
+}`,['Depth','Support','View','Center','Radius','HalfWidth','Viewport','Facing'],`#version 300 es
 layout(location=0) in vec3 aPoint;
 uniform mat4 uView;
 uniform vec3 uCenter;
 uniform float uRadius,uHalfWidth;
-uniform vec2 uViewport;
+uniform vec2 uViewport, uFacing;
 out float vEdge;
+out vec2 vPosition;
+out float vFacing;
 void main(){
   vEdge=aPoint.z;
-  vec4 point=uView*vec4(uCenter+vec3(aPoint.x,0.,aPoint.y)*uRadius,1.);
+  vPosition=uCenter.xz+aPoint.xy*uRadius;
+  vFacing=dot(aPoint.xy,uFacing);
+  vec4 point=uView*vec4(vPosition.x,uCenter.y,vPosition.y,1.);
   vec4 tangent=uView*vec4(-aPoint.y,0.,aPoint.x,0.);
   vec2 direction=(tangent.xy*point.w-point.xy*tangent.w)*uViewport;
   vec2 normal=normalize(vec2(-direction.y,direction.x));
@@ -1775,6 +1782,7 @@ void main(){
       for(const child of node.children??[]) layout(child,world);
     }
     for(const root of model.roots) layout(root,compose([0,0,0],undefined,[item.scale,item.scale,item.scale]));
+    if(item!==cabinetItem) item.rotationFootprint=measureRotationFootprint(item);
   }
   function aroundX(x,y,z,angle){
     return multiply(compose([x,y,z],[Math.sin(angle*.5),0,0,Math.cos(angle*.5)]),compose([-x,-y,-z]));
@@ -2673,16 +2681,49 @@ void main(){
     tray.style.setProperty('--small-columns',String(Math.max(1,Math.min(5,visible))));
   }
   let rotationItem=null;
+  function measureRotationFootprint(item) {
+    const vertices=[];
+    // Only the geometry near the support belongs to the ring's footprint.
+    for(const part of item.parts){
+      if(part.passPointer||part.nodeName==='Cord') continue;
+      const m=part.local, points=part.geometry.positions;
+      for(let i=0;i<points.length;i+=3){
+        const x=points[i],y=points[i+1],z=points[i+2];
+        const height=m[1]*x+m[5]*y+m[9]*z+m[13];
+        if(height<-.012||height>.052) continue;
+        vertices.push([m[0]*x+m[4]*y+m[8]*z+m[12],m[2]*x+m[6]*y+m[10]*z+m[14]]);
+      }
+    }
+    if(!vertices.length) return {x:0,z:0,radius:Math.hypot(item.width,item.depth)+.028};
+    let left=Infinity,right=-Infinity,back=Infinity,front=-Infinity;
+    for(const [x,z] of vertices){
+      left=Math.min(left,x);
+      right=Math.max(right,x);
+      back=Math.min(back,z);
+      front=Math.max(front,z);
+    }
+    const x=(left+right)*.5,z=(back+front)*.5;
+    const radius=vertices.reduce((r,[vx,vz])=>Math.max(r,Math.hypot(vx-x,vz-z)),0)+.028;
+    return {x,z,radius};
+  }
   function rotationCenter(item) {
-    const center=poseFor(item.place);
-    return center && [center[0],center[1]+.008,center[2]];
+    const pose=poseFor(item.place);
+    if(!pose) return;
+    const {x,z}=item.rotationFootprint, c=Math.cos(item.yaw),s=Math.sin(item.yaw);
+    return [pose[0]+x*c+z*s,pose[1]+.004,pose[2]-x*s+z*c];
   }
   function renderRotationRing() {
     if(!rotationItem?.place) return;
     const center=rotationCenter(rotationItem);
     if(!center) return;
-    const radius=Math.hypot(rotationItem.width,rotationItem.depth)+.035;
+    const radius=rotationItem.rotationFootprint.radius;
+    const surface=rotationItem.place.surface;
+    const {left,back,right,front}=supportLevels[surface];
+    const offsetX=surface==='floor'?0:cabinetItem.place.x;
+    const offsetZ=surface==='floor'?0:cabinetItem.place.z;
+    const limits=[left+offsetX,back+offsetZ,right+offsetX,front+offsetZ];
     const point=phase=>[center[0]+radius*Math.cos(phase),center[1],center[2]+radius*Math.sin(phase)];
+    const facing=Math.atan2(eye[2]-center[2],eye[0]-center[0]);
     const u=rotationRing.uniform;
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
@@ -2691,6 +2732,8 @@ void main(){
     gl.uniformMatrix4fv(u.View,false,view);
     gl.uniform3fv(u.Center,center);
     gl.uniform1f(u.Radius,radius);
+    gl.uniform4fv(u.Support,limits);
+    gl.uniform2f(u.Facing,Math.cos(facing),Math.sin(facing));
     gl.uniform1f(u.HalfWidth,2.1*canvas.width/Math.max(1,canvas.clientWidth));
     gl.uniform2f(u.Viewport,canvas.width,canvas.height);
     bindTexture(0,sceneDepth,u.Depth);
@@ -2700,12 +2743,12 @@ void main(){
     gl.enable(gl.DEPTH_TEST);
 
     // Keep a usable grip on the visible front arc, even when the object is rotated.
-    const front=Math.atan2(eye[2]-center[2],eye[0]-center[0]);
     const bounds=canvas.getBoundingClientRect();
-    const grip=[-.78,.78,0,-1.22,1.22].map(angle=>point(front+angle)).find(position=>{
+    const grip=[-.72,.72,0,-1.16,1.16,-1.57,1.57].map(angle=>point(facing+angle)).find(position=>{
+      if(position[0]<limits[0]||position[2]<limits[1]||position[0]>limits[2]||position[2]>limits[3]) return false;
       const [x,y]=screenPoint(position);
       return x>bounds.left+15&&x<bounds.right-15&&y>bounds.top+15&&y<bounds.bottom-15&&
-        !closestPart(subtract(position,eye),.998);
+        !closestPart(subtract(position,eye),.9995);
     });
     if(grip){
       const [x,y]=screenPoint(grip);
@@ -2734,8 +2777,7 @@ void main(){
     invalidateLayout();
   }
   let rotationDrag=null;
-  function ringAngle(event,item){
-    const center=rotationCenter(item);
+  function ringAngle(event,center){
     if(!center) return;
     const ray=screenRay(event.clientX,event.clientY);
     const travel=(center[1]-eye[1])/ray[1];
@@ -2745,19 +2787,23 @@ void main(){
   }
   rotateGrip.addEventListener('pointerdown',event=>{
     if(!selected?.place||event.button!==0||rotationDrag||activeDrag) return;
-    const bearing=ringAngle(event,selected);
+    const center=rotationCenter(selected);
+    const bearing=ringAngle(event,center);
     if(bearing===undefined) return;
-    rotationDrag={pointer:event.pointerId,item:selected,bearing,start:selected.yaw};
+    rotationDrag={pointer:event.pointerId,item:selected,center,bearing,start:selected.yaw};
     rotateGrip.setPointerCapture(event.pointerId);
   });
-  rotateGrip.addEventListener('pointermove',event=>{
+  window.addEventListener('pointermove',event=>{
     if(rotationDrag?.pointer!==event.pointerId)return;
-    const bearing=ringAngle(event,rotationDrag.item);
+    const bearing=ringAngle(event,rotationDrag.center);
     if(bearing!==undefined) rotateItem(rotationDrag.item,rotationDrag.start+rotationDrag.bearing-bearing);
   });
-  for(const event of ['pointerup','pointercancel','lostpointercapture']) rotateGrip.addEventListener(event,e=>{
-    if(rotationDrag?.pointer===e.pointerId){rotationDrag=null;schedule();}
-  });
+  function finishRotation(event) {
+    if(!rotationDrag || (event.type!=='blur'&&rotationDrag.pointer!==event.pointerId)) return;
+    rotationDrag=null;
+    schedule();
+  }
+  for(const event of ['pointerup','pointercancel','lostpointercapture','blur']) window.addEventListener(event,finishRotation);
   rotateGrip.addEventListener('keydown',event=>{
     if(!selected?.place||!['ArrowLeft','ArrowRight'].includes(event.key))return;
     event.preventDefault();
@@ -2979,6 +3025,8 @@ void main(){
     const action=item&&itemActions[item.id];
     if(action&&item.place){
       item.on=!item.on;
+      const sound=item.id==='candle'&&!item.on?'snuff':item.id;
+      gameAudio?.play(sound,item.on?1:.94);
       announce(action[item.on?0:1]);
       updateUseButton();
       invalidateLayout();
