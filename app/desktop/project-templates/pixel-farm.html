@@ -75,36 +75,7 @@ img:not([src]) { visibility: hidden; }
   border-radius: 45%; z-index: 1;
 }
 .house-button, .basket-button { border-radius: 6px; }
-.house-button { left: 1%; top: 9%; width: 21%; height: 40%; }
-.house-sign {
-  position: absolute;
-  left: 97%;
-  top: 75%;
-  translate: -50% -50%;
-  padding: 1px 6px;
-  border: 6px solid transparent;
-  border-image: var(--wood-art, none) 8 fill / 6px stretch;
-  background: #d99e5a;
-  color: var(--ink);
-  image-rendering: pixelated;
-  font-size: clamp(12px, 1.7cqw, 17px);
-  font-weight: 900;
-  line-height: 1;
-  white-space: nowrap;
-}
-.art-ready .house-sign { background: transparent; }
-.house-sign::after {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  left: 50%;
-  top: calc(100% + 4px);
-  width: 5px;
-  height: 10px;
-  translate: -50%;
-  border: 1px solid #744e2a;
-  background: #b7783b;
-}
+.house-button { left: 1%; top: 9%; width: 24%; height: 40%; }
 .basket-button {
   width: 6.5%;
   height: 15%;
@@ -521,7 +492,7 @@ dialog::backdrop { background: #192619b8; }
       <div class="scene-world">
         <canvas id="landscape" width="1440" height="666" aria-hidden="true"></canvas>
         <div id="field-controls" role="group" aria-label="农场场景">
-          <button class="house-button" id="shop-door" type="button" aria-label="前往红房子商店" title="红房子商店"><span class="house-sign">商店</span></button>
+          <button class="house-button" id="shop-door" type="button" aria-label="前往红房子商店" title="红房子商店"></button>
         </div>
       </div>
     </div>
@@ -625,6 +596,7 @@ const map = {
   walls: [[42,157,86,179], [403,90,415,100], [385,137,402,149]],
   start: [173, 105],
   shopDoor: [93, 102],
+  shopSign: { x: 104, y: 101, width: 26, height: 18 },
   field: { origin: [251, 70], across: [38, 16], down: [-33, 22], columns: 3, rows: 3 },
   ground: [{ sprite: 'pond', x: 64, y: 183, width: 57 }],
   foliage: [
@@ -1698,6 +1670,19 @@ function shadow(x, y, width) {
   context.fillRect(Math.round(x - width / 2 + 2), Math.round(y - 2), width - 4, 5);
 }
 
+function drawShopSign() {
+  const { x, y, width, height } = map.shopSign;
+  shadow(x, y, width - 6);
+  drawObject('placard', x, y, width, height);
+  context.save();
+  context.fillStyle = '#4a2b15';
+  context.font = 'bold 9px "Microsoft YaHei", "PingFang SC", sans-serif';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText('商店', x, y - 11);
+  context.restore();
+}
+
 function drawWalker(actor, row, flipped, lift = 0, lean = 0) {
   const { width, height, anchorX, anchorY, rows } = art.frames;
   const frame = actor.moving ? Math.floor(actor.phase / MOTION_STEP) % 4 : STILL_FRAME[row];
@@ -1873,7 +1858,10 @@ function render(now) {
     context.ellipse(x, y, 5, 2.5, 0, 0, Math.PI * 2);
     context.stroke();
   }
-  const depth = [{ y: player.y, draw: () => drawPlayer(now) }];
+  const depth = [
+    { y: map.shopSign.y, draw: drawShopSign },
+    { y: player.y, draw: () => drawPlayer(now) },
+  ];
   for (const prop of map.foliage) {
     depth.push({ y: prop.y, draw: () => drawScenery(prop.sprite, prop.x, prop.y, prop.width, now) });
   }

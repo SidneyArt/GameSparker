@@ -156,10 +156,11 @@ function startTemplateGuide(steps) {
       frame = requestAnimationFrame(draw);
       return;
     }
-    const left = Math.max(0, Math.floor(bounds.left) - 3);
-    const top = Math.max(0, Math.floor(bounds.top) - 3);
-    const right = Math.min(innerWidth, Math.ceil(bounds.right) + 3);
-    const bottom = Math.min(innerHeight, Math.ceil(bounds.bottom) + 3);
+    const padding = step.padding ?? 3;
+    const left = Math.max(0, Math.floor(bounds.left) - padding);
+    const top = Math.max(0, Math.floor(bounds.top) - padding);
+    const right = Math.min(innerWidth, Math.ceil(bounds.right) + padding);
+    const bottom = Math.min(innerHeight, Math.ceil(bounds.bottom) + padding);
     const key = [left, top, right, bottom, innerHeight].join('/');
     if (geometry !== key) {
       geometry = key;
