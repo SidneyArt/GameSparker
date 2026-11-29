@@ -619,18 +619,18 @@ const art = {"scene":"data:image/webp;base64,UklGRrI6CwBXRUJQVlA4TKY6CwAvn0WmAAm
 const map = {
   width: 480, height: 222,
   walk: [[30, 125], [88, 88], [154, 61], [385, 56], [445, 123], [424, 185], [330, 204], [134, 203], [31, 186]],
-  walls: [[66,141,128,166], [383,91,398,103], [431,95,445,107]],
+  walls: [[51,144,137,172], [383,91,398,103], [431,95,445,107]],
   start: [173, 105],
   shopDoor: [93, 102],
   shopSign: { x: 104, y: 101, width: 26, height: 18 },
   field: { origin: [251, 70], across: [38, 16], down: [-33, 22], columns: 3, rows: 3 },
   foliage: [
-    { sprite: 'daisies', x: 43, y: 143, width: 15 },
+    { sprite: 'daisies', x: 37, y: 140, width: 15 },
     { sprite: 'shrub', x: 46, y: 191, width: 20 },
-    { sprite: 'daisies', x: 129, y: 173, width: 18 },
+    { sprite: 'daisies', x: 128, y: 181, width: 18 },
     { sprite: 'daisies', x: 405, y: 193, width: 18 },
     { sprite: 'leaves', x: 217, y: 196, width: 24 },
-    { sprite: 'grass', x: 43, y: 163, width: 12 },
+    { sprite: 'grass', x: 34, y: 169, width: 12 },
     { sprite: 'grass', x: 165, y: 186, width: 15 },
     { sprite: 'grass', x: 213, y: 84, width: 13 },
     { sprite: 'grass', x: 307, y: 183, width: 12 },
@@ -650,7 +650,7 @@ const CROPS = {
 const FACILITIES = [
   { id: 'orchard', name: '苹果树', sprite: 'appleTree', x: 391, y: 101, width: 52, height: 55, approach: [370, 111],
     cost: 12, action: '摘苹果', duration: 650, rest: 18000, goods: { label: '苹果', sprite: 'apple', reward: 8, width: 11 } },
-  { id: 'pond', name: '鱼池', sprite: 'pond', x: 96, y: 170, width: 84, height: 42, approach: [99, 177],
+  { id: 'pond', name: '鱼池', sprite: 'pond', x: 94, y: 176, width: 108, height: 54, approach: [101, 182],
     cost: 18, action: '钓鱼', duration: 2400, rest: 24000, goods: { label: '鲜鱼', sprite: 'fish', reward: 12, width: 14 } },
   { id: 'hive', name: '蜂箱', sprite: 'beehive', x: 438, y: 104, width: 27, height: 25, approach: [427, 119],
     cost: 24, action: '收蜂蜜', duration: 900, rest: 30000, goods: { label: '蜂蜜', sprite: 'honey', reward: 16, width: 11 } },
@@ -1866,8 +1866,10 @@ function prepareFacilityArt() {
   for (const facility of facilities) {
     const source = objectSprite(facility.sprite);
     const canvas = document.createElement('canvas');
-    canvas.width = facility.width * renderScale;
-    canvas.height = facility.height * renderScale;
+    // Draw pond texels as two world pixels so its shoreline and ripples match the meadow.
+    const scale = facility.id === 'pond' ? .5 : renderScale;
+    canvas.width = facility.width * scale;
+    canvas.height = facility.height * scale;
     const paint = canvas.getContext('2d');
     paint.imageSmoothingQuality = 'high';
     paint.filter = 'contrast(.88) brightness(1.07)';
