@@ -316,6 +316,7 @@ body.dragging, body.dragging canvas, body.dragging .inventory-item, .room-hud.is
   <button id="rotate-grip" type="button" class="rotate-grip" aria-label="拖动旋转选中物件" title="拖动旋转 · 方向键微调" hidden>↻</button>
 </main>
 <!-- template-audio -->
+<!-- template-guide -->
 <script>
 'use strict';
 
@@ -3148,6 +3149,26 @@ void main(){
   render(performance.now());
   for (const button of [lampButton,doorButton,resetButton,...drawers.map(drawer=>drawer.button)]) button.disabled=false;
   message.hidden=true;
+  if (typeof startTemplateGuide === 'function') {
+    const books = movableItems.find(item => item.id === 'books');
+    startTemplateGuide([
+      {
+        target: () => {
+          const [x,y] = screenPoint(lampSource);
+          const [edge] = screenPoint([lampSource[0] + .38, lampSource[1], lampSource[2]]);
+          const [,top] = screenPoint([lampSource[0], lampSource[1] + .32, lampSource[2]]);
+          const radius = Math.abs(edge - x);
+          return new DOMRect(x - radius, top, radius * 2, y - top + radius * .48);
+        },
+        surface: canvas,
+        control: lampButton,
+        text: '点台灯，切换窗边灯光',
+        done: () => !lampOn,
+      },
+      { target: inventoryToggle, text: '点物品栏，看看可摆放的物件', done: () => !tray.hidden },
+      { target: books.card, text: '点书叠，再点场景里的空位摆放', done: () => armed === books },
+    ]);
+  }
 }
 
 boot().catch(error => {
