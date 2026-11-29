@@ -1867,12 +1867,14 @@ function prepareFacilityArt() {
     const source = objectSprite(facility.sprite);
     const canvas = document.createElement('canvas');
     // Draw pond texels as two world pixels so its shoreline and ripples match the meadow.
-    const scale = facility.id === 'pond' ? .5 : renderScale;
+    const pond = facility.id === 'pond';
+    const scale = pond ? .5 : renderScale;
     canvas.width = facility.width * scale;
     canvas.height = facility.height * scale;
     const paint = canvas.getContext('2d');
+    paint.imageSmoothingEnabled = !pond;
     paint.imageSmoothingQuality = 'high';
-    paint.filter = 'contrast(.88) brightness(1.07)';
+    paint.filter = pond ? 'none' : 'contrast(.88) brightness(1.07)';
     paint.drawImage(source.image, ...source.rect, 0, 0, canvas.width, canvas.height);
     facilitySprites.set(facility.sprite, { image: canvas, rect: [0, 0, canvas.width, canvas.height] });
   }
