@@ -153,7 +153,6 @@ img:not([src]) { visibility: hidden; }
   text-shadow: 1px 2px #282f17;
 }
 .cap { border-image: var(--cap-art, none) 7 fill / 7px stretch; }
-.wood, .green, .cap { box-shadow: 0 2px 2px #35261969; }
 .art-ready :is(.wood, .green, .cap, .parchment) { background: transparent; }
 .wood:is(button):hover, .green:is(button):hover, .cap:is(button):hover { filter: brightness(1.11); }
 .wood:is(button):active, .green:is(button):active, .cap:is(button):active {
@@ -323,7 +322,30 @@ dialog::backdrop { background: #192619b8; }
 .close { margin-left: auto; flex: none; }
 .shop-categories { display: flex; gap: 6px; margin-top: 12px; }
 .shop-categories > button { min-height: 40px; flex: 1; font-weight: 800; }
-.shop-categories > button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #674d23; }
+.art-ready .inventory.wood,
+#farm.art-ready .shop-categories > button {
+  border-image: none;
+  border-color: transparent;
+  box-shadow: none;
+  background: var(--wide-wood) center / 100% 100% no-repeat border-box;
+}
+#farm.art-ready .shop-categories > button.green { background-image: var(--wide-green); }
+@media (min-aspect-ratio: 5/3) {
+  .art-ready :is(.wood, .green, .cap) {
+    --sprite-shadow: drop-shadow(0 2px 1px #35261955);
+    filter: var(--sprite-shadow);
+  }
+  .art-ready button:is(.wood, .green, .cap):disabled {
+    filter: saturate(.45) brightness(.92) var(--sprite-shadow);
+  }
+  .art-ready button:is(.wood, .green, .cap):hover:not(:disabled) {
+    filter: brightness(1.11) var(--sprite-shadow);
+  }
+  .art-ready .action[data-suggested="true"]:not(:disabled) {
+    box-shadow: none;
+    filter: drop-shadow(0 0 1px #fff196) var(--sprite-shadow);
+  }
+}
 .products { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 8px; }
 .products[hidden] { display: none; }
 .product {
@@ -604,7 +626,7 @@ dialog::backdrop { background: #192619b8; }
       <li>靠近小鸡或兔子后点击它，和它打个招呼。</li>
       <li>收获后点菜筐拾取。一次搬一筐，带到左上角的红房子出售。种子也在这里买。</li>
       <li>走到未开垦的地块旁，再点击地块即可花金币开垦。</li>
-      <li>在商店的「设施」页解锁苹果树、鱼池和蜂箱。点设施就会走过去采集，产物可以搬到商店出售。</li>
+      <li>在商店的「设施」页解锁苹果树、鱼池和蜂箱。鱼上钩时再点水面收竿，收获可以带到商店出售。</li>
       <li>苹果树解锁后从幼苗长起。点击它后可浇水和施肥，加快生长。</li>
     </ul>
     <div class="help-footer"><button id="restart" class="wood" type="button">重新开始</button></div>
@@ -651,7 +673,7 @@ const FACILITIES = [
   { id: 'orchard', name: '苹果树', sprite: 'appleTree', x: 391, y: 101, width: 52, height: 55, approach: [370, 111],
     cost: 12, action: '摘苹果', duration: 650, rest: 18000, goods: { label: '苹果', sprite: 'apple', reward: 8, width: 11 } },
   { id: 'pond', name: '鱼池', sprite: 'pond', x: 87, y: 181, width: 108, height: 54,
-    cost: 18, action: '钓鱼', duration: 2400, rest: 24000, goods: { label: '鲜鱼', sprite: 'fish', reward: 12, width: 14 } },
+    cost: 18, action: '钓鱼', rest: 24000, goods: { label: '鲜鱼', sprite: 'fish', reward: 12, width: 14 } },
   { id: 'hive', name: '蜂箱', sprite: 'beehive', x: 312, y: 71, width: 27, height: 25, approach: [315, 82],
     cost: 24, action: '收蜂蜜', duration: 900, rest: 30000, goods: { label: '蜂蜜', sprite: 'honey', reward: 16, width: 11 } },
 ];
@@ -664,6 +686,12 @@ const CARE_ACTIONS = {
   fertilize: { label: '施肥', done: '施过肥', flag: 'fertilized', boost: 5000, tool: 'fertilizer', duration: 880 },
 };
 const ORCHARD_GROW_MS = 210000;
+const FISHING = {
+  cast: { duration: 500, label: '抛竿中' },
+  wait: { duration: 1900, label: '等待咬钩' },
+  bite: { label: '鱼上钩了！再点收竿' },
+  reel: { duration: 680, label: '收竿中' },
+};
 const ORCHARD_BOOST = { water: .25, fertilize: .4 };
 const STARTING_PLOTS = 1;
 const LAND_COSTS = [0, 6, 9, 12, 17, 22, 27, 32, 37];
@@ -723,6 +751,7 @@ const plots = Array.from({ length: map.field.columns * map.field.rows }, (_, ind
 const facilities = FACILITIES.map(makeFacility);
 const orchard = facilities.find(facility => facility.id === 'orchard');
 const pond = facilities.find(facility => facility.id === 'pond');
+const hive = facilities.find(facility => facility.id === 'hive');
 const pondCenter = [pond.x, pond.y - pond.height * .32];
 const pondRadii = [pond.width * .43, pond.height * .30];
 const shopCategories = [...shop.querySelectorAll('[data-shop]')];
@@ -892,13 +921,19 @@ function refreshFacilities(now) {
   for (const facility of facilities) {
     const status = !facility.unlocked ? '未解锁' : facility === orchard && orchardGrowth(now) < 1 ? '生长中'
       : facility.readyAt > now ? '补充中' : facility.action;
-    const label = facility.name + ' · ' + status;
+    const fishing = player.gathering?.facility === pond && facility === pond && FISHING[player.gathering.phase];
+    const label = facility.name + ' · ' + (fishing ? fishing.label : status);
     if (facility.button.getAttribute('aria-label') !== label) facility.button.setAttribute('aria-label', label);
     if (facility.purchase.disabled !== facility.unlocked) {
       facility.purchase.disabled = facility.unlocked;
       setText(facility.purchase.querySelector('span'), facility.unlocked ? '已解锁' : facility.cost + ' 金币解锁');
       facility.purchase.setAttribute('aria-label', facility.unlocked ? facility.name + '已解锁' : facility.cost + ' 金币解锁' + facility.name);
     }
+  }
+  if (hive.unlocked && hive.readyAt <= now && !hive.readyNotice &&
+      !player.gathering && !player.care && !shop.open && !help.open && !landDialog.open) {
+    hive.readyNotice = true;
+    say('蜂蜜酿好了，去围栏下的蜂箱收蜜吧。', 'good');
   }
 }
 
@@ -1229,11 +1264,14 @@ function buyFacility(facility) {
   facility.unlocked = true;
   const now = performance.now();
   if (facility === orchard) orchard.growthAt = now;
+  if (facility === hive) hive.readyAt = now + hive.rest;
   gameAudio?.play('purchase');
   updateWallet();
   refreshFacilities(now);
-  marketMessage(facility === orchard ? '已栽下苹果树苗。点击树苗可以浇水、施肥。'
-    : '已解锁' + facility.name + '，点击场景中的' + facility.name + '就能' + facility.action + '。', 'good');
+  const message = facility === orchard ? '已栽下苹果树苗。点击树苗可以浇水、施肥。'
+    : facility === hive ? '已解锁蜂箱，30 秒后可以收蜜。'
+    : '已解锁鱼池，点击鱼池开始钓鱼。';
+  marketMessage(message, 'good');
 }
 
 function nearFacility(facility) {
@@ -1257,7 +1295,17 @@ function approachFacility(facility, arrive, pointer) {
 }
 
 function useFacility(facility, pointer) {
-  if (!images.scene || shop.open || help.open || landDialog.open || player.gathering?.facility === facility) return;
+  if (!images.scene || shop.open || help.open || landDialog.open) return;
+  const current = player.gathering;
+  if (current?.facility === facility) {
+    if (facility === pond && current.phase === 'bite') {
+      Object.assign(current, { phase: 'reel', started: performance.now() });
+      say('正在收竿。');
+    } else if (facility === pond && current.phase === 'wait') {
+      say('等鱼上钩的提示出现，再点水面收竿。');
+    }
+    return;
+  }
   if (!facility.unlocked) {
     clearInput();
     selectShopCategory('facilities');
@@ -1279,21 +1327,33 @@ function useFacility(facility, pointer) {
   approachFacility(facility, () => {
     player.care = undefined;
     facePoint(...(facility === pond ? pondCenter : [facility.x, facility.y - facility.height / 3]));
-    player.gathering = { facility, started: performance.now() };
-    say('正在' + facility.action + '。');
+    player.gathering = { facility, started: performance.now(), phase: facility === pond ? 'cast' : undefined };
+    say(facility === pond ? '抛竿后，等鱼漂动起来。' : '正在' + facility.action + '。');
   }, pointer);
 }
 
 function finishGathering(now) {
-  const { facility, started } = player.gathering;
-  if (now - started < facility.duration) return;
+  const gathering = player.gathering;
+  const { facility, started, phase } = gathering;
+  if (phase === 'bite' || now - started < (phase ? FISHING[phase].duration : facility.duration)) return;
+  if (phase === 'cast') {
+    Object.assign(gathering, { phase: 'wait', started: now });
+    return;
+  }
+  if (phase === 'wait') {
+    Object.assign(gathering, { phase: 'bite', started: now });
+    say('鱼上钩了！再点一下鱼池收竿。', 'good');
+    return;
+  }
   player.gathering = undefined;
   facility.readyAt = now + facility.rest;
+  if (facility === hive) hive.readyNotice = false;
   cargo = facility.goods;
   updateWallet();
   refreshFacilities(now);
   gameAudio?.play('harvest');
-  effects.push({ kind: cargo.sprite, x: player.x - 11, y: player.y - 26, start: now, duration: 900 });
+  effects.push({ kind: cargo.sprite, x: player.x - 11, y: player.y - 26, start: now,
+    duration: facility === pond ? 1350 : 900, width: facility === pond ? 20 : 13 });
   showPlayerStatus('获得' + cargo.label);
   say('获得' + cargo.label + '。带到红房子商店出售。', 'good');
 }
@@ -1576,6 +1636,7 @@ function reset() {
     plot.basket = null;
   }
   for (const facility of facilities) Object.assign(facility, { unlocked: false, readyAt: 0 });
+  hive.readyNotice = false;
   Object.assign(orchard, { growth: 0, growthAt: 0, watered: false, fertilized: false });
   cargo = undefined;
   statusNotice = undefined;
@@ -1693,8 +1754,9 @@ function updateCamera(delta) {
 
 function updatePlayerStatus(now) {
   const care = player.care && CARE_ACTIONS[player.care.kind];
-  const gathering = player.gathering?.facility;
-  const activity = care ? care.label + '中' : gathering ? gathering.action + '中' : travelPlan?.status;
+  const gathering = player.gathering;
+  const action = gathering?.phase ? FISHING[gathering.phase].label : gathering && gathering.facility.action + '中';
+  const activity = care ? care.label + '中' : action || travelPlan?.status;
   const message = activity || (statusNotice?.until > now && statusNotice.text);
   if (playerStatus.hidden === Boolean(message)) playerStatus.hidden = !message;
   if (!message) return;
@@ -1772,6 +1834,38 @@ async function loadArt() {
   }
   farm.classList.add('art-ready');
   updateWallet();
+  const panels = new ResizeObserver(entries => {
+    for (const { target } of entries) {
+      if (!target.offsetWidth || !target.offsetHeight) continue;
+      target.style.setProperty('--wide-wood', widePanel('wood', target));
+      if (target.tagName === 'BUTTON') target.style.setProperty('--wide-green', widePanel('green', target));
+    }
+  });
+  for (const panel of [farm.querySelector('.inventory'), ...shopCategories]) panels.observe(panel);
+}
+
+function widePanel(name, element) {
+  const { image, rect: [x, y, width, height] } = objectSprite(name);
+  const tile = document.createElement('canvas');
+  tile.width = element.offsetWidth * 2;
+  tile.height = element.offsetHeight * 2;
+  const paint = tile.getContext('2d');
+  paint.imageSmoothingEnabled = false;
+  const cap = name === 'wood' ? 29 : 26;
+  const capWidth = Math.min(Math.floor(tile.width / 2), Math.round(cap * tile.height / height));
+  const grainWidth = Math.max(1, Math.round(16 * tile.height / height));
+  const right = tile.width - capWidth;
+  paint.save();
+  paint.beginPath();
+  paint.rect(capWidth, 0, right - capWidth, tile.height);
+  paint.clip();
+  for (let left = capWidth; left < right; left += grainWidth) {
+    paint.drawImage(image, x + Math.floor(width / 2) - 8, y, 16, height, left, 0, grainWidth, tile.height);
+  }
+  paint.restore();
+  paint.drawImage(image, x, y, cap, height, 0, 0, capWidth, tile.height);
+  paint.drawImage(image, x + width - cap, y, cap, height, right, 0, capWidth, tile.height);
+  return 'url("' + tile.toDataURL() + '")';
 }
 
 function spriteUrl(name) {
@@ -1900,26 +1994,15 @@ function makePixelSprite(pixels, colors) {
 
 function prepareFacilityArt() {
   for (const facility of facilities) {
+    if (facility === pond) continue;
     const source = objectSprite(facility.sprite);
     const canvas = document.createElement('canvas');
-    // Draw pond texels as two world pixels so its shoreline and ripples match the meadow.
-    const isPond = facility === pond;
-    const scale = isPond ? .5 : renderScale;
-    canvas.width = facility.width * scale;
-    canvas.height = facility.height * scale;
+    canvas.width = facility.width * renderScale;
+    canvas.height = facility.height * renderScale;
     const paint = canvas.getContext('2d');
-    paint.imageSmoothingEnabled = !isPond;
     paint.imageSmoothingQuality = 'high';
-    paint.filter = isPond ? 'none' : 'contrast(.88) brightness(1.07)';
+    paint.filter = 'contrast(.88) brightness(1.07)';
     paint.drawImage(source.image, ...source.rect, 0, 0, canvas.width, canvas.height);
-    if (isPond) {
-      // Short source-grid highlights hold their pixel shape at narrow preview sizes.
-      paint.fillStyle = '#54b9c3';
-      for (const [x, y, length] of [[13, 15, 5], [23, 20, 5], [35, 16, 4]]) {
-        paint.fillRect(x, y, length, 1);
-        paint.fillRect(x - 2, y + 1, 4, 1);
-      }
-    }
     facilitySprites.set(facility.sprite, { image: canvas, rect: [0, 0, canvas.width, canvas.height] });
   }
   const icons = {
@@ -1938,12 +2021,17 @@ function prepareFacilityArt() {
     padlock: [
       '..ooo..', '.ol.lo.', '.ol.lo.', 'olllllo', 'ollollo', 'olloolo', '.ooooo.',
     ],
+    clock: [
+      '..ooooo..', '.olllllo.', 'olllolloo', 'olllolloo', 'olllooool',
+      'olllllllo', '.olllllo.', '..ooooo..',
+    ],
   };
   const colors = {
     apple: { o: '#792d24', h: '#ffad80', a: '#ec633a', r: '#be3d27', s: '#684020', l: '#66943a', e: '#44682b' },
     fish: { o: '#315060', h: '#d4ece7', a: '#9ad0cc', b: '#6ab0b6', c: '#488e9e', e: '#eff0ca' },
     honey: { o: '#794626', h: '#ffe29b', a: '#e9a92f', r: '#b56a22', e: '#f6df9a', l: '#cc9954', m: '#a07143' },
     padlock: { o: '#573e20', l: '#efcd75' },
+    clock: { o: '#614422', l: '#ffe6a2' },
   };
   for (const [name, pixels] of Object.entries(icons)) facilitySprites.set(name, makePixelSprite(pixels, colors[name]));
 }
@@ -2098,7 +2186,11 @@ function drawPlayer(now) {
 }
 
 function drawGathering(now) {
-  const { facility, started } = player.gathering;
+  const { facility, started, phase } = player.gathering;
+  if (facility === pond) {
+    drawFishing(phase, now - started);
+    return;
+  }
   const progress = (now - started) / facility.duration;
   const reach = reducedMotion.matches ? 1 : Math.sin(Math.PI * progress);
   const side = facility.x < player.x ? -1 : 1;
@@ -2106,34 +2198,62 @@ function drawGathering(now) {
   const handX = player.x + side * (8 + reach * 4);
   const handY = player.y - 13 - reach * 4;
   drawCareArm(handX, handY);
-  if (facility !== pond) return;
+}
 
-  const tipX = handX + side * 11;
-  const tipY = handY - 9;
+function drawFishing(phase, elapsed) {
+  const progress = clamp(elapsed / (FISHING[phase].duration ?? 1), 0, 1);
+  const side = pond.x < player.x ? -1 : 1;
+  const swing = phase === 'cast' ? Math.cos(progress * Math.PI) : phase === 'reel' ? Math.sin(progress * Math.PI / 2) : 0;
+  drawWalker(player, player.direction, false, 0, reducedMotion.matches ? 0 : side * (.09 - swing * .21));
+  const handX = player.x + side * (9 - 4 * swing);
+  const handY = player.y - 15 - 8 * swing;
+  drawCareArm(handX, handY);
+
+  const tipX = handX + side * (23 - 22 * swing);
+  const tipY = handY - (10 + 14 * swing);
   const [cx, cy] = pondCenter, [rx, ry] = pondRadii;
   const angle = pondAngle(player.x, player.y);
-  const floatX = Math.round(cx + Math.cos(angle) * rx * .42);
-  const bob = progress > .76 && !reducedMotion.matches ? Math.sin(progress * 45) : 0;
-  const floatY = Math.round(cy + Math.sin(angle) * ry * .42 + bob);
-  context.lineWidth = 1;
-  context.strokeStyle = '#805031';
+  const waterX = cx + Math.cos(angle) * rx * .46;
+  const waterY = cy + Math.sin(angle) * ry * .46;
+  const flight = phase === 'cast' ? progress : phase === 'reel' ? 1 - progress : 1;
+  const arc = Math.sin(flight * Math.PI) * (phase === 'reel' ? 15 : 10);
+  const bob = phase === 'bite' && !reducedMotion.matches ? Math.sin(elapsed / 65) * 2 : 0;
+  const floatX = Math.round(tipX + (waterX - tipX) * flight);
+  const floatY = Math.round(tipY + (waterY - tipY) * flight - arc + bob);
+  context.save();
+  context.lineCap = 'round';
   context.beginPath();
   context.moveTo(handX, handY);
-  context.quadraticCurveTo(tipX - side * 3, tipY - 3, tipX, tipY);
+  context.quadraticCurveTo((handX + tipX) / 2, tipY - 2, tipX, tipY);
+  context.strokeStyle = '#604025';
+  context.lineWidth = 3;
   context.stroke();
-  context.strokeStyle = '#f2ead2';
+  context.strokeStyle = '#e5b56f';
+  context.lineWidth = 1.4;
+  context.stroke();
+  context.strokeStyle = '#fff1ca';
+  context.lineWidth = 1;
   context.beginPath();
   context.moveTo(tipX, tipY);
   context.lineTo(floatX, floatY);
   context.stroke();
-  context.fillStyle = '#cd553e';
-  context.fillRect(floatX - 1, floatY - 1, 2, 2);
-  if (progress > .76) {
-    context.strokeStyle = '#a3e1dd';
+  context.fillStyle = '#642c2b';
+  context.fillRect(floatX - 3, floatY - 4, 6, 7);
+  context.fillStyle = '#fff5d4';
+  context.fillRect(floatX - 2, floatY - 3, 4, 2);
+  context.fillStyle = '#ef6146';
+  context.fillRect(floatX - 2, floatY - 1, 4, 3);
+  if (phase === 'bite') {
+    context.strokeStyle = '#b1eee2';
     context.beginPath();
-    context.ellipse(floatX, floatY, 2 + (progress - .76) * 18, 1 + (progress - .76) * 6, 0, 0, Math.PI * 2);
+    context.ellipse(waterX, waterY, 7 + bob, 3, 0, 0, Math.PI * 2);
     context.stroke();
+    context.fillStyle = '#fff0a8';
+    context.fillRect(floatX - 1, floatY - 16, 2, 6);
+    context.fillRect(floatX - 1, floatY - 8, 2, 2);
   }
+  if (phase === 'reel' && progress > .1) drawObject('fish', floatX, floatY + 9, 17);
+  context.restore();
 }
 
 function drawCareArm(handX, handY) {
@@ -2233,7 +2353,7 @@ function drawEffects(now) {
       context.globalAlpha = 1;
       continue;
     }
-    drawObject(effect.kind, effect.x + 11, effect.y - lift, effect.kind === 'coin' ? 11 : 13);
+    drawObject(effect.kind, effect.x + 11, effect.y - lift, effect.width ?? (effect.kind === 'coin' ? 11 : 13));
     context.globalAlpha = 1;
   }
 }
@@ -2250,14 +2370,33 @@ function drawFacility(facility, now) {
   context.globalAlpha = 1;
   if (!unlocked) {
     drawObject('padlock', x + drawnWidth / 2 - 3, y + 2, 8);
+  } else if (facility === hive && player.gathering?.facility !== hive) {
+    drawHiveClock(now);
   } else if (!sapling && readyAt <= now && player.gathering?.facility !== facility) {
     drawObject('sparkle', x + width / 2 - 2, y - height / 2, 6);
   }
 }
 
+function drawHiveClock(now) {
+  const x = hive.x, y = hive.y - hive.height - 13;
+  const remaining = Math.max(0, Math.ceil((hive.readyAt - now) / 1000));
+  context.fillStyle = '#614422';
+  context.fillRect(x - 16, y, 32, 11);
+  context.fillStyle = remaining ? '#f1ce85' : '#e7e49b';
+  context.fillRect(x - 15, y + 1, 30, 9);
+  drawObject(remaining ? 'clock' : 'honey', x - 9, y + 10, 9, 9);
+  context.save();
+  context.fillStyle = '#473114';
+  context.font = 'bold 7px monospace';
+  context.textAlign = 'center';
+  context.fillText(remaining ? '0:' + String(remaining).padStart(2, '0') : '可收蜜', x + 4, y + 8);
+  context.restore();
+}
+
 function render(now) {
   if (!images.scene) return;
   context.drawImage(images.scene, 0, 0, map.width, map.height);
+  drawFacility(pond, now);
   for (const plot of plots) drawPlotGround(plot, now);
   if (travelPlan) {
     const [x, y] = travelPlan.goal;
@@ -2271,7 +2410,9 @@ function render(now) {
     { y: map.shopSign.y, draw: drawShopSign },
     { y: player.y, draw: () => drawPlayer(now) },
   ];
-  for (const facility of facilities) depth.push({ y: facility.y, draw: () => drawFacility(facility, now) });
+  for (const facility of facilities) {
+    if (facility !== pond) depth.push({ y: facility.y, draw: () => drawFacility(facility, now) });
+  }
   for (const prop of map.foliage) {
     depth.push({ y: prop.y, draw: () => drawScenery(prop.sprite, prop.x, prop.y, prop.width, now) });
   }
