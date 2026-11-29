@@ -6,6 +6,7 @@ const templateIds = Object.freeze(['pixel-farm', 'realistic-interior', 'cartoon-
 const templateRoot = path.join(__dirname, 'project-templates');
 const assetExtensions = new Set(['.glb', '.mp3', '.png', '.webp']);
 const audioMarker = '<!-- template-audio -->';
+const guideMarker = '<!-- template-guide -->';
 
 async function readTemplate(templateId) {
   if (!templateIds.includes(templateId)) throw new Error('模板工程不存在。');
@@ -39,6 +40,10 @@ async function readTemplateFiles(templateId) {
     const player = await readFile(path.join(templateRoot, 'audio-playback.js'), 'utf8');
     const script = `<script>\nconst templateAudioSources = ${JSON.stringify(audioSources)};\n${player}</script>`;
     html = html.replace(audioMarker, () => script);
+  }
+  if (html.includes(guideMarker)) {
+    const guide = await readFile(path.join(templateRoot, 'first-run-guide.js'), 'utf8');
+    html = html.replace(guideMarker, () => `<script>\n${guide}</script>`);
   }
   return [...assets, { relative: 'index.html', bytes: Buffer.from(html) }];
 }

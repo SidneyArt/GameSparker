@@ -477,6 +477,7 @@ button:focus-visible {
   </div>
 </main>
 <!-- template-audio -->
+<!-- template-guide -->
 <script>
 'use strict';
 
@@ -884,6 +885,13 @@ function reset() {
 document.querySelector('#goal').textContent = goal;
 resetButton.addEventListener('click', reset);
 reset();
+if (typeof startTemplateGuide === 'function') {
+  startTemplateGuide([{
+    target: () => cells[selected === 1 ? size + 1 : 1],
+    text: () => selected === 1 ? '再点下方糖果，交换并消除' : '先点亮起的糖果',
+    done: () => remaining < moveLimit,
+  }]);
+}
 </script>
 </body>
 </html>
