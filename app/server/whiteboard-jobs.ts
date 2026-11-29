@@ -10,7 +10,6 @@ import type { MediaJob, MediaUse } from '../shared/media-services.ts';
 import { type AgentSettings, mediaProviderSchema, mediaUseSchema } from './agent-settings.ts';
 import { createCodexImage } from './codex-image.ts';
 import { AppError, type Config } from './config.ts';
-import { desktopCodexBin } from './desktop-codex.ts';
 import { inspectImage, maxImageBytes } from './files.ts';
 import { generateLocally } from './image-task.ts';
 import { downloadMediaArtifact } from './media-artifact.ts';
@@ -122,9 +121,7 @@ async function runBoardGeneration(config: Config, settings: AgentSettings, input
     if (!image.codex) throw new AppError(409, '该主机已关闭 Codex Image。');
     const directory = await mkdtemp(join(config.dataDir, 'board-image-'));
     try {
-      const installed = config.desktopWorkspaceToken && !config.codexBin ? await desktopCodexBin() : undefined;
-      const runtime = installed ? { ...config, codexBin: installed } : config;
-      const result = await createCodexImage(runtime, directory, requested, references.map(ref => ({ mime: ref.mime, bytes: Buffer.from(ref.data, 'base64') })), signal);
+      const result = await createCodexImage(config, directory, requested, references.map(ref => ({ mime: ref.mime, bytes: Buffer.from(ref.data, 'base64') })), signal);
       const inspected = await inspectImage(result.bytes);
       return { data: result.bytes, mime: inspected.mime };
     } finally { await rm(directory, { recursive: true, force: true }); }

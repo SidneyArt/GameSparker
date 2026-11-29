@@ -3,8 +3,9 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { AppError } from './config.ts';
 import { maxImageBytes } from './files.ts';
-import { CodexRpc, scopedCodexConfig } from './codex-rpc.ts';
+import { CodexRpc, RpcError, scopedCodexConfig } from './codex-rpc.ts';
 import type { Config } from './config.ts';
+import { desktopCodexBin } from './desktop-codex.ts';
 
 const encodedLimit = Math.ceil(maxImageBytes / 3) * 4;
 
@@ -55,7 +56,9 @@ type ImageReference = { mime: string; bytes: Buffer };
 export async function createCodexImage(config: Config, directory: string, prompt: string, reference: ImageReference | ImageReference[] | null, signal: AbortSignal) {
   let threadId: string | undefined, image: CodexImageItem | undefined, lastText = '';
   const completed = Promise.withResolvers<NonNullable<Notification['turn']>>();
-  const rpc = new CodexRpc(config, directory);
+  const installed = config.desktopWorkspaceToken && config.codexBin === 'codex' ? await desktopCodexBin() : undefined;
+  const rpc = new CodexRpc(installed ? { ...config, codexBin: installed } : config, directory);
+  let stage = '启动 Codex';
   const abort = () => rpc.close(signal.reason);
   signal.addEventListener('abort', abort, { once: true });
   rpc.notify = (method, params) => {
@@ -68,6 +71,7 @@ export async function createCodexImage(config: Config, directory: string, prompt
   try {
     signal.throwIfAborted();
     await rpc.initialize('gamesparker-image');
+    stage = '初始化图像任务';
     const overrides = await scopedCodexConfig(rpc, directory, true);
     const opened = await rpc.request<{ thread: { id: string }; model?: string; sandbox?: { type?: string } }>('thread/start', {
       cwd: directory, ephemeral: true, approvalPolicy: 'never', sandbox: 'read-only', config: overrides,
@@ -79,15 +83,24 @@ export async function createCodexImage(config: Config, directory: string, prompt
     const input: Array<Record<string, unknown>> = [{ type: 'text', text: prompt, text_elements: [] }];
     const images = Array.isArray(reference) ? reference : reference ? [reference] : [];
     for (const image of images) input.push({ type: 'image', url: `data:${image.mime};base64,${image.bytes.toString('base64')}` });
+    stage = '提交图像任务';
     await rpc.request('turn/start', { threadId, input });
+    stage = '等待生成结果';
     const turn = await Promise.race([completed.promise, rpc.exited]);
     if (turn.status !== 'completed') throw new AppError(502, 'Codex Image 未完成任务，请检查账号连接和使用额度后重试。');
     if (!image || image.status !== 'completed' || image.failure) {
       const detail = lastText.replace(/https?:\/\/\S+/g, '').trim().slice(0, 240);
       throw new AppError(502, `Codex 没有返回生成图片。${detail ? ` ${detail}` : '请检查图像工具是否可用。'}`);
     }
+    stage = '读取生成图片';
     const bytes = await imageFromThread(image, threadId, rpc.environment);
     signal.throwIfAborted();
     return { bytes, model: opened.model ?? 'Codex Image', providerRef: image.id ?? turn.id ?? threadId };
+  } catch (cause) {
+    if (cause instanceof AppError || signal.aborted) throw cause;
+    const code = (cause as NodeJS.ErrnoException)?.code;
+    if (stage === '启动 Codex' && code === 'ENOENT') throw new AppError(503, '执行主机找不到 Codex。请安装 Codex 或检查主机配置的 Codex 路径。');
+    if (cause instanceof RpcError) throw new AppError(502, `Codex Image 在「${stage}」阶段拒绝了请求。`);
+    throw new AppError(502, `Codex Image 在「${stage}」阶段中断。`);
   } finally { signal.removeEventListener('abort', abort); rpc.close(); }
 }
