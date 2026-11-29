@@ -4,7 +4,7 @@ const { createHash } = require('node:crypto');
 
 const templateIds = Object.freeze(['pixel-farm', 'realistic-interior', 'cartoon-match']);
 const templateRoot = path.join(__dirname, 'project-templates');
-const assetExtensions = new Set(['.glb', '.mp3', '.png', '.webp']);
+const assetExtensions = new Set(['.glb', '.md', '.mp3', '.png', '.webp']);
 const audioMarker = '<!-- template-audio -->';
 const guideMarker = '<!-- template-guide -->';
 
