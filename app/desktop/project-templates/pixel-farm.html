@@ -619,7 +619,7 @@ const art = {"scene":"data:image/webp;base64,UklGRrI6CwBXRUJQVlA4TKY6CwAvn0WmAAm
 const map = {
   width: 480, height: 222,
   walk: [[30, 125], [88, 88], [154, 61], [385, 56], [445, 123], [424, 185], [330, 204], [134, 203], [31, 186]],
-  walls: [[51,144,137,172], [383,91,398,103], [431,95,445,107]],
+  walls: [[383,91,398,103], [305,63,320,72]],
   start: [173, 105],
   shopDoor: [93, 102],
   shopSign: { x: 104, y: 101, width: 26, height: 18 },
@@ -650,9 +650,9 @@ const CROPS = {
 const FACILITIES = [
   { id: 'orchard', name: '苹果树', sprite: 'appleTree', x: 391, y: 101, width: 52, height: 55, approach: [370, 111],
     cost: 12, action: '摘苹果', duration: 650, rest: 18000, goods: { label: '苹果', sprite: 'apple', reward: 8, width: 11 } },
-  { id: 'pond', name: '鱼池', sprite: 'pond', x: 94, y: 176, width: 108, height: 54, approach: [101, 182],
+  { id: 'pond', name: '鱼池', sprite: 'pond', x: 87, y: 181, width: 108, height: 54,
     cost: 18, action: '钓鱼', duration: 2400, rest: 24000, goods: { label: '鲜鱼', sprite: 'fish', reward: 12, width: 14 } },
-  { id: 'hive', name: '蜂箱', sprite: 'beehive', x: 438, y: 104, width: 27, height: 25, approach: [427, 119],
+  { id: 'hive', name: '蜂箱', sprite: 'beehive', x: 312, y: 71, width: 27, height: 25, approach: [315, 82],
     cost: 24, action: '收蜂蜜', duration: 900, rest: 30000, goods: { label: '蜂蜜', sprite: 'honey', reward: 16, width: 11 } },
 ];
 const farmArtwork = {
@@ -722,6 +722,9 @@ const animals = map.animals.map(spec => {
 const plots = Array.from({ length: map.field.columns * map.field.rows }, (_, index) => makePlot(index));
 const facilities = FACILITIES.map(makeFacility);
 const orchard = facilities.find(facility => facility.id === 'orchard');
+const pond = facilities.find(facility => facility.id === 'pond');
+const pondCenter = [pond.x, pond.y - pond.height * .32];
+const pondRadii = [pond.width * .43, pond.height * .30];
 const shopCategories = [...shop.querySelectorAll('[data-shop]')];
 
 let coins = 0;
@@ -791,7 +794,7 @@ function makeFacility(spec) {
   purchase.dataset.unlock = spec.id;
   purchase.setAttribute('aria-label', spec.cost + ' 金币解锁' + spec.name);
   const facility = { ...spec, button, purchase };
-  button.addEventListener('click', () => useFacility(facility));
+  button.addEventListener('click', event => useFacility(facility, event.detail > 0 ? scenePoint(event) : undefined));
   return facility;
 }
 
@@ -1234,10 +1237,11 @@ function buyFacility(facility) {
 }
 
 function nearFacility(facility) {
+  if (facility === pond) return canWalk(player.x, player.y) && pondRadiusSquared(player.x, player.y, 9) <= 1;
   return Math.hypot(player.x - facility.approach[0], player.y - facility.approach[1]) <= 5;
 }
 
-function approachFacility(facility, arrive) {
+function approachFacility(facility, arrive, pointer) {
   if (nearFacility(facility)) {
     clearInput();
     arrive();
@@ -1245,13 +1249,14 @@ function approachFacility(facility, arrive) {
   }
   const status = '走向' + facility.name;
   say('正在' + status + '。');
-  walkTo(...facility.approach, () => {
+  const destination = facility === pond ? fishingDestination(pointer) : facility.approach;
+  walkTo(...destination, () => {
     if (nearFacility(facility)) arrive();
     else say('暂时走不到' + facility.name + '，请从另一侧靠近。', 'error');
   }, status);
 }
 
-function useFacility(facility) {
+function useFacility(facility, pointer) {
   if (!images.scene || shop.open || help.open || landDialog.open || player.gathering?.facility === facility) return;
   if (!facility.unlocked) {
     clearInput();
@@ -1273,10 +1278,10 @@ function useFacility(facility) {
   if (!canCarryCargo()) return;
   approachFacility(facility, () => {
     player.care = undefined;
-    facePoint(facility.x, facility.y - facility.height / 3);
+    facePoint(...(facility === pond ? pondCenter : [facility.x, facility.y - facility.height / 3]));
     player.gathering = { facility, started: performance.now() };
     say('正在' + facility.action + '。');
-  });
+  }, pointer);
 }
 
 function finishGathering(now) {
@@ -1331,8 +1336,26 @@ function inside(x, y, corners) {
   return result;
 }
 
+function pondRadiusSquared(x, y, padding = 0) {
+  const [cx, cy] = pondCenter, [rx, ry] = pondRadii;
+  return ((x - cx) / (rx + padding)) ** 2 + ((y - cy) / (ry + padding)) ** 2;
+}
+
+function pondAngle(x, y) {
+  const [cx, cy] = pondCenter, [rx, ry] = pondRadii;
+  return Math.atan2((y - cy) / ry, (x - cx) / rx);
+}
+
+function bankPoint(angle) {
+  return [
+    pondCenter[0] + Math.cos(angle) * (pondRadii[0] + 5),
+    pondCenter[1] + Math.sin(angle) * (pondRadii[1] + 5),
+  ];
+}
+
 function canWalk(x, y) {
   if (!inside(x, y, map.walk)) return false;
+  if (pondRadiusSquared(x, y) < 1) return false;
   return !map.walls.some(([left, top, right, bottom]) => x > left && x < right && y > top && y < bottom);
 }
 
@@ -1365,6 +1388,14 @@ const routeGrid = Array.from({ length: routeColumns * Math.ceil(map.height / rou
   return canWalk(...point) ? point : null;
 });
 const distanceSquared = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
+const fishingSpots = Array.from({ length: 16 }, (_, index) => bankPoint(index * Math.PI / 8))
+  .filter(point => canWalk(...point));
+
+function fishingDestination(pointer) {
+  const reference = pointer && pondRadiusSquared(...pointer) > .14 ? bankPoint(pondAngle(...pointer)) : [player.x, player.y];
+  return fishingSpots.reduce((nearest, point) =>
+    distanceSquared(point, reference) < distanceSquared(nearest, reference) ? point : nearest);
+}
 
 function routeTo(destination) {
   const start = [player.x, player.y];
@@ -1572,14 +1603,19 @@ function loadImage(source) {
   });
 }
 
+function scenePoint(event) {
+  const bounds = context.canvas.getBoundingClientRect();
+  return [
+    (event.clientX - bounds.left) * map.width / bounds.width,
+    (event.clientY - bounds.top) * map.height / bounds.height,
+  ];
+}
+
 sceneWindow.addEventListener('click', event => {
   if (event.target !== context.canvas && event.target !== meadow) return;
   if (shop.open || help.open || landDialog.open) return;
-  const bounds = context.canvas.getBoundingClientRect();
-  const x = (event.clientX - bounds.left) * map.width / bounds.width;
-  const y = (event.clientY - bounds.top) * map.height / bounds.height;
   selectOrchard(false);
-  walkTo(x, y);
+  walkTo(...scenePoint(event));
 });
 window.addEventListener('blur', clearInput);
 document.addEventListener('visibilitychange', () => {
@@ -1867,15 +1903,23 @@ function prepareFacilityArt() {
     const source = objectSprite(facility.sprite);
     const canvas = document.createElement('canvas');
     // Draw pond texels as two world pixels so its shoreline and ripples match the meadow.
-    const pond = facility.id === 'pond';
-    const scale = pond ? .5 : renderScale;
+    const isPond = facility === pond;
+    const scale = isPond ? .5 : renderScale;
     canvas.width = facility.width * scale;
     canvas.height = facility.height * scale;
     const paint = canvas.getContext('2d');
-    paint.imageSmoothingEnabled = !pond;
+    paint.imageSmoothingEnabled = !isPond;
     paint.imageSmoothingQuality = 'high';
-    paint.filter = pond ? 'none' : 'contrast(.88) brightness(1.07)';
+    paint.filter = isPond ? 'none' : 'contrast(.88) brightness(1.07)';
     paint.drawImage(source.image, ...source.rect, 0, 0, canvas.width, canvas.height);
+    if (isPond) {
+      // Short source-grid highlights hold their pixel shape at narrow preview sizes.
+      paint.fillStyle = '#54b9c3';
+      for (const [x, y, length] of [[13, 15, 5], [23, 20, 5], [35, 16, 4]]) {
+        paint.fillRect(x, y, length, 1);
+        paint.fillRect(x - 2, y + 1, 4, 1);
+      }
+    }
     facilitySprites.set(facility.sprite, { image: canvas, rect: [0, 0, canvas.width, canvas.height] });
   }
   const icons = {
@@ -2062,12 +2106,15 @@ function drawGathering(now) {
   const handX = player.x + side * (8 + reach * 4);
   const handY = player.y - 13 - reach * 4;
   drawCareArm(handX, handY);
-  if (facility.id !== 'pond') return;
+  if (facility !== pond) return;
 
   const tipX = handX + side * 11;
   const tipY = handY - 9;
-  const floatX = facility.x + 1;
-  const floatY = facility.y - facility.height * .42 + (progress > .76 && !reducedMotion.matches ? Math.sin(progress * 45) : 0);
+  const [cx, cy] = pondCenter, [rx, ry] = pondRadii;
+  const angle = pondAngle(player.x, player.y);
+  const floatX = Math.round(cx + Math.cos(angle) * rx * .42);
+  const bob = progress > .76 && !reducedMotion.matches ? Math.sin(progress * 45) : 0;
+  const floatY = Math.round(cy + Math.sin(angle) * ry * .42 + bob);
   context.lineWidth = 1;
   context.strokeStyle = '#805031';
   context.beginPath();
@@ -2197,7 +2244,7 @@ function drawFacility(facility, now) {
   const sapling = growth < 1;
   const drawnHeight = sapling ? Math.round(height * (.68 + .32 * growth)) : height;
   const drawnWidth = sapling ? Math.round(drawnHeight * .8) : width;
-  if (facility.id !== 'pond') shadow(x, y, Math.round(drawnWidth * .58));
+  if (facility !== pond) shadow(x, y, Math.round(drawnWidth * .58));
   context.globalAlpha = unlocked ? 1 : .78;
   drawObject(sapling ? 'appleSapling' : sprite, x, y, drawnWidth, drawnHeight);
   context.globalAlpha = 1;
