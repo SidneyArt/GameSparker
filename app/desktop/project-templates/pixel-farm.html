@@ -1670,10 +1670,14 @@ function shadow(x, y, width) {
   context.fillRect(Math.round(x - width / 2 + 2), Math.round(y - 2), width - 4, 5);
 }
 
+function drawPlacard(x, y, width, height) {
+  shadow(x, y, Math.round(width * .75));
+  drawObject('placard', x, y, width, height);
+}
+
 function drawShopSign() {
   const { x, y, width, height } = map.shopSign;
-  shadow(x, y, width - 6);
-  drawObject('placard', x, y, width, height);
+  drawPlacard(x, y, width, height);
   context.save();
   context.fillStyle = '#4a2b15';
   context.font = 'bold 9px "Microsoft YaHei", "PingFang SC", sans-serif';
@@ -1797,7 +1801,6 @@ function drawPlotGround(plot, now) {
   context.restore();
   if (!plot.open) {
     drawScenery('daisies', plot.x - 14, plot.y + 7, 15, now);
-    drawObject('placard', plot.x + 3, plot.y + 3, 18);
   } else if (plot.crop && plot === selected && progressOf(plot.crop, now) < 1) {
     context.fillStyle = '#53351e';
     context.fillRect(plot.x - 13, plot.y + 8, 26, 3);
@@ -1873,6 +1876,10 @@ function render(now) {
     depth.push({ y: animal.y, draw: () => drawWalker(animal, animal.row, animal.flipped, lift) });
   }
   for (const plot of plots) {
+    if (!plot.open) {
+      const base = plot.y + 6;
+      depth.push({ y: base, draw: () => drawPlacard(plot.x + 3, base, 18) });
+    }
     const phase = phaseOf(plot, now);
     if (plot.crop) depth.push({ y: plot.y + 5, draw: () => drawCrop(plot, phase, now) });
     if (plot.basket) {
