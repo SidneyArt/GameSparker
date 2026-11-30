@@ -1,0 +1,48 @@
+.agent-settings-dialog.project-create-dialog { width: min(500px, calc(100% - 24px)); }
+.project-create-content { display: grid; gap: 8px; padding: 12px; }
+.project-create-content fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.project-create-content fieldset > small { display: block; padding-bottom: 5px; }
+.project-settings-dialog h2 { display: flex; align-items: center; gap: 8px; }
+.project-settings-location { display: grid; gap: 5px; margin: 6px 0; padding: 6px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 7px; }
+.project-settings-location > div { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 8px; }
+.project-settings-location dt { color: var(--muted); }
+.project-settings-location dd { margin: 0; overflow-wrap: anywhere; }
+.project-settings-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
+.project-settings-actions button { display: inline-flex; align-items: center; gap: 5px; }
+.project-settings-actions .primary { margin-inline-start: auto; }
+.project-host-options, .project-directory-picker { display: grid; gap: 6px; align-items: center; }
+.project-host-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.project-directory-picker { grid-template-columns: minmax(0, 1fr) auto; }
+.project-root-preview { overflow-wrap: anywhere; }
+.project-create-dialog :is(.project-host-options, .project-directory-picker, .project-directory-entries) button {
+  display: flex; gap: 6px; align-items: center; justify-content: center; white-space: nowrap;
+}
+.project-create-dialog .icon { width: 15px; height: 15px; flex: none; }
+.project-directory-listing {
+  display: grid; gap: 5px; padding: 6px; margin: 2px 0 5px;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--base);
+}
+.project-directory-listing code { padding-left: 6px; }
+.project-directory-entries { display: grid; max-height: min(168px, 24vh); overflow: auto; }
+.project-create-dialog .project-directory-entries button {
+  justify-content: flex-start; min-width: 0; min-height: 29px; background: transparent; text-align: left;
+}
+.project-create-dialog .project-directory-entries button:hover:not(:disabled) { background: var(--surface); }
+.project-directory-entries small { padding: 4px 6px; }
+.project-create-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.project-delete-dialog h2 { display: flex; align-items: center; gap: 8px; }
+.project-delete-dialog p { margin: 0; overflow-wrap: anywhere; }
+.project-delete-warning {
+  padding: 9px 11px; border-radius: 7px; line-height: 1.55;
+  border: 1px solid color-mix(in srgb, var(--permission-warning) 42%, var(--line));
+  background: color-mix(in srgb, var(--permission-warning) 12%, var(--panel));
+}
+.project-delete-instruction { line-height: 1.55; overflow-wrap: anywhere; }
+.project-delete-instruction code { font-weight: 700; white-space: nowrap; }
+.project-delete-instruction > button.plain { min-height: 24px; padding: 0 4px; vertical-align: baseline; font-size: .9em; color: var(--muted); }
+.project-delete-dialog input { min-width: 0; width: 100%; }
+.project-delete-dialog .project-delete-submit { background: #a43730; color: #fff; }
+.project-delete-dialog .project-delete-submit:hover:not(:disabled) { background: #9a2722; }
+.project-template-summary { display: flex; min-width: 0; align-items: center; gap: 12px; margin-bottom: 4px; }
+.project-template-summary img { width: 110px; height: 64px; flex: none; object-fit: cover; border-radius: 6px; }
+.project-template-summary p { margin: 4px 0 0; color: var(--muted); }

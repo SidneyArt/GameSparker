@@ -1,0 +1,60 @@
+.rail-update {
+  flex: none;
+  /* Match the visible gap above the button, where the settings icon has an inset hit area. */
+  margin-block-end: calc((var(--toolbar-icon-size) - 16px) / 2);
+  --update-ink: #fff;
+  --update-surface: #285ccf;
+  --update-hover: #214fb8;
+}
+.rail-update[data-phase='error'] {
+  --update-ink: var(--action-danger);
+  --update-surface: color-mix(in srgb, var(--action-danger) 15%, var(--panel));
+  --update-hover: color-mix(in srgb, var(--action-danger) 25%, var(--panel));
+}
+.rail-update .rail-update-indicator {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  color: var(--update-ink);
+  background: var(--update-surface);
+}
+.rail-update button.rail-update-indicator:hover:enabled {
+  background: var(--update-hover);
+}
+.rail-update-indicator > .icon { width: 14px; height: 14px; }
+.rail-update-ring {
+  width: 15px;
+  aspect-ratio: 1;
+  background: conic-gradient(currentColor var(--update-progress), #ffffff52 0);
+  border-radius: 50%;
+  position: relative;
+}
+.rail-update-ring::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  background: var(--update-surface);
+}
+.rail-update-ring[data-indeterminate] {
+  background: conic-gradient(currentColor 70%, transparent 0);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rail-update-ring[data-indeterminate] { animation: update-ring-spin 850ms linear infinite; }
+}
+@keyframes update-ring-spin { to { transform: rotate(1turn); } }
+.rail-update-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

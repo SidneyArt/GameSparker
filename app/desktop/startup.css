@@ -1,0 +1,72 @@
+#startup {
+  --drop-start: 440ms;
+  --drop-duration: 215ms;
+  --contact: calc(var(--drop-start) + var(--drop-duration));
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  background: var(--base, #202123);
+  color: var(--text, #dcdde0);
+  font-family: 'Segoe UI', sans-serif;
+}
+:root[data-theme='light'] #startup { background: var(--base, #fff); color: var(--text, #242529); --brand-mark: #303338; }
+#startup[data-native] { background: #161a20; color: #dcdde0; }
+#startup[data-native] canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.startup-drag { position: fixed; inset: 0 0 auto; z-index: 31; height: 41px; -webkit-app-region: drag; }
+#startup svg { width: 104px; height: auto; overflow: visible; display: block; }
+#startup h1 {
+  margin: 0;
+  overflow: clip;
+  font-size: clamp(28px, 5vw, 36px);
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -.035em;
+}
+#startup h1 span { display: inline-block; }
+#startup-facet { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  #startup:not([data-static]) #startup-ink { stroke-dashoffset: 1; opacity: 0; }
+  #startup:not([data-static]) #startup-spark, #startup:not([data-static]) h1 span { opacity: 0; }
+  #startup[data-playing] #startup-ink {
+    animation: startup-write 540ms cubic-bezier(.35,.05,.25,1) both;
+  }
+  #startup[data-playing] #startup-spark {
+    animation: startup-drop var(--drop-duration) var(--drop-start) cubic-bezier(.52,.04,.82,.52) both;
+  }
+  #startup[data-playing] #startup-symbol {
+    animation: startup-seat 130ms var(--contact) ease-out both;
+  }
+  #startup[data-playing] #startup-facet {
+    animation: startup-glint 175ms var(--contact) ease-out both;
+  }
+  #startup[data-playing] h1 span {
+    animation: startup-title 310ms var(--contact) cubic-bezier(.17,.78,.24,1) both;
+  }
+  #startup[data-playing] h1 span + span { animation-delay: calc(var(--contact) + 60ms); }
+}
+@keyframes startup-write {
+  from { stroke-dashoffset: 1; opacity: 0; }
+  5% { opacity: 1; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+@keyframes startup-drop {
+  from { opacity: 0; transform: translateY(-12px); }
+  32% { opacity: 1; }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes startup-seat {
+  from, to { transform: translateY(0); }
+  25% { transform: translateY(.85px); }
+}
+@keyframes startup-glint {
+  from, to { opacity: 0; }
+  14% { opacity: .45; }
+}
+@keyframes startup-title {
+  from { opacity: 0; transform: translateY(80%); }
+  to { opacity: 1; transform: translateY(0); }
+}

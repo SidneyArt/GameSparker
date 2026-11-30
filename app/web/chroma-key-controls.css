@@ -1,0 +1,16 @@
+.chroma-key-controls, .chroma-key-controls label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chroma-key-controls { column-gap: 12px; color: var(--muted); }
+.chroma-key-controls input[type='color'] { width: 34px; height: 28px; padding: 2px; }
+.chroma-key-range input { width: 82px; }
+.chroma-key-range output { min-width: 30px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.chroma-key-edge-controls { border-inline-start: 1px solid var(--line); padding-inline-start: 10px; }
+.chroma-key-edge-controls .pixel-art-block { display: grid; grid-template-columns: auto 72px auto; align-items: center; gap: 6px; white-space: nowrap; }
+.chroma-key-edge-controls .pixel-art-block input[type='range'] { width: 100%; min-width: 0; height: 28px; margin: 0; }
+.chroma-key-edge-controls .pixel-art-block-value {
+  display: flex; align-items: center; min-height: var(--control-height); padding-inline: 3px 7px;
+  border: 1px solid var(--field-border); border-radius: 6px; background: var(--field-fill);
+}
+.workspace .chroma-key-edge-controls .pixel-art-block-value input[type='number'] {
+  width: 50px; height: 27px; padding: 2px 2px 2px 4px; border: 0; background: transparent;
+  color: var(--text); font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,27 @@
+{
+  "name": "gamesparker-windows",
+  "productName": "Game Sparker",
+  "version": "0.1.162",
+  "private": true,
+  "license": "Apache-2.0",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build": "node build.cjs",
+    "build:installer": "npm run build && node installer.cjs",
+    "test": "node --test test/*.test.cjs"
+  },
+  "devDependencies": {
+    "@electron/asar": "4.3.2",
+    "@electron/packager": "20.3.0",
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.119.2",
+    "iconv-lite": "0.7.3",
+    "node-pty": "1.1.0",
+    "qrcode": "1.5.4",
+    "saxes": "6.0.0"
+  }
+}

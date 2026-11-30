@@ -1,0 +1,234 @@
+.visual-note-dialog {
+  width: min(930px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); overflow: auto;
+  padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text);
+  box-shadow: 0 20px 70px #0006; text-align: left; cursor: auto;
+}
+.visual-note-dialog > header, .visual-note-dialog > footer { padding: 8px 12px; }
+.visual-note-dialog > header, .visual-note-buttons, .visual-note-toolbar { display: flex; gap: 6px; align-items: center; }
+.visual-note-dialog > header { justify-content: space-between; }
+.visual-note-dialog > footer { display: grid; gap: 8px; }
+.visual-note-dialog > footer :is(small, p) { overflow-wrap: anywhere; white-space: pre-wrap; margin: 0; }
+.visual-note-dialog > footer small { color: var(--muted); }
+.visual-note-buttons { justify-content: end; flex-wrap: wrap; }
+.visual-note-toolbar { flex-wrap: wrap; }
+.visual-note-editor > header { flex-wrap: wrap; }
+.visual-note-editor > header > :last-child { margin-inline-start: auto; flex-wrap: nowrap; }
+.visual-note-append {
+  display: inline-flex; align-items: center; gap: 5px; padding-inline: 4px;
+  white-space: nowrap; font-size: calc(var(--content-font-size) - 2px);
+}
+.visual-note-append input { margin: 0; accent-color: var(--accent); }
+.visual-note-dialog > header > button { flex: none; }
+.visual-note-toolbar [aria-pressed=true] { color: var(--text); background: var(--action-selected); }
+.visual-note-color-picker {
+  position: relative; display: inline-flex; align-items: center; flex: none; gap: 4px;
+  height: 28px; padding-inline: 6px; border-radius: 6px;
+  background: var(--action-secondary); color: var(--text);
+}
+.visual-note-color-picker:not(:has(:disabled)):is(:hover, :focus-within) { background: var(--action-secondary-hover); }
+.visual-note-color-picker:has(:focus-visible) { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 2px; }
+.visual-note-color-picker:has(:disabled) { opacity: .5; }
+.visual-note-color-swatch { flex: none; width: 16px; height: 16px; border-radius: 3px; }
+.visual-note-color-picker .icon { width: 12px; height: 12px; }
+.visual-note-color-picker input[type='color'] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.visual-note-color-picker input:disabled { cursor: default; }
+.visual-note-stage { display: grid; place-items: center; container-type: size; height: clamp(100px, 58dvh, 640px); overflow: hidden; }
+.visual-note-stage:not(.preview-canvas) { background: #222429; }
+.visual-note-frame { position: relative; container-type: inline-size; touch-action: none; user-select: none; cursor: crosshair; }
+.visual-note-frame:not(.image-frame) { width: min(100cqw, calc(100cqh * var(--aspect))); }
+.visual-note-frame :is(img, canvas) { display: block; width: 100%; height: 100%; pointer-events: none; }
+.visual-note-frame canvas { position: absolute; inset: 0; }
+.visual-note-frame[data-tool='text'] { cursor: text; }
+.visual-note-frame[data-tool='move'] { cursor: grab; }
+.visual-note-frame[data-mark-cursor='move'] { cursor: move; }
+.visual-note-frame[data-mark-cursor='grabbing'] { cursor: grabbing; }
+.visual-note-frame[data-mark-resize='right'] { cursor: ew-resize; }
+.visual-note-frame[data-mark-resize='bottom'] { cursor: ns-resize; }
+.visual-note-frame[data-mark-resize='corner'],
+.visual-note-frame[data-mark-resize='scale'] { cursor: nwse-resize; }
+.visual-note-frame:is([data-mark-resize='start'], [data-mark-resize='end']) { cursor: grabbing; }
+.visual-mark-controls { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.visual-mark-handle {
+  position: absolute; width: 20px; height: 20px; translate: -50% -50%;
+  color: var(--mark-control-ink); pointer-events: auto;
+}
+.visual-mark-handle::after {
+  content: ''; position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+  width: 8px; height: 8px; box-sizing: border-box; border: 1.5px solid currentColor;
+  border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px #161a2099;
+}
+.visual-mark-handle:is(:hover, :active)::after { background: currentColor; border-color: #fff; }
+.visual-mark-handle[data-visual-mark-handle='right'] { width: 16px; height: max(16px, var(--handle-edge)); cursor: ew-resize; }
+.visual-mark-handle[data-visual-mark-handle='right']::after { width: 5px; height: 13px; }
+.visual-mark-handle[data-visual-mark-handle='bottom'] { width: max(16px, var(--handle-edge)); height: 16px; cursor: ns-resize; }
+.visual-mark-handle[data-visual-mark-handle='bottom']::after { width: 13px; height: 5px; }
+.visual-mark-handle:is([data-visual-mark-handle='corner'], [data-visual-mark-handle='scale']) { cursor: nwse-resize; }
+.visual-mark-handle:is([data-visual-mark-handle='start'], [data-visual-mark-handle='end']) { z-index: 1; cursor: grab; }
+.visual-mark-handle:is([data-visual-mark-handle='start'], [data-visual-mark-handle='end'])::after { border-radius: 50%; }
+.visual-note-frame[data-mark-resize] .visual-mark-handle { cursor: inherit; }
+.visual-mark-handle[data-visual-mark-handle='scale']::after {
+  width: 10px; height: 10px; translate: -85% -85%;
+  border: 0; border-right: 2px solid #fff; border-bottom: 2px solid #fff; border-radius: 0;
+  background: transparent; box-shadow: none; filter: drop-shadow(0 0 1px #000e);
+}
+.visual-note-frame .visual-mark-delete {
+  position: absolute; left: clamp(13px, var(--mark-delete-x), calc(100% - 13px));
+  top: clamp(13px, var(--mark-delete-y), calc(100% - 13px)); translate: -50% -50%;
+  display: grid; place-items: center; width: 26px; min-width: 0; height: 26px; min-height: 0;
+  padding: 0; border: 0; border-radius: 5px; color: #fff; background: transparent;
+  filter: drop-shadow(0 1px 2px #000c); cursor: pointer; pointer-events: auto;
+}
+.visual-note-frame .visual-mark-delete:not(:disabled):is(:hover, :focus-visible) {
+  color: #ff8585; background: transparent;
+}
+.visual-mark-delete .icon { width: 14px; height: 14px; }
+.visual-note-viewer .visual-note-frame { cursor: zoom-in; }
+.visual-note-enlarged {
+  --annotation-caption-end: 0px;
+  position: fixed; inset: calc(var(--annotation-caption-end) + 12px) 0 12px;
+  width: min(1440px, calc(100vw - 24px)); height: auto; max-height: none; margin: 0 auto;
+  box-sizing: border-box; overflow: hidden; app-region: no-drag;
+}
+:root[data-desktop] .visual-note-enlarged {
+  --annotation-caption-end: max(var(--topbar-height, 46px), calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px)));
+}
+.visual-note-enlarged[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.visual-note-enlarged .visual-note-stage { height: auto; min-height: 0; }
+.visual-note-enlarged-close { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.visual-note-enlarged-close .icon { width: 14px; height: 14px; }
+.visual-note-enlarged .visual-note-frame { cursor: zoom-out; }
+.visual-note-mark-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.visual-note-mark {
+  --badge-size: clamp(20px, var(--badge-diameter), 36px);
+  --card-width: min(236px, calc(var(--card-viewport-right, 100%) - var(--card-viewport-left, 0%) - 10px));
+  position: absolute; inset: 0; pointer-events: none;
+}
+.visual-note-mark:is(:hover, :focus-within, [data-show-comment]) { z-index: 2; }
+.visual-note-frame .visual-note-mark-badge {
+  position: absolute; left: var(--badge-x); top: var(--badge-y); translate: -50% -50%;
+  display: grid; place-items: center; width: var(--badge-size); height: var(--badge-size); min-height: 0; min-width: 0;
+  padding: 0; border-radius: 50%; border: 0; color: var(--badge-text); background: var(--badge-fill);
+  font: 600 clamp(11px, calc(var(--badge-size) * .49), 17px) / 1 system-ui;
+  cursor: pointer; pointer-events: auto;
+}
+.visual-note-frame .visual-note-mark-badge:is(:hover, :focus-visible) {
+  color: var(--badge-text); background: var(--badge-fill); outline: 2px solid var(--text); outline-offset: 1px;
+}
+.visual-note-mark-card {
+  position: absolute; box-sizing: border-box; width: var(--card-width);
+  left: clamp(calc(var(--card-viewport-left, 0%) + var(--card-width) / 2 + 5px), var(--badge-x),
+    calc(var(--card-viewport-right, 100%) - var(--card-width) / 2 - 5px));
+  top: max(calc(var(--badge-y) + var(--badge-size) / 2 + 3px), var(--card-viewport-top, 0%)); translate: -50% 0;
+  margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); color: var(--text); box-shadow: 0 6px 16px #0005; cursor: auto;
+  pointer-events: none; visibility: hidden; opacity: 0;
+  transition: opacity .12s ease-out, visibility 0s linear .12s;
+}
+.visual-note-mark[data-above='true'] > .visual-note-mark-card {
+  top: auto; bottom: max(calc(100% - var(--badge-y) + var(--badge-size) / 2 + 3px), var(--card-viewport-bottom, 0%));
+}
+.visual-note-mark-card:has(textarea)::before {
+  content: ''; position: absolute; inset: -4px 0 auto; height: 4px;
+}
+.visual-note-mark[data-above='true'] .visual-note-mark-card:has(textarea)::before { inset: auto 0 -4px; }
+.visual-note-mark:is(:hover, :focus-within, [data-show-comment]) > .visual-note-mark-card {
+  pointer-events: auto; visibility: visible; opacity: 1; transition-delay: 0s;
+}
+.visual-note-mark-card textarea {
+  display: block; box-sizing: border-box; width: 100%; min-width: 0;
+  max-height: clamp(34px, calc(var(--badge-card-room) - 14px), 112px); resize: vertical;
+  user-select: text; touch-action: auto;
+}
+p.visual-note-mark-card {
+  padding: 8px 10px; max-height: clamp(28px, var(--badge-card-room), 120px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  font-size: calc(var(--content-font-size) - 2px); user-select: text;
+}
+.visual-note-type-icon { font: 600 17px Georgia, serif; }
+.visual-note-dialog .visual-note-frame .visual-note-text-entry {
+  position: absolute; z-index: 3; left: var(--label-x); top: var(--label-y); width: calc(100% - var(--label-x)); height: 1.2em;
+  font: normal calc(100cqw * var(--label-font)) / 1.2 sans-serif;
+  min-width: 0; box-sizing: border-box; border: 0; padding: 0; outline: none; background: transparent;
+  color: transparent; caret-color: var(--label-color); user-select: text; touch-action: auto;
+}
+.visual-note-text-entry::placeholder { color: var(--label-color); opacity: .7; }
+.visual-note-text-entry::selection { background: color-mix(in srgb, var(--selection-accent) 33%, transparent); color: transparent; }
+.visual-note-error { position: absolute; top: 100%; left: 0; width: 180px; padding: 6px; color: var(--text); background: var(--panel); }
+.visual-note-error button { float: right; }
+.image-view-stage { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
+.image-view-stage > .preview-canvas { width: 100%; }
+.image-view-toolbar {
+  --preview-control-fill: color-mix(in srgb, var(--panel) 88%, transparent);
+  position: absolute; z-index: 4; inset: 10px 12px auto;
+  display: flex; flex-wrap: wrap; gap: 5px; align-items: flex-start; justify-content: space-between; pointer-events: none;
+}
+.image-view-toolbar .preview-view-tools > *, .image-view-actions { pointer-events: auto; }
+.image-view-actions { position: relative; margin-inline-start: auto; }
+.image-view-toolbar label { display: inline-flex; align-items: center; gap: 5px; padding-inline: 7px 3px; font-size: calc(var(--content-font-size) - 2px); }
+.image-view-toolbar :is(.preview-zoom, .channel-buttons, label, .preview-view-tools > button, .preview-view-tools > select, .image-view-actions > button) {
+  min-height: 30px; border-radius: 7px; background: var(--preview-control-fill); color: var(--text);
+}
+.image-view-toolbar label select { min-height: 26px; padding: 2px 4px; background: transparent; }
+.image-view-toolbar :is(.preview-view-tools > button, .image-view-actions > button):hover:not(:disabled) { background: var(--raised); }
+.image-view-toolbar .preview-zoom button { width: 26px; min-width: 26px; min-height: 28px; height: 28px; }
+.image-view-toolbar .visual-note-error { left: auto; right: 0; }
+.candidate-overlay-close { position: absolute; top: 12px; right: 12px; z-index: 3; }
+.candidate-view-stage { position: relative; }
+.candidate-view-caption { margin: 8px 14px 0; color: var(--muted); }
+.video-note-actions { position: absolute; inset: 12px auto auto 12px; z-index: 2; }
+.time-media-preview .media-stage { position: relative; }
+.visual-pane-layer { position: absolute; z-index: 8; inset: 0; min-width: 0; min-height: 0; display: grid; place-items: center;
+  overflow: hidden; container-type: size; background: #10131870; }
+.workspace > .visual-pane-layer { inset-block: var(--topbar-height) var(--status-height); }
+.visual-pane-layer > dialog { position: static; inset: auto; margin: 0; width: min(930px, calc(100% - 12px));
+  min-width: 0; max-width: calc(100% - 12px); max-height: calc(100% - 12px); overflow: auto; box-sizing: border-box; }
+.visual-pane-layer > dialog[open] { display: block; }
+.visual-pane-layer :is(.agent-image-stage, .sequence-stage) { height: min(65cqh, 620px); }
+.visual-pane-layer .visual-note-stage { height: min(72cqh, max(110px, calc(100cqh - 110px)), 760px); }
+.visual-pane-layer[data-preview] > .visual-note-dialog[open] {
+  position: relative;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%; height: 100%; max-width: none; max-height: none;
+  border: 0; border-radius: 0; box-shadow: none; overflow: hidden;
+}
+.visual-pane-layer[data-preview] .visual-note-stage { height: auto; min-height: 0; }
+.visual-pane-layer[data-preview='image'] .visual-note-frame:not(.image-frame) {
+  background: conic-gradient(#2d3035 25%, #25272b 0 50%, #2d3035 0 75%, #25272b 0) 0 0 / 16px 16px;
+}
+.visual-pane-layer[data-preview='image'] .visual-note-frame > img { image-rendering: pixelated; }
+.visual-note-editor[data-image-viewport] .visual-note-stage { position: absolute; inset: 0; height: auto; }
+.visual-note-editor[data-image-viewport] > :is(header, footer) {
+  position: absolute; z-index: 1; padding: 4px; border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+}
+.visual-note-editor[data-image-viewport] > header { inset: 8px 10px auto; }
+.visual-note-editor[data-image-viewport] > footer {
+  bottom: 8px; right: 10px; width: max-content; max-width: calc(100% - 20px); max-height: 48%; overflow: auto;
+}
+.visual-pane-layer[data-preview='scene'] > .visual-note-dialog[open] {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.visual-pane-layer[data-preview='scene'] .visual-note-stage { grid-area: 1 / 1; }
+.visual-pane-layer[data-preview='scene'] .visual-note-dialog > :is(header, footer) {
+  position: absolute; z-index: 1;
+  padding: 4px; gap: 4px; border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+}
+.visual-pane-layer[data-preview='scene'] .visual-note-dialog > header { inset: 8px 8px auto auto; max-width: calc(100% - 16px); }
+.visual-pane-layer[data-preview='scene'] .visual-note-dialog > footer {
+  bottom: 8px; right: 8px; width: min(352px, calc(100% - 16px)); max-height: 48%; overflow: auto;
+}
+.visual-pane-layer[data-preview='scene'] .visual-note-dialog > footer small {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.visual-pane-layer[data-preview='scene'] .visual-note-editor > footer { width: max-content; max-width: calc(100% - 16px); }
+.visual-note-list { padding: 4px 10px; display: grid; gap: 3px; max-height: 120px; overflow: auto; }
+.visual-note-list > div { display: flex; gap: 4px; align-items: center; min-width: 0; }
+.visual-note-list button:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.visual-note-list .icon { width: 16px; height: 16px; }
+@media (max-height: 550px) {
+  .visual-note-stage { height: max(100px, calc(100dvh - 110px)); }
+  .visual-note-dialog > footer { gap: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .visual-note-mark-card { transition-property: visibility; }
+}

@@ -1,0 +1,220 @@
+.workspace {
+  --search-mode-accent: #ba9ef7;
+  --search-field-edge: var(--field-border);
+  --search-fade-duration: 1200ms;
+}
+:root[data-theme='light'] .workspace {
+  --search-mode-accent: #7058ab;
+  --search-field-edge: color-mix(in srgb, var(--text) 16%, var(--line));
+}
+.workspace .semantic-toggle {
+  position: relative; isolation: isolate; display: flex; align-items: center; flex: none; gap: 4px;
+  height: 24px; min-height: 24px; padding: 0 7px; border-radius: 999px;
+  background: var(--panel); color: var(--text); white-space: nowrap; font-size: calc(var(--content-font-size) - 2px);
+}
+.workspace .semantic-toggle .icon { width: 13px; height: 13px; }
+.workspace .semantic-toggle:hover { background: color-mix(in srgb, var(--muted) 14%, var(--panel)); }
+.workspace .semantic-toggle[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--search-mode-accent) 12%, var(--panel));
+}
+.workspace .semantic-toggle[aria-pressed='true'] .icon { color: var(--search-mode-accent); }
+.workspace .semantic-toggle[aria-pressed='true']:hover {
+  background: color-mix(in srgb, var(--search-mode-accent) 17%, var(--panel));
+}
+@property --search-toggle-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.semantic-toggle-glow {
+  position: absolute; inset: -2px; z-index: -1; border-radius: inherit;
+  pointer-events: none; visibility: hidden;
+  filter: drop-shadow(0 0 2px #bc9cf4a6);
+  opacity: var(--search-toggle-opacity, 1);
+  mask-image: radial-gradient(ellipse 48% 105% at var(--search-toggle-pointer, center),
+    black, #000c 42%, #0008 64%, transparent);
+}
+.semantic-toggle-glow::before {
+  content: ''; position: absolute; inset: 0; padding: 1px; border-radius: inherit;
+  background: conic-gradient(from var(--search-toggle-angle),
+    #ffa498, #ffd093, #e2e699, #97e1bb, #8ecff4, #b3a5f2, #d69cdd, #ffa498);
+  mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+  mask-composite: exclude;
+}
+.semantic-toggle-glow[data-near],
+.semantic-toggle[aria-pressed='true'] .semantic-toggle-glow { visibility: visible; }
+.semantic-toggle[aria-pressed='true'] .semantic-toggle-glow { inset: 0; mask: none; filter: none; opacity: 1; }
+.semantic-toggle[aria-pressed='true'] .semantic-toggle-glow::before { padding: 0; mask: none; opacity: .27; }
+.workspace .search-tools .search-box:not([data-semantic]) {
+  border-color: var(--search-field-edge);
+}
+.workspace .search-box[data-semantic] {
+  border-color: color-mix(in srgb, var(--text) 16%, var(--line));
+  background-image: linear-gradient(115deg, color-mix(in srgb, var(--text) 8%, transparent), transparent 72%);
+}
+.workspace .search-tools .search-box:not([data-semantic]):focus-within,
+.workspace .agent-history-search:focus-within {
+  border-color: color-mix(in srgb, var(--text) 31%, var(--search-field-edge));
+}
+.workspace .search-box[data-semantic]:focus-within {
+  border-color: color-mix(in srgb, var(--text) 21%, var(--line));
+}
+.workspace .search-box > button:focus-visible,
+.workspace .semantic-search-settings .tool-trigger:focus-visible {
+  outline: 1px solid var(--text); outline-offset: 1px;
+}
+.search-edge-pulse {
+  --search-light-size: 48px;
+  --search-light-step: 2.65%;
+  inset: -1px; z-index: 1; border-radius: inherit;
+  filter: drop-shadow(0 0 2px #bc9cf491);
+}
+.workspace-scene[data-library] { position: relative; }
+.library-search-pulse {
+  --search-light-size: clamp(146px, 25%, 244px);
+  --search-light-step: 1.8%;
+  --search-progress-opacity: .55;
+  inset: 1px; z-index: 3; border-radius: 8px;
+  filter: drop-shadow(0 0 2px #b39af269);
+}
+:is(.search-edge-pulse, .library-search-pulse) {
+  position: absolute; pointer-events: none; opacity: 0;
+}
+.search-edge-track {
+  position: absolute; inset: 0; padding: 1px; border-radius: inherit;
+  mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+  mask-composite: exclude;
+}
+.search-edge-trail + .search-edge-trail { --search-trail-offset: 50%; }
+.search-edge-light {
+  --search-light-start: calc(var(--search-trail-offset, 0%) - var(--search-light-index) * var(--search-light-step));
+  position: absolute; top: 0; left: 0; width: var(--search-light-size); aspect-ratio: 1;
+  background: radial-gradient(circle closest-side, var(--search-light-color),
+    color-mix(in srgb, var(--search-light-color) 78%, transparent) 45%, transparent);
+  offset-path: inset(.5px round var(--search-edge-radius, 8px));
+  offset-distance: var(--search-light-start);
+  offset-rotate: 0deg;
+}
+.search-edge-activation { opacity: .62; }
+.library-search-pulse {
+  display: none;
+  transition: opacity var(--search-fade-duration) ease-out, display var(--search-fade-duration) allow-discrete;
+}
+.library-search-pulse[data-searching] {
+  display: block; opacity: var(--search-progress-opacity, 1); transition-duration: 130ms;
+  @starting-style { opacity: 0; }
+}
+.workspace .search-box input[type='search']::-webkit-search-cancel-button { display: none; }
+.workspace .search-box :is(.search-text-clear, .semantic-search-settings .tool-trigger) {
+  display: grid; place-items: center; flex: none; width: 24px; height: 24px; min-height: 24px; padding: 0;
+  border-radius: 5px; background: transparent; color: var(--muted);
+}
+.workspace .search-box .search-text-clear { color: var(--text); }
+.workspace .search-box .search-text-clear .icon { width: 13px; height: 13px; }
+.workspace .search-box :is(.search-text-clear, .semantic-search-settings .tool-trigger):hover {
+  background: color-mix(in srgb, var(--muted) 15%, transparent); color: var(--text);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.semantic-toggle-glow[data-near], .semantic-toggle[aria-pressed='true'] .semantic-toggle-glow)::before {
+    animation: search-toggle-flow 4s linear infinite;
+  }
+  .search-edge-activation .search-edge-light {
+    --search-edge-entry-duration: 350ms;
+    /* The easing ends at the speed of the eight-second idle lap. */
+    animation: search-edge-entry var(--search-edge-entry-duration) cubic-bezier(.2, .38, .58, .908125),
+      search-edge-travel 8s linear var(--search-edge-entry-duration) infinite;
+  }
+  .library-search-pulse .search-edge-light { animation: search-edge-travel 1100ms linear infinite; }
+  .asset-scroll[data-search-results] :is(.asset-card, .asset-table tr[data-asset]) {
+    animation: semantic-result-appear 140ms ease-out;
+  }
+}
+@keyframes semantic-result-appear {
+  from { opacity: 0; translate: 0 3px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes search-toggle-flow { to { --search-toggle-angle: 1turn; } }
+@keyframes search-edge-entry {
+  from { offset-distance: calc(var(--search-light-start) - 20%); }
+  to { offset-distance: var(--search-light-start); }
+}
+@keyframes search-edge-travel {
+  to { offset-distance: calc(var(--search-light-start) + 100%); }
+}
+.workspace .search-tools[data-dragging='true'] .search-box {
+  background: color-mix(in srgb, var(--text) 13%, var(--panel));
+}
+.semantic-search-settings { flex: none; }
+.semantic-accuracy { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; padding: 3px; }
+.semantic-accuracy input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--selection-accent); }
+.semantic-accuracy small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.semantic-accuracy small:last-child { justify-self: end; }
+.workspace .search-image-clear .icon { inset: 4px; opacity: .9; }
+.search-drop-hint {
+  position: absolute;
+  z-index: 9;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: 7px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--text);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.semantic-search-feedback {
+  display: grid;
+  gap: 6px;
+  margin: 14px var(--gutter);
+  color: var(--muted);
+  font-size: calc(var(--content-font-size) - 2px);
+}
+.semantic-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  min-width: 0;
+}
+.workspace .semantic-criterion {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 260px;
+  min-height: 27px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--selection-accent) 13%, var(--panel));
+  color: var(--text);
+  font-size: calc(var(--content-font-size) - 2px);
+}
+.workspace .semantic-criterion:hover { background: color-mix(in srgb, var(--selection-accent) 20%, var(--panel)); }
+.semantic-criterion img { width: 22px; height: 22px; object-fit: cover; border-radius: 3px; }
+.semantic-criterion .icon { flex: none; width: 12px; height: 12px; color: var(--muted); }
+.semantic-criterion .semantic-criterion-icon { color: var(--selection-accent); }
+.workspace .semantic-image-criterion { gap: 0; padding: 0; }
+.semantic-image-criterion button {
+  display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 25px; padding: 1px 5px;
+  border: 0; background: transparent; color: inherit;
+}
+.semantic-image-open { cursor: zoom-in; }
+.semantic-image-open img, .semantic-image-remove { flex: none; }
+.workspace .semantic-image-criterion:is(:hover, :focus-within) {
+  background: color-mix(in srgb, var(--selection-accent) 20%, var(--panel));
+}
+.workspace .semantic-image-criterion button:hover:not(:disabled) { background: transparent; }
+.semantic-image-remove:is(:hover, :focus-visible) > .icon { color: var(--text); stroke-width: 2.35; }
+.semantic-image-stage { grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: 12px; }
+.semantic-image-stage img { width: 100%; height: 100%; object-fit: contain; }
+.semantic-feedback[role='alert'] span { color: color-mix(in srgb, #d96553 68%, var(--text)); }
+.workspace .semantic-feedback button { min-height: 25px; padding: 2px 5px; }
+@container (max-width: 440px) {
+  .workspace .search-tools .search-box { padding-inline-start: 4px; gap: 3px; }
+}
+@container (max-width: 325px) {
+  .workspace .search-box :is(.search-text-clear, .semantic-search-settings .tool-trigger) { width: 19px; }
+  .workspace .semantic-toggle { padding-inline: 5px; }
+  .workspace .semantic-toggle-label { display: none; }
+}

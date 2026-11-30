@@ -1,0 +1,8 @@
+.DS_Store
+Thumbs.db
+node_modules/
+.local-preview/
+app/dist/
+app/desktop/dist/
+app/.data/
+app/.env

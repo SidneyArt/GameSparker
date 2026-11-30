@@ -1,0 +1,198 @@
+name: Publish Windows release
+run-name: Publish Windows release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gamesparker-main-release
+  queue: max
+
+jobs:
+  release:
+    if: github.repository == 'SidneyArt/GameSparker' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 50
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select a stable version for this main commit
+        id: release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $repo = $env:GITHUB_REPOSITORY
+          $main = gh api "repos/$repo/git/ref/heads/main" --jq .object.sha
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify main' }
+          if ($main -cne $env:GITHUB_SHA) {
+            Write-Output 'A newer main commit will build the release.'
+            exit 0
+          }
+
+          $versionPattern = '(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})'
+          $minimum = (Get-Content -LiteralPath 'app/desktop/package.json' -Raw | ConvertFrom-Json).version
+          if ($minimum -cnotmatch "^$versionPattern$") { throw 'Expected a stable package version' }
+          $version = [version]$minimum
+          $pages = gh api "repos/$repo/releases?per_page=100" --paginate --slurp
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read previous releases' }
+          $releases = @(foreach ($page in (ConvertFrom-Json -InputObject ($pages -join [Environment]::NewLine) -NoEnumerate)) { $page })
+          if ($releases | Where-Object {
+            !$_.draft -and !$_.prerelease -and $_.body -cmatch "(?m)^Source-Commit: $env:GITHUB_SHA\s*$"
+          }) {
+            Write-Output 'This main commit already has a release.'
+            exit 0
+          }
+
+          $tags = @(git tag --list 'v*')
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read repository tags' }
+          foreach ($tag in ($tags + @($releases.tag_name))) {
+            if ($tag -cnotmatch "^v$versionPattern$") { continue }
+            $reserved = [version]$tag.Substring(1)
+            if ($reserved -ge $version) {
+              $version = [version]::new($reserved.Major, $reserved.Minor, $reserved.Build + 1)
+            }
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: steps.release.outputs.version != ''
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        if: steps.release.outputs.version != ''
+        shell: pwsh
+        run: |
+          npm.cmd --prefix app ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'App dependency installation failed' }
+          npm.cmd --prefix app/desktop ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop dependency installation failed' }
+
+      - name: Run regression tests
+        if: steps.release.outputs.version != ''
+        run: npm.cmd --prefix app run test:all
+
+      - name: Build Windows x64 installer
+        if: steps.release.outputs.version != ''
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          if ((Get-Content -LiteralPath 'app/desktop/package.json' -Raw | ConvertFrom-Json).version -cne $env:RELEASE_VERSION) {
+            npm.cmd --prefix app/desktop version $env:RELEASE_VERSION --no-git-tag-version
+            if ($LASTEXITCODE -ne 0) { throw 'Could not set the build version' }
+          }
+          npm.cmd --prefix app/desktop run build:installer
+
+      - name: Smoke test the packaged installation
+        if: steps.release.outputs.version != ''
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          $file = Resolve-Path -LiteralPath "app/desktop/dist/$env:RELEASE_VERSION/release/GameSparker-Setup-$env:RELEASE_VERSION.exe"
+          $env:SMOKE_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'Game Sparker 安装测试'
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          $install = Start-Process -FilePath $file.Path -ArgumentList @('/S', "/D=$env:SMOKE_INSTALL_DIR") -WindowStyle Hidden -PassThru -Wait
+          Write-Output ("Windows install elapsed: {0:N1} seconds" -f $timer.Elapsed.TotalSeconds)
+          if ($install.ExitCode -ne 0) { throw "Installer returned exit code $($install.ExitCode)" }
+          if (!(Test-Path -LiteralPath (Join-Path $env:SMOKE_INSTALL_DIR 'GameSparker.exe') -PathType Leaf)) {
+            throw 'Installer did not place the desktop executable'
+          }
+          $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+          $link = Join-Path $desktop 'Game Sparker.lnk'
+          if (!(Test-Path -LiteralPath $link -PathType Leaf)) { throw 'Desktop shortcut is missing' }
+          $folder = (New-Object -ComObject Shell.Application).Namespace($desktop)
+          $target = $folder.ParseName('Game Sparker.lnk').ExtendedProperty('System.Link.TargetParsingPath')
+          $expected = Join-Path $env:SMOKE_INSTALL_DIR 'GameSparker.exe'
+          if ($target -ne $expected) { throw 'Desktop shortcut does not point to the installed executable' }
+          @'
+          const assert = require('node:assert/strict');
+          const { createRequire } = require('node:module');
+          const path = require('node:path');
+          const asar = createRequire(path.resolve('app/desktop/package.json'))('@electron/asar');
+          const app = JSON.parse(asar.extractFile(path.join(process.env.SMOKE_INSTALL_DIR, 'resources', 'app.asar'), 'package.json'));
+          assert.equal(app.version, process.env.RELEASE_VERSION);
+          assert.equal(app.productName, 'Game Sparker');
+          '@ | node
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged app metadata check failed' }
+          $runtimeCheck = Join-Path $env:RUNNER_TEMP 'gamesparker-runtime-check.mjs'
+          $runtimeOutput = Join-Path $env:RUNNER_TEMP 'gamesparker-runtime-check.out'
+          $runtimeError = Join-Path $env:RUNNER_TEMP 'gamesparker-runtime-check.err'
+          @'
+          import assert from 'node:assert/strict';
+          import { createRequire } from 'node:module';
+          import { join } from 'node:path';
+          import { pathToFileURL } from 'node:url';
+          const runtime = join(process.env.SMOKE_INSTALL_DIR, 'resources', 'agent-runtime.asar');
+          await import(pathToFileURL(join(runtime, 'server', 'agent.ts')).href);
+          const require = createRequire(join(runtime, 'package.json'));
+          const sharp = require('sharp');
+          const png = await sharp({ create: { width: 1, height: 1, channels: 3, background: 'black' } }).png().toBuffer();
+          assert.equal((await sharp(png).metadata()).width, 1);
+          const { PGlite } = require('@electric-sql/pglite');
+          const db = await PGlite.create();
+          try { assert.equal((await db.query('SELECT 1 AS result')).rows[0].result, 1); }
+          finally { await db.close(); }
+          console.log('Installed workspace runtime passed');
+          '@ | Set-Content -LiteralPath $runtimeCheck -Encoding utf8
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          try {
+            $runtime = Start-Process -FilePath $expected -ArgumentList ('"{0}"' -f $runtimeCheck) -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput $runtimeOutput -RedirectStandardError $runtimeError
+            if ($runtime.ExitCode -ne 0 -or !(Select-String -LiteralPath $runtimeOutput -Pattern '^Installed workspace runtime passed$' -Quiet)) {
+              throw 'Installed workspace runtime check failed'
+            }
+          } finally { Remove-Item Env:ELECTRON_RUN_AS_NODE }
+
+      - name: Sign the update manifest
+        if: steps.release.outputs.version != ''
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: node app/desktop/sign-update.cjs
+
+      - name: Publish to GameSparker Releases
+        if: steps.release.outputs.version != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          $repo = $env:GITHUB_REPOSITORY
+          $main = gh api "repos/$repo/git/ref/heads/main" --jq .object.sha
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify main before publishing' }
+          if ($main -cne $env:GITHUB_SHA) {
+            Write-Output 'A newer main commit will publish the release.'
+            exit 0
+          }
+
+          $tag = "v$env:RELEASE_VERSION"
+          $path = "app/desktop/dist/$env:RELEASE_VERSION/release"
+          $installer = "$path/GameSparker-Setup-$env:RELEASE_VERSION.exe"
+          $manifest = "$path/windows-x64.json"
+          $notes = Join-Path $env:RUNNER_TEMP 'gamesparker-release-notes.md'
+          $authoredNotes = ".github/release-notes/$tag.md"
+          if (Test-Path -LiteralPath $authoredNotes -PathType Leaf) {
+            $notesContent = (Get-Content -LiteralPath $authoredNotes -Raw -Encoding utf8).Trim()
+          } else {
+            $notesContent = 'No release notes were provided for this version.'
+          }
+          @($notesContent, '', "Source-Commit: $env:GITHUB_SHA") |
+            Set-Content -LiteralPath $notes -Encoding utf8
+          gh release create $tag $installer $manifest --repo $repo --target $env:GITHUB_SHA --title "Game Sparker $env:RELEASE_VERSION" --notes-file $notes --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }
+          $release = gh release view $tag --repo $repo --json assets,isDraft,isPrerelease | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $release.isDraft -or $release.isPrerelease -or
+              (Compare-Object @((Split-Path -Leaf $installer), 'windows-x64.json') @($release.assets.name))) {
+            throw 'Published release does not contain the expected Windows assets'
+          }

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'" />
+    <title>Game Sparker</title>
+    <link rel="stylesheet" href="startup.css" />
+    <script defer src="startup.js"></script>
+  </head>
+  <body>
+    <header class="startup-drag" aria-hidden="true"></header>
+    <main id="startup" data-native data-static role="status" aria-label="正在打开工作区">
+      <svg viewBox="0 0 44 36" width="104" height="85" aria-hidden="true">
+        <mask id="startup-write-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="40" height="40">
+          <path id="startup-ink" d="M21 21.5H30.5V24L24 30.5H16L9.5 24V16L16 9.5H25"
+            pathLength="1" fill="none" stroke="white" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1" />
+        </mask>
+        <g id="startup-symbol">
+          <path id="startup-mark" mask="url(#startup-write-mask)" fill="var(--brand-mark, #d9dde3)" d="M25 7H15L7 15v10l8 8h10l8-8v-6H21v5h6l-4 4h-6l-5-5v-6l5-5h7z" />
+          <g id="startup-spark">
+            <path fill="#7aa7ed" d="m30 3 7 7-7 7-3.5-3.5L30 10l-3.5-3.5z" />
+            <path id="startup-facet" fill="#fff" d="m30 3 7 7h-7l-3.5-3.5z" />
+          </g>
+        </g>
+      </svg>
+      <h1 aria-label="Game Sparker"><span>Game</span> <span>Sparker</span></h1>
+      <canvas hidden aria-hidden="true"></canvas>
+    </main>
+  </body>
+</html>

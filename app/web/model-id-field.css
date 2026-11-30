@@ -1,0 +1,20 @@
+.model-id-field { min-width: 0; container-type: inline-size; }
+.model-id-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: stretch; }
+.model-id-controls > input { min-width: 0; width: 100%; }
+.model-id-controls > .model-id-fetch { display: flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
+.model-id-fetch .icon, .model-id-options .icon { width: 14px; height: 14px; flex: none; }
+.model-id-options { min-width: 0; display: grid; gap: 5px; border: 1px solid var(--line); border-radius: 7px; padding: 5px; background: var(--base); }
+.model-id-options > small { display: block; padding-inline: 4px; overflow-wrap: anywhere; }
+.model-id-options-heading { display: flex; gap: 5px; align-items: center; justify-content: flex-end; min-width: 0; }
+.model-id-options-heading > input { flex: 1; min-width: 0; }
+.model-id-options-heading > button { flex: none; }
+.model-id-options ul { max-height: 184px; overflow-y: auto; list-style: none; margin: 0; padding: 0; }
+.model-id-options .model-id-choice {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 5px; border: 0;
+  background: transparent; min-width: 0; text-align: start;
+}
+.model-id-options .model-id-choice:is(:hover, :focus-visible, [aria-pressed="true"]) { background: var(--surface); }
+@container (max-width: 205px) {
+  .model-id-controls { grid-template-columns: minmax(0, 1fr); }
+  .model-id-controls > .model-id-fetch { justify-self: end; }
+}

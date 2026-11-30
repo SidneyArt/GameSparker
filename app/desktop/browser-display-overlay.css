@@ -1,0 +1,58 @@
+.browser-display-crease {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(var(--crease-direction, 90deg),
+    transparent 48.8%, rgb(218 233 255 / .028) 49.38%, rgb(236 245 255 / .105) 49.79%,
+    rgb(8 12 22 / .15) 50.25%, rgb(8 12 22 / .036) 50.78%, transparent 51.2%);
+  mask-image: linear-gradient(var(--crease-length-direction, 0deg), transparent, #000 6%, #000 94%, transparent);
+}
+.browser-display-crease[data-axis='horizontal'] { --crease-direction: 180deg; --crease-length-direction: 90deg; }
+.browser-display-crease[data-soft] { opacity: .65; }
+
+.browser-display-cutout {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1;
+  transform-origin: top left; container-type: size; overflow: hidden; pointer-events: none;
+}
+.browser-display-cutout > span {
+  --cutout-unit: clamp(8px, 2.6cqmin, 16px);
+  position: absolute; top: 0; left: 0; width: 100cqw;
+}
+.browser-display-cutout[data-edge='left'] > span {
+  width: 100cqh; transform-origin: top left; transform: translateY(100cqh) rotate(-90deg);
+}
+.browser-display-cutout > span::before {
+  content: ''; position: absolute; top: var(--cutout-inset, var(--default-inset, calc(.65 * var(--cutout-unit))));
+  left: var(--cutout-position); width: var(--cutout-width, var(--default-width)); height: var(--cutout-height, var(--default-height));
+  translate: -50% 0; border-radius: 999px; background: #050609; box-shadow: inset 0 0 0 1px #030406;
+}
+.browser-display-cutout[data-shape='notch'] > span::before {
+  --default-inset: 0px; --default-width: 39%; --default-height: calc(2.6 * var(--cutout-unit));
+  --notch-radius: calc(.63 * var(--cutout-height, var(--default-height)));
+  border-radius: 0 0 var(--notch-radius) var(--notch-radius);
+  background: radial-gradient(circle closest-side at 75% 44%, #2b3547 9%, #131822 28%, #050609 66%);
+}
+.browser-display-cutout[data-shape='island'] > span::before {
+  --default-width: 28%; --default-height: calc(3.05 * var(--cutout-unit));
+  background: radial-gradient(circle closest-side at 83% 50%, #303a50 8%, #121824 25%, transparent 64%),
+    radial-gradient(circle closest-side at 21% 50%, #10141d 4%, transparent 67%), #050609;
+}
+.browser-display-cutout[data-shape='compact-island'] > span::before {
+  --default-width: 21.5%; --default-height: calc(2.95 * var(--cutout-unit));
+  background: radial-gradient(circle closest-side at 77% 50%, #2b374c 8%, #131923 26%, transparent 64%), #050609;
+}
+.browser-display-cutout[data-shape='punch-hole'] > span::before {
+  --default-width: calc(1.35 * var(--cutout-unit)); --default-height: var(--default-width);
+  background: radial-gradient(circle at 53% 45%, #374760 7%, #151d2d 22%, #050609 59%);
+}
+.browser-display-cutout[data-shape='triple-hole'] > span::before {
+  --default-width: calc(6 * var(--cutout-unit)); --default-height: calc(1.4 * var(--cutout-unit));
+  --cutout-lens: #2e3a4e 8%, #141c2b 29%, #050609 88%, transparent 100%;
+  box-shadow: none;
+  background: radial-gradient(circle closest-side at 14% 50%, var(--cutout-lens)),
+    radial-gradient(circle closest-side at center, var(--cutout-lens)),
+    radial-gradient(circle closest-side at 86% 50%, var(--cutout-lens));
+}
+.browser-display-cutout[data-shape='waterdrop'] > span::before {
+  --default-inset: 0px; --default-width: calc(2.5 * var(--cutout-unit)); --default-height: calc(1.45 * var(--cutout-unit));
+  border-radius: 0 0 50% 50% / 0 0 100% 100%;
+  background: radial-gradient(circle closest-side at 50% 42%, #303d54 9%, #151d2c 30%, #050609 73%);
+}

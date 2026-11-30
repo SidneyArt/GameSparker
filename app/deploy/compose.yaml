@@ -1,0 +1,22 @@
+name: gamesparker
+
+services:
+  postgres:
+    image: ${GAMESPARKER_POSTGRES_IMAGE:-postgres:17@sha256:0d938e975177bef9f1f61f3f9dbcf2e0aa0a139568f66d3415ed8892eb97f6ac}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:55432:5432"
+    environment:
+      POSTGRES_DB: gamesparker
+      POSTGRES_USER: gamesparker
+      POSTGRES_PASSWORD: ${GAMESPARKER_DB_PASSWORD:?Configure the local database password.}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "gamesparker", "-d", "gamesparker"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres:

@@ -1,0 +1,67 @@
+.tutorial-screen .home-bar { gap: 12px; }
+.tutorial-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  app-region: no-drag;
+}
+.tutorial-back .icon { transform: rotate(180deg); }
+.tutorial-layout {
+  --outline-width: clamp(164px, 15vw, 218px);
+  --outline-scroll-gap: 9px;
+  --tutorial-scroll-thumb: color-mix(in srgb, var(--scrollbar-thumb) 66%, var(--base));
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+.tutorial-scroll {
+  overflow: auto;
+  min-width: 0;
+  padding-inline-end: var(--outline-width);
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--tutorial-scroll-thumb) transparent;
+}
+.markdown-content.tutorial-article {
+  --md-measure: 740px;
+  --md-text-size: max(15px, var(--content-font-size));
+  --md-leading: 1.7;
+  padding: clamp(20px, 4vw, 50px);
+  overflow: visible;
+  background: transparent;
+}
+.tutorial-article img { width: 100%; display: block; border-radius: 10px; border: 1px solid var(--line); }
+.workspace .tutorial-article h1 { margin-block: 0 22px; font-size: clamp(24px, 4vw, 38px); }
+.workspace .tutorial-article h2 { margin-block: 28px 10px; }
+.tutorial-article :is(h1, h2, h3, h4, h5, h6):focus { outline: none; }
+.tutorial-outline {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--outline-scroll-gap);
+  display: flex;
+  flex-direction: column;
+  width: var(--outline-width);
+  border-inline-start: 1px solid var(--line);
+  background: var(--panel);
+}
+.tutorial-outline-toggle { display: none; }
+@media (max-width: 780px) {
+  .tutorial-layout { grid-template-rows: auto minmax(0, 1fr); }
+  .tutorial-scroll { padding-inline-end: 0; }
+  .tutorial-outline {
+    position: static;
+    grid-row: 1;
+    width: auto;
+    padding: 5px 12px;
+    border: 0;
+    border-block-end: 1px solid var(--line);
+  }
+  .tutorial-outline[data-open='false'] .md-outline { display: none; }
+  .tutorial-outline .md-outline { max-height: 25dvh; padding-inline: 0; }
+  .tutorial-outline .md-outline header strong { visibility: hidden; }
+  .tutorial-outline-toggle { align-self: start; display: flex; align-items: center; gap: 7px; }
+  .tutorial-outline-toggle[aria-expanded='true'] .icon { transform: rotate(180deg); }
+}

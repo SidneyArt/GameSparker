@@ -1,0 +1,4 @@
+app/deploy/*.sh text eol=lf
+app/desktop/project-templates/pixel-farm.html -linguist-detectable
+app/desktop/project-templates/realistic-interior.html -linguist-detectable
+app/desktop/project-templates/cartoon-match.html -linguist-detectable

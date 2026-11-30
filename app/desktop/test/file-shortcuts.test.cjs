@@ -1,0 +1,32 @@
+const assert = require('node:assert/strict');
+const { mkdtemp, realpath, rm, unlink, writeFile } = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const { fileShortcuts } = require('../file-shortcuts.cjs');
+
+test('file shortcuts keep chosen HTML and programs scoped to the project across restarts', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'gamesparker-shortcuts-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const db = path.join(dir, 'prefs.json');
+  const links = fileShortcuts(db);
+  const html = path.join(dir, 'index.html');
+  const exe = path.join(dir, 'game.exe');
+  await Promise.all([writeFile(html, '<p>preview</p>'), writeFile(exe, '')]);
+  const [page, game] = await Promise.all([links.add('first', html), links.add('first', exe)]);
+  assert.deepEqual(Object.keys(page).sort(), ['id', 'kind', 'name']);
+  assert.equal(game.kind, 'exe');
+  assert.deepEqual(await links.add('first', html), page);
+  const reopened = fileShortcuts(db);
+  assert.equal((await reopened.list('first')).length, 2);
+  assert.deepEqual(await reopened.resolve('first', page.id), { kind: 'html', filename: await realpath(html) });
+  await assert.rejects(reopened.resolve('second', game.id), /当前工程/);
+  await assert.rejects(reopened.resolve('first', exe), /当前工程/);
+  await assert.rejects(reopened.add('first', db), /HTML/);
+  await reopened.remove('second', game.id);
+  assert.equal((await reopened.resolve('first', game.id)).filename, await realpath(exe));
+  await reopened.remove('first', game.id);
+  await assert.rejects(reopened.resolve('first', game.id), /当前工程/);
+  await unlink(html);
+  await assert.rejects(reopened.resolve('first', page.id), /找不到/);
+});
