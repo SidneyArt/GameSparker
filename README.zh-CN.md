@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/branding/game-sparker-banner-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="./docs/assets/branding/game-sparker-banner-light.png">
-    <img src="./docs/assets/branding/game-sparker-banner-dark.png" alt="Game Sparker" width="600">
+    <img src="./docs/assets/branding/game-sparker-banner-dark.png" alt="Game Sparker" width="720">
   </picture>
 
   <p><strong>资产优先、工程先行的 AI 游戏开发工作台。</strong></p>
