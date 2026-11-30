@@ -190,5 +190,7 @@
   .provider-setup-footer-message { grid-column: 1 / -1; grid-row: 1; }
   .provider-setup-footer-message:empty { display: none; }
   .provider-setup-back { justify-self: start; }
-  .provider-setup-actions { grid-column: 2; }
+  .provider-setup-actions,
+  .provider-setup-enter,
+  .provider-setup-skip { grid-column: 2; }
 }
